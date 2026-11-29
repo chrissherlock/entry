@@ -1,5 +1,9 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   DEFAULT_ACCOUNTING_METHOD,
+  DEFAULT_ATTACHMENTS_DIR,
   DEFAULT_CURRENCY,
   DEFAULT_FISCAL_YEAR_START_MONTH,
   DEFAULT_TIMEZONE,
@@ -11,6 +15,96 @@ import {
   utcNowIso,
 } from './db.js';
 import { actorHasPermission } from './permissions.js';
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
+export const MAX_ATTACHMENTS_PER_ENTRY = 20;
+export const ALLOWED_ATTACHMENT_MIMES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+];
+
+export function detectAttachmentMimeType(buf) {
+  if (!buf || buf.length < 4) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // GIF: GIF87a or GIF89a
+  if (
+    buf.length >= 6 &&
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  // PDF: %PDF-
+  if (
+    buf.length >= 5 &&
+    buf[0] === 0x25 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x44 &&
+    buf[3] === 0x46 &&
+    buf[4] === 0x2d
+  ) {
+    return 'application/pdf';
+  }
+  return null;
+}
+
+const ATTACHMENT_EXT_BY_MIME = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'application/pdf': '.pdf',
+};
+
+function sanitizeAttachmentFilename(rawName, mimeType) {
+  const fallbackExt = ATTACHMENT_EXT_BY_MIME[mimeType] || '';
+  const base = String(rawName || '')
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[\x00-\x1f\x7f"<>|:*?]/g, '')
+    .trim()
+    .slice(0, 160);
+  if (!base) {
+    return `receipt${fallbackExt}`;
+  }
+  return base;
+}
 
 export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
 export const ACCOUNTING_METHODS = ['accrual', 'cash'];
@@ -168,7 +262,40 @@ function mapRecordedTimestamps(row) {
   };
 }
 
-export function createLedger(db) {
+export function createLedger(db, options = {}) {
+  const attachmentsDir = path.resolve(
+    options.attachmentsDir || db.attachmentsDir || DEFAULT_ATTACHMENTS_DIR
+  );
+
+  function resolveAttachmentFilePath(storageKey) {
+    const safeBase = path.basename(String(storageKey || ''));
+    if (!safeBase || safeBase !== storageKey || safeBase.includes('..')) {
+      throw new LedgerError('Invalid attachment storage key.', 500);
+    }
+    const fullPath = path.resolve(attachmentsDir, safeBase);
+    if (!fullPath.startsWith(`${attachmentsDir}${path.sep}`)) {
+      throw new LedgerError('Invalid attachment storage path.', 500);
+    }
+    return fullPath;
+  }
+
+  function removeUnreferencedAttachmentFiles(storageKeys) {
+    const uniqueKeys = [...new Set((storageKeys || []).filter(Boolean))];
+    for (const key of uniqueKeys) {
+      const refCount = Number(
+        db
+          .prepare('SELECT COUNT(*) AS count FROM entry_attachments WHERE storage_key = ?')
+          .get(key).count
+      );
+      if (refCount === 0) {
+        try {
+          fs.rmSync(resolveAttachmentFilePath(key), { force: true });
+        } catch {
+          // ignore filesystem cleanup errors
+        }
+      }
+    }
+  }
   const selectAllLedgers = db.prepare(`
     SELECT
       l.id,
@@ -674,20 +801,29 @@ export function createLedger(db) {
   }
 
   function deleteLedgerSystem(ledgerId) {
-    return runInTransaction(db, () => {
+    let storageKeysToCheck = [];
+    const result = runInTransaction(db, () => {
       const ledger = resolveLedger(ledgerId);
       const total = Number(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count);
       if (total <= 1) {
         throw new LedgerError('Cannot delete the only bookkeeping system.', 400);
       }
 
-      // Delete entries first so journal_lines cascade cleanly before accounts are removed
+      storageKeysToCheck = db
+        .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
+        .all(ledger.id)
+        .map((r) => r.storageKey);
+
+      // Delete entries first so journal_lines and entry_attachments cascade cleanly before accounts are removed
       db.prepare('DELETE FROM journal_entries WHERE ledger_id = ?').run(ledger.id);
       db.prepare('DELETE FROM accounts WHERE ledger_id = ?').run(ledger.id);
       db.prepare('DELETE FROM ledgers WHERE id = ?').run(ledger.id);
 
       return { deletedId: ledger.id, deletedName: ledger.name };
     });
+
+    removeUnreferencedAttachmentFiles(storageKeysToCheck);
+    return result;
   }
 
   function mapAccountRow(row) {
@@ -1247,6 +1383,267 @@ export function createLedger(db) {
     ORDER BY ri.id ASC
   `);
 
+  const selectAttachmentsByEntry = db.prepare(`
+    SELECT
+      id,
+      ledger_id AS ledgerId,
+      entry_id AS entryId,
+      filename,
+      mime_type AS mimeType,
+      size_bytes AS sizeBytes,
+      sha256,
+      storage_key AS storageKey,
+      uploaded_by_user_id AS uploadedByUserId,
+      uploaded_by_username AS uploadedByUsername,
+      created_at AS createdAt
+    FROM entry_attachments
+    WHERE entry_id = ?
+    ORDER BY id ASC
+  `);
+
+  function mapAttachmentMeta(row) {
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledgerId),
+      entryId: Number(row.entryId),
+      filename: row.filename,
+      mimeType: row.mimeType,
+      sizeBytes: Number(row.sizeBytes),
+      sha256: row.sha256,
+      storageKey: row.storageKey,
+      uploadedByUserId:
+        row.uploadedByUserId !== null && row.uploadedByUserId !== undefined
+          ? Number(row.uploadedByUserId)
+          : null,
+      uploadedByUsername: row.uploadedByUsername || 'system',
+      createdAt: normalizeUtcTimestamp(row.createdAt),
+    };
+  }
+
+  function getAttachmentsForEntry(entryId) {
+    return selectAttachmentsByEntry.all(entryId).map(mapAttachmentMeta);
+  }
+
+  function addEntryAttachment(entryId, { filename = '', buffer } = {}, ledgerId, actor = null) {
+    if (actor && !actorHasPermission(actor, 'journal.create')) {
+      throw new LedgerError('Permission "journal.create" is required to upload attachments.', 403);
+    }
+
+    const id = Number(entryId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid journal entry ID.');
+    }
+
+    const bytes = Buffer.isBuffer(buffer)
+      ? buffer
+      : buffer instanceof Uint8Array
+        ? Buffer.from(buffer)
+        : null;
+    if (!bytes || bytes.length === 0) {
+      throw new LedgerError('Attachment file is empty.');
+    }
+    if (bytes.length > MAX_ATTACHMENT_BYTES) {
+      throw new LedgerError('Attachment exceeds the 10 MB size limit.', 413);
+    }
+
+    const detectedMime = detectAttachmentMimeType(bytes);
+    if (!detectedMime) {
+      throw new LedgerError(
+        'Unsupported file type. Only JPEG, PNG, WebP, GIF images and PDF files are allowed.',
+        400
+      );
+    }
+
+    const cleanFilename = sanitizeAttachmentFilename(filename, detectedMime);
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    const storageKey = `${sha256}${ATTACHMENT_EXT_BY_MIME[detectedMime] || ''}`;
+    const targetPath = resolveAttachmentFilePath(storageKey);
+
+    // Ensure disk folder exists and write file atomically (deduplicated by SHA-256)
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    let wroteNewFile = false;
+    if (!fs.existsSync(targetPath)) {
+      const tmpPath = `${targetPath}.tmp.${crypto.randomBytes(6).toString('hex')}`;
+      fs.writeFileSync(tmpPath, bytes);
+      fs.renameSync(tmpPath, targetPath);
+      wroteNewFile = true;
+    }
+
+    let newAttId;
+    try {
+      newAttId = runInTransaction(db, () => {
+        const ledger = resolveLedger(ledgerId);
+        const resolvedActor = resolveActor(actor);
+
+        const entry = db
+          .prepare('SELECT id, ledger_id AS ledgerId FROM journal_entries WHERE id = ? AND ledger_id = ?')
+          .get(id, ledger.id);
+        if (!entry) {
+          throw new LedgerError('Journal entry not found in this bookkeeping system.', 404);
+        }
+
+        const countRow = db
+          .prepare('SELECT COUNT(*) AS count FROM entry_attachments WHERE entry_id = ?')
+          .get(id);
+        if (Number(countRow.count) >= MAX_ATTACHMENTS_PER_ENTRY) {
+          throw new LedgerError(
+            `Maximum of ${MAX_ATTACHMENTS_PER_ENTRY} attachments per journal entry reached.`,
+            400
+          );
+        }
+
+        const info = db
+          .prepare(`
+            INSERT INTO entry_attachments (
+              ledger_id,
+              entry_id,
+              filename,
+              mime_type,
+              size_bytes,
+              sha256,
+              storage_key,
+              uploaded_by_user_id,
+              uploaded_by_username,
+              created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            ledger.id,
+            id,
+            cleanFilename,
+            detectedMime,
+            bytes.length,
+            sha256,
+            storageKey,
+            resolvedActor.id,
+            resolvedActor.username,
+            utcNowIso()
+          );
+
+        return Number(info.lastInsertRowid);
+      });
+    } catch (err) {
+      if (wroteNewFile) {
+        removeUnreferencedAttachmentFiles([storageKey]);
+      }
+      throw err;
+    }
+
+    const row = db
+      .prepare(`
+        SELECT
+          id,
+          ledger_id AS ledgerId,
+          entry_id AS entryId,
+          filename,
+          mime_type AS mimeType,
+          size_bytes AS sizeBytes,
+          sha256,
+          storage_key AS storageKey,
+          uploaded_by_user_id AS uploadedByUserId,
+          uploaded_by_username AS uploadedByUsername,
+          created_at AS createdAt
+        FROM entry_attachments
+        WHERE id = ?
+      `)
+      .get(newAttId);
+
+    return mapAttachmentMeta(row);
+  }
+
+  function getEntryAttachment(attachmentId) {
+    const id = Number(attachmentId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid attachment ID.');
+    }
+
+    const row = db
+      .prepare(`
+        SELECT
+          id,
+          ledger_id AS ledgerId,
+          entry_id AS entryId,
+          filename,
+          mime_type AS mimeType,
+          size_bytes AS sizeBytes,
+          sha256,
+          storage_key AS storageKey,
+          uploaded_by_user_id AS uploadedByUserId,
+          uploaded_by_username AS uploadedByUsername,
+          created_at AS createdAt
+        FROM entry_attachments
+        WHERE id = ?
+      `)
+      .get(id);
+
+    if (!row) {
+      throw new LedgerError('Attachment not found.', 404);
+    }
+
+    const filePath = resolveAttachmentFilePath(row.storageKey);
+    if (!fs.existsSync(filePath)) {
+      throw new LedgerError('Attachment file is missing from disk storage.', 404);
+    }
+
+    return {
+      ...mapAttachmentMeta(row),
+      data: fs.readFileSync(filePath),
+    };
+  }
+
+  function deleteEntryAttachment(attachmentId, actor = null) {
+    if (actor && !actorHasPermission(actor, 'journal.void')) {
+      throw new LedgerError('Permission "journal.void" is required to remove attachments.', 403);
+    }
+
+    const id = Number(attachmentId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid attachment ID.');
+    }
+
+    const deleted = runInTransaction(db, () => {
+      resolveActor(actor);
+      const row = db
+        .prepare(`
+          SELECT
+            ea.id,
+            ea.ledger_id AS ledgerId,
+            ea.entry_id AS entryId,
+            ea.filename,
+            ea.storage_key AS storageKey,
+            je.entry_date AS entryDate
+          FROM entry_attachments ea
+          JOIN journal_entries je ON je.id = ea.entry_id
+          WHERE ea.id = ?
+        `)
+        .get(id);
+
+      if (!row) {
+        throw new LedgerError('Attachment not found.', 404);
+      }
+
+      const ledger = resolveLedger(row.ledgerId);
+      assertDateNotLocked(ledger, normalizeUtcTimestamp(row.entryDate));
+
+      db.prepare('DELETE FROM entry_attachments WHERE id = ?').run(id);
+      return {
+        deletedId: id,
+        ledgerId: Number(row.ledgerId),
+        entryId: Number(row.entryId),
+        filename: row.filename,
+        storageKey: row.storageKey,
+      };
+    });
+
+    removeUnreferencedAttachmentFiles([deleted.storageKey]);
+    return {
+      deletedId: deleted.deletedId,
+      ledgerId: deleted.ledgerId,
+      entryId: deleted.entryId,
+      filename: deleted.filename,
+    };
+  }
+
   function getReceiptItemsForEntry(entryId) {
     return selectReceiptItemsByEntry.all(entryId).map((item) => ({
       id: Number(item.id),
@@ -1343,6 +1740,7 @@ export function createLedger(db) {
       totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
       lines,
       receiptItems,
+      attachments: getAttachmentsForEntry(entry.id),
     };
   }
 
@@ -1913,6 +2311,7 @@ export function createLedger(db) {
         totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
         lines,
         receiptItems: getReceiptItemsForEntry(entry.id),
+        attachments: getAttachmentsForEntry(entry.id),
       };
     });
   }
@@ -2063,6 +2462,7 @@ export function createLedger(db) {
         creditCents,
         runningBalanceCents,
         receiptItems: getReceiptItemsForEntry(row.entryId),
+        attachments: getAttachmentsForEntry(row.entryId),
         ...mapRecordedTimestamps(row),
         createdBy: mapCreatedBy(row),
       });
@@ -2621,6 +3021,9 @@ export function createLedger(db) {
     saveOpeningBalances,
     createJournalEntry,
     createItemizedExpense,
+    addEntryAttachment,
+    getEntryAttachment,
+    deleteEntryAttachment,
     voidJournalEntry,
     listJournalEntries,
     getAccountLedger,

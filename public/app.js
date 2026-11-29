@@ -122,6 +122,8 @@ const els = {
   receiptItemsTbody: document.getElementById('receipt-items-tbody'),
   addReceiptItemBtn: document.getElementById('add-receipt-item-btn'),
   receiptItemsTotal: document.getElementById('receipt-items-total'),
+  txReceiptFiles: document.getElementById('tx-receipt-files'),
+  txQueuedFiles: document.getElementById('tx-queued-files'),
   quickTxPreviewText: document.getElementById('quick-tx-preview-text'),
   quickTxSubmit: document.getElementById('quick-tx-submit'),
   quickTxReset: document.getElementById('quick-tx-reset'),
@@ -198,6 +200,16 @@ const els = {
   alFilterClear: document.getElementById('al-filter-clear'),
   alSubaccountBreakdown: document.getElementById('al-subaccount-breakdown'),
   accountLedgerTbody: document.getElementById('account-ledger-tbody'),
+  // Receipt attachment viewer & uploader
+  entryAttachInput: document.getElementById('entry-attach-input'),
+  attachmentViewerDialog: document.getElementById('attachment-viewer-dialog'),
+  attachmentViewerTitle: document.getElementById('attachment-viewer-title'),
+  attachmentViewerMeta: document.getElementById('attachment-viewer-meta'),
+  attachmentOpenTabLink: document.getElementById('attachment-open-tab-link'),
+  attachmentDownloadLink: document.getElementById('attachment-download-link'),
+  attachmentDeleteBtn: document.getElementById('attachment-delete-btn'),
+  closeAttachmentViewer: document.getElementById('close-attachment-viewer'),
+  attachmentViewerBody: document.getElementById('attachment-viewer-body'),
   // Void / reverse journal entry modal
   voidDialog: document.getElementById('void-dialog'),
   closeVoidDialog: document.getElementById('close-void-dialog'),
@@ -230,6 +242,9 @@ let pendingVoidEntryId = null;
 let latestClosePreview = null;
 let activeAccountLedgerId = null;
 let activeAccountLedgerData = null;
+let queuedReceiptFiles = [];
+let pendingAttachEntryId = null;
+let viewingAttachment = null;
 
 function userTimezone() {
   return state.user?.timezone || 'UTC';
@@ -308,6 +323,7 @@ function showAuthView(customHint = '') {
   if (els.openingDialog?.open) els.openingDialog.close();
   if (els.accountLedgerDialog?.open) els.accountLedgerDialog.close();
   if (els.editAccountDialog?.open) els.editAccountDialog.close();
+  if (els.attachmentViewerDialog?.open) els.attachmentViewerDialog.close();
   if (els.voidDialog?.open) els.voidDialog.close();
   if (els.periodDialog?.open) els.periodDialog.close();
   els.appView.classList.add('hidden');
@@ -472,6 +488,139 @@ function renderSummary() {
 }
 
 /* ---------------- Transactions Tab ---------------- */
+
+const MAX_CLIENT_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_CLIENT_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
+
+function formatBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderQueuedReceiptFiles() {
+  if (!els.txQueuedFiles) return;
+  if (!queuedReceiptFiles.length) {
+    els.txQueuedFiles.innerHTML = '';
+    return;
+  }
+  els.txQueuedFiles.innerHTML = queuedReceiptFiles
+    .map((f, idx) => {
+      const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+      return `
+        <span class="attachment-chip" style="cursor: default;">
+          <span class="attachment-chip-type ${isPdf ? 'is-pdf' : ''}">${isPdf ? 'PDF' : 'IMG'}</span>
+          <span class="attachment-chip-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span>
+          <span class="muted">${escapeHtml(formatBytes(f.size))}</span>
+          <button
+            type="button"
+            class="attachment-chip-remove"
+            data-remove-queued-file="${idx}"
+            aria-label="Remove ${escapeHtml(f.name)}"
+          >&times;</button>
+        </span>
+      `;
+    })
+    .join('');
+}
+
+async function uploadEntryAttachment(entryId, file) {
+  if (file.size === 0) {
+    throw new Error(`"${file.name}" is empty.`);
+  }
+  if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+    throw new Error(`"${file.name}" exceeds the 10 MB size limit.`);
+  }
+  const url = ledgerUrl(`/api/journal-entries/${entryId}/attachments`);
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    showAuthView('Your session has ended. Please sign in again.');
+    throw new Error(data.error || 'Authentication required.');
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Upload failed (${res.status})`);
+  }
+  return data;
+}
+
+function renderAttachmentChipHtml(att) {
+  const isPdf = att.mimeType === 'application/pdf';
+  return `
+    <button
+      type="button"
+      class="attachment-chip"
+      data-view-attachment="${att.id}"
+      title="View ${escapeHtml(att.filename)} (${escapeHtml(formatBytes(att.sizeBytes))})"
+    >
+      <span class="attachment-chip-type ${isPdf ? 'is-pdf' : ''}">${isPdf ? 'PDF' : 'IMG'}</span>
+      <span class="attachment-chip-name">${escapeHtml(att.filename)}</span>
+      <span class="muted">${escapeHtml(formatBytes(att.sizeBytes))}</span>
+    </button>
+  `;
+}
+
+function findAttachmentById(attachmentId) {
+  const id = Number(attachmentId);
+  for (const entry of state.journalEntries || []) {
+    const found = (entry.attachments || []).find((a) => a.id === id);
+    if (found) return found;
+  }
+  for (const row of activeAccountLedgerData?.entries || []) {
+    const found = (row.attachments || []).find((a) => a.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function openAttachmentViewer(attachmentId) {
+  const att = findAttachmentById(attachmentId);
+  if (!att) return;
+  viewingAttachment = att;
+
+  const url = `/api/attachments/${att.id}`;
+  els.attachmentViewerTitle.textContent = att.filename;
+  const uploadedAt = formatDateTimeInZone(att.createdAt, state.user);
+  els.attachmentViewerMeta.textContent = `${att.mimeType} · ${formatBytes(att.sizeBytes)} · Uploaded ${uploadedAt} by ${att.uploadedByUsername} · SHA-256 ${att.sha256.slice(0, 12)}…`;
+  els.attachmentOpenTabLink.href = url;
+  els.attachmentDownloadLink.href = `${url}?download=1`;
+  els.attachmentDeleteBtn.classList.toggle('hidden', !hasPerm('journal.void'));
+
+  if (att.mimeType === 'application/pdf') {
+    els.attachmentViewerBody.innerHTML = `
+      <iframe
+        src="${url}"
+        class="attachment-pdf-frame"
+        title="${escapeHtml(att.filename)}"
+      ></iframe>
+    `;
+  } else {
+    els.attachmentViewerBody.innerHTML = `
+      <img
+        src="${url}"
+        alt="${escapeHtml(att.filename)}"
+        class="attachment-viewer-img"
+      />
+    `;
+  }
+
+  els.attachmentViewerDialog.showModal();
+}
 
 function isItemizedExpenseMode() {
   return currentTxMode === 'expense' && Boolean(els.txItemizeToggle?.checked);
@@ -940,6 +1089,21 @@ function renderEntryCard(entry) {
     `;
   }
 
+  const attachControl = hasPerm('journal.create')
+    ? `<button type="button" class="btn btn-ghost btn-sm" data-attach-entry="${entry.id}">+ Attach</button>`
+    : '';
+  const attachmentsBarHtml =
+    Array.isArray(entry.attachments) && entry.attachments.length > 0
+      ? `
+        <div class="entry-attachments-bar">
+          <span class="entry-attachments-label">Attachments (${entry.attachments.length}):</span>
+          <div class="attachment-chips">
+            ${entry.attachments.map(renderAttachmentChipHtml).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
   return `
     <article class="${cardClasses.join(' ')}">
       <div class="journal-entry-head">
@@ -959,6 +1123,7 @@ function renderEntryCard(entry) {
           <span class="badge badge-${entryBadgeClass}">
             ${escapeHtml(entry.entryType)}
           </span>
+          ${attachControl}
           ${voidControl}
         </div>
       </div>
@@ -984,6 +1149,7 @@ function renderEntryCard(entry) {
         </table>
       </div>
       ${receiptDetailsHtml}
+      ${attachmentsBarHtml}
     </article>
   `;
 }
@@ -1480,6 +1646,11 @@ function renderAccountLedgerTable() {
       `;
     }
 
+    const alAttachmentsHtml =
+      Array.isArray(row.attachments) && row.attachments.length > 0
+        ? `<div class="attachment-chips" style="margin-top: 6px;">${row.attachments.map(renderAttachmentChipHtml).join('')}</div>`
+        : '';
+
     const actionCell =
       row.entryType === 'standard' && !row.isVoided && canVoid
         ? `<button type="button" class="btn-danger-sm" data-void-entry="${row.entryId}">Void</button>`
@@ -1495,6 +1666,7 @@ function renderAccountLedgerTable() {
           <div class="al-entry-desc"><strong>${escapeHtml(row.description)}</strong></div>
           ${subBits.length ? `<div class="al-entry-sub">${escapeHtml(subBits.join(' · '))}</div>` : ''}
           ${alReceiptHtml}
+          ${alAttachmentsHtml}
         </td>
         <td>
           <span class="badge badge-${typeBadgeClass}">${escapeHtml(row.entryType)}</span>${voidedTag}
@@ -1602,6 +1774,9 @@ function resetLocalFormsForSystemSwitch() {
     { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
     { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
   ];
+  queuedReceiptFiles = [];
+  if (els.txReceiptFiles) els.txReceiptFiles.value = '';
+  renderQueuedReceiptFiles();
   els.txDebitAccount.value = '';
   els.txCreditAccount.value = '';
   els.customDescription.value = '';
@@ -1707,6 +1882,9 @@ els.quickTxReset.addEventListener('click', () => {
     { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
     { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
   ];
+  queuedReceiptFiles = [];
+  if (els.txReceiptFiles) els.txReceiptFiles.value = '';
+  renderQueuedReceiptFiles();
   if (isItemizedExpenseMode()) {
     renderReceiptItemsRows();
   } else {
@@ -1756,6 +1934,46 @@ els.addReceiptItemBtn?.addEventListener('click', () => {
   );
   if (lastInput) lastInput.focus();
 });
+
+// Queue receipt files on quick/itemized expense form
+els.txReceiptFiles?.addEventListener('change', () => {
+  const picked = [...(els.txReceiptFiles.files || [])];
+  for (const file of picked) {
+    if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+      showToast(`"${file.name}" exceeds the 10 MB size limit.`, 'err');
+      continue;
+    }
+    if (file.type && !ALLOWED_CLIENT_MIMES.has(file.type)) {
+      showToast(`"${file.name}" is not a supported image or PDF file.`, 'err');
+      continue;
+    }
+    queuedReceiptFiles.push(file);
+  }
+  els.txReceiptFiles.value = '';
+  renderQueuedReceiptFiles();
+});
+
+els.txQueuedFiles?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-remove-queued-file]');
+  if (!btn) return;
+  const idx = Number(btn.dataset.removeQueuedFile);
+  queuedReceiptFiles.splice(idx, 1);
+  renderQueuedReceiptFiles();
+});
+
+async function uploadQueuedFilesToEntry(entryId) {
+  if (!queuedReceiptFiles.length) return 0;
+  const toUpload = [...queuedReceiptFiles];
+  let uploadedCount = 0;
+  for (const file of toUpload) {
+    const uploadData = await uploadEntryAttachment(entryId, file);
+    state = uploadData;
+    uploadedCount += 1;
+  }
+  queuedReceiptFiles = [];
+  renderQueuedReceiptFiles();
+  return uploadedCount;
+}
 
 els.quickTxForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1827,6 +2045,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
         }),
       });
       state = data;
+      const uploadedCount = await uploadQueuedFilesToEntry(data.entry.id);
       if (els.txMerchant) els.txMerchant.value = '';
       if (els.txReceiptNumber) els.txReceiptNumber.value = '';
       els.txDescription.value = '';
@@ -1835,8 +2054,11 @@ els.quickTxForm.addEventListener('submit', async (e) => {
         { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
       ];
       renderAll();
+      const attNote = uploadedCount
+        ? ` + ${uploadedCount} attachment${uploadedCount === 1 ? '' : 's'}`
+        : '';
       showToast(
-        `Recorded itemized receipt "${description}" (${items.length} item${items.length === 1 ? '' : 's'}, ${formatCents(data.entry.totalDebitCents)}).`,
+        `Recorded itemized receipt "${description}" (${items.length} item${items.length === 1 ? '' : 's'}, ${formatCents(data.entry.totalDebitCents)}${attNote}).`,
         'ok'
       );
     } catch (err) {
@@ -1883,12 +2105,16 @@ els.quickTxForm.addEventListener('submit', async (e) => {
       }),
     });
     state = data;
+    const uploadedCount = await uploadQueuedFilesToEntry(data.entry.id);
     els.txAmount.value = '';
     if (els.txMerchant) els.txMerchant.value = '';
     if (els.txReceiptNumber) els.txReceiptNumber.value = '';
     els.txDescription.value = '';
     renderAll();
-    showToast(`Recorded "${description}" (${formatCents(parsed.cents)}).`, 'ok');
+    const attNote = uploadedCount
+      ? ` + ${uploadedCount} attachment${uploadedCount === 1 ? '' : 's'}`
+      : '';
+    showToast(`Recorded "${description}" (${formatCents(parsed.cents)}${attNote}).`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   }
@@ -2007,6 +2233,92 @@ function handleVoidEntryClick(e) {
   els.voidDialog.showModal();
   els.voidReason.focus();
 }
+
+// Handle clicking "+ Attach" or viewing an attachment chip across Recent Transactions, Journal Ledger, and Account Ledger
+function handleEntryAttachmentClick(e) {
+  const viewChip = e.target.closest('[data-view-attachment]');
+  if (viewChip) {
+    openAttachmentViewer(Number(viewChip.dataset.viewAttachment));
+    return;
+  }
+
+  const attachBtn = e.target.closest('button[data-attach-entry]');
+  if (attachBtn) {
+    pendingAttachEntryId = Number(attachBtn.dataset.attachEntry);
+    els.entryAttachInput.value = '';
+    els.entryAttachInput.click();
+  }
+}
+
+els.recentTxList.addEventListener('click', handleEntryAttachmentClick);
+els.journalList.addEventListener('click', handleEntryAttachmentClick);
+els.accountLedgerTbody?.addEventListener('click', handleEntryAttachmentClick);
+
+els.entryAttachInput?.addEventListener('change', async () => {
+  const entryId = pendingAttachEntryId;
+  pendingAttachEntryId = null;
+  const files = [...(els.entryAttachInput.files || [])];
+  els.entryAttachInput.value = '';
+  if (!entryId || !files.length) return;
+
+  try {
+    let uploaded = 0;
+    for (const file of files) {
+      const data = await uploadEntryAttachment(entryId, file);
+      state = data;
+      uploaded += 1;
+    }
+    renderAll();
+    if (activeAccountLedgerId && els.accountLedgerDialog?.open) {
+      await loadAccountLedger(activeAccountLedgerId);
+    }
+    showToast(
+      `Attached ${uploaded} receipt file${uploaded === 1 ? '' : 's'} to entry #${entryId}.`,
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+els.closeAttachmentViewer?.addEventListener('click', () => {
+  viewingAttachment = null;
+  els.attachmentViewerBody.innerHTML = '';
+  els.attachmentViewerDialog.close();
+});
+
+els.attachmentViewerDialog?.addEventListener('click', (e) => {
+  if (e.target === els.attachmentViewerDialog) {
+    viewingAttachment = null;
+    els.attachmentViewerBody.innerHTML = '';
+    els.attachmentViewerDialog.close();
+  }
+});
+
+els.attachmentDeleteBtn?.addEventListener('click', async () => {
+  if (!viewingAttachment) return;
+  const target = viewingAttachment;
+  if (!window.confirm(`Remove attachment "${target.filename}" from entry #${target.entryId}?`)) {
+    return;
+  }
+  els.attachmentDeleteBtn.disabled = true;
+  try {
+    const data = await api(`/api/attachments/${target.id}`, { method: 'DELETE' });
+    state = data;
+    viewingAttachment = null;
+    els.attachmentViewerBody.innerHTML = '';
+    els.attachmentViewerDialog.close();
+    renderAll();
+    if (activeAccountLedgerId && els.accountLedgerDialog?.open) {
+      await loadAccountLedger(activeAccountLedgerId);
+    }
+    showToast(`Removed attachment "${target.filename}".`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    els.attachmentDeleteBtn.disabled = false;
+  }
+});
 
 els.recentTxList.addEventListener('click', handleVoidEntryClick);
 els.journalList.addEventListener('click', handleVoidEntryClick);

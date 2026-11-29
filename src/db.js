@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,6 +8,7 @@ import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from './permissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
+export const DEFAULT_ATTACHMENTS_DIR = path.resolve(__dirname, '..', 'data', 'attachments');
 
 export const OPENING_EQUITY_CODE = '3900';
 export const RETAINED_EARNINGS_CODE = '3200';
@@ -339,6 +341,118 @@ function ensureReceiptItemsTable(db) {
 
     CREATE INDEX IF NOT EXISTS idx_receipt_items_entry ON receipt_items(entry_id);
     CREATE INDEX IF NOT EXISTS idx_receipt_items_account ON receipt_items(account_id);
+  `);
+}
+
+const EXT_BY_MIME = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'application/pdf': '.pdf',
+};
+
+function ensureAttachmentsTable(db, attachmentsDir) {
+  const existing = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'entry_attachments'")
+    .get();
+
+  if (existing) {
+    const cols = db.prepare('PRAGMA table_info(entry_attachments)').all();
+    const colNames = new Set(cols.map((c) => c.name));
+    // Migrate from legacy BLOB storage (`data` column) to disk-based `storage_key`
+    if (colNames.has('data') || !colNames.has('storage_key')) {
+      fs.mkdirSync(attachmentsDir, { recursive: true });
+      const legacyRows = db
+        .prepare(`
+          SELECT
+            id, ledger_id, entry_id, filename, mime_type, size_bytes, sha256, data,
+            uploaded_by_user_id, uploaded_by_username, created_at
+          FROM entry_attachments
+        `)
+        .all();
+
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        db.exec(`
+          CREATE TABLE entry_attachments_disk (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+            entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+            filename TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+            sha256 TEXT NOT NULL,
+            storage_key TEXT NOT NULL,
+            uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            uploaded_by_username TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+          );
+        `);
+
+        const insertMigrated = db.prepare(`
+          INSERT INTO entry_attachments_disk (
+            id, ledger_id, entry_id, filename, mime_type, size_bytes, sha256, storage_key,
+            uploaded_by_user_id, uploaded_by_username, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+
+        for (const r of legacyRows) {
+          const ext = EXT_BY_MIME[r.mime_type] || '';
+          const storageKey = `${r.sha256}${ext}`;
+          const targetPath = path.join(attachmentsDir, storageKey);
+          if (r.data && !fs.existsSync(targetPath)) {
+            fs.writeFileSync(targetPath, Buffer.from(r.data));
+          }
+          insertMigrated.run(
+            r.id,
+            r.ledger_id,
+            r.entry_id,
+            r.filename,
+            r.mime_type,
+            r.size_bytes,
+            r.sha256,
+            storageKey,
+            r.uploaded_by_user_id,
+            r.uploaded_by_username,
+            r.created_at
+          );
+        }
+
+        db.exec(`
+          DROP TABLE entry_attachments;
+          ALTER TABLE entry_attachments_disk RENAME TO entry_attachments;
+          CREATE INDEX IF NOT EXISTS idx_entry_attachments_entry ON entry_attachments(entry_id);
+          CREATE INDEX IF NOT EXISTS idx_entry_attachments_ledger ON entry_attachments(ledger_id);
+          CREATE INDEX IF NOT EXISTS idx_entry_attachments_key ON entry_attachments(storage_key);
+        `);
+        db.exec('COMMIT;');
+      } catch (err) {
+        db.exec('ROLLBACK;');
+        throw err;
+      }
+      return;
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS entry_attachments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+      filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+      sha256 TEXT NOT NULL,
+      storage_key TEXT NOT NULL,
+      uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      uploaded_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_entry_attachments_entry ON entry_attachments(entry_id);
+    CREATE INDEX IF NOT EXISTS idx_entry_attachments_ledger ON entry_attachments(ledger_id);
+    CREATE INDEX IF NOT EXISTS idx_entry_attachments_key ON entry_attachments(storage_key);
   `);
 }
 
@@ -768,12 +882,36 @@ function migrateSingleLedgerToMultiLedger(db) {
   }
 }
 
-export function createDatabase(dbPath = DEFAULT_DB_PATH) {
+export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
+  let attachmentsDir;
+  let autoTempAttachmentsDir = null;
+
+  if (options.attachmentsDir) {
+    attachmentsDir = path.resolve(options.attachmentsDir);
+  } else if (dbPath === ':memory:') {
+    autoTempAttachmentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-attachments-'));
+    attachmentsDir = autoTempAttachmentsDir;
+  } else {
+    attachmentsDir = path.join(path.dirname(path.resolve(dbPath)), 'attachments');
+  }
+
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
+  fs.mkdirSync(attachmentsDir, { recursive: true });
 
   const db = new DatabaseSync(dbPath);
+  db.attachmentsDir = attachmentsDir;
+  if (autoTempAttachmentsDir) {
+    const origClose = db.close.bind(db);
+    db.close = () => {
+      try {
+        origClose();
+      } finally {
+        fs.rmSync(autoTempAttachmentsDir, { recursive: true, force: true });
+      }
+    };
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') {
@@ -859,6 +997,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   ensureJournalEntryReversalSchema(db);
   ensureFiscalCloseTable(db);
   ensureReceiptItemsTable(db);
+  ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {

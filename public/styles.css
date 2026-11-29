@@ -1590,6 +1590,125 @@ select:disabled {
   border-radius: 999px;
 }
 
+.tx-attach-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tx-attach-btn {
+  cursor: pointer;
+}
+
+.attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: #f3f4f6;
+  border: 1px solid #d1d5db;
+  color: var(--text);
+  cursor: pointer;
+  max-width: 240px;
+}
+
+.attachment-chip:hover {
+  border-color: var(--primary);
+  background: #eff6ff;
+}
+
+.attachment-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-chip-type {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  flex-shrink: 0;
+}
+
+.attachment-chip-type.is-pdf {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.attachment-chip-remove {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.attachment-chip-remove:hover {
+  color: #dc2626;
+}
+
+.entry-attachments-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: #fafafa;
+}
+
+.entry-attachments-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.attachment-viewer-body {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #f3f4f6;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-height: 260px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+}
+
+.attachment-viewer-img {
+  max-width: 100%;
+  max-height: 65vh;
+  border-radius: 6px;
+  object-fit: contain;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+.attachment-pdf-frame {
+  width: 100%;
+  height: 65vh;
+  border: none;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
 .empty-state {
   text-align: center;
   padding: 32px 16px;

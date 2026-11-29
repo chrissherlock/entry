@@ -38,6 +38,8 @@ const ACTION_META = {
   'period.unlock': { label: 'Period Unlocked', badge: 'asset' },
   'period.year_end_close': { label: 'Year-End Close', badge: 'equity' },
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
+  'attachment.upload': { label: 'Receipt Attached', badge: 'income' },
+  'attachment.delete': { label: 'Receipt Removed', badge: 'expense' },
 };
 
 const els = {
@@ -663,6 +665,13 @@ function summarizeAuditDetails(action, details = {}) {
     const ledgerPart = details.ledgerName ? ` (${details.ledgerName})` : '';
     const reasonPart = details.reason ? ` — Reason: ${details.reason}` : '';
     return `${base}${ledgerPart}${reasonPart}`;
+  }
+  if (action === 'attachment.upload') {
+    const kb = details.sizeBytes ? `${Math.max(1, Math.round(details.sizeBytes / 1024))} KB` : '';
+    return `Attached ${details.filename || 'file'}${details.mimeType ? ` (${details.mimeType}` : ''}${kb ? `, ${kb}` : ''}${details.mimeType ? ')' : ''}`;
+  }
+  if (action === 'attachment.delete') {
+    return `Removed attachment ${details.filename || ''} from entry #${details.entryId ?? '?'}`;
   }
 
   const fieldLabels = {

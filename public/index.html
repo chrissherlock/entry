@@ -276,6 +276,24 @@
               </div>
             </div>
 
+            <!-- Optional Receipt Image / PDF Attachments -->
+            <div class="tx-attach-row" id="tx-attach-row">
+              <label for="tx-receipt-files" class="btn btn-ghost btn-sm tx-attach-btn">
+                + Attach Receipt (Image / PDF)
+              </label>
+              <input
+                id="tx-receipt-files"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                multiple
+                class="sr-only"
+              />
+              <span class="muted" style="font-size: 12px;">
+                JPG, PNG, WebP, GIF, or PDF (max 10 MB each)
+              </span>
+              <div id="tx-queued-files" class="attachment-chips"></div>
+            </div>
+
             <div class="offset-box" id="quick-tx-preview">
               <div class="offset-row">
                 <span class="muted">Double-Entry Preview</span>
@@ -740,6 +758,58 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Hidden file input for attaching receipts to existing posted entries -->
+    <input
+      id="entry-attach-input"
+      type="file"
+      accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+      multiple
+      class="sr-only"
+    />
+
+    <!-- Receipt Attachment Viewer Modal (Images & PDFs) -->
+    <dialog
+      id="attachment-viewer-dialog"
+      class="modal modal-wide"
+      aria-labelledby="attachment-viewer-title"
+    >
+      <div class="modal-head">
+        <div>
+          <h2 id="attachment-viewer-title">Receipt Attachment</h2>
+          <p class="muted" id="attachment-viewer-meta">—</p>
+        </div>
+        <div class="card-header-actions">
+          <a
+            id="attachment-open-tab-link"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-ghost btn-sm"
+          >
+            Open in Tab
+          </a>
+          <a id="attachment-download-link" href="#" class="btn btn-ghost btn-sm">Download</a>
+          <button
+            type="button"
+            class="btn-danger-sm hidden"
+            id="attachment-delete-btn"
+          >
+            Remove
+          </button>
+          <button
+            type="button"
+            class="modal-close"
+            id="close-attachment-viewer"
+            aria-label="Close"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <div id="attachment-viewer-body" class="attachment-viewer-body"></div>
     </dialog>
 
     <!-- Void / Reverse Journal Entry Modal -->

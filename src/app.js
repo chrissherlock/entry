@@ -22,7 +22,14 @@ export function createApp(db) {
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
-  app.use(express.json());
+  const defaultJsonParser = express.json();
+  app.use((req, res, next) => {
+    if (/^\/api\/journal-entries\/\d+\/attachments(?:\/|$)/.test(req.path)) {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   app.use(express.static(PUBLIC_DIR));
 
   app.get('/users', (_req, res) => {
@@ -603,6 +610,112 @@ export function createApp(db) {
     });
   });
 
+  /* ---------------- Receipt Image / PDF Attachments (RBAC Protected) ---------------- */
+
+  const rawAttachmentParser = express.raw({
+    type: ['image/*', 'application/pdf', 'application/octet-stream'],
+    limit: '10mb',
+  });
+  const jsonAttachmentParser = express.json({ limit: '15mb' });
+
+  app.post(
+    '/api/journal-entries/:id/attachments',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res, next) => {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        jsonAttachmentParser(req, res, next);
+      } else {
+        rawAttachmentParser(req, res, next);
+      }
+    },
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      let filename = '';
+      let buffer = null;
+
+      if (Buffer.isBuffer(req.body)) {
+        const rawHeader = req.headers['x-filename'] || '';
+        try {
+          filename = decodeURIComponent(String(rawHeader));
+        } catch {
+          filename = String(rawHeader);
+        }
+        buffer = req.body;
+      } else if (req.body && typeof req.body === 'object' && typeof req.body.base64 === 'string') {
+        filename = String(req.body.filename || '');
+        const cleanBase64 = req.body.base64.replace(/^data:[^;]+;base64,/i, '');
+        buffer = Buffer.from(cleanBase64, 'base64');
+      }
+
+      const attachment = ledger.addEntryAttachment(
+        req.params.id,
+        { filename, buffer },
+        ledgerId,
+        req.user
+      );
+
+      audit.record({
+        actor: req.user,
+        action: 'attachment.upload',
+        targetType: 'journal',
+        targetId: attachment.entryId,
+        targetLabel: `Entry #${attachment.entryId} · ${attachment.filename}`,
+        details: {
+          attachmentId: attachment.id,
+          entryId: attachment.entryId,
+          filename: attachment.filename,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          sha256: attachment.sha256.slice(0, 16),
+        },
+      });
+
+      res.status(201).json({
+        attachment,
+        ...buildStatePayload(attachment.ledgerId, req.user),
+      });
+    }
+  );
+
+  app.get('/api/attachments/:id', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const att = ledger.getEntryAttachment(req.params.id);
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    const safeQuoted = att.filename.replace(/["\\\r\n]/g, '_');
+    const encodedName = encodeURIComponent(att.filename);
+
+    res.setHeader('Content-Type', att.mimeType);
+    res.setHeader('Content-Length', String(att.data.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${safeQuoted}"; filename*=UTF-8''${encodedName}`
+    );
+    res.send(att.data);
+  });
+
+  app.delete('/api/attachments/:id', requireAuth, requirePermission('journal.void'), (req, res) => {
+    const deleted = ledger.deleteEntryAttachment(req.params.id, req.user);
+    audit.record({
+      actor: req.user,
+      action: 'attachment.delete',
+      targetType: 'journal',
+      targetId: deleted.entryId,
+      targetLabel: `Entry #${deleted.entryId} · ${deleted.filename}`,
+      details: {
+        attachmentId: deleted.deletedId,
+        entryId: deleted.entryId,
+        filename: deleted.filename,
+      },
+    });
+    res.json({
+      ...deleted,
+      ...buildStatePayload(deleted.ledgerId, req.user),
+    });
+  });
+
   /* ---------------- Period Locking & Year-End Close Routes (RBAC Protected) ---------------- */
 
   app.put('/api/period/lock', requireAuth, requirePermission('period.lock'), (req, res) => {
@@ -685,6 +798,10 @@ export function createApp(db) {
     }
     if (err?.type === 'entity.parse.failed') {
       res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Uploaded file exceeds the 10 MB size limit.' });
       return;
     }
     console.error(err);
