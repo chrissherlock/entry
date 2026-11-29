@@ -89,6 +89,11 @@ body {
   gap: 12px;
 }
 
+.brand-link {
+  text-decoration: none;
+  color: inherit;
+}
+
 .brand-mark {
   display: inline-flex;
   align-items: center;
@@ -271,6 +276,7 @@ body {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="date"],
 select {
   height: 38px;
@@ -439,6 +445,9 @@ select:focus {
 }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 38px;
   padding: 0 16px;
   border-radius: 7px;
@@ -446,6 +455,7 @@ select:focus {
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
+  text-decoration: none;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -669,6 +679,133 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.user-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.auth-card {
+  width: min(420px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 28px 24px;
+  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.06);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.auth-brand h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.auth-segmented {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.auth-segmented .seg-btn {
+  flex: 1 1 0;
+  text-align: center;
+}
+
+.auth-hint {
+  margin-bottom: 16px;
+}
+
+.auth-field {
+  margin-bottom: 14px;
+}
+
+.auth-submit {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.user-form-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 16px;
+}
+
+.user-edit-box {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.user-edit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.sub-heading {
+  margin: 0 0 10px 0;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #374151;
+}
+
+.user-edit-head .sub-heading {
+  margin-bottom: 0;
+}
+
+.user-cell-name {
+  font-weight: 600;
+}
+
+.user-cell-username {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.row-actions {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.user-edit-card {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.row-disabled {
+  opacity: 0.65;
 }
 
 .toast {

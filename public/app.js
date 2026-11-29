@@ -38,6 +38,7 @@ const QUICK_MODE_CONFIG = {
 const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
 
 let state = {
+  user: null,
   ledgers: [],
   activeLedger: null,
   accounts: [],
@@ -54,6 +55,18 @@ let customLines = [
 ];
 
 const els = {
+  // Auth screen
+  authView: document.getElementById('auth-view'),
+  appView: document.getElementById('app-view'),
+  authHint: document.getElementById('auth-hint'),
+  authError: document.getElementById('auth-error'),
+  authForm: document.getElementById('auth-form'),
+  authUsername: document.getElementById('auth-username'),
+  authPassword: document.getElementById('auth-password'),
+  userName: document.getElementById('user-name'),
+  manageUsersBtn: document.getElementById('manage-users-btn'),
+  logoutBtn: document.getElementById('logout-btn'),
+  // Systems & topbar
   ledgerSelect: document.getElementById('ledger-select'),
   newSystemBtn: document.getElementById('new-system-btn'),
   systemDialog: document.getElementById('system-dialog'),
@@ -182,14 +195,42 @@ function showToast(message, type = 'ok') {
 
 async function api(url, options = {}) {
   const res = await fetch(url, {
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !url.startsWith('/api/auth/')) {
+    showAuthView('Your session has ended. Please sign in again.');
+    throw new Error(data.error || 'Authentication required.');
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
+}
+
+function showAuthView(customHint = '') {
+  if (els.systemDialog?.open) els.systemDialog.close();
+  if (els.openingDialog?.open) els.openingDialog.close();
+  els.appView.classList.add('hidden');
+  els.authView.classList.remove('hidden');
+  els.authHint.textContent = customHint || 'Sign in to access your bookkeeping systems.';
+  els.authError.classList.add('hidden');
+  els.authPassword.value = '';
+  els.authUsername.focus();
+}
+
+function showAppView() {
+  els.authView.classList.add('hidden');
+  els.appView.classList.remove('hidden');
+  renderUserControls();
+}
+
+function renderUserControls() {
+  els.userName.textContent = state.user?.displayName || state.user?.username || '';
+  const isAdmin = state.user?.role === 'admin';
+  els.manageUsersBtn.classList.toggle('hidden', !isAdmin);
 }
 
 function buildGroupedAccountOptions(preferredTypes = null, selectedId = '') {
@@ -775,6 +816,9 @@ function renderSystemControls() {
 }
 
 function renderAll() {
+  if (state.user) {
+    renderUserControls();
+  }
   renderSystemControls();
   renderSummary();
   renderQuickTxForm();
@@ -1197,4 +1241,55 @@ els.accountsTbody.addEventListener('click', async (e) => {
   }
 });
 
-loadState().catch((err) => showToast(err.message, 'err'));
+async function bootstrap() {
+  try {
+    const me = await api('/api/auth/me');
+    if (!me.authenticated) {
+      showAuthView();
+      return;
+    }
+    state.user = me.user;
+    await loadState();
+    showAppView();
+  } catch (err) {
+    showAuthView();
+    els.authError.textContent = err.message;
+    els.authError.classList.remove('hidden');
+  }
+}
+
+// Auth listeners
+els.authForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  els.authError.classList.add('hidden');
+
+  const username = els.authUsername.value.trim();
+  const password = els.authPassword.value;
+
+  try {
+    const res = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    state.user = res.user;
+    els.authForm.reset();
+    await loadState();
+    showAppView();
+    showToast(`Signed in as ${state.user.displayName}.`, 'ok');
+  } catch (err) {
+    els.authError.textContent = err.message;
+    els.authError.classList.remove('hidden');
+  }
+});
+
+els.logoutBtn.addEventListener('click', async () => {
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // proceed to clear client state regardless
+  }
+  state.user = null;
+  showAuthView('You have been signed out.');
+});
+
+bootstrap();

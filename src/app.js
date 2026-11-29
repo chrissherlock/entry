@@ -2,6 +2,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createLedger, LedgerError } from './ledger.js';
+import {
+  createAuth,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+} from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -9,9 +15,71 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 export function createApp(db) {
   const app = express();
   const ledger = createLedger(db);
+  const auth = createAuth(db);
 
   app.use(express.json());
   app.use(express.static(PUBLIC_DIR));
+
+  app.get('/users', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'users.html'));
+  });
+
+  function getSessionToken(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    return cookies[SESSION_COOKIE_NAME] || '';
+  }
+
+  function isHttpsRequest(req) {
+    return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+  }
+
+  function setSessionCookie(req, res, token) {
+    const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+    const parts = [
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/',
+      `Max-Age=${maxAgeSec}`,
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  function clearSessionCookie(req, res) {
+    const parts = [
+      `${SESSION_COOKIE_NAME}=`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/',
+      'Max-Age=0',
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  function requireAuth(req, res, next) {
+    const token = getSessionToken(req);
+    const user = auth.getSessionUser(token);
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    req.user = user;
+    next();
+  }
+
+  function requireAdmin(req, res, next) {
+    if (req.user?.role !== 'admin') {
+      res.status(403).json({ error: 'Administrator access required.' });
+      return;
+    }
+    next();
+  }
 
   function getLedgerId(req) {
     const raw = req.query.ledgerId ?? req.body?.ledgerId;
@@ -21,13 +89,14 @@ export function createApp(db) {
     return raw;
   }
 
-  function buildStatePayload(ledgerId) {
+  function buildStatePayload(ledgerId, user) {
     const summary = ledger.getSummary(ledgerId);
     const activeId = summary.activeLedger.id;
     const openingBalances = ledger.getOpeningBalances(activeId);
     const journalEntries = ledger.listJournalEntries(activeId);
     const ledgers = ledger.listLedgers();
     return {
+      user,
       ledgers,
       ...summary,
       openingBalances,
@@ -35,81 +104,126 @@ export function createApp(db) {
     };
   }
 
-  app.get('/api/ledgers', (_req, res) => {
+  /* ---------------- Auth Routes (Public) ---------------- */
+
+  app.get('/api/auth/me', (req, res) => {
+    const token = getSessionToken(req);
+    const user = auth.getSessionUser(token);
+    res.json({
+      authenticated: Boolean(user),
+      user,
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { user, token } = auth.login(req.body ?? {});
+    setSessionCookie(req, res, token);
+    res.json({ user });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = getSessionToken(req);
+    if (token) {
+      auth.logout(token);
+    }
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  /* ---------------- User Management Routes (Admin Only) ---------------- */
+
+  app.get('/api/users', requireAuth, requireAdmin, (_req, res) => {
+    res.json({ users: auth.listUsers() });
+  });
+
+  app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
+    const user = auth.createUser(req.body ?? {});
+    res.status(201).json({ user, users: auth.listUsers() });
+  });
+
+  app.patch('/api/users/:id', requireAuth, requireAdmin, (req, res) => {
+    const updated = auth.updateUser(req.params.id, req.body ?? {}, req.user.id);
+    const currentUser = updated.id === req.user.id ? updated : req.user;
+    res.json({ user: updated, currentUser, users: auth.listUsers() });
+  });
+
+  /* ---------------- Protected Ledger Routes ---------------- */
+
+  app.get('/api/ledgers', requireAuth, (_req, res) => {
     res.json({ ledgers: ledger.listLedgers() });
   });
 
-  app.post('/api/ledgers', (req, res) => {
+  app.post('/api/ledgers', requireAuth, (req, res) => {
     const created = ledger.createLedgerSystem(req.body ?? {});
     res.status(201).json({
       ledger: created,
-      ...buildStatePayload(created.id),
+      ...buildStatePayload(created.id, req.user),
     });
   });
 
-  app.delete('/api/ledgers/:id', (req, res) => {
+  app.delete('/api/ledgers/:id', requireAuth, (req, res) => {
     const result = ledger.deleteLedgerSystem(req.params.id);
     res.json({
       ...result,
-      ...buildStatePayload(undefined),
+      ...buildStatePayload(undefined, req.user),
     });
   });
 
-  app.get('/api/state', (req, res) => {
-    res.json(buildStatePayload(getLedgerId(req)));
+  app.get('/api/state', requireAuth, (req, res) => {
+    res.json(buildStatePayload(getLedgerId(req), req.user));
   });
 
-  app.get('/api/accounts', (req, res) => {
+  app.get('/api/accounts', requireAuth, (req, res) => {
     res.json({ accounts: ledger.listAccounts(getLedgerId(req)) });
   });
 
-  app.post('/api/accounts', (req, res) => {
+  app.post('/api/accounts', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
     const account = ledger.createAccount(req.body ?? {}, ledgerId);
     res.status(201).json({
       account,
-      ...buildStatePayload(account.ledgerId),
+      ...buildStatePayload(account.ledgerId, req.user),
     });
   });
 
-  app.delete('/api/accounts/:id', (req, res) => {
+  app.delete('/api/accounts/:id', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
     const result = ledger.deleteAccount(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...buildStatePayload(ledgerId),
+      ...buildStatePayload(ledgerId, req.user),
     });
   });
 
-  app.get('/api/opening-balances', (req, res) => {
+  app.get('/api/opening-balances', requireAuth, (req, res) => {
     res.json(ledger.getOpeningBalances(getLedgerId(req)));
   });
 
-  app.put('/api/opening-balances', (req, res) => {
+  app.put('/api/opening-balances', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
     ledger.saveOpeningBalances(req.body ?? {}, ledgerId);
-    res.json(buildStatePayload(ledgerId));
+    res.json(buildStatePayload(ledgerId, req.user));
   });
 
-  app.get('/api/journal-entries', (req, res) => {
+  app.get('/api/journal-entries', requireAuth, (req, res) => {
     res.json({ journalEntries: ledger.listJournalEntries(getLedgerId(req)) });
   });
 
-  app.post('/api/journal-entries', (req, res) => {
+  app.post('/api/journal-entries', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
     const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId);
     res.status(201).json({
       entry,
-      ...buildStatePayload(ledgerId),
+      ...buildStatePayload(ledgerId, req.user),
     });
   });
 
-  app.delete('/api/journal-entries/:id', (req, res) => {
+  app.delete('/api/journal-entries/:id', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
     const result = ledger.deleteJournalEntry(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...buildStatePayload(ledgerId),
+      ...buildStatePayload(ledgerId, req.user),
     });
   });
 

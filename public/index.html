@@ -7,6 +7,54 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <!-- Auth Screen -->
+    <div id="auth-view" class="auth-shell hidden">
+      <section class="auth-card" aria-labelledby="auth-heading">
+        <div class="auth-brand">
+          <span class="brand-mark" aria-hidden="true">⇄</span>
+          <div>
+            <h1 id="auth-heading">Entry</h1>
+            <p class="subtitle">Double-entry bookkeeping</p>
+          </div>
+        </div>
+
+        <p id="auth-hint" class="muted auth-hint">Sign in to access your bookkeeping systems.</p>
+        <div id="auth-error" class="toast toast-err hidden" role="alert"></div>
+
+        <form id="auth-form" novalidate>
+          <div class="field auth-field">
+            <label for="auth-username">Username or Email</label>
+            <input
+              id="auth-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              placeholder="e.g. admin"
+              required
+            />
+          </div>
+
+          <div class="field auth-field">
+            <label for="auth-password">Password</label>
+            <input
+              id="auth-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter password"
+              required
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">
+            Sign In
+          </button>
+        </form>
+      </section>
+    </div>
+
+    <!-- Main App Shell -->
+    <div id="app-view" class="hidden">
     <header class="topbar">
       <div class="container topbar-inner">
         <div class="brand">
@@ -25,6 +73,13 @@
             </button>
           </div>
           <div id="balance-pill" class="pill pill-ok">Balanced</div>
+          <div class="user-menu">
+            <span id="user-name" class="user-name"></span>
+            <a href="/users" class="btn btn-ghost btn-sm hidden" id="manage-users-btn">
+              Users
+            </a>
+            <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
+          </div>
         </div>
       </div>
     </header>
@@ -443,6 +498,7 @@
         </div>
       </form>
     </dialog>
+    </div>
 
     <script type="module" src="/app.js"></script>
   </body>

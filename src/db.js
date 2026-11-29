@@ -2,12 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { hashPassword } from './password.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
 
 export const OPENING_EQUITY_CODE = '3900';
 export const DEFAULT_LEDGER_NAME = 'Default';
+export const DEFAULT_ADMIN_USERNAME = 'admin';
+export const DEFAULT_ADMIN_PASSWORD = 'admin';
 
 export const DEFAULT_ACCOUNTS = [
   { code: '1000', name: 'Cash', type: 'asset', isSystem: 0 },
@@ -37,6 +40,58 @@ function createIndexes(db) {
     CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
     CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id);
   `);
+}
+
+function ensureAuthTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+      is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+  `);
+
+  // Migrate existing users table if role / is_disabled columns were added later
+  const userCols = db.prepare('PRAGMA table_info(users)').all();
+  const colNames = new Set(userCols.map((c) => c.name));
+
+  if (!colNames.has('role')) {
+    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user'));");
+  }
+  if (!colNames.has('is_disabled')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
+  }
+
+  // Seed default admin account on empty database, or ensure at least one admin exists
+  const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+  if (userCount === 0) {
+    db.prepare(
+      "INSERT INTO users (username, display_name, password_hash, role, is_disabled) VALUES (?, ?, ?, 'admin', 0)"
+    ).run(DEFAULT_ADMIN_USERNAME, 'Administrator', hashPassword(DEFAULT_ADMIN_PASSWORD));
+  } else {
+    const adminCount = Number(
+      db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get().count
+    );
+    if (adminCount === 0) {
+      db.exec(
+        "UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1);"
+      );
+    }
+  }
 }
 
 function migrateSingleLedgerToMultiLedger(db) {
@@ -190,6 +245,8 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
     `);
     createIndexes(db);
   }
+
+  ensureAuthTables(db);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {

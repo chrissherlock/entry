@@ -1,0 +1,328 @@
+import crypto from 'node:crypto';
+import { LedgerError } from './ledger.js';
+import { hashPassword, verifyPassword } from './password.js';
+
+export { hashPassword, verifyPassword };
+export const SESSION_COOKIE_NAME = 'entry_session';
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const USER_ROLES = ['admin', 'user'];
+
+export function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function parseCookies(headerValue) {
+  const cookies = {};
+  if (typeof headerValue !== 'string' || !headerValue.trim()) {
+    return cookies;
+  }
+  for (const part of headerValue.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
+    }
+  }
+  return cookies;
+}
+
+function mapUser(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    username: row.username,
+    displayName: row.displayName || row.username,
+    role: row.role || 'user',
+    isDisabled: Boolean(row.isDisabled),
+    createdAt: row.createdAt,
+  };
+}
+
+function validateUsername(username) {
+  const clean = typeof username === 'string' ? username.trim() : '';
+  if (clean.length < 3 || clean.length > 80 || /\s/.test(clean)) {
+    throw new LedgerError('Username or email must be 3–80 characters with no spaces.');
+  }
+  return clean;
+}
+
+function validateDisplayName(displayName) {
+  const clean = typeof displayName === 'string' ? displayName.trim() : '';
+  if (clean.length > 80) {
+    throw new LedgerError('Display name must be 80 characters or fewer.');
+  }
+  return clean;
+}
+
+function validatePassword(password) {
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new LedgerError('Password must be 8–128 characters long.');
+  }
+  return password;
+}
+
+function validateRole(role) {
+  const clean = typeof role === 'string' ? role.trim().toLowerCase() : '';
+  if (!USER_ROLES.includes(clean)) {
+    throw new LedgerError(`Role must be one of: ${USER_ROLES.join(', ')}.`);
+  }
+  return clean;
+}
+
+export function createAuth(db) {
+  const selectUserById = db.prepare(`
+    SELECT
+      id,
+      username,
+      display_name AS displayName,
+      role,
+      is_disabled AS isDisabled,
+      created_at AS createdAt
+    FROM users
+    WHERE id = ?
+  `);
+
+  const selectUserByUsername = db.prepare(`
+    SELECT
+      id,
+      username,
+      display_name AS displayName,
+      password_hash AS passwordHash,
+      role,
+      is_disabled AS isDisabled,
+      created_at AS createdAt
+    FROM users
+    WHERE username = ?
+  `);
+
+  const selectAllUsers = db.prepare(`
+    SELECT
+      id,
+      username,
+      display_name AS displayName,
+      role,
+      is_disabled AS isDisabled,
+      created_at AS createdAt
+    FROM users
+    ORDER BY id ASC
+  `);
+
+  const selectSessionWithUser = db.prepare(`
+    SELECT
+      s.token_hash AS tokenHash,
+      s.expires_at AS expiresAt,
+      u.id,
+      u.username,
+      u.display_name AS displayName,
+      u.role,
+      u.is_disabled AS isDisabled,
+      u.created_at AS createdAt
+    FROM sessions s
+    JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ?
+  `);
+
+  function hasUsers() {
+    const row = db.prepare('SELECT COUNT(*) AS count FROM users').get();
+    return Number(row.count) > 0;
+  }
+
+  function createSession(userId) {
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
+
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashToken(token);
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+
+    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
+      tokenHash,
+      userId,
+      expiresAt
+    );
+
+    return { token, expiresAt };
+  }
+
+  function insertUserRecord({ username, displayName = '', password, role }) {
+    const cleanUsername = validateUsername(username);
+    const cleanDisplayName = validateDisplayName(displayName);
+    validatePassword(password);
+    const cleanRole = validateRole(role);
+
+    const passwordHash = hashPassword(password);
+    const finalDisplay = cleanDisplayName || cleanUsername;
+
+    try {
+      const info = db
+        .prepare(
+          'INSERT INTO users (username, display_name, password_hash, role, is_disabled) VALUES (?, ?, ?, ?, 0)'
+        )
+        .run(cleanUsername, finalDisplay, passwordHash, cleanRole);
+      return mapUser(selectUserById.get(Number(info.lastInsertRowid)));
+    } catch (err) {
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError('That username or email is already registered.', 409);
+      }
+      throw err;
+    }
+  }
+
+  function register({ username, displayName = '', password }) {
+    // First registered user automatically becomes an admin
+    const role = hasUsers() ? 'user' : 'admin';
+    const user = insertUserRecord({ username, displayName, password, role });
+    const session = createSession(user.id);
+    return { user, ...session };
+  }
+
+  function login({ username, password }) {
+    const cleanUsername = typeof username === 'string' ? username.trim() : '';
+    if (!cleanUsername || typeof password !== 'string' || !password) {
+      throw new LedgerError('Enter both username/email and password.', 400);
+    }
+
+    const row = selectUserByUsername.get(cleanUsername);
+    if (!row || !verifyPassword(password, row.passwordHash)) {
+      throw new LedgerError('Invalid username or password.', 401);
+    }
+
+    if (row.isDisabled) {
+      throw new LedgerError('This account has been disabled. Contact an administrator.', 403);
+    }
+
+    const session = createSession(Number(row.id));
+    return {
+      user: mapUser(row),
+      ...session,
+    };
+  }
+
+  function getSessionUser(rawToken) {
+    if (typeof rawToken !== 'string' || !rawToken) {
+      return null;
+    }
+    const tokenHash = hashToken(rawToken);
+    const row = selectSessionWithUser.get(tokenHash);
+    if (!row) return null;
+
+    if (row.isDisabled || Date.parse(row.expiresAt) <= Date.now()) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+      return null;
+    }
+
+    return mapUser(row);
+  }
+
+  function logout(rawToken) {
+    if (typeof rawToken !== 'string' || !rawToken) return;
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
+  }
+
+  function listUsers() {
+    return selectAllUsers.all().map(mapUser);
+  }
+
+  function createUser({ username, displayName = '', password, role = 'user' }) {
+    return insertUserRecord({ username, displayName, password, role });
+  }
+
+  function updateUser(targetUserId, updates = {}, actingUserId = null) {
+    const id = Number(targetUserId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid user ID.');
+    }
+
+    const existing = selectUserById.get(id);
+    if (!existing) {
+      throw new LedgerError('User not found.', 404);
+    }
+
+    const nextUsername =
+      updates.username !== undefined ? validateUsername(updates.username) : existing.username;
+
+    let nextDisplayName = existing.displayName;
+    if (updates.displayName !== undefined) {
+      const cleaned = validateDisplayName(updates.displayName);
+      nextDisplayName = cleaned || nextUsername;
+    }
+
+    const nextRole = updates.role !== undefined ? validateRole(updates.role) : existing.role;
+    const nextIsDisabled =
+      updates.isDisabled !== undefined ? Boolean(updates.isDisabled) : Boolean(existing.isDisabled);
+
+    let nextPasswordHash = null;
+    if (updates.password !== undefined && updates.password !== '') {
+      validatePassword(updates.password);
+      nextPasswordHash = hashPassword(updates.password);
+    }
+
+    if (actingUserId !== null && Number(actingUserId) === id && nextIsDisabled) {
+      throw new LedgerError('You cannot disable your own account.', 400);
+    }
+
+    const wasActiveAdmin = existing.role === 'admin' && !existing.isDisabled;
+    const willBeActiveAdmin = nextRole === 'admin' && !nextIsDisabled;
+    if (wasActiveAdmin && !willBeActiveAdmin) {
+      const otherActiveAdmins = Number(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND is_disabled = 0 AND id != ?"
+          )
+          .get(id).count
+      );
+      if (otherActiveAdmins === 0) {
+        throw new LedgerError('At least one active admin account is required.', 400);
+      }
+    }
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      if (nextPasswordHash) {
+        db.prepare(
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, password_hash = ? WHERE id = ?'
+        ).run(
+          nextUsername,
+          nextDisplayName,
+          nextRole,
+          nextIsDisabled ? 1 : 0,
+          nextPasswordHash,
+          id
+        );
+      } else {
+        db.prepare(
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ? WHERE id = ?'
+        ).run(nextUsername, nextDisplayName, nextRole, nextIsDisabled ? 1 : 0, id);
+      }
+
+      if (nextIsDisabled) {
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+      }
+
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError('That username or email is already registered.', 409);
+      }
+      throw err;
+    }
+
+    return mapUser(selectUserById.get(id));
+  }
+
+  return {
+    hasUsers,
+    register,
+    login,
+    getSessionUser,
+    logout,
+    listUsers,
+    createUser,
+    updateUser,
+  };
+}
