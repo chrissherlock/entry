@@ -1,0 +1,30 @@
+# User-level systemd service for Entry (Linux)
+# Install to: ~/.config/systemd/user/entry.service
+# Replace __REPO_DIR__ with the absolute path to your Entry repository (or run scripts/install-service.sh).
+#
+# Enable & start:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now entry.service
+#   loginctl enable-linger "$USER"   # optional: start at boot before login
+
+[Unit]
+Description=Entry Double-Entry Bookkeeping Web App
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__REPO_DIR__
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/env bash __REPO_DIR__/scripts/start-entry.sh
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

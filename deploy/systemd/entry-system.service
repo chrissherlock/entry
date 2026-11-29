@@ -1,0 +1,37 @@
+# System-wide systemd service for Entry (Linux)
+# Install to: /etc/systemd/system/entry.service
+# Replace __USER__, __GROUP__, and __REPO_DIR__ with your values (or run: sudo scripts/install-service.sh --system).
+#
+# Enable & start:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now entry.service
+
+[Unit]
+Description=Entry Double-Entry Bookkeeping Web App
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__REPO_DIR__
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/env bash __REPO_DIR__/scripts/start-entry.sh
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+# Basic systemd hardening (keeps SQLite data + attachments writable)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=__REPO_DIR__/data
+
+[Install]
+WantedBy=multi-user.target
