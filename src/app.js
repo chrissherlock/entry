@@ -2,7 +2,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { DEFAULT_ACCOUNTS } from './db.js';
-import { createLedger, LedgerError } from './ledger.js';
+import {
+  createLedger,
+  detectAttachmentMimeType,
+  LedgerError,
+  MAX_ATTACHMENT_BYTES,
+} from './ledger.js';
 import {
   createAuth,
   parseCookies,
@@ -12,6 +17,8 @@ import {
 } from './auth.js';
 import { createAuditLog } from './audit.js';
 import { actorHasPermission } from './permissions.js';
+import { extractTextFromReceiptBuffer } from './ocr.js';
+import { parseReceiptOcr } from './receipt-parser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -24,7 +31,10 @@ export function createApp(db) {
 
   const defaultJsonParser = express.json();
   app.use((req, res, next) => {
-    if (/^\/api\/journal-entries\/\d+\/attachments(?:\/|$)/.test(req.path)) {
+    if (
+      /^\/api\/journal-entries\/\d+\/attachments(?:\/|$)/.test(req.path) ||
+      req.path === '/api/ocr/receipt'
+    ) {
       next();
       return;
     }
@@ -716,6 +726,103 @@ export function createApp(db) {
     });
   });
 
+  /* ---------------- Receipt OCR & Auto-Itemization Routes ---------------- */
+
+  async function runReceiptOcrForLedger({ buffer, ledgerId, user }) {
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new LedgerError('Uploaded receipt file is empty.', 400);
+    }
+    if (buffer.length > MAX_ATTACHMENT_BYTES) {
+      throw new LedgerError(
+        `Receipt file exceeds the ${Math.round(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB limit.`,
+        413
+      );
+    }
+    const detectedMime = detectAttachmentMimeType(buffer);
+    if (!detectedMime) {
+      throw new LedgerError(
+        'Unsupported file type for OCR. Allowed formats: JPEG, PNG, WebP, GIF, and PDF.',
+        400
+      );
+    }
+
+    const activeLedger = ledger.resolveLedger(ledgerId);
+    const ocr = await extractTextFromReceiptBuffer({
+      buffer,
+      mimeType: detectedMime,
+    });
+    const accounts = ledger.listAccounts(activeLedger.id);
+    const history = ledger.getCategorizationHistory(activeLedger.id);
+    const parsed = parseReceiptOcr({
+      rawText: ocr.rawText,
+      rows: ocr.rows,
+      accounts,
+      history,
+      dateFormat: user?.dateFormat || 'DMY',
+    });
+
+    return {
+      engine: ocr.engine,
+      engineLabel: ocr.engineLabel,
+      pages: ocr.pages,
+      mimeType: detectedMime,
+      averageConfidence: ocr.averageConfidence,
+      rawText: ocr.rawText,
+      parsed,
+    };
+  }
+
+  app.post(
+    '/api/ocr/receipt',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res, next) => {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        jsonAttachmentParser(req, res, next);
+      } else {
+        rawAttachmentParser(req, res, next);
+      }
+    },
+    async (req, res) => {
+      const ledgerId = getLedgerId(req);
+      let buffer = null;
+
+      if (Buffer.isBuffer(req.body)) {
+        buffer = req.body;
+      } else if (req.body && typeof req.body === 'object' && typeof req.body.base64 === 'string') {
+        const cleanBase64 = req.body.base64.replace(/^data:[^;]+;base64,/i, '');
+        buffer = Buffer.from(cleanBase64, 'base64');
+      }
+
+      const result = await runReceiptOcrForLedger({
+        buffer,
+        ledgerId,
+        user: req.user,
+      });
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/attachments/:id/ocr',
+    requireAuth,
+    requirePermission('ledger.view'),
+    async (req, res) => {
+      const att = ledger.getEntryAttachment(req.params.id);
+      const result = await runReceiptOcrForLedger({
+        buffer: att.data,
+        ledgerId: att.ledgerId,
+        user: req.user,
+      });
+      res.json({
+        attachmentId: att.id,
+        filename: att.filename,
+        ...result,
+      });
+    }
+  );
+
   /* ---------------- Period Locking & Year-End Close Routes (RBAC Protected) ---------------- */
 
   app.put('/api/period/lock', requireAuth, requirePermission('period.lock'), (req, res) => {
@@ -802,6 +909,10 @@ export function createApp(db) {
     }
     if (err?.type === 'entity.too.large') {
       res.status(413).json({ error: 'Uploaded file exceeds the 10 MB size limit.' });
+      return;
+    }
+    if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 && err.message) {
+      res.status(err.status).json({ error: err.message });
       return;
     }
     console.error(err);

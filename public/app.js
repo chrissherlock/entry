@@ -118,10 +118,17 @@ const els = {
   txCreditAccount: document.getElementById('tx-credit-account'),
   txItemizeWrap: document.getElementById('tx-itemize-wrap'),
   txItemizeToggle: document.getElementById('tx-itemize-toggle'),
+  ocrReviewBanner: document.getElementById('ocr-review-banner'),
+  ocrReviewSummary: document.getElementById('ocr-review-summary'),
+  ocrReviewRaw: document.getElementById('ocr-review-raw'),
+  ocrReviewDismiss: document.getElementById('ocr-review-dismiss'),
   receiptItemsSection: document.getElementById('receipt-items-section'),
   receiptItemsTbody: document.getElementById('receipt-items-tbody'),
   addReceiptItemBtn: document.getElementById('add-receipt-item-btn'),
   receiptItemsTotal: document.getElementById('receipt-items-total'),
+  txOcrWrap: document.getElementById('tx-ocr-wrap'),
+  txOcrBtn: document.getElementById('tx-ocr-btn'),
+  txOcrFile: document.getElementById('tx-ocr-file'),
   txReceiptFiles: document.getElementById('tx-receipt-files'),
   txQueuedFiles: document.getElementById('tx-queued-files'),
   quickTxPreviewText: document.getElementById('quick-tx-preview-text'),
@@ -205,11 +212,13 @@ const els = {
   attachmentViewerDialog: document.getElementById('attachment-viewer-dialog'),
   attachmentViewerTitle: document.getElementById('attachment-viewer-title'),
   attachmentViewerMeta: document.getElementById('attachment-viewer-meta'),
+  attachmentOcrBtn: document.getElementById('attachment-ocr-btn'),
   attachmentOpenTabLink: document.getElementById('attachment-open-tab-link'),
   attachmentDownloadLink: document.getElementById('attachment-download-link'),
   attachmentDeleteBtn: document.getElementById('attachment-delete-btn'),
   closeAttachmentViewer: document.getElementById('close-attachment-viewer'),
   attachmentViewerBody: document.getElementById('attachment-viewer-body'),
+  attachmentOcrPanel: document.getElementById('attachment-ocr-panel'),
   // Void / reverse journal entry modal
   voidDialog: document.getElementById('void-dialog'),
   closeVoidDialog: document.getElementById('close-void-dialog'),
@@ -588,6 +597,158 @@ function findAttachmentById(attachmentId) {
   return null;
 }
 
+function clearOcrReviewBanner() {
+  if (els.ocrReviewBanner) els.ocrReviewBanner.classList.add('hidden');
+  if (els.ocrReviewSummary) els.ocrReviewSummary.innerHTML = '';
+  if (els.ocrReviewRaw) els.ocrReviewRaw.textContent = '';
+}
+
+function buildOcrSummaryPillsHtml(ocrResult) {
+  const p = ocrResult.parsed || {};
+  const bits = [
+    `<span class="ocr-pill">${escapeHtml(ocrResult.engineLabel || 'Local OCR')}</span>`,
+  ];
+
+  if (p.merchant) {
+    bits.push(
+      `<span><strong>Store:</strong> ${escapeHtml(p.merchant)}${
+        p.merchantSuggestedAccountName
+          ? ` <span class="muted">(${escapeHtml(p.merchantSuggestedAccountName)})</span>`
+          : ''
+      }</span>`
+    );
+  }
+  if (p.receiptDate) {
+    bits.push(`<span><strong>Date:</strong> ${escapeHtml(p.receiptDate)}</span>`);
+  }
+  if (p.receiptNumber) {
+    bits.push(`<span><strong>Receipt #:</strong> ${escapeHtml(p.receiptNumber)}</span>`);
+  }
+
+  const itemCount = Array.isArray(p.items) ? p.items.length : 0;
+  if (itemCount > 0) {
+    bits.push(
+      `<span><strong>Items:</strong> ${itemCount} (${formatCents(p.itemsSumCents || 0)})</span>`
+    );
+    if (p.detectedTotalCents !== null && p.detectedTotalCents !== undefined) {
+      if (p.totalMatches) {
+        bits.push(
+          `<span class="ocr-pill ocr-pill-ok">Matches receipt total ${formatCents(p.detectedTotalCents)}</span>`
+        );
+      } else {
+        const diff = Math.abs(p.discrepancyCents || 0);
+        bits.push(
+          `<span class="ocr-pill ocr-pill-warn">Receipt total ${formatCents(p.detectedTotalCents)} · diff ${formatCents(diff)} — please review</span>`
+        );
+      }
+    }
+  } else if (p.detectedTotalCents > 0) {
+    bits.push(
+      `<span class="ocr-pill ocr-pill-ok">Detected total ${formatCents(p.detectedTotalCents)} (no line items)</span>`
+    );
+  } else {
+    bits.push(
+      `<span class="ocr-pill ocr-pill-warn">No line items detected — inspect raw OCR text</span>`
+    );
+  }
+
+  return bits.join('');
+}
+
+function applyOcrResultToExpenseForm(ocrResult, scannedFile = null) {
+  const parsed = ocrResult?.parsed || {};
+
+  // Ensure we are on Transactions tab in Expense mode
+  activateTab('transactions');
+  if (currentTxMode !== 'expense') {
+    setTxMode('expense');
+  }
+
+  if (parsed.receiptDate && els.txDate) {
+    els.txDate.value = parsed.receiptDate;
+  }
+  if (parsed.merchant && els.txMerchant) {
+    els.txMerchant.value = parsed.merchant;
+  }
+  if (parsed.receiptNumber && els.txReceiptNumber) {
+    els.txReceiptNumber.value = parsed.receiptNumber;
+  }
+  if (parsed.suggestedDescription && els.txDescription) {
+    els.txDescription.value = parsed.suggestedDescription;
+  }
+
+  const items = Array.isArray(parsed.items) ? parsed.items : [];
+  if (items.length > 0) {
+    if (els.txItemizeToggle) els.txItemizeToggle.checked = true;
+    receiptItemsDraft = items.map((it) => ({
+      itemName: it.itemName || '',
+      accountId: it.suggestedAccountId ? String(it.suggestedAccountId) : defaultExpenseAccountId(),
+      quantity: String(it.quantity ?? 1),
+      unitPrice: (Number(it.unitPriceCents || 0) / 100).toFixed(2),
+      matchReason: it.matchReason || '',
+    }));
+    renderQuickTxForm();
+  } else {
+    if (els.txItemizeToggle) els.txItemizeToggle.checked = false;
+    if (parsed.detectedTotalCents > 0 && els.txAmount) {
+      els.txAmount.value = (parsed.detectedTotalCents / 100).toFixed(2);
+    }
+    renderQuickTxForm();
+    if (parsed.merchantSuggestedAccountId && els.txDebitAccount) {
+      els.txDebitAccount.value = String(parsed.merchantSuggestedAccountId);
+      updateQuickTxPreview();
+    }
+  }
+
+  // Queue the scanned file as an attachment so it saves with the entry
+  if (scannedFile) {
+    const alreadyQueued = queuedReceiptFiles.some(
+      (f) =>
+        f.name === scannedFile.name &&
+        f.size === scannedFile.size &&
+        f.lastModified === scannedFile.lastModified
+    );
+    if (!alreadyQueued) {
+      queuedReceiptFiles.push(scannedFile);
+      renderQueuedReceiptFiles();
+    }
+  }
+
+  if (els.ocrReviewBanner && els.ocrReviewSummary && els.ocrReviewRaw) {
+    els.ocrReviewSummary.innerHTML = buildOcrSummaryPillsHtml(ocrResult);
+    els.ocrReviewRaw.textContent = ocrResult.rawText || '(No text extracted)';
+    els.ocrReviewBanner.classList.remove('hidden');
+  }
+}
+
+async function scanReceiptFileWithOcr(file) {
+  if (file.size === 0) {
+    throw new Error(`"${file.name}" is empty.`);
+  }
+  if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+    throw new Error(`"${file.name}" exceeds the 10 MB size limit.`);
+  }
+  const url = ledgerUrl('/api/ocr/receipt');
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    showAuthView('Your session has ended. Please sign in again.');
+    throw new Error(data.error || 'Authentication required.');
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `OCR scan failed (${res.status})`);
+  }
+  return data;
+}
+
 function openAttachmentViewer(attachmentId) {
   const att = findAttachmentById(attachmentId);
   if (!att) return;
@@ -600,6 +761,14 @@ function openAttachmentViewer(attachmentId) {
   els.attachmentOpenTabLink.href = url;
   els.attachmentDownloadLink.href = `${url}?download=1`;
   els.attachmentDeleteBtn.classList.toggle('hidden', !hasPerm('journal.void'));
+  if (els.attachmentOcrPanel) {
+    els.attachmentOcrPanel.classList.add('hidden');
+    els.attachmentOcrPanel.innerHTML = '';
+  }
+  if (els.attachmentOcrBtn) {
+    els.attachmentOcrBtn.disabled = false;
+    els.attachmentOcrBtn.textContent = 'Scan with OCR';
+  }
 
   if (att.mimeType === 'application/pdf') {
     els.attachmentViewerBody.innerHTML = `
@@ -658,6 +827,7 @@ function renderReceiptItemsRows() {
               class="line-account-select"
               data-receipt-field="accountId"
               aria-label="Account for item ${idx + 1}"
+              title="${escapeHtml(item.matchReason || 'Expense category account')}"
             >
               ${buildGroupedAccountOptions(['expense', 'asset'], selectedAccId)}
             </select>
@@ -779,6 +949,7 @@ function renderQuickTxForm() {
   els.txMerchantWrap?.classList.toggle('hidden', !isExpense);
   els.txReceiptNoWrap?.classList.toggle('hidden', !isExpense);
   els.txItemizeWrap?.classList.toggle('hidden', !isExpense);
+  els.txOcrWrap?.classList.toggle('hidden', !isExpense);
   els.txAmountWrap?.classList.toggle('hidden', itemized);
   els.txDebitWrap?.classList.toggle('hidden', itemized);
   els.receiptItemsSection?.classList.toggle('hidden', !itemized);
@@ -1777,6 +1948,7 @@ function resetLocalFormsForSystemSwitch() {
   queuedReceiptFiles = [];
   if (els.txReceiptFiles) els.txReceiptFiles.value = '';
   renderQueuedReceiptFiles();
+  clearOcrReviewBanner();
   els.txDebitAccount.value = '';
   els.txCreditAccount.value = '';
   els.customDescription.value = '';
@@ -1885,10 +2057,59 @@ els.quickTxReset.addEventListener('click', () => {
   queuedReceiptFiles = [];
   if (els.txReceiptFiles) els.txReceiptFiles.value = '';
   renderQueuedReceiptFiles();
+  clearOcrReviewBanner();
   if (isItemizedExpenseMode()) {
     renderReceiptItemsRows();
   } else {
     updateQuickTxPreview();
+  }
+});
+
+els.ocrReviewDismiss?.addEventListener('click', () => {
+  clearOcrReviewBanner();
+});
+
+els.txOcrBtn?.addEventListener('click', () => {
+  if (!els.txOcrFile) return;
+  els.txOcrFile.value = '';
+  els.txOcrFile.click();
+});
+
+els.txOcrFile?.addEventListener('change', async () => {
+  const file = els.txOcrFile.files?.[0];
+  els.txOcrFile.value = '';
+  if (!file) return;
+
+  if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+    showToast(`"${file.name}" exceeds the 10 MB size limit.`, 'err');
+    return;
+  }
+  if (file.type && !ALLOWED_CLIENT_MIMES.has(file.type)) {
+    showToast(`"${file.name}" is not a supported image or PDF file.`, 'err');
+    return;
+  }
+
+  const origLabel = els.txOcrBtn.textContent;
+  els.txOcrBtn.disabled = true;
+  els.txOcrBtn.textContent = 'Scanning receipt...';
+  try {
+    const result = await scanReceiptFileWithOcr(file);
+    applyOcrResultToExpenseForm(result, file);
+    const p = result.parsed || {};
+    const itemCount = Array.isArray(p.items) ? p.items.length : 0;
+    const storeBit = p.merchant ? ` from ${p.merchant}` : '';
+    const dateBit = p.receiptDate ? ` (${p.receiptDate})` : '';
+    showToast(
+      itemCount > 0
+        ? `OCR extracted ${itemCount} item${itemCount === 1 ? '' : 's'}${storeBit}${dateBit}. Review and click Record Itemized Expense.`
+        : `OCR scanned receipt${storeBit}${dateBit}. Review extracted details before saving.`,
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    els.txOcrBtn.disabled = false;
+    els.txOcrBtn.textContent = origLabel;
   }
 });
 
@@ -2053,6 +2274,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
         { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
         { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
       ];
+      clearOcrReviewBanner();
       renderAll();
       const attNote = uploadedCount
         ? ` + ${uploadedCount} attachment${uploadedCount === 1 ? '' : 's'}`
@@ -2110,6 +2332,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     if (els.txMerchant) els.txMerchant.value = '';
     if (els.txReceiptNumber) els.txReceiptNumber.value = '';
     els.txDescription.value = '';
+    clearOcrReviewBanner();
     renderAll();
     const attNote = uploadedCount
       ? ` + ${uploadedCount} attachment${uploadedCount === 1 ? '' : 's'}`
@@ -2292,6 +2515,85 @@ els.attachmentViewerDialog?.addEventListener('click', (e) => {
     viewingAttachment = null;
     els.attachmentViewerBody.innerHTML = '';
     els.attachmentViewerDialog.close();
+  }
+});
+
+let lastAttachmentOcrResult = null;
+
+els.attachmentOcrBtn?.addEventListener('click', async () => {
+  if (!viewingAttachment) return;
+  const target = viewingAttachment;
+  els.attachmentOcrBtn.disabled = true;
+  els.attachmentOcrBtn.textContent = 'Scanning...';
+  try {
+    const result = await api(`/api/attachments/${target.id}/ocr`, { method: 'POST' });
+    lastAttachmentOcrResult = result;
+    const p = result.parsed || {};
+    const items = Array.isArray(p.items) ? p.items : [];
+    const itemsTableHtml = items.length
+      ? `
+        <div class="table-wrap" style="margin-top: 8px; max-height: 220px; overflow: auto;">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Suggested Account</th>
+                <th class="num">Qty</th>
+                <th class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items
+                .map(
+                  (it) => `
+                  <tr>
+                    <td>${escapeHtml(it.itemName)}</td>
+                    <td class="muted" title="${escapeHtml(it.matchReason || '')}">
+                      ${escapeHtml(it.suggestedAccountCode ? `${it.suggestedAccountCode} ${it.suggestedAccountName}` : '—')}
+                    </td>
+                    <td class="num">${escapeHtml(String(it.quantity))}</td>
+                    <td class="num money">${formatCents(it.lineTotalCents)}</td>
+                  </tr>
+                `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+      : '';
+
+    const prefillBtnHtml = hasPerm('journal.create')
+      ? `<button type="button" class="btn btn-primary btn-sm" id="attachment-ocr-prefill-btn">Pre-fill New Expense</button>`
+      : '';
+
+    els.attachmentOcrPanel.innerHTML = `
+      <div class="ocr-banner-head">
+        <div class="ocr-banner-summary">${buildOcrSummaryPillsHtml(result)}</div>
+        ${prefillBtnHtml}
+      </div>
+      ${itemsTableHtml}
+      <details class="ocr-raw-details">
+        <summary>View raw OCR text</summary>
+        <pre class="ocr-raw-pre">${escapeHtml(result.rawText || '(No text extracted)')}</pre>
+      </details>
+    `;
+    els.attachmentOcrPanel.classList.remove('hidden');
+
+    const prefillBtn = document.getElementById('attachment-ocr-prefill-btn');
+    prefillBtn?.addEventListener('click', () => {
+      if (!lastAttachmentOcrResult) return;
+      viewingAttachment = null;
+      els.attachmentViewerBody.innerHTML = '';
+      els.attachmentViewerDialog.close();
+      applyOcrResultToExpenseForm(lastAttachmentOcrResult, null);
+      showToast('Pre-filled expense form from receipt OCR. Review and save when ready.', 'ok');
+    });
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    els.attachmentOcrBtn.disabled = false;
+    els.attachmentOcrBtn.textContent = 'Scan with OCR';
   }
 });
 

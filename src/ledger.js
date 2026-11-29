@@ -3008,6 +3008,76 @@ export function createLedger(db, options = {}) {
     };
   }
 
+  function getCategorizationHistory(ledgerId = null) {
+    const ledger = resolveLedger(ledgerId);
+    const norm = (val) =>
+      String(val || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9&\s'-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const itemRows = db
+      .prepare(`
+        SELECT
+          ri.item_name AS itemName,
+          ri.account_id AS accountId,
+          COUNT(*) AS useCount,
+          MAX(je.id) AS lastEntryId
+        FROM receipt_items ri
+        JOIN journal_entries je ON je.id = ri.entry_id
+        JOIN accounts a ON a.id = ri.account_id
+        WHERE je.ledger_id = ?
+          AND je.voided_by_entry_id IS NULL
+          AND je.entry_type = 'standard'
+          AND a.type = 'expense'
+          AND a.is_system = 0
+        GROUP BY LOWER(TRIM(ri.item_name)), ri.account_id
+        ORDER BY useCount DESC, lastEntryId DESC
+      `)
+      .all(ledger.id);
+
+    const itemAccounts = new Map();
+    for (const row of itemRows) {
+      const key = norm(row.itemName);
+      if (key && !itemAccounts.has(key)) {
+        itemAccounts.set(key, Number(row.accountId));
+      }
+    }
+
+    const merchantRows = db
+      .prepare(`
+        SELECT
+          je.merchant AS merchant,
+          jl.account_id AS accountId,
+          COUNT(*) AS useCount,
+          MAX(je.id) AS lastEntryId
+        FROM journal_entries je
+        JOIN journal_lines jl ON jl.entry_id = je.id
+        JOIN accounts a ON a.id = jl.account_id
+        WHERE je.ledger_id = ?
+          AND je.merchant != ''
+          AND je.voided_by_entry_id IS NULL
+          AND je.entry_type = 'standard'
+          AND jl.debit_cents > 0
+          AND a.type = 'expense'
+          AND a.is_system = 0
+        GROUP BY LOWER(TRIM(je.merchant)), jl.account_id
+        ORDER BY useCount DESC, lastEntryId DESC
+      `)
+      .all(ledger.id);
+
+    const merchantAccounts = new Map();
+    for (const row of merchantRows) {
+      const key = norm(row.merchant);
+      if (key && !merchantAccounts.has(key)) {
+        merchantAccounts.set(key, Number(row.accountId));
+      }
+    }
+
+    return { itemAccounts, merchantAccounts };
+  }
+
   return {
     resolveLedger,
     listLedgers,
@@ -3024,6 +3094,7 @@ export function createLedger(db, options = {}) {
     addEntryAttachment,
     getEntryAttachment,
     deleteEntryAttachment,
+    getCategorizationHistory,
     voidJournalEntry,
     listJournalEntries,
     getAccountLedger,

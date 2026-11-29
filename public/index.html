@@ -243,6 +243,24 @@
               </label>
             </div>
 
+            <!-- OCR Scan Review Banner (shown after scanning a receipt) -->
+            <div id="ocr-review-banner" class="ocr-banner hidden" role="status" aria-live="polite">
+              <div class="ocr-banner-head">
+                <div class="ocr-banner-summary" id="ocr-review-summary"></div>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  id="ocr-review-dismiss"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <details class="ocr-raw-details">
+                <summary>View raw OCR text</summary>
+                <pre id="ocr-review-raw" class="ocr-raw-pre"></pre>
+              </details>
+            </div>
+
             <!-- Itemized Receipt Lines (Expense mode only when "Itemize receipt" is checked) -->
             <div id="receipt-items-section" class="hidden" style="margin-bottom: 14px;">
               <div class="table-wrap">
@@ -276,8 +294,19 @@
               </div>
             </div>
 
-            <!-- Optional Receipt Image / PDF Attachments -->
+            <!-- Optional Receipt Image / PDF Attachments & OCR -->
             <div class="tx-attach-row" id="tx-attach-row">
+              <span id="tx-ocr-wrap">
+                <button type="button" class="btn btn-ocr btn-sm" id="tx-ocr-btn">
+                  Scan Receipt (OCR)
+                </button>
+                <input
+                  id="tx-ocr-file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                  class="sr-only"
+                />
+              </span>
               <label for="tx-receipt-files" class="btn btn-ghost btn-sm tx-attach-btn">
                 + Attach Receipt (Image / PDF)
               </label>
@@ -289,7 +318,7 @@
                 class="sr-only"
               />
               <span class="muted" style="font-size: 12px;">
-                JPG, PNG, WebP, GIF, or PDF (max 10 MB each)
+                JPG, PNG, WebP, GIF, or PDF (max 10 MB) — OCR runs locally
               </span>
               <div id="tx-queued-files" class="attachment-chips"></div>
             </div>
@@ -781,6 +810,13 @@
           <p class="muted" id="attachment-viewer-meta">—</p>
         </div>
         <div class="card-header-actions">
+          <button
+            type="button"
+            class="btn btn-ocr btn-sm"
+            id="attachment-ocr-btn"
+          >
+            Scan with OCR
+          </button>
           <a
             id="attachment-open-tab-link"
             href="#"
@@ -810,6 +846,7 @@
       </div>
 
       <div id="attachment-viewer-body" class="attachment-viewer-body"></div>
+      <div id="attachment-ocr-panel" class="ocr-banner hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
     </dialog>
 
     <!-- Void / Reverse Journal Entry Modal -->
