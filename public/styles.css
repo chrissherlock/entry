@@ -1802,6 +1802,76 @@ select:disabled {
   word-break: break-word;
 }
 
+.acc-archived-row {
+  opacity: 0.62;
+  background: #fafafa;
+}
+
+.ledger-table .row-actions {
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.ledger-table .row-actions .btn-sm,
+.ledger-table .row-actions .btn-danger-sm {
+  padding: 4px 7px;
+  font-size: 11.5px;
+}
+
+.acc-subtype-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.badge-contra {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.badge-archived {
+  background: #f3f4f6;
+  color: #6b7280;
+  border: 1px solid #d1d5db;
+}
+
+.badge-dept {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eef2ff;
+  color: #4338ca;
+  border: 1px solid #c7d2fe;
+  margin-left: 6px;
+}
+
+.departments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.department-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  flex-wrap: wrap;
+}
+
+.department-row.is-archived {
+  opacity: 0.62;
+}
+
 .empty-state {
   text-align: center;
   padding: 32px 16px;

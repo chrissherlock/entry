@@ -1,7 +1,12 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { DEFAULT_ACCOUNTS } from './db.js';
+import {
+  ACCOUNT_SUBTYPE_LABELS,
+  ACCOUNT_SUBTYPES_BY_TYPE,
+  CASH_FLOW_BUCKETS,
+  DEFAULT_ACCOUNTS,
+} from './db.js';
 import {
   createLedger,
   detectAttachmentMimeType,
@@ -133,11 +138,18 @@ export function createApp(db) {
     const openingBalances = ledger.getOpeningBalances(activeId);
     const journalEntries = ledger.listJournalEntries(activeId);
     const fiscalCloses = ledger.listFiscalCloses(activeId);
+    const departments = ledger.listDepartments(activeId);
     const ledgers = ledger.listLedgers();
     return {
       user,
       ledgers,
       ...summary,
+      departments,
+      accountMeta: {
+        subtypesByType: ACCOUNT_SUBTYPES_BY_TYPE,
+        subtypeLabels: ACCOUNT_SUBTYPE_LABELS,
+        cashFlowBuckets: CASH_FLOW_BUCKETS,
+      },
       openingBalances,
       journalEntries,
       fiscalCloses,
@@ -513,6 +525,37 @@ export function createApp(db) {
   app.delete('/api/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const result = ledger.deleteAccount(req.params.id, ledgerId);
+    res.json({
+      ...result,
+      ...buildStatePayload(ledgerId, req.user),
+    });
+  });
+
+  app.get('/api/departments', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({ departments: ledger.listDepartments(getLedgerId(req)) });
+  });
+
+  app.post('/api/departments', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const department = ledger.createDepartment(req.body ?? {}, ledgerId);
+    res.status(201).json({
+      department,
+      ...buildStatePayload(department.ledgerId, req.user),
+    });
+  });
+
+  app.patch('/api/departments/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const department = ledger.updateDepartment(req.params.id, req.body ?? {}, ledgerId);
+    res.json({
+      department,
+      ...buildStatePayload(department.ledgerId, req.user),
+    });
+  });
+
+  app.delete('/api/departments/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = ledger.deleteDepartment(req.params.id, ledgerId);
     res.json({
       ...result,
       ...buildStatePayload(ledgerId, req.user),

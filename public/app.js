@@ -51,6 +51,8 @@ let state = {
   ledgers: [],
   activeLedger: null,
   accounts: [],
+  departments: [],
+  accountMeta: null,
   totals: null,
   openingBalances: { entry: null, balances: [] },
   journalEntries: [],
@@ -116,6 +118,8 @@ const els = {
   txCreditLabel: document.getElementById('tx-credit-label'),
   txDebitAccount: document.getElementById('tx-debit-account'),
   txCreditAccount: document.getElementById('tx-credit-account'),
+  txDepartmentWrap: document.getElementById('tx-department-wrap'),
+  txDepartment: document.getElementById('tx-department'),
   txItemizeWrap: document.getElementById('tx-itemize-wrap'),
   txItemizeToggle: document.getElementById('tx-itemize-toggle'),
   ocrReviewBanner: document.getElementById('ocr-review-banner'),
@@ -162,11 +166,20 @@ const els = {
   addAccountCard: document.getElementById('add-account-card'),
   accountForm: document.getElementById('account-form'),
   accType: document.getElementById('acc-type'),
+  accSubtype: document.getElementById('acc-subtype'),
+  accCashflow: document.getElementById('acc-cashflow'),
+  accContra: document.getElementById('acc-contra'),
+  accNoncashWrap: document.getElementById('acc-noncash-wrap'),
+  accNoncash: document.getElementById('acc-noncash'),
   accParent: document.getElementById('acc-parent'),
+  accountsShowArchived: document.getElementById('accounts-show-archived'),
   accountsTbody: document.getElementById('accounts-tbody'),
   tbTotalDebit: document.getElementById('tb-total-debit'),
   tbTotalCredit: document.getElementById('tb-total-credit'),
   tbStatus: document.getElementById('tb-status'),
+  departmentsCard: document.getElementById('departments-card'),
+  departmentForm: document.getElementById('department-form'),
+  departmentsList: document.getElementById('departments-list'),
   // Edit account modal
   editAccountDialog: document.getElementById('edit-account-dialog'),
   closeEditAccountDialog: document.getElementById('close-edit-account-dialog'),
@@ -175,12 +188,20 @@ const els = {
   editAccId: document.getElementById('edit-acc-id'),
   editAccCode: document.getElementById('edit-acc-code'),
   editAccName: document.getElementById('edit-acc-name'),
+  editAccSubtype: document.getElementById('edit-acc-subtype'),
+  editAccCashflow: document.getElementById('edit-acc-cashflow'),
+  editAccContra: document.getElementById('edit-acc-contra'),
+  editAccNoncashWrap: document.getElementById('edit-acc-noncash-wrap'),
+  editAccNoncash: document.getElementById('edit-acc-noncash'),
+  editAccActive: document.getElementById('edit-acc-active'),
   editAccParent: document.getElementById('edit-acc-parent'),
   saveEditAccountBtn: document.getElementById('save-edit-account-btn'),
   // Journal ledger tab
   journalList: document.getElementById('journal-list'),
   journalFilterCount: document.getElementById('journal-filter-count'),
   journalFilterAccount: document.getElementById('journal-filter-account'),
+  journalFilterDepartmentWrap: document.getElementById('journal-filter-department-wrap'),
+  journalFilterDepartment: document.getElementById('journal-filter-department'),
   journalFilterType: document.getElementById('journal-filter-type'),
   journalFilterFrom: document.getElementById('journal-filter-from'),
   journalFilterTo: document.getElementById('journal-filter-to'),
@@ -399,13 +420,40 @@ function renderUserControls() {
 function formatAccountOptionLabel(acc) {
   const depth = Number(acc.depth || 0);
   const indent = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}↳ ` : '';
-  return `${indent}${acc.code} ${acc.name}`;
+  const archivedNote = acc.isActive === false ? ' (Archived)' : '';
+  const contraNote = acc.isContra ? ' [Contra]' : '';
+  return `${indent}${acc.code} ${acc.name}${contraNote}${archivedNote}`;
+}
+
+function populateSubtypeSelect(selectEl, accountType, selectedValue = '') {
+  if (!selectEl) return;
+  const subtypes = state.accountMeta?.subtypesByType?.[accountType] || [];
+  const labels = state.accountMeta?.subtypeLabels || {};
+  const opts = subtypes.map((st) => {
+    const label = labels[st] || st;
+    const isSel = selectedValue && st === selectedValue ? 'selected' : '';
+    return `<option value="${escapeHtml(st)}" ${isSel}>${escapeHtml(label)}</option>`;
+  });
+  selectEl.innerHTML = opts.join('');
+  if (selectedValue && subtypes.includes(selectedValue)) {
+    selectEl.value = selectedValue;
+  } else if (subtypes.length > 0) {
+    // Pick natural default per type
+    const defaults = {
+      asset: 'current_asset',
+      liability: 'current_liability',
+      equity: 'paid_in_capital',
+      income: 'operating_revenue',
+      expense: 'operating_expense',
+    };
+    selectEl.value = subtypes.includes(defaults[accountType]) ? defaults[accountType] : subtypes[0];
+  }
 }
 
 function populateParentAccountSelect(selectEl, accountType, excludeIds = new Set(), selectedId = '') {
   if (!selectEl) return;
   const candidates = state.accounts.filter(
-    (a) => !a.isSystem && a.type === accountType && !excludeIds.has(a.id)
+    (a) => !a.isSystem && a.isActive !== false && a.type === accountType && !excludeIds.has(a.id)
   );
   const opts = ['<option value="">None (Top-level account)</option>'];
   for (const acc of candidates) {
@@ -416,8 +464,10 @@ function populateParentAccountSelect(selectEl, accountType, excludeIds = new Set
   selectEl.innerHTML = opts.join('');
 }
 
-function buildGroupedAccountOptions(preferredTypes = null, selectedId = '') {
-  const nonSystem = state.accounts.filter((a) => !a.isSystem);
+function buildGroupedAccountOptions(preferredTypes = null, selectedId = '', { includeArchived = false } = {}) {
+  const nonSystem = state.accounts.filter(
+    (a) => !a.isSystem && (includeArchived || a.isActive !== false || String(a.id) === String(selectedId))
+  );
   const orderedGroups = preferredTypes
     ? [
         ...preferredTypes,
@@ -796,7 +846,7 @@ function isItemizedExpenseMode() {
 }
 
 function defaultExpenseAccountId() {
-  const acc = state.accounts.find((a) => !a.isSystem && a.type === 'expense');
+  const acc = state.accounts.find((a) => !a.isSystem && a.isActive !== false && a.type === 'expense');
   return acc ? String(acc.id) : '';
 }
 
@@ -967,16 +1017,37 @@ function renderQuickTxForm() {
   els.txDebitAccount.innerHTML = buildGroupedAccountOptions(cfg.debitPreferred, prevDebit);
   els.txCreditAccount.innerHTML = buildGroupedAccountOptions(cfg.creditPreferred, prevCredit);
 
+  // Show Cost Center / Tag selector only when the ledger has active departments/tags
+  const activeDepts = (state.departments || []).filter((d) => d.isActive);
+  if (els.txDepartmentWrap && els.txDepartment) {
+    const prevDept = els.txDepartment.value;
+    els.txDepartmentWrap.classList.toggle('hidden', activeDepts.length === 0);
+    els.txDepartment.innerHTML = [
+      '<option value="">None</option>',
+      ...activeDepts.map(
+        (d) =>
+          `<option value="${d.id}">${escapeHtml(d.code ? `${d.code} · ${d.name}` : d.name)}</option>`
+      ),
+    ].join('');
+    if (prevDept && activeDepts.some((d) => String(d.id) === String(prevDept))) {
+      els.txDepartment.value = prevDept;
+    }
+  }
+
   // Pick sensible defaults if current selection doesn't match preferred types
-  const debitAcc = state.accounts.find((a) => String(a.id) === els.txDebitAccount.value);
+  const debitAcc = state.accounts.find(
+    (a) => String(a.id) === els.txDebitAccount.value && a.isActive !== false
+  );
   if (!debitAcc || !cfg.debitPreferred.includes(debitAcc.type)) {
     const defDebit = state.accounts.find(
-      (a) => !a.isSystem && cfg.debitPreferred.includes(a.type)
+      (a) => !a.isSystem && a.isActive !== false && cfg.debitPreferred.includes(a.type)
     );
     if (defDebit) els.txDebitAccount.value = String(defDebit.id);
   }
 
-  const creditAcc = state.accounts.find((a) => String(a.id) === els.txCreditAccount.value);
+  const creditAcc = state.accounts.find(
+    (a) => String(a.id) === els.txCreditAccount.value && a.isActive !== false
+  );
   if (
     !creditAcc ||
     !cfg.creditPreferred.includes(creditAcc.type) ||
@@ -986,9 +1057,13 @@ function renderQuickTxForm() {
       state.accounts.find(
         (a) =>
           !a.isSystem &&
+          a.isActive !== false &&
           cfg.creditPreferred.includes(a.type) &&
           (itemized || String(a.id) !== els.txDebitAccount.value)
-      ) || state.accounts.find((a) => !a.isSystem && String(a.id) !== els.txDebitAccount.value);
+      ) ||
+      state.accounts.find(
+        (a) => !a.isSystem && a.isActive !== false && String(a.id) !== els.txDebitAccount.value
+      );
     if (defCredit) els.txCreditAccount.value = String(defCredit.id);
   }
 
@@ -1143,6 +1218,7 @@ function renderEntryCard(entry) {
         <td class="code">${escapeHtml(line.accountCode)}</td>
         <td>
           ${escapeHtml(line.accountName)}
+          ${line.departmentName ? `<span class="badge-dept">${escapeHtml(line.departmentCode ? `${line.departmentCode} · ${line.departmentName}` : line.departmentName)}</span>` : ''}
           ${line.memo ? `<span class="muted"> — ${escapeHtml(line.memo)}</span>` : ''}
         </td>
         <td class="num money">${line.debitCents ? formatCents(line.debitCents) : ''}</td>
@@ -1410,7 +1486,12 @@ function renderOpeningForm() {
   const rows = [];
 
   for (const type of visibleGroups) {
-    const accounts = state.accounts.filter((a) => a.type === type && !a.isSystem);
+    const accounts = state.accounts.filter(
+      (a) =>
+        a.type === type &&
+        !a.isSystem &&
+        (a.isActive !== false || draftOpeningAmounts.has(a.id))
+    );
     if (accounts.length === 0) continue;
 
     rows.push(`<tr class="group-row"><td colspan="6">${GROUP_LABELS[type]}</td></tr>`);
@@ -1456,6 +1537,56 @@ function openOpeningBalancesDialog() {
   els.openingDialog.showModal();
 }
 
+function renderDepartments() {
+  if (!els.departmentsCard || !els.departmentsList) return;
+  const canManage = hasPerm('accounts.manage');
+  if (els.departmentForm) {
+    els.departmentForm.classList.toggle('hidden', !canManage);
+  }
+  const list = state.departments || [];
+  if (!list.length) {
+    els.departmentsList.innerHTML = `
+      <div class="muted" style="font-size: 13px;">
+        No cost centers or tags created yet. Add one above if you want to tag transactions across accounts (e.g., Household, Work, Store #1).
+      </div>
+    `;
+    return;
+  }
+
+  els.departmentsList.innerHTML = list
+    .map((d) => {
+      const codeBit = d.code ? `<span class="code">${escapeHtml(d.code)}</span> ` : '';
+      const statusTag = d.isActive
+        ? ''
+        : '<span class="badge badge-archived">Archived</span>';
+      const usageNote = `<span class="muted" style="font-size: 12px;">${d.usageCount} line${d.usageCount === 1 ? '' : 's'}</span>`;
+      const descNote = d.description
+        ? `<span class="muted" style="font-size: 12px;"> · ${escapeHtml(d.description)}</span>`
+        : '';
+      const toggleBtn = canManage
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-toggle-dept-active="${d.id}" data-next-active="${d.isActive ? '0' : '1'}">${d.isActive ? 'Archive' : 'Restore'}</button>`
+        : '';
+      const delBtn =
+        canManage && d.usageCount === 0
+          ? `<button type="button" class="btn-danger-sm" data-delete-dept="${d.id}">Delete</button>`
+          : '';
+      return `
+        <div class="department-row ${d.isActive ? '' : 'is-archived'}">
+          <div>
+            ${codeBit}<strong>${escapeHtml(d.name)}</strong> ${statusTag}
+            ${descNote}
+          </div>
+          <div class="row-actions">
+            ${usageNote}
+            ${toggleBtn}
+            ${delBtn}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
 function renderAccountsTable() {
   if (els.openOpeningBtn) {
     els.openOpeningBtn.textContent = state.openingBalances.entry
@@ -1465,15 +1596,37 @@ function renderAccountsTable() {
   if (els.accParent && els.accType) {
     populateParentAccountSelect(els.accParent, els.accType.value, new Set(), els.accParent.value);
   }
+  if (els.accSubtype && els.accType) {
+    const prevSubtype = els.accSubtype.value;
+    populateSubtypeSelect(els.accSubtype, els.accType.value, prevSubtype);
+  }
+  if (els.accNoncashWrap && els.accType) {
+    els.accNoncashWrap.classList.toggle('hidden', els.accType.value !== 'expense');
+  }
 
   const canManageAccounts = hasPerm('accounts.manage');
-  const rows = state.accounts.map((acc) => {
+  const showArchived = Boolean(els.accountsShowArchived?.checked);
+  const visibleAccounts = state.accounts.filter(
+    (acc) => showArchived || acc.isActive !== false
+  );
+
+  const rows = visibleAccounts.map((acc) => {
     const hasActivity = acc.debitCents > 0 || acc.creditCents > 0;
     const hasChildren = Boolean(acc.hasChildren);
     const depth = Number(acc.depth || 0);
+    const isArchived = acc.isActive === false;
     const systemTag = acc.isSystem ? '<span class="badge badge-system">System</span>' : '';
     const subCountTag = hasChildren
       ? `<span class="badge badge-system">${acc.childCount} sub</span>`
+      : '';
+    const contraTag = acc.isContra
+      ? `<span class="badge badge-contra" title="Contra account (${acc.normalSide.toUpperCase()} normal balance)">Contra (${acc.normalSide === 'debit' ? 'DR' : 'CR'})</span>`
+      : '';
+    const nonCashTag = acc.isNonCash
+      ? '<span class="badge badge-system" title="Non-cash expense added back on Cash Flow Statement">Non-cash</span>'
+      : '';
+    const archivedTag = isArchived
+      ? '<span class="badge badge-archived">Archived</span>'
       : '';
     const branchHtml =
       depth > 0
@@ -1492,10 +1645,15 @@ function renderAccountsTable() {
         ? ''
         : `<button type="button" class="btn btn-ghost btn-sm" data-edit-account="${acc.id}">Edit</button>`;
 
+    const archiveBtn =
+      acc.isSystem || !canManageAccounts
+        ? ''
+        : `<button type="button" class="btn btn-ghost btn-sm" data-toggle-account-active="${acc.id}" data-next-active="${isArchived ? '1' : '0'}">${isArchived ? 'Restore' : 'Archive'}</button>`;
+
     const deleteDisabledReason = hasChildren
       ? 'Move or delete sub-accounts before deleting this parent account'
       : hasActivity
-        ? 'Clear entries using this account before deleting'
+        ? 'Used in journal entries — use Archive instead'
         : '';
     const deleteBtn =
       acc.isSystem || !canManageAccounts
@@ -1507,8 +1665,12 @@ function renderAccountsTable() {
              ${deleteDisabledReason ? `disabled title="${escapeHtml(deleteDisabledReason)}"` : ''}
            >Delete</button>`;
 
+    const rowClasses = [];
+    if (hasChildren) rowClasses.push('acc-parent-row');
+    if (isArchived) rowClasses.push('acc-archived-row');
+
     return `
-      <tr class="${hasChildren ? 'acc-parent-row' : ''}">
+      <tr class="${rowClasses.join(' ')}">
         <td class="code">${escapeHtml(acc.code)}</td>
         <td>
           <div class="acc-tree-cell">
@@ -1519,10 +1681,13 @@ function renderAccountsTable() {
               data-view-account-ledger="${acc.id}"
               title="View full ledger register for ${escapeHtml(acc.code)} ${escapeHtml(acc.fullPath || acc.name)}"
             >${escapeHtml(acc.name)}</button>
-            ${systemTag}${subCountTag}
+            ${systemTag}${subCountTag}${contraTag}${nonCashTag}${archivedTag}
           </div>
         </td>
-        <td><span class="badge badge-${acc.type}">${acc.type}</span></td>
+        <td>
+          <span class="badge badge-${acc.type}">${acc.type}</span>
+          ${acc.subtypeLabel ? `<span class="acc-subtype-sub">${escapeHtml(acc.subtypeLabel)}</span>` : ''}
+        </td>
         <td class="num money">${displayDebit ? formatCents(displayDebit) : '—'}</td>
         <td class="num money">${displayCredit ? formatCents(displayCredit) : '—'}</td>
         <td class="num money">
@@ -1535,6 +1700,7 @@ function renderAccountsTable() {
               Ledger
             </button>
             ${editBtn}
+            ${archiveBtn}
             ${deleteBtn}
           </div>
         </td>
@@ -1549,6 +1715,8 @@ function renderAccountsTable() {
     els.tbTotalCredit.textContent = formatCents(state.totals.totalCreditCents);
     els.tbStatus.textContent = state.totals.isTrialBalanceBalanced ? 'Balanced' : 'Unbalanced';
   }
+
+  renderDepartments();
 }
 
 function populateJournalAccountFilter() {
@@ -1574,8 +1742,28 @@ function populateJournalAccountFilter() {
   }
 }
 
+function populateJournalDepartmentFilter() {
+  if (!els.journalFilterDepartment || !els.journalFilterDepartmentWrap) return;
+  const depts = state.departments || [];
+  els.journalFilterDepartmentWrap.classList.toggle('hidden', depts.length === 0);
+  const prev = els.journalFilterDepartment.value;
+  els.journalFilterDepartment.innerHTML = [
+    '<option value="">All Tags</option>',
+    ...depts.map(
+      (d) =>
+        `<option value="${d.id}">${escapeHtml(d.code ? `${d.code} · ${d.name}` : d.name)}${d.isActive ? '' : ' (Archived)'}</option>`
+    ),
+  ].join('');
+  if (prev && depts.some((d) => String(d.id) === String(prev))) {
+    els.journalFilterDepartment.value = prev;
+  } else {
+    els.journalFilterDepartment.value = '';
+  }
+}
+
 function renderJournalLedger() {
   populateJournalAccountFilter();
+  populateJournalDepartmentFilter();
 
   const totalCount = state.journalEntries.length;
   if (!totalCount) {
@@ -1589,6 +1777,7 @@ function renderJournalLedger() {
   }
 
   const accFilter = els.journalFilterAccount?.value || '';
+  const deptFilter = els.journalFilterDepartment?.value || '';
   const typeFilter = els.journalFilterType?.value || '';
   const fromDate = els.journalFilterFrom?.value || '';
   const toDate = els.journalFilterTo?.value || '';
@@ -1607,6 +1796,9 @@ function renderJournalLedger() {
     if (matchAccountIds) {
       if (!entry.lines.some((l) => matchAccountIds.has(l.accountId))) return false;
     }
+    if (deptFilter) {
+      if (!entry.lines.some((l) => String(l.departmentId) === String(deptFilter))) return false;
+    }
     if (typeFilter && entry.entryType !== typeFilter) return false;
     if (hideVoided && entry.isVoided) return false;
 
@@ -1623,7 +1815,13 @@ function renderJournalLedger() {
         entry.voidReason || '',
         entry.createdBy?.username || '',
         entry.createdBy?.displayName || '',
-        ...entry.lines.flatMap((l) => [l.accountCode, l.accountName, l.memo || '']),
+        ...entry.lines.flatMap((l) => [
+          l.accountCode,
+          l.accountName,
+          l.memo || '',
+          l.departmentCode || '',
+          l.departmentName || '',
+        ]),
         ...(entry.receiptItems || []).flatMap((it) => [it.itemName, it.notes || '']),
       ]
         .join(' ')
@@ -1834,7 +2032,10 @@ function renderAccountLedgerTable() {
           ${escapeHtml(formatDateInZone(row.entryDate, state.user))}
         </td>
         <td>
-          <div class="al-entry-desc"><strong>${escapeHtml(row.description)}</strong></div>
+          <div class="al-entry-desc">
+            <strong>${escapeHtml(row.description)}</strong>
+            ${row.departmentName ? `<span class="badge-dept">${escapeHtml(row.departmentCode ? `${row.departmentCode} · ${row.departmentName}` : row.departmentName)}</span>` : ''}
+          </div>
           ${subBits.length ? `<div class="al-entry-sub">${escapeHtml(subBits.join(' · '))}</div>` : ''}
           ${alReceiptHtml}
           ${alAttachmentsHtml}
@@ -1960,6 +2161,7 @@ function resetLocalFormsForSystemSwitch() {
   els.openingDescription.value = 'Opening Balances';
   els.toggleAllTypes.checked = false;
   if (els.journalFilterAccount) els.journalFilterAccount.value = '';
+  if (els.journalFilterDepartment) els.journalFilterDepartment.value = '';
   if (els.journalFilterType) els.journalFilterType.value = '';
   if (els.journalFilterFrom) els.journalFilterFrom.value = '';
   if (els.journalFilterTo) els.journalFilterTo.value = '';
@@ -2202,6 +2404,8 @@ els.quickTxForm.addEventListener('submit', async (e) => {
   const merchant = currentTxMode === 'expense' ? (els.txMerchant?.value || '').trim() : '';
   const receiptNumber =
     currentTxMode === 'expense' ? (els.txReceiptNumber?.value || '').trim() : '';
+  const rawDeptId = els.txDepartment?.value || '';
+  const departmentId = rawDeptId ? Number(rawDeptId) : null;
 
   if (isItemizedExpenseMode()) {
     const paidFromAccountId = Number(els.txCreditAccount.value);
@@ -2262,6 +2466,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
           receiptNumber,
           description,
           paidFromAccountId,
+          departmentId,
           items,
         }),
       });
@@ -2321,8 +2526,18 @@ els.quickTxForm.addEventListener('submit', async (e) => {
         merchant,
         receiptNumber,
         lines: [
-          { accountId: debitAccountId, debitCents: parsed.cents, creditCents: 0 },
-          { accountId: creditAccountId, debitCents: 0, creditCents: parsed.cents },
+          {
+            accountId: debitAccountId,
+            debitCents: parsed.cents,
+            creditCents: 0,
+            departmentId: currentTxMode === 'expense' || currentTxMode === 'transfer' ? departmentId : null,
+          },
+          {
+            accountId: creditAccountId,
+            debitCents: 0,
+            creditCents: parsed.cents,
+            departmentId: currentTxMode === 'income' ? departmentId : null,
+          },
         ],
       }),
     });
@@ -2639,6 +2854,7 @@ for (const el of [
 els.journalFilterSearch?.addEventListener('input', renderJournalLedger);
 els.journalFilterClear?.addEventListener('click', () => {
   if (els.journalFilterAccount) els.journalFilterAccount.value = '';
+  if (els.journalFilterDepartment) els.journalFilterDepartment.value = '';
   if (els.journalFilterType) els.journalFilterType.value = '';
   if (els.journalFilterFrom) els.journalFilterFrom.value = '';
   if (els.journalFilterTo) els.journalFilterTo.value = '';
@@ -3053,19 +3269,48 @@ els.openingForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Add / Edit / Delete Account listeners
+// Add / Edit / Archive / Delete Account & Cost Center listeners
+els.journalFilterDepartment?.addEventListener('change', renderJournalLedger);
+
+els.accountsShowArchived?.addEventListener('change', renderAccountsTable);
+
 els.accType?.addEventListener('change', () => {
-  populateParentAccountSelect(els.accParent, els.accType.value, new Set(), '');
+  const nextType = els.accType.value;
+  populateParentAccountSelect(els.accParent, nextType, new Set(), '');
+  populateSubtypeSelect(els.accSubtype, nextType, '');
+  if (els.accNoncashWrap) {
+    els.accNoncashWrap.classList.toggle('hidden', nextType !== 'expense');
+  }
+  if (els.accNoncash && nextType !== 'expense') {
+    els.accNoncash.checked = false;
+  }
+  if (els.accContra) {
+    els.accContra.checked =
+      els.accSubtype?.value === 'treasury_stock' || els.accSubtype?.value === 'dividends_draws';
+  }
+});
+
+els.accSubtype?.addEventListener('change', () => {
+  if (els.accContra) {
+    if (els.accSubtype.value === 'treasury_stock' || els.accSubtype.value === 'dividends_draws') {
+      els.accContra.checked = true;
+    }
+  }
 });
 
 els.accountForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const formData = new FormData(els.accountForm);
   const rawParent = formData.get('parentAccountId');
+  const rawCashFlow = formData.get('cashFlowBucket');
   const payload = {
     code: formData.get('code'),
     name: formData.get('name'),
     type: formData.get('type'),
+    subtype: formData.get('subtype') || '',
+    cashFlowBucket: rawCashFlow || '',
+    isContra: Boolean(els.accContra?.checked),
+    isNonCash: Boolean(els.accNoncash?.checked),
     parentAccountId: rawParent ? Number(rawParent) : null,
   };
 
@@ -3093,6 +3338,14 @@ function openEditAccountDialog(accountId) {
   els.editAccId.value = String(acc.id);
   els.editAccCode.value = acc.code;
   els.editAccName.value = acc.name;
+  populateSubtypeSelect(els.editAccSubtype, acc.type, acc.subtype);
+  if (els.editAccCashflow) els.editAccCashflow.value = acc.cashFlowBucket || 'none';
+  if (els.editAccContra) els.editAccContra.checked = Boolean(acc.isContra);
+  if (els.editAccNoncashWrap) {
+    els.editAccNoncashWrap.classList.toggle('hidden', acc.type !== 'expense');
+  }
+  if (els.editAccNoncash) els.editAccNoncash.checked = Boolean(acc.isNonCash);
+  if (els.editAccActive) els.editAccActive.checked = acc.isActive !== false;
   const excludeIds = new Set([acc.id, ...(acc.descendantIds || [])]);
   populateParentAccountSelect(
     els.editAccParent,
@@ -3118,6 +3371,11 @@ els.editAccountForm?.addEventListener('submit', async (e) => {
   const payload = {
     code: els.editAccCode.value.trim(),
     name: els.editAccName.value.trim(),
+    subtype: els.editAccSubtype?.value || '',
+    cashFlowBucket: els.editAccCashflow?.value || '',
+    isContra: Boolean(els.editAccContra?.checked),
+    isNonCash: Boolean(els.editAccNoncash?.checked),
+    isActive: Boolean(els.editAccActive?.checked),
     parentAccountId: rawParent ? Number(rawParent) : null,
   };
   els.saveEditAccountBtn.disabled = true;
@@ -3150,6 +3408,24 @@ els.accountsTbody.addEventListener('click', async (e) => {
     return;
   }
 
+  const archiveBtn = e.target.closest('button[data-toggle-account-active]');
+  if (archiveBtn) {
+    const accountId = Number(archiveBtn.dataset.toggleAccountActive);
+    const nextActive = archiveBtn.dataset.nextActive === '1';
+    try {
+      const data = await api(ledgerUrl(`/api/accounts/${accountId}`), {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      state = data;
+      renderAll();
+      showToast(nextActive ? 'Account restored.' : 'Account archived.', 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+    return;
+  }
+
   const btn = e.target.closest('button[data-delete-account]');
   if (!btn) return;
 
@@ -3160,6 +3436,61 @@ els.accountsTbody.addEventListener('click', async (e) => {
     state = data;
     renderAll();
     showToast('Account deleted.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+// Cost Centers & Tags listeners
+els.departmentForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(els.departmentForm);
+  const payload = {
+    code: fd.get('code'),
+    name: fd.get('name'),
+    description: fd.get('description'),
+  };
+  try {
+    const data = await api(ledgerUrl('/api/departments'), {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    els.departmentForm.reset();
+    state = data;
+    renderAll();
+    showToast(`Added tag "${payload.name}".`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+els.departmentsList?.addEventListener('click', async (e) => {
+  const toggleBtn = e.target.closest('button[data-toggle-dept-active]');
+  if (toggleBtn) {
+    const id = Number(toggleBtn.dataset.toggleDeptActive);
+    const nextActive = toggleBtn.dataset.nextActive === '1';
+    try {
+      const data = await api(ledgerUrl(`/api/departments/${id}`), {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      state = data;
+      renderAll();
+      showToast(nextActive ? 'Tag restored.' : 'Tag archived.', 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+    return;
+  }
+
+  const delBtn = e.target.closest('button[data-delete-dept]');
+  if (!delBtn) return;
+  const id = Number(delBtn.dataset.deleteDept);
+  try {
+    const data = await api(ledgerUrl(`/api/departments/${id}`), { method: 'DELETE' });
+    state = data;
+    renderAll();
+    showToast('Tag deleted.', 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   }

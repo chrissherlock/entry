@@ -103,25 +103,240 @@ export function formatLocalTimestampWithOffset(utcIso, timeZone = DEFAULT_TIMEZO
   };
 }
 
+export const ACCOUNT_SUBTYPES_BY_TYPE = {
+  asset: [
+    'cash_bank',
+    'short_term_investment',
+    'current_asset',
+    'long_term_investment',
+    'ppe',
+    'intangible',
+    'other_asset',
+  ],
+  liability: ['current_liability', 'short_term_debt', 'long_term_liability'],
+  equity: [
+    'paid_in_capital',
+    'retained_earnings',
+    'aoci',
+    'treasury_stock',
+    'dividends_draws',
+  ],
+  income: ['operating_revenue', 'non_operating_revenue'],
+  expense: ['cogs', 'operating_expense', 'non_operating_expense'],
+};
+
+export const ACCOUNT_SUBTYPE_LABELS = {
+  cash_bank: 'Cash & Bank',
+  short_term_investment: 'Short-Term Investment',
+  current_asset: 'Current Asset',
+  long_term_investment: 'Long-Term Investment',
+  ppe: 'Property, Plant & Equipment',
+  intangible: 'Intangible Asset',
+  other_asset: 'Other Noncurrent Asset',
+  current_liability: 'Current Liability',
+  short_term_debt: 'Short-Term Debt / Loan',
+  long_term_liability: 'Noncurrent / Long-Term Liability',
+  paid_in_capital: 'Paid-In / Owner Capital',
+  retained_earnings: 'Retained Earnings',
+  aoci: 'Accumulated Other Comprehensive Income',
+  treasury_stock: 'Treasury Stock (Contra)',
+  dividends_draws: 'Dividends / Owner Draws (Contra)',
+  operating_revenue: 'Operating Revenue',
+  non_operating_revenue: 'Non-Operating Revenue & Gains',
+  cogs: 'Cost of Goods Sold (COGS)',
+  operating_expense: 'Operating Expense',
+  non_operating_expense: 'Non-Operating Expense & Losses',
+};
+
+export const CASH_FLOW_BUCKETS = ['cash', 'operating', 'investing', 'financing', 'none'];
+
+export function defaultNormalBalanceForType(type, isContra = false) {
+  const baseDebit = type === 'asset' || type === 'expense';
+  const debit = isContra ? !baseDebit : baseDebit;
+  return debit ? 'debit' : 'credit';
+}
+
+export function inferDefaultAccountTaxonomy({
+  type,
+  name = '',
+  code = '',
+  subtype = '',
+  isContra = null,
+  cashFlowBucket = '',
+  isNonCash = null,
+} = {}) {
+  const cleanType = String(type || '').toLowerCase();
+  const allowedSubtypes = ACCOUNT_SUBTYPES_BY_TYPE[cleanType] || [];
+  const lowerName = String(name || '').toLowerCase();
+  const cleanCode = String(code || '').trim();
+
+  let resolvedSubtype = allowedSubtypes.includes(subtype) ? subtype : '';
+  if (!resolvedSubtype) {
+    if (cleanType === 'asset') {
+      if (
+        /\b(?:cash|checking|cheque|savings|bank|petty\s+cash|undeposited)\b/.test(lowerName) ||
+        ['1000', '1100', '1200'].includes(cleanCode)
+      ) {
+        resolvedSubtype = 'cash_bank';
+      } else if (/\b(?:accumulated\s+depreciation|equipment|building|land|vehicle|furniture|property|plant|machinery)\b/.test(lowerName)) {
+        resolvedSubtype = 'ppe';
+      } else if (/\b(?:goodwill|patent|trademark|copyright|intangible)\b/.test(lowerName)) {
+        resolvedSubtype = 'intangible';
+      } else if (/\b(?:short[\s-]?term\s+invest|cd\b|marketable)\b/.test(lowerName)) {
+        resolvedSubtype = 'short_term_investment';
+      } else if (/\b(?:long[\s-]?term\s+invest)\b/.test(lowerName)) {
+        resolvedSubtype = 'long_term_investment';
+      } else {
+        resolvedSubtype = 'current_asset';
+      }
+    } else if (cleanType === 'liability') {
+      if (/\b(?:mortgage|long[\s-]?term|bonds?\s+payable|installment\s+loan|deferred\s+income\s+tax)\b/.test(lowerName)) {
+        resolvedSubtype = 'long_term_liability';
+      } else if (/\b(?:short[\s-]?term\s+loan|notes?\s+payable|current\s+portion|line\s+of\s+credit)\b/.test(lowerName)) {
+        resolvedSubtype = 'short_term_debt';
+      } else {
+        resolvedSubtype = 'current_liability';
+      }
+    } else if (cleanType === 'equity') {
+      if (cleanCode === RETAINED_EARNINGS_CODE || /\bretained\s+earnings\b/.test(lowerName)) {
+        resolvedSubtype = 'retained_earnings';
+      } else if (/\btreasury\s+stock\b/.test(lowerName)) {
+        resolvedSubtype = 'treasury_stock';
+      } else if (/\b(?:dividend|draw|drawing|distribution)\b/.test(lowerName)) {
+        resolvedSubtype = 'dividends_draws';
+      } else if (/\b(?:aoci|comprehensive\s+income)\b/.test(lowerName)) {
+        resolvedSubtype = 'aoci';
+      } else {
+        resolvedSubtype = 'paid_in_capital';
+      }
+    } else if (cleanType === 'income') {
+      if (/\b(?:interest\s+income|investment\s+income|dividend\s+income|gain\s+on)\b/.test(lowerName)) {
+        resolvedSubtype = 'non_operating_revenue';
+      } else {
+        resolvedSubtype = 'operating_revenue';
+      }
+    } else if (cleanType === 'expense') {
+      if (/\b(?:cogs|cost\s+of\s+goods|cost\s+of\s+sales)\b/.test(lowerName)) {
+        resolvedSubtype = 'cogs';
+      } else if (/\b(?:interest\s+expense|loss\s+on|lawsuit)\b/.test(lowerName)) {
+        resolvedSubtype = 'non_operating_expense';
+      } else {
+        resolvedSubtype = 'operating_expense';
+      }
+    }
+  }
+
+  let resolvedContra;
+  if (typeof isContra === 'boolean') {
+    resolvedContra = isContra;
+  } else if (isContra === 0 || isContra === 1) {
+    resolvedContra = Boolean(isContra);
+  } else {
+    resolvedContra =
+      resolvedSubtype === 'treasury_stock' ||
+      resolvedSubtype === 'dividends_draws' ||
+      /\b(?:accumulated\s+depreciation|accumulated\s+amortization|allowance\s+for\s+doubtful|sales\s+returns|sales\s+discounts|purchase\s+returns|purchase\s+discounts|treasury\s+stock|contra)\b/.test(
+        lowerName
+      );
+  }
+
+  const resolvedNormalBalance = defaultNormalBalanceForType(cleanType, resolvedContra);
+
+  let resolvedCashFlow = CASH_FLOW_BUCKETS.includes(cashFlowBucket) ? cashFlowBucket : '';
+  if (!resolvedCashFlow) {
+    if (cleanType === 'asset') {
+      if (resolvedSubtype === 'cash_bank') {
+        resolvedCashFlow = 'cash';
+      } else if (
+        resolvedSubtype === 'ppe' ||
+        resolvedSubtype === 'intangible' ||
+        resolvedSubtype === 'long_term_investment' ||
+        resolvedSubtype === 'short_term_investment'
+      ) {
+        resolvedCashFlow = 'investing';
+      } else {
+        resolvedCashFlow = 'operating';
+      }
+    } else if (cleanType === 'liability') {
+      if (resolvedSubtype === 'short_term_debt' || resolvedSubtype === 'long_term_liability') {
+        resolvedCashFlow = 'financing';
+      } else {
+        resolvedCashFlow = 'operating';
+      }
+    } else if (cleanType === 'equity') {
+      if (
+        resolvedSubtype === 'paid_in_capital' ||
+        resolvedSubtype === 'treasury_stock' ||
+        resolvedSubtype === 'dividends_draws'
+      ) {
+        resolvedCashFlow = 'financing';
+      } else {
+        resolvedCashFlow = 'none';
+      }
+    } else {
+      resolvedCashFlow = 'none';
+    }
+  }
+
+  let resolvedNonCash;
+  if (typeof isNonCash === 'boolean') {
+    resolvedNonCash = isNonCash;
+  } else if (isNonCash === 0 || isNonCash === 1) {
+    resolvedNonCash = Boolean(isNonCash);
+  } else {
+    resolvedNonCash =
+      cleanType === 'expense' &&
+      /\b(?:depreciation|amortization|amortisation|depletion)\b/.test(lowerName);
+  }
+
+  return {
+    subtype: resolvedSubtype,
+    isContra: resolvedContra,
+    normalBalance: resolvedNormalBalance,
+    cashFlowBucket: resolvedCashFlow,
+    isNonCash: resolvedNonCash,
+  };
+}
+
 export const DEFAULT_ACCOUNTS = [
-  { code: '1000', name: 'Cash', type: 'asset', isSystem: 0 },
-  { code: '1100', name: 'Checking Account', type: 'asset', isSystem: 0 },
-  { code: '1200', name: 'Savings Account', type: 'asset', isSystem: 0 },
-  { code: '2000', name: 'Credit Card', type: 'liability', isSystem: 0 },
-  { code: '2100', name: 'Accounts Payable', type: 'liability', isSystem: 0 },
-  { code: '3000', name: "Owner's Equity", type: 'equity', isSystem: 0 },
-  { code: RETAINED_EARNINGS_CODE, name: 'Retained Earnings', type: 'equity', isSystem: 0 },
-  { code: OPENING_EQUITY_CODE, name: 'Opening Balance Equity', type: 'equity', isSystem: 1 },
-  { code: '4000', name: 'Sales / Income', type: 'income', isSystem: 0 },
-  { code: '5000', name: 'General Expenses', type: 'expense', isSystem: 0 },
+  { code: '1000', name: 'Cash', type: 'asset', subtype: 'cash_bank', cashFlowBucket: 'cash', isSystem: 0 },
+  { code: '1100', name: 'Checking Account', type: 'asset', subtype: 'cash_bank', cashFlowBucket: 'cash', isSystem: 0 },
+  { code: '1200', name: 'Savings Account', type: 'asset', subtype: 'cash_bank', cashFlowBucket: 'cash', isSystem: 0 },
+  { code: '2000', name: 'Credit Card', type: 'liability', subtype: 'current_liability', cashFlowBucket: 'operating', isSystem: 0 },
+  { code: '2100', name: 'Accounts Payable', type: 'liability', subtype: 'current_liability', cashFlowBucket: 'operating', isSystem: 0 },
+  { code: '3000', name: "Owner's Equity", type: 'equity', subtype: 'paid_in_capital', cashFlowBucket: 'financing', isSystem: 0 },
+  { code: RETAINED_EARNINGS_CODE, name: 'Retained Earnings', type: 'equity', subtype: 'retained_earnings', cashFlowBucket: 'none', isSystem: 0 },
+  { code: OPENING_EQUITY_CODE, name: 'Opening Balance Equity', type: 'equity', subtype: 'paid_in_capital', cashFlowBucket: 'none', isSystem: 1 },
+  { code: '4000', name: 'Sales / Income', type: 'income', subtype: 'operating_revenue', cashFlowBucket: 'none', isSystem: 0 },
+  { code: '5000', name: 'General Expenses', type: 'expense', subtype: 'operating_expense', cashFlowBucket: 'none', isSystem: 0 },
 ];
 
 export function seedDefaultAccounts(db, ledgerId) {
-  const insertAccount = db.prepare(
-    'INSERT INTO accounts (ledger_id, code, name, type, is_system) VALUES (?, ?, ?, ?, ?)'
-  );
+  const insertAccount = db.prepare(`
+    INSERT INTO accounts (
+      ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, is_system
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+  `);
   for (const account of DEFAULT_ACCOUNTS) {
-    insertAccount.run(ledgerId, account.code, account.name, account.type, account.isSystem);
+    const tax = inferDefaultAccountTaxonomy({
+      type: account.type,
+      name: account.name,
+      code: account.code,
+      subtype: account.subtype,
+      cashFlowBucket: account.cashFlowBucket,
+    });
+    insertAccount.run(
+      ledgerId,
+      account.code,
+      account.name,
+      account.type,
+      tax.subtype,
+      tax.isContra ? 1 : 0,
+      tax.normalBalance,
+      tax.cashFlowBucket,
+      tax.isNonCash ? 1 : 0,
+      account.isSystem
+    );
   }
 }
 
@@ -144,6 +359,96 @@ function ensureAccountHierarchyColumn(db) {
     );
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_accounts_parent ON accounts(parent_account_id);');
+}
+
+function ensureAccountTaxonomyColumns(db) {
+  const cols = db.prepare('PRAGMA table_info(accounts)').all();
+  const names = new Set(cols.map((c) => c.name));
+
+  let addedTaxonomy = false;
+  if (!names.has('subtype')) {
+    db.exec("ALTER TABLE accounts ADD COLUMN subtype TEXT NOT NULL DEFAULT '';");
+    addedTaxonomy = true;
+  }
+  if (!names.has('is_contra')) {
+    db.exec('ALTER TABLE accounts ADD COLUMN is_contra INTEGER NOT NULL DEFAULT 0 CHECK (is_contra IN (0, 1));');
+    addedTaxonomy = true;
+  }
+  if (!names.has('normal_balance')) {
+    db.exec("ALTER TABLE accounts ADD COLUMN normal_balance TEXT NOT NULL DEFAULT '' CHECK (normal_balance IN ('', 'debit', 'credit'));");
+    addedTaxonomy = true;
+  }
+  if (!names.has('cash_flow_bucket')) {
+    db.exec("ALTER TABLE accounts ADD COLUMN cash_flow_bucket TEXT NOT NULL DEFAULT '' CHECK (cash_flow_bucket IN ('', 'cash', 'operating', 'investing', 'financing', 'none'));");
+    addedTaxonomy = true;
+  }
+  if (!names.has('is_non_cash')) {
+    db.exec('ALTER TABLE accounts ADD COLUMN is_non_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_non_cash IN (0, 1));');
+    addedTaxonomy = true;
+  }
+  if (!names.has('is_active')) {
+    db.exec('ALTER TABLE accounts ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1));');
+  }
+
+  // Backfill any rows that have blank taxonomy metadata (e.g. migrated legacy DBs)
+  const needsBackfill = db
+    .prepare(
+      "SELECT id, code, name, type, subtype, is_contra AS isContra, normal_balance AS normalBalance, cash_flow_bucket AS cashFlowBucket, is_non_cash AS isNonCash FROM accounts WHERE subtype = '' OR normal_balance = '' OR cash_flow_bucket = ''"
+    )
+    .all();
+
+  if (addedTaxonomy || needsBackfill.length > 0) {
+    const updateStmt = db.prepare(`
+      UPDATE accounts
+      SET subtype = ?, is_contra = ?, normal_balance = ?, cash_flow_bucket = ?, is_non_cash = ?
+      WHERE id = ?
+    `);
+    for (const row of needsBackfill) {
+      const inferred = inferDefaultAccountTaxonomy({
+        type: row.type,
+        name: row.name,
+        code: row.code,
+        subtype: row.subtype,
+        isContra: row.subtype ? Boolean(row.isContra) : null,
+        cashFlowBucket: row.cashFlowBucket,
+        isNonCash: row.subtype ? Boolean(row.isNonCash) : null,
+      });
+      updateStmt.run(
+        inferred.subtype,
+        inferred.isContra ? 1 : 0,
+        inferred.normalBalance,
+        inferred.cashFlowBucket,
+        inferred.isNonCash ? 1 : 0,
+        row.id
+      );
+    }
+  }
+}
+
+function ensureDepartmentsSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS departments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      code TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL COLLATE NOCASE,
+      description TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, name)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_departments_ledger ON departments(ledger_id);
+  `);
+
+  const jlCols = db.prepare('PRAGMA table_info(journal_lines)').all();
+  const jlNames = new Set(jlCols.map((c) => c.name));
+  if (!jlNames.has('department_id')) {
+    db.exec(
+      'ALTER TABLE journal_lines ADD COLUMN department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL;'
+    );
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_journal_lines_department ON journal_lines(department_id);');
 }
 
 function ensureLedgerMetadataColumns(db) {
@@ -992,6 +1297,8 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
 
   ensureAuthTables(db);
   ensureAccountHierarchyColumn(db);
+  ensureAccountTaxonomyColumns(db);
+  ensureDepartmentsSchema(db);
   ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
   ensureJournalEntryReversalSchema(db);

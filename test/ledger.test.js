@@ -2750,3 +2750,250 @@ test('local OCR engine extracts text end-to-end from a real PDF receipt and pars
 
   db.close();
 });
+
+test('Phase 1 account taxonomy, contra-account math, archiving, and cost center tags work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const admin = auth.listUsers()[0];
+
+  const initialAccounts = ledger.listAccounts();
+  const cash = initialAccounts.find((a) => a.code === '1000');
+  const equity = initialAccounts.find((a) => a.code === '3000');
+  const sales = initialAccounts.find((a) => a.code === '4000');
+  const retained = initialAccounts.find((a) => a.code === '3200');
+
+  // 1. Default taxonomy metadata
+  assert.equal(cash.subtype, 'cash_bank');
+  assert.equal(cash.cashFlowBucket, 'cash');
+  assert.equal(cash.normalSide, 'debit');
+  assert.equal(cash.isContra, false);
+  assert.equal(cash.isActive, true);
+  assert.equal(retained.subtype, 'retained_earnings');
+  assert.equal(retained.cashFlowBucket, 'none');
+
+  // 2. PP&E parent with Equipment + Contra-Asset Accumulated Depreciation + Non-Cash Depreciation Expense
+  const ppe = ledger.createAccount({
+    code: '1500',
+    name: 'Property, Plant & Equipment',
+    type: 'asset',
+    subtype: 'ppe',
+  });
+  assert.equal(ppe.cashFlowBucket, 'investing');
+
+  const equipment = ledger.createAccount({
+    code: '1510',
+    name: 'Equipment',
+    type: 'asset',
+    subtype: 'ppe',
+    parentAccountId: ppe.id,
+  });
+  const accumDepr = ledger.createAccount({
+    code: '1590',
+    name: 'Accumulated Depreciation',
+    type: 'asset',
+    subtype: 'ppe',
+    isContra: true,
+    parentAccountId: ppe.id,
+  });
+  assert.equal(accumDepr.isContra, true);
+  assert.equal(accumDepr.normalSide, 'credit');
+
+  const deprExp = ledger.createAccount({
+    code: '5900',
+    name: 'Depreciation Expense',
+    type: 'expense',
+    subtype: 'operating_expense',
+    isNonCash: true,
+  });
+  assert.equal(deprExp.isNonCash, true);
+
+  // Contra-Income (Sales Discounts) & Contra-Equity (Owner Draws)
+  const salesDiscounts = ledger.createAccount({
+    code: '4050',
+    name: 'Sales Discounts',
+    type: 'income',
+    subtype: 'operating_revenue',
+    isContra: true,
+  });
+  assert.equal(salesDiscounts.normalSide, 'debit');
+
+  const ownerDraws = ledger.createAccount({
+    code: '3100',
+    name: 'Owner Draws',
+    type: 'equity',
+    subtype: 'dividends_draws',
+  });
+  assert.equal(ownerDraws.isContra, true);
+  assert.equal(ownerDraws.normalSide, 'debit');
+  assert.equal(ownerDraws.isTemporary, true);
+
+  // Fund cash & buy equipment ($10,000), record $1,000 depreciation, $500 sale with $50 discount, $200 draw
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-01',
+      description: 'Owner capital',
+      lines: [
+        { accountId: cash.id, debit: '12000.00' },
+        { accountId: equity.id, credit: '12000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-02',
+      description: 'Purchase equipment',
+      lines: [
+        { accountId: equipment.id, debit: '10000.00' },
+        { accountId: cash.id, credit: '10000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-31',
+      description: 'Monthly depreciation',
+      lines: [
+        { accountId: deprExp.id, debit: '1000.00' },
+        { accountId: accumDepr.id, credit: '1000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-02-01',
+      description: 'Cash sale with discount',
+      lines: [
+        { accountId: cash.id, debit: '450.00' },
+        { accountId: salesDiscounts.id, debit: '50.00' },
+        { accountId: sales.id, credit: '500.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-02-05',
+      description: 'Owner draw',
+      lines: [
+        { accountId: ownerDraws.id, debit: '200.00' },
+        { accountId: cash.id, credit: '200.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  const summary = ledger.getSummary();
+  const ppeAfter = summary.accounts.find((a) => a.id === ppe.id);
+  const accumAfter = summary.accounts.find((a) => a.id === accumDepr.id);
+  assert.equal(accumAfter.balanceCents, 100000); // $1,000 credit-normal
+  assert.equal(accumAfter.categorySignedBalanceCents, -100000); // reduces Assets
+  assert.equal(ppeAfter.rollupBalanceCents, 900000); // Net PP&E = $10,000 - $1,000 = $9,000
+
+  // Cash: 12000 - 10000 + 450 - 200 = 2250; Net PP&E: 9000 -> Total Assets = 11250
+  assert.equal(summary.totals.assetsCents, 1125000);
+  // Equity: 12000 - 200 draw = 11800; Net Income: (500 - 50) - 1000 = -550 -> 11800 - 550 = 11250
+  assert.equal(summary.totals.equityCents, 1180000);
+  assert.equal(summary.totals.incomeCents, 45000);
+  assert.equal(summary.totals.expensesCents, 100000);
+  assert.equal(summary.totals.netIncomeCents, -55000);
+  assert.equal(summary.totals.isTrialBalanceBalanced, true);
+  assert.equal(summary.totals.isAccountingEquationBalanced, true);
+
+  // 3. Soft-Archiving rules
+  // Cannot archive parent while children are active
+  assert.throws(
+    () => ledger.updateAccount(ppe.id, { isActive: false }),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+  // Can archive a used account (unlike delete)
+  const archivedDepr = ledger.updateAccount(deprExp.id, { isActive: false });
+  assert.equal(archivedDepr.isActive, false);
+  // Posting to archived account is blocked
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-02-28',
+          description: 'Blocked posting',
+          lines: [
+            { accountId: deprExp.id, debit: '100.00' },
+            { accountId: accumDepr.id, credit: '100.00' },
+          ],
+        },
+        undefined,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+  // Restoring re-enables posting
+  const restoredDepr = ledger.updateAccount(deprExp.id, { isActive: true });
+  assert.equal(restoredDepr.isActive, true);
+
+  // 4. Cost Centers / Tags (departments)
+  const deptHome = ledger.createDepartment({ code: 'HOME', name: 'Household', description: 'Home costs' });
+  assert.equal(deptHome.isActive, true);
+  assert.equal(deptHome.usageCount, 0);
+
+  const taggedEntry = ledger.createItemizedExpense(
+    {
+      entryDate: '2026-02-10',
+      merchant: 'Woolworths',
+      description: 'Tagged groceries',
+      paidFromAccountId: cash.id,
+      departmentId: deptHome.id,
+      items: [
+        { itemName: 'Milk', accountId: ledger.listAccounts().find((a) => a.code === '5000').id, quantity: 1, unitPrice: '4.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  const expLine = taggedEntry.lines.find((l) => l.debitCents > 0);
+  assert.equal(expLine.departmentId, deptHome.id);
+  assert.equal(expLine.departmentName, 'Household');
+
+  // Reversal preserves department_id
+  const { reversalEntry } = ledger.voidJournalEntry(taggedEntry.id, { reason: 'Test void' }, undefined, admin);
+  const revLine = reversalEntry.lines.find((l) => l.creditCents > 0);
+  assert.equal(revLine.departmentId, deptHome.id);
+
+  // Used tag cannot be deleted, but can be archived and then blocks new postings
+  assert.throws(
+    () => ledger.deleteDepartment(deptHome.id),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+  const archivedDept = ledger.updateDepartment(deptHome.id, { isActive: false });
+  assert.equal(archivedDept.isActive, false);
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-02-12',
+          description: 'Blocked archived tag',
+          lines: [
+            { accountId: deprExp.id, debit: '10.00', departmentId: deptHome.id },
+            { accountId: cash.id, credit: '10.00' },
+          ],
+        },
+        undefined,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Unused tag can be deleted cleanly
+  const unusedDept = ledger.createDepartment({ name: 'Temp Project' });
+  const deletedDept = ledger.deleteDepartment(unusedDept.id);
+  assert.equal(deletedDept.deletedId, unusedDept.id);
+
+  db.close();
+});

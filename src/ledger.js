@@ -2,12 +2,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ACCOUNT_SUBTYPE_LABELS,
+  ACCOUNT_SUBTYPES_BY_TYPE,
+  CASH_FLOW_BUCKETS,
   DEFAULT_ACCOUNTING_METHOD,
   DEFAULT_ATTACHMENTS_DIR,
   DEFAULT_CURRENCY,
   DEFAULT_FISCAL_YEAR_START_MONTH,
   DEFAULT_TIMEZONE,
+  defaultNormalBalanceForType,
   formatLocalTimestampWithOffset,
+  inferDefaultAccountTaxonomy,
   normalizeUtcTimestamp,
   OPENING_EQUITY_CODE,
   RETAINED_EARNINGS_CODE,
@@ -355,6 +360,12 @@ export function createLedger(db, options = {}) {
       a.code,
       a.name,
       a.type,
+      a.subtype,
+      a.is_contra AS isContra,
+      a.normal_balance AS normalBalance,
+      a.cash_flow_bucket AS cashFlowBucket,
+      a.is_non_cash AS isNonCash,
+      a.is_active AS isActive,
       a.parent_account_id AS parentAccountId,
       a.is_system AS isSystem,
       COALESCE(SUM(jl.debit_cents), 0) AS debitCents,
@@ -366,9 +377,37 @@ export function createLedger(db, options = {}) {
     ORDER BY a.code ASC, a.id ASC
   `);
 
-  const selectAccountByIdAndLedger = db.prepare(
-    'SELECT id, ledger_id AS ledgerId, code, name, type, parent_account_id AS parentAccountId, is_system AS isSystem FROM accounts WHERE id = ? AND ledger_id = ?'
-  );
+  const selectAccountByIdAndLedger = db.prepare(`
+    SELECT
+      id,
+      ledger_id AS ledgerId,
+      code,
+      name,
+      type,
+      subtype,
+      is_contra AS isContra,
+      normal_balance AS normalBalance,
+      cash_flow_bucket AS cashFlowBucket,
+      is_non_cash AS isNonCash,
+      is_active AS isActive,
+      parent_account_id AS parentAccountId,
+      is_system AS isSystem
+    FROM accounts
+    WHERE id = ? AND ledger_id = ?
+  `);
+
+  const selectDepartmentByIdAndLedger = db.prepare(`
+    SELECT
+      id,
+      ledger_id AS ledgerId,
+      code,
+      name,
+      description,
+      is_active AS isActive,
+      created_at AS createdAt
+    FROM departments
+    WHERE id = ? AND ledger_id = ?
+  `);
 
   const selectOpeningEquityAccount = db.prepare(
     'SELECT id, ledger_id AS ledgerId, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ? AND (code = ? OR is_system = 1) ORDER BY CASE WHEN code = ? THEN 0 ELSE 1 END LIMIT 1'
@@ -616,9 +655,11 @@ export function createLedger(db, options = {}) {
           }
           const seenCodes = new Set();
           let hasSystemOpeningEquity = false;
-          const insertAcc = db.prepare(
-            'INSERT INTO accounts (ledger_id, code, name, type, is_system, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-          );
+          const insertAcc = db.prepare(`
+            INSERT INTO accounts (
+              ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, is_system, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          `);
 
           for (let i = 0; i < accounts.length; i++) {
             const raw = accounts[i];
@@ -650,11 +691,26 @@ export function createLedger(db, options = {}) {
               hasSystemOpeningEquity = true;
             }
 
+            const tax = inferDefaultAccountTaxonomy({
+              type: cleanType,
+              name: cleanAccName,
+              code: cleanCode,
+              subtype: raw?.subtype || '',
+              isContra: raw?.isContra !== undefined ? Boolean(raw.isContra) : null,
+              cashFlowBucket: raw?.cashFlowBucket || '',
+              isNonCash: raw?.isNonCash !== undefined ? Boolean(raw.isNonCash) : null,
+            });
+
             const accInfo = insertAcc.run(
               ledgerId,
               cleanCode,
               cleanAccName,
               cleanType,
+              tax.subtype,
+              tax.isContra ? 1 : 0,
+              tax.normalBalance,
+              tax.cashFlowBucket,
+              tax.isNonCash ? 1 : 0,
               isSystem ? 1 : 0,
               nowIso
             );
@@ -663,6 +719,8 @@ export function createLedger(db, options = {}) {
               code: cleanCode,
               name: cleanAccName,
               type: cleanType,
+              normalBalance: tax.normalBalance,
+              isContra: tax.isContra,
               isSystem,
             });
           }
@@ -673,6 +731,11 @@ export function createLedger(db, options = {}) {
               OPENING_EQUITY_CODE,
               'Opening Balance Equity',
               'equity',
+              'paid_in_capital',
+              0,
+              'credit',
+              'none',
+              0,
               1,
               nowIso
             );
@@ -681,6 +744,8 @@ export function createLedger(db, options = {}) {
               code: OPENING_EQUITY_CODE,
               name: 'Opening Balance Equity',
               type: 'equity',
+              normalBalance: 'credit',
+              isContra: false,
               isSystem: true,
             });
           }
@@ -688,7 +753,7 @@ export function createLedger(db, options = {}) {
           seedDefaultAccounts(db, ledgerId);
           for (const row of db
             .prepare(
-              'SELECT id, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ?'
+              'SELECT id, code, name, type, is_contra AS isContra, normal_balance AS normalBalance, is_system AS isSystem FROM accounts WHERE ledger_id = ?'
             )
             .all(ledgerId)) {
             codeToAccount.set(row.code, {
@@ -696,6 +761,8 @@ export function createLedger(db, options = {}) {
               code: row.code,
               name: row.name,
               type: row.type,
+              isContra: Boolean(row.isContra),
+              normalBalance: row.normalBalance || defaultNormalBalanceForType(row.type, Boolean(row.isContra)),
               isSystem: Boolean(row.isSystem),
             });
           }
@@ -740,7 +807,9 @@ export function createLedger(db, options = {}) {
             }
             if (cents === 0) continue;
 
-            const debitNormal = isDebitNormal(account.type);
+            const debitNormal = account.normalBalance
+              ? account.normalBalance === 'debit'
+              : isDebitNormal(account.type);
             lines.push({
               accountId: account.id,
               debitCents: debitNormal ? (cents > 0 ? cents : 0) : cents < 0 ? -cents : 0,
@@ -826,11 +895,99 @@ export function createLedger(db, options = {}) {
     return result;
   }
 
+  function accountRowIsDebitNormal(row) {
+    if (row?.normalBalance === 'debit' || row?.normalSide === 'debit') return true;
+    if (row?.normalBalance === 'credit' || row?.normalSide === 'credit') return false;
+    return defaultNormalBalanceForType(row?.type || row?.accountType, Boolean(row?.isContra)) === 'debit';
+  }
+
+  function validateAccountTaxonomyInput({
+    type,
+    name = '',
+    code = '',
+    subtype,
+    isContra,
+    cashFlowBucket,
+    isNonCash,
+  }) {
+    const allowedSubtypes = ACCOUNT_SUBTYPES_BY_TYPE[type] || [];
+    const cleanSubtype =
+      subtype !== undefined && subtype !== null && String(subtype).trim() !== ''
+        ? String(subtype).trim().toLowerCase()
+        : '';
+    if (cleanSubtype && !allowedSubtypes.includes(cleanSubtype)) {
+      throw new LedgerError(
+        `Invalid subtype "${cleanSubtype}" for ${type} account. Allowed: ${allowedSubtypes.join(', ')}.`
+      );
+    }
+
+    const cleanBucket =
+      cashFlowBucket !== undefined && cashFlowBucket !== null && String(cashFlowBucket).trim() !== ''
+        ? String(cashFlowBucket).trim().toLowerCase()
+        : '';
+    if (cleanBucket && !CASH_FLOW_BUCKETS.includes(cleanBucket)) {
+      throw new LedgerError(
+        `Invalid cash flow bucket "${cleanBucket}". Allowed: ${CASH_FLOW_BUCKETS.join(', ')}.`
+      );
+    }
+
+    return inferDefaultAccountTaxonomy({
+      type,
+      name,
+      code,
+      subtype: cleanSubtype,
+      isContra: isContra !== undefined && isContra !== null ? Boolean(isContra) : null,
+      cashFlowBucket: cleanBucket,
+      isNonCash: isNonCash !== undefined && isNonCash !== null ? Boolean(isNonCash) : null,
+    });
+  }
+
+  function resolveValidatedDepartmentId(rawDepartmentId, ledgerId, { allowInactive = false } = {}) {
+    if (rawDepartmentId === undefined || rawDepartmentId === null || rawDepartmentId === '') {
+      return null;
+    }
+    const deptId = Number(rawDepartmentId);
+    if (!Number.isInteger(deptId) || deptId <= 0) {
+      throw new LedgerError('Invalid cost center / tag ID.');
+    }
+    const dept = selectDepartmentByIdAndLedger.get(deptId, ledgerId);
+    if (!dept) {
+      throw new LedgerError('Selected cost center / tag does not exist in this system.', 404);
+    }
+    if (!allowInactive && !dept.isActive) {
+      throw new LedgerError(`Cost center "${dept.name}" is archived. Restore it or select an active tag.`);
+    }
+    return Number(dept.id);
+  }
+
   function mapAccountRow(row) {
-    const debitNormal = isDebitNormal(row.type);
+    const isContra = Boolean(row.isContra);
+    const debitNormal = accountRowIsDebitNormal(row);
+    const categoryDebitNormal = isDebitNormal(row.type);
     const debitCents = Number(row.debitCents ?? 0);
     const creditCents = Number(row.creditCents ?? 0);
     const balanceCents = debitNormal ? debitCents - creditCents : creditCents - debitCents;
+    const categorySignedBalanceCents = categoryDebitNormal
+      ? debitCents - creditCents
+      : creditCents - debitCents;
+    const taxFallback =
+      !row.subtype || !row.cashFlowBucket
+        ? inferDefaultAccountTaxonomy({
+            type: row.type,
+            name: row.name,
+            code: row.code,
+            subtype: row.subtype,
+            isContra,
+            cashFlowBucket: row.cashFlowBucket,
+            isNonCash: Boolean(row.isNonCash),
+          })
+        : null;
+    const subtype = row.subtype || taxFallback.subtype;
+    const cashFlowBucket = row.cashFlowBucket || taxFallback.cashFlowBucket;
+    const isNonCash = Boolean(row.isNonCash);
+    const isActive = row.isActive === undefined ? true : Boolean(row.isActive);
+    const isTemporary =
+      row.type === 'income' || row.type === 'expense' || subtype === 'dividends_draws';
 
     return {
       id: Number(row.id),
@@ -838,15 +995,23 @@ export function createLedger(db, options = {}) {
       code: row.code,
       name: row.name,
       type: row.type,
+      subtype,
+      subtypeLabel: ACCOUNT_SUBTYPE_LABELS[subtype] || subtype,
+      isContra,
+      normalSide: debitNormal ? 'debit' : 'credit',
+      cashFlowBucket,
+      isNonCash,
+      isTemporary,
+      isActive,
       parentAccountId:
         row.parentAccountId !== null && row.parentAccountId !== undefined
           ? Number(row.parentAccountId)
           : null,
       isSystem: Boolean(row.isSystem),
-      normalSide: debitNormal ? 'debit' : 'credit',
       debitCents,
       creditCents,
       balanceCents,
+      categorySignedBalanceCents,
       rollupDebitCents: debitCents,
       rollupCreditCents: creditCents,
       rollupBalanceCents: balanceCents,
@@ -953,6 +1118,9 @@ export function createLedger(db, options = {}) {
     if (parent.isSystem) {
       throw new LedgerError('Cannot create sub-accounts under a system account.');
     }
+    if (!parent.isActive) {
+      throw new LedgerError(`Parent account "${parent.code} ${parent.name}" is archived. Restore it first.`);
+    }
     if (parent.type !== accountType) {
       throw new LedgerError(
         `Sub-account must have the same type as its parent (${parent.type}).`
@@ -976,7 +1144,19 @@ export function createLedger(db, options = {}) {
     return parentId;
   }
 
-  function createAccount({ code, name, type, parentAccountId = null }, ledgerId) {
+  function createAccount(
+    {
+      code,
+      name,
+      type,
+      parentAccountId = null,
+      subtype,
+      isContra,
+      cashFlowBucket,
+      isNonCash,
+    },
+    ledgerId
+  ) {
     const cleanCode = typeof code === 'string' ? code.trim() : '';
     const cleanName = typeof name === 'string' ? name.trim() : '';
     const cleanType = typeof type === 'string' ? type.trim().toLowerCase() : '';
@@ -991,15 +1171,39 @@ export function createLedger(db, options = {}) {
       throw new LedgerError(`Account type must be one of: ${ACCOUNT_TYPES.join(', ')}.`);
     }
 
+    const tax = validateAccountTaxonomyInput({
+      type: cleanType,
+      name: cleanName,
+      code: cleanCode,
+      subtype,
+      isContra,
+      cashFlowBucket,
+      isNonCash,
+    });
+
     try {
       const { newId, resolvedLedgerId } = runInTransaction(db, () => {
         const ledger = resolveLedger(ledgerId);
         const validParentId = resolveValidatedParentId(parentAccountId, cleanType, ledger.id, null);
         const info = db
-          .prepare(
-            'INSERT INTO accounts (ledger_id, code, name, type, parent_account_id, is_system, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
-          )
-          .run(ledger.id, cleanCode, cleanName, cleanType, validParentId, utcNowIso());
+          .prepare(`
+            INSERT INTO accounts (
+              ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, parent_account_id, is_system, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?)
+          `)
+          .run(
+            ledger.id,
+            cleanCode,
+            cleanName,
+            cleanType,
+            tax.subtype,
+            tax.isContra ? 1 : 0,
+            tax.normalBalance,
+            tax.cashFlowBucket,
+            tax.isNonCash ? 1 : 0,
+            validParentId,
+            utcNowIso()
+          );
 
         return { newId: Number(info.lastInsertRowid), resolvedLedgerId: ledger.id };
       });
@@ -1012,7 +1216,11 @@ export function createLedger(db, options = {}) {
     }
   }
 
-  function updateAccount(accountId, { code, name, parentAccountId } = {}, ledgerId) {
+  function updateAccount(
+    accountId,
+    { code, name, parentAccountId, subtype, isContra, cashFlowBucket, isNonCash, isActive } = {},
+    ledgerId
+  ) {
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid account ID.');
@@ -1041,6 +1249,22 @@ export function createLedger(db, options = {}) {
           throw new LedgerError('Account name is required (1–100 characters).');
         }
 
+        const nextIsActive = isActive !== undefined ? Boolean(isActive) : Boolean(existing.isActive);
+
+        if (!nextIsActive) {
+          const activeChildren = db
+            .prepare(
+              'SELECT COUNT(*) AS count FROM accounts WHERE parent_account_id = ? AND ledger_id = ? AND is_active = 1'
+            )
+            .get(id, ledger.id);
+          if (Number(activeChildren.count) > 0) {
+            throw new LedgerError(
+              'Cannot archive an account that has active sub-accounts. Archive or move its sub-accounts first.',
+              409
+            );
+          }
+        }
+
         const nextParentId =
           parentAccountId !== undefined
             ? resolveValidatedParentId(parentAccountId, existing.type, ledger.id, id)
@@ -1048,9 +1272,57 @@ export function createLedger(db, options = {}) {
               ? Number(existing.parentAccountId)
               : null;
 
-        db.prepare(
-          'UPDATE accounts SET code = ?, name = ?, parent_account_id = ? WHERE id = ? AND ledger_id = ?'
-        ).run(nextCode, nextName, nextParentId, id, ledger.id);
+        if (nextIsActive && nextParentId !== null) {
+          const parentAcc = selectAccountByIdAndLedger.get(nextParentId, ledger.id);
+          if (parentAcc && !parentAcc.isActive) {
+            throw new LedgerError(
+              `Cannot restore "${nextCode} ${nextName}" while its parent account "${parentAcc.code} ${parentAcc.name}" is archived.`,
+              409
+            );
+          }
+        }
+
+        const nextSubtypeInput = subtype !== undefined ? subtype : existing.subtype;
+        const nextIsContraInput = isContra !== undefined ? Boolean(isContra) : Boolean(existing.isContra);
+        const nextCashFlowInput = cashFlowBucket !== undefined ? cashFlowBucket : existing.cashFlowBucket;
+        const nextIsNonCashInput = isNonCash !== undefined ? Boolean(isNonCash) : Boolean(existing.isNonCash);
+
+        const tax = validateAccountTaxonomyInput({
+          type: existing.type,
+          name: nextName,
+          code: nextCode,
+          subtype: nextSubtypeInput,
+          isContra: nextIsContraInput,
+          cashFlowBucket: nextCashFlowInput,
+          isNonCash: nextIsNonCashInput,
+        });
+
+        db.prepare(`
+          UPDATE accounts
+          SET
+            code = ?,
+            name = ?,
+            subtype = ?,
+            is_contra = ?,
+            normal_balance = ?,
+            cash_flow_bucket = ?,
+            is_non_cash = ?,
+            is_active = ?,
+            parent_account_id = ?
+          WHERE id = ? AND ledger_id = ?
+        `).run(
+          nextCode,
+          nextName,
+          tax.subtype,
+          tax.isContra ? 1 : 0,
+          tax.normalBalance,
+          tax.cashFlowBucket,
+          tax.isNonCash ? 1 : 0,
+          nextIsActive ? 1 : 0,
+          nextParentId,
+          id,
+          ledger.id
+        );
 
         return ledger.id;
       });
@@ -1115,6 +1387,140 @@ export function createLedger(db, options = {}) {
     });
   }
 
+  function listDepartments(ledgerId) {
+    const ledger = resolveLedger(ledgerId);
+    const rows = db
+      .prepare(`
+        SELECT
+          d.id,
+          d.ledger_id AS ledgerId,
+          d.code,
+          d.name,
+          d.description,
+          d.is_active AS isActive,
+          d.created_at AS createdAt,
+          COUNT(jl.id) AS usageCount
+        FROM departments d
+        LEFT JOIN journal_lines jl ON jl.department_id = d.id
+        WHERE d.ledger_id = ?
+        GROUP BY d.id
+        ORDER BY d.is_active DESC, d.code ASC, d.name COLLATE NOCASE ASC, d.id ASC
+      `)
+      .all(ledger.id);
+
+    return rows.map((row) => ({
+      id: Number(row.id),
+      ledgerId: Number(row.ledgerId),
+      code: row.code || '',
+      name: row.name,
+      description: row.description || '',
+      isActive: Boolean(row.isActive),
+      usageCount: Number(row.usageCount || 0),
+      createdAt: normalizeUtcTimestamp(row.createdAt),
+    }));
+  }
+
+  function createDepartment({ code = '', name, description = '' } = {}, ledgerId) {
+    const cleanCode = typeof code === 'string' ? code.trim().slice(0, 20) : '';
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 200) : '';
+
+    if (!cleanName || cleanName.length > 60) {
+      throw new LedgerError('Cost center / tag name is required (1–60 characters).');
+    }
+
+    try {
+      const { newId, resolvedLedgerId } = runInTransaction(db, () => {
+        const ledger = resolveLedger(ledgerId);
+        const info = db
+          .prepare(
+            'INSERT INTO departments (ledger_id, code, name, description, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)'
+          )
+          .run(ledger.id, cleanCode, cleanName, cleanDesc, utcNowIso());
+        return { newId: Number(info.lastInsertRowid), resolvedLedgerId: ledger.id };
+      });
+      return listDepartments(resolvedLedgerId).find((d) => d.id === newId);
+    } catch (err) {
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError(`Cost center / tag "${cleanName}" already exists in this system.`, 409);
+      }
+      throw err;
+    }
+  }
+
+  function updateDepartment(departmentId, { code, name, description, isActive } = {}, ledgerId) {
+    const id = Number(departmentId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid cost center / tag ID.');
+    }
+
+    try {
+      const resolvedLedgerId = runInTransaction(db, () => {
+        const ledger = resolveLedger(ledgerId);
+        const existing = selectDepartmentByIdAndLedger.get(id, ledger.id);
+        if (!existing) {
+          throw new LedgerError('Cost center / tag not found.', 404);
+        }
+
+        const nextCode =
+          code !== undefined ? (typeof code === 'string' ? code.trim().slice(0, 20) : '') : existing.code;
+        const nextName =
+          name !== undefined ? (typeof name === 'string' ? name.trim() : '') : existing.name;
+        const nextDesc =
+          description !== undefined
+            ? typeof description === 'string'
+              ? description.trim().slice(0, 200)
+              : ''
+            : existing.description;
+        const nextActive = isActive !== undefined ? Boolean(isActive) : Boolean(existing.isActive);
+
+        if (!nextName || nextName.length > 60) {
+          throw new LedgerError('Cost center / tag name is required (1–60 characters).');
+        }
+
+        db.prepare(
+          'UPDATE departments SET code = ?, name = ?, description = ?, is_active = ? WHERE id = ? AND ledger_id = ?'
+        ).run(nextCode, nextName, nextDesc, nextActive ? 1 : 0, id, ledger.id);
+
+        return ledger.id;
+      });
+      return listDepartments(resolvedLedgerId).find((d) => d.id === id);
+    } catch (err) {
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError(`Cost center / tag "${name}" already exists in this system.`, 409);
+      }
+      throw err;
+    }
+  }
+
+  function deleteDepartment(departmentId, ledgerId) {
+    const id = Number(departmentId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid cost center / tag ID.');
+    }
+
+    return runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const existing = selectDepartmentByIdAndLedger.get(id, ledger.id);
+      if (!existing) {
+        throw new LedgerError('Cost center / tag not found.', 404);
+      }
+
+      const usage = db
+        .prepare('SELECT COUNT(*) AS count FROM journal_lines WHERE department_id = ?')
+        .get(id);
+      if (Number(usage.count) > 0) {
+        throw new LedgerError(
+          'Cannot delete a cost center / tag that is used in journal entries. Archive it instead.',
+          409
+        );
+      }
+
+      db.prepare('DELETE FROM departments WHERE id = ? AND ledger_id = ?').run(id, ledger.id);
+      return { deletedId: id };
+    });
+  }
+
   function getOpeningBalances(ledgerId) {
     const ledger = resolveLedger(ledgerId);
     const entry = db
@@ -1155,6 +1561,8 @@ export function createLedger(db, options = {}) {
           a.code AS accountCode,
           a.name AS accountName,
           a.type AS accountType,
+          a.is_contra AS isContra,
+          a.normal_balance AS normalBalance,
           a.is_system AS isSystem,
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
@@ -1171,6 +1579,8 @@ export function createLedger(db, options = {}) {
         accountCode: line.accountCode,
         accountName: line.accountName,
         accountType: line.accountType,
+        isContra: Boolean(line.isContra),
+        normalBalance: line.normalBalance,
         isSystem: Boolean(line.isSystem),
         debitCents: Number(line.debitCents),
         creditCents: Number(line.creditCents),
@@ -1180,7 +1590,7 @@ export function createLedger(db, options = {}) {
     const balances = lines
       .filter((line) => !line.isSystem)
       .map((line) => {
-        const balanceCents = isDebitNormal(line.accountType)
+        const balanceCents = accountRowIsDebitNormal(line)
           ? line.debitCents - line.creditCents
           : line.creditCents - line.debitCents;
         return {
@@ -1282,8 +1692,13 @@ export function createLedger(db, options = {}) {
         if (cents === 0) {
           continue;
         }
+        if (!account.isActive) {
+          throw new LedgerError(
+            `Account "${account.code} ${account.name}" is archived and cannot receive an opening balance.`
+          );
+        }
 
-        const debitNormal = isDebitNormal(account.type);
+        const debitNormal = accountRowIsDebitNormal(account);
         const debitCents = debitNormal ? (cents > 0 ? cents : 0) : cents < 0 ? -cents : 0;
         const creditCents = debitNormal ? (cents < 0 ? -cents : 0) : cents > 0 ? cents : 0;
 
@@ -1700,9 +2115,13 @@ export function createLedger(db, options = {}) {
           a.is_system AS isSystem,
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
-          jl.memo
+          jl.memo,
+          jl.department_id AS departmentId,
+          d.code AS departmentCode,
+          d.name AS departmentName
         FROM journal_lines jl
         JOIN accounts a ON a.id = jl.account_id
+        LEFT JOIN departments d ON d.id = jl.department_id
         WHERE jl.entry_id = ?
         ORDER BY jl.debit_cents DESC, a.code ASC, jl.id ASC
       `)
@@ -1717,6 +2136,9 @@ export function createLedger(db, options = {}) {
         debitCents: Number(line.debitCents),
         creditCents: Number(line.creditCents),
         memo: line.memo,
+        departmentId: line.departmentId !== null && line.departmentId !== undefined ? Number(line.departmentId) : null,
+        departmentCode: line.departmentCode || '',
+        departmentName: line.departmentName || '',
       }));
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
@@ -1787,6 +2209,11 @@ export function createLedger(db, options = {}) {
             `Line ${i + 1}: account ID ${accountId} does not exist in this system.`
           );
         }
+        if (!account.isActive) {
+          throw new LedgerError(
+            `Line ${i + 1}: account "${account.code} ${account.name}" is archived and cannot receive new postings.`
+          );
+        }
 
         const debitCents =
           rawLine.debitCents !== undefined
@@ -1815,11 +2242,13 @@ export function createLedger(db, options = {}) {
         }
 
         const memo = typeof rawLine.memo === 'string' ? rawLine.memo.trim().slice(0, 200) : '';
+        const departmentId = resolveValidatedDepartmentId(rawLine.departmentId, ledger.id);
         normalizedLines.push({
           accountId: Number(account.id),
           debitCents,
           creditCents,
           memo,
+          departmentId,
         });
       }
 
@@ -1854,11 +2283,18 @@ export function createLedger(db, options = {}) {
 
       const newEntryId = Number(entryInfo.lastInsertRowid);
       const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
       );
 
       for (const line of normalizedLines) {
-        insertLine.run(newEntryId, line.accountId, line.debitCents, line.creditCents, line.memo);
+        insertLine.run(
+          newEntryId,
+          line.accountId,
+          line.debitCents,
+          line.creditCents,
+          line.memo,
+          line.departmentId
+        );
       }
 
       // Verify double-entry balance inside the same database transaction before commit
@@ -1877,6 +2313,7 @@ export function createLedger(db, options = {}) {
       receiptNumber = '',
       description = '',
       paidFromAccountId,
+      departmentId = null,
       items = [],
     } = {},
     ledgerId,
@@ -1916,6 +2353,12 @@ export function createLedger(db, options = {}) {
       if (!paidFromAcc || paidFromAcc.isSystem) {
         throw new LedgerError('Selected "Paid From" account does not exist in this system.');
       }
+      if (!paidFromAcc.isActive) {
+        throw new LedgerError(
+          `Selected "Paid From" account "${paidFromAcc.code} ${paidFromAcc.name}" is archived.`
+        );
+      }
+      const validDepartmentId = resolveValidatedDepartmentId(departmentId, ledger.id);
 
       const normalizedItems = [];
       const accountBuckets = new Map(); // accountId -> { totalCents, itemNames: [] }
@@ -1942,6 +2385,11 @@ export function createLedger(db, options = {}) {
         if (!itemAcc || itemAcc.isSystem) {
           throw new LedgerError(
             `Item #${i + 1} ("${itemName}"): selected account does not exist in this system.`
+          );
+        }
+        if (!itemAcc.isActive) {
+          throw new LedgerError(
+            `Item #${i + 1} ("${itemName}"): account "${itemAcc.code} ${itemAcc.name}" is archived.`
           );
         }
 
@@ -2060,10 +2508,18 @@ export function createLedger(db, options = {}) {
 
       const newEntryId = Number(entryInfo.lastInsertRowid);
       const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
       );
       for (const line of journalLines) {
-        insertLine.run(newEntryId, line.accountId, line.debitCents, line.creditCents, line.memo);
+        const lineDeptId = line.accountId === paidFromId ? null : validDepartmentId;
+        insertLine.run(
+          newEntryId,
+          line.accountId,
+          line.debitCents,
+          line.creditCents,
+          line.memo,
+          lineDeptId
+        );
       }
 
       const insertReceiptItem = db.prepare(`
@@ -2143,7 +2599,7 @@ export function createLedger(db, options = {}) {
 
       const originalLines = db
         .prepare(`
-          SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents, memo
+          SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents, memo, department_id AS departmentId
           FROM journal_lines
           WHERE entry_id = ?
           ORDER BY id ASC
@@ -2198,7 +2654,7 @@ export function createLedger(db, options = {}) {
 
       const newReversalId = Number(reversalInfo.lastInsertRowid);
       const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
       );
 
       for (const line of originalLines) {
@@ -2211,7 +2667,8 @@ export function createLedger(db, options = {}) {
           Number(line.accountId),
           Number(line.creditCents),
           Number(line.debitCents),
-          reversalMemo
+          reversalMemo,
+          line.departmentId !== null && line.departmentId !== undefined ? Number(line.departmentId) : null
         );
       }
 
@@ -2269,9 +2726,13 @@ export function createLedger(db, options = {}) {
         a.is_system AS isSystem,
         jl.debit_cents AS debitCents,
         jl.credit_cents AS creditCents,
-        jl.memo
+        jl.memo,
+        jl.department_id AS departmentId,
+        d.code AS departmentCode,
+        d.name AS departmentName
       FROM journal_lines jl
       JOIN accounts a ON a.id = jl.account_id
+      LEFT JOIN departments d ON d.id = jl.department_id
       WHERE jl.entry_id = ?
       ORDER BY jl.debit_cents DESC, a.code ASC, jl.id ASC
     `);
@@ -2287,6 +2748,9 @@ export function createLedger(db, options = {}) {
         debitCents: Number(line.debitCents),
         creditCents: Number(line.creditCents),
         memo: line.memo,
+        departmentId: line.departmentId !== null && line.departmentId !== undefined ? Number(line.departmentId) : null,
+        departmentCode: line.departmentCode || '',
+        departmentName: line.departmentName || '',
       }));
 
       const reversesEntryId =
@@ -2357,6 +2821,9 @@ export function createLedger(db, options = {}) {
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
           jl.memo,
+          jl.department_id AS departmentId,
+          d.code AS departmentCode,
+          d.name AS departmentName,
           je.id AS entryId,
           je.entry_date AS entryDate,
           je.description,
@@ -2377,6 +2844,7 @@ export function createLedger(db, options = {}) {
         FROM journal_lines jl
         JOIN accounts a ON a.id = jl.account_id
         JOIN journal_entries je ON je.id = jl.entry_id
+        LEFT JOIN departments d ON d.id = jl.department_id
         LEFT JOIN users u ON u.id = je.created_by_user_id
         WHERE jl.account_id IN (${placeholders}) AND je.ledger_id = ?
         ORDER BY je.entry_date ASC, je.id ASC, jl.id ASC
@@ -2450,6 +2918,9 @@ export function createLedger(db, options = {}) {
         entryDate,
         description: row.description,
         memo: row.memo || '',
+        departmentId: row.departmentId !== null && row.departmentId !== undefined ? Number(row.departmentId) : null,
+        departmentCode: row.departmentCode || '',
+        departmentName: row.departmentName || '',
         entryType: row.entryType,
         merchant: row.merchant || '',
         receiptNumber: row.receiptNumber || '',
@@ -2500,6 +2971,10 @@ export function createLedger(db, options = {}) {
         name: accountObj.name,
         fullPath: accountObj.fullPath,
         type: accountObj.type,
+        subtype: accountObj.subtype,
+        subtypeLabel: accountObj.subtypeLabel,
+        isContra: accountObj.isContra,
+        isActive: accountObj.isActive,
         normalSide: accountObj.normalSide,
         isSystem: accountObj.isSystem,
         hasChildren: accountObj.hasChildren,
@@ -2533,19 +3008,19 @@ export function createLedger(db, options = {}) {
 
       switch (account.type) {
         case 'asset':
-          assetsCents += account.balanceCents;
+          assetsCents += account.categorySignedBalanceCents;
           break;
         case 'liability':
-          liabilitiesCents += account.balanceCents;
+          liabilitiesCents += account.categorySignedBalanceCents;
           break;
         case 'equity':
-          equityCents += account.balanceCents;
+          equityCents += account.categorySignedBalanceCents;
           break;
         case 'income':
-          incomeCents += account.balanceCents;
+          incomeCents += account.categorySignedBalanceCents;
           break;
         case 'expense':
-          expensesCents += account.balanceCents;
+          expensesCents += account.categorySignedBalanceCents;
           break;
       }
     }
@@ -2650,9 +3125,11 @@ export function createLedger(db, options = {}) {
     }
 
     const info = db
-      .prepare(
-        "INSERT INTO accounts (ledger_id, code, name, type, is_system, created_at) VALUES (?, ?, 'Retained Earnings', 'equity', 0, ?)"
-      )
+      .prepare(`
+        INSERT INTO accounts (
+          ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, is_system, created_at
+        ) VALUES (?, ?, 'Retained Earnings', 'equity', 'retained_earnings', 0, 'credit', 'none', 0, 1, 0, ?)
+      `)
       .run(ledgerId, code, utcNowIso());
 
     return {
@@ -3032,6 +3509,7 @@ export function createLedger(db, options = {}) {
           AND je.entry_type = 'standard'
           AND a.type = 'expense'
           AND a.is_system = 0
+          AND a.is_active = 1
         GROUP BY LOWER(TRIM(ri.item_name)), ri.account_id
         ORDER BY useCount DESC, lastEntryId DESC
       `)
@@ -3062,6 +3540,7 @@ export function createLedger(db, options = {}) {
           AND jl.debit_cents > 0
           AND a.type = 'expense'
           AND a.is_system = 0
+          AND a.is_active = 1
         GROUP BY LOWER(TRIM(je.merchant)), jl.account_id
         ORDER BY useCount DESC, lastEntryId DESC
       `)
@@ -3087,6 +3566,10 @@ export function createLedger(db, options = {}) {
     createAccount,
     updateAccount,
     deleteAccount,
+    listDepartments,
+    createDepartment,
+    updateDepartment,
+    deleteDepartment,
     getOpeningBalances,
     saveOpeningBalances,
     createJournalEntry,

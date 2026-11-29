@@ -237,6 +237,12 @@
                 <label id="tx-credit-label" for="tx-credit-account">Paid From (Credit)</label>
                 <select id="tx-credit-account" name="creditAccountId" required></select>
               </div>
+              <div class="field hidden" id="tx-department-wrap">
+                <label for="tx-department">Cost Center / Tag</label>
+                <select id="tx-department" name="departmentId">
+                  <option value="">None</option>
+                </select>
+              </div>
               <label class="toggle-inline" id="tx-itemize-wrap" style="height: 38px;">
                 <input type="checkbox" id="tx-itemize-toggle" />
                 <span>Itemize receipt</span>
@@ -420,39 +426,66 @@
             </div>
           </div>
 
-          <form id="account-form" class="inline-form">
-            <div class="field">
-              <label for="acc-code">Code</label>
-              <input id="acc-code" name="code" type="text" placeholder="e.g. 5110" required />
+          <form id="account-form" novalidate>
+            <div class="form-row">
+              <div class="field" style="max-width: 110px;">
+                <label for="acc-code">Code</label>
+                <input id="acc-code" name="code" type="text" placeholder="e.g. 5110" required />
+              </div>
+              <div class="field field-grow">
+                <label for="acc-name">Account Name</label>
+                <input
+                  id="acc-name"
+                  name="name"
+                  type="text"
+                  placeholder="e.g. Fruit &amp; Veg, Accumulated Depreciation"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="acc-type">Type</label>
+                <select id="acc-type" name="type" required>
+                  <option value="asset">Asset</option>
+                  <option value="liability">Liability</option>
+                  <option value="equity">Equity</option>
+                  <option value="income">Income</option>
+                  <option value="expense" selected>Expense</option>
+                </select>
+              </div>
+              <div class="field field-grow">
+                <label for="acc-subtype">Classification / Subtype</label>
+                <select id="acc-subtype" name="subtype"></select>
+              </div>
+              <div class="field field-grow">
+                <label for="acc-parent">Parent Account (optional)</label>
+                <select id="acc-parent" name="parentAccountId">
+                  <option value="">None (Top-level account)</option>
+                </select>
+              </div>
             </div>
-            <div class="field field-grow">
-              <label for="acc-name">Account Name</label>
-              <input
-                id="acc-name"
-                name="name"
-                type="text"
-                placeholder="e.g. Fruit &amp; Veg, Dairy, Sweets"
-                required
-              />
-            </div>
-            <div class="field">
-              <label for="acc-type">Type</label>
-              <select id="acc-type" name="type" required>
-                <option value="asset">Asset</option>
-                <option value="liability">Liability</option>
-                <option value="equity">Equity</option>
-                <option value="income">Income</option>
-                <option value="expense" selected>Expense</option>
-              </select>
-            </div>
-            <div class="field field-grow">
-              <label for="acc-parent">Parent Account (optional)</label>
-              <select id="acc-parent" name="parentAccountId">
-                <option value="">None (Top-level account)</option>
-              </select>
-            </div>
-            <div class="field field-action">
-              <button type="submit" class="btn btn-primary">Add Account</button>
+            <div class="form-row" style="margin-bottom: 0; align-items: flex-end;">
+              <div class="field">
+                <label for="acc-cashflow">Cash Flow Bucket</label>
+                <select id="acc-cashflow" name="cashFlowBucket">
+                  <option value="">Auto (based on subtype)</option>
+                  <option value="cash">Cash &amp; Equivalents</option>
+                  <option value="operating">Operating</option>
+                  <option value="investing">Investing</option>
+                  <option value="financing">Financing</option>
+                  <option value="none">None (P&amp;L / Retained Earnings)</option>
+                </select>
+              </div>
+              <label class="toggle-inline" style="height: 38px;" title="Flips normal balance (e.g. Accumulated Depreciation, Sales Discounts, Treasury Stock)">
+                <input type="checkbox" id="acc-contra" name="isContra" />
+                <span>Contra account</span>
+              </label>
+              <label class="toggle-inline" id="acc-noncash-wrap" style="height: 38px;" title="Non-cash expenses like Depreciation or Amortization added back on Cash Flow Statement">
+                <input type="checkbox" id="acc-noncash" name="isNonCash" />
+                <span>Non-cash expense</span>
+              </label>
+              <div class="field field-action" style="margin-left: auto;">
+                <button type="submit" class="btn btn-primary">Add Account</button>
+              </div>
             </div>
           </form>
         </div>
@@ -464,6 +497,10 @@
               <p class="muted">Live balances computed directly from posted journal lines.</p>
             </div>
             <div class="card-header-actions">
+              <label class="toggle-inline" style="margin-right: 4px; font-size: 13px;">
+                <input type="checkbox" id="accounts-show-archived" />
+                <span>Show archived</span>
+              </label>
               <button type="button" class="btn btn-ghost btn-sm hidden" id="open-period-btn">
                 Period Lock &amp; Close
               </button>
@@ -479,7 +516,7 @@
                 <tr>
                   <th>Code</th>
                   <th>Account</th>
-                  <th>Type</th>
+                  <th>Classification</th>
                   <th class="num">Debits</th>
                   <th class="num">Credits</th>
                   <th class="num">Balance</th>
@@ -497,6 +534,37 @@
               </tfoot>
             </table>
           </div>
+        </div>
+
+        <div class="card" id="departments-card">
+          <div class="card-header">
+            <div>
+              <h2>Cost Centers &amp; Tags</h2>
+              <p class="muted">
+                Optional tags or departments (e.g., Store #1, Household, Work, Project A) you can assign to journal lines for cross-account reporting.
+              </p>
+            </div>
+          </div>
+
+          <form id="department-form" class="inline-form" style="margin-bottom: 14px;" novalidate>
+            <div class="field" style="max-width: 110px;">
+              <label for="dept-code">Code (opt.)</label>
+              <input id="dept-code" name="code" type="text" maxlength="20" placeholder="e.g. HOME" />
+            </div>
+            <div class="field field-grow">
+              <label for="dept-name">Name</label>
+              <input id="dept-name" name="name" type="text" maxlength="60" placeholder="e.g. Household, Store #45, Work" required />
+            </div>
+            <div class="field field-grow">
+              <label for="dept-desc">Description (optional)</label>
+              <input id="dept-desc" name="description" type="text" maxlength="200" placeholder="Optional note" />
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-primary">Add Tag</button>
+            </div>
+          </form>
+
+          <div id="departments-list" class="departments-list"></div>
         </div>
       </section>
 
@@ -520,6 +588,12 @@
               <label for="journal-filter-account">Account Ledger</label>
               <select id="journal-filter-account">
                 <option value="">All Accounts</option>
+              </select>
+            </div>
+            <div class="field hidden" id="journal-filter-department-wrap">
+              <label for="journal-filter-department">Cost Center / Tag</label>
+              <select id="journal-filter-department">
+                <option value="">All Tags</option>
               </select>
             </div>
             <div class="field">
@@ -772,11 +846,41 @@
         </div>
         <div class="form-row">
           <div class="field field-grow">
+            <label for="edit-acc-subtype">Classification / Subtype</label>
+            <select id="edit-acc-subtype"></select>
+          </div>
+          <div class="field field-grow">
+            <label for="edit-acc-cashflow">Cash Flow Bucket</label>
+            <select id="edit-acc-cashflow">
+              <option value="cash">Cash &amp; Equivalents</option>
+              <option value="operating">Operating</option>
+              <option value="investing">Investing</option>
+              <option value="financing">Financing</option>
+              <option value="none">None (P&amp;L / Retained Earnings)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field field-grow">
             <label for="edit-acc-parent">Parent Account (optional)</label>
             <select id="edit-acc-parent">
               <option value="">None (Top-level account)</option>
             </select>
           </div>
+        </div>
+        <div class="form-row" style="gap: 16px;">
+          <label class="toggle-inline">
+            <input type="checkbox" id="edit-acc-contra" />
+            <span>Contra account</span>
+          </label>
+          <label class="toggle-inline" id="edit-acc-noncash-wrap">
+            <input type="checkbox" id="edit-acc-noncash" />
+            <span>Non-cash expense</span>
+          </label>
+          <label class="toggle-inline">
+            <input type="checkbox" id="edit-acc-active" checked />
+            <span>Active (allow postings)</span>
+          </label>
         </div>
         <div class="actions">
           <button type="submit" class="btn btn-primary" id="save-edit-account-btn">

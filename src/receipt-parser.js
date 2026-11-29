@@ -1057,7 +1057,7 @@ export function parseReceiptOcr({
           .filter(Boolean);
 
   const expenseAccounts = (accounts || []).filter(
-    (a) => !a.isSystem && a.type === 'expense'
+    (a) => !a.isSystem && a.type === 'expense' && a.isActive !== false
   );
   const fallbackExpenseAccount = expenseAccounts[0] || null;
   const accountById = new Map(expenseAccounts.map((a) => [Number(a.id), a]));
