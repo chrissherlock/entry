@@ -117,6 +117,8 @@ body {
 
 .system-switcher select {
   height: 32px;
+  line-height: 30px;
+  padding: 0 10px;
   min-width: 150px;
   font-size: 13px;
   font-weight: 600;
@@ -328,7 +330,10 @@ body {
 
 input[type="text"],
 input[type="password"],
+input[type="email"],
+input[type="number"],
 input[type="date"],
+input[type="month"],
 select {
   height: 38px;
   padding: 0 10px;
@@ -336,7 +341,14 @@ select {
   border-radius: 7px;
   font-size: 14px;
   color: var(--text);
-  background: var(--surface);
+  background-color: var(--surface);
+}
+
+select {
+  padding: 0 10px;
+  line-height: 36px;
+  vertical-align: middle;
+  cursor: pointer;
 }
 
 input:focus,
@@ -348,7 +360,7 @@ select:focus {
 
 input:disabled,
 select:disabled {
-  background: #f3f4f6;
+  background-color: #f3f4f6;
   color: #6b7280;
   border-color: #e5e7eb;
   cursor: not-allowed;
@@ -1512,6 +1524,8 @@ select:disabled {
 }
 
 .receipt-items-table .line-account-select {
+  padding: 0 8px;
+  line-height: 34px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
