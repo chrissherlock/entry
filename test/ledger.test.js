@@ -20,6 +20,7 @@ import { createRecurring } from '../src/recurring.js';
 import { createPeriods } from '../src/periods.js';
 import { createAssets } from '../src/assets.js';
 import { createPayables } from '../src/payables.js';
+import { createReceivables } from '../src/receivables.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -4501,6 +4502,155 @@ test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill paymen
   assert.equal(aging.glApBalanceCents, 160000);
   assert.equal(aging.reconcilesToGl, true);
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === ap.id).balanceCents, 160000);
+
+  db.close();
+});
+
+test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to GL, bad debt allowance, and customer statements work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const payables = createPayables(db, ledger);
+  const receivables = createReceivables(db, ledger, payables);
+  const admin = auth.listUsers().find((u) => u.role === 'admin');
+  const active = ledger.getLedger();
+
+  const cash = ledger.listAccounts(active.id).find((a) => a.code === '1100');
+  const sales = ledger.listAccounts(active.id).find((a) => a.code === '4000');
+  const salesReturns = ledger.createAccount(
+    { code: '4050', name: 'Sales Returns & Allowances', type: 'income', isContra: true },
+    active.id
+  );
+  const badDebtExp = ledger.createAccount(
+    { code: '5450', name: 'Bad Debt Expense', type: 'expense', subtype: 'operating_expense' },
+    active.id
+  );
+  const allowanceAcc = ledger.createAccount(
+    {
+      code: '1155',
+      name: 'Allowance for Doubtful Accounts',
+      type: 'asset',
+      subtype: 'current_asset',
+      isContra: true,
+    },
+    active.id
+  );
+
+  const cust = payables.createContact(
+    { contactType: 'customer', name: 'Northstar Retail', paymentTermsDays: 30, email: 'ap@northstar.test' },
+    active.id,
+    admin
+  );
+
+  // 1. Issue INV-0001 ($2,000, due 2026-02-09 -> 90+ days past due on 2026-06-01) — auto-provisions 1150 AR!
+  const inv1 = receivables.createInvoice(
+    {
+      customerId: cust.id,
+      invoiceDate: '2026-01-10',
+      description: 'Annual software license',
+      lines: [{ accountId: sales.id, amount: '2000.00' }],
+    },
+    active.id,
+    admin
+  ).invoice;
+  assert.equal(inv1.invoiceNumber, 'INV-0001');
+  assert.equal(inv1.dueDate, '2026-02-09');
+  assert.equal(inv1.arAccountCode, '1150');
+
+  // Issue INV-0002 ($1,000, due 2026-06-20 -> Current on 2026-06-01)
+  const inv2 = receivables.createInvoice(
+    {
+      customerId: cust.id,
+      invoiceDate: '2026-05-21',
+      dueDate: '2026-06-20',
+      description: 'May support retainer',
+      lines: [{ accountId: sales.id, amount: '1000.00' }],
+    },
+    active.id,
+    admin
+  ).invoice;
+
+  // 2. Receive partial payment ($800) on INV-0001 on 2026-02-20
+  const pmt = receivables.receivePayment(
+    {
+      paymentDate: '2026-02-20',
+      depositAccountId: cash.id,
+      paymentMethod: 'bank_transfer',
+      referenceNumber: 'WIRE-901',
+      allocations: [{ invoiceId: inv1.id, amount: '800.00' }],
+    },
+    active.id,
+    admin
+  );
+  assert.equal(pmt.payment.totalCents, 80000);
+
+  // 3. Issue Credit Memo ($200) applied to INV-0001 on 2026-03-01 -> INV-0001 balance drops to $1,000
+  const cm = receivables.createCreditMemo(
+    {
+      customerId: cust.id,
+      invoiceId: inv1.id,
+      memoDate: '2026-03-01',
+      returnsAccountId: salesReturns.id,
+      amount: '200.00',
+      reason: 'Volume rebate credit',
+    },
+    active.id,
+    admin
+  );
+  assert.equal(cm.creditMemo.memoNumber, 'CM-0001');
+  assert.throws(
+    () => receivables.voidInvoice(inv1.id, {}, active.id, admin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // 4. AR Aging as of 2026-06-01 -> Current: $1,000 (INV-0002), 90+: $1,000 (INV-0001) = $2,000 total
+  const aging = receivables.getArAging(active.id, { asOf: '2026-06-01' });
+  assert.equal(aging.totals.currentCents, 100000);
+  assert.equal(aging.totals.days90PlusCents, 100000);
+  assert.equal(aging.totals.totalCents, 200000);
+  assert.equal(aging.glArBalanceCents, 200000);
+  assert.equal(aging.reconcilesToGl, true);
+
+  // Bad Debt Estimation: 1% of $1,000 ($10) + 50% of $1,000 ($500) = $510 (51000 cents)
+  assert.equal(aging.badDebtEstimate.totalEstimatedAllowanceCents, 51000);
+
+  // Post Bad Debt Allowance Adjustment -> posts $510 adjusting entry; second call posts nothing!
+  const bd1 = receivables.postBadDebtAdjustment(
+    active.id,
+    {
+      entryDate: '2026-06-01',
+      badDebtExpenseAccountId: badDebtExp.id,
+      allowanceAccountId: allowanceAcc.id,
+    },
+    admin
+  );
+  assert.equal(bd1.posted, true);
+  assert.equal(bd1.deltaCents, 51000);
+
+  const bd2 = receivables.postBadDebtAdjustment(
+    active.id,
+    {
+      entryDate: '2026-06-01',
+      badDebtExpenseAccountId: badDebtExp.id,
+      allowanceAccountId: allowanceAcc.id,
+    },
+    admin
+  );
+  assert.equal(bd2.posted, false);
+  assert.equal(bd2.deltaCents, 0);
+
+  // 5. Customer Statement (2026-02-01 to 2026-06-01):
+  // Opening balance (before Feb 1) = $2,000 (INV-0001)
+  // Activity: Feb 20 Payment (-$800), Mar 1 Credit Memo (-$200), May 21 INV-0002 (+$1,000) -> Closing = $2,000
+  const stmt = receivables.getCustomerStatement(cust.id, active.id, {
+    startDate: '2026-02-01',
+    endDate: '2026-06-01',
+  });
+  assert.equal(stmt.openingBalanceCents, 200000);
+  assert.equal(stmt.lines.length, 3);
+  assert.equal(stmt.totalChargesCents, 100000);
+  assert.equal(stmt.totalCreditsCents, 100000);
+  assert.equal(stmt.closingBalanceCents, 200000);
 
   db.close();
 });

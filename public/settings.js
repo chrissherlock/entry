@@ -50,6 +50,11 @@ const ACTION_META = {
   'ap.bill_create': { label: 'Vendor Bill Entered', badge: 'liability' },
   'ap.bill_void': { label: 'Vendor Bill Voided', badge: 'expense' },
   'ap.payment_create': { label: 'Bill Payment Posted', badge: 'asset' },
+  'ar.invoice_create': { label: 'Invoice Issued', badge: 'income' },
+  'ar.invoice_void': { label: 'Invoice Voided', badge: 'expense' },
+  'ar.payment_receive': { label: 'Payment Received', badge: 'income' },
+  'ar.credit_memo': { label: 'Credit Memo Issued', badge: 'liability' },
+  'ar.bad_debt_adjust': { label: 'Bad Debt Adjusted', badge: 'equity' },
 };
 
 const els = {

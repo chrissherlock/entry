@@ -13,6 +13,7 @@ import { initRecurringAndAdjustingUI } from '/recurring.js';
 import { initPeriodsManager } from '/periods.js';
 import { initAssetsUI } from '/assets.js';
 import { initPayablesUI } from '/payables.js';
+import { initReceivablesUI } from '/receivables.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -109,6 +110,7 @@ const els = {
     journal: document.getElementById('panel-journal'),
     reports: document.getElementById('panel-reports'),
     payables: document.getElementById('panel-payables'),
+    receivables: document.getElementById('panel-receivables'),
   },
   // Transactions tab
   recordTxCard: document.getElementById('record-tx-card'),
@@ -2164,6 +2166,9 @@ function activateTab(tabName) {
   if (tabName === 'payables' && payablesUI) {
     payablesUI.loadPayables();
   }
+  if (tabName === 'receivables' && receivablesUI) {
+    receivablesUI.loadReceivables();
+  }
 }
 
 function resetLocalFormsForSystemSwitch() {
@@ -3237,6 +3242,21 @@ initAssetsUI({
 });
 
 const payablesUI = initPayablesUI({
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+  formatCents,
+  todayISO,
+  getAccounts: () => state.accounts || [],
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
+  },
+});
+
+const receivablesUI = initReceivablesUI({
   api,
   ledgerUrl,
   hasPerm,

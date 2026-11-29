@@ -293,7 +293,13 @@ export function createPayables(db, ledger) {
     const hasPos = Number(
       db.prepare('SELECT COUNT(*) AS c FROM purchase_orders WHERE vendor_id = ?').get(existing.id).c
     );
-    if (hasBills > 0 || hasPos > 0) {
+    const hasInvs = Number(
+      db.prepare('SELECT COUNT(*) AS c FROM invoices WHERE customer_id = ?').get(existing.id).c
+    );
+    const hasCms = Number(
+      db.prepare('SELECT COUNT(*) AS c FROM credit_memos WHERE customer_id = ?').get(existing.id).c
+    );
+    if (hasBills > 0 || hasPos > 0 || hasInvs > 0 || hasCms > 0) {
       db.prepare('UPDATE contacts SET is_active = 0 WHERE id = ? AND ledger_id = ?').run(
         existing.id,
         existing.ledgerId

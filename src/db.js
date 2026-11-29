@@ -1627,6 +1627,93 @@ function ensurePhase8ContactsAndAPSchema(db) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_journal_lines_contact ON journal_lines(contact_id);');
 }
 
+function ensurePhase9ReceivablesSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      customer_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+      ar_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      invoice_number TEXT NOT NULL DEFAULT '',
+      invoice_date TEXT NOT NULL,
+      due_date TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+      credited_cents INTEGER NOT NULL DEFAULT 0 CHECK (credited_cents >= 0),
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partial', 'paid', 'void')),
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS invoice_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      description TEXT NOT NULL DEFAULT '',
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS invoice_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      customer_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+      payment_date TEXT NOT NULL,
+      deposit_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      payment_method TEXT NOT NULL DEFAULT 'bank_transfer',
+      reference_number TEXT NOT NULL DEFAULT '',
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      notes TEXT NOT NULL DEFAULT '',
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS invoice_payment_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_id INTEGER NOT NULL REFERENCES invoice_payments(id) ON DELETE CASCADE,
+      invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0)
+    );
+
+    CREATE TABLE IF NOT EXISTS credit_memos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      customer_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+      invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+      ar_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      returns_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      memo_number TEXT NOT NULL DEFAULT '',
+      memo_date TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_invoices_ledger_status
+      ON invoices(ledger_id, status, due_date);
+
+    CREATE INDEX IF NOT EXISTS idx_invoice_lines_invoice
+      ON invoice_lines(invoice_id);
+
+    CREATE INDEX IF NOT EXISTS idx_invoice_payments_ledger
+      ON invoice_payments(ledger_id, payment_date, id);
+
+    CREATE INDEX IF NOT EXISTS idx_invoice_payment_allocs_inv
+      ON invoice_payment_allocations(invoice_id);
+
+    CREATE INDEX IF NOT EXISTS idx_credit_memos_ledger
+      ON credit_memos(ledger_id, memo_date, id);
+  `);
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -1754,6 +1841,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensurePhase6FiscalPeriodsSchema(db);
   ensurePhase7FixedAssetsAndSchedulesSchema(db);
   ensurePhase8ContactsAndAPSchema(db);
+  ensurePhase9ReceivablesSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
