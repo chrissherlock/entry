@@ -14,6 +14,7 @@ import { createAuth, hashPassword, verifyPassword } from '../src/auth.js';
 import { createAuditLog } from '../src/audit.js';
 import { createApp } from '../src/app.js';
 import { createReports } from '../src/reports.js';
+import { createReconciliation, parseBankStatement } from '../src/reconciliation.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -3310,6 +3311,227 @@ test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Ca
   const bsPostClose = reports.getBalanceSheet(undefined, { asOf: '2026-12-31' });
   assert.equal(bsPostClose.totals.isBalanced, true);
   assert.equal(bsPostClose.totals.totalEquityCents, 1473000);
+
+  db.close();
+});
+
+test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjustments, void protection, and reopen work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const rec = createReconciliation(db, ledger);
+  const auth = createAuth(db);
+  const admin = auth.listUsers()[0];
+
+  const initial = ledger.listAccounts();
+  const checking = initial.find((a) => a.code === '1100');
+  const card = initial.find((a) => a.code === '2000');
+  const equity = initial.find((a) => a.code === '3000');
+  const sales = initial.find((a) => a.code === '4000');
+  const expense = initial.find((a) => a.code === '5000');
+  const bankFees = ledger.createAccount({ code: '5400', name: 'Bank Fees Expense', type: 'expense' });
+
+  // Checking transactions for Nov 2026:
+  // 1) Deposit $1,000 (cleared on bank stmt)
+  const dep1 = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-01',
+      description: 'Client payment',
+      lines: [
+        { accountId: checking.id, debit: '1000.00' },
+        { accountId: sales.id, credit: '1000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // 2) Check #101 $250 (cleared on bank stmt)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-10',
+      description: 'Check #101 Supplies',
+      lines: [
+        { accountId: expense.id, debit: '250.00' },
+        { accountId: checking.id, credit: '250.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // 3) Check #102 $120 (outstanding check - NOT yet on bank stmt)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-28',
+      description: 'Check #102 Vendor',
+      lines: [
+        { accountId: expense.id, debit: '120.00' },
+        { accountId: checking.id, credit: '120.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // 4) Deposit in transit $300 (NOT yet on bank stmt)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-30',
+      description: 'Late month deposit',
+      lines: [
+        { accountId: checking.id, debit: '300.00' },
+        { accountId: sales.id, credit: '300.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  // Bank statement shows ending balance $716.00 ($1,000 - $250 - $34 bank fee not yet in GL)
+  const started = rec.startOrUpdateReconciliation(
+    {
+      accountId: checking.id,
+      statementDate: '2026-11-30',
+      statementEndingBalance: '716.00',
+      notes: 'Nov 2026 checking statement',
+    },
+    undefined,
+    admin
+  );
+  assert.equal(started.summary.beginningBalanceCents, 0);
+  assert.equal(started.summary.differenceCents, 71600);
+  assert.equal(started.lines.length, 4);
+
+  // Cannot finish while difference != 0
+  assert.throws(
+    () => rec.completeReconciliation(started.reconciliation.id, undefined, admin),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Import CSV bank statement: 2 match GL lines (auto-cleared), 1 unmatched ($34 bank fee)
+  const csvContent = [
+    'Date,Description,Amount',
+    '02/11/2026,CLIENT PAYMENT,1000.00',
+    '11/11/2026,CHECK 101,-250.00',
+    '30/11/2026,MONTHLY BANK FEE,-34.00',
+  ].join('\n');
+
+  const imported = rec.importAndMatchStatement(
+    started.reconciliation.id,
+    { content: csvContent, dateFormat: 'DMY', autoClear: true },
+    undefined,
+    admin
+  );
+  assert.equal(imported.format, 'csv');
+  assert.equal(imported.totalImported, 3);
+  assert.equal(imported.matchedCount, 2);
+  assert.equal(imported.unmatchedCount, 1);
+  assert.equal(imported.unmatched[0].amountCents, -3400);
+  assert.equal(imported.workspace.summary.clearedBalanceCents, 75000); // 1000 - 250
+  assert.equal(imported.workspace.summary.differenceCents, -3400); // 716 - 750 = -34
+
+  // Post missing $34 bank service charge -> auto-clears and brings difference to $0.00!
+  const adj = rec.postReconciliationAdjustment(
+    started.reconciliation.id,
+    {
+      entryDate: '2026-11-30',
+      direction: 'decrease',
+      amount: '34.00',
+      offsetAccountId: bankFees.id,
+      description: 'Monthly bank fee',
+    },
+    undefined,
+    admin
+  );
+  assert.equal(adj.workspace.summary.differenceCents, 0);
+  assert.equal(adj.workspace.summary.isReadyToFinish, true);
+  assert.equal(adj.workspace.summary.depositsInTransitCents, 30000);
+  assert.equal(adj.workspace.summary.outstandingPaymentsCents, 12000);
+  // Adjusted Bank Balance ($716 + $300 - $120 = $896) === Book Balance as of Nov 30 ($896)!
+  assert.equal(adj.workspace.summary.adjustedBankBalanceCents, 89600);
+  assert.equal(adj.workspace.summary.bookBalanceAsOfStatementCents, 89600);
+
+  // Finish reconciliation
+  const finished = rec.completeReconciliation(started.reconciliation.id, undefined, admin);
+  assert.equal(finished.reconciliation.status, 'completed');
+  assert.equal(finished.summary.clearedCount, 3);
+
+  // Reconciled entry is protected against voiding (409)
+  assert.throws(
+    () => ledger.voidJournalEntry(dep1.id, { reason: 'Try void reconciled' }, undefined, admin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // Account ledger reports isReconciled flags accurately
+  const accReg = ledger.getAccountLedger(checking.id);
+  const reconciledCount = accReg.entries.filter((e) => e.isReconciled).length;
+  assert.equal(reconciledCount, 3);
+
+  // Next month reconciliation starts with beginningBalanceCents === 71600
+  const listAfter = rec.listReconciliations(checking.id);
+  assert.equal(listAfter.lastEndingBalanceCents, 71600);
+  assert.equal(listAfter.history.length, 1);
+
+  // Period lock blocks reopening (423); unlocking allows reopening (journal.void)
+  ledger.setPeriodLock(undefined, { lockThroughDate: '2026-11-30' }, admin);
+  assert.throws(
+    () => rec.reopenReconciliation(finished.reconciliation.id, undefined, admin),
+    (err) => err instanceof LedgerError && err.status === 423
+  );
+  ledger.setPeriodLock(undefined, { lockThroughDate: '' }, admin);
+  const reopened = rec.reopenReconciliation(finished.reconciliation.id, undefined, admin);
+  assert.equal(reopened.reconciliation.status, 'in_progress');
+
+  // OFX statement parser + Credit Card (credit-normal) reconciliation
+  const ofxSample = `
+    <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+      <STMTTRN><DTPOSTED>20261115120000<TRNAMT>-85.50<FITID>CC1<NAME>WOOLWORTHS</STMTTRN>
+      <STMTTRN><DTPOSTED>20261120120000<TRNAMT>50.00<FITID>CC2<NAME>CARD PAYMENT</STMTTRN>
+    </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+  `;
+  const parsedOfx = parseBankStatement(ofxSample, { invertSign: true });
+  assert.equal(parsedOfx.format, 'ofx');
+  assert.equal(parsedOfx.transactions.length, 2);
+  assert.equal(parsedOfx.transactions[0].amountCents, 8550); // charge increases credit card liability
+  assert.equal(parsedOfx.transactions[1].amountCents, -5000); // payment reduces liability
+
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-15',
+      description: 'Woolworths groceries',
+      lines: [
+        { accountId: expense.id, debit: '85.50' },
+        { accountId: card.id, credit: '85.50' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-20',
+      description: 'Credit card payment',
+      lines: [
+        { accountId: card.id, debit: '50.00' },
+        { accountId: equity.id, credit: '50.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  const ccStart = rec.startOrUpdateReconciliation(
+    { accountId: card.id, statementDate: '2026-11-30', statementEndingBalance: '35.50' },
+    undefined,
+    admin
+  );
+  const ccImp = rec.importAndMatchStatement(
+    ccStart.reconciliation.id,
+    { content: ofxSample, autoClear: true },
+    undefined,
+    admin
+  );
+  assert.equal(ccImp.matchedCount, 2);
+  assert.equal(ccImp.workspace.summary.differenceCents, 0);
+  const ccDone = rec.completeReconciliation(ccStart.reconciliation.id, undefined, admin);
+  assert.equal(ccDone.reconciliation.status, 'completed');
 
   db.close();
 });

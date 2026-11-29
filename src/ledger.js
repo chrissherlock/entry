@@ -2116,6 +2116,8 @@ export function createLedger(db, options = {}) {
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
           jl.memo,
+          jl.is_reconciled AS isReconciled,
+          jl.reconciliation_id AS reconciliationId,
           jl.department_id AS departmentId,
           d.code AS departmentCode,
           d.name AS departmentName
@@ -2599,15 +2601,35 @@ export function createLedger(db, options = {}) {
 
       const originalLines = db
         .prepare(`
-          SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents, memo, department_id AS departmentId
-          FROM journal_lines
-          WHERE entry_id = ?
-          ORDER BY id ASC
+          SELECT
+            jl.id,
+            jl.account_id AS accountId,
+            jl.debit_cents AS debitCents,
+            jl.credit_cents AS creditCents,
+            jl.memo,
+            jl.department_id AS departmentId,
+            jl.is_reconciled AS isReconciled,
+            jl.reconciliation_id AS reconciliationId,
+            br.status AS reconciliationStatus
+          FROM journal_lines jl
+          LEFT JOIN bank_reconciliations br ON br.id = jl.reconciliation_id
+          WHERE jl.entry_id = ?
+          ORDER BY jl.id ASC
         `)
         .all(id);
 
       if (originalLines.length < 2) {
         throw new LedgerError('Original journal entry has no valid lines to reverse.', 500);
+      }
+
+      const reconciledLine = originalLines.find(
+        (l) => Boolean(l.isReconciled) && l.reconciliationStatus === 'completed'
+      );
+      if (reconciledLine) {
+        throw new LedgerError(
+          `Cannot void an entry that has already been reconciled (Reconciliation #${reconciledLine.reconciliationId}). Reopen that reconciliation first or post a correcting adjustment entry.`,
+          409
+        );
       }
 
       const validReversalDate =
@@ -2821,6 +2843,8 @@ export function createLedger(db, options = {}) {
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
           jl.memo,
+          jl.is_reconciled AS isReconciled,
+          jl.reconciliation_id AS reconciliationId,
           jl.department_id AS departmentId,
           d.code AS departmentCode,
           d.name AS departmentName,
@@ -2918,6 +2942,11 @@ export function createLedger(db, options = {}) {
         entryDate,
         description: row.description,
         memo: row.memo || '',
+        isReconciled: Boolean(row.isReconciled),
+        reconciliationId:
+          row.reconciliationId !== null && row.reconciliationId !== undefined
+            ? Number(row.reconciliationId)
+            : null,
         departmentId: row.departmentId !== null && row.departmentId !== undefined ? Number(row.departmentId) : null,
         departmentCode: row.departmentCode || '',
         departmentName: row.departmentName || '',

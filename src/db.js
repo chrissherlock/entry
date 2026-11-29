@@ -451,6 +451,46 @@ function ensureDepartmentsSchema(db) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_journal_lines_department ON journal_lines(department_id);');
 }
 
+function ensureReconciliationSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bank_reconciliations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      statement_date TEXT NOT NULL,
+      beginning_balance_cents INTEGER NOT NULL DEFAULT 0,
+      statement_ending_balance_cents INTEGER NOT NULL,
+      cleared_balance_cents INTEGER NOT NULL DEFAULT 0,
+      difference_cents INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'completed')),
+      notes TEXT NOT NULL DEFAULT '',
+      reconciled_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reconciled_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      completed_at TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bank_reconciliations_ledger_acc
+      ON bank_reconciliations(ledger_id, account_id, statement_date DESC, id DESC);
+  `);
+
+  const jlCols = db.prepare('PRAGMA table_info(journal_lines)').all();
+  const jlNames = new Set(jlCols.map((c) => c.name));
+  if (!jlNames.has('is_reconciled')) {
+    db.exec(
+      'ALTER TABLE journal_lines ADD COLUMN is_reconciled INTEGER NOT NULL DEFAULT 0 CHECK (is_reconciled IN (0, 1));'
+    );
+  }
+  if (!jlNames.has('reconciliation_id')) {
+    db.exec(
+      'ALTER TABLE journal_lines ADD COLUMN reconciliation_id INTEGER REFERENCES bank_reconciliations(id) ON DELETE SET NULL;'
+    );
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_journal_lines_reconciliation ON journal_lines(reconciliation_id);'
+  );
+}
+
 function ensureLedgerMetadataColumns(db) {
   const cols = db.prepare('PRAGMA table_info(ledgers)').all();
   const names = new Set(cols.map((c) => c.name));
@@ -1299,6 +1339,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensureAccountHierarchyColumn(db);
   ensureAccountTaxonomyColumns(db);
   ensureDepartmentsSchema(db);
+  ensureReconciliationSchema(db);
   ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
   ensureJournalEntryReversalSchema(db);

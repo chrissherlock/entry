@@ -907,6 +907,201 @@
       </div>
     </dialog>
 
+    <!-- Bank & Credit Card Reconciliation Modal (Phase 3) -->
+    <dialog
+      id="reconcile-dialog"
+      class="modal modal-wide"
+      aria-labelledby="reconcile-dialog-title"
+    >
+      <div class="modal-head">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h2 id="reconcile-dialog-title">Bank Reconciliation</h2>
+            <span id="rec-account-badge" class="badge badge-asset">asset</span>
+          </div>
+          <p class="muted" id="rec-dialog-subtitle">
+            Match your bank or credit card statement against posted ledger lines until the difference is $0.00.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-reconcile-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <!-- Start / Edit Statement Info + History -->
+      <div id="rec-start-panel">
+        <form id="rec-start-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label>Beginning Balance</label>
+              <input id="rec-beginning-display" type="text" disabled />
+            </div>
+            <div class="field">
+              <label for="rec-statement-date">Statement Date</label>
+              <input id="rec-statement-date" type="date" required />
+            </div>
+            <div class="field">
+              <label for="rec-ending-balance">Statement Ending Balance</label>
+              <input
+                id="rec-ending-balance"
+                type="text"
+                inputmode="decimal"
+                class="amount-input"
+                placeholder="0.00"
+                required
+              />
+            </div>
+            <div class="field field-grow">
+              <label for="rec-notes">Notes (optional)</label>
+              <input id="rec-notes" type="text" maxlength="300" placeholder="e.g. Nov 2026 statement" />
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="rec-start-submit-btn">
+              Start Reconciliation
+            </button>
+            <button type="button" class="btn btn-ghost hidden" id="rec-back-to-workspace-btn">
+              Back to Workspace
+            </button>
+          </div>
+        </form>
+
+        <div style="margin-top: 20px;">
+          <h3 style="margin: 0 0 8px 0; font-size: 14px;">Completed Reconciliations</h3>
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Statement Date</th>
+                  <th class="num">Beginning</th>
+                  <th class="num">Ending</th>
+                  <th>Reconciled By</th>
+                  <th class="num">Action</th>
+                </tr>
+              </thead>
+              <tbody id="rec-history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Reconciliation Workspace -->
+      <div id="rec-workspace-panel" class="hidden">
+        <div class="report-metrics" id="rec-summary-metrics">
+          <div class="report-metric">
+            <span>Beginning Balance</span>
+            <strong id="rec-sum-beginning" class="money">$0.00</strong>
+          </div>
+          <div class="report-metric">
+            <span>Cleared Balance</span>
+            <strong id="rec-sum-cleared" class="money">$0.00</strong>
+          </div>
+          <div class="report-metric">
+            <span>Statement Ending</span>
+            <strong id="rec-sum-ending" class="money">$0.00</strong>
+          </div>
+          <div class="report-metric" id="rec-diff-card">
+            <span>Difference</span>
+            <strong id="rec-sum-diff" class="money">$0.00</strong>
+          </div>
+        </div>
+
+        <div class="rec-bank-book-bar" id="rec-bank-book-bar"></div>
+
+        <div class="rec-toolbar">
+          <label for="rec-import-file" class="btn btn-ocr btn-sm" style="cursor: pointer;">
+            Import Statement (CSV / OFX)
+          </label>
+          <input
+            id="rec-import-file"
+            type="file"
+            accept=".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain"
+            class="sr-only"
+          />
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-toggle-adj-btn">
+            + Bank Fee / Interest
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-clear-to-date-btn">
+            Clear All &le; Stmt Date
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-edit-info-btn">
+            Edit Statement Info
+          </button>
+        </div>
+
+        <!-- Inline Quick Bank Fee / Interest Adjustment -->
+        <form id="rec-adj-form" class="rec-adj-box hidden" novalidate>
+          <div class="form-row" style="margin-bottom: 8px;">
+            <div class="field">
+              <label for="rec-adj-date">Date</label>
+              <input id="rec-adj-date" type="date" required />
+            </div>
+            <div class="field">
+              <label for="rec-adj-dir">Type</label>
+              <select id="rec-adj-dir">
+                <option value="decrease">Bank Fee / Charge (Decrease)</option>
+                <option value="increase">Interest / Deposit (Increase)</option>
+              </select>
+            </div>
+            <div class="field" style="max-width: 120px;">
+              <label for="rec-adj-amount">Amount</label>
+              <input id="rec-adj-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" required />
+            </div>
+            <div class="field field-grow">
+              <label for="rec-adj-offset">Offset Account</label>
+              <select id="rec-adj-offset" required></select>
+            </div>
+            <div class="field field-grow">
+              <label for="rec-adj-desc">Description</label>
+              <input id="rec-adj-desc" type="text" maxlength="160" placeholder="e.g. Monthly bank service charge" />
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-primary btn-sm" id="rec-adj-submit">Post &amp; Clear</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Unmatched Imported Statement Rows -->
+        <div id="rec-unmatched-box" class="ocr-banner hidden">
+          <div class="ocr-banner-head" style="margin-bottom: 6px;">
+            <div id="rec-import-summary"></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="rec-dismiss-import">Dismiss</button>
+          </div>
+          <div id="rec-unmatched-list"></div>
+        </div>
+
+        <div class="table-wrap modal-table-scroll" style="max-height: 44vh;">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th style="width: 36px;">Clr</th>
+                <th>Date</th>
+                <th>Entry</th>
+                <th>Description</th>
+                <th class="num" id="rec-col-out">Payment / Out</th>
+                <th class="num" id="rec-col-in">Deposit / In</th>
+              </tr>
+            </thead>
+            <tbody id="rec-lines-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="actions" style="justify-content: space-between; margin-top: 14px;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" id="rec-finish-btn" disabled>
+              Finish Reconciliation
+            </button>
+            <button type="button" class="btn btn-ghost" id="rec-save-close-btn">
+              Save &amp; Close
+            </button>
+          </div>
+          <button type="button" class="btn-danger-sm" id="rec-cancel-btn">
+            Cancel Reconciliation
+          </button>
+        </div>
+      </div>
+    </dialog>
+
     <!-- Edit Account Modal (Rename / Re-code / Assign Parent Account) -->
     <dialog id="edit-account-dialog" class="modal" aria-labelledby="edit-account-dialog-title">
       <div class="modal-head">

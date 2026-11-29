@@ -7,6 +7,7 @@ import {
   utcIsoToLocalDateInput,
 } from '/time.js';
 import { initReportsUI } from '/reports.js';
+import { initReconciliationUI } from '/reconcile.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -1642,6 +1643,15 @@ function renderAccountsTable() {
       ? `<span class="acc-subtotal-tag">rolled-up${acc.balanceCents !== 0 ? ` · direct ${formatCents(acc.balanceCents)}` : ''}</span>`
       : '';
 
+    const canReconcile =
+      !acc.isSystem &&
+      !isArchived &&
+      (acc.subtype === 'cash_bank' || acc.type === 'liability') &&
+      hasPerm('journal.create');
+    const reconcileBtn = canReconcile
+      ? `<button type="button" class="btn btn-ghost btn-sm" data-reconcile-account="${acc.id}">Reconcile</button>`
+      : '';
+
     const editBtn =
       acc.isSystem || !canManageAccounts
         ? ''
@@ -1701,6 +1711,7 @@ function renderAccountsTable() {
             <button type="button" class="btn btn-ghost btn-sm" data-view-account-ledger="${acc.id}">
               Ledger
             </button>
+            ${reconcileBtn}
             ${editBtn}
             ${archiveBtn}
             ${deleteBtn}
@@ -2036,6 +2047,7 @@ function renderAccountLedgerTable() {
         <td>
           <div class="al-entry-desc">
             <strong>${escapeHtml(row.description)}</strong>
+            ${row.isReconciled ? '<span class="badge-reconciled" title="Reconciled against bank/card statement">R</span>' : ''}
             ${row.departmentName ? `<span class="badge-dept">${escapeHtml(row.departmentCode ? `${row.departmentCode} · ${row.departmentName}` : row.departmentName)}</span>` : ''}
           </div>
           ${subBits.length ? `<div class="al-entry-sub">${escapeHtml(subBits.join(' · '))}</div>` : ''}
@@ -2233,6 +2245,23 @@ const reportsUI = initReportsUI({
   userTimezone,
   showToast,
   openAccountLedger,
+});
+
+const reconciliationUI = initReconciliationUI({
+  getState: () => state,
+  setState: (next) => {
+    state = next;
+  },
+  renderAll,
+  api,
+  ledgerUrl,
+  formatCents,
+  escapeHtml,
+  todayISO,
+  userTimezone,
+  hasPerm,
+  showToast,
+  buildGroupedAccountOptions,
 });
 
 // Tab switching
@@ -3422,6 +3451,12 @@ els.accountsTbody.addEventListener('click', async (e) => {
   const viewBtn = e.target.closest('[data-view-account-ledger]');
   if (viewBtn) {
     openAccountLedger(Number(viewBtn.dataset.viewAccountLedger));
+    return;
+  }
+
+  const reconcileBtn = e.target.closest('button[data-reconcile-account]');
+  if (reconcileBtn) {
+    reconciliationUI.openReconcileDialog(Number(reconcileBtn.dataset.reconcileAccount));
     return;
   }
 

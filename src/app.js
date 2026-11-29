@@ -25,6 +25,7 @@ import { actorHasPermission } from './permissions.js';
 import { extractTextFromReceiptBuffer } from './ocr.js';
 import { parseReceiptOcr } from './receipt-parser.js';
 import { createReports } from './reports.js';
+import { createReconciliation } from './reconciliation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -33,6 +34,7 @@ export function createApp(db) {
   const app = express();
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
+  const reconciliation = createReconciliation(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -40,7 +42,8 @@ export function createApp(db) {
   app.use((req, res, next) => {
     if (
       /^\/api\/journal-entries\/\d+\/attachments(?:\/|$)/.test(req.path) ||
-      req.path === '/api/ocr/receipt'
+      req.path === '/api/ocr/receipt' ||
+      /^\/api\/reconciliations\/\d+\/import(?:\/|$)/.test(req.path)
     ) {
       next();
       return;
@@ -923,6 +926,149 @@ export function createApp(db) {
       })
     );
   });
+
+  /* ---------------- Bank & Credit Card Reconciliation Routes (Phase 3) ---------------- */
+
+  const statementJsonParser = express.json({ limit: '5mb' });
+
+  app.get('/api/reconciliations', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(reconciliation.listReconciliations(req.query.accountId, ledgerId));
+  });
+
+  app.post('/api/reconciliations', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const workspace = reconciliation.startOrUpdateReconciliation(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json(workspace);
+  });
+
+  app.get('/api/reconciliations/:id', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(reconciliation.getReconciliation(req.params.id, ledgerId));
+  });
+
+  app.patch(
+    '/api/reconciliations/:id/lines',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const workspace = reconciliation.setReconciliationLines(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      res.json(workspace);
+    }
+  );
+
+  app.post(
+    '/api/reconciliations/:id/adjustments',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = reconciliation.postReconciliationAdjustment(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      res.status(201).json({
+        ...result,
+        ...buildStatePayload(result.workspace.reconciliation.ledgerId, req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/reconciliations/:id/import',
+    requireAuth,
+    requirePermission('journal.create'),
+    statementJsonParser,
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const body = req.body ?? {};
+      const result = reconciliation.importAndMatchStatement(
+        req.params.id,
+        {
+          content: body.content,
+          dateFormat: body.dateFormat || req.user?.dateFormat || 'DMY',
+          invertSign: body.invertSign,
+          autoClear: body.autoClear !== false,
+        },
+        ledgerId,
+        req.user
+      );
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/reconciliations/:id/complete',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const workspace = reconciliation.completeReconciliation(req.params.id, ledgerId, req.user);
+      const rec = workspace.reconciliation;
+      audit.record({
+        actor: req.user,
+        action: 'reconciliation.complete',
+        targetType: 'account',
+        targetId: rec.accountId,
+        targetLabel: `${workspace.account.code} ${workspace.account.name}`,
+        details: {
+          reconciliationId: rec.id,
+          statementDate: rec.statementDate,
+          statementEndingBalanceCents: rec.statementEndingBalanceCents,
+          clearedCount: workspace.summary.clearedCount,
+        },
+      });
+      res.json({
+        workspace,
+        ...buildStatePayload(rec.ledgerId, req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/reconciliations/:id/reopen',
+    requireAuth,
+    requirePermission('journal.void'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const workspace = reconciliation.reopenReconciliation(req.params.id, ledgerId, req.user);
+      const rec = workspace.reconciliation;
+      audit.record({
+        actor: req.user,
+        action: 'reconciliation.reopen',
+        targetType: 'account',
+        targetId: rec.accountId,
+        targetLabel: `${workspace.account.code} ${workspace.account.name}`,
+        details: {
+          reconciliationId: rec.id,
+          statementDate: rec.statementDate,
+        },
+      });
+      res.json({
+        workspace,
+        ...buildStatePayload(rec.ledgerId, req.user),
+      });
+    }
+  );
+
+  app.delete(
+    '/api/reconciliations/:id',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = reconciliation.cancelReconciliation(req.params.id, ledgerId, req.user);
+      res.json(result);
+    }
+  );
 
   /* ---------------- Period Locking & Year-End Close Routes (RBAC Protected) ---------------- */
 

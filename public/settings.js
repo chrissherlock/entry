@@ -40,6 +40,8 @@ const ACTION_META = {
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
   'attachment.upload': { label: 'Receipt Attached', badge: 'income' },
   'attachment.delete': { label: 'Receipt Removed', badge: 'expense' },
+  'reconciliation.complete': { label: 'Bank Reconciled', badge: 'income' },
+  'reconciliation.reopen': { label: 'Reconciliation Reopened', badge: 'liability' },
 };
 
 const els = {
