@@ -91,9 +91,23 @@ function runInTransaction(db, fn) {
     db.exec('COMMIT;');
     return result;
   } catch (err) {
-    db.exec('ROLLBACK;');
+    try {
+      db.exec('ROLLBACK;');
+    } catch {
+      // ignore if transaction was already rolled back by SQLite
+    }
     throw err;
   }
+}
+
+function mapCreatedBy(row) {
+  const id =
+    row.createdByUserId !== null && row.createdByUserId !== undefined
+      ? Number(row.createdByUserId)
+      : null;
+  const username = row.createdByUsername || row.userUsername || 'system';
+  const displayName = row.userDisplayName || row.createdByUsername || 'System';
+  return { id, username, displayName };
 }
 
 export function createLedger(db) {
@@ -141,6 +155,50 @@ export function createLedger(db) {
   const selectOpeningEquityAccount = db.prepare(
     'SELECT id, ledger_id AS ledgerId, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ? AND (code = ? OR is_system = 1) LIMIT 1'
   );
+
+  const selectActiveUserById = db.prepare(
+    'SELECT id, username, display_name AS displayName, is_disabled AS isDisabled FROM users WHERE id = ?'
+  );
+
+  const selectEntryBalanceCheck = db.prepare(`
+    SELECT
+      COUNT(*) AS lineCount,
+      COALESCE(SUM(debit_cents), 0) AS totalDebit,
+      COALESCE(SUM(credit_cents), 0) AS totalCredit
+    FROM journal_lines
+    WHERE entry_id = ?
+  `);
+
+  function resolveActor(actor) {
+    if (!actor) {
+      return { id: null, username: 'system' };
+    }
+    const userId = Number(actor.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      throw new LedgerError('Invalid acting user for transaction.', 401);
+    }
+    const row = selectActiveUserById.get(userId);
+    if (!row) {
+      throw new LedgerError('Acting user no longer exists.', 401);
+    }
+    if (row.isDisabled) {
+      throw new LedgerError('Disabled users cannot record transactions.', 403);
+    }
+    return { id: Number(row.id), username: row.username };
+  }
+
+  function verifyEntryBalancedInDb(entryId) {
+    const check = selectEntryBalanceCheck.get(entryId);
+    const lineCount = Number(check.lineCount);
+    const totalDebit = Number(check.totalDebit);
+    const totalCredit = Number(check.totalCredit);
+    if (lineCount < 2 || totalDebit <= 0 || totalDebit !== totalCredit) {
+      throw new LedgerError(
+        'Double-entry invariant failed in database transaction; rolled back.',
+        500
+      );
+    }
+  }
 
   function resolveLedger(ledgerId) {
     if (ledgerId === undefined || ledgerId === null || ledgerId === '') {
@@ -206,20 +264,20 @@ export function createLedger(db) {
   }
 
   function deleteLedgerSystem(ledgerId) {
-    const ledger = resolveLedger(ledgerId);
-    const total = Number(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count);
-    if (total <= 1) {
-      throw new LedgerError('Cannot delete the only bookkeeping system.', 400);
-    }
+    return runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const total = Number(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count);
+      if (total <= 1) {
+        throw new LedgerError('Cannot delete the only bookkeeping system.', 400);
+      }
 
-    runInTransaction(db, () => {
       // Delete entries first so journal_lines cascade cleanly before accounts are removed
       db.prepare('DELETE FROM journal_entries WHERE ledger_id = ?').run(ledger.id);
       db.prepare('DELETE FROM accounts WHERE ledger_id = ?').run(ledger.id);
       db.prepare('DELETE FROM ledgers WHERE id = ?').run(ledger.id);
-    });
 
-    return { deletedId: ledger.id, deletedName: ledger.name };
+      return { deletedId: ledger.id, deletedName: ledger.name };
+    });
   }
 
   function mapAccountRow(row) {
@@ -248,7 +306,6 @@ export function createLedger(db) {
   }
 
   function createAccount({ code, name, type }, ledgerId) {
-    const ledger = resolveLedger(ledgerId);
     const cleanCode = typeof code === 'string' ? code.trim() : '';
     const cleanName = typeof name === 'string' ? name.trim() : '';
     const cleanType = typeof type === 'string' ? type.trim().toLowerCase() : '';
@@ -264,14 +321,17 @@ export function createLedger(db) {
     }
 
     try {
-      const info = db
-        .prepare(
-          'INSERT INTO accounts (ledger_id, code, name, type, is_system) VALUES (?, ?, ?, ?, 0)'
-        )
-        .run(ledger.id, cleanCode, cleanName, cleanType);
+      return runInTransaction(db, () => {
+        const ledger = resolveLedger(ledgerId);
+        const info = db
+          .prepare(
+            'INSERT INTO accounts (ledger_id, code, name, type, is_system, created_at) VALUES (?, ?, ?, ?, 0, ?)'
+          )
+          .run(ledger.id, cleanCode, cleanName, cleanType, utcNowIso());
 
-      const created = selectAccountByIdAndLedger.get(info.lastInsertRowid, ledger.id);
-      return mapAccountRow({ ...created, debitCents: 0, creditCents: 0 });
+        const created = selectAccountByIdAndLedger.get(info.lastInsertRowid, ledger.id);
+        return mapAccountRow({ ...created, debitCents: 0, creditCents: 0 });
+      });
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError(`Account code "${cleanCode}" already exists in this system.`, 409);
@@ -281,40 +341,56 @@ export function createLedger(db) {
   }
 
   function deleteAccount(accountId, ledgerId) {
-    const ledger = resolveLedger(ledgerId);
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid account ID.');
     }
 
-    const account = selectAccountByIdAndLedger.get(id, ledger.id);
-    if (!account) {
-      throw new LedgerError('Account not found.', 404);
-    }
-    if (account.isSystem) {
-      throw new LedgerError('System accounts cannot be deleted.', 400);
-    }
+    return runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const account = selectAccountByIdAndLedger.get(id, ledger.id);
+      if (!account) {
+        throw new LedgerError('Account not found.', 404);
+      }
+      if (account.isSystem) {
+        throw new LedgerError('System accounts cannot be deleted.', 400);
+      }
 
-    const usage = db
-      .prepare('SELECT COUNT(*) AS count FROM journal_lines WHERE account_id = ?')
-      .get(id);
-    if (Number(usage.count) > 0) {
-      throw new LedgerError(
-        'Cannot delete an account that is used in journal entries. Set its balance to 0 first.',
-        409
-      );
-    }
+      const usage = db
+        .prepare('SELECT COUNT(*) AS count FROM journal_lines WHERE account_id = ?')
+        .get(id);
+      if (Number(usage.count) > 0) {
+        throw new LedgerError(
+          'Cannot delete an account that is used in journal entries. Set its balance to 0 first.',
+          409
+        );
+      }
 
-    db.prepare('DELETE FROM accounts WHERE id = ? AND ledger_id = ?').run(id, ledger.id);
-    return { deletedId: id };
+      db.prepare('DELETE FROM accounts WHERE id = ? AND ledger_id = ?').run(id, ledger.id);
+      return { deletedId: id };
+    });
   }
 
   function getOpeningBalances(ledgerId) {
     const ledger = resolveLedger(ledgerId);
     const entry = db
-      .prepare(
-        "SELECT id, entry_date AS entryDate, description, entry_type AS entryType, created_at AS createdAt FROM journal_entries WHERE ledger_id = ? AND entry_type = 'opening' ORDER BY id DESC LIMIT 1"
-      )
+      .prepare(`
+        SELECT
+          je.id,
+          je.entry_date AS entryDate,
+          je.description,
+          je.entry_type AS entryType,
+          je.created_by_user_id AS createdByUserId,
+          je.created_by_username AS createdByUsername,
+          je.created_at AS createdAt,
+          u.username AS userUsername,
+          u.display_name AS userDisplayName
+        FROM journal_entries je
+        LEFT JOIN users u ON u.id = je.created_by_user_id
+        WHERE je.ledger_id = ? AND je.entry_type = 'opening'
+        ORDER BY je.id DESC
+        LIMIT 1
+      `)
       .get(ledger.id);
 
     if (!entry) {
@@ -373,6 +449,7 @@ export function createLedger(db) {
         description: entry.description,
         entryType: entry.entryType,
         createdAt: normalizeUtcTimestamp(entry.createdAt),
+        createdBy: mapCreatedBy(entry),
         lines,
       },
       balances,
@@ -381,9 +458,9 @@ export function createLedger(db) {
 
   function saveOpeningBalances(
     { entryDate, description = 'Opening Balances', balances = [] },
-    ledgerId
+    ledgerId,
+    actor = null
   ) {
-    const ledger = resolveLedger(ledgerId);
     const validDate = validateDate(entryDate);
     const cleanDescription =
       typeof description === 'string' && description.trim()
@@ -394,118 +471,130 @@ export function createLedger(db) {
       throw new LedgerError('Balances must be an array.');
     }
 
-    const openingEquity = selectOpeningEquityAccount.get(ledger.id, OPENING_EQUITY_CODE);
-    if (!openingEquity) {
-      throw new LedgerError('Opening Balance Equity system account is missing.', 500);
-    }
+    const savedLedgerId = runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const resolvedActor = resolveActor(actor);
 
-    const seenAccountIds = new Set();
-    const lines = [];
-
-    for (const item of balances) {
-      const accountId = Number(item?.accountId);
-      if (!Number.isInteger(accountId) || accountId <= 0) {
-        throw new LedgerError('Each opening balance must specify a valid accountId.');
-      }
-      if (seenAccountIds.has(accountId)) {
-        throw new LedgerError(`Duplicate accountId ${accountId} in opening balances.`);
-      }
-      seenAccountIds.add(accountId);
-
-      const account = selectAccountByIdAndLedger.get(accountId, ledger.id);
-      if (!account) {
-        throw new LedgerError(`Account ID ${accountId} does not exist in this system.`);
+      const openingEquity = selectOpeningEquityAccount.get(ledger.id, OPENING_EQUITY_CODE);
+      if (!openingEquity) {
+        throw new LedgerError('Opening Balance Equity system account is missing.', 500);
       }
 
-      const cents =
-        item.balanceCents !== undefined
-          ? Number(item.balanceCents)
-          : parseAmountToCents(item.amount);
+      const seenAccountIds = new Set();
+      const lines = [];
 
-      if (!Number.isSafeInteger(cents)) {
-        throw new LedgerError(`Invalid balanceCents for account "${account.name}".`);
+      for (const item of balances) {
+        const accountId = Number(item?.accountId);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+          throw new LedgerError('Each opening balance must specify a valid accountId.');
+        }
+        if (seenAccountIds.has(accountId)) {
+          throw new LedgerError(`Duplicate accountId ${accountId} in opening balances.`);
+        }
+        seenAccountIds.add(accountId);
+
+        const account = selectAccountByIdAndLedger.get(accountId, ledger.id);
+        if (!account) {
+          throw new LedgerError(`Account ID ${accountId} does not exist in this system.`);
+        }
+
+        const cents =
+          item.balanceCents !== undefined
+            ? Number(item.balanceCents)
+            : parseAmountToCents(item.amount);
+
+        if (!Number.isSafeInteger(cents)) {
+          throw new LedgerError(`Invalid balanceCents for account "${account.name}".`);
+        }
+
+        if (account.isSystem) {
+          if (cents !== 0) {
+            throw new LedgerError(
+              `${account.name} is automatically calculated as the offsetting equity entry.`
+            );
+          }
+          continue;
+        }
+
+        if (cents === 0) {
+          continue;
+        }
+
+        const debitNormal = isDebitNormal(account.type);
+        const debitCents = debitNormal ? (cents > 0 ? cents : 0) : cents < 0 ? -cents : 0;
+        const creditCents = debitNormal ? (cents < 0 ? -cents : 0) : cents > 0 ? cents : 0;
+
+        lines.push({
+          accountId: Number(account.id),
+          debitCents,
+          creditCents,
+          memo: 'Opening balance',
+        });
       }
 
-      if (account.isSystem) {
-        if (cents !== 0) {
+      let totalDebitCents = lines.reduce((sum, l) => sum + l.debitCents, 0);
+      let totalCreditCents = lines.reduce((sum, l) => sum + l.creditCents, 0);
+
+      if (lines.length > 0 && totalDebitCents !== totalCreditCents) {
+        const diff = totalDebitCents - totalCreditCents;
+        lines.push({
+          accountId: Number(openingEquity.id),
+          debitCents: diff < 0 ? -diff : 0,
+          creditCents: diff > 0 ? diff : 0,
+          memo: 'Auto-offset to balance opening entry',
+        });
+        totalDebitCents = lines.reduce((sum, l) => sum + l.debitCents, 0);
+        totalCreditCents = lines.reduce((sum, l) => sum + l.creditCents, 0);
+      }
+
+      if (lines.length > 0) {
+        if (lines.length < 2) {
+          throw new LedgerError('A journal entry must have at least two lines.');
+        }
+        if (totalDebitCents !== totalCreditCents) {
           throw new LedgerError(
-            `${account.name} is automatically calculated as the offsetting equity entry.`
+            'Double-entry invariant violated: debits do not equal credits.',
+            500
           );
         }
-        continue;
       }
 
-      if (cents === 0) {
-        continue;
-      }
-
-      const debitNormal = isDebitNormal(account.type);
-      const debitCents = debitNormal ? (cents > 0 ? cents : 0) : cents < 0 ? -cents : 0;
-      const creditCents = debitNormal ? (cents < 0 ? -cents : 0) : cents > 0 ? cents : 0;
-
-      lines.push({
-        accountId: Number(account.id),
-        debitCents,
-        creditCents,
-        memo: 'Opening balance',
-      });
-    }
-
-    let totalDebitCents = lines.reduce((sum, l) => sum + l.debitCents, 0);
-    let totalCreditCents = lines.reduce((sum, l) => sum + l.creditCents, 0);
-
-    if (lines.length > 0 && totalDebitCents !== totalCreditCents) {
-      const diff = totalDebitCents - totalCreditCents;
-      lines.push({
-        accountId: Number(openingEquity.id),
-        debitCents: diff < 0 ? -diff : 0,
-        creditCents: diff > 0 ? diff : 0,
-        memo: 'Auto-offset to balance opening entry',
-      });
-      totalDebitCents = lines.reduce((sum, l) => sum + l.debitCents, 0);
-      totalCreditCents = lines.reduce((sum, l) => sum + l.creditCents, 0);
-    }
-
-    if (lines.length > 0) {
-      if (lines.length < 2) {
-        throw new LedgerError('A journal entry must have at least two lines.');
-      }
-      if (totalDebitCents !== totalCreditCents) {
-        throw new LedgerError('Double-entry invariant violated: debits do not equal credits.', 500);
-      }
-    }
-
-    runInTransaction(db, () => {
       db.prepare("DELETE FROM journal_entries WHERE ledger_id = ? AND entry_type = 'opening'").run(
         ledger.id
       );
 
       if (lines.length === 0) {
-        return;
+        return ledger.id;
       }
 
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_at) VALUES (?, ?, ?, 'opening', ?)"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?)"
         )
-        .run(ledger.id, validDate, cleanDescription, utcNowIso());
+        .run(
+          ledger.id,
+          validDate,
+          cleanDescription,
+          resolvedActor.id,
+          resolvedActor.username,
+          utcNowIso()
+        );
 
+      const entryId = Number(entryInfo.lastInsertRowid);
       const insertLine = db.prepare(
         'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
       );
 
       for (const line of lines) {
-        insertLine.run(
-          entryInfo.lastInsertRowid,
-          line.accountId,
-          line.debitCents,
-          line.creditCents,
-          line.memo
-        );
+        insertLine.run(entryId, line.accountId, line.debitCents, line.creditCents, line.memo);
       }
+
+      // Verify double-entry balance inside the same database transaction before commit
+      verifyEntryBalancedInDb(entryId);
+      return ledger.id;
     });
 
-    return getOpeningBalances(ledger.id);
+    return getOpeningBalances(savedLedgerId);
   }
 
   function getJournalEntryById(entryId, ledgerId) {
@@ -513,13 +602,18 @@ export function createLedger(db) {
     const entry = db
       .prepare(`
         SELECT
-          id,
-          entry_date AS entryDate,
-          description,
-          entry_type AS entryType,
-          created_at AS createdAt
-        FROM journal_entries
-        WHERE id = ? AND ledger_id = ?
+          je.id,
+          je.entry_date AS entryDate,
+          je.description,
+          je.entry_type AS entryType,
+          je.created_by_user_id AS createdByUserId,
+          je.created_by_username AS createdByUsername,
+          je.created_at AS createdAt,
+          u.username AS userUsername,
+          u.display_name AS userDisplayName
+        FROM journal_entries je
+        LEFT JOIN users u ON u.id = je.created_by_user_id
+        WHERE je.id = ? AND je.ledger_id = ?
       `)
       .get(entryId, ledger.id);
 
@@ -561,14 +655,14 @@ export function createLedger(db) {
       description: entry.description,
       entryType: entry.entryType,
       createdAt: normalizeUtcTimestamp(entry.createdAt),
+      createdBy: mapCreatedBy(entry),
       totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
       totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
       lines,
     };
   }
 
-  function createJournalEntry({ entryDate, description, lines = [] }, ledgerId) {
-    const ledger = resolveLedger(ledgerId);
+  function createJournalEntry({ entryDate, description, lines = [] }, ledgerId, actor = null) {
     const validDate = validateDate(entryDate);
     const cleanDescription = typeof description === 'string' ? description.trim() : '';
 
@@ -579,110 +673,127 @@ export function createLedger(db) {
       throw new LedgerError('A journal entry requires at least two lines.');
     }
 
-    const normalizedLines = [];
+    const { entryId, resolvedLedgerId } = runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const resolvedActor = resolveActor(actor);
+      const normalizedLines = [];
 
-    for (let i = 0; i < lines.length; i++) {
-      const rawLine = lines[i];
-      const accountId = Number(rawLine?.accountId);
-      if (!Number.isInteger(accountId) || accountId <= 0) {
-        throw new LedgerError(`Line ${i + 1}: select a valid account.`);
+      for (let i = 0; i < lines.length; i++) {
+        const rawLine = lines[i];
+        const accountId = Number(rawLine?.accountId);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+          throw new LedgerError(`Line ${i + 1}: select a valid account.`);
+        }
+
+        const account = selectAccountByIdAndLedger.get(accountId, ledger.id);
+        if (!account) {
+          throw new LedgerError(
+            `Line ${i + 1}: account ID ${accountId} does not exist in this system.`
+          );
+        }
+
+        const debitCents =
+          rawLine.debitCents !== undefined
+            ? Number(rawLine.debitCents)
+            : parseAmountToCents(rawLine.debit);
+        const creditCents =
+          rawLine.creditCents !== undefined
+            ? Number(rawLine.creditCents)
+            : parseAmountToCents(rawLine.credit);
+
+        if (!Number.isSafeInteger(debitCents) || debitCents < 0) {
+          throw new LedgerError(
+            `Line ${i + 1}: debit amount must be a non-negative currency value.`
+          );
+        }
+        if (!Number.isSafeInteger(creditCents) || creditCents < 0) {
+          throw new LedgerError(
+            `Line ${i + 1}: credit amount must be a non-negative currency value.`
+          );
+        }
+        if (debitCents > 0 && creditCents > 0) {
+          throw new LedgerError(`Line ${i + 1}: enter either a debit or a credit, not both.`);
+        }
+        if (debitCents === 0 && creditCents === 0) {
+          throw new LedgerError(`Line ${i + 1}: enter an amount greater than $0.00.`);
+        }
+
+        const memo = typeof rawLine.memo === 'string' ? rawLine.memo.trim().slice(0, 200) : '';
+        normalizedLines.push({
+          accountId: Number(account.id),
+          debitCents,
+          creditCents,
+          memo,
+        });
       }
 
-      const account = selectAccountByIdAndLedger.get(accountId, ledger.id);
-      if (!account) {
-        throw new LedgerError(`Line ${i + 1}: account ID ${accountId} does not exist in this system.`);
+      const totalDebitCents = normalizedLines.reduce((sum, l) => sum + l.debitCents, 0);
+      const totalCreditCents = normalizedLines.reduce((sum, l) => sum + l.creditCents, 0);
+
+      if (totalDebitCents === 0 || totalDebitCents !== totalCreditCents) {
+        throw new LedgerError(
+          `Entry is out of balance: debits ($${(totalDebitCents / 100).toFixed(2)}) must equal credits ($${(totalCreditCents / 100).toFixed(2)}).`
+        );
       }
 
-      const debitCents =
-        rawLine.debitCents !== undefined
-          ? Number(rawLine.debitCents)
-          : parseAmountToCents(rawLine.debit);
-      const creditCents =
-        rawLine.creditCents !== undefined
-          ? Number(rawLine.creditCents)
-          : parseAmountToCents(rawLine.credit);
-
-      if (!Number.isSafeInteger(debitCents) || debitCents < 0) {
-        throw new LedgerError(`Line ${i + 1}: debit amount must be a non-negative currency value.`);
-      }
-      if (!Number.isSafeInteger(creditCents) || creditCents < 0) {
-        throw new LedgerError(`Line ${i + 1}: credit amount must be a non-negative currency value.`);
-      }
-      if (debitCents > 0 && creditCents > 0) {
-        throw new LedgerError(`Line ${i + 1}: enter either a debit or a credit, not both.`);
-      }
-      if (debitCents === 0 && creditCents === 0) {
-        throw new LedgerError(`Line ${i + 1}: enter an amount greater than $0.00.`);
-      }
-
-      const memo = typeof rawLine.memo === 'string' ? rawLine.memo.trim().slice(0, 200) : '';
-      normalizedLines.push({
-        accountId: Number(account.id),
-        debitCents,
-        creditCents,
-        memo,
-      });
-    }
-
-    const totalDebitCents = normalizedLines.reduce((sum, l) => sum + l.debitCents, 0);
-    const totalCreditCents = normalizedLines.reduce((sum, l) => sum + l.creditCents, 0);
-
-    if (totalDebitCents === 0 || totalDebitCents !== totalCreditCents) {
-      throw new LedgerError(
-        `Entry is out of balance: debits ($${(totalDebitCents / 100).toFixed(2)}) must equal credits ($${(totalCreditCents / 100).toFixed(2)}).`
-      );
-    }
-
-    const entryId = runInTransaction(db, () => {
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_at) VALUES (?, ?, ?, 'standard', ?)"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?)"
         )
-        .run(ledger.id, validDate, cleanDescription, utcNowIso());
+        .run(
+          ledger.id,
+          validDate,
+          cleanDescription,
+          resolvedActor.id,
+          resolvedActor.username,
+          utcNowIso()
+        );
 
+      const newEntryId = Number(entryInfo.lastInsertRowid);
       const insertLine = db.prepare(
         'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
       );
 
       for (const line of normalizedLines) {
-        insertLine.run(
-          entryInfo.lastInsertRowid,
-          line.accountId,
-          line.debitCents,
-          line.creditCents,
-          line.memo
-        );
+        insertLine.run(newEntryId, line.accountId, line.debitCents, line.creditCents, line.memo);
       }
 
-      return Number(entryInfo.lastInsertRowid);
+      // Verify double-entry balance inside the same database transaction before commit
+      verifyEntryBalancedInDb(newEntryId);
+
+      return { entryId: newEntryId, resolvedLedgerId: ledger.id };
     });
 
-    return getJournalEntryById(entryId, ledger.id);
+    return getJournalEntryById(entryId, resolvedLedgerId);
   }
 
   function deleteJournalEntry(entryId, ledgerId) {
-    const ledger = resolveLedger(ledgerId);
     const id = Number(entryId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid journal entry ID.');
     }
 
-    const entry = db
-      .prepare('SELECT id, entry_type AS entryType FROM journal_entries WHERE id = ? AND ledger_id = ?')
-      .get(id, ledger.id);
+    return runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const entry = db
+        .prepare(
+          'SELECT id, entry_type AS entryType FROM journal_entries WHERE id = ? AND ledger_id = ?'
+        )
+        .get(id, ledger.id);
 
-    if (!entry) {
-      throw new LedgerError('Journal entry not found.', 404);
-    }
-    if (entry.entryType === 'opening') {
-      throw new LedgerError(
-        'Opening balance entries should be updated or cleared from the Opening Balances tab.',
-        400
-      );
-    }
+      if (!entry) {
+        throw new LedgerError('Journal entry not found.', 404);
+      }
+      if (entry.entryType === 'opening') {
+        throw new LedgerError(
+          'Opening balance entries should be updated or cleared from the Opening Balances tab.',
+          400
+        );
+      }
 
-    db.prepare('DELETE FROM journal_entries WHERE id = ? AND ledger_id = ?').run(id, ledger.id);
-    return { deletedId: id };
+      db.prepare('DELETE FROM journal_entries WHERE id = ? AND ledger_id = ?').run(id, ledger.id);
+      return { deletedId: id };
+    });
   }
 
   function listJournalEntries(ledgerId) {
@@ -690,14 +801,19 @@ export function createLedger(db) {
     const entries = db
       .prepare(`
         SELECT
-          id,
-          entry_date AS entryDate,
-          description,
-          entry_type AS entryType,
-          created_at AS createdAt
-        FROM journal_entries
-        WHERE ledger_id = ?
-        ORDER BY entry_date DESC, id DESC
+          je.id,
+          je.entry_date AS entryDate,
+          je.description,
+          je.entry_type AS entryType,
+          je.created_by_user_id AS createdByUserId,
+          je.created_by_username AS createdByUsername,
+          je.created_at AS createdAt,
+          u.username AS userUsername,
+          u.display_name AS userDisplayName
+        FROM journal_entries je
+        LEFT JOIN users u ON u.id = je.created_by_user_id
+        WHERE je.ledger_id = ?
+        ORDER BY je.entry_date DESC, je.id DESC
       `)
       .all(ledger.id);
 
@@ -737,6 +853,7 @@ export function createLedger(db) {
         description: entry.description,
         entryType: entry.entryType,
         createdAt: normalizeUtcTimestamp(entry.createdAt),
+        createdBy: mapCreatedBy(entry),
         totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
         totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
         lines,

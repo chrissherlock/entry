@@ -272,7 +272,7 @@ export function createApp(db) {
 
   app.put('/api/opening-balances', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
-    ledger.saveOpeningBalances(req.body ?? {}, ledgerId);
+    ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
     res.json(buildStatePayload(ledgerId, req.user));
   });
 
@@ -282,7 +282,7 @@ export function createApp(db) {
 
   app.post('/api/journal-entries', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
-    const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId);
+    const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user);
     res.status(201).json({
       entry,
       ...buildStatePayload(ledgerId, req.user),

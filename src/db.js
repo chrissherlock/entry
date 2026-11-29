@@ -60,9 +60,27 @@ function createIndexes(db) {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_accounts_ledger ON accounts(ledger_id);
     CREATE INDEX IF NOT EXISTS idx_journal_entries_ledger_date ON journal_entries(ledger_id, entry_date);
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_user ON journal_entries(created_by_user_id);
     CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
     CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id);
   `);
+}
+
+function ensureJournalEntryUserColumns(db) {
+  const cols = db.prepare('PRAGMA table_info(journal_entries)').all();
+  const names = new Set(cols.map((c) => c.name));
+
+  if (!names.has('created_by_user_id')) {
+    db.exec(
+      'ALTER TABLE journal_entries ADD COLUMN created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;'
+    );
+  }
+  if (!names.has('created_by_username')) {
+    db.exec("ALTER TABLE journal_entries ADD COLUMN created_by_username TEXT NOT NULL DEFAULT '';");
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_journal_entries_user ON journal_entries(created_by_user_id);'
+  );
 }
 
 function ensureAuthTables(db) {
@@ -178,7 +196,9 @@ function migrateSingleLedgerToMultiLedger(db) {
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
         entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_by_username TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
       CREATE TABLE journal_lines_v2 (
@@ -235,6 +255,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
 
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') {
     db.exec('PRAGMA journal_mode = WAL;');
   }
@@ -274,7 +295,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
         entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_by_username TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
       CREATE TABLE IF NOT EXISTS journal_lines (
@@ -294,6 +317,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   }
 
   ensureAuthTables(db);
+  ensureJournalEntryUserColumns(db);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {

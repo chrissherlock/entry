@@ -518,6 +518,12 @@ function renderEntryCard(entry) {
   const tz = userTimezone();
   const formattedEntryDate = formatDateInZone(entry.entryDate, tz);
   const formattedPostedAt = formatDateTimeInZone(entry.createdAt, tz);
+  const author = entry.createdBy;
+  const authorLabel = author
+    ? author.displayName && author.displayName !== author.username
+      ? `${author.displayName} (${author.username})`
+      : author.username
+    : 'system';
 
   return `
     <article class="journal-entry">
@@ -527,7 +533,7 @@ function renderEntryCard(entry) {
           &nbsp;&middot;&nbsp;
           <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
           <span class="entry-posted-at" title="UTC: ${escapeHtml(entry.createdAt)}">
-            &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)}
+            &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)} by <strong>${escapeHtml(authorLabel)}</strong>
           </span>
         </div>
         <div class="journal-entry-meta">

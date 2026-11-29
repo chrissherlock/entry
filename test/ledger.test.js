@@ -826,3 +826,104 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
 
   db.close();
 });
+
+test('each accounting transaction executes atomically in a DB transaction and records the acting user', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+
+  const admin = auth.listUsers()[0];
+  const partner = auth.createUser({
+    username: 'partner',
+    displayName: 'Pat',
+    password: 'password123',
+    role: 'user',
+  });
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const income = ledger.listAccounts().find((a) => a.code === '4000');
+  const expense = ledger.listAccounts().find((a) => a.code === '5000');
+
+  // Admin saves opening balances -> attributed to admin
+  const opening = ledger.saveOpeningBalances(
+    { entryDate: '2026-11-29', balances: [{ accountId: checking.id, amount: '2000.00' }] },
+    undefined,
+    admin
+  );
+  assert.equal(opening.entry.createdBy.id, admin.id);
+  assert.equal(opening.entry.createdBy.username, 'admin');
+  assert.equal(opening.entry.createdBy.displayName, 'Administrator');
+
+  // Partner posts a standard transaction -> attributed to partner
+  const tx = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-29',
+      description: 'Consulting payment',
+      lines: [
+        { accountId: checking.id, debitCents: 50000, creditCents: 0 },
+        { accountId: income.id, debitCents: 0, creditCents: 50000 },
+      ],
+    },
+    undefined,
+    partner
+  );
+  assert.equal(tx.createdBy.id, partner.id);
+  assert.equal(tx.createdBy.username, 'partner');
+  assert.equal(tx.createdBy.displayName, 'Pat');
+
+  // Disabled user cannot record transactions
+  auth.updateUser(partner.id, { isDisabled: true }, admin.id);
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-11-29',
+          description: 'Should fail for disabled user',
+          lines: [
+            { accountId: expense.id, debitCents: 1000, creditCents: 0 },
+            { accountId: checking.id, debitCents: 0, creditCents: 1000 },
+          ],
+        },
+        undefined,
+        partner
+      ),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // Prove true DB transaction atomicity: force a mid-transaction DB error on the 2nd line insert
+  // and verify NEITHER the journal_entries row NOR the 1st journal_lines row persists!
+  const beforeEntries = Number(db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c);
+  const beforeLines = Number(db.prepare('SELECT COUNT(*) AS c FROM journal_lines').get().c);
+
+  db.exec(`
+    CREATE TEMP TRIGGER fail_on_credit_line
+    BEFORE INSERT ON journal_lines
+    WHEN NEW.credit_cents = 12345
+    BEGIN
+      SELECT RAISE(ABORT, 'Simulated mid-transaction DB failure');
+    END;
+  `);
+
+  assert.throws(() =>
+    ledger.createJournalEntry(
+      {
+        entryDate: '2026-11-29',
+        description: 'Must roll back completely',
+        lines: [
+          { accountId: expense.id, debitCents: 12345, creditCents: 0 },
+          { accountId: checking.id, debitCents: 0, creditCents: 12345 },
+        ],
+      },
+      undefined,
+      admin
+    )
+  );
+
+  assert.equal(
+    Number(db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c),
+    beforeEntries
+  );
+  assert.equal(Number(db.prepare('SELECT COUNT(*) AS c FROM journal_lines').get().c), beforeLines);
+
+  db.close();
+});
