@@ -461,6 +461,19 @@ export function createApp(db) {
     res.json({ accounts: ledger.listAccounts(getLedgerId(req)) });
   });
 
+  app.get('/api/accounts/:id/ledger', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const register = ledger.getAccountLedger(
+      req.params.id,
+      {
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+      },
+      ledgerId
+    );
+    res.json(register);
+  });
+
   app.post('/api/accounts', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const account = ledger.createAccount(req.body ?? {}, ledgerId);

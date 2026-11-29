@@ -2037,3 +2037,83 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
 
   db.close();
 });
+
+test('getAccountLedger returns chronological account register with running balance, counterparties, carry-forward, and void links', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+  const admin = auth.listUsers()[0];
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const income = ledger.listAccounts().find((a) => a.code === '4000');
+  const expense = ledger.listAccounts().find((a) => a.code === '5000');
+
+  // Opening balance $1,000 on Jan 1
+  ledger.saveOpeningBalances(
+    { entryDate: '2026-01-01', balances: [{ accountId: checking.id, amount: '1000.00' }] },
+    undefined,
+    admin
+  );
+  // Income $500 on Feb 10
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-02-10',
+      description: 'Client retainer',
+      lines: [
+        { accountId: checking.id, debit: '500.00' },
+        { accountId: income.id, credit: '500.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // Expense $200 on Mar 15 -> later voided on Mar 16
+  const errExp = ledger.createJournalEntry(
+    {
+      entryDate: '2026-03-15',
+      description: 'Wrong charge',
+      lines: [
+        { accountId: expense.id, debit: '200.00' },
+        { accountId: checking.id, credit: '200.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  const { reversalEntry } = ledger.voidJournalEntry(
+    errExp.id,
+    { reason: 'Duplicate charge', reversalDate: '2026-03-16' },
+    undefined,
+    admin
+  );
+
+  // Full register for Checking Account (4 chronological rows)
+  const full = ledger.getAccountLedger(checking.id);
+  assert.equal(full.account.code, '1100');
+  assert.equal(full.entries.length, 4);
+  assert.deepEqual(
+    full.entries.map((e) => e.runningBalanceCents),
+    [100000, 150000, 130000, 150000]
+  );
+  assert.equal(full.entries[1].counterpartySummary, '4000 Sales / Income');
+  assert.equal(full.entries[2].isVoided, true);
+  assert.equal(full.entries[2].voidedByEntryId, reversalEntry.id);
+  assert.equal(full.entries[3].entryType, 'reversal');
+  assert.equal(full.entries[3].reversesEntryId, errExp.id);
+  assert.equal(full.closingBalanceCents, 150000);
+
+  // Date-filtered register starting Mar 1 carries forward $1,500 from Jan–Feb
+  const marchOnly = ledger.getAccountLedger(checking.id, {
+    startDate: '2026-03-01',
+    endDate: '2026-03-31',
+  });
+  assert.equal(marchOnly.openingCarryForwardCents, 150000);
+  assert.equal(marchOnly.entries.length, 2);
+  assert.deepEqual(
+    marchOnly.entries.map((e) => e.runningBalanceCents),
+    [130000, 150000]
+  );
+  assert.equal(marchOnly.closingBalanceCents, 150000);
+
+  db.close();
+});

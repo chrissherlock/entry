@@ -398,9 +398,57 @@
               <h2>Journal Ledger</h2>
               <p class="muted">
                 Every double-entry transaction posted to the books, with equal debits and credits.
+                Filter by account, type, date range, or search—and void any posted transaction via a
+                reversing entry.
               </p>
             </div>
+            <span id="journal-filter-count" class="muted" style="font-size: 13px;"></span>
           </div>
+
+          <div class="journal-filter-bar" role="region" aria-label="Filter journal entries">
+            <div class="field field-grow">
+              <label for="journal-filter-account">Account Ledger</label>
+              <select id="journal-filter-account">
+                <option value="">All Accounts</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="journal-filter-type">Entry Type</label>
+              <select id="journal-filter-type">
+                <option value="">All Types</option>
+                <option value="standard">Standard</option>
+                <option value="opening">Opening</option>
+                <option value="reversal">Reversal</option>
+                <option value="closing">Closing</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="journal-filter-from">From</label>
+              <input id="journal-filter-from" type="date" />
+            </div>
+            <div class="field">
+              <label for="journal-filter-to">To</label>
+              <input id="journal-filter-to" type="date" />
+            </div>
+            <div class="field field-grow">
+              <label for="journal-filter-search">Search</label>
+              <input
+                id="journal-filter-search"
+                type="search"
+                placeholder="Description, #ID, memo, account, author..."
+              />
+            </div>
+            <label class="toggle-inline" style="height: 38px;">
+              <input type="checkbox" id="journal-filter-hide-voided" />
+              <span>Hide voided</span>
+            </label>
+            <div class="field field-action">
+              <button type="button" class="btn btn-ghost btn-sm" id="journal-filter-clear">
+                Clear
+              </button>
+            </div>
+          </div>
+
           <div id="journal-list" class="journal-list"></div>
         </div>
       </section>
@@ -485,6 +533,99 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Account Ledger (General Ledger Register) Modal -->
+    <dialog
+      id="account-ledger-dialog"
+      class="modal modal-wide"
+      aria-labelledby="account-ledger-title"
+    >
+      <div class="modal-head">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h2 id="account-ledger-title">Account Ledger</h2>
+            <span id="account-ledger-type-badge" class="badge badge-asset">asset</span>
+            <span id="account-ledger-normal" class="muted" style="font-size: 13px;"></span>
+          </div>
+          <p class="muted">
+            Chronological register for this account with running balance. Select any posted
+            transaction to void/reverse it.
+          </p>
+        </div>
+        <div class="card-header-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="account-ledger-open-journal-btn">
+            Filter in Journal
+          </button>
+          <button
+            type="button"
+            class="modal-close"
+            id="close-account-ledger-dialog"
+            aria-label="Close"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <div class="account-ledger-stats">
+        <div class="account-ledger-stat">
+          <span class="stat-label">Total Debits</span>
+          <strong id="al-total-debit" class="money">$0.00</strong>
+        </div>
+        <div class="account-ledger-stat">
+          <span class="stat-label">Total Credits</span>
+          <strong id="al-total-credit" class="money">$0.00</strong>
+        </div>
+        <div class="account-ledger-stat">
+          <span class="stat-label">Closing Balance</span>
+          <strong id="al-closing-balance" class="money">$0.00</strong>
+        </div>
+        <div class="account-ledger-stat">
+          <span class="stat-label">Transactions</span>
+          <strong id="al-entry-count">0</strong>
+        </div>
+      </div>
+
+      <div class="journal-filter-bar" style="margin-bottom: 12px;">
+        <div class="field">
+          <label for="al-filter-from">From</label>
+          <input id="al-filter-from" type="date" />
+        </div>
+        <div class="field">
+          <label for="al-filter-to">To</label>
+          <input id="al-filter-to" type="date" />
+        </div>
+        <div class="field field-grow">
+          <label for="al-filter-search">Search</label>
+          <input id="al-filter-search" type="search" placeholder="Description, #ID, counterparty..." />
+        </div>
+        <label class="toggle-inline" style="height: 38px;">
+          <input type="checkbox" id="al-hide-voided" />
+          <span>Hide voided</span>
+        </label>
+        <div class="field field-action">
+          <button type="button" class="btn btn-ghost btn-sm" id="al-filter-clear">Clear</button>
+        </div>
+      </div>
+
+      <div class="table-wrap modal-table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Date</th>
+              <th>Description &amp; Counterparty</th>
+              <th>Type</th>
+              <th class="num">Debit</th>
+              <th class="num">Credit</th>
+              <th class="num">Running Balance</th>
+              <th class="num">Action</th>
+            </tr>
+          </thead>
+          <tbody id="account-ledger-tbody"></tbody>
+        </table>
+      </div>
     </dialog>
 
     <!-- Void / Reverse Journal Entry Modal -->

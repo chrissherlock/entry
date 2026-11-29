@@ -142,6 +142,31 @@ const els = {
   tbStatus: document.getElementById('tb-status'),
   // Journal ledger tab
   journalList: document.getElementById('journal-list'),
+  journalFilterCount: document.getElementById('journal-filter-count'),
+  journalFilterAccount: document.getElementById('journal-filter-account'),
+  journalFilterType: document.getElementById('journal-filter-type'),
+  journalFilterFrom: document.getElementById('journal-filter-from'),
+  journalFilterTo: document.getElementById('journal-filter-to'),
+  journalFilterSearch: document.getElementById('journal-filter-search'),
+  journalFilterHideVoided: document.getElementById('journal-filter-hide-voided'),
+  journalFilterClear: document.getElementById('journal-filter-clear'),
+  // Account ledger modal
+  accountLedgerDialog: document.getElementById('account-ledger-dialog'),
+  accountLedgerTitle: document.getElementById('account-ledger-title'),
+  accountLedgerTypeBadge: document.getElementById('account-ledger-type-badge'),
+  accountLedgerNormal: document.getElementById('account-ledger-normal'),
+  accountLedgerOpenJournalBtn: document.getElementById('account-ledger-open-journal-btn'),
+  closeAccountLedgerDialog: document.getElementById('close-account-ledger-dialog'),
+  alTotalDebit: document.getElementById('al-total-debit'),
+  alTotalCredit: document.getElementById('al-total-credit'),
+  alClosingBalance: document.getElementById('al-closing-balance'),
+  alEntryCount: document.getElementById('al-entry-count'),
+  alFilterFrom: document.getElementById('al-filter-from'),
+  alFilterTo: document.getElementById('al-filter-to'),
+  alFilterSearch: document.getElementById('al-filter-search'),
+  alHideVoided: document.getElementById('al-hide-voided'),
+  alFilterClear: document.getElementById('al-filter-clear'),
+  accountLedgerTbody: document.getElementById('account-ledger-tbody'),
   // Void / reverse journal entry modal
   voidDialog: document.getElementById('void-dialog'),
   closeVoidDialog: document.getElementById('close-void-dialog'),
@@ -172,6 +197,8 @@ const els = {
 
 let pendingVoidEntryId = null;
 let latestClosePreview = null;
+let activeAccountLedgerId = null;
+let activeAccountLedgerData = null;
 
 function userTimezone() {
   return state.user?.timezone || 'UTC';
@@ -248,6 +275,7 @@ async function api(url, options = {}) {
 
 function showAuthView(customHint = '') {
   if (els.openingDialog?.open) els.openingDialog.close();
+  if (els.accountLedgerDialog?.open) els.accountLedgerDialog.close();
   if (els.voidDialog?.open) els.voidDialog.close();
   if (els.periodDialog?.open) els.periodDialog.close();
   els.appView.classList.add('hidden');
@@ -830,7 +858,7 @@ function renderAccountsTable() {
     const systemTag = acc.isSystem ? '<span class="badge badge-system">System</span>' : '';
     const deleteBtn =
       acc.isSystem || !canManageAccounts
-        ? '<span class="muted">—</span>'
+        ? ''
         : `<button
              type="button"
              class="btn-danger-sm"
@@ -841,12 +869,26 @@ function renderAccountsTable() {
     return `
       <tr>
         <td class="code">${escapeHtml(acc.code)}</td>
-        <td>${escapeHtml(acc.name)}${systemTag}</td>
+        <td>
+          <button
+            type="button"
+            class="account-link-btn"
+            data-view-account-ledger="${acc.id}"
+            title="View full ledger register for ${escapeHtml(acc.code)} ${escapeHtml(acc.name)}"
+          >${escapeHtml(acc.name)}</button>${systemTag}
+        </td>
         <td><span class="badge badge-${acc.type}">${acc.type}</span></td>
         <td class="num money">${acc.debitCents ? formatCents(acc.debitCents) : '—'}</td>
         <td class="num money">${acc.creditCents ? formatCents(acc.creditCents) : '—'}</td>
         <td class="num money"><strong>${formatCents(acc.balanceCents)}</strong></td>
-        <td class="num">${deleteBtn}</td>
+        <td class="num">
+          <div class="row-actions" style="justify-content: flex-end;">
+            <button type="button" class="btn btn-ghost btn-sm" data-view-account-ledger="${acc.id}">
+              Ledger
+            </button>
+            ${deleteBtn}
+          </div>
+        </td>
       </tr>
     `;
   });
@@ -860,8 +902,35 @@ function renderAccountsTable() {
   }
 }
 
+function populateJournalAccountFilter() {
+  if (!els.journalFilterAccount) return;
+  const prev = els.journalFilterAccount.value;
+  const opts = ['<option value="">All Accounts</option>'];
+  for (const type of GROUP_ORDER) {
+    const groupAccs = state.accounts.filter((a) => a.type === type);
+    if (!groupAccs.length) continue;
+    const inner = groupAccs
+      .map(
+        (acc) =>
+          `<option value="${acc.id}">${escapeHtml(acc.code)} ${escapeHtml(acc.name)}</option>`
+      )
+      .join('');
+    opts.push(`<optgroup label="${GROUP_LABELS[type]}">${inner}</optgroup>`);
+  }
+  els.journalFilterAccount.innerHTML = opts.join('');
+  if (prev && state.accounts.some((a) => String(a.id) === String(prev))) {
+    els.journalFilterAccount.value = prev;
+  } else {
+    els.journalFilterAccount.value = '';
+  }
+}
+
 function renderJournalLedger() {
-  if (!state.journalEntries.length) {
+  populateJournalAccountFilter();
+
+  const totalCount = state.journalEntries.length;
+  if (!totalCount) {
+    if (els.journalFilterCount) els.journalFilterCount.textContent = '0 entries';
     els.journalList.innerHTML = `
       <div class="empty-state">
         No journal entries posted yet. Record a transaction or save your Opening Balances to get started.
@@ -870,7 +939,217 @@ function renderJournalLedger() {
     return;
   }
 
-  els.journalList.innerHTML = state.journalEntries.map(renderEntryCard).join('');
+  const accFilter = els.journalFilterAccount?.value || '';
+  const typeFilter = els.journalFilterType?.value || '';
+  const fromDate = els.journalFilterFrom?.value || '';
+  const toDate = els.journalFilterTo?.value || '';
+  const search = (els.journalFilterSearch?.value || '').trim().toLowerCase();
+  const hideVoided = Boolean(els.journalFilterHideVoided?.checked);
+  const tz = userTimezone();
+
+  const filtered = state.journalEntries.filter((entry) => {
+    if (accFilter) {
+      const targetId = Number(accFilter);
+      if (!entry.lines.some((l) => l.accountId === targetId)) return false;
+    }
+    if (typeFilter && entry.entryType !== typeFilter) return false;
+    if (hideVoided && entry.isVoided) return false;
+
+    const entryLocalDate = utcIsoToLocalDateInput(entry.entryDate, tz);
+    if (fromDate && entryLocalDate < fromDate) return false;
+    if (toDate && entryLocalDate > toDate) return false;
+
+    if (search) {
+      const haystack = [
+        `#${entry.id}`,
+        entry.description,
+        entry.voidReason || '',
+        entry.createdBy?.username || '',
+        entry.createdBy?.displayName || '',
+        ...entry.lines.flatMap((l) => [l.accountCode, l.accountName, l.memo || '']),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+
+    return true;
+  });
+
+  if (els.journalFilterCount) {
+    els.journalFilterCount.textContent =
+      filtered.length === totalCount
+        ? `${totalCount} entr${totalCount === 1 ? 'y' : 'ies'}`
+        : `Showing ${filtered.length} of ${totalCount} entries`;
+  }
+
+  if (!filtered.length) {
+    els.journalList.innerHTML = `
+      <div class="empty-state">
+        No journal entries match the current filters. Try clearing or adjusting your filter criteria.
+      </div>
+    `;
+    return;
+  }
+
+  els.journalList.innerHTML = filtered.map(renderEntryCard).join('');
+}
+
+/* ---------------- Account Ledger (General Ledger Register) ---------------- */
+
+function renderAccountLedgerTable() {
+  const data = activeAccountLedgerData;
+  if (!data) return;
+
+  const acc = data.account;
+  els.accountLedgerTitle.textContent = `${acc.code} ${acc.name}`;
+  els.accountLedgerTypeBadge.textContent = acc.type;
+  els.accountLedgerTypeBadge.className = `badge badge-${acc.type}`;
+  els.accountLedgerNormal.textContent =
+    acc.normalSide === 'debit' ? 'Debit-normal' : 'Credit-normal';
+
+  els.alTotalDebit.textContent = formatCents(data.totalDebitCents);
+  els.alTotalCredit.textContent = formatCents(data.totalCreditCents);
+  els.alClosingBalance.textContent = formatCents(data.closingBalanceCents);
+
+  const search = (els.alFilterSearch?.value || '').trim().toLowerCase();
+  const hideVoided = Boolean(els.alHideVoided?.checked);
+
+  const visible = (data.entries || []).filter((row) => {
+    if (hideVoided && row.isVoided) return false;
+    if (search) {
+      const hay = [
+        `#${row.entryId}`,
+        row.description,
+        row.memo,
+        row.counterpartySummary,
+        row.voidReason,
+        row.createdBy?.username || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  els.alEntryCount.textContent = String(visible.length);
+
+  if (!visible.length) {
+    els.accountLedgerTbody.innerHTML = `
+      <tr>
+        <td colspan="8" class="empty-state">
+          ${data.entries.length ? 'No transactions match the current search/filter.' : 'No transactions recorded in this account yet.'}
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  const canVoid = hasPerm('journal.void');
+  const rowsHtml = [];
+
+  if (els.alFilterFrom?.value && data.openingCarryForwardCents !== 0) {
+    rowsHtml.push(`
+      <tr class="group-row">
+        <td colspan="6">Carried Forward Balance prior to ${escapeHtml(els.alFilterFrom.value)}</td>
+        <td class="num money">${formatCents(data.openingCarryForwardCents)}</td>
+        <td></td>
+      </tr>
+    `);
+  }
+
+  for (const row of visible) {
+    const rowClasses = [];
+    if (row.isVoided) rowClasses.push('row-voided');
+    if (row.entryType === 'reversal') rowClasses.push('row-reversal');
+
+    const typeBadgeClass =
+      row.entryType === 'opening' || row.entryType === 'closing'
+        ? 'equity'
+        : row.entryType === 'reversal'
+          ? 'liability'
+          : 'asset';
+    const voidedTag = row.isVoided ? ' <span class="badge badge-expense">Voided</span>' : '';
+
+    const subBits = [];
+    if (row.counterpartySummary && row.counterpartySummary !== '—') {
+      subBits.push(`Offset: ${row.counterpartySummary}`);
+    }
+    if (row.memo) subBits.push(row.memo);
+    if (row.isVoided) {
+      subBits.push(
+        `Voided by #${row.voidedByEntryId}${row.voidReason ? ` (${row.voidReason})` : ''}`
+      );
+    } else if (row.entryType === 'reversal' && row.reversesEntryId) {
+      subBits.push(
+        `Reverses #${row.reversesEntryId}${row.voidReason ? ` (${row.voidReason})` : ''}`
+      );
+    }
+
+    const actionCell =
+      row.entryType === 'standard' && !row.isVoided && canVoid
+        ? `<button type="button" class="btn-danger-sm" data-void-entry="${row.entryId}">Void</button>`
+        : '<span class="muted">—</span>';
+
+    rowsHtml.push(`
+      <tr class="${rowClasses.join(' ')}">
+        <td class="code">#${row.entryId}</td>
+        <td class="code" title="UTC: ${escapeHtml(row.entryDate)}">
+          ${escapeHtml(formatDateInZone(row.entryDate, state.user))}
+        </td>
+        <td>
+          <div class="al-entry-desc"><strong>${escapeHtml(row.description)}</strong></div>
+          ${subBits.length ? `<div class="al-entry-sub">${escapeHtml(subBits.join(' · '))}</div>` : ''}
+        </td>
+        <td>
+          <span class="badge badge-${typeBadgeClass}">${escapeHtml(row.entryType)}</span>${voidedTag}
+        </td>
+        <td class="num money">${row.debitCents ? formatCents(row.debitCents) : '—'}</td>
+        <td class="num money">${row.creditCents ? formatCents(row.creditCents) : '—'}</td>
+        <td class="num money"><strong>${formatCents(row.runningBalanceCents)}</strong></td>
+        <td class="num">${actionCell}</td>
+      </tr>
+    `);
+  }
+
+  els.accountLedgerTbody.innerHTML = rowsHtml.join('');
+}
+
+async function loadAccountLedger(accountId) {
+  if (!accountId) return;
+  els.accountLedgerTbody.innerHTML = `
+    <tr><td colspan="8" class="empty-state">Loading account ledger...</td></tr>
+  `;
+  const params = new URLSearchParams();
+  if (els.alFilterFrom?.value) {
+    params.set('startDate', localDateToUtcIso(els.alFilterFrom.value, userTimezone()));
+  }
+  if (els.alFilterTo?.value) {
+    params.set('endDate', localDateToUtcIso(els.alFilterTo.value, userTimezone()));
+  }
+  const qs = params.toString();
+  const url = ledgerUrl(`/api/accounts/${accountId}/ledger${qs ? `?${qs}` : ''}`);
+  try {
+    activeAccountLedgerData = await api(url);
+    renderAccountLedgerTable();
+  } catch (err) {
+    showToast(err.message, 'err');
+    els.accountLedgerTbody.innerHTML = `
+      <tr><td colspan="8" class="empty-state">${escapeHtml(err.message)}</td></tr>
+    `;
+  }
+}
+
+async function openAccountLedger(accountId) {
+  activeAccountLedgerId = Number(accountId);
+  activeAccountLedgerData = null;
+  if (els.alFilterFrom) els.alFilterFrom.value = '';
+  if (els.alFilterTo) els.alFilterTo.value = '';
+  if (els.alFilterSearch) els.alFilterSearch.value = '';
+  if (els.alHideVoided) els.alHideVoided.checked = false;
+  els.accountLedgerDialog.showModal();
+  await loadAccountLedger(activeAccountLedgerId);
 }
 
 function activeLedgerId() {
@@ -928,6 +1207,15 @@ function resetLocalFormsForSystemSwitch() {
   els.openingDate.value = '';
   els.openingDescription.value = 'Opening Balances';
   els.toggleAllTypes.checked = false;
+  if (els.journalFilterAccount) els.journalFilterAccount.value = '';
+  if (els.journalFilterType) els.journalFilterType.value = '';
+  if (els.journalFilterFrom) els.journalFilterFrom.value = '';
+  if (els.journalFilterTo) els.journalFilterTo.value = '';
+  if (els.journalFilterSearch) els.journalFilterSearch.value = '';
+  if (els.journalFilterHideVoided) els.journalFilterHideVoided.checked = false;
+  if (els.accountLedgerDialog?.open) els.accountLedgerDialog.close();
+  activeAccountLedgerId = null;
+  activeAccountLedgerData = null;
 }
 
 function renderSystemControls() {
@@ -1175,6 +1463,64 @@ function handleVoidEntryClick(e) {
 
 els.recentTxList.addEventListener('click', handleVoidEntryClick);
 els.journalList.addEventListener('click', handleVoidEntryClick);
+els.accountLedgerTbody?.addEventListener('click', handleVoidEntryClick);
+
+// Journal Ledger filter bar listeners
+for (const el of [
+  els.journalFilterAccount,
+  els.journalFilterType,
+  els.journalFilterFrom,
+  els.journalFilterTo,
+  els.journalFilterHideVoided,
+]) {
+  el?.addEventListener('change', renderJournalLedger);
+}
+els.journalFilterSearch?.addEventListener('input', renderJournalLedger);
+els.journalFilterClear?.addEventListener('click', () => {
+  if (els.journalFilterAccount) els.journalFilterAccount.value = '';
+  if (els.journalFilterType) els.journalFilterType.value = '';
+  if (els.journalFilterFrom) els.journalFilterFrom.value = '';
+  if (els.journalFilterTo) els.journalFilterTo.value = '';
+  if (els.journalFilterSearch) els.journalFilterSearch.value = '';
+  if (els.journalFilterHideVoided) els.journalFilterHideVoided.checked = false;
+  renderJournalLedger();
+});
+
+// Account Ledger modal listeners
+els.closeAccountLedgerDialog?.addEventListener('click', () => {
+  activeAccountLedgerId = null;
+  activeAccountLedgerData = null;
+  els.accountLedgerDialog.close();
+});
+els.accountLedgerDialog?.addEventListener('click', (e) => {
+  if (e.target === els.accountLedgerDialog) {
+    activeAccountLedgerId = null;
+    activeAccountLedgerData = null;
+    els.accountLedgerDialog.close();
+  }
+});
+els.accountLedgerOpenJournalBtn?.addEventListener('click', () => {
+  const id = activeAccountLedgerId;
+  els.accountLedgerDialog.close();
+  activeAccountLedgerId = null;
+  activeAccountLedgerData = null;
+  activateTab('journal');
+  if (els.journalFilterAccount && id) {
+    els.journalFilterAccount.value = String(id);
+  }
+  renderJournalLedger();
+});
+els.alFilterFrom?.addEventListener('change', () => loadAccountLedger(activeAccountLedgerId));
+els.alFilterTo?.addEventListener('change', () => loadAccountLedger(activeAccountLedgerId));
+els.alFilterSearch?.addEventListener('input', renderAccountLedgerTable);
+els.alHideVoided?.addEventListener('change', renderAccountLedgerTable);
+els.alFilterClear?.addEventListener('click', () => {
+  if (els.alFilterFrom) els.alFilterFrom.value = '';
+  if (els.alFilterTo) els.alFilterTo.value = '';
+  if (els.alFilterSearch) els.alFilterSearch.value = '';
+  if (els.alHideVoided) els.alHideVoided.checked = false;
+  loadAccountLedger(activeAccountLedgerId);
+});
 
 els.closeVoidDialog?.addEventListener('click', () => {
   pendingVoidEntryId = null;
@@ -1212,6 +1558,9 @@ els.voidForm?.addEventListener('submit', async (e) => {
     pendingVoidEntryId = null;
     els.voidDialog.close();
     renderAll();
+    if (activeAccountLedgerId && els.accountLedgerDialog?.open) {
+      await loadAccountLedger(activeAccountLedgerId);
+    }
     showToast(
       `Entry #${data.originalEntry.id} voided via reversing entry #${data.reversalEntry.id}.`,
       'ok'
@@ -1567,6 +1916,12 @@ els.accountForm.addEventListener('submit', async (e) => {
 });
 
 els.accountsTbody.addEventListener('click', async (e) => {
+  const viewBtn = e.target.closest('[data-view-account-ledger]');
+  if (viewBtn) {
+    openAccountLedger(Number(viewBtn.dataset.viewAccountLedger));
+    return;
+  }
+
   const btn = e.target.closest('button[data-delete-account]');
   if (!btn) return;
 

@@ -1443,6 +1443,150 @@ export function createLedger(db) {
     });
   }
 
+  function getAccountLedger(accountId, { startDate = null, endDate = null } = {}, ledgerId) {
+    const id = Number(accountId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid account ID.');
+    }
+
+    const ledger = resolveLedger(ledgerId);
+    const accountRow = selectAccountByIdAndLedger.get(id, ledger.id);
+    if (!accountRow) {
+      throw new LedgerError('Account not found in this bookkeeping system.', 404);
+    }
+
+    const validStart =
+      startDate !== null && startDate !== undefined && String(startDate).trim() !== ''
+        ? validateDate(String(startDate))
+        : null;
+    const validEnd =
+      endDate !== null && endDate !== undefined && String(endDate).trim() !== ''
+        ? validateDate(String(endDate))
+        : null;
+
+    const debitNormal = isDebitNormal(accountRow.type);
+    const rows = db
+      .prepare(`
+        SELECT
+          jl.id AS lineId,
+          jl.debit_cents AS debitCents,
+          jl.credit_cents AS creditCents,
+          jl.memo,
+          je.id AS entryId,
+          je.entry_date AS entryDate,
+          je.description,
+          je.entry_type AS entryType,
+          je.reverses_entry_id AS reversesEntryId,
+          je.voided_by_entry_id AS voidedByEntryId,
+          je.void_reason AS voidReason,
+          je.created_by_user_id AS createdByUserId,
+          je.created_by_username AS createdByUsername,
+          je.created_by_timezone AS createdByTimezone,
+          je.created_by_tz_name AS createdByTzName,
+          je.created_at_local AS createdAtLocal,
+          je.created_at AS createdAt,
+          u.username AS userUsername,
+          u.display_name AS userDisplayName
+        FROM journal_lines jl
+        JOIN journal_entries je ON je.id = jl.entry_id
+        LEFT JOIN users u ON u.id = je.created_by_user_id
+        WHERE jl.account_id = ? AND je.ledger_id = ?
+        ORDER BY je.entry_date ASC, je.id ASC, jl.id ASC
+      `)
+      .all(id, ledger.id);
+
+    const selectCounterparties = db.prepare(`
+      SELECT a.code, a.name
+      FROM journal_lines jl
+      JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.entry_id = ? AND jl.account_id != ?
+      ORDER BY a.code ASC, jl.id ASC
+    `);
+
+    let runningBalanceCents = 0;
+    let openingCarryForwardCents = 0;
+    let totalDebitCents = 0;
+    let totalCreditCents = 0;
+    const entries = [];
+
+    for (const row of rows) {
+      const entryDate = normalizeUtcTimestamp(row.entryDate);
+      const debitCents = Number(row.debitCents);
+      const creditCents = Number(row.creditCents);
+      const deltaCents = debitNormal ? debitCents - creditCents : creditCents - debitCents;
+
+      if (validStart && Date.parse(entryDate) < Date.parse(validStart)) {
+        runningBalanceCents += deltaCents;
+        openingCarryForwardCents = runningBalanceCents;
+        continue;
+      }
+      if (validEnd && Date.parse(entryDate) > Date.parse(validEnd)) {
+        continue;
+      }
+
+      runningBalanceCents += deltaCents;
+      totalDebitCents += debitCents;
+      totalCreditCents += creditCents;
+
+      const others = selectCounterparties.all(row.entryId, id);
+      const uniqueOthers = [];
+      const seenCodes = new Set();
+      for (const o of others) {
+        if (!seenCodes.has(o.code)) {
+          seenCodes.add(o.code);
+          uniqueOthers.push(`${o.code} ${o.name}`);
+        }
+      }
+      const counterpartySummary =
+        uniqueOthers.length === 0
+          ? '—'
+          : uniqueOthers.length === 1
+            ? uniqueOthers[0]
+            : `Split (${uniqueOthers.length} accounts): ${uniqueOthers.slice(0, 2).join(', ')}${uniqueOthers.length > 2 ? '…' : ''}`;
+
+      const reversesEntryId =
+        row.reversesEntryId !== null ? Number(row.reversesEntryId) : null;
+      const voidedByEntryId =
+        row.voidedByEntryId !== null ? Number(row.voidedByEntryId) : null;
+
+      entries.push({
+        lineId: Number(row.lineId),
+        entryId: Number(row.entryId),
+        entryDate,
+        description: row.description,
+        memo: row.memo || '',
+        entryType: row.entryType,
+        reversesEntryId,
+        voidedByEntryId,
+        isVoided: voidedByEntryId !== null,
+        voidReason: row.voidReason || '',
+        counterpartySummary,
+        debitCents,
+        creditCents,
+        runningBalanceCents,
+        ...mapRecordedTimestamps(row),
+        createdBy: mapCreatedBy(row),
+      });
+    }
+
+    return {
+      account: {
+        id: Number(accountRow.id),
+        ledgerId: Number(accountRow.ledgerId),
+        code: accountRow.code,
+        name: accountRow.name,
+        type: accountRow.type,
+        normalSide: debitNormal ? 'debit' : 'credit',
+        isSystem: Boolean(accountRow.isSystem),
+      },
+      openingCarryForwardCents,
+      closingBalanceCents: runningBalanceCents,
+      totalDebitCents,
+      totalCreditCents,
+      entries,
+    };
+  }
+
   function getSummary(ledgerId) {
     const ledger = resolveLedger(ledgerId);
     const accounts = listAccounts(ledger.id);
@@ -1948,6 +2092,7 @@ export function createLedger(db) {
     createJournalEntry,
     voidJournalEntry,
     listJournalEntries,
+    getAccountLedger,
     getSummary,
     listFiscalCloses,
     setPeriodLock,
