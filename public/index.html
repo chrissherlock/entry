@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry — Double-Entry Bookkeeping</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">⇄</span>
+          <div>
+            <h1>Entry</h1>
+            <p class="subtitle">Double-entry bookkeeping</p>
+          </div>
+        </div>
+        <div id="balance-pill" class="pill pill-ok">Balanced</div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Accounting Equation Summary -->
+      <section class="summary-grid" aria-label="Accounting summary">
+        <article class="stat-card">
+          <span class="stat-label">Assets</span>
+          <strong id="stat-assets" class="stat-value money">$0.00</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Liabilities</span>
+          <strong id="stat-liabilities" class="stat-value money">$0.00</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Equity</span>
+          <strong id="stat-equity" class="stat-value money">$0.00</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Trial Balance (DR / CR)</span>
+          <strong id="stat-trial" class="stat-value money">$0.00 / $0.00</strong>
+        </article>
+      </section>
+
+      <!-- Tabs -->
+      <nav class="tabs" role="tablist" aria-label="Ledger views">
+        <button
+          class="tab active"
+          role="tab"
+          aria-selected="true"
+          data-tab="opening"
+        >
+          Opening Balances
+        </button>
+        <button
+          class="tab"
+          role="tab"
+          aria-selected="false"
+          data-tab="accounts"
+        >
+          Chart of Accounts
+        </button>
+        <button
+          class="tab"
+          role="tab"
+          aria-selected="false"
+          data-tab="journal"
+        >
+          Journal Ledger
+        </button>
+      </nav>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- TAB 1: Opening Balances -->
+      <section id="panel-opening" class="panel" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Opening Balances</h2>
+              <p class="muted">
+                Enter your starting balances as of the opening date. Any net difference is
+                automatically balanced against <strong>3900 Opening Balance Equity</strong>.
+              </p>
+            </div>
+            <label class="toggle-inline">
+              <input type="checkbox" id="toggle-all-types" />
+              <span>Include Income &amp; Expense accounts</span>
+            </label>
+          </div>
+
+          <form id="opening-form" novalidate>
+            <div class="form-row">
+              <div class="field">
+                <label for="opening-date">Opening Date</label>
+                <input id="opening-date" name="entryDate" type="date" required />
+              </div>
+              <div class="field field-grow">
+                <label for="opening-description">Description</label>
+                <input
+                  id="opening-description"
+                  name="description"
+                  type="text"
+                  value="Opening Balances"
+                  placeholder="Opening Balances"
+                />
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Account</th>
+                    <th>Type</th>
+                    <th>Normal Side</th>
+                    <th class="num">Opening Balance ($)</th>
+                    <th class="num">Preview DR / CR</th>
+                  </tr>
+                </thead>
+                <tbody id="opening-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="offset-box" id="offset-preview">
+              <div class="offset-row">
+                <span class="muted">Entered Debits / Credits</span>
+                <span class="money" id="preview-entered">$0.00 DR &nbsp;|&nbsp; $0.00 CR</span>
+              </div>
+              <div class="offset-row offset-highlight">
+                <span>
+                  Auto-offset &rarr; <strong>3900 Opening Balance Equity</strong>
+                </span>
+                <strong class="money" id="preview-offset">No offset needed ($0.00)</strong>
+              </div>
+              <div class="offset-row offset-total">
+                <span>Balanced Journal Total</span>
+                <strong class="money" id="preview-total">$0.00 DR = $0.00 CR</strong>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button type="submit" class="btn btn-primary" id="save-opening-btn">
+                Save Opening Balances
+              </button>
+              <button type="button" class="btn btn-ghost" id="clear-opening-btn">
+                Clear Inputs
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 2: Chart of Accounts -->
+      <section id="panel-accounts" class="panel hidden" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Add Account</h2>
+              <p class="muted">Create new accounts to track in your chart of accounts.</p>
+            </div>
+          </div>
+
+          <form id="account-form" class="inline-form">
+            <div class="field">
+              <label for="acc-code">Code</label>
+              <input id="acc-code" name="code" type="text" placeholder="e.g. 1300" required />
+            </div>
+            <div class="field field-grow">
+              <label for="acc-name">Account Name</label>
+              <input
+                id="acc-name"
+                name="name"
+                type="text"
+                placeholder="e.g. Petty Cash"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="acc-type">Type</label>
+              <select id="acc-type" name="type" required>
+                <option value="asset">Asset</option>
+                <option value="liability">Liability</option>
+                <option value="equity">Equity</option>
+                <option value="income">Income</option>
+                <option value="expense">Expense</option>
+              </select>
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-primary">Add Account</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Chart of Accounts &amp; Trial Balance</h2>
+              <p class="muted">Live balances computed directly from posted journal lines.</p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Account</th>
+                  <th>Type</th>
+                  <th class="num">Debits</th>
+                  <th class="num">Credits</th>
+                  <th class="num">Balance</th>
+                  <th class="num">Action</th>
+                </tr>
+              </thead>
+              <tbody id="accounts-tbody"></tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td colspan="3">Trial Balance Totals</td>
+                  <td class="num money" id="tb-total-debit">$0.00</td>
+                  <td class="num money" id="tb-total-credit">$0.00</td>
+                  <td colspan="2" class="num" id="tb-status"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Journal Ledger -->
+      <section id="panel-journal" class="panel hidden" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Journal Ledger</h2>
+              <p class="muted">
+                Every double-entry transaction posted to the books, with equal debits and credits.
+              </p>
+            </div>
+          </div>
+          <div id="journal-list" class="journal-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
