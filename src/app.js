@@ -24,6 +24,7 @@ import { createAuditLog } from './audit.js';
 import { actorHasPermission } from './permissions.js';
 import { extractTextFromReceiptBuffer } from './ocr.js';
 import { parseReceiptOcr } from './receipt-parser.js';
+import { createReports } from './reports.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -31,6 +32,7 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 export function createApp(db) {
   const app = express();
   const ledger = createLedger(db);
+  const reports = createReports(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -865,6 +867,62 @@ export function createApp(db) {
       });
     }
   );
+
+  /* ---------------- Financial Statements & Reporting Routes (Phase 2) ---------------- */
+
+  app.get('/api/reports/trial-balance', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      reports.getTrialBalance(ledgerId, {
+        asOf: req.query.asOf,
+        mode: req.query.mode,
+      })
+    );
+  });
+
+  app.get('/api/reports/balance-sheet', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      reports.getBalanceSheet(ledgerId, {
+        asOf: req.query.asOf,
+        compareAsOf: req.query.compareAsOf,
+      })
+    );
+  });
+
+  app.get('/api/reports/income-statement', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      reports.getIncomeStatement(ledgerId, {
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        format: req.query.format,
+        compareStartDate: req.query.compareStartDate,
+        compareEndDate: req.query.compareEndDate,
+        departmentId: req.query.departmentId,
+      })
+    );
+  });
+
+  app.get('/api/reports/cash-flow', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      reports.getCashFlowStatement(ledgerId, {
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+      })
+    );
+  });
+
+  app.get('/api/reports/equity', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      reports.getEquityStatement(ledgerId, {
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+      })
+    );
+  });
 
   /* ---------------- Period Locking & Year-End Close Routes (RBAC Protected) ---------------- */
 

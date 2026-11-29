@@ -13,6 +13,7 @@ import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../
 import { createAuth, hashPassword, verifyPassword } from '../src/auth.js';
 import { createAuditLog } from '../src/audit.js';
 import { createApp } from '../src/app.js';
+import { createReports } from '../src/reports.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -2994,6 +2995,321 @@ test('Phase 1 account taxonomy, contra-account math, archiving, and cost center 
   const unusedDept = ledger.createDepartment({ name: 'Temp Project' });
   const deletedDept = ledger.deleteDepartment(unusedDept.id);
   assert.equal(deletedDept.deletedId, unusedDept.id);
+
+  db.close();
+});
+
+test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Cash Flow, Equity, As-Of Trial Balance) satisfy all GAAP invariants', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const reports = createReports(db, ledger);
+  const auth = createAuth(db);
+  const admin = auth.listUsers()[0];
+
+  const initial = ledger.listAccounts();
+  const cash = initial.find((a) => a.code === '1000');
+  const ap = initial.find((a) => a.code === '2100');
+  const equity = initial.find((a) => a.code === '3000');
+  const sales = initial.find((a) => a.code === '4000');
+  const genExp = initial.find((a) => a.code === '5000');
+
+  // Create classified accounts spanning every Balance Sheet, Income Statement & Cash Flow bucket
+  const ar = ledger.createAccount({ code: '1150', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' });
+  const equipment = ledger.createAccount({ code: '1510', name: 'Equipment', type: 'asset', subtype: 'ppe' });
+  const accumDepr = ledger.createAccount({
+    code: '1590',
+    name: 'Accumulated Depreciation',
+    type: 'asset',
+    subtype: 'ppe',
+    isContra: true,
+  });
+  const shortLoan = ledger.createAccount({
+    code: '2200',
+    name: 'Short-Term Loan Payable',
+    type: 'liability',
+    subtype: 'short_term_debt',
+  });
+  const ownerDraws = ledger.createAccount({
+    code: '3100',
+    name: 'Owner Draws',
+    type: 'equity',
+    subtype: 'dividends_draws',
+  });
+  const salesDiscounts = ledger.createAccount({
+    code: '4050',
+    name: 'Sales Discounts',
+    type: 'income',
+    subtype: 'operating_revenue',
+    isContra: true,
+  });
+  const interestInc = ledger.createAccount({
+    code: '4900',
+    name: 'Interest Income',
+    type: 'income',
+    subtype: 'non_operating_revenue',
+  });
+  const cogs = ledger.createAccount({ code: '5050', name: 'Cost of Goods Sold', type: 'expense', subtype: 'cogs' });
+  const deprExp = ledger.createAccount({
+    code: '5900',
+    name: 'Depreciation Expense',
+    type: 'expense',
+    subtype: 'operating_expense',
+    isNonCash: true,
+  });
+  const interestExp = ledger.createAccount({
+    code: '5950',
+    name: 'Interest Expense',
+    type: 'expense',
+    subtype: 'non_operating_expense',
+  });
+
+  const deptOps = ledger.createDepartment({ code: 'OPS', name: 'Operations' });
+
+  // Jan 2026: Capital, Equipment, Short-Term Loan, Non-Cash Equipment-for-Equity Exchange, and Operations
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-01',
+      description: 'Owner capital contribution',
+      lines: [
+        { accountId: cash.id, debit: '12000.00' },
+        { accountId: equity.id, credit: '12000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-02',
+      description: 'Buy equipment for cash',
+      lines: [
+        { accountId: equipment.id, debit: '10000.00' },
+        { accountId: cash.id, credit: '10000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-05',
+      description: 'Short-term bank loan',
+      lines: [
+        { accountId: cash.id, debit: '2000.00' },
+        { accountId: shortLoan.id, credit: '2000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // Pure non-cash Investing <-> Financing exchange (disclosed in Supplemental, excluded from CFI/CFF)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-06',
+      description: 'Acquire equipment by issuing equity',
+      lines: [
+        { accountId: equipment.id, debit: '3000.00' },
+        { accountId: equity.id, credit: '3000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // Credit sale $1,000 + Cash sale $500 less $50 discount = $450 + COGS $300 paid cash
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-10',
+      description: 'Credit service sale',
+      lines: [
+        { accountId: ar.id, debit: '1000.00' },
+        { accountId: sales.id, credit: '1000.00', departmentId: deptOps.id },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-15',
+      description: 'Cash sale with discount',
+      lines: [
+        { accountId: cash.id, debit: '450.00' },
+        { accountId: salesDiscounts.id, debit: '50.00' },
+        { accountId: sales.id, credit: '500.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-16',
+      description: 'Inventory COGS paid cash',
+      lines: [
+        { accountId: cogs.id, debit: '300.00', departmentId: deptOps.id },
+        { accountId: cash.id, credit: '300.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  // Unpaid vendor bill $200, Interest Income $40, Interest Expense $60 (cash), Depreciation $1,000, Owner Draw $200
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-20',
+      description: 'Unpaid utility bill',
+      lines: [
+        { accountId: genExp.id, debit: '200.00' },
+        { accountId: ap.id, credit: '200.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-25',
+      description: 'Bank interest earned',
+      lines: [
+        { accountId: cash.id, debit: '40.00' },
+        { accountId: interestInc.id, credit: '40.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-26',
+      description: 'Loan interest paid',
+      lines: [
+        { accountId: interestExp.id, debit: '60.00' },
+        { accountId: cash.id, credit: '60.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-31',
+      description: 'Monthly depreciation',
+      lines: [
+        { accountId: deprExp.id, debit: '1000.00' },
+        { accountId: accumDepr.id, credit: '1000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-31',
+      description: 'Owner draw',
+      lines: [
+        { accountId: ownerDraws.id, debit: '200.00' },
+        { accountId: cash.id, credit: '200.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  // 1. Classified Balance Sheet (Interim, before year-end close) + Comparative vs Jan 5
+  const bs = reports.getBalanceSheet(undefined, { asOf: '2026-01-31', compareAsOf: '2026-01-05' });
+  assert.equal(bs.totals.isBalanced, true);
+  // Cash: 12000 - 10000 + 2000 + 450 - 300 + 40 - 60 - 200 = 3930; AR = 1000 -> Current Assets = 4930
+  assert.equal(bs.totals.currentAssetsCents, 493000);
+  // Net PP&E: 10000 + 3000 - 1000 = 12000
+  assert.equal(bs.sections.ppe.totalCents, 1200000);
+  assert.equal(bs.totals.totalAssetsCents, 1693000);
+  // Current Liabilities: Short-Term Loan 2000 + AP 200 = 2200
+  assert.equal(bs.totals.currentLiabilitiesCents, 220000);
+  // Working Capital = 4930 - 2200 = 2730
+  assert.equal(bs.totals.workingCapitalCents, 273000);
+  assert.equal(bs.totals.totalLiabilitiesAndEquityCents, bs.totals.totalAssetsCents);
+  assert.ok(bs.compareTotals !== null);
+  assert.equal(bs.compareTotals.totalAssetsCents, 1400000);
+
+  // 2. Income Statement: Multi-Step vs Single-Step + Tag filter
+  const isMulti = reports.getIncomeStatement(undefined, {
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+    format: 'multi',
+  });
+  const isSingle = reports.getIncomeStatement(undefined, {
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+    format: 'single',
+  });
+  // Net Operating Revenue = 1000 + 500 - 50 = 1450; COGS = 300 -> Gross Profit = 1150
+  assert.equal(isMulti.totals.totalOperatingRevenueCents, 145000);
+  assert.equal(isMulti.totals.totalCogsCents, 30000);
+  assert.equal(isMulti.totals.grossProfitCents, 115000);
+  // Operating Expenses = 200 + 1000 = 1200 -> Operating Income = -50
+  assert.equal(isMulti.totals.operatingIncomeCents, -5000);
+  // Non-op +40 - 60 = -20 -> Net Income = -70
+  assert.equal(isMulti.totals.netIncomeCents, -7000);
+  assert.equal(isSingle.totals.netIncomeCents, isMulti.totals.netIncomeCents);
+
+  // Tag filter (Operations): Sales $1,000 - COGS $300 = $700
+  const isOps = reports.getIncomeStatement(undefined, {
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+    departmentId: deptOps.id,
+  });
+  assert.equal(isOps.totals.netIncomeCents, 70000);
+
+  // 3. Indirect Cash Flow Statement
+  const cf = reports.getCashFlowStatement(undefined, {
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+  });
+  assert.equal(cf.reconciliation.isReconciled, true);
+  assert.equal(cf.reconciliation.beginningCashCents, 0);
+  assert.equal(cf.reconciliation.endingCashCents, 393000);
+  // Operating: NI (-70) + Depr (+1000) - ΔAR (-1000) + ΔAP (+200) = +130
+  assert.equal(cf.operating.totalCents, 13000);
+  // Investing: Cash equipment purchase (-10000); non-cash $3,000 exchange excluded!
+  assert.equal(cf.investing.totalCents, -1000000);
+  // Financing: Cash owner capital (+12000) + Short-term loan (+2000) - Owner draw (-200) = +13800
+  assert.equal(cf.financing.totalCents, 1380000);
+  assert.equal(cf.operating.totalCents + cf.investing.totalCents + cf.financing.totalCents, 393000);
+  // Supplemental disclosures
+  assert.equal(cf.supplemental.cashPaidForInterestCents, 6000);
+  assert.equal(cf.supplemental.nonCashInvestingFinancing.length, 1);
+  assert.equal(cf.supplemental.nonCashInvestingFinancing[0].amountCents, 300000);
+
+  // 4. Statement of Equity matches Balance Sheet Total Equity
+  const eq = reports.getEquityStatement(undefined, {
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+  });
+  assert.equal(eq.totals.beginningEquityCents, 0);
+  assert.equal(eq.totals.netIncomeCents, -7000);
+  // Ending Equity: 12000 + 3000 - 200 draw - 70 net loss = 14730
+  assert.equal(eq.totals.endingEquityCents, bs.totals.totalEquityCents);
+  assert.equal(eq.totals.endingEquityCents, 1473000);
+
+  // 5. As-Of Trial Balance: Adjusted vs Post-Closing after Year-End Close
+  ledger.closeFiscalYear(undefined, { description: 'Close FY 2026' }, admin);
+  const tbPost = reports.getTrialBalance(undefined, { asOf: '2026-12-31', mode: 'post_closing' });
+  const tbAdj = reports.getTrialBalance(undefined, { asOf: '2026-12-31', mode: 'adjusted' });
+  assert.equal(tbPost.totals.isBalanced, true);
+  assert.equal(tbAdj.totals.isBalanced, true);
+  // Post-closing: temporary Sales account has net 0 balance
+  const postSales = tbPost.rows.find((r) => r.accountId === sales.id);
+  assert.equal(postSales ? postSales.netCreditCents : 0, 0);
+  // Income Statement for 2026 still shows exact -$70 Net Income even after closing entry!
+  const isAfterClose = reports.getIncomeStatement(undefined, {
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+  });
+  assert.equal(isAfterClose.totals.netIncomeCents, -7000);
+  // Balance Sheet post-close stays balanced with zero unclosed net income
+  const bsPostClose = reports.getBalanceSheet(undefined, { asOf: '2026-12-31' });
+  assert.equal(bsPostClose.totals.isBalanced, true);
+  assert.equal(bsPostClose.totals.totalEquityCents, 1473000);
 
   db.close();
 });

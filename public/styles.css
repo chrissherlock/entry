@@ -1850,6 +1850,137 @@ select:disabled {
   margin-left: 6px;
 }
 
+.report-type-switch {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.report-output {
+  margin-top: 8px;
+}
+
+.report-doc-head {
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.report-doc-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.report-doc-head p {
+  margin: 2px 0 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.report-table td.indent-1 { padding-left: 26px; }
+.report-table td.indent-2 { padding-left: 42px; }
+.report-table td.indent-3 { padding-left: 58px; }
+
+.report-table tr.report-section-row td {
+  background: var(--surface-subtle);
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: #374151;
+}
+
+.report-table tr.report-major-row td {
+  background: #e5e7eb;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: #111827;
+}
+
+.report-table tr.report-subtotal td {
+  font-weight: 600;
+  border-top: 1px solid var(--border);
+}
+
+.report-table tr.report-grand-total td {
+  font-weight: 700;
+  border-top: 2px solid #111827;
+  border-bottom: 3px double #111827;
+}
+
+.report-table td.neg {
+  color: #b91c1c;
+}
+
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.report-metric {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+}
+
+.report-metric span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-metric strong {
+  font-size: 15.5px;
+}
+
+.report-check {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.report-supplemental {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  font-size: 13px;
+}
+
+.report-supplemental h4 {
+  margin: 0 0 6px 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+@media print {
+  .topbar,
+  .summary-grid,
+  .tabs,
+  .no-print,
+  #toast {
+    display: none !important;
+  }
+  .panel.hidden {
+    display: none !important;
+  }
+  .card {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
+
 .departments-list {
   display: flex;
   flex-direction: column;

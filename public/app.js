@@ -6,6 +6,7 @@ import {
   todayInZone,
   utcIsoToLocalDateInput,
 } from '/time.js';
+import { initReportsUI } from '/reports.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -100,6 +101,7 @@ const els = {
     transactions: document.getElementById('panel-transactions'),
     accounts: document.getElementById('panel-accounts'),
     journal: document.getElementById('panel-journal'),
+    reports: document.getElementById('panel-reports'),
   },
   // Transactions tab
   recordTxCard: document.getElementById('record-tx-card'),
@@ -2221,9 +2223,26 @@ async function loadState(requestedLedgerId) {
 
 /* ---------------- Event Listeners ---------------- */
 
+const reportsUI = initReportsUI({
+  getState: () => state,
+  api,
+  ledgerUrl,
+  formatCents,
+  escapeHtml,
+  todayISO,
+  userTimezone,
+  showToast,
+  openAccountLedger,
+});
+
 // Tab switching
 for (const tab of els.tabs) {
-  tab.addEventListener('click', () => activateTab(tab.dataset.tab));
+  tab.addEventListener('click', () => {
+    activateTab(tab.dataset.tab);
+    if (tab.dataset.tab === 'reports') {
+      reportsUI.openReportsTab();
+    }
+  });
 }
 
 // System switcher
@@ -2232,6 +2251,10 @@ els.ledgerSelect.addEventListener('change', async () => {
   if (!id || id === activeLedgerId()) return;
   try {
     await loadState(id);
+    reportsUI.onLedgerSwitch();
+    if (!els.panels.reports?.classList.contains('hidden')) {
+      reportsUI.openReportsTab();
+    }
     showToast(`Switched to "${state.activeLedger.name}".`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');

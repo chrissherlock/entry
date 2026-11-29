@@ -155,6 +155,14 @@
         >
           Journal Ledger
         </button>
+        <button
+          class="tab"
+          role="tab"
+          aria-selected="false"
+          data-tab="reports"
+        >
+          Reports
+        </button>
       </nav>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -634,6 +642,87 @@
           </div>
 
           <div id="journal-list" class="journal-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Financial Statements & Reports -->
+      <section id="panel-reports" class="panel hidden" role="tabpanel">
+        <div class="card">
+          <div class="card-header no-print">
+            <div>
+              <h2>Financial Statements</h2>
+              <p class="muted">
+                GAAP-style statements generated live from posted journal lines. Click any account to inspect its full ledger register.
+              </p>
+            </div>
+            <div class="card-header-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="report-export-csv">Export CSV</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="report-print">Print / PDF</button>
+            </div>
+          </div>
+
+          <div class="segmented report-type-switch no-print" role="group" aria-label="Report type">
+            <button type="button" class="seg-btn active" data-report-type="balance-sheet">Balance Sheet</button>
+            <button type="button" class="seg-btn" data-report-type="income-statement">Income Statement</button>
+            <button type="button" class="seg-btn" data-report-type="cash-flow">Cash Flow</button>
+            <button type="button" class="seg-btn" data-report-type="equity">Equity</button>
+            <button type="button" class="seg-btn" data-report-type="trial-balance">Trial Balance</button>
+          </div>
+
+          <div class="journal-filter-bar no-print" id="report-controls">
+            <div class="field" id="report-preset-wrap">
+              <label for="report-preset">Period Preset</label>
+              <select id="report-preset">
+                <option value="this-month">This Month</option>
+                <option value="last-month">Last Month</option>
+                <option value="this-quarter">This Quarter</option>
+                <option value="ytd">Calendar YTD</option>
+                <option value="fiscal-year" selected>Current Fiscal Year</option>
+                <option value="last-year">Last Calendar Year</option>
+                <option value="custom">Custom</option>
+              </select>
+            </div>
+            <div class="field" id="report-start-wrap">
+              <label for="report-start">From</label>
+              <input id="report-start" type="date" />
+            </div>
+            <div class="field" id="report-end-wrap">
+              <label for="report-end" id="report-end-label">As Of Date</label>
+              <input id="report-end" type="date" />
+            </div>
+            <div class="field hidden" id="report-format-wrap">
+              <label for="report-format">Format</label>
+              <select id="report-format">
+                <option value="multi">Multiple-Step</option>
+                <option value="single">Single-Step</option>
+              </select>
+            </div>
+            <div class="field hidden" id="report-mode-wrap">
+              <label for="report-mode">Mode</label>
+              <select id="report-mode">
+                <option value="post_closing" selected>Post-Closing</option>
+                <option value="adjusted">Adjusted</option>
+                <option value="unadjusted">Unadjusted</option>
+              </select>
+            </div>
+            <div class="field hidden" id="report-dept-wrap">
+              <label for="report-dept">Cost Center / Tag</label>
+              <select id="report-dept">
+                <option value="">All Tags</option>
+              </select>
+            </div>
+            <label class="toggle-inline" id="report-compare-wrap" style="height: 38px;">
+              <input type="checkbox" id="report-compare" />
+              <span>Compare prior</span>
+            </label>
+            <div class="field field-action">
+              <button type="button" class="btn btn-primary btn-sm" id="report-run">Run Report</button>
+            </div>
+          </div>
+
+          <div id="report-output" class="report-output">
+            <div class="empty-state">Select a report and click Run Report.</div>
+          </div>
         </div>
       </section>
     </main>
