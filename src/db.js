@@ -81,6 +81,12 @@ function ensureLedgerMetadataColumns(db) {
       'ALTER TABLE ledgers ADD COLUMN fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12);'
     );
   }
+  if (!names.has('fiscal_year_start')) {
+    db.exec("ALTER TABLE ledgers ADD COLUMN fiscal_year_start TEXT NOT NULL DEFAULT '';");
+  }
+  if (!names.has('fiscal_year_end')) {
+    db.exec("ALTER TABLE ledgers ADD COLUMN fiscal_year_end TEXT NOT NULL DEFAULT '';");
+  }
   if (!names.has('accounting_method')) {
     db.exec(
       "ALTER TABLE ledgers ADD COLUMN accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash'));"
@@ -194,6 +200,8 @@ function migrateSingleLedgerToMultiLedger(db) {
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         currency TEXT NOT NULL DEFAULT 'USD',
         fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+        fiscal_year_start TEXT NOT NULL DEFAULT '',
+        fiscal_year_end TEXT NOT NULL DEFAULT '',
         accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
         description TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -306,6 +314,8 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         currency TEXT NOT NULL DEFAULT 'USD',
         fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+        fiscal_year_start TEXT NOT NULL DEFAULT '',
+        fiscal_year_end TEXT NOT NULL DEFAULT '',
         accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
         description TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))

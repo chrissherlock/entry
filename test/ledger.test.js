@@ -976,6 +976,47 @@ test('wizard createLedgerSystem atomically creates custom metadata, custom Chart
   const opening = ledger.getOpeningBalances(created.id);
   assert.equal(opening.entry.createdBy.username, 'admin');
 
+  // Omitting fiscal year dates chooses sane start/end dates based on currency and opening date
+  const auDefault = ledger.createLedgerSystem(
+    { name: 'AU Auto FY', currency: 'AUD', openingDate: '2026-11-29' },
+    admin
+  );
+  const ukDefault = ledger.createLedgerSystem(
+    { name: 'UK Auto FY', currency: 'GBP', openingDate: '2026-11-29' },
+    admin
+  );
+  const nzDefault = ledger.createLedgerSystem(
+    { name: 'NZ Auto FY', currency: 'NZD', openingDate: '2026-11-29' },
+    admin
+  );
+  const usDefault = ledger.createLedgerSystem(
+    { name: 'US Auto FY', currency: 'USD', openingDate: '2026-11-29' },
+    admin
+  );
+  assert.equal(auDefault.fiscalYearStart, '2026-07-01T00:00:00.000Z');
+  assert.equal(auDefault.fiscalYearEnd, '2027-06-30T00:00:00.000Z');
+  assert.equal(ukDefault.fiscalYearStart, '2026-04-06T00:00:00.000Z');
+  assert.equal(ukDefault.fiscalYearEnd, '2027-04-05T00:00:00.000Z');
+  assert.equal(nzDefault.fiscalYearStart, '2026-04-01T00:00:00.000Z');
+  assert.equal(nzDefault.fiscalYearEnd, '2027-03-31T00:00:00.000Z');
+  assert.equal(usDefault.fiscalYearStart, '2026-01-01T00:00:00.000Z');
+  assert.equal(usDefault.fiscalYearEnd, '2026-12-31T00:00:00.000Z');
+
+  // Invalid fiscal year range (end <= start) rejected
+  assert.throws(
+    () =>
+      ledger.createLedgerSystem(
+        {
+          name: 'Invalid FY',
+          currency: 'AUD',
+          fiscalYearStart: '2026-07-01',
+          fiscalYearEnd: '2026-06-30',
+        },
+        admin
+      ),
+    LedgerError
+  );
+
   // If opening balances fail validation, the entire system creation rolls back cleanly
   const beforeLedgers = ledger.listLedgers().length;
   assert.throws(

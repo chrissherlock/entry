@@ -102,24 +102,17 @@
             </div>
 
             <div class="field">
-              <label for="wiz-fiscal-month">Fiscal Year Starts</label>
-              <select id="wiz-fiscal-month">
-                <option value="1">January</option>
-                <option value="2">February</option>
-                <option value="3">March</option>
-                <option value="4">April</option>
-                <option value="5">May</option>
-                <option value="6">June</option>
-                <option value="7">July</option>
-                <option value="8">August</option>
-                <option value="9">September</option>
-                <option value="10">October</option>
-                <option value="11">November</option>
-                <option value="12">December</option>
-              </select>
+              <label for="wiz-fy-start">Fiscal Year Start Date</label>
+              <input id="wiz-fy-start" type="date" required />
+              <span id="wiz-fiscal-hint" class="field-hint"></span>
             </div>
 
             <div class="field">
+              <label for="wiz-fy-end">Fiscal Year End Date</label>
+              <input id="wiz-fy-end" type="date" required />
+            </div>
+
+            <div class="field field-span-2">
               <label for="wiz-method">Accounting Method</label>
               <select id="wiz-method">
                 <option value="accrual">Accrual (when earned or billed)</option>

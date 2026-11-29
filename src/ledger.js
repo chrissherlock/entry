@@ -10,7 +10,40 @@ import {
 
 export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
 export const ACCOUNTING_METHODS = ['accrual', 'cash'];
+export const DEFAULT_FISCAL_YEAR_BY_CURRENCY = {
+  AUD: { month: 7, day: 1 }, // Australia: 1 July – 30 June
+  GBP: { month: 4, day: 6 }, // United Kingdom: 6 April – 5 April
+  NZD: { month: 4, day: 1 }, // New Zealand: 1 April – 31 March
+  JPY: { month: 4, day: 1 }, // Japan: 1 April – 31 March
+  USD: { month: 1, day: 1 }, // United States: 1 January – 31 December
+  EUR: { month: 1, day: 1 }, // Eurozone: 1 January – 31 December
+  CAD: { month: 1, day: 1 }, // Canada: 1 January – 31 December
+  SGD: { month: 1, day: 1 }, // Singapore: 1 January – 31 December
+};
 const DEBIT_NORMAL_TYPES = new Set(['asset', 'expense']);
+
+export function computeDefaultFiscalYear(currency, referenceIso = utcNowIso()) {
+  const code = typeof currency === 'string' ? currency.trim().toUpperCase() : DEFAULT_CURRENCY;
+  const preset = DEFAULT_FISCAL_YEAR_BY_CURRENCY[code] || { month: 1, day: 1 };
+  const refDate = new Date(normalizeUtcTimestamp(referenceIso));
+  const refYear = Number.isNaN(refDate.getTime()) ? new Date().getUTCFullYear() : refDate.getUTCFullYear();
+  const refMonth = Number.isNaN(refDate.getTime()) ? 1 : refDate.getUTCMonth() + 1;
+  const refDay = Number.isNaN(refDate.getTime()) ? 1 : refDate.getUTCDate();
+
+  const beforeStart =
+    refMonth < preset.month || (refMonth === preset.month && refDay < preset.day);
+  const startYear = beforeStart ? refYear - 1 : refYear;
+
+  const startUtc = new Date(Date.UTC(startYear, preset.month - 1, preset.day, 0, 0, 0));
+  // Day before the next fiscal year starts
+  const endUtc = new Date(Date.UTC(startYear + 1, preset.month - 1, preset.day - 1, 0, 0, 0));
+
+  return {
+    fiscalYearStart: startUtc.toISOString(),
+    fiscalYearEnd: endUtc.toISOString(),
+    fiscalYearStartMonth: preset.month,
+  };
+}
 
 export class LedgerError extends Error {
   constructor(message, status = 400) {
@@ -121,6 +154,8 @@ export function createLedger(db) {
       l.name,
       l.currency,
       l.fiscal_year_start_month AS fiscalYearStartMonth,
+      l.fiscal_year_start AS fiscalYearStart,
+      l.fiscal_year_end AS fiscalYearEnd,
       l.accounting_method AS accountingMethod,
       l.description,
       l.created_at AS createdAt,
@@ -137,6 +172,8 @@ export function createLedger(db) {
       name,
       currency,
       fiscal_year_start_month AS fiscalYearStartMonth,
+      fiscal_year_start AS fiscalYearStart,
+      fiscal_year_end AS fiscalYearEnd,
       accounting_method AS accountingMethod,
       description,
       created_at AS createdAt
@@ -150,6 +187,8 @@ export function createLedger(db) {
       name,
       currency,
       fiscal_year_start_month AS fiscalYearStartMonth,
+      fiscal_year_start AS fiscalYearStart,
+      fiscal_year_end AS fiscalYearEnd,
       accounting_method AS accountingMethod,
       description,
       created_at AS createdAt
@@ -228,14 +267,23 @@ export function createLedger(db) {
   }
 
   function mapLedgerRow(row) {
+    const currency = row.currency || DEFAULT_CURRENCY;
+    const createdAt = normalizeUtcTimestamp(row.createdAt);
+    const fallbackFy = computeDefaultFiscalYear(currency, createdAt);
     return {
       id: Number(row.id),
       name: row.name,
-      currency: row.currency || DEFAULT_CURRENCY,
-      fiscalYearStartMonth: Number(row.fiscalYearStartMonth ?? DEFAULT_FISCAL_YEAR_START_MONTH),
+      currency,
+      fiscalYearStartMonth: Number(row.fiscalYearStartMonth ?? fallbackFy.fiscalYearStartMonth),
+      fiscalYearStart: row.fiscalYearStart
+        ? normalizeUtcTimestamp(row.fiscalYearStart)
+        : fallbackFy.fiscalYearStart,
+      fiscalYearEnd: row.fiscalYearEnd
+        ? normalizeUtcTimestamp(row.fiscalYearEnd)
+        : fallbackFy.fiscalYearEnd,
       accountingMethod: row.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
       description: row.description || '',
-      createdAt: normalizeUtcTimestamp(row.createdAt),
+      createdAt,
     };
   }
 
@@ -288,7 +336,9 @@ export function createLedger(db) {
     {
       name,
       currency = DEFAULT_CURRENCY,
-      fiscalYearStartMonth = DEFAULT_FISCAL_YEAR_START_MONTH,
+      fiscalYearStart,
+      fiscalYearEnd,
+      fiscalYearStartMonth,
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
       description = '',
       accounts = null,
@@ -304,7 +354,27 @@ export function createLedger(db) {
     }
 
     const cleanCurrency = validateCurrency(currency);
-    const cleanMonth = Number(fiscalYearStartMonth);
+    const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
+    const validOpeningDate = hasOpeningBalances
+      ? validateDate(openingDate || utcNowIso())
+      : openingDate
+        ? validateDate(openingDate)
+        : null;
+
+    const defaultFy = computeDefaultFiscalYear(cleanCurrency, validOpeningDate || utcNowIso());
+    const validFyStart = fiscalYearStart ? validateDate(fiscalYearStart) : defaultFy.fiscalYearStart;
+    const validFyEnd = fiscalYearEnd ? validateDate(fiscalYearEnd) : defaultFy.fiscalYearEnd;
+
+    if (Date.parse(validFyEnd) <= Date.parse(validFyStart)) {
+      throw new LedgerError('Fiscal year end date must be after the fiscal year start date.');
+    }
+
+    const cleanMonth =
+      fiscalYearStartMonth !== undefined &&
+      fiscalYearStartMonth !== null &&
+      fiscalYearStartMonth !== ''
+        ? Number(fiscalYearStartMonth)
+        : new Date(validFyStart).getUTCMonth() + 1;
     if (!Number.isInteger(cleanMonth) || cleanMonth < 1 || cleanMonth > 12) {
       throw new LedgerError('Fiscal year start month must be between 1 and 12.');
     }
@@ -318,12 +388,6 @@ export function createLedger(db) {
     }
 
     const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 300) : '';
-    const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
-    const validOpeningDate = hasOpeningBalances
-      ? validateDate(openingDate || utcNowIso())
-      : openingDate
-        ? validateDate(openingDate)
-        : null;
     const cleanOpeningDesc =
       typeof openingDescription === 'string' && openingDescription.trim()
         ? openingDescription.trim().slice(0, 200)
@@ -336,9 +400,18 @@ export function createLedger(db) {
 
         const info = db
           .prepare(
-            'INSERT INTO ledgers (name, currency, fiscal_year_start_month, accounting_method, description, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO ledgers (name, currency, fiscal_year_start_month, fiscal_year_start, fiscal_year_end, accounting_method, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
           )
-          .run(cleanName, cleanCurrency, cleanMonth, cleanMethod, cleanDesc, nowIso);
+          .run(
+            cleanName,
+            cleanCurrency,
+            cleanMonth,
+            validFyStart,
+            validFyEnd,
+            cleanMethod,
+            cleanDesc,
+            nowIso
+          );
         const ledgerId = Number(info.lastInsertRowid);
 
         const codeToAccount = new Map();

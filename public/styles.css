@@ -913,6 +913,11 @@ select:focus {
   grid-column: span 2;
 }
 
+.field-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .wizard-nav {
   display: flex;
   justify-content: space-between;

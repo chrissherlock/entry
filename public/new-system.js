@@ -1,4 +1,4 @@
-import { localDateToUtcIso, todayInZone } from '/time.js';
+import { formatDateInZone, localDateToUtcIso, todayInZone } from '/time.js';
 
 const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -10,20 +10,16 @@ const GROUP_LABELS = {
   income: 'Income',
   expense: 'Expenses',
 };
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
+const FISCAL_YEAR_BY_CURRENCY = {
+  AUD: { month: 7, day: 1, label: 'Australia (1 Jul – 30 Jun)' },
+  GBP: { month: 4, day: 6, label: 'United Kingdom (6 Apr – 5 Apr)' },
+  NZD: { month: 4, day: 1, label: 'New Zealand (1 Apr – 31 Mar)' },
+  JPY: { month: 4, day: 1, label: 'Japan (1 Apr – 31 Mar)' },
+  USD: { month: 1, day: 1, label: 'United States (1 Jan – 31 Dec)' },
+  EUR: { month: 1, day: 1, label: 'Eurozone (1 Jan – 31 Dec)' },
+  CAD: { month: 1, day: 1, label: 'Canada (1 Jan – 31 Dec)' },
+  SGD: { month: 1, day: 1, label: 'Singapore (1 Jan – 31 Dec)' },
+};
 
 let currentUser = null;
 let defaultAccountsTemplate = [];
@@ -51,7 +47,9 @@ const els = {
   name: document.getElementById('wiz-name'),
   currency: document.getElementById('wiz-currency'),
   openingDate: document.getElementById('wiz-opening-date'),
-  fiscalMonth: document.getElementById('wiz-fiscal-month'),
+  fyStart: document.getElementById('wiz-fy-start'),
+  fyEnd: document.getElementById('wiz-fy-end'),
+  fiscalHint: document.getElementById('wiz-fiscal-hint'),
   method: document.getElementById('wiz-method'),
   description: document.getElementById('wiz-description'),
   // Step 2
@@ -83,6 +81,48 @@ function userTimezone() {
 
 function selectedCurrency() {
   return els.currency.value || 'USD';
+}
+
+function formatYMD(y, m, d) {
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function addOneYearMinusOneDay(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const end = new Date(Date.UTC(y + 1, m - 1, d - 1));
+  return formatYMD(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate());
+}
+
+function computeCurrencyFiscalDates(currency, refDateStr) {
+  const preset = FISCAL_YEAR_BY_CURRENCY[currency] || { month: 1, day: 1 };
+  const ref = /^\d{4}-\d{2}-\d{2}$/.test(String(refDateStr || ''))
+    ? refDateStr
+    : todayInZone(userTimezone());
+  const [ry, rm, rd] = ref.split('-').map(Number);
+  const beforeStart = rm < preset.month || (rm === preset.month && rd < preset.day);
+  const startYear = beforeStart ? ry - 1 : ry;
+  const startStr = formatYMD(startYear, preset.month, preset.day);
+  const endStr = addOneYearMinusOneDay(startStr);
+  return { startStr, endStr, preset };
+}
+
+function updateFiscalHint() {
+  const cur = selectedCurrency();
+  const { startStr, endStr, preset } = computeCurrencyFiscalDates(cur, els.openingDate.value);
+  if (els.fyStart.value === startStr && els.fyEnd.value === endStr && preset.label) {
+    els.fiscalHint.textContent = `Standard financial year for ${cur}: ${preset.label}`;
+  } else {
+    els.fiscalHint.textContent = 'Custom fiscal year dates';
+  }
+}
+
+function applyDefaultFiscalYearForCurrency() {
+  const cur = selectedCurrency();
+  const { startStr, endStr } = computeCurrencyFiscalDates(cur, els.openingDate.value);
+  els.fyStart.value = startStr;
+  els.fyEnd.value = endStr;
+  updateFiscalHint();
 }
 
 function isDebitNormal(type) {
@@ -169,6 +209,15 @@ function validateStep1() {
   if (!els.openingDate.value) {
     showFeedback('Please choose an opening / books start date.');
     els.openingDate.focus();
+    return false;
+  }
+  if (!els.fyStart.value || !els.fyEnd.value) {
+    showFeedback('Please choose both a fiscal year start date and end date.');
+    return false;
+  }
+  if (els.fyEnd.value <= els.fyStart.value) {
+    showFeedback('Fiscal year end date must be after the fiscal year start date.');
+    els.fyEnd.focus();
     return false;
   }
   return true;
@@ -404,10 +453,15 @@ function renderStep3OpeningBalances() {
 }
 
 function renderStep4Review() {
-  const monthIdx = Number(els.fiscalMonth.value) - 1;
-  const monthName = MONTH_NAMES[monthIdx] || 'January';
+  const tz = userTimezone();
   const methodLabel = els.method.value === 'cash' ? 'Cash' : 'Accrual';
   const desc = els.description.value.trim();
+  const fyStartLabel = formatDateInZone(localDateToUtcIso(els.fyStart.value, tz), tz);
+  const fyEndLabel = formatDateInZone(localDateToUtcIso(els.fyEnd.value, tz), tz);
+  const openDateLabel = formatDateInZone(
+    localDateToUtcIso(els.obDate.value || els.openingDate.value, tz),
+    tz
+  );
 
   els.reviewDetails.innerHTML = `
     <div class="review-item">
@@ -420,11 +474,11 @@ function renderStep4Review() {
     </div>
     <div class="review-item">
       <span class="stat-label">Opening Date</span>
-      <strong class="code">${escapeHtml(els.obDate.value || els.openingDate.value)}</strong>
+      <strong class="code">${escapeHtml(openDateLabel)}</strong>
     </div>
     <div class="review-item">
-      <span class="stat-label">Fiscal Year Starts</span>
-      <strong>${escapeHtml(monthName)}</strong>
+      <span class="stat-label">Fiscal Year</span>
+      <strong class="code">${escapeHtml(fyStartLabel)} &ndash; ${escapeHtml(fyEndLabel)}</strong>
     </div>
     <div class="review-item">
       <span class="stat-label">Accounting Method</span>
@@ -583,6 +637,33 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Step 1: Currency & opening date drive sane fiscal year start/end dates
+let userCustomizedFy = false;
+
+els.currency.addEventListener('change', () => {
+  userCustomizedFy = false;
+  applyDefaultFiscalYearForCurrency();
+});
+
+els.openingDate.addEventListener('change', () => {
+  if (!userCustomizedFy) {
+    applyDefaultFiscalYearForCurrency();
+  }
+});
+
+els.fyStart.addEventListener('change', () => {
+  userCustomizedFy = true;
+  if (els.fyStart.value) {
+    els.fyEnd.value = addOneYearMinusOneDay(els.fyStart.value);
+  }
+  updateFiscalHint();
+});
+
+els.fyEnd.addEventListener('change', () => {
+  userCustomizedFy = true;
+  updateFiscalHint();
+});
+
 // Step 2: Account editing / adding / removing
 els.accountsTbody.addEventListener('input', (e) => {
   const row = e.target.closest('tr[data-acc-idx]');
@@ -667,7 +748,8 @@ els.createBtn.addEventListener('click', async () => {
   const payload = {
     name: els.name.value.trim(),
     currency: selectedCurrency(),
-    fiscalYearStartMonth: Number(els.fiscalMonth.value),
+    fiscalYearStart: localDateToUtcIso(els.fyStart.value, userTimezone()),
+    fiscalYearEnd: localDateToUtcIso(els.fyEnd.value, userTimezone()),
     accountingMethod: els.method.value,
     description: els.description.value.trim(),
     accounts: wizardAccounts.map((a) => ({
@@ -754,21 +836,27 @@ async function bootstrap() {
     els.userName.textContent = currentUser.displayName || currentUser.username;
     els.userTz.textContent = tz;
 
-    // Sensible regional defaults based on user's timezone
-    if (tz.startsWith('Australia/')) {
-      els.currency.value = 'AUD';
-      els.fiscalMonth.value = '7';
-    } else if (tz === 'Europe/London') {
-      els.currency.value = 'GBP';
-      els.fiscalMonth.value = '4';
-    } else if (tz.startsWith('America/')) {
-      els.currency.value = 'USD';
-      els.fiscalMonth.value = '1';
-    }
-
     const today = todayInZone(tz);
     els.openingDate.value = today;
     els.obDate.value = today;
+
+    // Sensible regional defaults based on user's timezone, then align fiscal year dates to currency
+    if (tz.startsWith('Australia/')) {
+      els.currency.value = 'AUD';
+    } else if (tz === 'Pacific/Auckland') {
+      els.currency.value = 'NZD';
+    } else if (tz === 'Europe/London') {
+      els.currency.value = 'GBP';
+    } else if (tz === 'Asia/Tokyo') {
+      els.currency.value = 'JPY';
+    } else if (tz === 'Asia/Singapore') {
+      els.currency.value = 'SGD';
+    } else if (tz.startsWith('Europe/')) {
+      els.currency.value = 'EUR';
+    } else if (tz.startsWith('America/')) {
+      els.currency.value = 'USD';
+    }
+    applyDefaultFiscalYearForCurrency();
 
     const [defaultsData, ledgersData] = await Promise.all([
       api('/api/ledgers/defaults'),

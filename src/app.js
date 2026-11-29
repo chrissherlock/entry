@@ -235,7 +235,8 @@ export function createApp(db) {
       details: {
         name: created.name,
         currency: created.currency,
-        fiscalYearStartMonth: created.fiscalYearStartMonth,
+        fiscalYearStart: created.fiscalYearStart,
+        fiscalYearEnd: created.fiscalYearEnd,
         accountingMethod: created.accountingMethod,
       },
     });
