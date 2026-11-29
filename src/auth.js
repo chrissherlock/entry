@@ -647,6 +647,67 @@ export function createAuth(db) {
     return resolveUserRow(selectUserById.get(id));
   }
 
+  function updateMyProfile(userId, { displayName } = {}) {
+    const id = Number(userId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid user ID.');
+    }
+
+    const existingRow = selectUserById.get(id);
+    if (!existingRow) {
+      throw new LedgerError('User not found.', 404);
+    }
+
+    const cleanName = validateDisplayName(displayName);
+    if (!cleanName) {
+      throw new LedgerError('Display name is required (1–80 characters).');
+    }
+
+    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(cleanName, id);
+    return resolveUserRow(selectUserById.get(id));
+  }
+
+  function changeMyPassword(userId, { currentPassword, newPassword } = {}, currentRawToken = '') {
+    const id = Number(userId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid user ID.');
+    }
+
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      throw new LedgerError('Current password is required.');
+    }
+    validatePassword(newPassword);
+
+    const row = db
+      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE id = ?')
+      .get(id);
+    if (!row) {
+      throw new LedgerError('User not found.', 404);
+    }
+
+    if (!verifyPassword(currentPassword, row.passwordHash)) {
+      throw new LedgerError('Current password is incorrect.', 401);
+    }
+
+    const nextHash = hashPassword(newPassword);
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(nextHash, id);
+      if (currentRawToken) {
+        db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(
+          id,
+          hashToken(currentRawToken)
+        );
+      }
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    return { ok: true };
+  }
+
   return {
     hasUsers,
     register,
@@ -660,5 +721,7 @@ export function createAuth(db) {
     getSystemSettings,
     updateSystemSettingsWithDiff,
     updateUserRegionalSettings,
+    updateMyProfile,
+    changeMyPassword,
   };
 }

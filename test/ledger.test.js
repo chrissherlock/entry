@@ -1245,3 +1245,60 @@ test('system settings propagate to inheriting users while personal overrides sta
 
   db.close();
 });
+
+test('users can update their own display name and password without modifying username or role', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+
+  const user = auth.createUser({
+    username: 'alex',
+    displayName: 'Alex',
+    password: 'initialpassword',
+    role: 'user',
+  });
+
+  // Attempt to pass username/role/isDisabled alongside displayName -> only displayName changes!
+  const updated = auth.updateMyProfile(user.id, {
+    displayName: 'Alex Mercer',
+    username: 'hacked',
+    role: 'admin',
+    isDisabled: true,
+  });
+  assert.equal(updated.displayName, 'Alex Mercer');
+  assert.equal(updated.username, 'alex');
+  assert.equal(updated.role, 'user');
+  assert.equal(updated.isDisabled, false);
+
+  // Two active sessions for Alex
+  const sess1 = auth.login({ username: 'alex', password: 'initialpassword' });
+  const sess2 = auth.login({ username: 'alex', password: 'initialpassword' });
+
+  // Wrong current password rejected
+  assert.throws(
+    () =>
+      auth.changeMyPassword(
+        user.id,
+        { currentPassword: 'wrongpassword', newPassword: 'newpassword123' },
+        sess1.token
+      ),
+    (err) => err instanceof LedgerError && err.status === 401
+  );
+
+  // Valid password change keeps current session alive and revokes other sessions
+  auth.changeMyPassword(
+    user.id,
+    { currentPassword: 'initialpassword', newPassword: 'newpassword123' },
+    sess1.token
+  );
+  assert.ok(auth.getSessionUser(sess1.token));
+  assert.equal(auth.getSessionUser(sess2.token), null);
+
+  // Old password rejected, new password works
+  assert.throws(
+    () => auth.login({ username: 'alex', password: 'initialpassword' }),
+    (err) => err instanceof LedgerError && err.status === 401
+  );
+  assert.equal(auth.login({ username: 'alex', password: 'newpassword123' }).user.username, 'alex');
+
+  db.close();
+});

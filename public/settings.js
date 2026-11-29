@@ -42,7 +42,7 @@ const els = {
     system: document.getElementById('panel-system'),
     users: document.getElementById('panel-users'),
     audit: document.getElementById('panel-audit'),
-    'my-regional': document.getElementById('panel-my-regional'),
+    'my-settings': document.getElementById('panel-my-settings'),
   },
   // System Settings (Admin)
   sysForm: document.getElementById('system-settings-form'),
@@ -58,7 +58,17 @@ const els = {
   sysPreviewDateTime: document.getElementById('sys-preview-datetime'),
   sysPreviewAmount: document.getElementById('sys-preview-amount'),
   saveSystemBtn: document.getElementById('save-system-btn'),
-  // My Regional Settings (All Users)
+  // My Settings (All Users)
+  myProfileForm: document.getElementById('my-profile-form'),
+  myUsernameReadonly: document.getElementById('my-username-readonly'),
+  myDisplayName: document.getElementById('my-display-name'),
+  myRoleBadge: document.getElementById('my-role-badge'),
+  saveProfileBtn: document.getElementById('save-profile-btn'),
+  myPasswordForm: document.getElementById('my-password-form'),
+  myCurrentPassword: document.getElementById('my-current-password'),
+  myNewPassword: document.getElementById('my-new-password'),
+  myConfirmPassword: document.getElementById('my-confirm-password'),
+  savePasswordBtn: document.getElementById('save-password-btn'),
   myForm: document.getElementById('my-regional-form'),
   myUseSystem: document.getElementById('my-use-system'),
   mySystemSummary: document.getElementById('my-system-summary'),
@@ -142,9 +152,10 @@ async function api(url, options = {}) {
 /* ---------------- Tab Navigation ---------------- */
 
 function activateSettingsTab(tabName) {
-  const allowed = isAdmin() ? ['system', 'users', 'audit', 'my-regional'] : ['my-regional'];
-  const defaultTab = isAdmin() ? 'system' : 'my-regional';
-  const target = allowed.includes(tabName) ? tabName : defaultTab;
+  const normalized = tabName === 'my-regional' ? 'my-settings' : tabName;
+  const allowed = isAdmin() ? ['system', 'users', 'audit', 'my-settings'] : ['my-settings'];
+  const defaultTab = isAdmin() ? 'system' : 'my-settings';
+  const target = allowed.includes(normalized) ? normalized : defaultTab;
 
   for (const btn of els.tabs) {
     const active = btn.dataset.settingsTab === target;
@@ -462,6 +473,11 @@ function renderHeaderAndRoleAccess() {
   els.tabBtnSystem.classList.toggle('hidden', !admin);
   els.tabBtnUsers.classList.toggle('hidden', !admin);
   els.tabBtnAudit.classList.toggle('hidden', !admin);
+
+  els.myUsernameReadonly.value = currentUser.username || '';
+  els.myDisplayName.value = currentUser.displayName || '';
+  els.myRoleBadge.textContent = admin ? 'Admin' : 'User';
+  els.myRoleBadge.className = `badge badge-${admin ? 'equity' : 'asset'}`;
 }
 
 /* ---------------- Event Listeners ---------------- */
@@ -527,7 +543,82 @@ els.sysForm.addEventListener('submit', async (e) => {
   }
 });
 
-// My Regional Settings events (All Users)
+// My Settings: Profile (Display Name only)
+els.myProfileForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideFeedback();
+  const displayName = els.myDisplayName.value.trim();
+  if (!displayName) {
+    showFeedback('Display name is required.', 'err');
+    els.myDisplayName.focus();
+    return;
+  }
+
+  els.saveProfileBtn.disabled = true;
+  els.saveProfileBtn.textContent = 'Saving...';
+  try {
+    const data = await api('/api/auth/me/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ displayName }),
+    });
+    currentUser = data.user;
+    renderHeaderAndRoleAccess();
+    if (isAdmin()) {
+      const usersData = await api('/api/users');
+      users = usersData.users || [];
+      renderUsersTable();
+    }
+    showFeedback(`Display name updated to "${currentUser.displayName}".`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.saveProfileBtn.disabled = false;
+    els.saveProfileBtn.textContent = 'Save Name';
+  }
+});
+
+// My Settings: Change Password
+els.myPasswordForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideFeedback();
+  const currentPassword = els.myCurrentPassword.value;
+  const newPassword = els.myNewPassword.value;
+  const confirmPassword = els.myConfirmPassword.value;
+
+  if (!currentPassword) {
+    showFeedback('Enter your current password.', 'err');
+    els.myCurrentPassword.focus();
+    return;
+  }
+  if (newPassword.length < 8) {
+    showFeedback('New password must be at least 8 characters long.', 'err');
+    els.myNewPassword.focus();
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    showFeedback('New password and confirmation do not match.', 'err');
+    els.myConfirmPassword.focus();
+    return;
+  }
+
+  els.savePasswordBtn.disabled = true;
+  els.savePasswordBtn.textContent = 'Updating...';
+  try {
+    await api('/api/auth/me/password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    els.myPasswordForm.reset();
+    showFeedback('Password updated. Other active sessions have been signed out.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.savePasswordBtn.disabled = false;
+    els.savePasswordBtn.textContent = 'Update Password';
+  }
+});
+
+// My Settings: Regional Preferences events (All Users)
 els.myUseSystem.addEventListener('change', updateMyRegionalPreview);
 els.myCountry.addEventListener('change', () => {
   applyPresetToRefs(myRefs, els.myCountry.value);
@@ -701,7 +792,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
     }
     closeEditForm();
     if (!isAdmin()) {
-      activateSettingsTab('my-regional');
+      activateSettingsTab('my-settings');
     } else {
       renderUsersTable();
       renderAuditTrail();
@@ -772,7 +863,7 @@ async function bootstrap() {
     }
 
     const hashTab = window.location.hash.replace(/^#/, '');
-    const initialTab = hashTab || (isAdmin() ? 'system' : 'my-regional');
+    const initialTab = hashTab || (isAdmin() ? 'system' : 'my-settings');
     activateSettingsTab(initialTab);
     els.pageView.classList.remove('hidden');
   } catch (err) {

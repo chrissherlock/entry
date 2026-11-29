@@ -147,6 +147,16 @@ export function createApp(db) {
     res.json({ user, systemSettings: auth.getSystemSettings() });
   });
 
+  app.patch('/api/auth/me/profile', requireAuth, (req, res) => {
+    const user = auth.updateMyProfile(req.user.id, req.body ?? {});
+    res.json({ user });
+  });
+
+  app.post('/api/auth/me/password', requireAuth, (req, res) => {
+    const result = auth.changeMyPassword(req.user.id, req.body ?? {}, getSessionToken(req));
+    res.json(result);
+  });
+
   /* ---------------- System Settings, User Management & Audit Routes (Admin Only) ---------------- */
 
   app.get('/api/system-settings', requireAuth, (_req, res) => {

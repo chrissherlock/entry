@@ -20,7 +20,7 @@
           <div class="topbar-controls">
             <a href="/" class="btn btn-ghost btn-sm">&larr; Back to Ledger</a>
             <div class="user-menu">
-              <a href="/settings#my-regional" class="user-profile-link" title="My Regional Settings">
+              <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
                 <span id="user-name" class="user-name"></span>
                 <span id="user-tz" class="tz-pill"></span>
               </a>
@@ -76,10 +76,10 @@
             class="tab active"
             role="tab"
             aria-selected="true"
-            data-settings-tab="my-regional"
-            id="tab-btn-my-regional"
+            data-settings-tab="my-settings"
+            id="tab-btn-my-settings"
           >
-            My Regional Settings
+            My Settings
           </button>
         </nav>
 
@@ -355,12 +355,105 @@
           </div>
         </section>
 
-        <!-- TAB 4: My Regional Settings (All Users) -->
-        <section id="panel-my-regional" class="panel" role="tabpanel">
+        <!-- TAB 4: My Settings (All Users) -->
+        <section id="panel-my-settings" class="panel" role="tabpanel">
+          <!-- Profile Card (Display Name only; username & role read-only) -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>My Regional Settings</h2>
+                <h2>Profile</h2>
+                <p class="muted">
+                  Update your display name. Username and role are managed by an administrator.
+                </p>
+              </div>
+              <span id="my-role-badge" class="badge badge-asset">User</span>
+            </div>
+
+            <form id="my-profile-form" class="inline-form" novalidate>
+              <div class="field">
+                <label for="my-username-readonly">Username</label>
+                <input id="my-username-readonly" type="text" disabled />
+              </div>
+              <div class="field field-grow">
+                <label for="my-display-name">Display Name</label>
+                <input
+                  id="my-display-name"
+                  name="displayName"
+                  type="text"
+                  maxlength="80"
+                  placeholder="Your display name"
+                  required
+                />
+              </div>
+              <div class="field">
+                <button type="submit" class="btn btn-primary" id="save-profile-btn">
+                  Save Name
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Password Card -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Change Password</h2>
+                <p class="muted">
+                  Verify your current password to set a new password. Other active sessions will be
+                  signed out automatically.
+                </p>
+              </div>
+            </div>
+
+            <form id="my-password-form" novalidate>
+              <div class="form-row" style="margin-bottom: 0;">
+                <div class="field field-grow">
+                  <label for="my-current-password">Current Password</label>
+                  <input
+                    id="my-current-password"
+                    name="currentPassword"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Enter current password"
+                    required
+                  />
+                </div>
+                <div class="field field-grow">
+                  <label for="my-new-password">New Password</label>
+                  <input
+                    id="my-new-password"
+                    name="newPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="At least 8 characters"
+                    required
+                  />
+                </div>
+                <div class="field field-grow">
+                  <label for="my-confirm-password">Confirm New Password</label>
+                  <input
+                    id="my-confirm-password"
+                    name="confirmPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="Re-enter new password"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary" id="save-password-btn">
+                    Update Password
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Personal Regional Preferences Card -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Regional Preferences</h2>
                 <p class="muted">
                   Inherit the system defaults or pick your own country and regional overrides—only
                   affecting how dates, times, and numbers appear for your account.
