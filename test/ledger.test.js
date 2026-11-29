@@ -1181,3 +1181,67 @@ test('end users can update regional settings by country with sane defaults and i
 
   db.close();
 });
+
+test('system settings propagate to inheriting users while personal overrides stay independent', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+
+  const inheritingUser = auth.createUser({
+    username: 'alex',
+    displayName: 'Alex',
+    password: 'password123',
+    role: 'user',
+  });
+  const customUser = auth.createUser({
+    username: 'maya',
+    displayName: 'Maya',
+    password: 'password123',
+    role: 'user',
+  });
+
+  // Maya sets her own personal regional settings (UK)
+  auth.updateUserRegionalSettings(customUser.id, { country: 'GB' });
+
+  // Admin updates System Settings to Australia (Sydney)
+  const { systemSettings, changes } = auth.updateSystemSettingsWithDiff({ country: 'AU' });
+  assert.equal(systemSettings.country, 'AU');
+  assert.equal(systemSettings.timezone, 'Australia/Sydney');
+  assert.deepEqual(changes.country, { from: 'INTL', to: 'AU' });
+
+  // Alex inherits System Settings automatically; Maya keeps GB
+  const allUsers = auth.listUsers();
+  const alexAfter = allUsers.find((u) => u.id === inheritingUser.id);
+  const mayaAfter = allUsers.find((u) => u.id === customUser.id);
+  assert.equal(alexAfter.useSystemRegional, true);
+  assert.equal(alexAfter.country, 'AU');
+  assert.equal(alexAfter.timezone, 'Australia/Sydney');
+  assert.equal(mayaAfter.useSystemRegional, false);
+  assert.equal(mayaAfter.country, 'GB');
+  assert.equal(mayaAfter.timezone, 'Europe/London');
+
+  // Transaction posted by Alex records the inherited Australia/Sydney timezone!
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const expense = ledger.listAccounts().find((a) => a.code === '5000');
+  const tx = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-29',
+      description: 'Coffee',
+      lines: [
+        { accountId: expense.id, debitCents: 500, creditCents: 0 },
+        { accountId: checking.id, debitCents: 0, creditCents: 500 },
+      ],
+    },
+    undefined,
+    alexAfter
+  );
+  assert.equal(tx.createdByTimezone, 'Australia/Sydney');
+
+  // Maya switches back to inheriting System Settings -> now gets AU / Australia/Sydney
+  const mayaReset = auth.updateUserRegionalSettings(customUser.id, { useSystemRegional: true });
+  assert.equal(mayaReset.useSystemRegional, true);
+  assert.equal(mayaReset.country, 'AU');
+  assert.equal(mayaReset.timezone, 'Australia/Sydney');
+
+  db.close();
+});

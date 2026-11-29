@@ -74,7 +74,7 @@ const els = {
   authPassword: document.getElementById('auth-password'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
-  manageUsersBtn: document.getElementById('manage-users-btn'),
+  settingsBtn: document.getElementById('settings-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
   ledgerSelect: document.getElementById('ledger-select'),
@@ -234,7 +234,9 @@ function renderUserControls() {
     els.userTz.textContent = tz;
   }
   const isAdmin = state.user?.role === 'admin';
-  els.manageUsersBtn.classList.toggle('hidden', !isAdmin);
+  if (els.settingsBtn) {
+    els.settingsBtn.classList.toggle('hidden', !isAdmin);
+  }
 }
 
 function buildGroupedAccountOptions(preferredTypes = null, selectedId = '') {

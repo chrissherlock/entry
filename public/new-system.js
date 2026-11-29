@@ -39,6 +39,7 @@ const els = {
   pageView: document.getElementById('wizard-page-view'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
+  settingsBtn: document.getElementById('settings-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   feedback: document.getElementById('wizard-feedback'),
   stepperItems: document.querySelectorAll('[data-step-indicator]'),
@@ -831,6 +832,9 @@ async function bootstrap() {
     const tz = userTimezone();
     els.userName.textContent = currentUser.displayName || currentUser.username;
     els.userTz.textContent = tz;
+    if (els.settingsBtn) {
+      els.settingsBtn.classList.toggle('hidden', currentUser.role !== 'admin');
+    }
 
     const today = todayInZone(tz);
     els.openingDate.value = today;

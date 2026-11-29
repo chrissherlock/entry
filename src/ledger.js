@@ -241,9 +241,19 @@ export function createLedger(db) {
     'SELECT id, ledger_id AS ledgerId, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ? AND (code = ? OR is_system = 1) LIMIT 1'
   );
 
-  const selectActiveUserById = db.prepare(
-    'SELECT id, username, display_name AS displayName, timezone, is_disabled AS isDisabled FROM users WHERE id = ?'
-  );
+  const selectActiveUserById = db.prepare(`
+    SELECT
+      u.id,
+      u.username,
+      u.display_name AS displayName,
+      u.is_disabled AS isDisabled,
+      CASE
+        WHEN u.use_system_regional = 1 THEN COALESCE((SELECT timezone FROM system_settings WHERE id = 1), u.timezone)
+        ELSE u.timezone
+      END AS timezone
+    FROM users u
+    WHERE u.id = ?
+  `);
 
   const selectEntryBalanceCheck = db.prepare(`
     SELECT

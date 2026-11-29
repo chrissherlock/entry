@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Regional Settings — Entry</title>
+    <title>Settings — Entry</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -14,15 +14,28 @@
             <span class="brand-mark" aria-hidden="true">⇄</span>
             <div>
               <h1>Entry</h1>
-              <p class="subtitle">Regional Settings</p>
+              <p class="subtitle">Settings</p>
             </div>
           </a>
           <div class="topbar-controls">
             <a href="/" class="btn btn-ghost btn-sm">&larr; Back to Ledger</a>
             <div class="user-menu">
-              <span id="user-name" class="user-name"></span>
-              <span id="user-tz" class="tz-pill" title="Your display timezone"></span>
-              <a href="/users" class="btn btn-ghost btn-sm hidden" id="manage-users-btn">Users</a>
+              <a href="/settings#my-regional" class="user-profile-link" title="My Regional Settings">
+                <span id="user-name" class="user-name"></span>
+                <span id="user-tz" class="tz-pill"></span>
+              </a>
+              <a
+                href="/settings#system"
+                class="icon-btn active hidden"
+                id="admin-cog-indicator"
+                aria-label="System Settings & Administration"
+                title="System Settings & Administration"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+              </a>
               <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
             </div>
           </div>
@@ -30,88 +43,408 @@
       </header>
 
       <main class="container">
+        <!-- Settings Tabs -->
+        <nav class="tabs" role="tablist" aria-label="Settings sections">
+          <button
+            class="tab hidden"
+            role="tab"
+            aria-selected="false"
+            data-settings-tab="system"
+            id="tab-btn-system"
+          >
+            System Settings
+          </button>
+          <button
+            class="tab hidden"
+            role="tab"
+            aria-selected="false"
+            data-settings-tab="users"
+            id="tab-btn-users"
+          >
+            Users
+          </button>
+          <button
+            class="tab hidden"
+            role="tab"
+            aria-selected="false"
+            data-settings-tab="audit"
+            id="tab-btn-audit"
+          >
+            Audit Trail
+          </button>
+          <button
+            class="tab active"
+            role="tab"
+            aria-selected="true"
+            data-settings-tab="my-regional"
+            id="tab-btn-my-regional"
+          >
+            My Regional Settings
+          </button>
+        </nav>
+
         <div id="settings-feedback" class="toast hidden" role="status" aria-live="polite"></div>
 
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2>Regional Preferences</h2>
-              <p class="muted">
-                Choose your country to apply sensible defaults, then customize any individual
-                setting below. All dates and times remain stored in UTC.
-              </p>
+        <!-- TAB 1: System Settings (Admins Only) -->
+        <section id="panel-system" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>System Settings</h2>
+                <p class="muted">
+                  Default regional settings applied across the system for all users who haven't set
+                  personal overrides. All dates and times remain stored in UTC.
+                </p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="sys-reset-country-btn">
+                Reset to Country Defaults
+              </button>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm hidden" id="reset-country-btn">
-              Reset to Country Defaults
-            </button>
+
+            <form id="system-settings-form" novalidate>
+              <div class="wizard-grid">
+                <div class="field field-span-2">
+                  <label for="sys-country">Default Country / Region</label>
+                  <select id="sys-country" name="country"></select>
+                  <span id="sys-country-hint" class="field-hint"></span>
+                </div>
+
+                <div class="field">
+                  <label for="sys-timezone">Default Timezone</label>
+                  <select id="sys-timezone" name="timezone"></select>
+                </div>
+
+                <div class="field">
+                  <label for="sys-locale">Default Number &amp; Currency Locale</label>
+                  <select id="sys-locale" name="locale"></select>
+                </div>
+
+                <div class="field">
+                  <label for="sys-date-format">Default Date Format</label>
+                  <select id="sys-date-format" name="dateFormat">
+                    <option value="DMY_TEXT">29 Nov 2026 (Day Mon Year)</option>
+                    <option value="MDY_TEXT">Nov 29, 2026 (Mon Day, Year)</option>
+                    <option value="DMY">29/11/2026 (DD/MM/YYYY)</option>
+                    <option value="MDY">11/29/2026 (MM/DD/YYYY)</option>
+                    <option value="YMD">2026-11-29 (YYYY-MM-DD ISO)</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="sys-time-format">Default Time Format</label>
+                  <select id="sys-time-format" name="timeFormat">
+                    <option value="12h">12-hour (e.g. 08:58 pm)</option>
+                    <option value="24h">24-hour (e.g. 20:58)</option>
+                  </select>
+                </div>
+
+                <div class="field field-span-2">
+                  <label for="sys-currency">Default Currency for New Systems</label>
+                  <select id="sys-currency" name="defaultCurrency"></select>
+                </div>
+              </div>
+
+              <div class="review-grid" style="margin-top: 18px; margin-bottom: 0;">
+                <div class="review-item">
+                  <span class="stat-label">System Preview Date</span>
+                  <strong id="sys-preview-date" class="code">—</strong>
+                </div>
+                <div class="review-item">
+                  <span class="stat-label">System Preview Date &amp; Time</span>
+                  <strong id="sys-preview-datetime" class="code">—</strong>
+                </div>
+                <div class="review-item">
+                  <span class="stat-label">System Preview Amount</span>
+                  <strong id="sys-preview-amount" class="money">—</strong>
+                </div>
+              </div>
+
+              <div class="actions">
+                <button type="submit" class="btn btn-primary" id="save-system-btn">
+                  Save System Settings
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 2: User Management (Admins Only) -->
+        <section id="panel-users" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Create User</h2>
+                <p class="muted">
+                  Add a new account. New users inherit System Settings by default unless a specific
+                  timezone is chosen.
+                </p>
+              </div>
+            </div>
+
+            <form id="create-user-form" novalidate>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="new-user-username">Username or Email</label>
+                  <input
+                    id="new-user-username"
+                    name="username"
+                    type="text"
+                    placeholder="e.g. alex@example.com"
+                    required
+                  />
+                </div>
+                <div class="field field-grow">
+                  <label for="new-user-display">Display Name</label>
+                  <input
+                    id="new-user-display"
+                    name="displayName"
+                    type="text"
+                    placeholder="e.g. Alex"
+                  />
+                </div>
+              </div>
+              <div class="form-row" style="margin-bottom: 0;">
+                <div class="field field-grow">
+                  <label for="new-user-password">Password</label>
+                  <input
+                    id="new-user-password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="At least 8 characters"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="new-user-role">Role</label>
+                  <select id="new-user-role" name="role">
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="new-user-timezone">Timezone</label>
+                  <select id="new-user-timezone" name="timezone"></select>
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary">Create User</button>
+                </div>
+              </div>
+            </form>
           </div>
 
-          <form id="regional-form" novalidate>
-            <div class="wizard-grid">
-              <div class="field field-span-2">
-                <label for="reg-country">Country / Region</label>
-                <select id="reg-country" name="country"></select>
-                <span id="reg-country-hint" class="field-hint"></span>
+          <div id="edit-user-card" class="card user-edit-card hidden">
+            <div class="card-header">
+              <div>
+                <h2 id="edit-user-title">Edit User</h2>
+                <p class="muted">
+                  Update account details, change role, timezone, or set a new password.
+                </p>
               </div>
-
-              <div class="field">
-                <label for="reg-timezone">Timezone</label>
-                <select id="reg-timezone" name="timezone"></select>
-              </div>
-
-              <div class="field">
-                <label for="reg-locale">Number &amp; Currency Format Locale</label>
-                <select id="reg-locale" name="locale"></select>
-              </div>
-
-              <div class="field">
-                <label for="reg-date-format">Date Format</label>
-                <select id="reg-date-format" name="dateFormat">
-                  <option value="DMY_TEXT">29 Nov 2026 (Day Mon Year)</option>
-                  <option value="MDY_TEXT">Nov 29, 2026 (Mon Day, Year)</option>
-                  <option value="DMY">29/11/2026 (DD/MM/YYYY)</option>
-                  <option value="MDY">11/29/2026 (MM/DD/YYYY)</option>
-                  <option value="YMD">2026-11-29 (YYYY-MM-DD ISO)</option>
-                </select>
-              </div>
-
-              <div class="field">
-                <label for="reg-time-format">Time Format</label>
-                <select id="reg-time-format" name="timeFormat">
-                  <option value="12h">12-hour (e.g. 08:58 pm)</option>
-                  <option value="24h">24-hour (e.g. 20:58)</option>
-                </select>
-              </div>
-
-              <div class="field field-span-2">
-                <label for="reg-currency">Default Currency for New Systems</label>
-                <select id="reg-currency" name="defaultCurrency"></select>
-              </div>
-            </div>
-
-            <!-- Live Preview -->
-            <div class="review-grid" style="margin-top: 18px; margin-bottom: 0;">
-              <div class="review-item">
-                <span class="stat-label">Preview Date</span>
-                <strong id="preview-date" class="code">—</strong>
-              </div>
-              <div class="review-item">
-                <span class="stat-label">Preview Date &amp; Time</span>
-                <strong id="preview-datetime" class="code">—</strong>
-              </div>
-              <div class="review-item">
-                <span class="stat-label">Preview Amount</span>
-                <strong id="preview-amount" class="money">—</strong>
-              </div>
-            </div>
-
-            <div class="actions">
-              <button type="submit" class="btn btn-primary" id="save-regional-btn">
-                Save Regional Settings
+              <button type="button" class="btn btn-ghost btn-sm" id="cancel-edit-user">
+                Cancel
               </button>
-              <a href="/" class="btn btn-ghost">Cancel</a>
             </div>
-          </form>
+
+            <form id="edit-user-form" novalidate>
+              <input type="hidden" id="edit-user-id" name="id" />
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="edit-user-username">Username or Email</label>
+                  <input id="edit-user-username" name="username" type="text" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="edit-user-display">Display Name</label>
+                  <input id="edit-user-display" name="displayName" type="text" />
+                </div>
+              </div>
+              <div class="form-row" style="margin-bottom: 0;">
+                <div class="field field-grow">
+                  <label for="edit-user-password">New Password (leave blank to keep)</label>
+                  <input
+                    id="edit-user-password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="Optional — min 8 characters"
+                  />
+                </div>
+                <div class="field">
+                  <label for="edit-user-role">Role</label>
+                  <select id="edit-user-role" name="role">
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="edit-user-timezone">Timezone</label>
+                  <select id="edit-user-timezone" name="timezone"></select>
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>All Users</h2>
+                <p class="muted">
+                  Disabling a user immediately signs them out and blocks login until re-enabled.
+                </p>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    <th>Timezone</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Admin Audit Trail (Admins Only) -->
+        <section id="panel-audit" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Admin Audit Trail</h2>
+                <p class="muted">
+                  Stored in UTC with each actor's local timezone &amp; DST snapshot, displayed in your
+                  timezone (<strong id="audit-tz-label">UTC</strong>).
+                </p>
+              </div>
+              <div class="audit-controls">
+                <div class="segmented" role="group" aria-label="Filter audit trail">
+                  <button type="button" class="seg-btn active" data-audit-filter="">All</button>
+                  <button type="button" class="seg-btn" data-audit-filter="user">Users</button>
+                  <button type="button" class="seg-btn" data-audit-filter="system">Systems</button>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="refresh-audit-btn">
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Target</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: My Regional Settings (All Users) -->
+        <section id="panel-my-regional" class="panel" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>My Regional Settings</h2>
+                <p class="muted">
+                  Inherit the system defaults or pick your own country and regional overrides—only
+                  affecting how dates, times, and numbers appear for your account.
+                </p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="my-reset-country-btn">
+                Reset to Country Defaults
+              </button>
+            </div>
+
+            <form id="my-regional-form" novalidate>
+              <div class="inherit-banner">
+                <label class="toggle-inline">
+                  <input type="checkbox" id="my-use-system" />
+                  <span><strong>Use System Settings defaults</strong></span>
+                </label>
+                <span id="my-system-summary" class="muted"></span>
+              </div>
+
+              <div id="my-regional-fields" class="wizard-grid">
+                <div class="field field-span-2">
+                  <label for="my-country">Country / Region</label>
+                  <select id="my-country" name="country"></select>
+                  <span id="my-country-hint" class="field-hint"></span>
+                </div>
+
+                <div class="field">
+                  <label for="my-timezone">Timezone</label>
+                  <select id="my-timezone" name="timezone"></select>
+                </div>
+
+                <div class="field">
+                  <label for="my-locale">Number &amp; Currency Format Locale</label>
+                  <select id="my-locale" name="locale"></select>
+                </div>
+
+                <div class="field">
+                  <label for="my-date-format">Date Format</label>
+                  <select id="my-date-format" name="dateFormat">
+                    <option value="DMY_TEXT">29 Nov 2026 (Day Mon Year)</option>
+                    <option value="MDY_TEXT">Nov 29, 2026 (Mon Day, Year)</option>
+                    <option value="DMY">29/11/2026 (DD/MM/YYYY)</option>
+                    <option value="MDY">11/29/2026 (MM/DD/YYYY)</option>
+                    <option value="YMD">2026-11-29 (YYYY-MM-DD ISO)</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="my-time-format">Time Format</label>
+                  <select id="my-time-format" name="timeFormat">
+                    <option value="12h">12-hour (e.g. 08:58 pm)</option>
+                    <option value="24h">24-hour (e.g. 20:58)</option>
+                  </select>
+                </div>
+
+                <div class="field field-span-2">
+                  <label for="my-currency">Default Currency for New Systems</label>
+                  <select id="my-currency" name="defaultCurrency"></select>
+                </div>
+              </div>
+
+              <div class="review-grid" style="margin-top: 18px; margin-bottom: 0;">
+                <div class="review-item">
+                  <span class="stat-label">My Preview Date</span>
+                  <strong id="my-preview-date" class="code">—</strong>
+                </div>
+                <div class="review-item">
+                  <span class="stat-label">My Preview Date &amp; Time</span>
+                  <strong id="my-preview-datetime" class="code">—</strong>
+                </div>
+                <div class="review-item">
+                  <span class="stat-label">My Preview Amount</span>
+                  <strong id="my-preview-amount" class="money">—</strong>
+                </div>
+              </div>
+
+              <div class="actions">
+                <button type="submit" class="btn btn-primary" id="save-my-regional-btn">
+                  Save My Regional Settings
+                </button>
+                <a href="/" class="btn btn-ghost">Back to Ledger</a>
+              </div>
+            </form>
+          </div>
         </section>
       </main>
     </div>

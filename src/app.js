@@ -24,7 +24,7 @@ export function createApp(db) {
   app.use(express.static(PUBLIC_DIR));
 
   app.get('/users', (_req, res) => {
-    res.sendFile(path.join(PUBLIC_DIR, 'users.html'));
+    res.redirect('/settings#users');
   });
 
   app.get('/systems/new', (_req, res) => {
@@ -123,6 +123,7 @@ export function createApp(db) {
     res.json({
       authenticated: Boolean(user),
       user,
+      systemSettings: user ? auth.getSystemSettings() : null,
     });
   });
 
@@ -143,10 +144,37 @@ export function createApp(db) {
 
   app.patch('/api/auth/me/regional', requireAuth, (req, res) => {
     const user = auth.updateUserRegionalSettings(req.user.id, req.body ?? {});
-    res.json({ user });
+    res.json({ user, systemSettings: auth.getSystemSettings() });
   });
 
-  /* ---------------- User Management & Audit Routes (Admin Only) ---------------- */
+  /* ---------------- System Settings, User Management & Audit Routes (Admin Only) ---------------- */
+
+  app.get('/api/system-settings', requireAuth, (_req, res) => {
+    res.json({ systemSettings: auth.getSystemSettings() });
+  });
+
+  app.patch('/api/system-settings', requireAuth, requireAdmin, (req, res) => {
+    const { systemSettings, changes } = auth.updateSystemSettingsWithDiff(req.body ?? {});
+    const updatedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+
+    if (Object.keys(changes).length > 0) {
+      audit.record({
+        actor: req.user,
+        action: 'system_settings.update',
+        targetType: 'system',
+        targetId: '1',
+        targetLabel: 'System Settings',
+        details: changes,
+      });
+    }
+
+    res.json({
+      systemSettings,
+      user: updatedUser,
+      users: auth.listUsers(),
+      auditLogs: audit.list({ limit: 100 }),
+    });
+  });
 
   app.get('/api/users', requireAuth, requireAdmin, (_req, res) => {
     res.json({ users: auth.listUsers() });

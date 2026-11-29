@@ -93,20 +93,35 @@ export function validateCurrencyCode(currency) {
   }
 }
 
-function mapUser(row) {
+function mapSystemSettings(row) {
+  return {
+    country: row?.country || 'INTL',
+    timezone: row?.timezone || DEFAULT_TIMEZONE,
+    locale: row?.locale || 'en-US',
+    dateFormat: row?.dateFormat || 'YMD',
+    timeFormat: row?.timeFormat || '24h',
+    defaultCurrency: row?.defaultCurrency || 'USD',
+    updatedAt: normalizeUtcTimestamp(row?.updatedAt),
+  };
+}
+
+function mapUser(row, sysSettings) {
   if (!row) return null;
+  const useSystemRegional = Boolean(row.useSystemRegional);
+  const effective = useSystemRegional && sysSettings ? sysSettings : row;
   return {
     id: Number(row.id),
     username: row.username,
     displayName: row.displayName || row.username,
     role: row.role || 'user',
     isDisabled: Boolean(row.isDisabled),
-    country: row.country || 'INTL',
-    timezone: row.timezone || DEFAULT_TIMEZONE,
-    locale: row.locale || 'en-US',
-    dateFormat: row.dateFormat || 'YMD',
-    timeFormat: row.timeFormat || '24h',
-    defaultCurrency: row.defaultCurrency || 'USD',
+    useSystemRegional,
+    country: effective.country || 'INTL',
+    timezone: effective.timezone || DEFAULT_TIMEZONE,
+    locale: effective.locale || 'en-US',
+    dateFormat: effective.dateFormat || 'YMD',
+    timeFormat: effective.timeFormat || '24h',
+    defaultCurrency: effective.defaultCurrency || 'USD',
     createdAt: normalizeUtcTimestamp(row.createdAt),
   };
 }
@@ -143,6 +158,28 @@ function validateRole(role) {
 }
 
 export function createAuth(db) {
+  const selectSystemSettings = db.prepare(`
+    SELECT
+      country,
+      timezone,
+      locale,
+      date_format AS dateFormat,
+      time_format AS timeFormat,
+      default_currency AS defaultCurrency,
+      updated_at AS updatedAt
+    FROM system_settings
+    WHERE id = 1
+  `);
+
+  function getSystemSettings() {
+    return mapSystemSettings(selectSystemSettings.get());
+  }
+
+  function resolveUserRow(row) {
+    if (!row) return null;
+    return mapUser(row, getSystemSettings());
+  }
+
   const selectUserById = db.prepare(`
     SELECT
       id,
@@ -150,6 +187,7 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      use_system_regional AS useSystemRegional,
       country,
       timezone,
       locale,
@@ -169,6 +207,7 @@ export function createAuth(db) {
       password_hash AS passwordHash,
       role,
       is_disabled AS isDisabled,
+      use_system_regional AS useSystemRegional,
       country,
       timezone,
       locale,
@@ -187,6 +226,7 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      use_system_regional AS useSystemRegional,
       country,
       timezone,
       locale,
@@ -207,6 +247,7 @@ export function createAuth(db) {
       u.display_name AS displayName,
       u.role,
       u.is_disabled AS isDisabled,
+      u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
       u.locale,
@@ -244,13 +285,17 @@ export function createAuth(db) {
     displayName = '',
     password,
     role,
-    timezone = DEFAULT_TIMEZONE,
+    timezone,
   }) {
     const cleanUsername = validateUsername(username);
     const cleanDisplayName = validateDisplayName(displayName);
     validatePassword(password);
     const cleanRole = validateRole(role);
-    const cleanTimezone = validateTimezone(timezone);
+
+    const sys = getSystemSettings();
+    const hasExplicitTz = typeof timezone === 'string' && timezone.trim() !== '';
+    const cleanTimezone = hasExplicitTz ? validateTimezone(timezone) : sys.timezone;
+    const useSystemRegional = hasExplicitTz && cleanTimezone !== sys.timezone ? 0 : 1;
 
     const passwordHash = hashPassword(password);
     const finalDisplay = cleanDisplayName || cleanUsername;
@@ -259,10 +304,23 @@ export function createAuth(db) {
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, display_name, password_hash, role, is_disabled, timezone, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)'
+          'INSERT INTO users (username, display_name, password_hash, role, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
-        .run(cleanUsername, finalDisplay, passwordHash, cleanRole, cleanTimezone, createdAt);
-      return mapUser(selectUserById.get(Number(info.lastInsertRowid)));
+        .run(
+          cleanUsername,
+          finalDisplay,
+          passwordHash,
+          cleanRole,
+          useSystemRegional,
+          sys.country,
+          cleanTimezone,
+          sys.locale,
+          sys.dateFormat,
+          sys.timeFormat,
+          sys.defaultCurrency,
+          createdAt
+        );
+      return resolveUserRow(selectUserById.get(Number(info.lastInsertRowid)));
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError('That username or email is already registered.', 409);
@@ -271,7 +329,7 @@ export function createAuth(db) {
     }
   }
 
-  function register({ username, displayName = '', password, timezone = DEFAULT_TIMEZONE }) {
+  function register({ username, displayName = '', password, timezone }) {
     const role = hasUsers() ? 'user' : 'admin';
     const user = insertUserRecord({ username, displayName, password, role, timezone });
     const session = createSession(user.id);
@@ -295,7 +353,7 @@ export function createAuth(db) {
 
     const session = createSession(Number(row.id));
     return {
-      user: mapUser(row),
+      user: resolveUserRow(row),
       ...session,
     };
   }
@@ -313,7 +371,7 @@ export function createAuth(db) {
       return null;
     }
 
-    return mapUser(row);
+    return resolveUserRow(row);
   }
 
   function logout(rawToken) {
@@ -322,16 +380,11 @@ export function createAuth(db) {
   }
 
   function listUsers() {
-    return selectAllUsers.all().map(mapUser);
+    const sys = getSystemSettings();
+    return selectAllUsers.all().map((row) => mapUser(row, sys));
   }
 
-  function createUser({
-    username,
-    displayName = '',
-    password,
-    role = 'user',
-    timezone = DEFAULT_TIMEZONE,
-  }) {
+  function createUser({ username, displayName = '', password, role = 'user', timezone }) {
     return insertUserRecord({ username, displayName, password, role, timezone });
   }
 
@@ -345,7 +398,7 @@ export function createAuth(db) {
     if (!existingRow) {
       throw new LedgerError('User not found.', 404);
     }
-    const existing = mapUser(existingRow);
+    const existing = resolveUserRow(existingRow);
 
     const nextUsername =
       updates.username !== undefined ? validateUsername(updates.username) : existing.username;
@@ -361,6 +414,12 @@ export function createAuth(db) {
       updates.isDisabled !== undefined ? Boolean(updates.isDisabled) : existing.isDisabled;
     const nextTimezone =
       updates.timezone !== undefined ? validateTimezone(updates.timezone) : existing.timezone;
+    const nextUseSystemRegional =
+      updates.timezone !== undefined && nextTimezone !== existing.timezone
+        ? 0
+        : existing.useSystemRegional
+          ? 1
+          : 0;
 
     let nextPasswordHash = null;
     if (updates.password !== undefined && updates.password !== '') {
@@ -411,20 +470,29 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, timezone = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextDisplayName,
           nextRole,
           nextIsDisabled ? 1 : 0,
+          nextUseSystemRegional,
           nextTimezone,
           nextPasswordHash,
           id
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, timezone = ? WHERE id = ?'
-        ).run(nextUsername, nextDisplayName, nextRole, nextIsDisabled ? 1 : 0, nextTimezone, id);
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, use_system_regional = ?, timezone = ? WHERE id = ?'
+        ).run(
+          nextUsername,
+          nextDisplayName,
+          nextRole,
+          nextIsDisabled ? 1 : 0,
+          nextUseSystemRegional,
+          nextTimezone,
+          id
+        );
       }
 
       if (nextIsDisabled) {
@@ -441,7 +509,7 @@ export function createAuth(db) {
     }
 
     return {
-      user: mapUser(selectUserById.get(id)),
+      user: resolveUserRow(selectUserById.get(id)),
       previous: existing,
       changes,
     };
@@ -449,6 +517,85 @@ export function createAuth(db) {
 
   function updateUser(targetUserId, updates = {}, actingUserId = null) {
     return updateUserWithDiff(targetUserId, updates, actingUserId).user;
+  }
+
+  function computeRegionalValues(existing, updates) {
+    const hasCountryChange = updates.country !== undefined;
+    const nextCountry = hasCountryChange ? validateCountry(updates.country) : existing.country;
+    const preset = COUNTRY_PRESETS[nextCountry];
+    const usePresetFallback = hasCountryChange && nextCountry !== existing.country;
+
+    return {
+      country: nextCountry,
+      timezone:
+        updates.timezone !== undefined
+          ? validateTimezone(updates.timezone)
+          : usePresetFallback
+            ? preset.timezone
+            : existing.timezone,
+      locale:
+        updates.locale !== undefined
+          ? validateLocale(updates.locale)
+          : usePresetFallback
+            ? preset.locale
+            : existing.locale,
+      dateFormat:
+        updates.dateFormat !== undefined
+          ? validateDateFormat(updates.dateFormat)
+          : usePresetFallback
+            ? preset.dateFormat
+            : existing.dateFormat,
+      timeFormat:
+        updates.timeFormat !== undefined
+          ? validateTimeFormat(updates.timeFormat)
+          : usePresetFallback
+            ? preset.timeFormat
+            : existing.timeFormat,
+      defaultCurrency:
+        updates.defaultCurrency !== undefined
+          ? validateCurrencyCode(updates.defaultCurrency)
+          : usePresetFallback
+            ? preset.defaultCurrency
+            : existing.defaultCurrency,
+    };
+  }
+
+  function updateSystemSettingsWithDiff(updates = {}) {
+    const existing = getSystemSettings();
+    const next = computeRegionalValues(existing, updates);
+
+    const changes = {};
+    for (const key of [
+      'country',
+      'timezone',
+      'locale',
+      'dateFormat',
+      'timeFormat',
+      'defaultCurrency',
+    ]) {
+      if (next[key] !== existing[key]) {
+        changes[key] = { from: existing[key], to: next[key] };
+      }
+    }
+
+    db.prepare(`
+      UPDATE system_settings
+      SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, updated_at = ?
+      WHERE id = 1
+    `).run(
+      next.country,
+      next.timezone,
+      next.locale,
+      next.dateFormat,
+      next.timeFormat,
+      next.defaultCurrency,
+      utcNowIso()
+    );
+
+    return {
+      systemSettings: getSystemSettings(),
+      changes,
+    };
   }
 
   function updateUserRegionalSettings(userId, updates = {}) {
@@ -461,65 +608,43 @@ export function createAuth(db) {
     if (!existingRow) {
       throw new LedgerError('User not found.', 404);
     }
-    const existing = mapUser(existingRow);
 
-    const hasCountryChange = updates.country !== undefined;
-    const nextCountry = hasCountryChange ? validateCountry(updates.country) : existing.country;
-    const preset = COUNTRY_PRESETS[nextCountry];
+    if (updates.useSystemRegional === true) {
+      const sys = getSystemSettings();
+      db.prepare(`
+        UPDATE users
+        SET use_system_regional = 1, country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?
+        WHERE id = ?
+      `).run(
+        sys.country,
+        sys.timezone,
+        sys.locale,
+        sys.dateFormat,
+        sys.timeFormat,
+        sys.defaultCurrency,
+        id
+      );
+      return resolveUserRow(selectUserById.get(id));
+    }
 
-    // If country changed and an individual field wasn't explicitly provided, apply that country's sane default
-    const usePresetFallback = hasCountryChange && nextCountry !== existing.country;
-
-    const nextTimezone =
-      updates.timezone !== undefined
-        ? validateTimezone(updates.timezone)
-        : usePresetFallback
-          ? preset.timezone
-          : existing.timezone;
-
-    const nextLocale =
-      updates.locale !== undefined
-        ? validateLocale(updates.locale)
-        : usePresetFallback
-          ? preset.locale
-          : existing.locale;
-
-    const nextDateFormat =
-      updates.dateFormat !== undefined
-        ? validateDateFormat(updates.dateFormat)
-        : usePresetFallback
-          ? preset.dateFormat
-          : existing.dateFormat;
-
-    const nextTimeFormat =
-      updates.timeFormat !== undefined
-        ? validateTimeFormat(updates.timeFormat)
-        : usePresetFallback
-          ? preset.timeFormat
-          : existing.timeFormat;
-
-    const nextCurrency =
-      updates.defaultCurrency !== undefined
-        ? validateCurrencyCode(updates.defaultCurrency)
-        : usePresetFallback
-          ? preset.defaultCurrency
-          : existing.defaultCurrency;
+    const existing = resolveUserRow(existingRow);
+    const next = computeRegionalValues(existing, updates);
 
     db.prepare(`
       UPDATE users
-      SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?
+      SET use_system_regional = 0, country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?
       WHERE id = ?
     `).run(
-      nextCountry,
-      nextTimezone,
-      nextLocale,
-      nextDateFormat,
-      nextTimeFormat,
-      nextCurrency,
+      next.country,
+      next.timezone,
+      next.locale,
+      next.dateFormat,
+      next.timeFormat,
+      next.defaultCurrency,
       id
     );
 
-    return mapUser(selectUserById.get(id));
+    return resolveUserRow(selectUserById.get(id));
   }
 
   return {
@@ -532,6 +657,8 @@ export function createAuth(db) {
     createUser,
     updateUser,
     updateUserWithDiff,
+    getSystemSettings,
+    updateSystemSettingsWithDiff,
     updateUserRegionalSettings,
   };
 }

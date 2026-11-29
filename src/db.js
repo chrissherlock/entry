@@ -195,6 +195,7 @@ function ensureAuthTables(db) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
       is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+      use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
       country TEXT NOT NULL DEFAULT 'INTL',
       timezone TEXT NOT NULL DEFAULT 'UTC',
       locale TEXT NOT NULL DEFAULT 'en-US',
@@ -202,6 +203,17 @@ function ensureAuthTables(db) {
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'USD',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS system_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      country TEXT NOT NULL DEFAULT 'INTL',
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      locale TEXT NOT NULL DEFAULT 'en-US',
+      date_format TEXT NOT NULL DEFAULT 'YMD',
+      time_format TEXT NOT NULL DEFAULT '24h',
+      default_currency TEXT NOT NULL DEFAULT 'USD',
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -260,6 +272,15 @@ function ensureAuthTables(db) {
   if (!colNames.has('default_currency')) {
     db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'USD';");
   }
+  if (!colNames.has('use_system_regional')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1));'
+    );
+    // Preserve custom settings for any existing user who already customized their region
+    db.exec(
+      "UPDATE users SET use_system_regional = 0 WHERE country != 'INTL' OR timezone != 'UTC';"
+    );
+  }
 
   // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later
   const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
@@ -278,7 +299,7 @@ function ensureAuthTables(db) {
   const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
   if (userCount === 0) {
     db.prepare(
-      "INSERT INTO users (username, display_name, password_hash, role, is_disabled, timezone, created_at) VALUES (?, ?, ?, 'admin', 0, ?, ?)"
+      "INSERT INTO users (username, display_name, password_hash, role, is_disabled, use_system_regional, timezone, created_at) VALUES (?, ?, ?, 'admin', 0, 1, ?, ?)"
     ).run(
       DEFAULT_ADMIN_USERNAME,
       'Administrator',
@@ -295,6 +316,28 @@ function ensureAuthTables(db) {
         "UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1);"
       );
     }
+  }
+
+  // Ensure singleton system_settings row exists (initializing from first admin's region on migration if customized)
+  const sysRow = db.prepare('SELECT id FROM system_settings WHERE id = 1').get();
+  if (!sysRow) {
+    const firstAdmin = db
+      .prepare(
+        "SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat, default_currency AS defaultCurrency FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+      )
+      .get();
+    db.prepare(`
+      INSERT INTO system_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
+      VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      firstAdmin?.country || 'INTL',
+      firstAdmin?.timezone || DEFAULT_TIMEZONE,
+      firstAdmin?.locale || 'en-US',
+      firstAdmin?.dateFormat || 'YMD',
+      firstAdmin?.timeFormat || '24h',
+      firstAdmin?.defaultCurrency || 'USD',
+      utcNowIso()
+    );
   }
 }
 

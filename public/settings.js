@@ -12,28 +12,93 @@ import {
 } from '/time.js';
 
 let currentUser = null;
+let systemSettings = null;
+let users = [];
+let auditLogs = [];
+let auditFilter = '';
+
+const ACTION_META = {
+  'user.create': { label: 'User Created', badge: 'income' },
+  'user.update': { label: 'User Updated', badge: 'asset' },
+  'user.disable': { label: 'User Disabled', badge: 'expense' },
+  'user.enable': { label: 'User Enabled', badge: 'income' },
+  'system.create': { label: 'System Created', badge: 'equity' },
+  'system.delete': { label: 'System Deleted', badge: 'liability' },
+  'system_settings.update': { label: 'System Settings', badge: 'equity' },
+};
 
 const els = {
   pageView: document.getElementById('settings-page-view'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
-  manageUsersBtn: document.getElementById('manage-users-btn'),
+  adminCogIndicator: document.getElementById('admin-cog-indicator'),
   logoutBtn: document.getElementById('logout-btn'),
   feedback: document.getElementById('settings-feedback'),
-  resetCountryBtn: document.getElementById('reset-country-btn'),
-  form: document.getElementById('regional-form'),
-  country: document.getElementById('reg-country'),
-  countryHint: document.getElementById('reg-country-hint'),
-  timezone: document.getElementById('reg-timezone'),
-  locale: document.getElementById('reg-locale'),
-  dateFormat: document.getElementById('reg-date-format'),
-  timeFormat: document.getElementById('reg-time-format'),
-  currency: document.getElementById('reg-currency'),
-  previewDate: document.getElementById('preview-date'),
-  previewDateTime: document.getElementById('preview-datetime'),
-  previewAmount: document.getElementById('preview-amount'),
-  saveBtn: document.getElementById('save-regional-btn'),
+  tabs: document.querySelectorAll('[data-settings-tab]'),
+  tabBtnSystem: document.getElementById('tab-btn-system'),
+  tabBtnUsers: document.getElementById('tab-btn-users'),
+  tabBtnAudit: document.getElementById('tab-btn-audit'),
+  panels: {
+    system: document.getElementById('panel-system'),
+    users: document.getElementById('panel-users'),
+    audit: document.getElementById('panel-audit'),
+    'my-regional': document.getElementById('panel-my-regional'),
+  },
+  // System Settings (Admin)
+  sysForm: document.getElementById('system-settings-form'),
+  sysResetCountryBtn: document.getElementById('sys-reset-country-btn'),
+  sysCountry: document.getElementById('sys-country'),
+  sysCountryHint: document.getElementById('sys-country-hint'),
+  sysTimezone: document.getElementById('sys-timezone'),
+  sysLocale: document.getElementById('sys-locale'),
+  sysDateFormat: document.getElementById('sys-date-format'),
+  sysTimeFormat: document.getElementById('sys-time-format'),
+  sysCurrency: document.getElementById('sys-currency'),
+  sysPreviewDate: document.getElementById('sys-preview-date'),
+  sysPreviewDateTime: document.getElementById('sys-preview-datetime'),
+  sysPreviewAmount: document.getElementById('sys-preview-amount'),
+  saveSystemBtn: document.getElementById('save-system-btn'),
+  // My Regional Settings (All Users)
+  myForm: document.getElementById('my-regional-form'),
+  myUseSystem: document.getElementById('my-use-system'),
+  mySystemSummary: document.getElementById('my-system-summary'),
+  myFieldsWrap: document.getElementById('my-regional-fields'),
+  myResetCountryBtn: document.getElementById('my-reset-country-btn'),
+  myCountry: document.getElementById('my-country'),
+  myCountryHint: document.getElementById('my-country-hint'),
+  myTimezone: document.getElementById('my-timezone'),
+  myLocale: document.getElementById('my-locale'),
+  myDateFormat: document.getElementById('my-date-format'),
+  myTimeFormat: document.getElementById('my-time-format'),
+  myCurrency: document.getElementById('my-currency'),
+  myPreviewDate: document.getElementById('my-preview-date'),
+  myPreviewDateTime: document.getElementById('my-preview-datetime'),
+  myPreviewAmount: document.getElementById('my-preview-amount'),
+  saveMyBtn: document.getElementById('save-my-regional-btn'),
+  // Users (Admin)
+  createUserForm: document.getElementById('create-user-form'),
+  newUserTimezone: document.getElementById('new-user-timezone'),
+  editUserCard: document.getElementById('edit-user-card'),
+  editUserForm: document.getElementById('edit-user-form'),
+  editUserTitle: document.getElementById('edit-user-title'),
+  editUserId: document.getElementById('edit-user-id'),
+  editUserUsername: document.getElementById('edit-user-username'),
+  editUserDisplay: document.getElementById('edit-user-display'),
+  editUserPassword: document.getElementById('edit-user-password'),
+  editUserRole: document.getElementById('edit-user-role'),
+  editUserTimezone: document.getElementById('edit-user-timezone'),
+  cancelEditUserBtn: document.getElementById('cancel-edit-user'),
+  usersTbody: document.getElementById('users-tbody'),
+  // Audit (Admin)
+  auditTzLabel: document.getElementById('audit-tz-label'),
+  auditFilterBtns: document.querySelectorAll('[data-audit-filter]'),
+  refreshAuditBtn: document.getElementById('refresh-audit-btn'),
+  auditTbody: document.getElementById('audit-tbody'),
 };
+
+function isAdmin() {
+  return currentUser?.role === 'admin';
+}
 
 function escapeHtml(text) {
   return String(text)
@@ -53,6 +118,10 @@ function showFeedback(message, type = 'ok') {
   }, 5000);
 }
 
+function hideFeedback() {
+  els.feedback.classList.add('hidden');
+}
+
 async function api(url, options = {}) {
   const res = await fetch(url, {
     credentials: 'same-origin',
@@ -70,14 +139,66 @@ async function api(url, options = {}) {
   return data;
 }
 
-function getDraftPrefs() {
+/* ---------------- Tab Navigation ---------------- */
+
+function activateSettingsTab(tabName) {
+  const allowed = isAdmin() ? ['system', 'users', 'audit', 'my-regional'] : ['my-regional'];
+  const defaultTab = isAdmin() ? 'system' : 'my-regional';
+  const target = allowed.includes(tabName) ? tabName : defaultTab;
+
+  for (const btn of els.tabs) {
+    const active = btn.dataset.settingsTab === target;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  for (const [name, panel] of Object.entries(els.panels)) {
+    panel.classList.toggle('hidden', name !== target);
+  }
+  if (window.location.hash !== `#${target}`) {
+    history.replaceState(null, '', `#${target}`);
+  }
+}
+
+/* ---------------- Shared Regional Form Helpers ---------------- */
+
+function populateRegionalSelects(refs, values) {
+  refs.country.innerHTML = Object.values(COUNTRY_PRESETS)
+    .map(
+      (c) =>
+        `<option value="${c.code}" ${c.code === values.country ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+    )
+    .join('');
+
+  refs.timezone.innerHTML = buildTimezoneOptionsHtml(values.timezone || 'UTC');
+
+  refs.locale.innerHTML = SUPPORTED_LOCALES.map(
+    (l) =>
+      `<option value="${l.code}" ${l.code === values.locale ? 'selected' : ''}>${escapeHtml(l.label)}</option>`
+  ).join('');
+  if (!SUPPORTED_LOCALES.some((l) => l.code === values.locale) && values.locale) {
+    refs.locale.insertAdjacentHTML(
+      'afterbegin',
+      `<option value="${escapeHtml(values.locale)}" selected>${escapeHtml(values.locale)}</option>`
+    );
+  }
+
+  refs.currency.innerHTML = SUPPORTED_CURRENCIES.map(
+    (c) =>
+      `<option value="${c.code}" ${c.code === values.defaultCurrency ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+  ).join('');
+
+  refs.dateFormat.value = values.dateFormat || 'YMD';
+  refs.timeFormat.value = values.timeFormat || '24h';
+}
+
+function readRegionalRefs(refs) {
   return {
-    country: els.country.value,
-    timezone: els.timezone.value,
-    locale: els.locale.value,
-    dateFormat: els.dateFormat.value,
-    timeFormat: els.timeFormat.value,
-    defaultCurrency: els.currency.value,
+    country: refs.country.value,
+    timezone: refs.timezone.value,
+    locale: refs.locale.value,
+    dateFormat: refs.dateFormat.value,
+    timeFormat: refs.timeFormat.value,
+    defaultCurrency: refs.currency.value,
   };
 }
 
@@ -92,88 +213,348 @@ function isCustomizedFromCountry(prefs) {
   );
 }
 
-function updatePreviewAndHint() {
-  const prefs = getDraftPrefs();
+function applyPresetToRefs(refs, countryCode) {
+  const preset = getCountryPreset(countryCode);
+  refs.country.value = preset.code;
+  refs.timezone.value = preset.timezone;
+  refs.locale.value = preset.locale;
+  refs.dateFormat.value = preset.dateFormat;
+  refs.timeFormat.value = preset.timeFormat;
+  refs.currency.value = preset.defaultCurrency;
+}
+
+const sysRefs = {
+  country: els.sysCountry,
+  timezone: els.sysTimezone,
+  locale: els.sysLocale,
+  dateFormat: els.sysDateFormat,
+  timeFormat: els.sysTimeFormat,
+  currency: els.sysCurrency,
+};
+
+const myRefs = {
+  country: els.myCountry,
+  timezone: els.myTimezone,
+  locale: els.myLocale,
+  dateFormat: els.myDateFormat,
+  timeFormat: els.myTimeFormat,
+  currency: els.myCurrency,
+};
+
+function updateSystemPreview() {
+  const prefs = readRegionalRefs(sysRefs);
   const preset = getCountryPreset(prefs.country);
   const customized = isCustomizedFromCountry(prefs);
 
-  els.resetCountryBtn.classList.toggle('hidden', !customized);
-  els.resetCountryBtn.textContent = `Reset to ${preset.name} Defaults`;
-  els.countryHint.textContent = customized
+  els.sysResetCountryBtn.classList.toggle('hidden', !customized);
+  els.sysResetCountryBtn.textContent = `Reset to ${preset.name} Defaults`;
+  els.sysCountryHint.textContent = customized
     ? `Based on ${preset.name} with custom overrides`
     : `Using standard defaults for ${preset.name}`;
 
   const nowIso = new Date().toISOString();
-  els.previewDate.textContent = formatDateInZone(nowIso, prefs);
-  els.previewDateTime.textContent = formatDateTimeInZone(nowIso, prefs);
-  els.previewAmount.textContent = formatCurrencyCents(1234567, prefs.defaultCurrency, prefs.locale);
+  els.sysPreviewDate.textContent = formatDateInZone(nowIso, prefs);
+  els.sysPreviewDateTime.textContent = formatDateTimeInZone(nowIso, prefs);
+  els.sysPreviewAmount.textContent = formatCurrencyCents(
+    1234567,
+    prefs.defaultCurrency,
+    prefs.locale
+  );
 }
 
-function applyCountryPreset(countryCode) {
-  const preset = getCountryPreset(countryCode);
-  els.country.value = preset.code;
-  els.timezone.value = preset.timezone;
-  els.locale.value = preset.locale;
-  els.dateFormat.value = preset.dateFormat;
-  els.timeFormat.value = preset.timeFormat;
-  els.currency.value = preset.defaultCurrency;
-  updatePreviewAndHint();
-}
+function updateMyRegionalPreview() {
+  const inheriting = els.myUseSystem.checked;
+  const sysPreset = getCountryPreset(systemSettings?.country);
+  els.mySystemSummary.textContent = systemSettings
+    ? `System default: ${sysPreset.name} · ${systemSettings.timezone} · ${systemSettings.defaultCurrency}`
+    : '';
 
-function populateDropdowns(user) {
-  els.country.innerHTML = Object.values(COUNTRY_PRESETS)
-    .map(
-      (c) =>
-        `<option value="${c.code}" ${c.code === user.country ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
-    )
-    .join('');
-
-  els.timezone.innerHTML = buildTimezoneOptionsHtml(user.timezone || 'UTC');
-
-  els.locale.innerHTML = SUPPORTED_LOCALES.map(
-    (l) =>
-      `<option value="${l.code}" ${l.code === user.locale ? 'selected' : ''}>${escapeHtml(l.label)}</option>`
-  ).join('');
-  if (!SUPPORTED_LOCALES.some((l) => l.code === user.locale) && user.locale) {
-    els.locale.insertAdjacentHTML(
-      'afterbegin',
-      `<option value="${escapeHtml(user.locale)}" selected>${escapeHtml(user.locale)}</option>`
-    );
+  if (inheriting && systemSettings) {
+    populateRegionalSelects(myRefs, systemSettings);
   }
 
-  els.currency.innerHTML = SUPPORTED_CURRENCIES.map(
-    (c) =>
-      `<option value="${c.code}" ${c.code === user.defaultCurrency ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
-  ).join('');
+  for (const el of Object.values(myRefs)) {
+    el.disabled = inheriting;
+  }
+  els.myFieldsWrap.classList.toggle('fields-disabled', inheriting);
 
-  els.dateFormat.value = user.dateFormat || 'YMD';
-  els.timeFormat.value = user.timeFormat || '24h';
+  const prefs = inheriting && systemSettings ? systemSettings : readRegionalRefs(myRefs);
+  const preset = getCountryPreset(prefs.country);
+  const customized = !inheriting && isCustomizedFromCountry(prefs);
+
+  els.myResetCountryBtn.classList.toggle('hidden', !customized);
+  els.myResetCountryBtn.textContent = `Reset to ${preset.name} Defaults`;
+  els.myCountryHint.textContent = inheriting
+    ? `Inheriting System Settings (${preset.name} · ${prefs.timezone})`
+    : customized
+      ? `Based on ${preset.name} with custom overrides`
+      : `Using standard defaults for ${preset.name}`;
+
+  const nowIso = new Date().toISOString();
+  els.myPreviewDate.textContent = formatDateInZone(nowIso, prefs);
+  els.myPreviewDateTime.textContent = formatDateTimeInZone(nowIso, prefs);
+  els.myPreviewAmount.textContent = formatCurrencyCents(
+    1234567,
+    prefs.defaultCurrency,
+    prefs.locale
+  );
 }
 
-function renderHeader() {
+/* ---------------- User Management (Admin) ---------------- */
+
+function closeEditForm() {
+  els.editUserForm.reset();
+  els.editUserCard.classList.add('hidden');
+}
+
+function renderUsersTable() {
+  if (!isAdmin()) return;
+  const selfId = currentUser?.id;
+  els.usersTbody.innerHTML = users
+    .map((u) => {
+      const isSelf = u.id === selfId;
+      const selfTag = isSelf ? '<span class="badge badge-system">You</span>' : '';
+      const roleBadge =
+        u.role === 'admin'
+          ? '<span class="badge badge-equity">Admin</span>'
+          : '<span class="badge badge-asset">User</span>';
+      const statusBadge = u.isDisabled
+        ? '<span class="badge badge-expense">Disabled</span>'
+        : '<span class="badge badge-income">Active</span>';
+      const tzLabel = u.useSystemRegional
+        ? `${escapeHtml(u.timezone || 'UTC')} <span class="muted">(system)</span>`
+        : escapeHtml(u.timezone || 'UTC');
+      const toggleBtn = u.isDisabled
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-toggle-user="${u.id}" data-next-disabled="false">Enable</button>`
+        : `<button type="button" class="btn-danger-sm" data-toggle-user="${u.id}" data-next-disabled="true" ${isSelf ? 'disabled title="You cannot disable your own account"' : ''}>Disable</button>`;
+
+      return `
+        <tr class="${u.isDisabled ? 'row-disabled' : ''}">
+          <td>
+            <div class="user-cell-name">${escapeHtml(u.displayName)}${selfTag}</div>
+            <div class="user-cell-username">${escapeHtml(u.username)}</div>
+          </td>
+          <td>${roleBadge}</td>
+          <td class="code">${tzLabel}</td>
+          <td>${statusBadge}</td>
+          <td class="code" title="UTC: ${escapeHtml(u.createdAt)}">
+            ${escapeHtml(formatDateTimeInZone(u.createdAt, currentUser))}
+          </td>
+          <td class="num">
+            <div class="row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-edit-user="${u.id}">Edit</button>
+              ${toggleBtn}
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+/* ---------------- Audit Trail (Admin) ---------------- */
+
+function summarizeAuditDetails(action, details = {}) {
+  if (!details || typeof details !== 'object') return '—';
+  const parts = [];
+
+  if (action === 'user.create') {
+    if (details.role) parts.push(`role: ${details.role}`);
+    if (details.timezone) parts.push(`timezone: ${details.timezone}`);
+    return parts.join('; ') || 'Account created';
+  }
+
+  if (action === 'system.create') {
+    const bits = [];
+    if (details.currency) bits.push(details.currency);
+    if (details.accountingMethod) bits.push(details.accountingMethod);
+    return bits.length ? `Created system (${bits.join(', ')})` : 'Created bookkeeping system';
+  }
+  if (action === 'system.delete') return 'Deleted bookkeeping system';
+
+  const fieldLabels = {
+    username: 'username',
+    displayName: 'name',
+    role: 'role',
+    country: 'country',
+    timezone: 'timezone',
+    locale: 'locale',
+    dateFormat: 'date format',
+    timeFormat: 'time format',
+    defaultCurrency: 'currency',
+  };
+
+  for (const [key, label] of Object.entries(fieldLabels)) {
+    if (details[key]) {
+      parts.push(`${label}: ${details[key].from} → ${details[key].to}`);
+    }
+  }
+  if (details.isDisabled) {
+    parts.push(
+      details.isDisabled.to
+        ? 'status: Active → Disabled (sessions revoked)'
+        : 'status: Disabled → Active'
+    );
+  }
+  if (details.passwordChanged) {
+    parts.push('password reset');
+  }
+
+  return parts.length ? parts.join('; ') : '—';
+}
+
+function renderAuditTrail() {
+  if (!isAdmin()) return;
+  const visible = auditFilter
+    ? auditLogs.filter((l) => l.targetType === auditFilter)
+    : auditLogs;
+
+  if (!visible.length) {
+    els.auditTbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="empty-state">No audit events recorded yet.</td>
+      </tr>
+    `;
+    return;
+  }
+
+  els.auditTbody.innerHTML = visible
+    .map((log) => {
+      const meta = ACTION_META[log.action] || { label: log.action, badge: 'system' };
+      const summary = summarizeAuditDetails(log.action, log.details);
+      const actorTz = log.actorTimezone || 'UTC';
+      const actorTzName = log.actorTzName ? ` · ${log.actorTzName}` : '';
+      const actorLocal = (log.createdAtLocal || log.createdAt).replace('T', ' ');
+      const tooltip = `UTC: ${log.createdAt}\nActor local: ${log.createdAtLocal || log.createdAt} (${actorTz}${actorTzName})`;
+
+      return `
+        <tr>
+          <td title="${escapeHtml(tooltip)}">
+            <div class="code">${escapeHtml(formatDateTimeInZone(log.createdAt, currentUser))}</div>
+            <div class="user-cell-username">
+              Actor: ${escapeHtml(actorLocal)} (${escapeHtml(actorTz)}${escapeHtml(actorTzName)})
+            </div>
+          </td>
+          <td><strong>${escapeHtml(log.actorUsername)}</strong></td>
+          <td><span class="badge badge-${meta.badge}">${escapeHtml(meta.label)}</span></td>
+          <td>${escapeHtml(log.targetLabel || log.targetId || '—')}</td>
+          <td class="audit-details">${escapeHtml(summary)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+async function refreshAuditLogs() {
+  const data = await api('/api/audit-logs?limit=100');
+  auditLogs = data.logs || [];
+  renderAuditTrail();
+}
+
+function renderHeaderAndRoleAccess() {
+  const tz = currentUser.timezone || 'UTC';
   els.userName.textContent = currentUser.displayName || currentUser.username;
-  els.userTz.textContent = currentUser.timezone || 'UTC';
-  els.manageUsersBtn.classList.toggle('hidden', currentUser.role !== 'admin');
+  els.userTz.textContent = tz;
+  els.auditTzLabel.textContent = tz;
+
+  const admin = isAdmin();
+  els.adminCogIndicator.classList.toggle('hidden', !admin);
+  els.tabBtnSystem.classList.toggle('hidden', !admin);
+  els.tabBtnUsers.classList.toggle('hidden', !admin);
+  els.tabBtnAudit.classList.toggle('hidden', !admin);
 }
 
-// Country change applies sane defaults immediately
-els.country.addEventListener('change', () => {
-  applyCountryPreset(els.country.value);
-});
+/* ---------------- Event Listeners ---------------- */
 
-els.resetCountryBtn.addEventListener('click', () => {
-  applyCountryPreset(els.country.value);
-});
-
-for (const field of [els.timezone, els.locale, els.dateFormat, els.timeFormat, els.currency]) {
-  field.addEventListener('change', updatePreviewAndHint);
+for (const btn of els.tabs) {
+  btn.addEventListener('click', () => activateSettingsTab(btn.dataset.settingsTab));
 }
 
-els.form.addEventListener('submit', async (e) => {
+window.addEventListener('hashchange', () => {
+  const hashTab = window.location.hash.replace(/^#/, '');
+  if (hashTab) activateSettingsTab(hashTab);
+});
+
+// System Settings events (Admin)
+els.sysCountry.addEventListener('change', () => {
+  applyPresetToRefs(sysRefs, els.sysCountry.value);
+  updateSystemPreview();
+});
+els.sysResetCountryBtn.addEventListener('click', () => {
+  applyPresetToRefs(sysRefs, els.sysCountry.value);
+  updateSystemPreview();
+});
+for (const el of [
+  els.sysTimezone,
+  els.sysLocale,
+  els.sysDateFormat,
+  els.sysTimeFormat,
+  els.sysCurrency,
+]) {
+  el.addEventListener('change', updateSystemPreview);
+}
+
+els.sysForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const payload = getDraftPrefs();
-  els.saveBtn.disabled = true;
-  els.saveBtn.textContent = 'Saving...';
+  const payload = readRegionalRefs(sysRefs);
+  els.saveSystemBtn.disabled = true;
+  els.saveSystemBtn.textContent = 'Saving...';
+
+  try {
+    const data = await api('/api/system-settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    systemSettings = data.systemSettings;
+    if (data.user) currentUser = data.user;
+    if (data.users) users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+
+    renderHeaderAndRoleAccess();
+    updateSystemPreview();
+    updateMyRegionalPreview();
+    renderUsersTable();
+    renderAuditTrail();
+    showFeedback(
+      `System Settings saved (${getCountryPreset(systemSettings.country).name} · ${systemSettings.timezone}).`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.saveSystemBtn.disabled = false;
+    els.saveSystemBtn.textContent = 'Save System Settings';
+  }
+});
+
+// My Regional Settings events (All Users)
+els.myUseSystem.addEventListener('change', updateMyRegionalPreview);
+els.myCountry.addEventListener('change', () => {
+  applyPresetToRefs(myRefs, els.myCountry.value);
+  updateMyRegionalPreview();
+});
+els.myResetCountryBtn.addEventListener('click', () => {
+  applyPresetToRefs(myRefs, els.myCountry.value);
+  updateMyRegionalPreview();
+});
+for (const el of [
+  els.myTimezone,
+  els.myLocale,
+  els.myDateFormat,
+  els.myTimeFormat,
+  els.myCurrency,
+]) {
+  el.addEventListener('change', updateMyRegionalPreview);
+}
+
+els.myForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = els.myUseSystem.checked
+    ? { useSystemRegional: true }
+    : { useSystemRegional: false, ...readRegionalRefs(myRefs) };
+
+  els.saveMyBtn.disabled = true;
+  els.saveMyBtn.textContent = 'Saving...';
 
   try {
     const data = await api('/api/auth/me/regional', {
@@ -181,18 +562,169 @@ els.form.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     currentUser = data.user;
-    renderHeader();
-    updatePreviewAndHint();
+    if (data.systemSettings) systemSettings = data.systemSettings;
+
+    renderHeaderAndRoleAccess();
+    els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);
+    populateRegionalSelects(myRefs, currentUser);
+    updateMyRegionalPreview();
+    if (isAdmin()) {
+      const usersData = await api('/api/users');
+      users = usersData.users || [];
+      renderUsersTable();
+      renderAuditTrail();
+    }
     showFeedback(
-      `Regional settings saved (${getCountryPreset(currentUser.country).name} · ${currentUser.timezone}).`,
+      currentUser.useSystemRegional
+        ? `Now using System Settings (${currentUser.timezone}).`
+        : `Personal regional settings saved (${getCountryPreset(currentUser.country).name} · ${currentUser.timezone}).`,
       'ok'
     );
   } catch (err) {
     showFeedback(err.message, 'err');
   } finally {
-    els.saveBtn.disabled = false;
-    els.saveBtn.textContent = 'Save Regional Settings';
+    els.saveMyBtn.disabled = false;
+    els.saveMyBtn.textContent = 'Save My Regional Settings';
   }
+});
+
+// Admin: Create User
+els.createUserForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideFeedback();
+  const fd = new FormData(els.createUserForm);
+  const tzVal = String(fd.get('timezone') || '').trim();
+  const payload = {
+    username: String(fd.get('username') || '').trim(),
+    displayName: String(fd.get('displayName') || '').trim(),
+    password: String(fd.get('password') || ''),
+    role: String(fd.get('role') || 'user'),
+  };
+  if (tzVal) payload.timezone = tzVal;
+
+  try {
+    const data = await api('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+    els.createUserForm.reset();
+    els.newUserTimezone.value = '';
+    renderUsersTable();
+    renderAuditTrail();
+    showFeedback(
+      `Created user "${data.user.displayName}" (${data.user.role}, ${data.user.timezone}).`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+// Admin: Edit / Toggle User
+els.cancelEditUserBtn.addEventListener('click', closeEditForm);
+
+els.usersTbody.addEventListener('click', async (e) => {
+  const editBtn = e.target.closest('button[data-edit-user]');
+  if (editBtn) {
+    const id = Number(editBtn.dataset.editUser);
+    const target = users.find((u) => u.id === id);
+    if (!target) return;
+    hideFeedback();
+    els.editUserTitle.textContent = `Edit ${target.displayName}`;
+    els.editUserId.value = String(target.id);
+    els.editUserUsername.value = target.username;
+    els.editUserDisplay.value = target.displayName;
+    els.editUserRole.value = target.role;
+    els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
+    els.editUserPassword.value = '';
+    els.editUserCard.classList.remove('hidden');
+    els.editUserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    els.editUserDisplay.focus();
+    return;
+  }
+
+  const toggleBtn = e.target.closest('button[data-toggle-user]');
+  if (toggleBtn) {
+    hideFeedback();
+    const id = Number(toggleBtn.dataset.toggleUser);
+    const nextDisabled = toggleBtn.dataset.nextDisabled === 'true';
+    try {
+      const data = await api(`/api/users/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDisabled: nextDisabled }),
+      });
+      users = data.users;
+      if (data.auditLogs) auditLogs = data.auditLogs;
+      renderUsersTable();
+      renderAuditTrail();
+      showFeedback(
+        nextDisabled
+          ? `Disabled "${data.user.displayName}" and revoked active sessions.`
+          : `Re-enabled "${data.user.displayName}".`,
+        'ok'
+      );
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+  }
+});
+
+els.editUserForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideFeedback();
+  const id = Number(els.editUserId.value);
+  const payload = {
+    username: els.editUserUsername.value.trim(),
+    displayName: els.editUserDisplay.value.trim(),
+    role: els.editUserRole.value,
+    timezone: els.editUserTimezone.value,
+  };
+  if (els.editUserPassword.value) {
+    payload.password = els.editUserPassword.value;
+  }
+
+  try {
+    const data = await api(`/api/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+    if (data.currentUser) {
+      currentUser = data.currentUser;
+      renderHeaderAndRoleAccess();
+      els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);
+      populateRegionalSelects(myRefs, currentUser);
+      updateMyRegionalPreview();
+    }
+    closeEditForm();
+    if (!isAdmin()) {
+      activateSettingsTab('my-regional');
+    } else {
+      renderUsersTable();
+      renderAuditTrail();
+    }
+    showFeedback(`Updated "${data.user.displayName}".`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+// Admin: Audit Filters
+for (const btn of els.auditFilterBtns) {
+  btn.addEventListener('click', () => {
+    auditFilter = btn.dataset.auditFilter || '';
+    for (const b of els.auditFilterBtns) {
+      b.classList.toggle('active', b === btn);
+    }
+    renderAuditTrail();
+  });
+}
+
+els.refreshAuditBtn.addEventListener('click', () => {
+  refreshAuditLogs().catch((err) => showFeedback(err.message, 'err'));
 });
 
 els.logoutBtn.addEventListener('click', async () => {
@@ -203,6 +735,8 @@ els.logoutBtn.addEventListener('click', async () => {
   }
 });
 
+/* ---------------- Bootstrap ---------------- */
+
 async function bootstrap() {
   try {
     const me = await api('/api/auth/me');
@@ -211,9 +745,35 @@ async function bootstrap() {
       return;
     }
     currentUser = me.user;
-    renderHeader();
-    populateDropdowns(currentUser);
-    updatePreviewAndHint();
+    systemSettings = me.systemSettings;
+    renderHeaderAndRoleAccess();
+
+    els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);
+    populateRegionalSelects(myRefs, currentUser);
+    updateMyRegionalPreview();
+
+    if (isAdmin()) {
+      populateRegionalSelects(sysRefs, systemSettings);
+      updateSystemPreview();
+
+      els.newUserTimezone.innerHTML =
+        `<option value="">Use System Default (${escapeHtml(systemSettings.timezone)})</option>` +
+        buildTimezoneOptionsHtml('');
+      els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml('UTC');
+
+      const [usersData, auditData] = await Promise.all([
+        api('/api/users'),
+        api('/api/audit-logs?limit=100'),
+      ]);
+      users = usersData.users || [];
+      auditLogs = auditData.logs || [];
+      renderUsersTable();
+      renderAuditTrail();
+    }
+
+    const hashTab = window.location.hash.replace(/^#/, '');
+    const initialTab = hashTab || (isAdmin() ? 'system' : 'my-regional');
+    activateSettingsTab(initialTab);
     els.pageView.classList.remove('hidden');
   } catch (err) {
     showFeedback(err.message, 'err');
