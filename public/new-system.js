@@ -111,7 +111,7 @@ function addOneYearMinusOneDay(dateStr) {
 }
 
 function computeCurrencyFiscalDates(currency, refDateStr) {
-  const preset = FISCAL_YEAR_BY_CURRENCY[currency] || { month: 1, day: 1 };
+  const preset = FISCAL_YEAR_BY_CURRENCY[currency] || { month: 7, day: 1 };
   const ref = /^\d{4}-\d{2}-\d{2}$/.test(String(refDateStr || ''))
     ? refDateStr
     : todayInZone(userTimezone());

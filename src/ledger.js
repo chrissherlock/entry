@@ -127,7 +127,7 @@ const DEBIT_NORMAL_TYPES = new Set(['asset', 'expense']);
 
 export function computeDefaultFiscalYear(currency, referenceIso = utcNowIso()) {
   const code = typeof currency === 'string' ? currency.trim().toUpperCase() : DEFAULT_CURRENCY;
-  const preset = DEFAULT_FISCAL_YEAR_BY_CURRENCY[code] || { month: 1, day: 1 };
+  const preset = DEFAULT_FISCAL_YEAR_BY_CURRENCY[code] || { month: DEFAULT_FISCAL_YEAR_START_MONTH, day: 1 };
   const refDate = new Date(normalizeUtcTimestamp(referenceIso));
   const refYear = Number.isNaN(refDate.getTime()) ? new Date().getUTCFullYear() : refDate.getUTCFullYear();
   const refMonth = Number.isNaN(refDate.getTime()) ? 1 : refDate.getUTCMonth() + 1;
@@ -3677,7 +3677,7 @@ export function createLedger(db, options = {}) {
 
       // Phase 6: Mark all 12 monthly fiscal periods of the closed fiscal year as permanently closed
       const closedFyYear = new Date(normalizeUtcTimestamp(targetEnd)).getUTCFullYear();
-      const startMonth = ledger.fiscalYearStartMonth || 1;
+      const startMonth = ledger.fiscalYearStartMonth || DEFAULT_FISCAL_YEAR_START_MONTH;
       const startCalendarYear = startMonth === 1 ? closedFyYear : closedFyYear - 1;
       const MONTH_SHORT = [
         'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',

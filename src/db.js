@@ -14,7 +14,7 @@ export const OPENING_EQUITY_CODE = '3900';
 export const RETAINED_EARNINGS_CODE = '3200';
 export const DEFAULT_LEDGER_NAME = 'Default';
 export const DEFAULT_CURRENCY = 'AUD';
-export const DEFAULT_FISCAL_YEAR_START_MONTH = 1;
+export const DEFAULT_FISCAL_YEAR_START_MONTH = 7;
 export const DEFAULT_ACCOUNTING_METHOD = 'accrual';
 export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
@@ -654,7 +654,7 @@ function ensureLedgerMetadataColumns(db) {
   }
   if (!names.has('fiscal_year_start_month')) {
     db.exec(
-      'ALTER TABLE ledgers ADD COLUMN fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12);'
+      'ALTER TABLE ledgers ADD COLUMN fiscal_year_start_month INTEGER NOT NULL DEFAULT 7 CHECK (fiscal_year_start_month BETWEEN 1 AND 12);'
     );
   }
   if (!names.has('fiscal_year_start')) {
@@ -1292,7 +1292,7 @@ function migrateSingleLedgerToMultiLedger(db) {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         currency TEXT NOT NULL DEFAULT 'AUD',
-        fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+        fiscal_year_start_month INTEGER NOT NULL DEFAULT 7 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
         fiscal_year_start TEXT NOT NULL DEFAULT '',
         fiscal_year_end TEXT NOT NULL DEFAULT '',
         accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
@@ -1898,7 +1898,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         currency TEXT NOT NULL DEFAULT 'AUD',
-        fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+        fiscal_year_start_month INTEGER NOT NULL DEFAULT 7 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
         fiscal_year_start TEXT NOT NULL DEFAULT '',
         fiscal_year_end TEXT NOT NULL DEFAULT '',
         accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),

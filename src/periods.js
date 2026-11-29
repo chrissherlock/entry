@@ -174,7 +174,7 @@ export function createPeriods(db, ledger) {
   function ensureFiscalYearPeriods(ledgerId, fiscalYear = null) {
     const activeLedger = resolveActiveLedger(ledgerId);
     const fy = validateFiscalYear(fiscalYear, activeLedger);
-    const startMonth = activeLedger.fiscalYearStartMonth || 1;
+    const startMonth = activeLedger.fiscalYearStartMonth || 7;
     const startCalYear = startMonth === 1 ? fy : fy - 1;
 
     const latestCloseRow = db
