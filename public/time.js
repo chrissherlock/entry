@@ -177,12 +177,12 @@ export function formatDateTimeInZone(utcIso, prefsOrZone = 'UTC') {
   return `${datePart}, ${timePart}`;
 }
 
-export function formatCurrencyCents(cents, currency = 'USD', locale = 'en-US') {
+export function formatCurrencyCents(cents, currency = 'AUD', locale = 'en-AU') {
   const value = (cents || 0) / 100;
   try {
-    return new Intl.NumberFormat(locale || 'en-US', {
+    return new Intl.NumberFormat(locale || 'en-AU', {
       style: 'currency',
-      currency: currency || 'USD',
+      currency: currency || 'AUD',
       minimumFractionDigits: 2,
     }).format(value);
   } catch {

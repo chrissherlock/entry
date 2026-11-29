@@ -1516,7 +1516,7 @@ test('self-service My Settings changes (profile, regional, password) produce aud
   });
   assert.deepEqual(regRes.changes.country, { from: 'INTL', to: 'JP' });
   assert.deepEqual(regRes.changes.timezone, { from: 'Australia/Sydney', to: 'Asia/Tokyo' });
-  assert.deepEqual(regRes.changes.defaultCurrency, { from: 'USD', to: 'JPY' });
+  assert.deepEqual(regRes.changes.defaultCurrency, { from: 'AUD', to: 'JPY' });
 
   const regNoop = auth.updateUserRegionalSettingsWithDiff(user.id, {
     useSystemRegional: false,
@@ -3300,7 +3300,7 @@ test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Ca
   assert.equal(eq.totals.endingEquityCents, 1473000);
 
   // 5. As-Of Trial Balance: Adjusted vs Post-Closing after Year-End Close
-  ledger.closeFiscalYear(undefined, { description: 'Close FY 2026' }, admin);
+  ledger.closeFiscalYear(undefined, { periodEnd: '2026-12-31', description: 'Close FY 2026' }, admin);
   const tbPost = reports.getTrialBalance(undefined, { asOf: '2026-12-31', mode: 'post_closing' });
   const tbAdj = reports.getTrialBalance(undefined, { asOf: '2026-12-31', mode: 'adjusted' });
   assert.equal(tbPost.totals.isBalanced, true);
@@ -3776,7 +3776,7 @@ test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/for
   assert.equal(tbAdj.rows.find((r) => r.accountId === repairsExp.id).netDebitCents, 600000);
 
   // Year-end close 2026, then post due auto-reversals on 2027-01-01
-  ledger.closeFiscalYear(undefined, { description: 'Close FY 2026' }, admin);
+  ledger.closeFiscalYear(undefined, { periodEnd: '2026-12-31', description: 'Close FY 2026' }, admin);
   const revRun1 = recurring.postDueAutoReversals(undefined, { asOf: '2027-01-01' }, admin);
   assert.equal(revRun1.postedCount, 1);
   // Idempotent on second run

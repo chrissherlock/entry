@@ -298,7 +298,7 @@ function todayISO() {
 }
 
 function formatCents(cents) {
-  const currency = state.activeLedger?.currency || state.user?.defaultCurrency || 'USD';
+  const currency = state.activeLedger?.currency || state.user?.defaultCurrency || 'AUD';
   const locale = state.user?.locale || 'en-US';
   return formatCurrencyCents(cents, currency, locale);
 }
@@ -2245,7 +2245,7 @@ function renderSystemControls() {
   els.ledgerSelect.innerHTML = (state.ledgers || [])
     .map(
       (l) =>
-        `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)} (${escapeHtml(l.currency || 'USD')})</option>`
+        `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)} (${escapeHtml(l.currency || 'AUD')})</option>`
     )
     .join('');
 }

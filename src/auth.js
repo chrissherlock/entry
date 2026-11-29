@@ -114,7 +114,7 @@ export function validateTimeFormat(timeFormat) {
 }
 
 export function validateCurrencyCode(currency) {
-  const clean = typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'USD';
+  const clean = typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'AUD';
   if (!/^[A-Z]{3}$/.test(clean)) {
     throw new LedgerError('Currency must be a 3-letter ISO code (e.g. AUD, USD, GBP).');
   }
@@ -133,7 +133,7 @@ function mapSystemSettings(row) {
     locale: row?.locale || 'en-US',
     dateFormat: row?.dateFormat || 'YMD',
     timeFormat: row?.timeFormat || '24h',
-    defaultCurrency: row?.defaultCurrency || 'USD',
+    defaultCurrency: row?.defaultCurrency || 'AUD',
     updatedAt: normalizeUtcTimestamp(row?.updatedAt),
   };
 }
@@ -252,7 +252,7 @@ function mapUser(row, sysSettings) {
     locale: effective.locale || 'en-US',
     dateFormat: effective.dateFormat || 'YMD',
     timeFormat: effective.timeFormat || '24h',
-    defaultCurrency: effective.defaultCurrency || 'USD',
+    defaultCurrency: effective.defaultCurrency || 'AUD',
     createdAt: normalizeUtcTimestamp(row.createdAt),
   };
 }

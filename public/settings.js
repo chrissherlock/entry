@@ -1515,7 +1515,7 @@ async function bootstrap() {
                   return `
                     <tr>
                       <td><strong>${escapeHtml(l.name)}</strong></td>
-                      <td class="code">${escapeHtml(l.currency || 'USD')}</td>
+                      <td class="code">${escapeHtml(l.currency || 'AUD')}</td>
                       <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
                       <td class="code">${escapeHtml(fy)}</td>
                     </tr>

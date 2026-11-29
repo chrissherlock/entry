@@ -13,7 +13,7 @@ export const DEFAULT_ATTACHMENTS_DIR = path.resolve(__dirname, '..', 'data', 'at
 export const OPENING_EQUITY_CODE = '3900';
 export const RETAINED_EARNINGS_CODE = '3200';
 export const DEFAULT_LEDGER_NAME = 'Default';
-export const DEFAULT_CURRENCY = 'USD';
+export const DEFAULT_CURRENCY = 'AUD';
 export const DEFAULT_FISCAL_YEAR_START_MONTH = 1;
 export const DEFAULT_ACCOUNTING_METHOD = 'accrual';
 export const DEFAULT_ADMIN_USERNAME = 'admin';
@@ -650,7 +650,7 @@ function ensureLedgerMetadataColumns(db) {
   const names = new Set(cols.map((c) => c.name));
 
   if (!names.has('currency')) {
-    db.exec("ALTER TABLE ledgers ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';");
+    db.exec("ALTER TABLE ledgers ADD COLUMN currency TEXT NOT NULL DEFAULT 'AUD';");
   }
   if (!names.has('fiscal_year_start_month')) {
     db.exec(
@@ -1034,7 +1034,7 @@ function ensureUsersRoleSchema(db) {
         locale TEXT NOT NULL DEFAULT 'en-US',
         date_format TEXT NOT NULL DEFAULT 'YMD',
         time_format TEXT NOT NULL DEFAULT '24h',
-        default_currency TEXT NOT NULL DEFAULT 'USD',
+        default_currency TEXT NOT NULL DEFAULT 'AUD',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
@@ -1090,7 +1090,7 @@ function ensureAuthTables(db) {
       locale TEXT NOT NULL DEFAULT 'en-US',
       date_format TEXT NOT NULL DEFAULT 'YMD',
       time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'USD',
+      default_currency TEXT NOT NULL DEFAULT 'AUD',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1101,7 +1101,7 @@ function ensureAuthTables(db) {
       locale TEXT NOT NULL DEFAULT 'en-US',
       date_format TEXT NOT NULL DEFAULT 'YMD',
       time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'USD',
+      default_currency TEXT NOT NULL DEFAULT 'AUD',
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1198,7 +1198,7 @@ function ensureAuthTables(db) {
     db.exec("ALTER TABLE users ADD COLUMN time_format TEXT NOT NULL DEFAULT '24h';");
   }
   if (!colNames.has('default_currency')) {
-    db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'USD';");
+    db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'AUD';");
   }
   if (!colNames.has('use_system_regional')) {
     db.exec(
@@ -1277,7 +1277,7 @@ function ensureAuthTables(db) {
       firstAdmin?.locale || 'en-US',
       firstAdmin?.dateFormat || 'YMD',
       firstAdmin?.timeFormat || '24h',
-      firstAdmin?.defaultCurrency || 'USD',
+      firstAdmin?.defaultCurrency || 'AUD',
       utcNowIso()
     );
   }
@@ -1291,7 +1291,7 @@ function migrateSingleLedgerToMultiLedger(db) {
       CREATE TABLE IF NOT EXISTS ledgers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        currency TEXT NOT NULL DEFAULT 'USD',
+        currency TEXT NOT NULL DEFAULT 'AUD',
         fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
         fiscal_year_start TEXT NOT NULL DEFAULT '',
         fiscal_year_end TEXT NOT NULL DEFAULT '',
@@ -1897,7 +1897,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       CREATE TABLE IF NOT EXISTS ledgers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        currency TEXT NOT NULL DEFAULT 'USD',
+        currency TEXT NOT NULL DEFAULT 'AUD',
         fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
         fiscal_year_start TEXT NOT NULL DEFAULT '',
         fiscal_year_end TEXT NOT NULL DEFAULT '',

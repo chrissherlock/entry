@@ -96,7 +96,7 @@ function userTimezone() {
 }
 
 function selectedCurrency() {
-  return els.currency.value || 'USD';
+  return els.currency.value || 'AUD';
 }
 
 function formatYMD(y, m, d) {
@@ -614,7 +614,7 @@ function renderExistingSystems() {
       return `
         <li class="system-item">
           <div class="system-item-info">
-            <span class="system-item-name">${escapeHtml(l.name)} <span class="tz-pill">${escapeHtml(l.currency || 'USD')}</span></span>
+            <span class="system-item-name">${escapeHtml(l.name)} <span class="tz-pill">${escapeHtml(l.currency || 'AUD')}</span></span>
             <span class="muted">${entries} &middot; ${escapeHtml(l.accountingMethod || 'accrual')}</span>
           </div>
           <div class="system-item-actions">
@@ -894,7 +894,7 @@ async function bootstrap() {
     } else if (tz.startsWith('Europe/')) {
       els.currency.value = 'EUR';
     } else if (tz.startsWith('America/')) {
-      els.currency.value = 'USD';
+      els.currency.value = 'AUD';
     }
     applyDefaultFiscalYearForCurrency();
 
