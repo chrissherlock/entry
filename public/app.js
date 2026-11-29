@@ -77,12 +77,6 @@ const els = {
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
   ledgerSelect: document.getElementById('ledger-select'),
-  newSystemBtn: document.getElementById('new-system-btn'),
-  systemDialog: document.getElementById('system-dialog'),
-  closeSystemDialog: document.getElementById('close-system-dialog'),
-  newSystemForm: document.getElementById('new-system-form'),
-  newSystemName: document.getElementById('new-system-name'),
-  systemsList: document.getElementById('systems-list'),
   balancePill: document.getElementById('balance-pill'),
   statAssets: document.getElementById('stat-assets'),
   statLiabilities: document.getElementById('stat-liabilities'),
@@ -153,11 +147,16 @@ function todayISO() {
 
 function formatCents(cents) {
   const value = (cents || 0) / 100;
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-  }).format(value);
+  const currency = state.activeLedger?.currency || 'USD';
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `$${value.toFixed(2)}`;
+  }
 }
 
 function centsToInputString(cents) {
@@ -220,7 +219,6 @@ async function api(url, options = {}) {
 }
 
 function showAuthView(customHint = '') {
-  if (els.systemDialog?.open) els.systemDialog.close();
   if (els.openingDialog?.open) els.openingDialog.close();
   els.appView.classList.add('hidden');
   els.authView.classList.remove('hidden');
@@ -808,37 +806,8 @@ function renderSystemControls() {
   els.ledgerSelect.innerHTML = (state.ledgers || [])
     .map(
       (l) =>
-        `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`
+        `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)} (${escapeHtml(l.currency || 'USD')})</option>`
     )
-    .join('');
-
-  const canDelete = (state.ledgers || []).length > 1;
-  els.systemsList.innerHTML = (state.ledgers || [])
-    .map((l) => {
-      const isActive = l.id === activeId;
-      const entryLabel = l.entryCount === 1 ? '1 entry' : `${l.entryCount} entries`;
-      return `
-        <li class="system-item">
-          <div class="system-item-info">
-            <span class="system-item-name">${escapeHtml(l.name)}</span>
-            <span class="muted">${entryLabel}</span>
-          </div>
-          <div class="system-item-actions">
-            ${
-              isActive
-                ? '<span class="badge badge-income">Active</span>'
-                : `<button type="button" class="btn btn-ghost btn-sm" data-switch-ledger="${l.id}">Switch</button>`
-            }
-            <button
-              type="button"
-              class="btn-danger-sm"
-              data-delete-ledger="${l.id}"
-              ${canDelete ? '' : 'disabled title="At least one bookkeeping system is required"'}
-            >Delete</button>
-          </div>
-        </li>
-      `;
-    })
     .join('');
 }
 
@@ -886,7 +855,7 @@ for (const tab of els.tabs) {
   tab.addEventListener('click', () => activateTab(tab.dataset.tab));
 }
 
-// System switcher & New System dialog
+// System switcher
 els.ledgerSelect.addEventListener('change', async () => {
   const id = Number(els.ledgerSelect.value);
   if (!id || id === activeLedgerId()) return;
@@ -895,86 +864,6 @@ els.ledgerSelect.addEventListener('change', async () => {
     showToast(`Switched to "${state.activeLedger.name}".`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
-  }
-});
-
-els.newSystemBtn.addEventListener('click', () => {
-  renderSystemControls();
-  els.newSystemForm.reset();
-  els.systemDialog.showModal();
-  els.newSystemName.focus();
-});
-
-els.closeSystemDialog.addEventListener('click', () => {
-  els.systemDialog.close();
-});
-
-els.systemDialog.addEventListener('click', (e) => {
-  if (e.target === els.systemDialog) {
-    els.systemDialog.close();
-  }
-});
-
-els.newSystemForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = els.newSystemName.value.trim();
-  if (!name) {
-    showToast('Enter a name for the new system.', 'err');
-    return;
-  }
-
-  try {
-    const data = await api('/api/ledgers', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    });
-    state = data;
-    persistActiveLedger(state.activeLedger?.id);
-    resetLocalFormsForSystemSwitch();
-    syncDraftsFromServer();
-    renderAll();
-    els.newSystemForm.reset();
-    els.systemDialog.close();
-    openOpeningBalancesDialog();
-    showToast(`Created system "${state.activeLedger.name}". Set your opening balances or close to start logging transactions.`, 'ok');
-  } catch (err) {
-    showToast(err.message, 'err');
-  }
-});
-
-els.systemsList.addEventListener('click', async (e) => {
-  const switchBtn = e.target.closest('button[data-switch-ledger]');
-  if (switchBtn) {
-    const id = Number(switchBtn.dataset.switchLedger);
-    try {
-      await loadState(id);
-      els.systemDialog.close();
-      showToast(`Switched to "${state.activeLedger.name}".`, 'ok');
-    } catch (err) {
-      showToast(err.message, 'err');
-    }
-    return;
-  }
-
-  const delBtn = e.target.closest('button[data-delete-ledger]');
-  if (delBtn) {
-    const id = Number(delBtn.dataset.deleteLedger);
-    const target = state.ledgers.find((l) => l.id === id);
-    const label = target ? target.name : `System #${id}`;
-    if (!window.confirm(`Delete "${label}" and all of its accounts and journal entries?`)) {
-      return;
-    }
-    try {
-      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
-      state = data;
-      persistActiveLedger(state.activeLedger?.id);
-      resetLocalFormsForSystemSwitch();
-      syncDraftsFromServer();
-      renderAll();
-      showToast(`Deleted "${label}".`, 'ok');
-    } catch (err) {
-      showToast(err.message, 'err');
-    }
   }
 });
 

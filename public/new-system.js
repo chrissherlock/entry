@@ -1,0 +1,790 @@
+import { localDateToUtcIso, todayInZone } from '/time.js';
+
+const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
+const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
+const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
+const GROUP_LABELS = {
+  asset: 'Assets',
+  liability: 'Liabilities',
+  equity: 'Equity',
+  income: 'Income',
+  expense: 'Expenses',
+};
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+let currentUser = null;
+let defaultAccountsTemplate = [];
+let existingLedgers = [];
+let currentStep = 1;
+let maxVisitedStep = 1;
+
+let wizardAccounts = [];
+const openingDrafts = new Map(); // accountCode -> raw amount string
+
+const els = {
+  pageView: document.getElementById('wizard-page-view'),
+  userName: document.getElementById('user-name'),
+  userTz: document.getElementById('user-tz'),
+  logoutBtn: document.getElementById('logout-btn'),
+  feedback: document.getElementById('wizard-feedback'),
+  stepperItems: document.querySelectorAll('[data-step-indicator]'),
+  panels: {
+    1: document.getElementById('step-1'),
+    2: document.getElementById('step-2'),
+    3: document.getElementById('step-3'),
+    4: document.getElementById('step-4'),
+  },
+  // Step 1
+  name: document.getElementById('wiz-name'),
+  currency: document.getElementById('wiz-currency'),
+  openingDate: document.getElementById('wiz-opening-date'),
+  fiscalMonth: document.getElementById('wiz-fiscal-month'),
+  method: document.getElementById('wiz-method'),
+  description: document.getElementById('wiz-description'),
+  // Step 2
+  accountsTbody: document.getElementById('wiz-accounts-tbody'),
+  addAccountBtn: document.getElementById('wiz-add-account'),
+  resetAccountsBtn: document.getElementById('wiz-reset-accounts'),
+  // Step 3
+  toggleAllTypes: document.getElementById('wiz-toggle-all-types'),
+  obDate: document.getElementById('wiz-ob-date'),
+  obDesc: document.getElementById('wiz-ob-desc'),
+  obTbody: document.getElementById('wiz-ob-tbody'),
+  previewEntered: document.getElementById('wiz-preview-entered'),
+  previewOffset: document.getElementById('wiz-preview-offset'),
+  previewTotal: document.getElementById('wiz-preview-total'),
+  // Step 4
+  reviewDetails: document.getElementById('wiz-review-details'),
+  reviewAccCount: document.getElementById('wiz-review-acc-count'),
+  reviewAccSummary: document.getElementById('wiz-review-acc-summary'),
+  reviewOb: document.getElementById('wiz-review-ob'),
+  createBtn: document.getElementById('wiz-create-btn'),
+  // Existing systems
+  existingCard: document.getElementById('existing-systems-card'),
+  existingList: document.getElementById('existing-systems-list'),
+};
+
+function userTimezone() {
+  return currentUser?.timezone || 'UTC';
+}
+
+function selectedCurrency() {
+  return els.currency.value || 'USD';
+}
+
+function isDebitNormal(type) {
+  return type === 'asset' || type === 'expense';
+}
+
+function formatCents(cents) {
+  const value = (cents || 0) / 100;
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: selectedCurrency(),
+      minimumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `$${value.toFixed(2)}`;
+  }
+}
+
+function parseInputToCents(raw) {
+  const cleaned = String(raw ?? '').trim().replace(/[$,£€¥\s]/g, '');
+  if (!cleaned || cleaned === '-' || cleaned === '+') {
+    return { valid: true, cents: 0 };
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(cleaned)) {
+    return { valid: false, cents: 0 };
+  }
+  const negative = cleaned.startsWith('-');
+  const unsigned = cleaned.replace(/^[+-]/, '');
+  const [whole = '0', frac = ''] = unsigned.split('.');
+  const cents = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  return { valid: Number.isSafeInteger(cents), cents: negative && cents !== 0 ? -cents : cents };
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showFeedback(message, type = 'err') {
+  els.feedback.textContent = message;
+  els.feedback.className = `toast toast-${type}`;
+}
+
+function hideFeedback() {
+  els.feedback.classList.add('hidden');
+}
+
+async function api(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    window.location.replace('/');
+    throw new Error(data.error || 'Authentication required.');
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+/* ---------------- Step Validation ---------------- */
+
+function validateStep1() {
+  const name = els.name.value.trim();
+  if (!name) {
+    showFeedback('Please enter a name for the bookkeeping system.');
+    els.name.focus();
+    return false;
+  }
+  const dup = existingLedgers.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  if (dup) {
+    showFeedback(`A bookkeeping system named "${dup.name}" already exists.`);
+    els.name.focus();
+    return false;
+  }
+  if (!els.openingDate.value) {
+    showFeedback('Please choose an opening / books start date.');
+    els.openingDate.focus();
+    return false;
+  }
+  return true;
+}
+
+function validateStep2() {
+  if (!wizardAccounts.length) {
+    showFeedback('Add at least one account to your Chart of Accounts.');
+    return false;
+  }
+  const seenCodes = new Set();
+  for (let i = 0; i < wizardAccounts.length; i++) {
+    const acc = wizardAccounts[i];
+    const code = acc.code.trim();
+    const name = acc.name.trim();
+    if (!code) {
+      showFeedback(`Row ${i + 1}: account code is required.`);
+      return false;
+    }
+    if (!name) {
+      showFeedback(`Account "${code}": account name is required.`);
+      return false;
+    }
+    if (seenCodes.has(code)) {
+      showFeedback(`Duplicate account code "${code}". Every account must have a unique code.`);
+      return false;
+    }
+    seenCodes.add(code);
+  }
+  return true;
+}
+
+function validateStep3() {
+  for (const acc of wizardAccounts) {
+    if (acc.isSystem) continue;
+    const raw = openingDrafts.get(acc.code.trim()) ?? '';
+    const parsed = parseInputToCents(raw);
+    if (!parsed.valid) {
+      showFeedback(`Invalid opening balance for "${acc.name}". Use up to 2 decimal places.`);
+      return false;
+    }
+  }
+  return true;
+}
+
+/* ---------------- Step Rendering ---------------- */
+
+function renderStep2Accounts() {
+  els.accountsTbody.innerHTML = wizardAccounts
+    .map((acc, idx) => {
+      const normalLabel = isDebitNormal(acc.type) ? 'Debit (DR)' : 'Credit (CR)';
+      if (acc.isSystem) {
+        return `
+          <tr>
+            <td class="code">${escapeHtml(acc.code)}</td>
+            <td>
+              <strong>${escapeHtml(acc.name)}</strong>
+              <span class="badge badge-system">System · Required</span>
+            </td>
+            <td><span class="badge badge-equity">Equity</span></td>
+            <td class="muted">${normalLabel}</td>
+            <td class="num"><span class="muted">Locked</span></td>
+          </tr>
+        `;
+      }
+
+      return `
+        <tr data-acc-idx="${idx}">
+          <td>
+            <input
+              type="text"
+              class="wiz-code-input"
+              data-acc-field="code"
+              value="${escapeHtml(acc.code)}"
+              maxlength="20"
+              aria-label="Account code"
+            />
+          </td>
+          <td>
+            <input
+              type="text"
+              class="wiz-name-input"
+              data-acc-field="name"
+              value="${escapeHtml(acc.name)}"
+              maxlength="100"
+              placeholder="Account name"
+              aria-label="Account name"
+            />
+          </td>
+          <td>
+            <select data-acc-field="type" aria-label="Account type">
+              <option value="asset" ${acc.type === 'asset' ? 'selected' : ''}>Asset</option>
+              <option value="liability" ${acc.type === 'liability' ? 'selected' : ''}>Liability</option>
+              <option value="equity" ${acc.type === 'equity' ? 'selected' : ''}>Equity</option>
+              <option value="income" ${acc.type === 'income' ? 'selected' : ''}>Income</option>
+              <option value="expense" ${acc.type === 'expense' ? 'selected' : ''}>Expense</option>
+            </select>
+          </td>
+          <td class="muted" data-normal-cell="${idx}">${normalLabel}</td>
+          <td class="num">
+            <button type="button" class="btn-danger-sm" data-remove-acc="${idx}">Remove</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+function computeOpeningLines() {
+  const lines = [];
+  let totalDebit = 0;
+  let totalCredit = 0;
+
+  for (const acc of wizardAccounts) {
+    if (acc.isSystem) continue;
+    const code = acc.code.trim();
+    const parsed = parseInputToCents(openingDrafts.get(code) ?? '');
+    if (!parsed.valid || parsed.cents === 0) continue;
+
+    const debitNormal = isDebitNormal(acc.type);
+    const debitCents = debitNormal ? (parsed.cents > 0 ? parsed.cents : 0) : parsed.cents < 0 ? -parsed.cents : 0;
+    const creditCents = debitNormal ? (parsed.cents < 0 ? -parsed.cents : 0) : parsed.cents > 0 ? parsed.cents : 0;
+
+    totalDebit += debitCents;
+    totalCredit += creditCents;
+    lines.push({
+      accountCode: code,
+      accountName: acc.name.trim(),
+      debitCents,
+      creditCents,
+      balanceCents: parsed.cents,
+      isOffset: false,
+    });
+  }
+
+  const diff = totalDebit - totalCredit;
+  let offsetLine = null;
+  if (lines.length > 0 && diff !== 0) {
+    const sysAcc = wizardAccounts.find((a) => a.isSystem) || {
+      code: '3900',
+      name: 'Opening Balance Equity',
+    };
+    offsetLine = {
+      accountCode: sysAcc.code,
+      accountName: sysAcc.name,
+      debitCents: diff < 0 ? -diff : 0,
+      creditCents: diff > 0 ? diff : 0,
+      isOffset: true,
+    };
+  }
+
+  const balancedTotal = Math.max(totalDebit, totalCredit);
+  return { lines, offsetLine, totalDebit, totalCredit, balancedTotal };
+}
+
+function updateOpeningPreview() {
+  for (const acc of wizardAccounts) {
+    if (acc.isSystem) continue;
+    const code = acc.code.trim();
+    const parsed = parseInputToCents(openingDrafts.get(code) ?? '');
+    const input = els.obTbody.querySelector(`input[data-ob-code="${CSS.escape(code)}"]`);
+    const cell = els.obTbody.querySelector(`td[data-ob-preview="${CSS.escape(code)}"]`);
+
+    if (input) input.classList.toggle('invalid', !parsed.valid);
+    if (!cell) continue;
+
+    if (!parsed.valid) {
+      cell.textContent = 'Invalid';
+    } else if (parsed.cents === 0) {
+      cell.textContent = '—';
+    } else {
+      const debitNormal = isDebitNormal(acc.type);
+      const isDebit = debitNormal ? parsed.cents > 0 : parsed.cents < 0;
+      cell.textContent = `${isDebit ? 'DR' : 'CR'} ${formatCents(Math.abs(parsed.cents))}`;
+    }
+  }
+
+  const { offsetLine, totalDebit, totalCredit, balancedTotal } = computeOpeningLines();
+  els.previewEntered.textContent = `${formatCents(totalDebit)} DR  |  ${formatCents(totalCredit)} CR`;
+  if (offsetLine) {
+    els.previewOffset.textContent =
+      offsetLine.creditCents > 0
+        ? `CR ${formatCents(offsetLine.creditCents)}`
+        : `DR ${formatCents(offsetLine.debitCents)}`;
+  } else {
+    els.previewOffset.textContent = `No offset needed (${formatCents(0)})`;
+  }
+  els.previewTotal.textContent = `${formatCents(balancedTotal)} DR = ${formatCents(balancedTotal)} CR`;
+}
+
+function renderStep3OpeningBalances() {
+  if (!els.obDate.value) {
+    els.obDate.value = els.openingDate.value;
+  }
+
+  const showAll = els.toggleAllTypes.checked;
+  const visibleTypes = GROUP_ORDER.filter((t) => showAll || BALANCE_SHEET_TYPES.has(t));
+  const rows = [];
+
+  for (const type of visibleTypes) {
+    const matching = wizardAccounts.filter((a) => !a.isSystem && a.type === type);
+    if (!matching.length) continue;
+
+    rows.push(`<tr class="group-row"><td colspan="6">${GROUP_LABELS[type]}</td></tr>`);
+    for (const acc of matching) {
+      const code = acc.code.trim();
+      const val = openingDrafts.get(code) ?? '';
+      rows.push(`
+        <tr>
+          <td class="code">${escapeHtml(code)}</td>
+          <td>${escapeHtml(acc.name.trim())}</td>
+          <td><span class="badge badge-${acc.type}">${acc.type}</span></td>
+          <td class="muted">${isDebitNormal(acc.type) ? 'Debit (DR)' : 'Credit (CR)'}</td>
+          <td class="num">
+            <input
+              type="text"
+              inputmode="decimal"
+              class="amount-input"
+              data-ob-code="${escapeHtml(code)}"
+              value="${escapeHtml(val)}"
+              placeholder="0.00"
+              aria-label="Opening balance for ${escapeHtml(acc.name)}"
+            />
+          </td>
+          <td class="num money muted" data-ob-preview="${escapeHtml(code)}">—</td>
+        </tr>
+      `);
+    }
+  }
+
+  els.obTbody.innerHTML = rows.join('');
+  updateOpeningPreview();
+}
+
+function renderStep4Review() {
+  const monthIdx = Number(els.fiscalMonth.value) - 1;
+  const monthName = MONTH_NAMES[monthIdx] || 'January';
+  const methodLabel = els.method.value === 'cash' ? 'Cash' : 'Accrual';
+  const desc = els.description.value.trim();
+
+  els.reviewDetails.innerHTML = `
+    <div class="review-item">
+      <span class="stat-label">System Name</span>
+      <strong>${escapeHtml(els.name.value.trim())}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Currency</span>
+      <strong>${escapeHtml(selectedCurrency())}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Opening Date</span>
+      <strong class="code">${escapeHtml(els.obDate.value || els.openingDate.value)}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Fiscal Year Starts</span>
+      <strong>${escapeHtml(monthName)}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Accounting Method</span>
+      <strong>${escapeHtml(methodLabel)}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Notes</span>
+      <span>${desc ? escapeHtml(desc) : '<span class="muted">None</span>'}</span>
+    </div>
+  `;
+
+  els.reviewAccCount.textContent = String(wizardAccounts.length);
+  const counts = GROUP_ORDER.map((type) => {
+    const n = wizardAccounts.filter((a) => a.type === type).length;
+    return n > 0 ? `${n} ${GROUP_LABELS[type]}` : null;
+  }).filter(Boolean);
+  els.reviewAccSummary.textContent = counts.join(' · ');
+
+  const { lines, offsetLine, balancedTotal } = computeOpeningLines();
+  const allLines = offsetLine ? [...lines, offsetLine] : lines;
+
+  if (!allLines.length) {
+    els.reviewOb.innerHTML = `
+      <p class="muted">
+        No opening balances entered — this system will start cleanly at ${formatCents(0)}.
+        You can still add opening balances anytime from Chart of Accounts.
+      </p>
+    `;
+    return;
+  }
+
+  const rowsHtml = allLines
+    .map(
+      (l) => `
+      <tr>
+        <td class="code">${escapeHtml(l.accountCode)}</td>
+        <td>
+          ${escapeHtml(l.accountName)}
+          ${l.isOffset ? '<span class="muted"> — Auto-offset</span>' : ''}
+        </td>
+        <td class="num money">${l.debitCents ? formatCents(l.debitCents) : ''}</td>
+        <td class="num money">${l.creditCents ? formatCents(l.creditCents) : ''}</td>
+      </tr>
+    `
+    )
+    .join('');
+
+  els.reviewOb.innerHTML = `
+    <div class="table-wrap">
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Account</th>
+            <th class="num">Debit</th>
+            <th class="num">Credit</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+        <tfoot>
+          <tr class="total-row">
+            <td colspan="2">Balanced Opening Entry (${escapeHtml(els.obDate.value || els.openingDate.value)})</td>
+            <td class="num money">${formatCents(balancedTotal)}</td>
+            <td class="num money">${formatCents(balancedTotal)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  `;
+}
+
+function goToStep(targetStep) {
+  hideFeedback();
+
+  // Validate forward jumps step-by-step
+  if (targetStep > currentStep) {
+    if (currentStep <= 1 && targetStep >= 2 && !validateStep1()) return;
+    if (currentStep <= 2 && targetStep >= 3 && !validateStep2()) return;
+    if (currentStep <= 3 && targetStep >= 4 && !validateStep3()) return;
+  }
+
+  // Keep Step 3 opening date synced with Step 1 when moving from Step 1 -> 2 -> 3
+  if (currentStep === 1 && targetStep > 1) {
+    els.obDate.value = els.openingDate.value;
+  }
+
+  currentStep = targetStep;
+  maxVisitedStep = Math.max(maxVisitedStep, currentStep);
+
+  for (const [stepNum, panel] of Object.entries(els.panels)) {
+    panel.classList.toggle('hidden', Number(stepNum) !== currentStep);
+  }
+
+  for (const item of els.stepperItems) {
+    const n = Number(item.dataset.stepIndicator);
+    item.classList.toggle('active', n === currentStep);
+    item.classList.toggle('done', n < currentStep);
+  }
+
+  if (currentStep === 2) renderStep2Accounts();
+  if (currentStep === 3) renderStep3OpeningBalances();
+  if (currentStep === 4) renderStep4Review();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderExistingSystems() {
+  if (!existingLedgers.length) {
+    els.existingCard.classList.add('hidden');
+    return;
+  }
+  els.existingCard.classList.remove('hidden');
+  const canDelete = existingLedgers.length > 1;
+  els.existingList.innerHTML = existingLedgers
+    .map((l) => {
+      const entries = l.entryCount === 1 ? '1 entry' : `${l.entryCount} entries`;
+      return `
+        <li class="system-item">
+          <div class="system-item-info">
+            <span class="system-item-name">${escapeHtml(l.name)} <span class="tz-pill">${escapeHtml(l.currency || 'USD')}</span></span>
+            <span class="muted">${entries} &middot; ${escapeHtml(l.accountingMethod || 'accrual')}</span>
+          </div>
+          <div class="system-item-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-open-ledger="${l.id}">Open</button>
+            <button
+              type="button"
+              class="btn-danger-sm"
+              data-delete-ledger="${l.id}"
+              ${canDelete ? '' : 'disabled title="At least one bookkeeping system is required"'}
+            >Delete</button>
+          </div>
+        </li>
+      `;
+    })
+    .join('');
+}
+
+/* ---------------- Events ---------------- */
+
+document.addEventListener('click', (e) => {
+  const nextBtn = e.target.closest('[data-next-step]');
+  if (nextBtn) {
+    goToStep(Number(nextBtn.dataset.nextStep));
+    return;
+  }
+  const prevBtn = e.target.closest('[data-prev-step]');
+  if (prevBtn) {
+    goToStep(Number(prevBtn.dataset.prevStep));
+    return;
+  }
+  const jumpBtn = e.target.closest('[data-jump-step]');
+  if (jumpBtn) {
+    const step = Number(jumpBtn.dataset.jumpStep);
+    if (step <= maxVisitedStep || step === currentStep + 1) {
+      goToStep(step);
+    }
+  }
+});
+
+// Step 2: Account editing / adding / removing
+els.accountsTbody.addEventListener('input', (e) => {
+  const row = e.target.closest('tr[data-acc-idx]');
+  if (!row) return;
+  const idx = Number(row.dataset.accIdx);
+  const field = e.target.dataset.accField;
+  if (!field) return;
+
+  if (field === 'code') {
+    const oldCode = wizardAccounts[idx].code.trim();
+    const newCode = e.target.value;
+    if (openingDrafts.has(oldCode) && oldCode !== newCode.trim()) {
+      openingDrafts.set(newCode.trim(), openingDrafts.get(oldCode));
+      openingDrafts.delete(oldCode);
+    }
+  }
+  wizardAccounts[idx][field] = e.target.value;
+});
+
+els.accountsTbody.addEventListener('change', (e) => {
+  const row = e.target.closest('tr[data-acc-idx]');
+  if (!row) return;
+  const idx = Number(row.dataset.accIdx);
+  const field = e.target.dataset.accField;
+  if (field !== 'type') return;
+
+  wizardAccounts[idx].type = e.target.value;
+  const cell = row.querySelector(`td[data-normal-cell="${idx}"]`);
+  if (cell) {
+    cell.textContent = isDebitNormal(e.target.value) ? 'Debit (DR)' : 'Credit (CR)';
+  }
+});
+
+els.accountsTbody.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-remove-acc]');
+  if (!btn) return;
+  const idx = Number(btn.dataset.removeAcc);
+  const removed = wizardAccounts[idx];
+  if (removed && !removed.isSystem) {
+    openingDrafts.delete(removed.code.trim());
+    wizardAccounts.splice(idx, 1);
+    renderStep2Accounts();
+  }
+});
+
+els.addAccountBtn.addEventListener('click', () => {
+  wizardAccounts.push({ code: '', name: '', type: 'expense', isSystem: false });
+  renderStep2Accounts();
+  const lastRow = els.accountsTbody.querySelector('tr:last-child input[data-acc-field="code"]');
+  if (lastRow) lastRow.focus();
+});
+
+els.resetAccountsBtn.addEventListener('click', () => {
+  wizardAccounts = defaultAccountsTemplate.map((a) => ({ ...a }));
+  openingDrafts.clear();
+  renderStep2Accounts();
+});
+
+// Step 3: Opening balances inputs
+els.obTbody.addEventListener('input', (e) => {
+  const input = e.target.closest('input[data-ob-code]');
+  if (!input) return;
+  openingDrafts.set(input.dataset.obCode, input.value);
+  updateOpeningPreview();
+});
+
+els.toggleAllTypes.addEventListener('change', renderStep3OpeningBalances);
+
+// Step 4: Submit atomic system creation
+els.createBtn.addEventListener('click', async () => {
+  hideFeedback();
+  if (!validateStep1() || !validateStep2() || !validateStep3()) return;
+
+  const { lines } = computeOpeningLines();
+  const openingBalances = lines.map((l) => ({
+    accountCode: l.accountCode,
+    balanceCents: l.balanceCents,
+  }));
+
+  const chosenDate = els.obDate.value || els.openingDate.value || todayInZone(userTimezone());
+
+  const payload = {
+    name: els.name.value.trim(),
+    currency: selectedCurrency(),
+    fiscalYearStartMonth: Number(els.fiscalMonth.value),
+    accountingMethod: els.method.value,
+    description: els.description.value.trim(),
+    accounts: wizardAccounts.map((a) => ({
+      code: a.code.trim(),
+      name: a.name.trim(),
+      type: a.type,
+      isSystem: Boolean(a.isSystem),
+    })),
+    openingDate: localDateToUtcIso(chosenDate, userTimezone()),
+    openingDescription: els.obDesc.value.trim() || 'Opening Balances',
+    openingBalances,
+  };
+
+  els.createBtn.disabled = true;
+  els.createBtn.textContent = 'Creating...';
+
+  try {
+    const data = await api('/api/ledgers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    try {
+      localStorage.setItem(ACTIVE_LEDGER_KEY, String(data.activeLedger.id));
+    } catch {
+      // ignore storage errors
+    }
+    window.location.assign('/');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+    els.createBtn.disabled = false;
+    els.createBtn.textContent = 'Create Bookkeeping System';
+  }
+});
+
+// Existing systems open / delete
+els.existingList.addEventListener('click', async (e) => {
+  const openBtn = e.target.closest('button[data-open-ledger]');
+  if (openBtn) {
+    try {
+      localStorage.setItem(ACTIVE_LEDGER_KEY, String(openBtn.dataset.openLedger));
+    } catch {
+      // ignore
+    }
+    window.location.assign('/');
+    return;
+  }
+
+  const delBtn = e.target.closest('button[data-delete-ledger]');
+  if (delBtn) {
+    const id = Number(delBtn.dataset.deleteLedger);
+    const target = existingLedgers.find((l) => l.id === id);
+    const label = target ? target.name : `System #${id}`;
+    if (!window.confirm(`Delete "${label}" and all of its accounts and journal entries?`)) {
+      return;
+    }
+    try {
+      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
+      existingLedgers = data.ledgers || [];
+      renderExistingSystems();
+      showFeedback(`Deleted "${label}".`, 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+  }
+});
+
+els.logoutBtn.addEventListener('click', async () => {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } finally {
+    window.location.replace('/');
+  }
+});
+
+async function bootstrap() {
+  try {
+    const me = await api('/api/auth/me');
+    if (!me.authenticated) {
+      window.location.replace('/');
+      return;
+    }
+    currentUser = me.user;
+    const tz = userTimezone();
+    els.userName.textContent = currentUser.displayName || currentUser.username;
+    els.userTz.textContent = tz;
+
+    // Sensible regional defaults based on user's timezone
+    if (tz.startsWith('Australia/')) {
+      els.currency.value = 'AUD';
+      els.fiscalMonth.value = '7';
+    } else if (tz === 'Europe/London') {
+      els.currency.value = 'GBP';
+      els.fiscalMonth.value = '4';
+    } else if (tz.startsWith('America/')) {
+      els.currency.value = 'USD';
+      els.fiscalMonth.value = '1';
+    }
+
+    const today = todayInZone(tz);
+    els.openingDate.value = today;
+    els.obDate.value = today;
+
+    const [defaultsData, ledgersData] = await Promise.all([
+      api('/api/ledgers/defaults'),
+      api('/api/ledgers'),
+    ]);
+
+    defaultAccountsTemplate = defaultsData.defaultAccounts || [];
+    wizardAccounts = defaultAccountsTemplate.map((a) => ({ ...a }));
+    existingLedgers = ledgersData.ledgers || [];
+
+    renderExistingSystems();
+    els.pageView.classList.remove('hidden');
+    els.name.focus();
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+}
+
+bootstrap();

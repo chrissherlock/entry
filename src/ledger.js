@@ -1,4 +1,7 @@
 import {
+  DEFAULT_ACCOUNTING_METHOD,
+  DEFAULT_CURRENCY,
+  DEFAULT_FISCAL_YEAR_START_MONTH,
   normalizeUtcTimestamp,
   OPENING_EQUITY_CODE,
   seedDefaultAccounts,
@@ -6,6 +9,7 @@ import {
 } from './db.js';
 
 export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
+export const ACCOUNTING_METHODS = ['accrual', 'cash'];
 const DEBIT_NORMAL_TYPES = new Set(['asset', 'expense']);
 
 export class LedgerError extends Error {
@@ -115,6 +119,10 @@ export function createLedger(db) {
     SELECT
       l.id,
       l.name,
+      l.currency,
+      l.fiscal_year_start_month AS fiscalYearStartMonth,
+      l.accounting_method AS accountingMethod,
+      l.description,
       l.created_at AS createdAt,
       COUNT(DISTINCT je.id) AS entryCount
     FROM ledgers l
@@ -123,13 +131,32 @@ export function createLedger(db) {
     ORDER BY l.id ASC
   `);
 
-  const selectLedgerById = db.prepare(
-    'SELECT id, name, created_at AS createdAt FROM ledgers WHERE id = ?'
-  );
+  const selectLedgerById = db.prepare(`
+    SELECT
+      id,
+      name,
+      currency,
+      fiscal_year_start_month AS fiscalYearStartMonth,
+      accounting_method AS accountingMethod,
+      description,
+      created_at AS createdAt
+    FROM ledgers
+    WHERE id = ?
+  `);
 
-  const selectFirstLedger = db.prepare(
-    'SELECT id, name, created_at AS createdAt FROM ledgers ORDER BY id ASC LIMIT 1'
-  );
+  const selectFirstLedger = db.prepare(`
+    SELECT
+      id,
+      name,
+      currency,
+      fiscal_year_start_month AS fiscalYearStartMonth,
+      accounting_method AS accountingMethod,
+      description,
+      created_at AS createdAt
+    FROM ledgers
+    ORDER BY id ASC
+    LIMIT 1
+  `);
 
   const selectAccountsWithTotals = db.prepare(`
     SELECT
@@ -200,17 +227,41 @@ export function createLedger(db) {
     }
   }
 
+  function mapLedgerRow(row) {
+    return {
+      id: Number(row.id),
+      name: row.name,
+      currency: row.currency || DEFAULT_CURRENCY,
+      fiscalYearStartMonth: Number(row.fiscalYearStartMonth ?? DEFAULT_FISCAL_YEAR_START_MONTH),
+      accountingMethod: row.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
+      description: row.description || '',
+      createdAt: normalizeUtcTimestamp(row.createdAt),
+    };
+  }
+
+  function validateCurrency(currency) {
+    const clean =
+      typeof currency === 'string' && currency.trim()
+        ? currency.trim().toUpperCase()
+        : DEFAULT_CURRENCY;
+    if (!/^[A-Z]{3}$/.test(clean)) {
+      throw new LedgerError('Currency must be a 3-letter ISO code (e.g. AUD, USD, GBP, EUR).');
+    }
+    try {
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: clean });
+      return clean;
+    } catch {
+      throw new LedgerError(`Unsupported currency code "${clean}".`);
+    }
+  }
+
   function resolveLedger(ledgerId) {
     if (ledgerId === undefined || ledgerId === null || ledgerId === '') {
       const first = selectFirstLedger.get();
       if (!first) {
         throw new LedgerError('No bookkeeping system exists.', 500);
       }
-      return {
-        id: Number(first.id),
-        name: first.name,
-        createdAt: normalizeUtcTimestamp(first.createdAt),
-      };
+      return mapLedgerRow(first);
     }
 
     const id = Number(ledgerId);
@@ -223,35 +274,250 @@ export function createLedger(db) {
       throw new LedgerError('Bookkeeping system not found.', 404);
     }
 
-    return {
-      id: Number(found.id),
-      name: found.name,
-      createdAt: normalizeUtcTimestamp(found.createdAt),
-    };
+    return mapLedgerRow(found);
   }
 
   function listLedgers() {
     return selectAllLedgers.all().map((row) => ({
-      id: Number(row.id),
-      name: row.name,
-      createdAt: normalizeUtcTimestamp(row.createdAt),
+      ...mapLedgerRow(row),
       entryCount: Number(row.entryCount ?? 0),
     }));
   }
 
-  function createLedgerSystem({ name }) {
+  function createLedgerSystem(
+    {
+      name,
+      currency = DEFAULT_CURRENCY,
+      fiscalYearStartMonth = DEFAULT_FISCAL_YEAR_START_MONTH,
+      accountingMethod = DEFAULT_ACCOUNTING_METHOD,
+      description = '',
+      accounts = null,
+      openingDate = null,
+      openingDescription = 'Opening Balances',
+      openingBalances = [],
+    },
+    actor = null
+  ) {
     const cleanName = typeof name === 'string' ? name.trim() : '';
     if (!cleanName || cleanName.length > 80) {
       throw new LedgerError('System name is required (1–80 characters).');
     }
 
+    const cleanCurrency = validateCurrency(currency);
+    const cleanMonth = Number(fiscalYearStartMonth);
+    if (!Number.isInteger(cleanMonth) || cleanMonth < 1 || cleanMonth > 12) {
+      throw new LedgerError('Fiscal year start month must be between 1 and 12.');
+    }
+
+    const cleanMethod =
+      typeof accountingMethod === 'string' && accountingMethod.trim()
+        ? accountingMethod.trim().toLowerCase()
+        : DEFAULT_ACCOUNTING_METHOD;
+    if (!ACCOUNTING_METHODS.includes(cleanMethod)) {
+      throw new LedgerError(`Accounting method must be one of: ${ACCOUNTING_METHODS.join(', ')}.`);
+    }
+
+    const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 300) : '';
+    const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
+    const validOpeningDate = hasOpeningBalances
+      ? validateDate(openingDate || utcNowIso())
+      : openingDate
+        ? validateDate(openingDate)
+        : null;
+    const cleanOpeningDesc =
+      typeof openingDescription === 'string' && openingDescription.trim()
+        ? openingDescription.trim().slice(0, 200)
+        : 'Opening Balances';
+
     try {
       const newId = runInTransaction(db, () => {
+        const resolvedActor = resolveActor(actor);
+        const nowIso = utcNowIso();
+
         const info = db
-          .prepare('INSERT INTO ledgers (name, created_at) VALUES (?, ?)')
-          .run(cleanName, utcNowIso());
+          .prepare(
+            'INSERT INTO ledgers (name, currency, fiscal_year_start_month, accounting_method, description, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          )
+          .run(cleanName, cleanCurrency, cleanMonth, cleanMethod, cleanDesc, nowIso);
         const ledgerId = Number(info.lastInsertRowid);
-        seedDefaultAccounts(db, ledgerId);
+
+        const codeToAccount = new Map();
+
+        if (Array.isArray(accounts)) {
+          if (accounts.length === 0) {
+            throw new LedgerError('Provide at least one account in the Chart of Accounts.');
+          }
+          const seenCodes = new Set();
+          let hasSystemOpeningEquity = false;
+          const insertAcc = db.prepare(
+            'INSERT INTO accounts (ledger_id, code, name, type, is_system, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          );
+
+          for (let i = 0; i < accounts.length; i++) {
+            const raw = accounts[i];
+            const cleanCode = typeof raw?.code === 'string' ? raw.code.trim() : '';
+            const cleanAccName = typeof raw?.name === 'string' ? raw.name.trim() : '';
+            const cleanType = typeof raw?.type === 'string' ? raw.type.trim().toLowerCase() : '';
+            const isSystem = Boolean(raw?.isSystem) || cleanCode === OPENING_EQUITY_CODE;
+
+            if (!cleanCode || cleanCode.length > 20) {
+              throw new LedgerError(`Account #${i + 1}: code is required (1–20 characters).`);
+            }
+            if (!cleanAccName || cleanAccName.length > 100) {
+              throw new LedgerError(`Account "${cleanCode}": name is required (1–100 characters).`);
+            }
+            if (!ACCOUNT_TYPES.includes(cleanType)) {
+              throw new LedgerError(
+                `Account "${cleanCode}": type must be one of ${ACCOUNT_TYPES.join(', ')}.`
+              );
+            }
+            if (seenCodes.has(cleanCode)) {
+              throw new LedgerError(`Duplicate account code "${cleanCode}" in Chart of Accounts.`);
+            }
+            seenCodes.add(cleanCode);
+
+            if (isSystem) {
+              if (cleanType !== 'equity') {
+                throw new LedgerError('Opening Balance Equity must be an equity account.');
+              }
+              hasSystemOpeningEquity = true;
+            }
+
+            const accInfo = insertAcc.run(
+              ledgerId,
+              cleanCode,
+              cleanAccName,
+              cleanType,
+              isSystem ? 1 : 0,
+              nowIso
+            );
+            codeToAccount.set(cleanCode, {
+              id: Number(accInfo.lastInsertRowid),
+              code: cleanCode,
+              name: cleanAccName,
+              type: cleanType,
+              isSystem,
+            });
+          }
+
+          if (!hasSystemOpeningEquity) {
+            const eqInfo = insertAcc.run(
+              ledgerId,
+              OPENING_EQUITY_CODE,
+              'Opening Balance Equity',
+              'equity',
+              1,
+              nowIso
+            );
+            codeToAccount.set(OPENING_EQUITY_CODE, {
+              id: Number(eqInfo.lastInsertRowid),
+              code: OPENING_EQUITY_CODE,
+              name: 'Opening Balance Equity',
+              type: 'equity',
+              isSystem: true,
+            });
+          }
+        } else {
+          seedDefaultAccounts(db, ledgerId);
+          for (const row of db
+            .prepare(
+              'SELECT id, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ?'
+            )
+            .all(ledgerId)) {
+            codeToAccount.set(row.code, {
+              id: Number(row.id),
+              code: row.code,
+              name: row.name,
+              type: row.type,
+              isSystem: Boolean(row.isSystem),
+            });
+          }
+        }
+
+        // Optional initial opening balances posted atomically in the same DB transaction
+        if (hasOpeningBalances) {
+          const openingEquity =
+            [...codeToAccount.values()].find((a) => a.isSystem) ||
+            codeToAccount.get(OPENING_EQUITY_CODE);
+
+          const seenCodes = new Set();
+          const lines = [];
+
+          for (const item of openingBalances) {
+            const code = typeof item?.accountCode === 'string' ? item.accountCode.trim() : '';
+            const account = codeToAccount.get(code);
+            if (!account) {
+              throw new LedgerError(
+                `Opening balance references unknown account code "${code}".`
+              );
+            }
+            if (seenCodes.has(code)) {
+              throw new LedgerError(`Duplicate opening balance for account "${code}".`);
+            }
+            seenCodes.add(code);
+
+            const cents =
+              item.balanceCents !== undefined
+                ? Number(item.balanceCents)
+                : parseAmountToCents(item.amount);
+            if (!Number.isSafeInteger(cents)) {
+              throw new LedgerError(`Invalid opening balance for account "${account.name}".`);
+            }
+            if (account.isSystem) {
+              if (cents !== 0) {
+                throw new LedgerError(
+                  `${account.name} is automatically calculated as the offsetting equity entry.`
+                );
+              }
+              continue;
+            }
+            if (cents === 0) continue;
+
+            const debitNormal = isDebitNormal(account.type);
+            lines.push({
+              accountId: account.id,
+              debitCents: debitNormal ? (cents > 0 ? cents : 0) : cents < 0 ? -cents : 0,
+              creditCents: debitNormal ? (cents < 0 ? -cents : 0) : cents > 0 ? cents : 0,
+              memo: 'Opening balance',
+            });
+          }
+
+          if (lines.length > 0) {
+            const totalDebit = lines.reduce((s, l) => s + l.debitCents, 0);
+            const totalCredit = lines.reduce((s, l) => s + l.creditCents, 0);
+            if (totalDebit !== totalCredit) {
+              const diff = totalDebit - totalCredit;
+              lines.push({
+                accountId: openingEquity.id,
+                debitCents: diff < 0 ? -diff : 0,
+                creditCents: diff > 0 ? diff : 0,
+                memo: 'Auto-offset to balance opening entry',
+              });
+            }
+
+            const entryInfo = db
+              .prepare(
+                "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?)"
+              )
+              .run(
+                ledgerId,
+                validOpeningDate,
+                cleanOpeningDesc,
+                resolvedActor.id,
+                resolvedActor.username,
+                nowIso
+              );
+            const entryId = Number(entryInfo.lastInsertRowid);
+            const insertLine = db.prepare(
+              'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+            );
+            for (const line of lines) {
+              insertLine.run(entryId, line.accountId, line.debitCents, line.creditCents, line.memo);
+            }
+            verifyEntryBalancedInDb(entryId);
+          }
+        }
+
         return ledgerId;
       });
       return resolveLedger(newId);

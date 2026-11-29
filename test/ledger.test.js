@@ -927,3 +927,72 @@ test('each accounting transaction executes atomically in a DB transaction and re
 
   db.close();
 });
+
+test('wizard createLedgerSystem atomically creates custom metadata, custom Chart of Accounts, and opening balances', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+  const admin = auth.listUsers()[0];
+
+  const created = ledger.createLedgerSystem(
+    {
+      name: 'Australian Consulting',
+      currency: 'AUD',
+      fiscalYearStartMonth: 7,
+      accountingMethod: 'cash',
+      description: 'FY2026-27 books',
+      accounts: [
+        { code: '1010', name: 'ANZ Everyday', type: 'asset' },
+        { code: '2010', name: 'GST Payable', type: 'liability' },
+        { code: '3900', name: 'Opening Balance Equity', type: 'equity', isSystem: true },
+        { code: '4010', name: 'Consulting Fees', type: 'income' },
+        { code: '5010', name: 'Home Office', type: 'expense' },
+      ],
+      openingDate: '2026-07-01T00:00:00.000Z',
+      openingDescription: 'FY26-27 Opening',
+      openingBalances: [
+        { accountCode: '1010', amount: '15000.00' },
+        { accountCode: '2010', amount: '1200.50' },
+      ],
+    },
+    admin
+  );
+
+  assert.equal(created.currency, 'AUD');
+  assert.equal(created.fiscalYearStartMonth, 7);
+  assert.equal(created.accountingMethod, 'cash');
+  assert.equal(created.description, 'FY2026-27 books');
+
+  const accounts = ledger.listAccounts(created.id);
+  assert.equal(accounts.length, 5);
+  assert.equal(accounts.some((a) => a.code === '1010' && a.name === 'ANZ Everyday'), true);
+
+  const summary = ledger.getSummary(created.id);
+  assert.equal(summary.totals.assetsCents, 1500000);
+  assert.equal(summary.totals.liabilitiesCents, 120050);
+  assert.equal(summary.totals.equityCents, 1379950);
+  assert.equal(summary.totals.isTrialBalanceBalanced, true);
+
+  const opening = ledger.getOpeningBalances(created.id);
+  assert.equal(opening.entry.createdBy.username, 'admin');
+
+  // If opening balances fail validation, the entire system creation rolls back cleanly
+  const beforeLedgers = ledger.listLedgers().length;
+  assert.throws(
+    () =>
+      ledger.createLedgerSystem(
+        {
+          name: 'Broken System',
+          currency: 'USD',
+          accounts: [{ code: '1000', name: 'Cash', type: 'asset' }],
+          openingDate: '2026-07-01',
+          openingBalances: [{ accountCode: '9999', amount: '500' }],
+        },
+        admin
+      ),
+    LedgerError
+  );
+  assert.equal(ledger.listLedgers().length, beforeLedgers);
+
+  db.close();
+});

@@ -9,6 +9,9 @@ export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db'
 
 export const OPENING_EQUITY_CODE = '3900';
 export const DEFAULT_LEDGER_NAME = 'Default';
+export const DEFAULT_CURRENCY = 'USD';
+export const DEFAULT_FISCAL_YEAR_START_MONTH = 1;
+export const DEFAULT_ACCOUNTING_METHOD = 'accrual';
 export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const DEFAULT_TIMEZONE = 'UTC';
@@ -64,6 +67,28 @@ function createIndexes(db) {
     CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
     CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id);
   `);
+}
+
+function ensureLedgerMetadataColumns(db) {
+  const cols = db.prepare('PRAGMA table_info(ledgers)').all();
+  const names = new Set(cols.map((c) => c.name));
+
+  if (!names.has('currency')) {
+    db.exec("ALTER TABLE ledgers ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';");
+  }
+  if (!names.has('fiscal_year_start_month')) {
+    db.exec(
+      'ALTER TABLE ledgers ADD COLUMN fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12);'
+    );
+  }
+  if (!names.has('accounting_method')) {
+    db.exec(
+      "ALTER TABLE ledgers ADD COLUMN accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash'));"
+    );
+  }
+  if (!names.has('description')) {
+    db.exec("ALTER TABLE ledgers ADD COLUMN description TEXT NOT NULL DEFAULT '';");
+  }
 }
 
 function ensureJournalEntryUserColumns(db) {
@@ -167,7 +192,11 @@ function migrateSingleLedgerToMultiLedger(db) {
       CREATE TABLE IF NOT EXISTS ledgers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        currency TEXT NOT NULL DEFAULT 'USD',
+        fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+        accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
     `);
 
@@ -275,7 +304,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
       CREATE TABLE IF NOT EXISTS ledgers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        currency TEXT NOT NULL DEFAULT 'USD',
+        fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
+        accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
       CREATE TABLE IF NOT EXISTS accounts (
@@ -317,6 +350,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   }
 
   ensureAuthTables(db);
+  ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();

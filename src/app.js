@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { DEFAULT_ACCOUNTS } from './db.js';
 import { createLedger, LedgerError } from './ledger.js';
 import {
   createAuth,
@@ -24,6 +25,10 @@ export function createApp(db) {
 
   app.get('/users', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'users.html'));
+  });
+
+  app.get('/systems/new', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'new-system.html'));
   });
 
   function getSessionToken(req) {
@@ -208,15 +213,31 @@ export function createApp(db) {
     res.json({ ledgers: ledger.listLedgers() });
   });
 
+  app.get('/api/ledgers/defaults', requireAuth, (_req, res) => {
+    res.json({
+      defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        isSystem: Boolean(a.isSystem),
+      })),
+    });
+  });
+
   app.post('/api/ledgers', requireAuth, (req, res) => {
-    const created = ledger.createLedgerSystem(req.body ?? {});
+    const created = ledger.createLedgerSystem(req.body ?? {}, req.user);
     audit.record({
       actor: req.user,
       action: 'system.create',
       targetType: 'system',
       targetId: created.id,
       targetLabel: created.name,
-      details: { name: created.name },
+      details: {
+        name: created.name,
+        currency: created.currency,
+        fiscalYearStartMonth: created.fiscalYearStartMonth,
+        accountingMethod: created.accountingMethod,
+      },
     });
     res.status(201).json({
       ledger: created,
