@@ -14,6 +14,8 @@ import {
 let currentUser = null;
 let systemSettings = null;
 let users = [];
+let roles = [];
+let permissionsCatalog = [];
 let auditLogs = [];
 let auditFilter = '';
 
@@ -25,6 +27,9 @@ const ACTION_META = {
   'user.regional_update': { label: 'Regional Settings', badge: 'asset' },
   'user.disable': { label: 'User Disabled', badge: 'expense' },
   'user.enable': { label: 'User Enabled', badge: 'income' },
+  'role.create': { label: 'Role Created', badge: 'income' },
+  'role.update': { label: 'Role Updated', badge: 'asset' },
+  'role.delete': { label: 'Role Deleted', badge: 'expense' },
   'system.create': { label: 'System Created', badge: 'equity' },
   'system.delete': { label: 'System Deleted', badge: 'liability' },
   'system_settings.update': { label: 'System Settings', badge: 'equity' },
@@ -47,10 +52,12 @@ const els = {
   tabs: document.querySelectorAll('[data-settings-tab]'),
   tabBtnSystem: document.getElementById('tab-btn-system'),
   tabBtnUsers: document.getElementById('tab-btn-users'),
+  tabBtnRoles: document.getElementById('tab-btn-roles'),
   tabBtnAudit: document.getElementById('tab-btn-audit'),
   panels: {
     system: document.getElementById('panel-system'),
     users: document.getElementById('panel-users'),
+    roles: document.getElementById('panel-roles'),
     audit: document.getElementById('panel-audit'),
     'my-settings': document.getElementById('panel-my-settings'),
   },
@@ -114,6 +121,7 @@ const els = {
   newUserFamilyWrap: document.getElementById('new-user-family-wrap'),
   newUserOrderWrap: document.getElementById('new-user-order-wrap'),
   newUserMononym: document.getElementById('new-user-mononym'),
+  newUserRole: document.getElementById('new-user-role'),
   newUserTimezone: document.getElementById('new-user-timezone'),
   editUserCard: document.getElementById('edit-user-card'),
   editUserForm: document.getElementById('edit-user-form'),
@@ -136,15 +144,47 @@ const els = {
   editUserTimezone: document.getElementById('edit-user-timezone'),
   cancelEditUserBtn: document.getElementById('cancel-edit-user'),
   usersTbody: document.getElementById('users-tbody'),
-  // Audit (Admin)
+  // Roles & Permissions (RBAC)
+  roleFormHeading: document.getElementById('role-form-heading'),
+  cancelEditRoleBtn: document.getElementById('cancel-edit-role-btn'),
+  roleForm: document.getElementById('role-form'),
+  roleEditKey: document.getElementById('role-edit-key'),
+  roleNameInput: document.getElementById('role-name-input'),
+  roleKeyInput: document.getElementById('role-key-input'),
+  roleCloneSelect: document.getElementById('role-clone-select'),
+  roleDescInput: document.getElementById('role-desc-input'),
+  rolePermissionsGrid: document.getElementById('role-permissions-grid'),
+  saveRoleBtn: document.getElementById('save-role-btn'),
+  resetRoleFormBtn: document.getElementById('reset-role-form-btn'),
+  rolesList: document.getElementById('roles-list'),
+  // Audit (RBAC)
   auditTzLabel: document.getElementById('audit-tz-label'),
   auditFilterBtns: document.querySelectorAll('[data-audit-filter]'),
   refreshAuditBtn: document.getElementById('refresh-audit-btn'),
   auditTbody: document.getElementById('audit-tbody'),
 };
 
-function isAdmin() {
-  return currentUser?.role === 'admin';
+function hasPerm(permission) {
+  return Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission);
+}
+
+function hasAnySettingsAreaAccess() {
+  return (
+    hasPerm('settings.system') ||
+    hasPerm('users.manage') ||
+    hasPerm('roles.manage') ||
+    hasPerm('audit.view')
+  );
+}
+
+function allowedTabs() {
+  const tabs = [];
+  if (hasPerm('settings.system')) tabs.push('system');
+  if (hasPerm('users.manage')) tabs.push('users');
+  if (hasPerm('roles.manage')) tabs.push('roles');
+  if (hasPerm('audit.view')) tabs.push('audit');
+  tabs.push('my-settings');
+  return tabs;
 }
 
 function escapeHtml(text) {
@@ -198,8 +238,8 @@ function activateSettingsTab(tabName) {
   const focusPassword = tabName === 'my-settings-password';
   const normalized =
     tabName === 'my-regional' || tabName === 'my-settings-password' ? 'my-settings' : tabName;
-  const allowed = isAdmin() ? ['system', 'users', 'audit', 'my-settings'] : ['my-settings'];
-  const defaultTab = isAdmin() ? 'system' : 'my-settings';
+  const allowed = allowedTabs();
+  const defaultTab = allowed[0] || 'my-settings';
   const target = allowed.includes(normalized) ? normalized : defaultTab;
 
   for (const btn of els.tabs) {
@@ -369,17 +409,45 @@ function closeEditForm() {
   els.editUserCard.classList.add('hidden');
 }
 
+function roleBadgeClass(roleKey) {
+  if (roleKey === 'admin') return 'equity';
+  if (roleKey === 'controller' || roleKey === 'accountant') return 'income';
+  if (roleKey === 'auditor' || roleKey === 'viewer') return 'liability';
+  return 'asset';
+}
+
+function populateUserRoleSelects() {
+  if (!roles.length) return;
+  const optionsHtml = roles
+    .map(
+      (r) =>
+        `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)}${r.isSystem ? '' : ' (Custom)'}</option>`
+    )
+    .join('');
+
+  if (els.newUserRole) {
+    const prev = els.newUserRole.value || 'bookkeeper';
+    els.newUserRole.innerHTML = optionsHtml;
+    els.newUserRole.value = roles.some((r) => r.key === prev) ? prev : 'bookkeeper';
+  }
+  if (els.editUserRole) {
+    const prev = els.editUserRole.value;
+    els.editUserRole.innerHTML = optionsHtml;
+    if (prev && roles.some((r) => r.key === prev)) {
+      els.editUserRole.value = prev;
+    }
+  }
+}
+
 function renderUsersTable() {
-  if (!isAdmin()) return;
+  if (!hasPerm('users.manage')) return;
   const selfId = currentUser?.id;
   els.usersTbody.innerHTML = users
     .map((u) => {
       const isSelf = u.id === selfId;
       const selfTag = isSelf ? '<span class="badge badge-system">You</span>' : '';
-      const roleBadge =
-        u.role === 'admin'
-          ? '<span class="badge badge-equity">Admin</span>'
-          : '<span class="badge badge-asset">User</span>';
+      const roleLabel = u.roleName || u.role;
+      const roleBadge = `<span class="badge badge-${roleBadgeClass(u.role)}">${escapeHtml(roleLabel)}</span>`;
       const statusBadge = u.isDisabled
         ? '<span class="badge badge-expense">Disabled</span>'
         : '<span class="badge badge-income">Active</span>';
@@ -414,7 +482,125 @@ function renderUsersTable() {
     .join('');
 }
 
-/* ---------------- Audit Trail (Admin) ---------------- */
+/* ---------------- Roles & Permissions (RBAC) ---------------- */
+
+function renderPermissionCheckboxes(selectedPermissions = []) {
+  if (!els.rolePermissionsGrid) return;
+  const selected = new Set(selectedPermissions);
+  const byGroup = new Map();
+  for (const perm of permissionsCatalog) {
+    if (!byGroup.has(perm.group)) byGroup.set(perm.group, []);
+    byGroup.get(perm.group).push(perm);
+  }
+
+  const html = [];
+  for (const [group, items] of byGroup.entries()) {
+    const rows = items
+      .map(
+        (p) => `
+        <label class="perm-check-item">
+          <input
+            type="checkbox"
+            name="rolePermission"
+            value="${escapeHtml(p.key)}"
+            ${selected.has(p.key) ? 'checked' : ''}
+          />
+          <span class="perm-check-label">
+            <strong>${escapeHtml(p.label)}</strong>
+            <span>${escapeHtml(p.description)}</span>
+          </span>
+        </label>
+      `
+      )
+      .join('');
+    html.push(`
+      <div class="perm-group-box">
+        <div class="perm-group-title">${escapeHtml(group)}</div>
+        ${rows}
+      </div>
+    `);
+  }
+  els.rolePermissionsGrid.innerHTML = html.join('');
+}
+
+function populateRoleCloneSelect() {
+  if (!els.roleCloneSelect) return;
+  const opts = ['<option value="">— Blank —</option>'];
+  for (const r of roles) {
+    opts.push(
+      `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)} (${r.permissions.length} perms)</option>`
+    );
+  }
+  els.roleCloneSelect.innerHTML = opts.join('');
+}
+
+function getSelectedRolePermissions() {
+  return [...els.rolePermissionsGrid.querySelectorAll('input[name="rolePermission"]:checked')].map(
+    (el) => el.value
+  );
+}
+
+function resetRoleForm() {
+  els.roleEditKey.value = '';
+  els.roleNameInput.value = '';
+  els.roleKeyInput.value = '';
+  els.roleKeyInput.disabled = false;
+  els.roleDescInput.value = '';
+  if (els.roleCloneSelect) els.roleCloneSelect.value = '';
+  els.roleFormHeading.textContent = 'Create Custom Role';
+  els.saveRoleBtn.textContent = 'Create Custom Role';
+  els.cancelEditRoleBtn.classList.add('hidden');
+  renderPermissionCheckboxes(['ledger.view']);
+}
+
+function renderRolesDirectory() {
+  if (!hasPerm('roles.manage') || !els.rolesList) return;
+  const permLabelMap = new Map(permissionsCatalog.map((p) => [p.key, p.label]));
+
+  els.rolesList.innerHTML = roles
+    .map((role) => {
+      const kindBadge = role.isSystem
+        ? '<span class="badge badge-system">System Role</span>'
+        : '<span class="badge badge-income">Custom Role</span>';
+      const userCountText = `${role.userCount ?? 0} user${role.userCount === 1 ? '' : 's'}`;
+      const pills = role.permissions
+        .map(
+          (k) =>
+            `<span class="perm-pill" title="${escapeHtml(k)}">${escapeHtml(permLabelMap.get(k) || k)}</span>`
+        )
+        .join('');
+      const actions = role.isSystem
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-clone-role="${escapeHtml(role.key)}">Clone as Custom</button>`
+        : `
+          <button type="button" class="btn btn-ghost btn-sm" data-edit-role="${escapeHtml(role.key)}">Edit</button>
+          <button
+            type="button"
+            class="btn-danger-sm"
+            data-delete-role="${escapeHtml(role.key)}"
+            ${role.userCount > 0 ? 'disabled title="Reassign users before deleting this role"' : ''}
+          >Delete</button>
+        `;
+
+      return `
+        <article class="role-card">
+          <div class="role-card-head">
+            <div class="role-card-title">
+              <strong>${escapeHtml(role.name)}</strong>
+              <span class="code muted">${escapeHtml(role.key)}</span>
+              ${kindBadge}
+              <span class="muted" style="font-size: 12px;">· ${escapeHtml(userCountText)}</span>
+            </div>
+            <div class="row-actions">${actions}</div>
+          </div>
+          ${role.description ? `<p class="role-card-desc">${escapeHtml(role.description)}</p>` : ''}
+          <div class="perm-pills">${pills}</div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+/* ---------------- Audit Trail (RBAC) ---------------- */
 
 function summarizeAuditDetails(action, details = {}) {
   if (!details || typeof details !== 'object') return '—';
@@ -424,6 +610,25 @@ function summarizeAuditDetails(action, details = {}) {
     if (details.role) parts.push(`role: ${details.role}`);
     if (details.timezone) parts.push(`timezone: ${details.timezone}`);
     return parts.join('; ') || 'Account created';
+  }
+
+  if (action === 'role.create') {
+    const count = Array.isArray(details.permissions) ? details.permissions.length : 0;
+    return `Created custom role (${count} permission${count === 1 ? '' : 's'})`;
+  }
+  if (action === 'role.delete') {
+    return 'Deleted custom role';
+  }
+  if (action === 'role.update') {
+    if (details.name) parts.push(`name: ${details.name.from} → ${details.name.to}`);
+    if (details.description) parts.push('description updated');
+    if (Array.isArray(details.permissionsAdded) && details.permissionsAdded.length) {
+      parts.push(`added: ${details.permissionsAdded.join(', ')}`);
+    }
+    if (Array.isArray(details.permissionsRemoved) && details.permissionsRemoved.length) {
+      parts.push(`removed: ${details.permissionsRemoved.join(', ')}`);
+    }
+    return parts.join('; ') || 'Role updated';
   }
 
   if (action === 'system.create') {
@@ -525,7 +730,7 @@ function summarizeAuditDetails(action, details = {}) {
 }
 
 function renderAuditTrail() {
-  if (!isAdmin()) return;
+  if (!hasPerm('audit.view')) return;
   const visible = auditFilter
     ? auditLogs.filter((l) => l.targetType === auditFilter)
     : auditLogs;
@@ -629,13 +834,17 @@ function renderHeaderAndRoleAccess() {
   els.userTz.textContent = tz;
   els.auditTzLabel.textContent = tz;
 
-  const admin = isAdmin();
-  els.adminCogIndicator.classList.toggle('hidden', !admin);
-  els.tabBtnSystem.classList.toggle('hidden', !admin);
-  els.tabBtnUsers.classList.toggle('hidden', !admin);
-  els.tabBtnAudit.classList.toggle('hidden', !admin);
+  const canSystem = hasPerm('settings.system');
+  const canUsers = hasPerm('users.manage');
+  const canRoles = hasPerm('roles.manage');
+  const canAudit = hasPerm('audit.view');
+  els.adminCogIndicator.classList.toggle('hidden', !hasAnySettingsAreaAccess());
+  els.tabBtnSystem.classList.toggle('hidden', !canSystem);
+  els.tabBtnUsers.classList.toggle('hidden', !canUsers);
+  els.tabBtnRoles?.classList.toggle('hidden', !canRoles);
+  els.tabBtnAudit.classList.toggle('hidden', !canAudit);
   if (els.defaultPasswordBanner) {
-    const showWarning = admin && Boolean(currentUser.hasDefaultPassword);
+    const showWarning = canUsers && Boolean(currentUser.hasDefaultPassword);
     els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
   }
 
@@ -647,8 +856,8 @@ function renderHeaderAndRoleAccess() {
   els.myFamilyName.value = currentUser.familyName || '';
   els.mySuffix.value = currentUser.suffix || '';
   els.myNameOrder.value = currentUser.nameOrder || 'given_first';
-  els.myRoleBadge.textContent = admin ? 'Admin' : 'User';
-  els.myRoleBadge.className = `badge badge-${admin ? 'equity' : 'asset'}`;
+  els.myRoleBadge.textContent = currentUser.roleName || currentUser.role;
+  els.myRoleBadge.className = `badge badge-${roleBadgeClass(currentUser.role)}`;
   updateMyProfilePreview();
 }
 
@@ -767,10 +976,12 @@ els.myProfileForm.addEventListener('submit', async (e) => {
     currentUser = data.user;
     if (data.auditLogs) auditLogs = data.auditLogs;
     renderHeaderAndRoleAccess();
-    if (isAdmin()) {
+    if (hasPerm('users.manage')) {
       const usersData = await api('/api/users');
       users = usersData.users || [];
       renderUsersTable();
+    }
+    if (hasPerm('audit.view')) {
       renderAuditTrail();
     }
     showFeedback(`Profile updated to "${currentUser.formattedName}".`, 'ok');
@@ -873,10 +1084,12 @@ els.myForm.addEventListener('submit', async (e) => {
     els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);
     populateRegionalSelects(myRefs, currentUser);
     updateMyRegionalPreview();
-    if (isAdmin()) {
+    if (hasPerm('users.manage')) {
       const usersData = await api('/api/users');
       users = usersData.users || [];
       renderUsersTable();
+    }
+    if (hasPerm('audit.view')) {
       renderAuditTrail();
     }
     showFeedback(
@@ -950,10 +1163,15 @@ els.createUserForm.addEventListener('submit', async (e) => {
       els.newUserFamilyWrap,
       els.newUserOrderWrap
     );
+    if (data.roles) {
+      roles = data.roles;
+      populateUserRoleSelects();
+      renderRolesDirectory();
+    }
     renderUsersTable();
     renderAuditTrail();
     showFeedback(
-      `Created user "${data.user.formattedName}" (${data.user.role}, ${data.user.timezone}).`,
+      `Created user "${data.user.formattedName}" (${data.user.roleName || data.user.role}, ${data.user.timezone}).`,
       'ok'
     );
   } catch (err) {
@@ -1050,6 +1268,11 @@ els.editUserForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     users = data.users;
+    if (data.roles) {
+      roles = data.roles;
+      populateUserRoleSelects();
+      renderRolesDirectory();
+    }
     if (data.auditLogs) auditLogs = data.auditLogs;
     if (data.currentUser) {
       currentUser = data.currentUser;
@@ -1059,7 +1282,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
       updateMyRegionalPreview();
     }
     closeEditForm();
-    if (!isAdmin()) {
+    if (!hasPerm('users.manage')) {
       activateSettingsTab('my-settings');
     } else {
       renderUsersTable();
@@ -1068,6 +1291,131 @@ els.editUserForm.addEventListener('submit', async (e) => {
     showFeedback(`Updated "${data.user.displayName}".`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
+  }
+});
+
+// Roles & Permissions Management (RBAC)
+els.roleCloneSelect?.addEventListener('change', () => {
+  const key = els.roleCloneSelect.value;
+  if (!key) {
+    renderPermissionCheckboxes(['ledger.view']);
+    return;
+  }
+  const source = roles.find((r) => r.key === key);
+  if (source) {
+    renderPermissionCheckboxes(source.permissions);
+  }
+});
+
+els.resetRoleFormBtn?.addEventListener('click', resetRoleForm);
+els.cancelEditRoleBtn?.addEventListener('click', resetRoleForm);
+
+els.roleForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideFeedback();
+  const editKey = els.roleEditKey.value.trim();
+  const name = els.roleNameInput.value.trim();
+  const key = els.roleKeyInput.value.trim();
+  const description = els.roleDescInput.value.trim();
+  const permissions = getSelectedRolePermissions();
+
+  if (name.length < 2) {
+    showFeedback('Role name must be at least 2 characters.', 'err');
+    els.roleNameInput.focus();
+    return;
+  }
+  if (!permissions.length) {
+    showFeedback('Select at least one permission for the role.', 'err');
+    return;
+  }
+
+  els.saveRoleBtn.disabled = true;
+  try {
+    const data = editKey
+      ? await api(`/api/roles/${encodeURIComponent(editKey)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name, description, permissions }),
+        })
+      : await api('/api/roles', {
+          method: 'POST',
+          body: JSON.stringify({ key, name, description, permissions }),
+        });
+
+    roles = data.roles || roles;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+    populateUserRoleSelects();
+    populateRoleCloneSelect();
+    renderRolesDirectory();
+    renderAuditTrail();
+    resetRoleForm();
+    showFeedback(
+      editKey
+        ? `Updated custom role "${data.role.name}".`
+        : `Created custom role "${data.role.name}" (${data.role.key}).`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.saveRoleBtn.disabled = false;
+  }
+});
+
+els.rolesList?.addEventListener('click', async (e) => {
+  const cloneBtn = e.target.closest('button[data-clone-role]');
+  if (cloneBtn) {
+    const source = roles.find((r) => r.key === cloneBtn.dataset.cloneRole);
+    if (!source) return;
+    resetRoleForm();
+    els.roleNameInput.value = `${source.name} (Custom)`;
+    els.roleKeyInput.value = `${source.key}_custom`;
+    els.roleDescInput.value = source.description || '';
+    if (els.roleCloneSelect) els.roleCloneSelect.value = source.key;
+    renderPermissionCheckboxes(source.permissions);
+    els.roleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    els.roleNameInput.focus();
+    return;
+  }
+
+  const editBtn = e.target.closest('button[data-edit-role]');
+  if (editBtn) {
+    const target = roles.find((r) => r.key === editBtn.dataset.editRole);
+    if (!target || target.isSystem) return;
+    els.roleEditKey.value = target.key;
+    els.roleNameInput.value = target.name;
+    els.roleKeyInput.value = target.key;
+    els.roleKeyInput.disabled = true;
+    els.roleDescInput.value = target.description || '';
+    if (els.roleCloneSelect) els.roleCloneSelect.value = '';
+    els.roleFormHeading.textContent = `Edit Custom Role: ${target.name}`;
+    els.saveRoleBtn.textContent = 'Save Role Changes';
+    els.cancelEditRoleBtn.classList.remove('hidden');
+    renderPermissionCheckboxes(target.permissions);
+    els.roleForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    els.roleNameInput.focus();
+    return;
+  }
+
+  const delBtn = e.target.closest('button[data-delete-role]');
+  if (delBtn) {
+    const key = delBtn.dataset.deleteRole;
+    const target = roles.find((r) => r.key === key);
+    if (!target || target.isSystem) return;
+    if (!window.confirm(`Delete custom role "${target.name}" (${target.key})?`)) {
+      return;
+    }
+    try {
+      const data = await api(`/api/roles/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      roles = data.roles || [];
+      if (data.auditLogs) auditLogs = data.auditLogs;
+      populateUserRoleSelects();
+      populateRoleCloneSelect();
+      renderRolesDirectory();
+      renderAuditTrail();
+      showFeedback(`Deleted custom role "${target.name}".`, 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
   }
 });
 
@@ -1111,27 +1459,40 @@ async function bootstrap() {
     populateRegionalSelects(myRefs, currentUser);
     updateMyRegionalPreview();
 
-    if (isAdmin()) {
+    const rolesData = await api('/api/roles');
+    roles = rolesData.roles || [];
+    permissionsCatalog = rolesData.permissions || [];
+    populateUserRoleSelects();
+    populateRoleCloneSelect();
+
+    if (hasPerm('settings.system')) {
       populateRegionalSelects(sysRefs, systemSettings);
       updateSystemPreview();
+    }
 
+    if (hasPerm('users.manage')) {
       els.newUserTimezone.innerHTML =
         `<option value="">Use System Default (${escapeHtml(systemSettings.timezone)})</option>` +
         buildTimezoneOptionsHtml('');
       els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml('UTC');
-
-      const [usersData, auditData] = await Promise.all([
-        api('/api/users'),
-        api('/api/audit-logs?limit=100'),
-      ]);
+      const usersData = await api('/api/users');
       users = usersData.users || [];
-      auditLogs = auditData.logs || [];
       renderUsersTable();
+    }
+
+    if (hasPerm('roles.manage')) {
+      resetRoleForm();
+      renderRolesDirectory();
+    }
+
+    if (hasPerm('audit.view')) {
+      const auditData = await api('/api/audit-logs?limit=100');
+      auditLogs = auditData.logs || [];
       renderAuditTrail();
     }
 
     const hashTab = window.location.hash.replace(/^#/, '');
-    const initialTab = hashTab || (isAdmin() ? 'system' : 'my-settings');
+    const initialTab = hashTab || allowedTabs()[0] || 'my-settings';
     activateSettingsTab(initialTab);
     els.pageView.classList.remove('hidden');
   } catch (err) {

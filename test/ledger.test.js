@@ -631,7 +631,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     password: 'password123',
   });
   assert.equal(auth.hasUsers(), true);
-  assert.equal(reg.user.role, 'user');
+  assert.equal(reg.user.role, 'bookkeeper');
   assert.equal(auth.getSessionUser(reg.token)?.username, 'chris@example.com');
 
   // Case-insensitive duplicate rejected
@@ -750,7 +750,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     });
     assert.equal(createRes.status, 201);
     const { user: createdUser, users } = await createRes.json();
-    assert.equal(createdUser.role, 'user');
+    assert.equal(createdUser.role, 'bookkeeper');
     assert.equal(createdUser.isDisabled, false);
     assert.equal(users.length, 2);
 
@@ -908,7 +908,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
   );
   assert.equal(updated.timezone, 'America/New_York');
   assert.deepEqual(changes.timezone, { from: 'Australia/Sydney', to: 'America/New_York' });
-  assert.deepEqual(changes.role, { from: 'user', to: 'admin' });
+  assert.deepEqual(changes.role, { from: 'bookkeeper', to: 'admin' });
 
   const entry = audit.record({
     actor: { id: 1, username: 'admin', timezone: 'Australia/Sydney' },
@@ -1366,7 +1366,7 @@ test('users can update their own display name and password without modifying use
   assert.equal(updated.suffix, 'PhD');
   assert.equal(updated.formattedName, 'Dr Christopher James Arthur Sherlock PhD');
   assert.equal(updated.username, 'alex');
-  assert.equal(updated.role, 'user');
+  assert.equal(updated.role, 'bookkeeper');
   assert.equal(updated.isDisabled, false);
 
   // Religious title + mononym + post-nominal (e.g. Br. Francis OFS)
@@ -1827,6 +1827,213 @@ test('period locking blocks backdated mutations and year-end close rolls net inc
   const retained2 = summary2.accounts.find((a) => a.code === '3200');
   assert.equal(retained2.balanceCents, 500000);
   assert.equal(ledger.listFiscalCloses(sys.id).length, 2);
+
+  db.close();
+});
+
+test('RBAC provides predefined accounting-industry roles, separation of duties, and custom role management', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+
+  // 1. All 7 predefined accounting-industry roles are seeded automatically
+  const allRoles = auth.listRoles();
+  assert.deepEqual(
+    allRoles.map((r) => r.key),
+    ['admin', 'controller', 'accountant', 'bookkeeper', 'clerk', 'auditor', 'viewer']
+  );
+  assert.ok(allRoles.every((r) => r.isSystem === true));
+
+  const controller = auth.createUser({
+    username: 'ctrl',
+    givenName: 'Morgan',
+    familyName: 'Reid',
+    password: 'password123',
+    role: 'controller',
+  });
+  const accountant = auth.createUser({
+    username: 'cpa',
+    givenName: 'Priya',
+    familyName: 'Patel',
+    password: 'password123',
+    role: 'accountant',
+  });
+  const bookkeeper = auth.createUser({
+    username: 'bkpr',
+    givenName: 'Sam',
+    familyName: 'Chen',
+    password: 'password123',
+    role: 'bookkeeper',
+  });
+  const clerk = auth.createUser({
+    username: 'clk',
+    givenName: 'Alex',
+    familyName: 'Kim',
+    password: 'password123',
+    role: 'clerk',
+  });
+  const auditor = auth.createUser({
+    username: 'aud',
+    givenName: 'Elena',
+    familyName: 'Rossi',
+    password: 'password123',
+    role: 'auditor',
+  });
+  const viewer = auth.createUser({
+    username: 'exec',
+    givenName: 'David',
+    familyName: 'Park',
+    password: 'password123',
+    role: 'viewer',
+  });
+
+  // Separation of duties checks on permission arrays
+  assert.ok(controller.permissions.includes('period.close_year'));
+  assert.ok(controller.permissions.includes('audit.view'));
+  assert.ok(!controller.permissions.includes('users.manage'));
+  assert.ok(!controller.permissions.includes('roles.manage'));
+  assert.ok(!controller.permissions.includes('settings.system'));
+
+  assert.deepEqual(auditor.permissions, ['ledger.view', 'audit.view']);
+  assert.deepEqual(viewer.permissions, ['ledger.view']);
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const expense = ledger.listAccounts().find((a) => a.code === '5000');
+
+  // 2. Read-only roles (Auditor & Viewer) cannot post transactions
+  for (const readOnlyUser of [auditor, viewer]) {
+    assert.throws(
+      () =>
+        ledger.createJournalEntry(
+          {
+            entryDate: '2026-11-29',
+            description: 'Blocked',
+            lines: [
+              { accountId: expense.id, debit: '10.00' },
+              { accountId: checking.id, credit: '10.00' },
+            ],
+          },
+          undefined,
+          readOnlyUser
+        ),
+      (err) => err instanceof LedgerError && err.status === 403
+    );
+  }
+
+  // 3. Maker-checker: Accounting Clerk can post transactions, but CANNOT void them
+  const clerkEntry = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-29',
+      description: 'Clerk entered stationery',
+      lines: [
+        { accountId: expense.id, debit: '45.00' },
+        { accountId: checking.id, credit: '45.00' },
+      ],
+    },
+    undefined,
+    clerk
+  );
+  assert.throws(
+    () => ledger.voidJournalEntry(clerkEntry.id, { reason: 'Oops' }, undefined, clerk),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // Bookkeeper CAN void the clerk's entry, but CANNOT set opening balances or lock periods
+  const voided = ledger.voidJournalEntry(
+    clerkEntry.id,
+    { reason: 'Duplicate receipt' },
+    undefined,
+    bookkeeper
+  );
+  assert.equal(voided.originalEntry.isVoided, true);
+  assert.throws(
+    () =>
+      ledger.saveOpeningBalances(
+        { entryDate: '2026-01-01', balances: [{ accountId: checking.id, amount: '100' }] },
+        undefined,
+        bookkeeper
+      ),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+  assert.throws(
+    () => ledger.setPeriodLock(undefined, { lockThroughDate: '2026-06-30' }, bookkeeper),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // 4. Senior Accountant CAN set opening balances & lock periods, but CANNOT close fiscal year
+  ledger.saveOpeningBalances(
+    { entryDate: '2026-01-01', balances: [{ accountId: checking.id, amount: '500' }] },
+    undefined,
+    accountant
+  );
+  ledger.setPeriodLock(undefined, { lockThroughDate: '2026-03-31' }, accountant);
+  assert.throws(
+    () => ledger.closeFiscalYear(undefined, {}, accountant),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // 5. Financial Controller CAN create systems with opening balances AND execute year-end close
+  const ctrlSys = ledger.createLedgerSystem(
+    {
+      name: 'Controller Division',
+      currency: 'AUD',
+      fiscalYearStart: '2025-07-01',
+      fiscalYearEnd: '2026-06-30',
+      openingDate: '2025-07-01',
+      openingBalances: [{ accountCode: '1100', balanceCents: 100000 }],
+    },
+    controller
+  );
+  const closed = ledger.closeFiscalYear(ctrlSys.id, {}, controller);
+  assert.equal(closed.activeLedger.lockThroughDate, '2026-06-30T00:00:00.000Z');
+
+  // 6. Custom role CRUD, immutability of system roles, and delete guard while assigned
+  const custom = auth.createRole({
+    key: 'treasurer',
+    name: 'Treasury Analyst',
+    description: 'Views books, posts entries, and locks periods',
+    permissions: ['ledger.view', 'journal.create', 'period.lock'],
+  });
+  assert.equal(custom.isSystem, false);
+  assert.deepEqual(custom.permissions, ['ledger.view', 'journal.create', 'period.lock']);
+
+  const treasurerUser = auth.createUser({
+    username: 'treas',
+    givenName: 'Taylor',
+    familyName: 'Ng',
+    password: 'password123',
+    role: 'treasurer',
+  });
+  assert.equal(treasurerUser.roleName, 'Treasury Analyst');
+  assert.deepEqual(treasurerUser.permissions, ['ledger.view', 'journal.create', 'period.lock']);
+
+  // Cannot edit or delete predefined system roles
+  assert.throws(
+    () => auth.updateRoleWithDiff('auditor', { name: 'Hacked Auditor' }),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+  assert.throws(
+    () => auth.deleteRole('auditor'),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Update custom role permissions with accurate diff
+  const { role: updatedCustom, changes: roleChanges } = auth.updateRoleWithDiff('treasurer', {
+    permissions: ['ledger.view', 'journal.create', 'journal.void'],
+  });
+  assert.deepEqual(roleChanges.permissionsAdded, ['journal.void']);
+  assert.deepEqual(roleChanges.permissionsRemoved, ['period.lock']);
+  assert.deepEqual(updatedCustom.permissions, ['ledger.view', 'journal.create', 'journal.void']);
+
+  // Cannot delete custom role while a user is assigned (409)
+  assert.throws(
+    () => auth.deleteRole('treasurer'),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // Reassign user, then custom role deletes cleanly
+  auth.updateUserWithDiff(treasurerUser.id, { role: 'bookkeeper' }, 1);
+  assert.equal(auth.deleteRole('treasurer').deletedKey, 'treasurer');
 
   db.close();
 });

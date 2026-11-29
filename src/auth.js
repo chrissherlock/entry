@@ -2,13 +2,45 @@ import crypto from 'node:crypto';
 import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
+import {
+  DEFAULT_USER_ROLE,
+  LEGACY_ROLE_ALIASES,
+  normalizePermissionsList,
+  PERMISSIONS,
+  PREDEFINED_ROLES,
+} from './permissions.js';
 import { COUNTRY_PRESETS, DATE_FORMATS, TIME_FORMATS } from '../public/regional.js';
 
-export { hashPassword, verifyPassword };
+export { hashPassword, verifyPassword, PERMISSIONS, PREDEFINED_ROLES };
 export const SESSION_COOKIE_NAME = 'entry_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-export const USER_ROLES = ['admin', 'user'];
+export const USER_ROLES = PREDEFINED_ROLES.map((r) => r.key);
 export const NAME_ORDERS = ['given_first', 'family_first'];
+
+const PREDEFINED_ROLE_ORDER = new Map(PREDEFINED_ROLES.map((r, i) => [r.key, i]));
+
+function parseRolePermissions(jsonStr) {
+  try {
+    const parsed = JSON.parse(jsonStr || '[]');
+    return normalizePermissionsList(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function mapRoleRow(row) {
+  if (!row) return null;
+  return {
+    key: row.key,
+    name: row.name,
+    description: row.description || '',
+    isSystem: Boolean(row.isSystem),
+    permissions: parseRolePermissions(row.permissionsJson),
+    userCount: row.userCount !== undefined ? Number(row.userCount) : undefined,
+    createdAt: normalizeUtcTimestamp(row.createdAt),
+    updatedAt: normalizeUtcTimestamp(row.updatedAt),
+  };
+}
 
 export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -190,6 +222,11 @@ function mapUser(row, sysSettings) {
       fallbackUsername: row.fullName || row.username,
     });
 
+  const roleKey = row.role || DEFAULT_USER_ROLE;
+  const permissions = row.rolePermissionsJson
+    ? parseRolePermissions(row.rolePermissionsJson)
+    : [];
+
   return {
     id: Number(row.id),
     username: row.username,
@@ -203,7 +240,10 @@ function mapUser(row, sysSettings) {
     fullName: fullNameWithoutTitle,
     formattedName,
     displayName: formattedName,
-    role: row.role || 'user',
+    role: roleKey,
+    roleName: row.roleName || roleKey,
+    roleIsSystem: row.roleIsSystem !== undefined ? Boolean(row.roleIsSystem) : true,
+    permissions,
     isDisabled: Boolean(row.isDisabled),
     hasDefaultPassword: Boolean(row.hasDefaultPassword),
     useSystemRegional,
@@ -308,15 +348,180 @@ function validatePassword(password) {
   return password;
 }
 
-function validateRole(role) {
-  const clean = typeof role === 'string' ? role.trim().toLowerCase() : '';
-  if (!USER_ROLES.includes(clean)) {
-    throw new LedgerError(`Role must be one of: ${USER_ROLES.join(', ')}.`);
+function validateRoleKeyFormat(key) {
+  const clean = typeof key === 'string' ? key.trim().toLowerCase() : '';
+  if (!/^[a-z][a-z0-9_-]{1,31}$/.test(clean)) {
+    throw new LedgerError(
+      'Role key must be 2–32 lowercase characters starting with a letter (a-z, 0-9, -, _).'
+    );
   }
   return clean;
 }
 
 export function createAuth(db) {
+  const selectRoleByKey = db.prepare(`
+    SELECT
+      r.key,
+      r.name,
+      r.description,
+      r.is_system AS isSystem,
+      r.permissions_json AS permissionsJson,
+      r.created_at AS createdAt,
+      r.updated_at AS updatedAt,
+      (SELECT COUNT(*) FROM users u WHERE u.role = r.key) AS userCount
+    FROM roles r
+    WHERE r.key = ?
+  `);
+
+  const selectAllRoles = db.prepare(`
+    SELECT
+      r.key,
+      r.name,
+      r.description,
+      r.is_system AS isSystem,
+      r.permissions_json AS permissionsJson,
+      r.created_at AS createdAt,
+      r.updated_at AS updatedAt,
+      (SELECT COUNT(*) FROM users u WHERE u.role = r.key) AS userCount
+    FROM roles r
+  `);
+
+  function listRoles() {
+    const roles = selectAllRoles.all().map(mapRoleRow);
+    return roles.sort((a, b) => {
+      if (a.isSystem && !b.isSystem) return -1;
+      if (!a.isSystem && b.isSystem) return 1;
+      if (a.isSystem && b.isSystem) {
+        return (PREDEFINED_ROLE_ORDER.get(a.key) ?? 99) - (PREDEFINED_ROLE_ORDER.get(b.key) ?? 99);
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  function getRole(key) {
+    const clean = typeof key === 'string' ? key.trim().toLowerCase() : '';
+    if (!clean) return null;
+    return mapRoleRow(selectRoleByKey.get(clean));
+  }
+
+  function validateRole(role) {
+    const raw = typeof role === 'string' ? role.trim().toLowerCase() : '';
+    const mapped = LEGACY_ROLE_ALIASES[raw] || raw;
+    if (!mapped) {
+      throw new LedgerError('Role is required.');
+    }
+    const existing = selectRoleByKey.get(mapped);
+    if (!existing) {
+      const validKeys = listRoles().map((r) => r.key).join(', ');
+      throw new LedgerError(`Unknown role "${role}". Available roles: ${validKeys}.`);
+    }
+    return existing.key;
+  }
+
+  function createRole({ key, name, description = '', permissions = [] } = {}) {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    if (cleanName.length < 2 || cleanName.length > 60) {
+      throw new LedgerError('Role name must be 2–60 characters long.');
+    }
+    const derivedKey =
+      typeof key === 'string' && key.trim()
+        ? key
+        : cleanName
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+    const cleanKey = validateRoleKeyFormat(derivedKey);
+    const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 300) : '';
+    const cleanPerms = normalizePermissionsList(permissions);
+    if (cleanPerms.length === 0) {
+      throw new LedgerError('Select at least one permission for the custom role.');
+    }
+
+    if (selectRoleByKey.get(cleanKey)) {
+      throw new LedgerError(`A role with key "${cleanKey}" already exists.`, 409);
+    }
+
+    const now = utcNowIso();
+    db.prepare(`
+      INSERT INTO roles (key, name, description, is_system, permissions_json, created_at, updated_at)
+      VALUES (?, ?, ?, 0, ?, ?, ?)
+    `).run(cleanKey, cleanName, cleanDesc, JSON.stringify(cleanPerms), now, now);
+
+    return getRole(cleanKey);
+  }
+
+  function updateRoleWithDiff(key, updates = {}) {
+    const cleanKey = typeof key === 'string' ? key.trim().toLowerCase() : '';
+    const existing = getRole(cleanKey);
+    if (!existing) {
+      throw new LedgerError('Role not found.', 404);
+    }
+    if (existing.isSystem) {
+      throw new LedgerError(
+        'Predefined system roles cannot be modified. Create a custom role instead.',
+        400
+      );
+    }
+
+    const nextName =
+      updates.name !== undefined ? String(updates.name).trim() : existing.name;
+    if (nextName.length < 2 || nextName.length > 60) {
+      throw new LedgerError('Role name must be 2–60 characters long.');
+    }
+    const nextDesc =
+      updates.description !== undefined
+        ? String(updates.description).trim().slice(0, 300)
+        : existing.description;
+    const nextPerms =
+      updates.permissions !== undefined
+        ? normalizePermissionsList(updates.permissions)
+        : existing.permissions;
+    if (nextPerms.length === 0) {
+      throw new LedgerError('Select at least one permission for the custom role.');
+    }
+
+    const changes = {};
+    if (nextName !== existing.name) {
+      changes.name = { from: existing.name, to: nextName };
+    }
+    if (nextDesc !== existing.description) {
+      changes.description = { from: existing.description || '(none)', to: nextDesc || '(none)' };
+    }
+    const prevSet = new Set(existing.permissions);
+    const nextSet = new Set(nextPerms);
+    const added = nextPerms.filter((p) => !prevSet.has(p));
+    const removed = existing.permissions.filter((p) => !nextSet.has(p));
+    if (added.length > 0) changes.permissionsAdded = added;
+    if (removed.length > 0) changes.permissionsRemoved = removed;
+
+    db.prepare(`
+      UPDATE roles
+      SET name = ?, description = ?, permissions_json = ?, updated_at = ?
+      WHERE key = ?
+    `).run(nextName, nextDesc, JSON.stringify(nextPerms), utcNowIso(), existing.key);
+
+    return { role: getRole(existing.key), changes };
+  }
+
+  function deleteRole(key) {
+    const cleanKey = typeof key === 'string' ? key.trim().toLowerCase() : '';
+    const existing = getRole(cleanKey);
+    if (!existing) {
+      throw new LedgerError('Role not found.', 404);
+    }
+    if (existing.isSystem) {
+      throw new LedgerError('Predefined system roles cannot be deleted.', 400);
+    }
+    if (existing.userCount > 0) {
+      throw new LedgerError(
+        `Cannot delete "${existing.name}" because ${existing.userCount} user(s) are assigned to it. Reassign those users first.`,
+        409
+      );
+    }
+
+    db.prepare('DELETE FROM roles WHERE key = ?').run(existing.key);
+    return { deletedKey: existing.key, deletedName: existing.name };
+  }
   const selectSystemSettings = db.prepare(`
     SELECT
       country,
@@ -341,87 +546,99 @@ export function createAuth(db) {
 
   const selectUserById = db.prepare(`
     SELECT
-      id,
-      username,
-      title,
-      given_name AS givenName,
-      middle_names AS middleNames,
-      family_name AS familyName,
-      suffix,
-      is_mononym AS isMononym,
-      name_order AS nameOrder,
-      full_name AS fullName,
-      display_name AS displayName,
-      role,
-      is_disabled AS isDisabled,
-      has_default_password AS hasDefaultPassword,
-      use_system_regional AS useSystemRegional,
-      country,
-      timezone,
-      locale,
-      date_format AS dateFormat,
-      time_format AS timeFormat,
-      default_currency AS defaultCurrency,
-      created_at AS createdAt
-    FROM users
-    WHERE id = ?
+      u.id,
+      u.username,
+      u.title,
+      u.given_name AS givenName,
+      u.middle_names AS middleNames,
+      u.family_name AS familyName,
+      u.suffix,
+      u.is_mononym AS isMononym,
+      u.name_order AS nameOrder,
+      u.full_name AS fullName,
+      u.display_name AS displayName,
+      u.role,
+      r.name AS roleName,
+      r.is_system AS roleIsSystem,
+      r.permissions_json AS rolePermissionsJson,
+      u.is_disabled AS isDisabled,
+      u.has_default_password AS hasDefaultPassword,
+      u.use_system_regional AS useSystemRegional,
+      u.country,
+      u.timezone,
+      u.locale,
+      u.date_format AS dateFormat,
+      u.time_format AS timeFormat,
+      u.default_currency AS defaultCurrency,
+      u.created_at AS createdAt
+    FROM users u
+    LEFT JOIN roles r ON r.key = u.role
+    WHERE u.id = ?
   `);
 
   const selectUserByUsername = db.prepare(`
     SELECT
-      id,
-      username,
-      title,
-      given_name AS givenName,
-      middle_names AS middleNames,
-      family_name AS familyName,
-      suffix,
-      is_mononym AS isMononym,
-      name_order AS nameOrder,
-      full_name AS fullName,
-      display_name AS displayName,
-      password_hash AS passwordHash,
-      role,
-      is_disabled AS isDisabled,
-      has_default_password AS hasDefaultPassword,
-      use_system_regional AS useSystemRegional,
-      country,
-      timezone,
-      locale,
-      date_format AS dateFormat,
-      time_format AS timeFormat,
-      default_currency AS defaultCurrency,
-      created_at AS createdAt
-    FROM users
-    WHERE username = ?
+      u.id,
+      u.username,
+      u.title,
+      u.given_name AS givenName,
+      u.middle_names AS middleNames,
+      u.family_name AS familyName,
+      u.suffix,
+      u.is_mononym AS isMononym,
+      u.name_order AS nameOrder,
+      u.full_name AS fullName,
+      u.display_name AS displayName,
+      u.password_hash AS passwordHash,
+      u.role,
+      r.name AS roleName,
+      r.is_system AS roleIsSystem,
+      r.permissions_json AS rolePermissionsJson,
+      u.is_disabled AS isDisabled,
+      u.has_default_password AS hasDefaultPassword,
+      u.use_system_regional AS useSystemRegional,
+      u.country,
+      u.timezone,
+      u.locale,
+      u.date_format AS dateFormat,
+      u.time_format AS timeFormat,
+      u.default_currency AS defaultCurrency,
+      u.created_at AS createdAt
+    FROM users u
+    LEFT JOIN roles r ON r.key = u.role
+    WHERE u.username = ?
   `);
 
   const selectAllUsers = db.prepare(`
     SELECT
-      id,
-      username,
-      title,
-      given_name AS givenName,
-      middle_names AS middleNames,
-      family_name AS familyName,
-      suffix,
-      is_mononym AS isMononym,
-      name_order AS nameOrder,
-      full_name AS fullName,
-      display_name AS displayName,
-      role,
-      is_disabled AS isDisabled,
-      has_default_password AS hasDefaultPassword,
-      use_system_regional AS useSystemRegional,
-      country,
-      timezone,
-      locale,
-      date_format AS dateFormat,
-      time_format AS timeFormat,
-      default_currency AS defaultCurrency,
-      created_at AS createdAt
-    FROM users
-    ORDER BY id ASC
+      u.id,
+      u.username,
+      u.title,
+      u.given_name AS givenName,
+      u.middle_names AS middleNames,
+      u.family_name AS familyName,
+      u.suffix,
+      u.is_mononym AS isMononym,
+      u.name_order AS nameOrder,
+      u.full_name AS fullName,
+      u.display_name AS displayName,
+      u.role,
+      r.name AS roleName,
+      r.is_system AS roleIsSystem,
+      r.permissions_json AS rolePermissionsJson,
+      u.is_disabled AS isDisabled,
+      u.has_default_password AS hasDefaultPassword,
+      u.use_system_regional AS useSystemRegional,
+      u.country,
+      u.timezone,
+      u.locale,
+      u.date_format AS dateFormat,
+      u.time_format AS timeFormat,
+      u.default_currency AS defaultCurrency,
+      u.created_at AS createdAt
+    FROM users u
+    LEFT JOIN roles r ON r.key = u.role
+    ORDER BY u.id ASC
   `);
 
   const selectSessionWithUser = db.prepare(`
@@ -440,6 +657,9 @@ export function createAuth(db) {
       u.full_name AS fullName,
       u.display_name AS displayName,
       u.role,
+      r.name AS roleName,
+      r.is_system AS roleIsSystem,
+      r.permissions_json AS rolePermissionsJson,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.use_system_regional AS useSystemRegional,
@@ -452,6 +672,7 @@ export function createAuth(db) {
       u.created_at AS createdAt
     FROM sessions s
     JOIN users u ON u.id = s.user_id
+    LEFT JOIN roles r ON r.key = u.role
     WHERE s.token_hash = ?
   `);
 
@@ -542,7 +763,7 @@ export function createAuth(db) {
   }
 
   function register(params) {
-    const role = hasUsers() ? 'user' : 'admin';
+    const role = hasUsers() ? DEFAULT_USER_ROLE : 'admin';
     const user = insertUserRecord({ ...params, role });
     const session = createSession(user.id);
     return { user, ...session };
@@ -597,7 +818,7 @@ export function createAuth(db) {
   }
 
   function createUser(params = {}) {
-    return insertUserRecord({ role: 'user', ...params });
+    return insertUserRecord({ role: DEFAULT_USER_ROLE, ...params });
   }
 
   function updateUserWithDiff(targetUserId, updates = {}, actingUserId = null) {
@@ -1075,6 +1296,11 @@ export function createAuth(db) {
     createUser,
     updateUser,
     updateUserWithDiff,
+    listRoles,
+    getRole,
+    createRole,
+    updateRoleWithDiff,
+    deleteRole,
     getSystemSettings,
     updateSystemSettingsWithDiff,
     updateUserRegionalSettings,

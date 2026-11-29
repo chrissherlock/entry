@@ -1,0 +1,200 @@
+export const PERMISSIONS = [
+  // Ledger & Transactions
+  {
+    key: 'ledger.view',
+    group: 'Ledger & Transactions',
+    label: 'View Books & Reports',
+    description: 'View bookkeeping systems, balances, Chart of Accounts, and Journal Ledger.',
+  },
+  {
+    key: 'journal.create',
+    group: 'Ledger & Transactions',
+    label: 'Post Transactions',
+    description: 'Record expenses, income, transfers, and multi-line journal entries.',
+  },
+  {
+    key: 'journal.void',
+    group: 'Ledger & Transactions',
+    label: 'Void / Reverse Entries',
+    description: 'Void posted journal entries by posting equal and opposite reversing entries.',
+  },
+  // Chart of Accounts & Opening Balances
+  {
+    key: 'accounts.manage',
+    group: 'Chart of Accounts',
+    label: 'Manage Chart of Accounts',
+    description: 'Add new accounts and delete unused non-system accounts.',
+  },
+  {
+    key: 'opening_balances.manage',
+    group: 'Chart of Accounts',
+    label: 'Manage Opening Balances',
+    description: 'Set, edit, or clear opening balances for a bookkeeping system.',
+  },
+  // Period Controls & Year-End Close
+  {
+    key: 'period.lock',
+    group: 'Period Controls',
+    label: 'Lock / Unlock Periods',
+    description: 'Lock or unlock accounting periods to prevent backdated edits.',
+  },
+  {
+    key: 'period.close_year',
+    group: 'Period Controls',
+    label: 'Year-End Close',
+    description: 'Preview and close fiscal years, rolling Net Income into Retained Earnings.',
+  },
+  // Bookkeeping Systems
+  {
+    key: 'systems.create',
+    group: 'Bookkeeping Systems',
+    label: 'Create Systems',
+    description: 'Create new bookkeeping systems via the Setup Wizard.',
+  },
+  {
+    key: 'systems.delete',
+    group: 'Bookkeeping Systems',
+    label: 'Delete Systems',
+    description: 'Permanently delete secondary bookkeeping systems.',
+  },
+  // Audit & Compliance
+  {
+    key: 'audit.view',
+    group: 'Audit & Compliance',
+    label: 'View Audit Trail',
+    description: 'Inspect immutable system, user, period, and journal audit logs.',
+  },
+  // Administration
+  {
+    key: 'users.manage',
+    group: 'Administration',
+    label: 'Manage Users',
+    description: 'Create, edit, disable/enable users, assign roles, and reset passwords.',
+  },
+  {
+    key: 'roles.manage',
+    group: 'Administration',
+    label: 'Manage Roles & Permissions',
+    description: 'Create, edit, and delete custom RBAC roles and inspect system roles.',
+  },
+  {
+    key: 'settings.system',
+    group: 'Administration',
+    label: 'Manage System Settings',
+    description: 'Configure global default country, timezone, locale, date/time format, and currency.',
+  },
+];
+
+export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
+export const PERMISSION_SET = new Set(ALL_PERMISSION_KEYS);
+
+export const PREDEFINED_ROLES = [
+  {
+    key: 'admin',
+    name: 'System Administrator',
+    description:
+      'Unrestricted access to all accounting, period control, audit, user, role, and system administration capabilities.',
+    isSystem: true,
+    permissions: [...ALL_PERMISSION_KEYS],
+  },
+  {
+    key: 'controller',
+    name: 'Financial Controller',
+    description:
+      'Full accounting oversight including Chart of Accounts, opening balances, period locking, year-end close, system management, and audit review—separated from IT user/role administration.',
+    isSystem: true,
+    permissions: [
+      'ledger.view',
+      'journal.create',
+      'journal.void',
+      'accounts.manage',
+      'opening_balances.manage',
+      'period.lock',
+      'period.close_year',
+      'systems.create',
+      'systems.delete',
+      'audit.view',
+    ],
+  },
+  {
+    key: 'accountant',
+    name: 'Senior Accountant (CPA / CA)',
+    description:
+      'Full day-to-day and period accounting: post/void entries, manage Chart of Accounts, set opening balances, lock periods, and review the Audit Trail. Cannot execute year-end close or delete systems.',
+    isSystem: true,
+    permissions: [
+      'ledger.view',
+      'journal.create',
+      'journal.void',
+      'accounts.manage',
+      'opening_balances.manage',
+      'period.lock',
+      'audit.view',
+    ],
+  },
+  {
+    key: 'bookkeeper',
+    name: 'Bookkeeper',
+    description:
+      'Operational bookkeeping: view books, post transactions, and void erroneous entries via reversing entries. Cannot modify Chart of Accounts, opening balances, or period locks.',
+    isSystem: true,
+    permissions: ['ledger.view', 'journal.create', 'journal.void'],
+  },
+  {
+    key: 'clerk',
+    name: 'Accounting Clerk',
+    description:
+      'Maker-checker data entry role: view books and record new transactions, but cannot void posted entries or alter accounts, opening balances, or periods.',
+    isSystem: true,
+    permissions: ['ledger.view', 'journal.create'],
+  },
+  {
+    key: 'auditor',
+    name: 'Auditor (Read-Only)',
+    description:
+      'Independent internal/external audit role: read-only access to all books, accounts, journal entries, and the complete Audit Trail with zero write permissions.',
+    isSystem: true,
+    permissions: ['ledger.view', 'audit.view'],
+  },
+  {
+    key: 'viewer',
+    name: 'Executive Viewer (Read-Only)',
+    description:
+      'Read-only financial visibility for executives, board members, or stakeholders without access to write operations or the internal Audit Trail.',
+    isSystem: true,
+    permissions: ['ledger.view'],
+  },
+];
+
+export const DEFAULT_USER_ROLE = 'bookkeeper';
+export const LEGACY_ROLE_ALIASES = {
+  user: DEFAULT_USER_ROLE,
+};
+
+export function normalizePermissionsList(input) {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+  const seen = new Set();
+  const clean = [];
+  for (const raw of input) {
+    const key = typeof raw === 'string' ? raw.trim() : '';
+    if (PERMISSION_SET.has(key) && !seen.has(key)) {
+      seen.add(key);
+      clean.push(key);
+    }
+  }
+  return clean;
+}
+
+export function actorHasPermission(actor, permission) {
+  if (!actor) return true; // internal/system call without user context
+  if (Array.isArray(actor.permissions)) {
+    return actor.permissions.includes(permission);
+  }
+  if (actor.role === 'admin') {
+    return true;
+  }
+  const predefined = PREDEFINED_ROLES.find((r) => r.key === actor.role);
+  return predefined ? predefined.permissions.includes(permission) : false;
+}

@@ -82,6 +82,15 @@
             class="tab hidden"
             role="tab"
             aria-selected="false"
+            data-settings-tab="roles"
+            id="tab-btn-roles"
+          >
+            Roles &amp; Permissions
+          </button>
+          <button
+            class="tab hidden"
+            role="tab"
+            aria-selected="false"
             data-settings-tab="audit"
             id="tab-btn-audit"
           >
@@ -433,12 +442,98 @@
           </div>
         </section>
 
-        <!-- TAB 3: Admin Audit Trail (Admins Only) -->
+        <!-- TAB 3: Roles & Permissions (RBAC) -->
+        <section id="panel-roles" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="role-form-heading">Create Custom Role</h2>
+                <p class="muted">
+                  Predefined accounting-industry roles are locked to maintain reliable separation of
+                  duties. Create custom roles by picking permissions below or cloning a predefined
+                  role.
+                </p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="cancel-edit-role-btn">
+                Cancel Edit
+              </button>
+            </div>
+
+            <form id="role-form" novalidate>
+              <input type="hidden" id="role-edit-key" value="" />
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="role-name-input">Role Name</label>
+                  <input
+                    id="role-name-input"
+                    type="text"
+                    maxlength="60"
+                    placeholder="e.g. Accounts Payable Specialist"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="role-key-input">Role Key</label>
+                  <input
+                    id="role-key-input"
+                    type="text"
+                    maxlength="32"
+                    placeholder="e.g. ap_specialist"
+                  />
+                </div>
+                <div class="field">
+                  <label for="role-clone-select">Start from Preset</label>
+                  <select id="role-clone-select">
+                    <option value="">— Blank —</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="role-desc-input">Description (optional)</label>
+                  <input
+                    id="role-desc-input"
+                    type="text"
+                    maxlength="300"
+                    placeholder="Describe this role's accounting responsibilities and boundaries"
+                  />
+                </div>
+              </div>
+
+              <div id="role-permissions-grid" class="perm-groups-grid"></div>
+
+              <div class="actions" style="margin-top: 14px;">
+                <button type="submit" class="btn btn-primary" id="save-role-btn">
+                  Create Custom Role
+                </button>
+                <button type="button" class="btn btn-ghost" id="reset-role-form-btn">
+                  Reset
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Predefined &amp; Custom Roles</h2>
+                <p class="muted">
+                  Industry-standard accounting roles are seeded automatically and cannot be deleted.
+                </p>
+              </div>
+            </div>
+
+            <div id="roles-list" class="roles-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: Admin Audit Trail -->
         <section id="panel-audit" class="panel hidden" role="tabpanel">
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>Admin Audit Trail</h2>
+                <h2>Audit Trail</h2>
                 <p class="muted">
                   Stored in UTC with each actor's local timezone &amp; DST snapshot, displayed in your
                   timezone (<strong id="audit-tz-label">UTC</strong>).
@@ -448,6 +543,7 @@
                 <div class="segmented" role="group" aria-label="Filter audit trail">
                   <button type="button" class="seg-btn active" data-audit-filter="">All</button>
                   <button type="button" class="seg-btn" data-audit-filter="user">Users</button>
+                  <button type="button" class="seg-btn" data-audit-filter="role">Roles</button>
                   <button type="button" class="seg-btn" data-audit-filter="system">Systems</button>
                   <button type="button" class="seg-btn" data-audit-filter="journal">Journal</button>
                 </div>

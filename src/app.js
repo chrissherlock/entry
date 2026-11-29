@@ -6,10 +6,12 @@ import { createLedger, LedgerError } from './ledger.js';
 import {
   createAuth,
   parseCookies,
+  PERMISSIONS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
 } from './auth.js';
 import { createAuditLog } from './audit.js';
+import { actorHasPermission } from './permissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -84,12 +86,20 @@ export function createApp(db) {
     next();
   }
 
-  function requireAdmin(req, res, next) {
-    if (req.user?.role !== 'admin') {
-      res.status(403).json({ error: 'Administrator access required.' });
-      return;
-    }
-    next();
+  function requirePermission(permission) {
+    return (req, res, next) => {
+      if (!actorHasPermission(req.user, permission)) {
+        res.status(403).json({
+          error: `Permission "${permission}" is required for this action.`,
+        });
+        return;
+      }
+      next();
+    };
+  }
+
+  function auditListIfAllowed(user) {
+    return actorHasPermission(user, 'audit.view') ? { auditLogs: audit.list({ limit: 100 }) } : {};
   }
 
   function getLedgerId(req) {
@@ -161,7 +171,7 @@ export function createApp(db) {
     res.json({
       user,
       systemSettings: auth.getSystemSettings(),
-      ...(req.user.role === 'admin' ? { auditLogs: audit.list({ limit: 100 }) } : {}),
+      ...auditListIfAllowed(req.user),
     });
   });
 
@@ -181,7 +191,7 @@ export function createApp(db) {
 
     res.json({
       user,
-      ...(req.user.role === 'admin' ? { auditLogs: audit.list({ limit: 100 }) } : {}),
+      ...auditListIfAllowed(req.user),
     });
   });
 
@@ -205,44 +215,113 @@ export function createApp(db) {
     res.json({
       ok: result.ok,
       user: result.user,
-      ...(req.user.role === 'admin' ? { auditLogs: audit.list({ limit: 100 }) } : {}),
+      ...auditListIfAllowed(req.user),
     });
   });
 
-  /* ---------------- System Settings, User Management & Audit Routes (Admin Only) ---------------- */
+  /* ---------------- System Settings, Users, Roles & Audit Routes (RBAC Protected) ---------------- */
 
   app.get('/api/system-settings', requireAuth, (_req, res) => {
     res.json({ systemSettings: auth.getSystemSettings() });
   });
 
-  app.patch('/api/system-settings', requireAuth, requireAdmin, (req, res) => {
-    const { systemSettings, changes } = auth.updateSystemSettingsWithDiff(req.body ?? {});
-    const updatedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+  app.patch(
+    '/api/system-settings',
+    requireAuth,
+    requirePermission('settings.system'),
+    (req, res) => {
+      const { systemSettings, changes } = auth.updateSystemSettingsWithDiff(req.body ?? {});
+      const updatedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
 
-    if (Object.keys(changes).length > 0) {
-      audit.record({
-        actor: req.user,
-        action: 'system_settings.update',
-        targetType: 'system',
-        targetId: '1',
-        targetLabel: 'System Settings',
-        details: changes,
+      if (Object.keys(changes).length > 0) {
+        audit.record({
+          actor: req.user,
+          action: 'system_settings.update',
+          targetType: 'system',
+          targetId: '1',
+          targetLabel: 'System Settings',
+          details: changes,
+        });
+      }
+
+      res.json({
+        systemSettings,
+        user: updatedUser,
+        ...(actorHasPermission(req.user, 'users.manage') ? { users: auth.listUsers() } : {}),
+        ...auditListIfAllowed(req.user),
       });
     }
+  );
 
+  app.get('/api/roles', requireAuth, (_req, res) => {
     res.json({
-      systemSettings,
-      user: updatedUser,
-      users: auth.listUsers(),
-      auditLogs: audit.list({ limit: 100 }),
+      roles: auth.listRoles(),
+      permissions: PERMISSIONS,
     });
   });
 
-  app.get('/api/users', requireAuth, requireAdmin, (_req, res) => {
+  app.post('/api/roles', requireAuth, requirePermission('roles.manage'), (req, res) => {
+    const role = auth.createRole(req.body ?? {});
+    audit.record({
+      actor: req.user,
+      action: 'role.create',
+      targetType: 'role',
+      targetId: role.key,
+      targetLabel: `${role.name} (${role.key})`,
+      details: {
+        key: role.key,
+        name: role.name,
+        permissions: role.permissions,
+      },
+    });
+    res.status(201).json({
+      role,
+      roles: auth.listRoles(),
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  app.patch('/api/roles/:key', requireAuth, requirePermission('roles.manage'), (req, res) => {
+    const { role, changes } = auth.updateRoleWithDiff(req.params.key, req.body ?? {});
+    if (Object.keys(changes).length > 0) {
+      audit.record({
+        actor: req.user,
+        action: 'role.update',
+        targetType: 'role',
+        targetId: role.key,
+        targetLabel: `${role.name} (${role.key})`,
+        details: changes,
+      });
+    }
+    res.json({
+      role,
+      roles: auth.listRoles(),
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  app.delete('/api/roles/:key', requireAuth, requirePermission('roles.manage'), (req, res) => {
+    const result = auth.deleteRole(req.params.key);
+    audit.record({
+      actor: req.user,
+      action: 'role.delete',
+      targetType: 'role',
+      targetId: result.deletedKey,
+      targetLabel: `${result.deletedName} (${result.deletedKey})`,
+      details: { key: result.deletedKey, name: result.deletedName },
+    });
+    res.json({
+      ...result,
+      roles: auth.listRoles(),
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  app.get('/api/users', requireAuth, requirePermission('users.manage'), (_req, res) => {
     res.json({ users: auth.listUsers() });
   });
 
-  app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/users', requireAuth, requirePermission('users.manage'), (req, res) => {
     const user = auth.createUser(req.body ?? {});
     audit.record({
       actor: req.user,
@@ -261,11 +340,12 @@ export function createApp(db) {
     res.status(201).json({
       user,
       users: auth.listUsers(),
-      auditLogs: audit.list({ limit: 100 }),
+      roles: auth.listRoles(),
+      ...auditListIfAllowed(req.user),
     });
   });
 
-  app.patch('/api/users/:id', requireAuth, requireAdmin, (req, res) => {
+  app.patch('/api/users/:id', requireAuth, requirePermission('users.manage'), (req, res) => {
     const { user: updated, changes } = auth.updateUserWithDiff(
       req.params.id,
       req.body ?? {},
@@ -295,11 +375,12 @@ export function createApp(db) {
       user: updated,
       currentUser,
       users: auth.listUsers(),
-      auditLogs: audit.list({ limit: 100 }),
+      roles: auth.listRoles(),
+      ...auditListIfAllowed(req.user),
     });
   });
 
-  app.get('/api/audit-logs', requireAuth, requireAdmin, (req, res) => {
+  app.get('/api/audit-logs', requireAuth, requirePermission('audit.view'), (req, res) => {
     const logs = audit.list({
       limit: req.query.limit,
       targetType: req.query.targetType,
@@ -307,13 +388,13 @@ export function createApp(db) {
     res.json({ logs });
   });
 
-  /* ---------------- Protected Ledger Routes ---------------- */
+  /* ---------------- Protected Ledger Routes (RBAC Protected) ---------------- */
 
-  app.get('/api/ledgers', requireAuth, (_req, res) => {
+  app.get('/api/ledgers', requireAuth, requirePermission('ledger.view'), (_req, res) => {
     res.json({ ledgers: ledger.listLedgers() });
   });
 
-  app.get('/api/ledgers/defaults', requireAuth, (_req, res) => {
+  app.get('/api/ledgers/defaults', requireAuth, requirePermission('ledger.view'), (_req, res) => {
     res.json({
       defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({
         code: a.code,
@@ -324,12 +405,14 @@ export function createApp(db) {
     });
   });
 
-  app.post('/api/ledgers', requireAuth, (req, res) => {
+  app.post('/api/ledgers', requireAuth, requirePermission('systems.create'), (req, res) => {
     const body = req.body ?? {};
     const hasOpeningBalances =
       Array.isArray(body.openingBalances) && body.openingBalances.length > 0;
-    if (hasOpeningBalances && req.user?.role !== 'admin') {
-      res.status(403).json({ error: 'Administrator access required to set opening balances.' });
+    if (hasOpeningBalances && !actorHasPermission(req.user, 'opening_balances.manage')) {
+      res.status(403).json({
+        error: 'Permission "opening_balances.manage" is required to set opening balances.',
+      });
       return;
     }
 
@@ -354,7 +437,7 @@ export function createApp(db) {
     });
   });
 
-  app.delete('/api/ledgers/:id', requireAuth, (req, res) => {
+  app.delete('/api/ledgers/:id', requireAuth, requirePermission('systems.delete'), (req, res) => {
     const result = ledger.deleteLedgerSystem(req.params.id);
     audit.record({
       actor: req.user,
@@ -370,15 +453,15 @@ export function createApp(db) {
     });
   });
 
-  app.get('/api/state', requireAuth, (req, res) => {
+  app.get('/api/state', requireAuth, requirePermission('ledger.view'), (req, res) => {
     res.json(buildStatePayload(getLedgerId(req), req.user));
   });
 
-  app.get('/api/accounts', requireAuth, (req, res) => {
+  app.get('/api/accounts', requireAuth, requirePermission('ledger.view'), (req, res) => {
     res.json({ accounts: ledger.listAccounts(getLedgerId(req)) });
   });
 
-  app.post('/api/accounts', requireAuth, (req, res) => {
+  app.post('/api/accounts', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const account = ledger.createAccount(req.body ?? {}, ledgerId);
     res.status(201).json({
@@ -387,7 +470,7 @@ export function createApp(db) {
     });
   });
 
-  app.delete('/api/accounts/:id', requireAuth, (req, res) => {
+  app.delete('/api/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const result = ledger.deleteAccount(req.params.id, ledgerId);
     res.json({
@@ -396,35 +479,40 @@ export function createApp(db) {
     });
   });
 
-  app.get('/api/opening-balances', requireAuth, (req, res) => {
+  app.get('/api/opening-balances', requireAuth, requirePermission('ledger.view'), (req, res) => {
     res.json(ledger.getOpeningBalances(getLedgerId(req)));
   });
 
-  app.put('/api/opening-balances', requireAuth, requireAdmin, (req, res) => {
-    const ledgerId = getLedgerId(req);
-    const saved = ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
-    const payload = buildStatePayload(ledgerId, req.user);
+  app.put(
+    '/api/opening-balances',
+    requireAuth,
+    requirePermission('opening_balances.manage'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const saved = ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
+      const payload = buildStatePayload(ledgerId, req.user);
 
-    audit.record({
-      actor: req.user,
-      action: 'opening_balances.update',
-      targetType: 'system',
-      targetId: payload.activeLedger.id,
-      targetLabel: payload.activeLedger.name,
-      details: {
-        lineCount: saved.entry?.lines?.length ?? 0,
-        cleared: !saved.entry,
-      },
-    });
+      audit.record({
+        actor: req.user,
+        action: 'opening_balances.update',
+        targetType: 'system',
+        targetId: payload.activeLedger.id,
+        targetLabel: payload.activeLedger.name,
+        details: {
+          lineCount: saved.entry?.lines?.length ?? 0,
+          cleared: !saved.entry,
+        },
+      });
 
-    res.json(payload);
-  });
+      res.json(payload);
+    }
+  );
 
-  app.get('/api/journal-entries', requireAuth, (req, res) => {
+  app.get('/api/journal-entries', requireAuth, requirePermission('ledger.view'), (req, res) => {
     res.json({ journalEntries: ledger.listJournalEntries(getLedgerId(req)) });
   });
 
-  app.post('/api/journal-entries', requireAuth, (req, res) => {
+  app.post('/api/journal-entries', requireAuth, requirePermission('journal.create'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user);
     res.status(201).json({
@@ -433,38 +521,43 @@ export function createApp(db) {
     });
   });
 
-  app.post('/api/journal-entries/:id/void', requireAuth, (req, res) => {
-    const ledgerId = getLedgerId(req);
-    const { originalEntry, reversalEntry } = ledger.voidJournalEntry(
-      req.params.id,
-      req.body ?? {},
-      ledgerId,
-      req.user
-    );
-    const payload = buildStatePayload(ledgerId, req.user);
+  app.post(
+    '/api/journal-entries/:id/void',
+    requireAuth,
+    requirePermission('journal.void'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const { originalEntry, reversalEntry } = ledger.voidJournalEntry(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      const payload = buildStatePayload(ledgerId, req.user);
 
-    audit.record({
-      actor: req.user,
-      action: 'journal.void',
-      targetType: 'journal',
-      targetId: originalEntry.id,
-      targetLabel: `#${originalEntry.id} ${originalEntry.description}`,
-      details: {
-        ledgerId: payload.activeLedger.id,
-        ledgerName: payload.activeLedger.name,
-        originalEntryId: originalEntry.id,
-        reversalEntryId: reversalEntry.id,
-        amountCents: originalEntry.totalDebitCents,
-        reason: reversalEntry.voidReason || '',
-      },
-    });
+      audit.record({
+        actor: req.user,
+        action: 'journal.void',
+        targetType: 'journal',
+        targetId: originalEntry.id,
+        targetLabel: `#${originalEntry.id} ${originalEntry.description}`,
+        details: {
+          ledgerId: payload.activeLedger.id,
+          ledgerName: payload.activeLedger.name,
+          originalEntryId: originalEntry.id,
+          reversalEntryId: reversalEntry.id,
+          amountCents: originalEntry.totalDebitCents,
+          reason: reversalEntry.voidReason || '',
+        },
+      });
 
-    res.status(201).json({
-      originalEntry,
-      reversalEntry,
-      ...payload,
-    });
-  });
+      res.status(201).json({
+        originalEntry,
+        reversalEntry,
+        ...payload,
+      });
+    }
+  );
 
   app.delete('/api/journal-entries/:id', requireAuth, (_req, res) => {
     res.status(405).json({
@@ -473,9 +566,9 @@ export function createApp(db) {
     });
   });
 
-  /* ---------------- Period Locking & Year-End Close Routes (Admin Only) ---------------- */
+  /* ---------------- Period Locking & Year-End Close Routes (RBAC Protected) ---------------- */
 
-  app.put('/api/period/lock', requireAuth, requireAdmin, (req, res) => {
+  app.put('/api/period/lock', requireAuth, requirePermission('period.lock'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const { activeLedger, previousLockThroughDate, lockThroughDate } = ledger.setPeriodLock(
       ledgerId,
@@ -500,42 +593,52 @@ export function createApp(db) {
     res.json(buildStatePayload(activeLedger.id, req.user));
   });
 
-  app.get('/api/period/close-preview', requireAuth, requireAdmin, (req, res) => {
-    const ledgerId = getLedgerId(req);
-    const preview = ledger.previewYearEndClose(ledgerId, {
-      periodEnd: req.query.periodEnd,
-    });
-    res.json(preview);
-  });
+  app.get(
+    '/api/period/close-preview',
+    requireAuth,
+    requirePermission('period.close_year'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const preview = ledger.previewYearEndClose(ledgerId, {
+        periodEnd: req.query.periodEnd,
+      });
+      res.json(preview);
+    }
+  );
 
-  app.post('/api/period/close-year', requireAuth, requireAdmin, (req, res) => {
-    const ledgerId = getLedgerId(req);
-    const { closeRecord, closingEntry, activeLedger } = ledger.closeFiscalYear(
-      ledgerId,
-      req.body ?? {},
-      req.user
-    );
+  app.post(
+    '/api/period/close-year',
+    requireAuth,
+    requirePermission('period.close_year'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const { closeRecord, closingEntry, activeLedger } = ledger.closeFiscalYear(
+        ledgerId,
+        req.body ?? {},
+        req.user
+      );
 
-    audit.record({
-      actor: req.user,
-      action: 'period.year_end_close',
-      targetType: 'system',
-      targetId: activeLedger.id,
-      targetLabel: activeLedger.name,
-      details: {
-        periodStart: closeRecord.periodStart,
-        periodEnd: closeRecord.periodEnd,
-        netIncomeCents: closeRecord.netIncomeCents,
-        closingEntryId: closeRecord.closingEntryId,
-      },
-    });
+      audit.record({
+        actor: req.user,
+        action: 'period.year_end_close',
+        targetType: 'system',
+        targetId: activeLedger.id,
+        targetLabel: activeLedger.name,
+        details: {
+          periodStart: closeRecord.periodStart,
+          periodEnd: closeRecord.periodEnd,
+          netIncomeCents: closeRecord.netIncomeCents,
+          closingEntryId: closeRecord.closingEntryId,
+        },
+      });
 
-    res.status(201).json({
-      closeRecord,
-      closingEntry,
-      ...buildStatePayload(activeLedger.id, req.user),
-    });
-  });
+      res.status(201).json({
+        closeRecord,
+        closingEntry,
+        ...buildStatePayload(activeLedger.id, req.user),
+      });
+    }
+  );
 
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, _req, res, _next) => {

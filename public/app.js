@@ -80,6 +80,7 @@ const els = {
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
   ledgerSelect: document.getElementById('ledger-select'),
+  newSystemBtn: document.getElementById('new-system-btn'),
   balancePill: document.getElementById('balance-pill'),
   periodLockPill: document.getElementById('period-lock-pill'),
   statAssets: document.getElementById('stat-assets'),
@@ -95,6 +96,7 @@ const els = {
     journal: document.getElementById('panel-journal'),
   },
   // Transactions tab
+  recordTxCard: document.getElementById('record-tx-card'),
   txModeBtns: document.querySelectorAll('[data-tx-mode]'),
   quickTxForm: document.getElementById('quick-tx-form'),
   txDate: document.getElementById('tx-date'),
@@ -132,6 +134,7 @@ const els = {
   previewTotal: document.getElementById('preview-total'),
   clearOpeningBtn: document.getElementById('clear-opening-btn'),
   // Chart of accounts tab
+  addAccountCard: document.getElementById('add-account-card'),
   accountForm: document.getElementById('account-form'),
   accountsTbody: document.getElementById('accounts-tbody'),
   tbTotalDebit: document.getElementById('tb-total-debit'),
@@ -261,24 +264,49 @@ function showAppView() {
   renderUserControls();
 }
 
+function hasPerm(permission) {
+  return Array.isArray(state.user?.permissions) && state.user.permissions.includes(permission);
+}
+
 function renderUserControls() {
   const tz = userTimezone();
-  els.userName.textContent = state.user?.displayName || state.user?.username || '';
+  els.userName.textContent = state.user?.formattedName || state.user?.displayName || state.user?.username || '';
   if (els.userTz) {
     els.userTz.textContent = tz;
   }
-  const isAdmin = state.user?.role === 'admin';
+  const canSystem = hasPerm('settings.system');
+  const canUsers = hasPerm('users.manage');
+  const canRoles = hasPerm('roles.manage');
+  const canAudit = hasPerm('audit.view');
+  const hasSettingsArea = canSystem || canUsers || canRoles || canAudit;
+
   if (els.settingsBtn) {
-    els.settingsBtn.classList.toggle('hidden', !isAdmin);
+    els.settingsBtn.classList.toggle('hidden', !hasSettingsArea);
+    if (canSystem) els.settingsBtn.href = '/settings#system';
+    else if (canUsers) els.settingsBtn.href = '/settings#users';
+    else if (canRoles) els.settingsBtn.href = '/settings#roles';
+    else if (canAudit) els.settingsBtn.href = '/settings#audit';
+  }
+  if (els.newSystemBtn) {
+    els.newSystemBtn.classList.toggle('hidden', !hasPerm('systems.create'));
+  }
+  if (els.recordTxCard) {
+    els.recordTxCard.classList.toggle('hidden', !hasPerm('journal.create'));
+  }
+  if (els.addAccountCard) {
+    els.addAccountCard.classList.toggle('hidden', !hasPerm('accounts.manage'));
   }
   if (els.openOpeningBtn) {
-    els.openOpeningBtn.classList.toggle('hidden', !isAdmin);
+    els.openOpeningBtn.classList.toggle('hidden', !hasPerm('opening_balances.manage'));
   }
   if (els.openPeriodBtn) {
-    els.openPeriodBtn.classList.toggle('hidden', !isAdmin);
+    els.openPeriodBtn.classList.toggle(
+      'hidden',
+      !(hasPerm('period.lock') || hasPerm('period.close_year'))
+    );
   }
   if (els.defaultPasswordBanner) {
-    const showWarning = isAdmin && Boolean(state.user?.hasDefaultPassword);
+    const showWarning = canUsers && Boolean(state.user?.hasDefaultPassword);
     els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
   }
 }
@@ -558,7 +586,7 @@ function renderEntryCard(entry) {
     .join('');
 
   const voidControl =
-    entry.entryType === 'standard' && !entry.isVoided
+    entry.entryType === 'standard' && !entry.isVoided && hasPerm('journal.void')
       ? `<button type="button" class="btn-danger-sm" data-void-entry="${entry.id}">Void</button>`
       : '';
 
@@ -780,8 +808,8 @@ function renderOpeningForm() {
 /* ---------------- Chart of Accounts & Journal Ledger ---------------- */
 
 function openOpeningBalancesDialog() {
-  if (state.user?.role !== 'admin') {
-    showToast('Administrator access required to set opening balances.', 'err');
+  if (!hasPerm('opening_balances.manage')) {
+    showToast('Permission "opening_balances.manage" is required to set opening balances.', 'err');
     return;
   }
   syncDraftsFromServer();
@@ -796,17 +824,19 @@ function renderAccountsTable() {
       : 'Set Opening Balances';
   }
 
+  const canManageAccounts = hasPerm('accounts.manage');
   const rows = state.accounts.map((acc) => {
     const hasActivity = acc.debitCents > 0 || acc.creditCents > 0;
     const systemTag = acc.isSystem ? '<span class="badge badge-system">System</span>' : '';
-    const deleteBtn = acc.isSystem
-      ? '<span class="muted">—</span>'
-      : `<button
-           type="button"
-           class="btn-danger-sm"
-           data-delete-account="${acc.id}"
-           ${hasActivity ? 'disabled title="Clear entries using this account before deleting"' : ''}
-         >Delete</button>`;
+    const deleteBtn =
+      acc.isSystem || !canManageAccounts
+        ? '<span class="muted">—</span>'
+        : `<button
+             type="button"
+             class="btn-danger-sm"
+             data-delete-account="${acc.id}"
+             ${hasActivity ? 'disabled title="Clear entries using this account before deleting"' : ''}
+           >Delete</button>`;
 
     return `
       <tr>
@@ -1330,14 +1360,25 @@ async function loadClosePreview() {
 }
 
 async function openPeriodControlsDialog() {
-  if (state.user?.role !== 'admin') {
-    showToast('Administrator access required for period controls.', 'err');
+  const canLock = hasPerm('period.lock');
+  const canClose = hasPerm('period.close_year');
+  if (!canLock && !canClose) {
+    showToast('You do not have permission to manage period controls.', 'err');
     return;
   }
   els.periodCloseDesc.value = '';
   renderPeriodDialogState();
+  els.periodLockDate.disabled = !canLock;
+  els.savePeriodLockBtn.disabled = !canLock;
+  if (!canLock) els.unlockPeriodBtn.disabled = true;
+  els.periodCloseForm.classList.toggle('hidden', !canClose);
   els.periodDialog.showModal();
-  await loadClosePreview();
+  if (canClose) {
+    await loadClosePreview();
+  } else {
+    els.periodClosePreviewBox.innerHTML =
+      '<p class="muted">Year-end close requires the <code>period.close_year</code> permission (Controller or Administrator).</p>';
+  }
 }
 
 els.openPeriodBtn?.addEventListener('click', openPeriodControlsDialog);

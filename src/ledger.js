@@ -10,6 +10,7 @@ import {
   seedDefaultAccounts,
   utcNowIso,
 } from './db.js';
+import { actorHasPermission } from './permissions.js';
 
 export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
 export const ACCOUNTING_METHODS = ['accrual', 'cash'];
@@ -414,8 +415,11 @@ export function createLedger(db) {
 
     const cleanCurrency = validateCurrency(currency);
     const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
-    if (hasOpeningBalances && actor?.role && actor.role !== 'admin') {
-      throw new LedgerError('Administrator access required to set opening balances.', 403);
+    if (actor && !actorHasPermission(actor, 'systems.create')) {
+      throw new LedgerError('Permission "systems.create" is required to create a bookkeeping system.', 403);
+    }
+    if (hasOpeningBalances && actor && !actorHasPermission(actor, 'opening_balances.manage')) {
+      throw new LedgerError('Permission "opening_balances.manage" is required to set opening balances.', 403);
     }
     const validOpeningDate = hasOpeningBalances
       ? validateDate(openingDate || utcNowIso())
@@ -869,8 +873,8 @@ export function createLedger(db) {
     ledgerId,
     actor = null
   ) {
-    if (actor?.role && actor.role !== 'admin') {
-      throw new LedgerError('Administrator access required to set opening balances.', 403);
+    if (actor && !actorHasPermission(actor, 'opening_balances.manage')) {
+      throw new LedgerError('Permission "opening_balances.manage" is required to set opening balances.', 403);
     }
 
     const validDate = validateDate(entryDate);
@@ -1105,6 +1109,9 @@ export function createLedger(db) {
   }
 
   function createJournalEntry({ entryDate, description, lines = [] }, ledgerId, actor = null) {
+    if (actor && !actorHasPermission(actor, 'journal.create')) {
+      throw new LedgerError('Permission "journal.create" is required to post journal entries.', 403);
+    }
     const validDate = validateDate(entryDate);
     const cleanDescription = typeof description === 'string' ? description.trim() : '';
 
@@ -1221,6 +1228,9 @@ export function createLedger(db) {
     ledgerId,
     actor = null
   ) {
+    if (actor && !actorHasPermission(actor, 'journal.void')) {
+      throw new LedgerError('Permission "journal.void" is required to void journal entries.', 403);
+    }
     const id = Number(entryId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid journal entry ID.');
@@ -1650,8 +1660,8 @@ export function createLedger(db) {
   }
 
   function setPeriodLock(ledgerId, { lockThroughDate = '' } = {}, actor = null) {
-    if (actor?.role && actor.role !== 'admin') {
-      throw new LedgerError('Administrator access required to change period locks.', 403);
+    if (actor && !actorHasPermission(actor, 'period.lock')) {
+      throw new LedgerError('Permission "period.lock" is required to change period locks.', 403);
     }
 
     const result = runInTransaction(db, () => {
@@ -1767,8 +1777,8 @@ export function createLedger(db) {
   }
 
   function closeFiscalYear(ledgerId, { periodEnd = null, description = '' } = {}, actor = null) {
-    if (actor?.role && actor.role !== 'admin') {
-      throw new LedgerError('Administrator access required to close a fiscal year.', 403);
+    if (actor && !actorHasPermission(actor, 'period.close_year')) {
+      throw new LedgerError('Permission "period.close_year" is required to close a fiscal year.', 403);
     }
 
     const result = runInTransaction(db, () => {

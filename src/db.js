@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { hashPassword, verifyPassword } from './password.js';
+import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from './permissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
@@ -303,7 +304,118 @@ function ensureFiscalCloseTable(db) {
   `);
 }
 
+function ensureRolesTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS roles (
+      key TEXT PRIMARY KEY COLLATE NOCASE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+      permissions_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+  `);
+
+  const now = utcNowIso();
+  const upsertSystemRole = db.prepare(`
+    INSERT INTO roles (key, name, description, is_system, permissions_json, created_at, updated_at)
+    VALUES (?, ?, ?, 1, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET
+      name = excluded.name,
+      description = excluded.description,
+      is_system = 1,
+      permissions_json = excluded.permissions_json,
+      updated_at = excluded.updated_at
+  `);
+
+  for (const role of PREDEFINED_ROLES) {
+    upsertSystemRole.run(
+      role.key,
+      role.name,
+      role.description,
+      JSON.stringify(role.permissions),
+      now,
+      now
+    );
+  }
+}
+
+function ensureUsersRoleSchema(db) {
+  const tableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+  if (!tableRow?.sql) return;
+
+  // Migrate away from legacy CHECK (role IN ('admin', 'user')) constraint so any RBAC role key works
+  const hasLegacyCheck = /CHECK\s*\(\s*role\s+IN\s*\(\s*'admin'\s*,\s*'user'\s*\)\s*\)/i.test(
+    tableRow.sql
+  );
+  if (!hasLegacyCheck) {
+    // Still remap any stray legacy 'user' role values to DEFAULT_USER_ROLE
+    db.prepare("UPDATE users SET role = ? WHERE role = 'user'").run(DEFAULT_USER_ROLE);
+    return;
+  }
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    db.exec(`
+      CREATE TABLE users_rbac (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        title TEXT NOT NULL DEFAULT '',
+        given_name TEXT NOT NULL DEFAULT '',
+        middle_names TEXT NOT NULL DEFAULT '',
+        family_name TEXT NOT NULL DEFAULT '',
+        suffix TEXT NOT NULL DEFAULT '',
+        is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1)),
+        name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first')),
+        full_name TEXT NOT NULL DEFAULT '',
+        display_name TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}' REFERENCES roles(key) ON DELETE RESTRICT,
+        is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+        has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
+        use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
+        country TEXT NOT NULL DEFAULT 'INTL',
+        timezone TEXT NOT NULL DEFAULT 'UTC',
+        locale TEXT NOT NULL DEFAULT 'en-US',
+        date_format TEXT NOT NULL DEFAULT 'YMD',
+        time_format TEXT NOT NULL DEFAULT '24h',
+        default_currency TEXT NOT NULL DEFAULT 'USD',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      INSERT INTO users_rbac (
+        id, username, title, given_name, middle_names, family_name, suffix,
+        is_mononym, name_order, full_name, display_name, password_hash,
+        role, is_disabled, has_default_password, use_system_regional,
+        country, timezone, locale, date_format, time_format, default_currency, created_at
+      )
+      SELECT
+        id, username, title, given_name, middle_names, family_name, suffix,
+        is_mononym, name_order, full_name, display_name, password_hash,
+        CASE WHEN role = 'user' THEN '${DEFAULT_USER_ROLE}' ELSE role END,
+        is_disabled, has_default_password, use_system_regional,
+        country, timezone, locale, date_format, time_format, default_currency, created_at
+      FROM users;
+
+      DROP TABLE users;
+      ALTER TABLE users_rbac RENAME TO users;
+    `);
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
 function ensureAuthTables(db) {
+  ensureRolesTable(db);
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -318,7 +430,7 @@ function ensureAuthTables(db) {
       full_name TEXT NOT NULL DEFAULT '',
       display_name TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+      role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}' REFERENCES roles(key) ON DELETE RESTRICT,
       is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
       has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
       use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
@@ -414,7 +526,7 @@ function ensureAuthTables(db) {
     }
   }
   if (!colNames.has('role')) {
-    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user'));");
+    db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}';`);
   }
   if (!colNames.has('is_disabled')) {
     db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
@@ -458,6 +570,9 @@ function ensureAuthTables(db) {
       db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
     }
   }
+
+  // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key
+  ensureUsersRoleSchema(db);
 
   // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later
   const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();

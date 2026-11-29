@@ -83,8 +83,12 @@ const els = {
   existingList: document.getElementById('existing-systems-list'),
 };
 
-function isAdminUser() {
-  return currentUser?.role === 'admin';
+function hasPerm(permission) {
+  return Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission);
+}
+
+function canSetOpeningBalances() {
+  return hasPerm('opening_balances.manage');
 }
 
 function userTimezone() {
@@ -440,10 +444,10 @@ function renderStep3OpeningBalances() {
               inputmode="decimal"
               class="amount-input"
               data-ob-code="${escapeHtml(code)}"
-              value="${isAdminUser() ? escapeHtml(val) : ''}"
+              value="${canSetOpeningBalances() ? escapeHtml(val) : ''}"
               placeholder="0.00"
               aria-label="Opening balance for ${escapeHtml(acc.name)}"
-              ${isAdminUser() ? '' : 'disabled'}
+              ${canSetOpeningBalances() ? '' : 'disabled'}
             />
           </td>
           <td class="num money muted" data-ob-preview="${escapeHtml(code)}">—</td>
@@ -594,10 +598,19 @@ function renderExistingSystems() {
     return;
   }
   els.existingCard.classList.remove('hidden');
-  const canDelete = existingLedgers.length > 1;
+  const canDeletePerm = hasPerm('systems.delete');
+  const canDelete = canDeletePerm && existingLedgers.length > 1;
   els.existingList.innerHTML = existingLedgers
     .map((l) => {
       const entries = l.entryCount === 1 ? '1 entry' : `${l.entryCount} entries`;
+      const deleteBtnHtml = canDeletePerm
+        ? `<button
+              type="button"
+              class="btn-danger-sm"
+              data-delete-ledger="${l.id}"
+              ${canDelete ? '' : 'disabled title="At least one bookkeeping system is required"'}
+            >Delete</button>`
+        : '';
       return `
         <li class="system-item">
           <div class="system-item-info">
@@ -606,12 +619,7 @@ function renderExistingSystems() {
           </div>
           <div class="system-item-actions">
             <button type="button" class="btn btn-ghost btn-sm" data-open-ledger="${l.id}">Open</button>
-            <button
-              type="button"
-              class="btn-danger-sm"
-              data-delete-ledger="${l.id}"
-              ${canDelete ? '' : 'disabled title="At least one bookkeeping system is required"'}
-            >Delete</button>
+            ${deleteBtnHtml}
           </div>
         </li>
       `;
@@ -741,8 +749,8 @@ els.createBtn.addEventListener('click', async () => {
   hideFeedback();
   if (!validateStep1() || !validateStep2() || !validateStep3()) return;
 
-  const { lines } = isAdminUser() ? computeOpeningLines() : { lines: [] };
-  const openingBalances = isAdminUser()
+  const { lines } = canSetOpeningBalances() ? computeOpeningLines() : { lines: [] };
+  const openingBalances = canSetOpeningBalances()
     ? lines.map((l) => ({
         accountCode: l.accountCode,
         balanceCents: l.balanceCents,
@@ -838,18 +846,27 @@ async function bootstrap() {
       return;
     }
     currentUser = me.user;
+    if (!hasPerm('systems.create')) {
+      window.location.replace('/');
+      return;
+    }
     const tz = userTimezone();
-    els.userName.textContent = currentUser.displayName || currentUser.username;
+    els.userName.textContent = currentUser.formattedName || currentUser.displayName || currentUser.username;
     els.userTz.textContent = tz;
+    const hasSettingsArea =
+      hasPerm('settings.system') ||
+      hasPerm('users.manage') ||
+      hasPerm('roles.manage') ||
+      hasPerm('audit.view');
     if (els.settingsBtn) {
-      els.settingsBtn.classList.toggle('hidden', currentUser.role !== 'admin');
+      els.settingsBtn.classList.toggle('hidden', !hasSettingsArea);
     }
     if (els.defaultPasswordBanner) {
-      const showWarning = currentUser.role === 'admin' && Boolean(currentUser.hasDefaultPassword);
+      const showWarning = hasPerm('users.manage') && Boolean(currentUser.hasDefaultPassword);
       els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
     }
     if (els.obAdminNote) {
-      const restricted = !isAdminUser();
+      const restricted = !canSetOpeningBalances();
       els.obAdminNote.classList.toggle('hidden', !restricted);
       els.obDate.disabled = restricted;
       els.obDesc.disabled = restricted;
