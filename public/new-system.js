@@ -762,8 +762,8 @@ els.createBtn.addEventListener('click', async () => {
   const payload = {
     name: els.name.value.trim(),
     currency: selectedCurrency(),
-    fiscalYearStart: localDateToUtcIso(els.fyStart.value, userTimezone()),
-    fiscalYearEnd: localDateToUtcIso(els.fyEnd.value, userTimezone()),
+    fiscalYearStart: els.fyStart.value,
+    fiscalYearEnd: els.fyEnd.value,
     accountingMethod: els.method.value,
     description: els.description.value.trim(),
     accounts: wizardAccounts.map((a) => ({
