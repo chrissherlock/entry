@@ -28,6 +28,8 @@ const ACTION_META = {
   'system.create': { label: 'System Created', badge: 'equity' },
   'system.delete': { label: 'System Deleted', badge: 'liability' },
   'system_settings.update': { label: 'System Settings', badge: 'equity' },
+  'opening_balances.update': { label: 'Opening Balances', badge: 'equity' },
+  'journal.void': { label: 'Entry Voided', badge: 'expense' },
 };
 
 const els = {
@@ -428,6 +430,17 @@ function summarizeAuditDetails(action, details = {}) {
     return bits.length ? `Created system (${bits.join(', ')})` : 'Created bookkeeping system';
   }
   if (action === 'system.delete') return 'Deleted bookkeeping system';
+  if (action === 'opening_balances.update') {
+    return details.cleared
+      ? 'Cleared opening balances'
+      : `Updated opening balances (${details.lineCount ?? 0} lines)`;
+  }
+  if (action === 'journal.void') {
+    const base = `Voided #${details.originalEntryId ?? '?'} via reversing entry #${details.reversalEntryId ?? '?'}`;
+    const ledgerPart = details.ledgerName ? ` (${details.ledgerName})` : '';
+    const reasonPart = details.reason ? ` — Reason: ${details.reason}` : '';
+    return `${base}${ledgerPart}${reasonPart}`;
+  }
 
   const fieldLabels = {
     username: 'username',

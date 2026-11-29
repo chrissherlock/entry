@@ -480,6 +480,61 @@
         </div>
       </form>
     </dialog>
+
+    <!-- Void / Reverse Journal Entry Modal -->
+    <dialog id="void-dialog" class="modal" aria-labelledby="void-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="void-dialog-title">Void Journal Entry</h2>
+          <p class="muted">
+            Posted entries are immutable. Voiding posts an equal and opposite reversing entry so
+            your ledger and audit trail remain intact.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-void-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="void-form" novalidate>
+        <div class="offset-box" style="margin-top: 0; margin-bottom: 14px;">
+          <div class="offset-row">
+            <span class="muted">Entry to Void</span>
+            <strong id="void-entry-summary">—</strong>
+          </div>
+          <div class="offset-row">
+            <span class="muted">Amount to Reverse</span>
+            <strong class="money" id="void-entry-amount">$0.00</strong>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label for="void-reversal-date">Reversal Date</label>
+            <input id="void-reversal-date" name="reversalDate" type="date" required />
+          </div>
+          <div class="field field-grow">
+            <label for="void-reason">Reason (optional)</label>
+            <input
+              id="void-reason"
+              name="reason"
+              type="text"
+              maxlength="200"
+              placeholder="e.g. Duplicate entry, wrong account, cancelled payment"
+            />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-danger" id="confirm-void-btn">
+            Post Reversing Entry
+          </button>
+          <button type="button" class="btn btn-ghost" id="cancel-void-btn">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
     </div>
 
     <script type="module" src="/app.js"></script>

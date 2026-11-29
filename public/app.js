@@ -137,7 +137,19 @@ const els = {
   tbStatus: document.getElementById('tb-status'),
   // Journal ledger tab
   journalList: document.getElementById('journal-list'),
+  // Void / reverse journal entry modal
+  voidDialog: document.getElementById('void-dialog'),
+  closeVoidDialog: document.getElementById('close-void-dialog'),
+  cancelVoidBtn: document.getElementById('cancel-void-btn'),
+  voidForm: document.getElementById('void-form'),
+  voidEntrySummary: document.getElementById('void-entry-summary'),
+  voidEntryAmount: document.getElementById('void-entry-amount'),
+  voidReversalDate: document.getElementById('void-reversal-date'),
+  voidReason: document.getElementById('void-reason'),
+  confirmVoidBtn: document.getElementById('confirm-void-btn'),
 };
+
+let pendingVoidEntryId = null;
 
 function userTimezone() {
   return state.user?.timezone || 'UTC';
@@ -214,6 +226,7 @@ async function api(url, options = {}) {
 
 function showAuthView(customHint = '') {
   if (els.openingDialog?.open) els.openingDialog.close();
+  if (els.voidDialog?.open) els.voidDialog.close();
   els.appView.classList.add('hidden');
   els.authView.classList.remove('hidden');
   els.authHint.textContent = customHint || 'Sign in to access your bookkeeping systems.';
@@ -237,6 +250,9 @@ function renderUserControls() {
   const isAdmin = state.user?.role === 'admin';
   if (els.settingsBtn) {
     els.settingsBtn.classList.toggle('hidden', !isAdmin);
+  }
+  if (els.openOpeningBtn) {
+    els.openOpeningBtn.classList.toggle('hidden', !isAdmin);
   }
   if (els.defaultPasswordBanner) {
     const showWarning = isAdmin && Boolean(state.user?.hasDefaultPassword);
@@ -508,10 +524,41 @@ function renderEntryCard(entry) {
     )
     .join('');
 
-  const deleteControl =
-    entry.entryType === 'standard'
-      ? `<button type="button" class="btn-danger-sm" data-delete-entry="${entry.id}">Delete</button>`
+  const voidControl =
+    entry.entryType === 'standard' && !entry.isVoided
+      ? `<button type="button" class="btn-danger-sm" data-void-entry="${entry.id}">Void</button>`
       : '';
+
+  const entryBadgeClass =
+    entry.entryType === 'opening'
+      ? 'equity'
+      : entry.entryType === 'reversal'
+        ? 'liability'
+        : 'asset';
+  const voidedBadge = entry.isVoided
+    ? '<span class="badge badge-expense">Voided</span>'
+    : '';
+
+  let voidNoteHtml = '';
+  if (entry.isVoided) {
+    const reasonText = entry.voidReason ? ` — Reason: ${escapeHtml(entry.voidReason)}` : '';
+    voidNoteHtml = `
+      <div class="journal-entry-void-note">
+        Voided by reversing entry <strong>#${entry.voidedByEntryId}</strong>${reasonText}
+      </div>
+    `;
+  } else if (entry.entryType === 'reversal' && entry.reversesEntryId) {
+    const reasonText = entry.voidReason ? ` — Reason: ${escapeHtml(entry.voidReason)}` : '';
+    voidNoteHtml = `
+      <div class="journal-entry-void-note">
+        Reversing entry for <strong>#${entry.reversesEntryId}</strong>${reasonText}
+      </div>
+    `;
+  }
+
+  const cardClasses = ['journal-entry'];
+  if (entry.isVoided) cardClasses.push('journal-entry-voided');
+  if (entry.entryType === 'reversal') cardClasses.push('journal-entry-reversal');
 
   const tz = userTimezone();
   const formattedEntryDate = formatDateInZone(entry.entryDate, state.user);
@@ -532,9 +579,11 @@ function renderEntryCard(entry) {
       : ` (${recordedTz}${recordedTzName})`;
 
   return `
-    <article class="journal-entry">
+    <article class="${cardClasses.join(' ')}">
       <div class="journal-entry-head">
         <div>
+          <span class="code">#${entry.id}</span>
+          &nbsp;&middot;&nbsp;
           <span class="code" title="UTC: ${escapeHtml(entry.entryDate)}">${escapeHtml(formattedEntryDate)}</span>
           &nbsp;&middot;&nbsp;
           <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
@@ -543,12 +592,14 @@ function renderEntryCard(entry) {
           </span>
         </div>
         <div class="journal-entry-meta">
-          <span class="badge badge-${entry.entryType === 'opening' ? 'equity' : 'asset'}">
+          ${voidedBadge}
+          <span class="badge badge-${entryBadgeClass}">
             ${escapeHtml(entry.entryType)}
           </span>
-          ${deleteControl}
+          ${voidControl}
         </div>
       </div>
+      ${voidNoteHtml}
       <div class="table-wrap" style="border: none; border-radius: 0;">
         <table class="ledger-table">
           <thead>
@@ -574,7 +625,9 @@ function renderEntryCard(entry) {
 }
 
 function renderRecentTransactions() {
-  const recent = state.journalEntries.filter((e) => e.entryType === 'standard').slice(0, 5);
+  const recent = state.journalEntries
+    .filter((e) => e.entryType === 'standard' || e.entryType === 'reversal')
+    .slice(0, 5);
   if (!recent.length) {
     els.recentTxList.innerHTML = `
       <div class="empty-state">
@@ -693,6 +746,10 @@ function renderOpeningForm() {
 /* ---------------- Chart of Accounts & Journal Ledger ---------------- */
 
 function openOpeningBalancesDialog() {
+  if (state.user?.role !== 'admin') {
+    showToast('Administrator access required to set opening balances.', 'err');
+    return;
+  }
   syncDraftsFromServer();
   renderOpeningForm();
   els.openingDialog.showModal();
@@ -1035,24 +1092,73 @@ els.customTxForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Delete standard journal entry (works in both Recent Transactions and Journal Ledger)
-async function handleDeleteEntryClick(e) {
-  const btn = e.target.closest('button[data-delete-entry]');
+// Void / reverse standard journal entry (works in both Recent Transactions and Journal Ledger)
+function handleVoidEntryClick(e) {
+  const btn = e.target.closest('button[data-void-entry]');
   if (!btn) return;
-  const entryId = Number(btn.dataset.deleteEntry);
+  const entryId = Number(btn.dataset.voidEntry);
+  const entry = state.journalEntries.find((item) => item.id === entryId);
+  if (!entry || entry.isVoided || entry.entryType !== 'standard') return;
 
-  try {
-    const data = await api(ledgerUrl(`/api/journal-entries/${entryId}`), { method: 'DELETE' });
-    state = data;
-    renderAll();
-    showToast('Transaction deleted.', 'ok');
-  } catch (err) {
-    showToast(err.message, 'err');
-  }
+  pendingVoidEntryId = entry.id;
+  els.voidEntrySummary.textContent = `#${entry.id} · ${entry.description}`;
+  els.voidEntryAmount.textContent = formatCents(entry.totalDebitCents);
+  els.voidReversalDate.value = utcIsoToLocalDateInput(entry.entryDate, userTimezone()) || todayISO();
+  els.voidReason.value = '';
+  els.voidDialog.showModal();
+  els.voidReason.focus();
 }
 
-els.recentTxList.addEventListener('click', handleDeleteEntryClick);
-els.journalList.addEventListener('click', handleDeleteEntryClick);
+els.recentTxList.addEventListener('click', handleVoidEntryClick);
+els.journalList.addEventListener('click', handleVoidEntryClick);
+
+els.closeVoidDialog?.addEventListener('click', () => {
+  pendingVoidEntryId = null;
+  els.voidDialog.close();
+});
+
+els.cancelVoidBtn?.addEventListener('click', () => {
+  pendingVoidEntryId = null;
+  els.voidDialog.close();
+});
+
+els.voidDialog?.addEventListener('click', (e) => {
+  if (e.target === els.voidDialog) {
+    pendingVoidEntryId = null;
+    els.voidDialog.close();
+  }
+});
+
+els.voidForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingVoidEntryId) return;
+
+  els.confirmVoidBtn.disabled = true;
+  els.confirmVoidBtn.textContent = 'Posting Reversal...';
+  try {
+    const reversalDateVal = els.voidReversalDate.value;
+    const data = await api(ledgerUrl(`/api/journal-entries/${pendingVoidEntryId}/void`), {
+      method: 'POST',
+      body: JSON.stringify({
+        reversalDate: reversalDateVal ? localDateToUtcIso(reversalDateVal, userTimezone()) : null,
+        reason: els.voidReason.value.trim(),
+      }),
+    });
+    state = data;
+    pendingVoidEntryId = null;
+    els.voidDialog.close();
+    renderAll();
+    showToast(
+      `Entry #${data.originalEntry.id} voided via reversing entry #${data.reversalEntry.id}.`,
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    els.confirmVoidBtn.disabled = false;
+    els.confirmVoidBtn.textContent = 'Post Reversing Entry';
+  }
+});
 
 // Opening balances modal listeners
 els.openOpeningBtn.addEventListener('click', openOpeningBalancesDialog);

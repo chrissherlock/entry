@@ -323,7 +323,15 @@ export function createApp(db) {
   });
 
   app.post('/api/ledgers', requireAuth, (req, res) => {
-    const created = ledger.createLedgerSystem(req.body ?? {}, req.user);
+    const body = req.body ?? {};
+    const hasOpeningBalances =
+      Array.isArray(body.openingBalances) && body.openingBalances.length > 0;
+    if (hasOpeningBalances && req.user?.role !== 'admin') {
+      res.status(403).json({ error: 'Administrator access required to set opening balances.' });
+      return;
+    }
+
+    const created = ledger.createLedgerSystem(body, req.user);
     audit.record({
       actor: req.user,
       action: 'system.create',
@@ -390,10 +398,24 @@ export function createApp(db) {
     res.json(ledger.getOpeningBalances(getLedgerId(req)));
   });
 
-  app.put('/api/opening-balances', requireAuth, (req, res) => {
+  app.put('/api/opening-balances', requireAuth, requireAdmin, (req, res) => {
     const ledgerId = getLedgerId(req);
-    ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
-    res.json(buildStatePayload(ledgerId, req.user));
+    const saved = ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
+    const payload = buildStatePayload(ledgerId, req.user);
+
+    audit.record({
+      actor: req.user,
+      action: 'opening_balances.update',
+      targetType: 'system',
+      targetId: payload.activeLedger.id,
+      targetLabel: payload.activeLedger.name,
+      details: {
+        lineCount: saved.entry?.lines?.length ?? 0,
+        cleared: !saved.entry,
+      },
+    });
+
+    res.json(payload);
   });
 
   app.get('/api/journal-entries', requireAuth, (req, res) => {
@@ -409,12 +431,43 @@ export function createApp(db) {
     });
   });
 
-  app.delete('/api/journal-entries/:id', requireAuth, (req, res) => {
+  app.post('/api/journal-entries/:id/void', requireAuth, (req, res) => {
     const ledgerId = getLedgerId(req);
-    const result = ledger.deleteJournalEntry(req.params.id, ledgerId);
-    res.json({
-      ...result,
-      ...buildStatePayload(ledgerId, req.user),
+    const { originalEntry, reversalEntry } = ledger.voidJournalEntry(
+      req.params.id,
+      req.body ?? {},
+      ledgerId,
+      req.user
+    );
+    const payload = buildStatePayload(ledgerId, req.user);
+
+    audit.record({
+      actor: req.user,
+      action: 'journal.void',
+      targetType: 'journal',
+      targetId: originalEntry.id,
+      targetLabel: `#${originalEntry.id} ${originalEntry.description}`,
+      details: {
+        ledgerId: payload.activeLedger.id,
+        ledgerName: payload.activeLedger.name,
+        originalEntryId: originalEntry.id,
+        reversalEntryId: reversalEntry.id,
+        amountCents: originalEntry.totalDebitCents,
+        reason: reversalEntry.voidReason || '',
+      },
+    });
+
+    res.status(201).json({
+      originalEntry,
+      reversalEntry,
+      ...payload,
+    });
+  });
+
+  app.delete('/api/journal-entries/:id', requireAuth, (_req, res) => {
+    res.status(405).json({
+      error:
+        'Posted journal entries are immutable and cannot be deleted. Void the entry to post a reversing entry instead.',
     });
   });
 

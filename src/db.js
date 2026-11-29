@@ -186,6 +186,98 @@ function ensureJournalEntryUserColumns(db) {
   );
 }
 
+function ensureJournalEntryReversalSchema(db) {
+  const tableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_entries'")
+    .get();
+  if (!tableRow?.sql) return;
+
+  const cols = db.prepare('PRAGMA table_info(journal_entries)').all();
+  const colNames = new Set(cols.map((c) => c.name));
+  const hasReversalCheck = tableRow.sql.includes("'reversal'");
+  const hasReversalCols =
+    colNames.has('reverses_entry_id') &&
+    colNames.has('voided_by_entry_id') &&
+    colNames.has('void_reason');
+
+  if (hasReversalCheck && hasReversalCols) {
+    return;
+  }
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    db.exec(`
+      CREATE TABLE journal_entries_v3 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        entry_date TEXT NOT NULL,
+        description TEXT NOT NULL,
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal')),
+        reverses_entry_id INTEGER REFERENCES journal_entries_v3(id) ON DELETE SET NULL,
+        voided_by_entry_id INTEGER REFERENCES journal_entries_v3(id) ON DELETE SET NULL,
+        void_reason TEXT NOT NULL DEFAULT '',
+        created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_by_username TEXT NOT NULL DEFAULT '',
+        created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
+        created_by_tz_name TEXT NOT NULL DEFAULT '',
+        created_at_local TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+    `);
+
+    const reversesExpr = colNames.has('reverses_entry_id') ? 'reverses_entry_id' : 'NULL';
+    const voidedByExpr = colNames.has('voided_by_entry_id') ? 'voided_by_entry_id' : 'NULL';
+    const voidReasonExpr = colNames.has('void_reason') ? 'void_reason' : "''";
+
+    db.exec(`
+      INSERT INTO journal_entries_v3 (
+        id,
+        ledger_id,
+        entry_date,
+        description,
+        entry_type,
+        reverses_entry_id,
+        voided_by_entry_id,
+        void_reason,
+        created_by_user_id,
+        created_by_username,
+        created_by_timezone,
+        created_by_tz_name,
+        created_at_local,
+        created_at
+      )
+      SELECT
+        id,
+        ledger_id,
+        entry_date,
+        description,
+        entry_type,
+        ${reversesExpr},
+        ${voidedByExpr},
+        ${voidReasonExpr},
+        created_by_user_id,
+        created_by_username,
+        created_by_timezone,
+        created_by_tz_name,
+        created_at_local,
+        created_at
+      FROM journal_entries;
+
+      DROP TABLE journal_entries;
+      ALTER TABLE journal_entries_v3 RENAME TO journal_entries;
+    `);
+
+    createIndexes(db);
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
 function ensureAuthTables(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -550,7 +642,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
-        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal')),
+        reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+        voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+        void_reason TEXT NOT NULL DEFAULT '',
         created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_by_username TEXT NOT NULL DEFAULT '',
         created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -578,6 +673,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   ensureAuthTables(db);
   ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
+  ensureJournalEntryReversalSchema(db);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {

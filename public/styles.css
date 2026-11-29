@@ -1172,6 +1172,37 @@ select:disabled {
   font-size: 14px;
 }
 
+.journal-entry-voided {
+  opacity: 0.78;
+}
+
+.journal-entry-voided .journal-entry-title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.journal-entry-reversal .journal-entry-head {
+  background: #fefce8;
+}
+
+.journal-entry-void-note {
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #fafafa;
+  border-bottom: 1px solid var(--border);
+}
+
+.btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+}
+
+.btn-danger:hover {
+  background: #b91c1c;
+}
+
 .empty-state {
   text-align: center;
   padding: 32px 16px;

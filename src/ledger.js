@@ -388,6 +388,9 @@ export function createLedger(db) {
 
     const cleanCurrency = validateCurrency(currency);
     const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
+    if (hasOpeningBalances && actor?.role && actor.role !== 'admin') {
+      throw new LedgerError('Administrator access required to set opening balances.', 403);
+    }
     const validOpeningDate = hasOpeningBalances
       ? validateDate(openingDate || utcNowIso())
       : openingDate
@@ -840,6 +843,10 @@ export function createLedger(db) {
     ledgerId,
     actor = null
   ) {
+    if (actor?.role && actor.role !== 'admin') {
+      throw new LedgerError('Administrator access required to set opening balances.', 403);
+    }
+
     const validDate = validateDate(entryDate);
     const cleanDescription =
       typeof description === 'string' && description.trim()
@@ -990,6 +997,9 @@ export function createLedger(db) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.reverses_entry_id AS reversesEntryId,
+          je.voided_by_entry_id AS voidedByEntryId,
+          je.void_reason AS voidReason,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
           je.created_by_timezone AS createdByTimezone,
@@ -1036,11 +1046,18 @@ export function createLedger(db) {
         memo: line.memo,
       }));
 
+    const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
+    const voidedByEntryId = entry.voidedByEntryId !== null ? Number(entry.voidedByEntryId) : null;
+
     return {
       id: Number(entry.id),
       entryDate: normalizeUtcTimestamp(entry.entryDate),
       description: entry.description,
       entryType: entry.entryType,
+      reversesEntryId,
+      voidedByEntryId,
+      isVoided: voidedByEntryId !== null,
+      voidReason: entry.voidReason || '',
       ...mapRecordedTimestamps(entry),
       createdBy: mapCreatedBy(entry),
       totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
@@ -1159,33 +1176,137 @@ export function createLedger(db) {
     return getJournalEntryById(entryId, resolvedLedgerId);
   }
 
-  function deleteJournalEntry(entryId, ledgerId) {
+  function voidJournalEntry(
+    entryId,
+    { reason = '', reversalDate = null } = {},
+    ledgerId,
+    actor = null
+  ) {
     const id = Number(entryId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid journal entry ID.');
     }
 
-    return runInTransaction(db, () => {
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+
+    const { resolvedLedgerId, reversalId } = runInTransaction(db, () => {
       const ledger = resolveLedger(ledgerId);
-      const entry = db
-        .prepare(
-          'SELECT id, entry_type AS entryType FROM journal_entries WHERE id = ? AND ledger_id = ?'
-        )
+      const resolvedActor = resolveActor(actor);
+
+      const original = db
+        .prepare(`
+          SELECT
+            id,
+            entry_date AS entryDate,
+            description,
+            entry_type AS entryType,
+            voided_by_entry_id AS voidedByEntryId
+          FROM journal_entries
+          WHERE id = ? AND ledger_id = ?
+        `)
         .get(id, ledger.id);
 
-      if (!entry) {
+      if (!original) {
         throw new LedgerError('Journal entry not found.', 404);
       }
-      if (entry.entryType === 'opening') {
+      if (original.entryType === 'opening') {
         throw new LedgerError(
-          'Opening balance entries should be updated or cleared from the Opening Balances tab.',
+          'Opening balance entries should be updated or cleared from Opening Balances.',
           400
         );
       }
+      if (original.entryType === 'reversal') {
+        throw new LedgerError('Reversing entries cannot be voided.', 400);
+      }
+      if (original.voidedByEntryId !== null) {
+        throw new LedgerError('This journal entry has already been voided.', 409);
+      }
 
-      db.prepare('DELETE FROM journal_entries WHERE id = ? AND ledger_id = ?').run(id, ledger.id);
-      return { deletedId: id };
+      const originalLines = db
+        .prepare(`
+          SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents, memo
+          FROM journal_lines
+          WHERE entry_id = ?
+          ORDER BY id ASC
+        `)
+        .all(id);
+
+      if (originalLines.length < 2) {
+        throw new LedgerError('Original journal entry has no valid lines to reverse.', 500);
+      }
+
+      const validReversalDate =
+        reversalDate !== null && reversalDate !== undefined && reversalDate !== ''
+          ? validateDate(reversalDate)
+          : normalizeUtcTimestamp(original.entryDate);
+
+      const reversalDesc = `Void: ${original.description}`.slice(0, 200);
+      const nowIso = utcNowIso();
+      const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
+
+      const reversalInfo = db
+        .prepare(`
+          INSERT INTO journal_entries (
+            ledger_id,
+            entry_date,
+            description,
+            entry_type,
+            reverses_entry_id,
+            void_reason,
+            created_by_user_id,
+            created_by_username,
+            created_by_timezone,
+            created_by_tz_name,
+            created_at_local,
+            created_at
+          ) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          ledger.id,
+          validReversalDate,
+          reversalDesc,
+          id,
+          cleanReason,
+          resolvedActor.id,
+          resolvedActor.username,
+          localStamp.timezone,
+          localStamp.tzName,
+          localStamp.localIso,
+          nowIso
+        );
+
+      const newReversalId = Number(reversalInfo.lastInsertRowid);
+      const insertLine = db.prepare(
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+      );
+
+      for (const line of originalLines) {
+        const reversalMemo = line.memo
+          ? `Reversal: ${line.memo}`.slice(0, 200)
+          : `Reversal of entry #${id}`;
+        // Swap debit and credit on every line so net account effect returns to zero
+        insertLine.run(
+          newReversalId,
+          Number(line.accountId),
+          Number(line.creditCents),
+          Number(line.debitCents),
+          reversalMemo
+        );
+      }
+
+      verifyEntryBalancedInDb(newReversalId);
+
+      db.prepare(
+        'UPDATE journal_entries SET voided_by_entry_id = ?, void_reason = ? WHERE id = ? AND ledger_id = ?'
+      ).run(newReversalId, cleanReason, id, ledger.id);
+
+      return { resolvedLedgerId: ledger.id, reversalId: newReversalId };
     });
+
+    return {
+      originalEntry: getJournalEntryById(id, resolvedLedgerId),
+      reversalEntry: getJournalEntryById(reversalId, resolvedLedgerId),
+    };
   }
 
   function listJournalEntries(ledgerId) {
@@ -1197,6 +1318,9 @@ export function createLedger(db) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.reverses_entry_id AS reversesEntryId,
+          je.voided_by_entry_id AS voidedByEntryId,
+          je.void_reason AS voidReason,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
           je.created_by_timezone AS createdByTimezone,
@@ -1242,11 +1366,20 @@ export function createLedger(db) {
         memo: line.memo,
       }));
 
+      const reversesEntryId =
+        entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
+      const voidedByEntryId =
+        entry.voidedByEntryId !== null ? Number(entry.voidedByEntryId) : null;
+
       return {
         id: Number(entry.id),
         entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
+        reversesEntryId,
+        voidedByEntryId,
+        isVoided: voidedByEntryId !== null,
+        voidReason: entry.voidReason || '',
         ...mapRecordedTimestamps(entry),
         createdBy: mapCreatedBy(entry),
         totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
@@ -1322,7 +1455,7 @@ export function createLedger(db) {
     getOpeningBalances,
     saveOpeningBalances,
     createJournalEntry,
-    deleteJournalEntry,
+    voidJournalEntry,
     listJournalEntries,
     getSummary,
   };

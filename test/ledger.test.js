@@ -261,24 +261,47 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterExpense.totals.netIncomeCents, 84975);
     assert.equal(afterExpense.totals.isAccountingEquationBalanced, true);
 
-    // Delete the expense entry via API
+    // Hard-delete is rejected (posted entries are immutable)
     const delRes = await fetch(`${base}/api/journal-entries/${afterExpense.entry.id}`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
-    assert.equal(delRes.status, 200);
-    const afterDelete = await delRes.json();
-    assert.equal(afterDelete.totals.expensesCents, 0);
-    assert.equal(afterDelete.totals.netIncomeCents, 100000);
+    assert.equal(delRes.status, 405);
+
+    // Void the expense entry via API -> posts an equal & opposite reversing entry
+    const voidRes = await fetch(`${base}/api/journal-entries/${afterExpense.entry.id}/void`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ reason: 'Entered by mistake' }),
+    });
+    assert.equal(voidRes.status, 201);
+    const afterVoid = await voidRes.json();
+    assert.equal(afterVoid.totals.expensesCents, 0);
+    assert.equal(afterVoid.totals.netIncomeCents, 100000);
+    assert.equal(afterVoid.totals.isTrialBalanceBalanced, true);
+    assert.equal(afterVoid.originalEntry.isVoided, true);
+    assert.equal(afterVoid.originalEntry.voidedByEntryId, afterVoid.reversalEntry.id);
+    assert.equal(afterVoid.reversalEntry.entryType, 'reversal');
+    assert.equal(afterVoid.reversalEntry.reversesEntryId, afterVoid.originalEntry.id);
+    assert.equal(afterVoid.reversalEntry.voidReason, 'Entered by mistake');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
   }
 });
 
-test('createJournalEntry enforces balance, multi-line splits, and protects opening entries from deletion', () => {
+test('createJournalEntry enforces balance, multi-line splits, and voidJournalEntry posts immutable reversing entries', () => {
   const db = createDatabase(':memory:');
+  const auth = createAuth(db);
   const ledger = createLedger(db);
+
+  const admin = auth.listUsers()[0];
+  auth.updateUserRegionalSettings(admin.id, {
+    useSystemRegional: false,
+    country: 'AU',
+    timezone: 'Australia/Sydney',
+  });
+  const sydneyAdmin = auth.listUsers()[0];
 
   const checking = ledger.listAccounts().find((a) => a.code === '1100');
   const cash = ledger.listAccounts().find((a) => a.code === '1000');
@@ -299,28 +322,93 @@ test('createJournalEntry enforces balance, multi-line splits, and protects openi
   );
 
   // Split 3-line transaction succeeds (paid $100 expense with $60 checking + $40 cash)
-  const split = ledger.createJournalEntry({
-    entryDate: '2026-11-29',
-    description: 'Split payment',
-    lines: [
-      { accountId: expense.id, debit: '100.00', memo: 'Hardware' },
-      { accountId: checking.id, credit: '60.00' },
-      { accountId: cash.id, credit: '40.00' },
-    ],
-  });
+  const split = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-29',
+      description: 'Split payment',
+      lines: [
+        { accountId: expense.id, debit: '100.00', memo: 'Hardware' },
+        { accountId: checking.id, credit: '60.00' },
+        { accountId: cash.id, credit: '40.00' },
+      ],
+    },
+    undefined,
+    sydneyAdmin
+  );
   assert.equal(split.lines.length, 3);
   assert.equal(split.totalDebitCents, 10000);
   assert.equal(split.totalCreditCents, 10000);
+  assert.equal(split.isVoided, false);
 
-  // Opening entry cannot be deleted via deleteJournalEntry
+  // Voiding the split entry creates a balanced 3-line reversing entry and nets all accounts back to 0
+  const { originalEntry, reversalEntry } = ledger.voidJournalEntry(
+    split.id,
+    { reason: 'Duplicate payment', reversalDate: '2026-11-30' },
+    undefined,
+    sydneyAdmin
+  );
+  assert.equal(originalEntry.isVoided, true);
+  assert.equal(originalEntry.voidedByEntryId, reversalEntry.id);
+  assert.equal(originalEntry.voidReason, 'Duplicate payment');
+
+  assert.equal(reversalEntry.entryType, 'reversal');
+  assert.equal(reversalEntry.reversesEntryId, originalEntry.id);
+  assert.equal(reversalEntry.voidReason, 'Duplicate payment');
+  assert.equal(reversalEntry.description, 'Void: Split payment');
+  assert.equal(reversalEntry.lines.length, 3);
+  assert.equal(reversalEntry.totalDebitCents, 10000);
+  assert.equal(reversalEntry.totalCreditCents, 10000);
+  assert.equal(reversalEntry.createdByTimezone, 'Australia/Sydney');
+  assert.match(reversalEntry.createdAt, /Z$/);
+
+  // Net balances return to zero while both immutable entries remain in the journal
+  const summaryAfterVoid = ledger.getSummary();
+  assert.equal(summaryAfterVoid.totals.expensesCents, 0);
+  assert.equal(summaryAfterVoid.totals.assetsCents, 0);
+  assert.equal(summaryAfterVoid.totals.isTrialBalanceBalanced, true);
+  assert.equal(summaryAfterVoid.totals.isAccountingEquationBalanced, true);
+  assert.equal(ledger.listJournalEntries().length, 2);
+
+  // Double-voiding rejected (409)
+  assert.throws(
+    () => ledger.voidJournalEntry(split.id, {}, undefined, sydneyAdmin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // Voiding a reversing entry rejected (400)
+  assert.throws(
+    () => ledger.voidJournalEntry(reversalEntry.id, {}, undefined, sydneyAdmin),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Opening entry cannot be voided via voidJournalEntry (400)
   const opening = ledger.saveOpeningBalances({
     entryDate: '2026-01-01',
     balances: [{ accountId: checking.id, amount: '500' }],
   });
   assert.throws(
-    () => ledger.deleteJournalEntry(opening.entry.id),
+    () => ledger.voidJournalEntry(opening.entry.id),
     (err) => err instanceof LedgerError && err.status === 400
   );
+
+  // Deleting a secondary system containing a voided+reversing pair cascades cleanly
+  const tempSys = ledger.createLedgerSystem({ name: 'Temp Reversal Sys' }, sydneyAdmin);
+  const tempCheck = ledger.listAccounts(tempSys.id).find((a) => a.code === '1100');
+  const tempExp = ledger.listAccounts(tempSys.id).find((a) => a.code === '5000');
+  const tempEntry = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-29',
+      description: 'Test temp',
+      lines: [
+        { accountId: tempExp.id, debit: '25.00' },
+        { accountId: tempCheck.id, credit: '25.00' },
+      ],
+    },
+    tempSys.id,
+    sydneyAdmin
+  );
+  ledger.voidJournalEntry(tempEntry.id, { reason: 'Cleanup' }, tempSys.id, sydneyAdmin);
+  assert.equal(ledger.deleteLedgerSystem(tempSys.id).deletedId, tempSys.id);
 
   db.close();
 });
@@ -1477,6 +1565,71 @@ test('self-service My Settings changes (profile, regional, password) produce aud
   assert.ok(!JSON.stringify(logs).includes('initialpassword'));
   assert.match(logs[2].createdAt, /Z$/);
   assert.equal(logs[2].actorTimezone, 'Australia/Sydney');
+
+  db.close();
+});
+
+test('only administrators can set opening balances', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+
+  const admin = auth.listUsers()[0];
+  const member = auth.createUser({
+    username: 'bookkeeper',
+    givenName: 'Sam',
+    familyName: 'Taylor',
+    password: 'password123',
+    role: 'user',
+  });
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+
+  // Standard user blocked from saving opening balances
+  assert.throws(
+    () =>
+      ledger.saveOpeningBalances(
+        { entryDate: '2026-11-29', balances: [{ accountId: checking.id, amount: '500.00' }] },
+        undefined,
+        member
+      ),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // Standard user blocked from creating a system with opening balances
+  assert.throws(
+    () =>
+      ledger.createLedgerSystem(
+        {
+          name: 'Blocked System',
+          currency: 'AUD',
+          openingDate: '2026-11-29',
+          openingBalances: [{ accountCode: '1100', balanceCents: 10000 }],
+        },
+        member
+      ),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // Admin succeeds on both
+  const saved = ledger.saveOpeningBalances(
+    { entryDate: '2026-11-29', balances: [{ accountId: checking.id, amount: '500.00' }] },
+    undefined,
+    admin
+  );
+  assert.equal(saved.balances.length, 1);
+  assert.equal(saved.balances[0].balanceCents, 50000);
+
+  const createdByAdmin = ledger.createLedgerSystem(
+    {
+      name: 'Admin Opening System',
+      currency: 'AUD',
+      openingDate: '2026-11-29',
+      openingBalances: [{ accountCode: '1100', balanceCents: 25000 }],
+    },
+    admin
+  );
+  assert.equal(ledger.getOpeningBalances(createdByAdmin.id).balances[0].balanceCents, 25000);
 
   db.close();
 });

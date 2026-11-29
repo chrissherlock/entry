@@ -64,6 +64,7 @@ const els = {
   addAccountBtn: document.getElementById('wiz-add-account'),
   resetAccountsBtn: document.getElementById('wiz-reset-accounts'),
   // Step 3
+  obAdminNote: document.getElementById('wiz-ob-admin-note'),
   toggleAllTypes: document.getElementById('wiz-toggle-all-types'),
   obDate: document.getElementById('wiz-ob-date'),
   obDesc: document.getElementById('wiz-ob-desc'),
@@ -81,6 +82,10 @@ const els = {
   existingCard: document.getElementById('existing-systems-card'),
   existingList: document.getElementById('existing-systems-list'),
 };
+
+function isAdminUser() {
+  return currentUser?.role === 'admin';
+}
 
 function userTimezone() {
   return currentUser?.timezone || 'UTC';
@@ -435,9 +440,10 @@ function renderStep3OpeningBalances() {
               inputmode="decimal"
               class="amount-input"
               data-ob-code="${escapeHtml(code)}"
-              value="${escapeHtml(val)}"
+              value="${isAdminUser() ? escapeHtml(val) : ''}"
               placeholder="0.00"
               aria-label="Opening balance for ${escapeHtml(acc.name)}"
+              ${isAdminUser() ? '' : 'disabled'}
             />
           </td>
           <td class="num money muted" data-ob-preview="${escapeHtml(code)}">—</td>
@@ -735,11 +741,13 @@ els.createBtn.addEventListener('click', async () => {
   hideFeedback();
   if (!validateStep1() || !validateStep2() || !validateStep3()) return;
 
-  const { lines } = computeOpeningLines();
-  const openingBalances = lines.map((l) => ({
-    accountCode: l.accountCode,
-    balanceCents: l.balanceCents,
-  }));
+  const { lines } = isAdminUser() ? computeOpeningLines() : { lines: [] };
+  const openingBalances = isAdminUser()
+    ? lines.map((l) => ({
+        accountCode: l.accountCode,
+        balanceCents: l.balanceCents,
+      }))
+    : [];
 
   const chosenDate = els.obDate.value || els.openingDate.value || todayInZone(userTimezone());
 
@@ -839,6 +847,13 @@ async function bootstrap() {
     if (els.defaultPasswordBanner) {
       const showWarning = currentUser.role === 'admin' && Boolean(currentUser.hasDefaultPassword);
       els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
+    }
+    if (els.obAdminNote) {
+      const restricted = !isAdminUser();
+      els.obAdminNote.classList.toggle('hidden', !restricted);
+      els.obDate.disabled = restricted;
+      els.obDesc.disabled = restricted;
+      els.toggleAllTypes.disabled = restricted;
     }
 
     const today = todayInZone(tz);
