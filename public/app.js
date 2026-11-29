@@ -35,7 +35,11 @@ const QUICK_MODE_CONFIG = {
   },
 };
 
+const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
+
 let state = {
+  ledgers: [],
+  activeLedger: null,
   accounts: [],
   totals: null,
   openingBalances: { entry: null, balances: [] },
@@ -50,6 +54,13 @@ let customLines = [
 ];
 
 const els = {
+  ledgerSelect: document.getElementById('ledger-select'),
+  newSystemBtn: document.getElementById('new-system-btn'),
+  systemDialog: document.getElementById('system-dialog'),
+  closeSystemDialog: document.getElementById('close-system-dialog'),
+  newSystemForm: document.getElementById('new-system-form'),
+  newSystemName: document.getElementById('new-system-name'),
+  systemsList: document.getElementById('systems-list'),
   balancePill: document.getElementById('balance-pill'),
   statAssets: document.getElementById('stat-assets'),
   statLiabilities: document.getElementById('stat-liabilities'),
@@ -653,7 +664,104 @@ function renderJournalLedger() {
   els.journalList.innerHTML = state.journalEntries.map(renderEntryCard).join('');
 }
 
+function activeLedgerId() {
+  return state.activeLedger?.id;
+}
+
+function ledgerUrl(pathname) {
+  const id = activeLedgerId();
+  if (!id) return pathname;
+  const sep = pathname.includes('?') ? '&' : '?';
+  return `${pathname}${sep}ledgerId=${encodeURIComponent(id)}`;
+}
+
+function persistActiveLedger(id) {
+  try {
+    if (id) {
+      localStorage.setItem(ACTIVE_LEDGER_KEY, String(id));
+    } else {
+      localStorage.removeItem(ACTIVE_LEDGER_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function readPersistedLedgerId() {
+  try {
+    return localStorage.getItem(ACTIVE_LEDGER_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function activateTab(tabName) {
+  for (const t of els.tabs) {
+    const active = t.dataset.tab === tabName;
+    t.classList.toggle('active', active);
+    t.setAttribute('aria-selected', String(active));
+  }
+  for (const [name, panel] of Object.entries(els.panels)) {
+    panel.classList.toggle('hidden', name !== tabName);
+  }
+}
+
+function resetLocalFormsForSystemSwitch() {
+  els.txAmount.value = '';
+  els.txDescription.value = '';
+  els.txDebitAccount.value = '';
+  els.txCreditAccount.value = '';
+  els.customDescription.value = '';
+  customLines = [
+    { accountId: '', memo: '', debit: '', credit: '' },
+    { accountId: '', memo: '', debit: '', credit: '' },
+  ];
+  els.openingDate.value = '';
+  els.openingDescription.value = 'Opening Balances';
+  els.toggleAllTypes.checked = false;
+}
+
+function renderSystemControls() {
+  const activeId = activeLedgerId();
+  els.ledgerSelect.innerHTML = (state.ledgers || [])
+    .map(
+      (l) =>
+        `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`
+    )
+    .join('');
+
+  const canDelete = (state.ledgers || []).length > 1;
+  els.systemsList.innerHTML = (state.ledgers || [])
+    .map((l) => {
+      const isActive = l.id === activeId;
+      const entryLabel = l.entryCount === 1 ? '1 entry' : `${l.entryCount} entries`;
+      return `
+        <li class="system-item">
+          <div class="system-item-info">
+            <span class="system-item-name">${escapeHtml(l.name)}</span>
+            <span class="muted">${entryLabel}</span>
+          </div>
+          <div class="system-item-actions">
+            ${
+              isActive
+                ? '<span class="badge badge-income">Active</span>'
+                : `<button type="button" class="btn btn-ghost btn-sm" data-switch-ledger="${l.id}">Switch</button>`
+            }
+            <button
+              type="button"
+              class="btn-danger-sm"
+              data-delete-ledger="${l.id}"
+              ${canDelete ? '' : 'disabled title="At least one bookkeeping system is required"'}
+            >Delete</button>
+          </div>
+        </li>
+      `;
+    })
+    .join('');
+}
+
 function renderAll() {
+  renderSystemControls();
   renderSummary();
   renderQuickTxForm();
   if (currentTxMode === 'custom') renderCustomLines();
@@ -663,9 +771,25 @@ function renderAll() {
   renderJournalLedger();
 }
 
-async function loadState() {
-  const data = await api('/api/state');
+async function loadState(requestedLedgerId) {
+  const targetId = requestedLedgerId ?? readPersistedLedgerId();
+  let data;
+  try {
+    const url = targetId
+      ? `/api/state?ledgerId=${encodeURIComponent(targetId)}`
+      : '/api/state';
+    data = await api(url);
+  } catch (err) {
+    if (targetId) {
+      persistActiveLedger('');
+      data = await api('/api/state');
+    } else {
+      throw err;
+    }
+  }
   state = data;
+  persistActiveLedger(state.activeLedger?.id);
+  resetLocalFormsForSystemSwitch();
   syncDraftsFromServer();
   renderAll();
 }
@@ -674,18 +798,100 @@ async function loadState() {
 
 // Tab switching
 for (const tab of els.tabs) {
-  tab.addEventListener('click', () => {
-    const target = tab.dataset.tab;
-    for (const t of els.tabs) {
-      const active = t === tab;
-      t.classList.toggle('active', active);
-      t.setAttribute('aria-selected', String(active));
-    }
-    for (const [name, panel] of Object.entries(els.panels)) {
-      panel.classList.toggle('hidden', name !== target);
-    }
-  });
+  tab.addEventListener('click', () => activateTab(tab.dataset.tab));
 }
+
+// System switcher & New System dialog
+els.ledgerSelect.addEventListener('change', async () => {
+  const id = Number(els.ledgerSelect.value);
+  if (!id || id === activeLedgerId()) return;
+  try {
+    await loadState(id);
+    showToast(`Switched to "${state.activeLedger.name}".`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+els.newSystemBtn.addEventListener('click', () => {
+  renderSystemControls();
+  els.newSystemForm.reset();
+  els.systemDialog.showModal();
+  els.newSystemName.focus();
+});
+
+els.closeSystemDialog.addEventListener('click', () => {
+  els.systemDialog.close();
+});
+
+els.systemDialog.addEventListener('click', (e) => {
+  if (e.target === els.systemDialog) {
+    els.systemDialog.close();
+  }
+});
+
+els.newSystemForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = els.newSystemName.value.trim();
+  if (!name) {
+    showToast('Enter a name for the new system.', 'err');
+    return;
+  }
+
+  try {
+    const data = await api('/api/ledgers', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+    state = data;
+    persistActiveLedger(state.activeLedger?.id);
+    resetLocalFormsForSystemSwitch();
+    syncDraftsFromServer();
+    renderAll();
+    els.newSystemForm.reset();
+    els.systemDialog.close();
+    activateTab('opening');
+    showToast(`Created system "${state.activeLedger.name}". Enter your opening balances to begin.`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+els.systemsList.addEventListener('click', async (e) => {
+  const switchBtn = e.target.closest('button[data-switch-ledger]');
+  if (switchBtn) {
+    const id = Number(switchBtn.dataset.switchLedger);
+    try {
+      await loadState(id);
+      els.systemDialog.close();
+      showToast(`Switched to "${state.activeLedger.name}".`, 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+    return;
+  }
+
+  const delBtn = e.target.closest('button[data-delete-ledger]');
+  if (delBtn) {
+    const id = Number(delBtn.dataset.deleteLedger);
+    const target = state.ledgers.find((l) => l.id === id);
+    const label = target ? target.name : `System #${id}`;
+    if (!window.confirm(`Delete "${label}" and all of its accounts and journal entries?`)) {
+      return;
+    }
+    try {
+      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
+      state = data;
+      persistActiveLedger(state.activeLedger?.id);
+      resetLocalFormsForSystemSwitch();
+      syncDraftsFromServer();
+      renderAll();
+      showToast(`Deleted "${label}".`, 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  }
+});
 
 // Transaction mode switcher
 for (const btn of els.txModeBtns) {
@@ -729,7 +935,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const data = await api('/api/journal-entries', {
+    const data = await api(ledgerUrl('/api/journal-entries'), {
       method: 'POST',
       body: JSON.stringify({
         entryDate: els.txDate.value || todayISO(),
@@ -826,7 +1032,7 @@ els.customTxForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const data = await api('/api/journal-entries', {
+    const data = await api(ledgerUrl('/api/journal-entries'), {
       method: 'POST',
       body: JSON.stringify({
         entryDate: els.customDate.value || todayISO(),
@@ -854,7 +1060,7 @@ async function handleDeleteEntryClick(e) {
   const entryId = Number(btn.dataset.deleteEntry);
 
   try {
-    const data = await api(`/api/journal-entries/${entryId}`, { method: 'DELETE' });
+    const data = await api(ledgerUrl(`/api/journal-entries/${entryId}`), { method: 'DELETE' });
     state = data;
     renderAll();
     showToast('Transaction deleted.', 'ok');
@@ -902,7 +1108,7 @@ els.openingForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const data = await api('/api/opening-balances', {
+    const data = await api(ledgerUrl('/api/opening-balances'), {
       method: 'PUT',
       body: JSON.stringify({
         entryDate: els.openingDate.value || todayISO(),
@@ -935,12 +1141,11 @@ els.accountForm.addEventListener('submit', async (e) => {
   };
 
   try {
-    await api('/api/accounts', {
+    const data = await api(ledgerUrl('/api/accounts'), {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     els.accountForm.reset();
-    const data = await api('/api/state');
     state = data;
     renderAll();
     showToast(`Added account ${payload.code} ${payload.name}.`, 'ok');
@@ -955,9 +1160,8 @@ els.accountsTbody.addEventListener('click', async (e) => {
 
   const accountId = Number(btn.dataset.deleteAccount);
   try {
-    await api(`/api/accounts/${accountId}`, { method: 'DELETE' });
+    const data = await api(ledgerUrl(`/api/accounts/${accountId}`), { method: 'DELETE' });
     draftOpeningAmounts.delete(accountId);
-    const data = await api('/api/state');
     state = data;
     renderAll();
     showToast('Account deleted.', 'ok');

@@ -13,73 +13,103 @@ export function createApp(db) {
   app.use(express.json());
   app.use(express.static(PUBLIC_DIR));
 
-  app.get('/api/state', (_req, res) => {
-    const summary = ledger.getSummary();
-    const openingBalances = ledger.getOpeningBalances();
-    const journalEntries = ledger.listJournalEntries();
-    res.json({
+  function getLedgerId(req) {
+    const raw = req.query.ledgerId ?? req.body?.ledgerId;
+    if (raw === undefined || raw === null || raw === '') {
+      return undefined;
+    }
+    return raw;
+  }
+
+  function buildStatePayload(ledgerId) {
+    const summary = ledger.getSummary(ledgerId);
+    const activeId = summary.activeLedger.id;
+    const openingBalances = ledger.getOpeningBalances(activeId);
+    const journalEntries = ledger.listJournalEntries(activeId);
+    const ledgers = ledger.listLedgers();
+    return {
+      ledgers,
       ...summary,
       openingBalances,
       journalEntries,
+    };
+  }
+
+  app.get('/api/ledgers', (_req, res) => {
+    res.json({ ledgers: ledger.listLedgers() });
+  });
+
+  app.post('/api/ledgers', (req, res) => {
+    const created = ledger.createLedgerSystem(req.body ?? {});
+    res.status(201).json({
+      ledger: created,
+      ...buildStatePayload(created.id),
     });
   });
 
-  app.get('/api/accounts', (_req, res) => {
-    res.json({ accounts: ledger.listAccounts() });
+  app.delete('/api/ledgers/:id', (req, res) => {
+    const result = ledger.deleteLedgerSystem(req.params.id);
+    res.json({
+      ...result,
+      ...buildStatePayload(undefined),
+    });
+  });
+
+  app.get('/api/state', (req, res) => {
+    res.json(buildStatePayload(getLedgerId(req)));
+  });
+
+  app.get('/api/accounts', (req, res) => {
+    res.json({ accounts: ledger.listAccounts(getLedgerId(req)) });
   });
 
   app.post('/api/accounts', (req, res) => {
-    const account = ledger.createAccount(req.body ?? {});
-    res.status(201).json({ account });
-  });
-
-  app.delete('/api/accounts/:id', (req, res) => {
-    const result = ledger.deleteAccount(req.params.id);
-    res.json(result);
-  });
-
-  app.get('/api/opening-balances', (_req, res) => {
-    res.json(ledger.getOpeningBalances());
-  });
-
-  app.put('/api/opening-balances', (req, res) => {
-    const openingBalances = ledger.saveOpeningBalances(req.body ?? {});
-    const summary = ledger.getSummary();
-    const journalEntries = ledger.listJournalEntries();
-    res.json({
-      openingBalances,
-      ...summary,
-      journalEntries,
+    const ledgerId = getLedgerId(req);
+    const account = ledger.createAccount(req.body ?? {}, ledgerId);
+    res.status(201).json({
+      account,
+      ...buildStatePayload(account.ledgerId),
     });
   });
 
-  app.get('/api/journal-entries', (_req, res) => {
-    res.json({ journalEntries: ledger.listJournalEntries() });
+  app.delete('/api/accounts/:id', (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = ledger.deleteAccount(req.params.id, ledgerId);
+    res.json({
+      ...result,
+      ...buildStatePayload(ledgerId),
+    });
+  });
+
+  app.get('/api/opening-balances', (req, res) => {
+    res.json(ledger.getOpeningBalances(getLedgerId(req)));
+  });
+
+  app.put('/api/opening-balances', (req, res) => {
+    const ledgerId = getLedgerId(req);
+    ledger.saveOpeningBalances(req.body ?? {}, ledgerId);
+    res.json(buildStatePayload(ledgerId));
+  });
+
+  app.get('/api/journal-entries', (req, res) => {
+    res.json({ journalEntries: ledger.listJournalEntries(getLedgerId(req)) });
   });
 
   app.post('/api/journal-entries', (req, res) => {
-    const entry = ledger.createJournalEntry(req.body ?? {});
-    const summary = ledger.getSummary();
-    const openingBalances = ledger.getOpeningBalances();
-    const journalEntries = ledger.listJournalEntries();
+    const ledgerId = getLedgerId(req);
+    const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId);
     res.status(201).json({
       entry,
-      ...summary,
-      openingBalances,
-      journalEntries,
+      ...buildStatePayload(ledgerId),
     });
   });
 
   app.delete('/api/journal-entries/:id', (req, res) => {
-    const result = ledger.deleteJournalEntry(req.params.id);
-    const summary = ledger.getSummary();
-    const openingBalances = ledger.getOpeningBalances();
-    const journalEntries = ledger.listJournalEntries();
+    const ledgerId = getLedgerId(req);
+    const result = ledger.deleteJournalEntry(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...summary,
-      openingBalances,
-      journalEntries,
+      ...buildStatePayload(ledgerId),
     });
   });
 

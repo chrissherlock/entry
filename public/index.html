@@ -16,7 +16,16 @@
             <p class="subtitle">Double-entry bookkeeping</p>
           </div>
         </div>
-        <div id="balance-pill" class="pill pill-ok">Balanced</div>
+        <div class="topbar-controls">
+          <div class="system-switcher">
+            <label for="ledger-select" class="sr-only">Active bookkeeping system</label>
+            <select id="ledger-select" aria-label="Active bookkeeping system"></select>
+            <button type="button" class="btn btn-ghost btn-sm" id="new-system-btn">
+              + New System
+            </button>
+          </div>
+          <div id="balance-pill" class="pill pill-ok">Balanced</div>
+        </div>
       </div>
     </header>
 
@@ -401,6 +410,43 @@
         </div>
       </section>
     </main>
+
+    <!-- New / Manage Bookkeeping Systems Modal -->
+    <dialog id="system-dialog" class="modal" aria-labelledby="system-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="system-dialog-title">Bookkeeping Systems</h2>
+          <p class="muted">
+            Create an independent system with its own starter accounts, opening balances, and ledger.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-system-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="new-system-form" class="inline-form modal-form">
+        <div class="field field-grow">
+          <label for="new-system-name">New System Name</label>
+          <input
+            id="new-system-name"
+            name="name"
+            type="text"
+            placeholder="e.g. Personal, Business 2026, Rental Property"
+            maxlength="80"
+            required
+          />
+        </div>
+        <div class="field">
+          <button type="submit" class="btn btn-primary">Create System</button>
+        </div>
+      </form>
+
+      <div class="modal-section">
+        <h3>Existing Systems</h3>
+        <ul id="systems-list" class="systems-list"></ul>
+      </div>
+    </dialog>
 
     <script type="module" src="/app.js"></script>
   </body>

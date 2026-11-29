@@ -7,8 +7,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
 
 export const OPENING_EQUITY_CODE = '3900';
+export const DEFAULT_LEDGER_NAME = 'Default';
 
-const DEFAULT_ACCOUNTS = [
+export const DEFAULT_ACCOUNTS = [
   { code: '1000', name: 'Cash', type: 'asset', isSystem: 0 },
   { code: '1100', name: 'Checking Account', type: 'asset', isSystem: 0 },
   { code: '1200', name: 'Savings Account', type: 'asset', isSystem: 0 },
@@ -19,6 +20,111 @@ const DEFAULT_ACCOUNTS = [
   { code: '4000', name: 'Sales / Income', type: 'income', isSystem: 0 },
   { code: '5000', name: 'General Expenses', type: 'expense', isSystem: 0 },
 ];
+
+export function seedDefaultAccounts(db, ledgerId) {
+  const insertAccount = db.prepare(
+    'INSERT INTO accounts (ledger_id, code, name, type, is_system) VALUES (?, ?, ?, ?, ?)'
+  );
+  for (const account of DEFAULT_ACCOUNTS) {
+    insertAccount.run(ledgerId, account.code, account.name, account.type, account.isSystem);
+  }
+}
+
+function createIndexes(db) {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_accounts_ledger ON accounts(ledger_id);
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_ledger_date ON journal_entries(ledger_id, entry_date);
+    CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
+    CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id);
+  `);
+}
+
+function migrateSingleLedgerToMultiLedger(db) {
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ledgers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+
+    let defaultLedger = db.prepare('SELECT id FROM ledgers ORDER BY id ASC LIMIT 1').get();
+    if (!defaultLedger) {
+      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
+      defaultLedger = { id: Number(info.lastInsertRowid) };
+    }
+    const defaultLedgerId = Number(defaultLedger.id);
+
+    db.exec(`
+      CREATE TABLE accounts_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        code TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+        is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (ledger_id, code)
+      );
+
+      CREATE TABLE journal_entries_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        entry_date TEXT NOT NULL,
+        description TEXT NOT NULL,
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE journal_lines_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id INTEGER NOT NULL REFERENCES journal_entries_v2(id) ON DELETE CASCADE,
+        account_id INTEGER NOT NULL REFERENCES accounts_v2(id) ON DELETE RESTRICT,
+        debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+        credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+        memo TEXT NOT NULL DEFAULT '',
+        CHECK (
+          (debit_cents > 0 AND credit_cents = 0) OR
+          (credit_cents > 0 AND debit_cents = 0)
+        )
+      );
+    `);
+
+    db.prepare(`
+      INSERT INTO accounts_v2 (id, ledger_id, code, name, type, is_system, created_at)
+      SELECT id, ?, code, name, type, is_system, created_at FROM accounts
+    `).run(defaultLedgerId);
+
+    db.prepare(`
+      INSERT INTO journal_entries_v2 (id, ledger_id, entry_date, description, entry_type, created_at)
+      SELECT id, ?, entry_date, description, entry_type, created_at FROM journal_entries
+    `).run(defaultLedgerId);
+
+    db.exec(`
+      INSERT INTO journal_lines_v2 (id, entry_id, account_id, debit_cents, credit_cents, memo)
+      SELECT id, entry_id, account_id, debit_cents, credit_cents, memo FROM journal_lines;
+
+      DROP TABLE journal_lines;
+      DROP TABLE journal_entries;
+      DROP TABLE accounts;
+
+      ALTER TABLE accounts_v2 RENAME TO accounts;
+      ALTER TABLE journal_entries_v2 RENAME TO journal_entries;
+      ALTER TABLE journal_lines_v2 RENAME TO journal_lines;
+    `);
+
+    createIndexes(db);
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (dbPath !== ':memory:') {
@@ -31,52 +137,66 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
     db.exec('PRAGMA journal_mode = WAL;');
   }
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS accounts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      code TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
-      is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+  const existingAccountsTable = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
+    .get();
 
-    CREATE TABLE IF NOT EXISTS journal_entries (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      entry_date TEXT NOT NULL,
-      description TEXT NOT NULL,
-      entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
+  if (existingAccountsTable) {
+    const columns = db.prepare('PRAGMA table_info(accounts)').all();
+    const hasLedgerId = columns.some((c) => c.name === 'ledger_id');
+    if (!hasLedgerId) {
+      migrateSingleLedgerToMultiLedger(db);
+    }
+  } else {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ledgers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
 
-    CREATE TABLE IF NOT EXISTS journal_lines (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
-      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
-      debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
-      credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
-      memo TEXT NOT NULL DEFAULT '',
-      CHECK (
-        (debit_cents > 0 AND credit_cents = 0) OR
-        (credit_cents > 0 AND debit_cents = 0)
-      )
-    );
+      CREATE TABLE IF NOT EXISTS accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        code TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+        is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (ledger_id, code)
+      );
 
-    CREATE INDEX IF NOT EXISTS idx_journal_entries_date ON journal_entries(entry_date);
-    CREATE INDEX IF NOT EXISTS idx_journal_lines_entry ON journal_lines(entry_id);
-    CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id);
-  `);
+      CREATE TABLE IF NOT EXISTS journal_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+        entry_date TEXT NOT NULL,
+        description TEXT NOT NULL,
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
 
-  const countRow = db.prepare('SELECT COUNT(*) AS count FROM accounts').get();
-  if (countRow.count === 0) {
-    const insertAccount = db.prepare(
-      'INSERT INTO accounts (code, name, type, is_system) VALUES (?, ?, ?, ?)'
-    );
+      CREATE TABLE IF NOT EXISTS journal_lines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+        debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+        credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+        memo TEXT NOT NULL DEFAULT '',
+        CHECK (
+          (debit_cents > 0 AND credit_cents = 0) OR
+          (credit_cents > 0 AND debit_cents = 0)
+        )
+      );
+    `);
+    createIndexes(db);
+  }
+
+  const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
+  if (Number(ledgerCount.count) === 0) {
     db.exec('BEGIN IMMEDIATE;');
     try {
-      for (const account of DEFAULT_ACCOUNTS) {
-        insertAccount.run(account.code, account.name, account.type, account.isSystem);
-      }
+      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
+      seedDefaultAccounts(db, Number(info.lastInsertRowid));
       db.exec('COMMIT;');
     } catch (err) {
       db.exec('ROLLBACK;');
