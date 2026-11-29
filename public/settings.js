@@ -63,7 +63,18 @@ const els = {
   // My Settings (All Users)
   myProfileForm: document.getElementById('my-profile-form'),
   myUsernameReadonly: document.getElementById('my-username-readonly'),
-  myDisplayName: document.getElementById('my-display-name'),
+  myIsMononym: document.getElementById('my-is-mononym'),
+  myTitle: document.getElementById('my-title'),
+  myGivenLabel: document.getElementById('my-given-label'),
+  myGivenName: document.getElementById('my-given-name'),
+  myMiddleWrap: document.getElementById('my-middle-wrap'),
+  myMiddleNames: document.getElementById('my-middle-names'),
+  myFamilyWrap: document.getElementById('my-family-wrap'),
+  myFamilyName: document.getElementById('my-family-name'),
+  mySuffix: document.getElementById('my-suffix'),
+  myOrderWrap: document.getElementById('my-order-wrap'),
+  myNameOrder: document.getElementById('my-name-order'),
+  myNamePreview: document.getElementById('my-name-preview'),
   myRoleBadge: document.getElementById('my-role-badge'),
   saveProfileBtn: document.getElementById('save-profile-btn'),
   myPasswordCard: document.getElementById('my-password-card'),
@@ -90,13 +101,28 @@ const els = {
   saveMyBtn: document.getElementById('save-my-regional-btn'),
   // Users (Admin)
   createUserForm: document.getElementById('create-user-form'),
+  newUserGivenLabel: document.getElementById('new-user-given-label'),
+  newUserMiddleWrap: document.getElementById('new-user-middle-wrap'),
+  newUserFamilyWrap: document.getElementById('new-user-family-wrap'),
+  newUserOrderWrap: document.getElementById('new-user-order-wrap'),
+  newUserMononym: document.getElementById('new-user-mononym'),
   newUserTimezone: document.getElementById('new-user-timezone'),
   editUserCard: document.getElementById('edit-user-card'),
   editUserForm: document.getElementById('edit-user-form'),
   editUserTitle: document.getElementById('edit-user-title'),
   editUserId: document.getElementById('edit-user-id'),
   editUserUsername: document.getElementById('edit-user-username'),
-  editUserDisplay: document.getElementById('edit-user-display'),
+  editUserTitleInput: document.getElementById('edit-user-title'),
+  editUserGivenLabel: document.getElementById('edit-user-given-label'),
+  editUserGiven: document.getElementById('edit-user-given'),
+  editUserMiddleWrap: document.getElementById('edit-user-middle-wrap'),
+  editUserMiddle: document.getElementById('edit-user-middle'),
+  editUserFamilyWrap: document.getElementById('edit-user-family-wrap'),
+  editUserFamily: document.getElementById('edit-user-family'),
+  editUserSuffix: document.getElementById('edit-user-suffix'),
+  editUserOrderWrap: document.getElementById('edit-user-order-wrap'),
+  editUserOrder: document.getElementById('edit-user-order'),
+  editUserMononym: document.getElementById('edit-user-mononym'),
   editUserPassword: document.getElementById('edit-user-password'),
   editUserRole: document.getElementById('edit-user-role'),
   editUserTimezone: document.getElementById('edit-user-timezone'),
@@ -402,6 +428,8 @@ function summarizeAuditDetails(action, details = {}) {
 
   const fieldLabels = {
     username: 'username',
+    title: 'title',
+    fullName: 'name',
     displayName: 'name',
     role: 'role',
     country: 'country',
@@ -479,9 +507,60 @@ async function refreshAuditLogs() {
   renderAuditTrail();
 }
 
+function formatNamePreview({
+  title = '',
+  givenName = '',
+  middleNames = '',
+  familyName = '',
+  suffix = '',
+  isMononym = false,
+  nameOrder = 'given_first',
+}) {
+  const t = title.trim();
+  const g = givenName.trim();
+  const m = isMononym ? '' : middleNames.trim();
+  const f = isMononym ? '' : familyName.trim();
+  const s = suffix.trim();
+  const coreParts = isMononym
+    ? [g]
+    : nameOrder === 'family_first'
+      ? [f, g, m]
+      : [g, m, f];
+  const core = coreParts.filter(Boolean).join(' ');
+  if (!core) return '—';
+  return [t, core, s].filter(Boolean).join(' ');
+}
+
+function toggleMononymFields(isMononym, givenLabel, middleWrap, familyWrap, orderWrap) {
+  givenLabel.textContent = isMononym ? 'Name (Mononym)' : 'First / Given Name';
+  middleWrap.classList.toggle('hidden', isMononym);
+  familyWrap.classList.toggle('hidden', isMononym);
+  orderWrap.classList.toggle('hidden', isMononym);
+}
+
+function updateMyProfilePreview() {
+  const isMononym = els.myIsMononym.checked;
+  toggleMononymFields(
+    isMononym,
+    els.myGivenLabel,
+    els.myMiddleWrap,
+    els.myFamilyWrap,
+    els.myOrderWrap
+  );
+  els.myNamePreview.textContent = formatNamePreview({
+    title: els.myTitle.value,
+    givenName: els.myGivenName.value,
+    middleNames: els.myMiddleNames.value,
+    familyName: els.myFamilyName.value,
+    suffix: els.mySuffix.value,
+    isMononym,
+    nameOrder: els.myNameOrder.value,
+  });
+}
+
 function renderHeaderAndRoleAccess() {
   const tz = currentUser.timezone || 'UTC';
-  els.userName.textContent = currentUser.displayName || currentUser.username;
+  els.userName.textContent = currentUser.formattedName || currentUser.displayName || currentUser.username;
   els.userTz.textContent = tz;
   els.auditTzLabel.textContent = tz;
 
@@ -496,9 +575,16 @@ function renderHeaderAndRoleAccess() {
   }
 
   els.myUsernameReadonly.value = currentUser.username || '';
-  els.myDisplayName.value = currentUser.displayName || '';
+  els.myIsMononym.checked = Boolean(currentUser.isMononym);
+  els.myTitle.value = currentUser.title || '';
+  els.myGivenName.value = currentUser.givenName || '';
+  els.myMiddleNames.value = currentUser.middleNames || '';
+  els.myFamilyName.value = currentUser.familyName || '';
+  els.mySuffix.value = currentUser.suffix || '';
+  els.myNameOrder.value = currentUser.nameOrder || 'given_first';
   els.myRoleBadge.textContent = admin ? 'Admin' : 'User';
   els.myRoleBadge.className = `badge badge-${admin ? 'equity' : 'asset'}`;
+  updateMyProfilePreview();
 }
 
 /* ---------------- Event Listeners ---------------- */
@@ -567,14 +653,42 @@ els.sysForm.addEventListener('submit', async (e) => {
   }
 });
 
-// My Settings: Profile (Display Name only)
+// My Settings: Profile (Structured Name; username & role read-only)
+els.myIsMononym.addEventListener('change', updateMyProfilePreview);
+for (const input of [
+  els.myTitle,
+  els.myGivenName,
+  els.myMiddleNames,
+  els.myFamilyName,
+  els.mySuffix,
+  els.myNameOrder,
+]) {
+  input.addEventListener('input', updateMyProfilePreview);
+  input.addEventListener('change', updateMyProfilePreview);
+}
+
 els.myProfileForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideFeedback();
-  const displayName = els.myDisplayName.value.trim();
-  if (!displayName) {
-    showFeedback('Display name is required.', 'err');
-    els.myDisplayName.focus();
+  const isMononym = els.myIsMononym.checked;
+  const payload = {
+    title: els.myTitle.value.trim(),
+    givenName: els.myGivenName.value.trim(),
+    middleNames: isMononym ? '' : els.myMiddleNames.value.trim(),
+    familyName: isMononym ? '' : els.myFamilyName.value.trim(),
+    suffix: els.mySuffix.value.trim(),
+    isMononym,
+    nameOrder: els.myNameOrder.value,
+  };
+
+  if (isMononym && !payload.givenName) {
+    showFeedback('Please enter your name.', 'err');
+    els.myGivenName.focus();
+    return;
+  }
+  if (!isMononym && !payload.givenName && !payload.familyName) {
+    showFeedback('Enter at least a first/given name or surname.', 'err');
+    els.myGivenName.focus();
     return;
   }
 
@@ -583,7 +697,7 @@ els.myProfileForm.addEventListener('submit', async (e) => {
   try {
     const data = await api('/api/auth/me/profile', {
       method: 'PATCH',
-      body: JSON.stringify({ displayName }),
+      body: JSON.stringify(payload),
     });
     currentUser = data.user;
     renderHeaderAndRoleAccess();
@@ -592,12 +706,12 @@ els.myProfileForm.addEventListener('submit', async (e) => {
       users = usersData.users || [];
       renderUsersTable();
     }
-    showFeedback(`Display name updated to "${currentUser.displayName}".`, 'ok');
+    showFeedback(`Profile updated to "${currentUser.formattedName}".`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
   } finally {
     els.saveProfileBtn.disabled = false;
-    els.saveProfileBtn.textContent = 'Save Name';
+    els.saveProfileBtn.textContent = 'Save Profile';
   }
 });
 
@@ -708,14 +822,41 @@ els.myForm.addEventListener('submit', async (e) => {
 });
 
 // Admin: Create User
+els.newUserMononym?.addEventListener('change', () => {
+  toggleMononymFields(
+    els.newUserMononym.checked,
+    els.newUserGivenLabel,
+    els.newUserMiddleWrap,
+    els.newUserFamilyWrap,
+    els.newUserOrderWrap
+  );
+});
+
+els.editUserMononym?.addEventListener('change', () => {
+  toggleMononymFields(
+    els.editUserMononym.checked,
+    els.editUserGivenLabel,
+    els.editUserMiddleWrap,
+    els.editUserFamilyWrap,
+    els.editUserOrderWrap
+  );
+});
+
 els.createUserForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideFeedback();
   const fd = new FormData(els.createUserForm);
   const tzVal = String(fd.get('timezone') || '').trim();
+  const isMononym = els.newUserMononym.checked;
   const payload = {
     username: String(fd.get('username') || '').trim(),
-    displayName: String(fd.get('displayName') || '').trim(),
+    title: String(fd.get('title') || '').trim(),
+    givenName: String(fd.get('givenName') || '').trim(),
+    middleNames: isMononym ? '' : String(fd.get('middleNames') || '').trim(),
+    familyName: isMononym ? '' : String(fd.get('familyName') || '').trim(),
+    suffix: String(fd.get('suffix') || '').trim(),
+    isMononym,
+    nameOrder: String(fd.get('nameOrder') || 'given_first'),
     password: String(fd.get('password') || ''),
     role: String(fd.get('role') || 'user'),
   };
@@ -730,10 +871,17 @@ els.createUserForm.addEventListener('submit', async (e) => {
     if (data.auditLogs) auditLogs = data.auditLogs;
     els.createUserForm.reset();
     els.newUserTimezone.value = '';
+    toggleMononymFields(
+      false,
+      els.newUserGivenLabel,
+      els.newUserMiddleWrap,
+      els.newUserFamilyWrap,
+      els.newUserOrderWrap
+    );
     renderUsersTable();
     renderAuditTrail();
     showFeedback(
-      `Created user "${data.user.displayName}" (${data.user.role}, ${data.user.timezone}).`,
+      `Created user "${data.user.formattedName}" (${data.user.role}, ${data.user.timezone}).`,
       'ok'
     );
   } catch (err) {
@@ -751,16 +899,29 @@ els.usersTbody.addEventListener('click', async (e) => {
     const target = users.find((u) => u.id === id);
     if (!target) return;
     hideFeedback();
-    els.editUserTitle.textContent = `Edit ${target.displayName}`;
+    els.editUserTitle.textContent = `Edit ${target.formattedName || target.displayName}`;
     els.editUserId.value = String(target.id);
     els.editUserUsername.value = target.username;
-    els.editUserDisplay.value = target.displayName;
+    els.editUserTitleInput.value = target.title || '';
+    els.editUserGiven.value = target.givenName || '';
+    els.editUserMiddle.value = target.middleNames || '';
+    els.editUserFamily.value = target.familyName || '';
+    els.editUserSuffix.value = target.suffix || '';
+    els.editUserOrder.value = target.nameOrder || 'given_first';
+    els.editUserMononym.checked = Boolean(target.isMononym);
+    toggleMononymFields(
+      Boolean(target.isMononym),
+      els.editUserGivenLabel,
+      els.editUserMiddleWrap,
+      els.editUserFamilyWrap,
+      els.editUserOrderWrap
+    );
     els.editUserRole.value = target.role;
     els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
     els.editUserPassword.value = '';
     els.editUserCard.classList.remove('hidden');
     els.editUserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    els.editUserDisplay.focus();
+    els.editUserGiven.focus();
     return;
   }
 
@@ -794,9 +955,16 @@ els.editUserForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideFeedback();
   const id = Number(els.editUserId.value);
+  const isMononym = els.editUserMononym.checked;
   const payload = {
     username: els.editUserUsername.value.trim(),
-    displayName: els.editUserDisplay.value.trim(),
+    title: els.editUserTitleInput.value.trim(),
+    givenName: els.editUserGiven.value.trim(),
+    middleNames: isMononym ? '' : els.editUserMiddle.value.trim(),
+    familyName: isMononym ? '' : els.editUserFamily.value.trim(),
+    suffix: els.editUserSuffix.value.trim(),
+    isMononym,
+    nameOrder: els.editUserOrder.value,
     role: els.editUserRole.value,
     timezone: els.editUserTimezone.value,
   };

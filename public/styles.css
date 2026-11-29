@@ -346,6 +346,18 @@ select:focus {
   border-color: var(--primary);
 }
 
+input:disabled,
+select:disabled {
+  background: #f3f4f6;
+  color: #6b7280;
+  border-color: #e5e7eb;
+  cursor: not-allowed;
+}
+
+.title-input {
+  width: 130px;
+}
+
 .amount-input {
   width: 145px;
   text-align: right;

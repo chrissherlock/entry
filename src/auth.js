@@ -8,6 +8,7 @@ export { hashPassword, verifyPassword };
 export const SESSION_COOKIE_NAME = 'entry_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 export const USER_ROLES = ['admin', 'user'];
+export const NAME_ORDERS = ['given_first', 'family_first'];
 
 export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -105,14 +106,103 @@ function mapSystemSettings(row) {
   };
 }
 
+export function formatPersonalName({
+  title = '',
+  givenName = '',
+  middleNames = '',
+  familyName = '',
+  suffix = '',
+  isMononym = false,
+  nameOrder = 'given_first',
+  fallbackUsername = '',
+} = {}) {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const g = typeof givenName === 'string' ? givenName.trim() : '';
+  const m = isMononym ? '' : typeof middleNames === 'string' ? middleNames.trim() : '';
+  const f = isMononym ? '' : typeof familyName === 'string' ? familyName.trim() : '';
+  const s = typeof suffix === 'string' ? suffix.trim() : '';
+
+  const coreParts = isMononym
+    ? [g]
+    : nameOrder === 'family_first'
+      ? [f, g, m]
+      : [g, m, f];
+
+  const core = coreParts.filter(Boolean).join(' ');
+  if (!core) return fallbackUsername || '';
+  return [t, core, s].filter(Boolean).join(' ');
+}
+
+function splitLegacyName(rawName) {
+  const clean = typeof rawName === 'string' ? rawName.trim() : '';
+  if (!clean) {
+    return { givenName: '', middleNames: '', familyName: '', isMononym: false };
+  }
+  const parts = clean.split(/\s+/);
+  if (parts.length === 1) {
+    return { givenName: parts[0], middleNames: '', familyName: '', isMononym: true };
+  }
+  if (parts.length === 2) {
+    return { givenName: parts[0], middleNames: '', familyName: parts[1], isMononym: false };
+  }
+  return {
+    givenName: parts[0],
+    middleNames: parts.slice(1, -1).join(' '),
+    familyName: parts[parts.length - 1],
+    isMononym: false,
+  };
+}
+
 function mapUser(row, sysSettings) {
   if (!row) return null;
   const useSystemRegional = Boolean(row.useSystemRegional);
   const effective = useSystemRegional && sysSettings ? sysSettings : row;
+  const title = row.title || '';
+  const isMononym = Boolean(row.isMononym);
+  const nameOrder = NAME_ORDERS.includes(row.nameOrder) ? row.nameOrder : 'given_first';
+  const givenName = row.givenName || '';
+  const middleNames = isMononym ? '' : row.middleNames || '';
+  const familyName = isMononym ? '' : row.familyName || '';
+  const suffix = row.suffix || '';
+
+  const formattedName =
+    formatPersonalName({
+      title,
+      givenName,
+      middleNames,
+      familyName,
+      suffix,
+      isMononym,
+      nameOrder,
+      fallbackUsername: '',
+    }) ||
+    row.fullName ||
+    row.displayName ||
+    row.username;
+
+  const fullNameWithoutTitle =
+    formatPersonalName({
+      givenName,
+      middleNames,
+      familyName,
+      isMononym,
+      nameOrder,
+      fallbackUsername: row.fullName || row.username,
+    });
+
   return {
     id: Number(row.id),
     username: row.username,
-    displayName: row.displayName || row.username,
+    title,
+    givenName,
+    middleNames,
+    familyName,
+    suffix,
+    isMononym,
+    nameOrder,
+    fullName: fullNameWithoutTitle,
+    formattedName,
+    displayName: formattedName,
     role: row.role || 'user',
     isDisabled: Boolean(row.isDisabled),
     hasDefaultPassword: Boolean(row.hasDefaultPassword),
@@ -135,12 +225,80 @@ function validateUsername(username) {
   return clean;
 }
 
-function validateDisplayName(displayName) {
-  const clean = typeof displayName === 'string' ? displayName.trim() : '';
-  if (clean.length > 80) {
-    throw new LedgerError('Display name must be 80 characters or fewer.');
+function validateNamePart(value, label, maxLen = 80) {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (clean.length > maxLen) {
+    throw new LedgerError(`${label} must be ${maxLen} characters or fewer.`);
   }
   return clean;
+}
+
+function validateNameOrder(order) {
+  const clean = typeof order === 'string' && order.trim() ? order.trim().toLowerCase() : 'given_first';
+  if (!NAME_ORDERS.includes(clean)) {
+    throw new LedgerError(`Name order must be one of: ${NAME_ORDERS.join(', ')}.`);
+  }
+  return clean;
+}
+
+function normalizeStructuredName(input = {}, fallback = null) {
+  const hasStructured =
+    input.givenName !== undefined ||
+    input.middleNames !== undefined ||
+    input.familyName !== undefined ||
+    input.isMononym !== undefined ||
+    input.suffix !== undefined ||
+    input.nameOrder !== undefined;
+
+  let base = fallback || {
+    title: '',
+    givenName: '',
+    middleNames: '',
+    familyName: '',
+    suffix: '',
+    isMononym: false,
+    nameOrder: 'given_first',
+  };
+
+  if (!hasStructured && (input.fullName !== undefined || input.displayName !== undefined)) {
+    const legacy = splitLegacyName(input.fullName !== undefined ? input.fullName : input.displayName);
+    base = { ...base, ...legacy };
+  }
+
+  const title =
+    input.title !== undefined ? validateNamePart(input.title, 'Title', 30) : base.title || '';
+  const isMononym =
+    input.isMononym !== undefined ? Boolean(input.isMononym) : Boolean(base.isMononym);
+  const nameOrder =
+    input.nameOrder !== undefined
+      ? validateNameOrder(input.nameOrder)
+      : validateNameOrder(base.nameOrder);
+  const givenName =
+    input.givenName !== undefined
+      ? validateNamePart(input.givenName, isMononym ? 'Name' : 'First / given name', 80)
+      : base.givenName || '';
+  const middleNames = isMononym
+    ? ''
+    : input.middleNames !== undefined
+      ? validateNamePart(input.middleNames, 'Middle name(s)', 100)
+      : base.middleNames || '';
+  const familyName = isMononym
+    ? ''
+    : input.familyName !== undefined
+      ? validateNamePart(input.familyName, 'Surname / family name', 80)
+      : base.familyName || '';
+  const suffix =
+    input.suffix !== undefined ? validateNamePart(input.suffix, 'Suffix', 40) : base.suffix || '';
+
+  return {
+    title,
+    givenName,
+    middleNames,
+    familyName,
+    suffix,
+    isMononym,
+    nameOrder,
+  };
 }
 
 function validatePassword(password) {
@@ -185,6 +343,14 @@ export function createAuth(db) {
     SELECT
       id,
       username,
+      title,
+      given_name AS givenName,
+      middle_names AS middleNames,
+      family_name AS familyName,
+      suffix,
+      is_mononym AS isMononym,
+      name_order AS nameOrder,
+      full_name AS fullName,
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
@@ -205,6 +371,14 @@ export function createAuth(db) {
     SELECT
       id,
       username,
+      title,
+      given_name AS givenName,
+      middle_names AS middleNames,
+      family_name AS familyName,
+      suffix,
+      is_mononym AS isMononym,
+      name_order AS nameOrder,
+      full_name AS fullName,
       display_name AS displayName,
       password_hash AS passwordHash,
       role,
@@ -226,6 +400,14 @@ export function createAuth(db) {
     SELECT
       id,
       username,
+      title,
+      given_name AS givenName,
+      middle_names AS middleNames,
+      family_name AS familyName,
+      suffix,
+      is_mononym AS isMononym,
+      name_order AS nameOrder,
+      full_name AS fullName,
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
@@ -248,6 +430,14 @@ export function createAuth(db) {
       s.expires_at AS expiresAt,
       u.id,
       u.username,
+      u.title,
+      u.given_name AS givenName,
+      u.middle_names AS middleNames,
+      u.family_name AS familyName,
+      u.suffix,
+      u.is_mononym AS isMononym,
+      u.name_order AS nameOrder,
+      u.full_name AS fullName,
       u.display_name AS displayName,
       u.role,
       u.is_disabled AS isDisabled,
@@ -285,17 +475,27 @@ export function createAuth(db) {
     return { token, expiresAt };
   }
 
-  function insertUserRecord({
-    username,
-    displayName = '',
-    password,
-    role,
-    timezone,
-  }) {
+  function insertUserRecord(params) {
+    const { username, password, role, timezone } = params;
     const cleanUsername = validateUsername(username);
-    const cleanDisplayName = validateDisplayName(displayName);
     validatePassword(password);
     const cleanRole = validateRole(role);
+
+    const name = normalizeStructuredName(params);
+    if (!name.givenName && !name.familyName) {
+      name.givenName = cleanUsername;
+      name.isMononym = true;
+    }
+
+    const fullName = formatPersonalName({
+      givenName: name.givenName,
+      middleNames: name.middleNames,
+      familyName: name.familyName,
+      isMononym: name.isMononym,
+      nameOrder: name.nameOrder,
+      fallbackUsername: cleanUsername,
+    });
+    const formatted = formatPersonalName({ ...name, fallbackUsername: cleanUsername });
 
     const sys = getSystemSettings();
     const hasExplicitTz = typeof timezone === 'string' && timezone.trim() !== '';
@@ -303,17 +503,24 @@ export function createAuth(db) {
     const useSystemRegional = hasExplicitTz && cleanTimezone !== sys.timezone ? 0 : 1;
 
     const passwordHash = hashPassword(password);
-    const finalDisplay = cleanDisplayName || cleanUsername;
     const createdAt = utcNowIso();
 
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, display_name, password_hash, role, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           cleanUsername,
-          finalDisplay,
+          name.title,
+          name.givenName,
+          name.middleNames,
+          name.familyName,
+          name.suffix,
+          name.isMononym ? 1 : 0,
+          name.nameOrder,
+          fullName,
+          formatted,
           passwordHash,
           cleanRole,
           useSystemRegional,
@@ -334,9 +541,9 @@ export function createAuth(db) {
     }
   }
 
-  function register({ username, displayName = '', password, timezone }) {
+  function register(params) {
     const role = hasUsers() ? 'user' : 'admin';
-    const user = insertUserRecord({ username, displayName, password, role, timezone });
+    const user = insertUserRecord({ ...params, role });
     const session = createSession(user.id);
     return { user, ...session };
   }
@@ -389,8 +596,8 @@ export function createAuth(db) {
     return selectAllUsers.all().map((row) => mapUser(row, sys));
   }
 
-  function createUser({ username, displayName = '', password, role = 'user', timezone }) {
-    return insertUserRecord({ username, displayName, password, role, timezone });
+  function createUser(params = {}) {
+    return insertUserRecord({ role: 'user', ...params });
   }
 
   function updateUserWithDiff(targetUserId, updates = {}, actingUserId = null) {
@@ -408,11 +615,20 @@ export function createAuth(db) {
     const nextUsername =
       updates.username !== undefined ? validateUsername(updates.username) : existing.username;
 
-    let nextDisplayName = existing.displayName;
-    if (updates.displayName !== undefined) {
-      const cleaned = validateDisplayName(updates.displayName);
-      nextDisplayName = cleaned || nextUsername;
+    const nextName = normalizeStructuredName(updates, existing);
+    if (!nextName.givenName && !nextName.familyName) {
+      nextName.givenName = nextUsername;
+      nextName.isMononym = true;
     }
+    const nextFullName = formatPersonalName({
+      givenName: nextName.givenName,
+      middleNames: nextName.middleNames,
+      familyName: nextName.familyName,
+      isMononym: nextName.isMononym,
+      nameOrder: nextName.nameOrder,
+      fallbackUsername: nextUsername,
+    });
+    const nextFormattedName = formatPersonalName({ ...nextName, fallbackUsername: nextUsername });
 
     const nextRole = updates.role !== undefined ? validateRole(updates.role) : existing.role;
     const nextIsDisabled =
@@ -455,8 +671,11 @@ export function createAuth(db) {
     if (nextUsername !== existing.username) {
       changes.username = { from: existing.username, to: nextUsername };
     }
-    if (nextDisplayName !== existing.displayName) {
-      changes.displayName = { from: existing.displayName, to: nextDisplayName };
+    if (nextName.title !== existing.title) {
+      changes.title = { from: existing.title || '(none)', to: nextName.title || '(none)' };
+    }
+    if (nextFormattedName !== existing.formattedName) {
+      changes.fullName = { from: existing.formattedName, to: nextFormattedName };
     }
     if (nextRole !== existing.role) {
       changes.role = { from: existing.role, to: nextRole };
@@ -475,10 +694,18 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
-          nextDisplayName,
+          nextName.title,
+          nextName.givenName,
+          nextName.middleNames,
+          nextName.familyName,
+          nextName.suffix,
+          nextName.isMononym ? 1 : 0,
+          nextName.nameOrder,
+          nextFullName,
+          nextFormattedName,
           nextRole,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
@@ -488,10 +715,18 @@ export function createAuth(db) {
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, use_system_regional = ?, timezone = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, is_disabled = ?, use_system_regional = ?, timezone = ? WHERE id = ?'
         ).run(
           nextUsername,
-          nextDisplayName,
+          nextName.title,
+          nextName.givenName,
+          nextName.middleNames,
+          nextName.familyName,
+          nextName.suffix,
+          nextName.isMononym ? 1 : 0,
+          nextName.nameOrder,
+          nextFullName,
+          nextFormattedName,
           nextRole,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
@@ -652,7 +887,7 @@ export function createAuth(db) {
     return resolveUserRow(selectUserById.get(id));
   }
 
-  function updateMyProfile(userId, { displayName } = {}) {
+  function updateMyProfile(userId, updates = {}) {
     const id = Number(userId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid user ID.');
@@ -662,13 +897,42 @@ export function createAuth(db) {
     if (!existingRow) {
       throw new LedgerError('User not found.', 404);
     }
+    const existing = resolveUserRow(existingRow);
 
-    const cleanName = validateDisplayName(displayName);
-    if (!cleanName) {
-      throw new LedgerError('Display name is required (1–80 characters).');
+    const nextName = normalizeStructuredName(updates, existing);
+    if (nextName.isMononym && !nextName.givenName) {
+      throw new LedgerError('Name is required.');
+    }
+    if (!nextName.isMononym && !nextName.givenName && !nextName.familyName) {
+      throw new LedgerError('Enter at least a first/given name or surname.');
     }
 
-    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(cleanName, id);
+    const fullName = formatPersonalName({
+      givenName: nextName.givenName,
+      middleNames: nextName.middleNames,
+      familyName: nextName.familyName,
+      isMononym: nextName.isMononym,
+      nameOrder: nextName.nameOrder,
+      fallbackUsername: existing.username,
+    });
+    const formatted = formatPersonalName({ ...nextName, fallbackUsername: existing.username });
+
+    db.prepare(`
+      UPDATE users
+      SET title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?
+      WHERE id = ?
+    `).run(
+      nextName.title,
+      nextName.givenName,
+      nextName.middleNames,
+      nextName.familyName,
+      nextName.suffix,
+      nextName.isMononym ? 1 : 0,
+      nextName.nameOrder,
+      fullName,
+      formatted,
+      id
+    );
     return resolveUserRow(selectUserById.get(id));
   }
 

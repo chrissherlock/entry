@@ -197,10 +197,11 @@ export function createApp(db) {
       action: 'user.create',
       targetType: 'user',
       targetId: user.id,
-      targetLabel: `${user.displayName} (${user.username})`,
+      targetLabel: `${user.formattedName} (${user.username})`,
       details: {
         username: user.username,
-        displayName: user.displayName,
+        title: user.title,
+        fullName: user.fullName,
         role: user.role,
         timezone: user.timezone,
       },

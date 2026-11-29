@@ -191,6 +191,14 @@ function ensureAuthTables(db) {
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      title TEXT NOT NULL DEFAULT '',
+      given_name TEXT NOT NULL DEFAULT '',
+      middle_names TEXT NOT NULL DEFAULT '',
+      family_name TEXT NOT NULL DEFAULT '',
+      suffix TEXT NOT NULL DEFAULT '',
+      is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1)),
+      name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first')),
+      full_name TEXT NOT NULL DEFAULT '',
       display_name TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
@@ -249,6 +257,45 @@ function ensureAuthTables(db) {
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   const colNames = new Set(userCols.map((c) => c.name));
 
+  if (!colNames.has('title')) {
+    db.exec("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';");
+  }
+  if (!colNames.has('full_name')) {
+    db.exec("ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
+    db.exec("UPDATE users SET full_name = display_name WHERE full_name = '' AND display_name != '';");
+  }
+  if (!colNames.has('given_name')) {
+    db.exec("ALTER TABLE users ADD COLUMN given_name TEXT NOT NULL DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN middle_names TEXT NOT NULL DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN family_name TEXT NOT NULL DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN suffix TEXT NOT NULL DEFAULT '';");
+    db.exec(
+      'ALTER TABLE users ADD COLUMN is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1));'
+    );
+    db.exec(
+      "ALTER TABLE users ADD COLUMN name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first'));"
+    );
+
+    // Migrate any existing full_name values into structured fields
+    const existingUsers = db
+      .prepare('SELECT id, full_name AS fullName, display_name AS displayName FROM users')
+      .all();
+    const updateMigrated = db.prepare(
+      'UPDATE users SET given_name = ?, middle_names = ?, family_name = ?, is_mononym = ? WHERE id = ?'
+    );
+    for (const u of existingUsers) {
+      const raw = String(u.fullName || u.displayName || '').trim();
+      if (!raw) continue;
+      const parts = raw.split(/\s+/);
+      if (parts.length === 1) {
+        updateMigrated.run(parts[0], '', '', 1, u.id);
+      } else if (parts.length === 2) {
+        updateMigrated.run(parts[0], '', parts[1], 0, u.id);
+      } else {
+        updateMigrated.run(parts[0], parts.slice(1, -1).join(' '), parts[parts.length - 1], 0, u.id);
+      }
+    }
+  }
   if (!colNames.has('role')) {
     db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user'));");
   }
@@ -312,10 +359,9 @@ function ensureAuthTables(db) {
   const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
   if (userCount === 0) {
     db.prepare(
-      "INSERT INTO users (username, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, ?, ?, 'admin', 0, 1, 1, ?, ?)"
+      "INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, '', 'Administrator', '', '', '', 1, 'given_first', 'Administrator', 'Administrator', ?, 'admin', 0, 1, 1, ?, ?)"
     ).run(
       DEFAULT_ADMIN_USERNAME,
-      'Administrator',
       hashPassword(DEFAULT_ADMIN_PASSWORD),
       DEFAULT_TIMEZONE,
       utcNowIso()

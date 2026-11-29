@@ -1258,17 +1258,61 @@ test('users can update their own display name and password without modifying use
     role: 'user',
   });
 
-  // Attempt to pass username/role/isDisabled alongside displayName -> only displayName changes!
+  // Structured name with title, first, middle(s), surname, suffix (while ignoring username/role/isDisabled)
   const updated = auth.updateMyProfile(user.id, {
-    displayName: 'Alex Mercer',
+    title: 'Dr',
+    givenName: 'Christopher',
+    middleNames: 'James Arthur',
+    familyName: 'Sherlock',
+    suffix: 'PhD',
+    isMononym: false,
+    nameOrder: 'given_first',
     username: 'hacked',
     role: 'admin',
     isDisabled: true,
   });
-  assert.equal(updated.displayName, 'Alex Mercer');
+  assert.equal(updated.title, 'Dr');
+  assert.equal(updated.givenName, 'Christopher');
+  assert.equal(updated.middleNames, 'James Arthur');
+  assert.equal(updated.familyName, 'Sherlock');
+  assert.equal(updated.suffix, 'PhD');
+  assert.equal(updated.formattedName, 'Dr Christopher James Arthur Sherlock PhD');
   assert.equal(updated.username, 'alex');
   assert.equal(updated.role, 'user');
   assert.equal(updated.isDisabled, false);
+
+  // Religious title + mononym + post-nominal (e.g. Br. Francis OFS)
+  const brother = auth.updateMyProfile(user.id, {
+    title: 'Br.',
+    givenName: 'Francis',
+    suffix: 'OFS',
+    isMononym: true,
+  });
+  assert.equal(brother.isMononym, true);
+  assert.equal(brother.middleNames, '');
+  assert.equal(brother.familyName, '');
+  assert.equal(brother.formattedName, 'Br. Francis OFS');
+
+  // Pure mononym without title/suffix (e.g. Sukarno)
+  const mononym = auth.updateMyProfile(user.id, {
+    title: '',
+    givenName: 'Sukarno',
+    suffix: '',
+    isMononym: true,
+  });
+  assert.equal(mononym.formattedName, 'Sukarno');
+
+  // Eastern family-name-first order (e.g. Tanaka Tarō)
+  const eastern = auth.updateMyProfile(user.id, {
+    title: '',
+    givenName: 'Tarō',
+    middleNames: '',
+    familyName: 'Tanaka',
+    suffix: '',
+    isMononym: false,
+    nameOrder: 'family_first',
+  });
+  assert.equal(eastern.formattedName, 'Tanaka Tarō');
 
   // Two active sessions for Alex
   const sess1 = auth.login({ username: 'alex', password: 'initialpassword' });
