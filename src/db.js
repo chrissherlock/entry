@@ -133,6 +133,17 @@ function createIndexes(db) {
   `);
 }
 
+function ensureAccountHierarchyColumn(db) {
+  const cols = db.prepare('PRAGMA table_info(accounts)').all();
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('parent_account_id')) {
+    db.exec(
+      'ALTER TABLE accounts ADD COLUMN parent_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;'
+    );
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_accounts_parent ON accounts(parent_account_id);');
+}
+
 function ensureLedgerMetadataColumns(db) {
   const cols = db.prepare('PRAGMA table_info(ledgers)').all();
   const names = new Set(cols.map((c) => c.name));
@@ -800,6 +811,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         code TEXT NOT NULL,
         name TEXT NOT NULL,
         type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+        parent_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
         is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE (ledger_id, code)
@@ -841,6 +853,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   }
 
   ensureAuthTables(db);
+  ensureAccountHierarchyColumn(db);
   ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
   ensureJournalEntryReversalSchema(db);

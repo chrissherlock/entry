@@ -228,6 +228,7 @@ export function createLedger(db) {
       a.code,
       a.name,
       a.type,
+      a.parent_account_id AS parentAccountId,
       a.is_system AS isSystem,
       COALESCE(SUM(jl.debit_cents), 0) AS debitCents,
       COALESCE(SUM(jl.credit_cents), 0) AS creditCents
@@ -239,7 +240,7 @@ export function createLedger(db) {
   `);
 
   const selectAccountByIdAndLedger = db.prepare(
-    'SELECT id, ledger_id AS ledgerId, code, name, type, is_system AS isSystem FROM accounts WHERE id = ? AND ledger_id = ?'
+    'SELECT id, ledger_id AS ledgerId, code, name, type, parent_account_id AS parentAccountId, is_system AS isSystem FROM accounts WHERE id = ? AND ledger_id = ?'
   );
 
   const selectOpeningEquityAccount = db.prepare(
@@ -701,20 +702,145 @@ export function createLedger(db) {
       code: row.code,
       name: row.name,
       type: row.type,
+      parentAccountId:
+        row.parentAccountId !== null && row.parentAccountId !== undefined
+          ? Number(row.parentAccountId)
+          : null,
       isSystem: Boolean(row.isSystem),
       normalSide: debitNormal ? 'debit' : 'credit',
       debitCents,
       creditCents,
       balanceCents,
+      rollupDebitCents: debitCents,
+      rollupCreditCents: creditCents,
+      rollupBalanceCents: balanceCents,
+      depth: 0,
+      fullPath: row.name,
+      hasChildren: false,
+      childCount: 0,
+      descendantIds: [],
     };
+  }
+
+  function buildAccountTreeList(flatAccounts) {
+    const byId = new Map();
+    const childrenByParent = new Map();
+
+    for (const acc of flatAccounts) {
+      byId.set(acc.id, acc);
+    }
+    for (const acc of flatAccounts) {
+      const parentKey =
+        acc.parentAccountId !== null && byId.has(acc.parentAccountId) ? acc.parentAccountId : null;
+      if (!childrenByParent.has(parentKey)) childrenByParent.set(parentKey, []);
+      childrenByParent.get(parentKey).push(acc);
+    }
+
+    // Sort siblings consistently by code then id
+    for (const list of childrenByParent.values()) {
+      list.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }) || a.id - b.id);
+    }
+
+    // Recursive post-order rollup + pre-order flattened tree
+    const ordered = [];
+    const visited = new Set();
+
+    function walk(node, depth, pathPrefix) {
+      if (visited.has(node.id)) return { debit: 0, credit: 0, descendants: [] };
+      visited.add(node.id);
+
+      const children = childrenByParent.get(node.id) || [];
+      node.depth = depth;
+      node.fullPath = pathPrefix ? `${pathPrefix} › ${node.name}` : node.name;
+      node.childCount = children.length;
+      node.hasChildren = children.length > 0;
+      ordered.push(node);
+
+      let totalDebit = node.debitCents;
+      let totalCredit = node.creditCents;
+      const descendants = [];
+
+      for (const child of children) {
+        descendants.push(child.id);
+        const sub = walk(child, depth + 1, node.fullPath);
+        totalDebit += sub.debit;
+        totalCredit += sub.credit;
+        descendants.push(...sub.descendants);
+      }
+
+      const debitNormal = node.normalSide === 'debit';
+      node.rollupDebitCents = totalDebit;
+      node.rollupCreditCents = totalCredit;
+      node.rollupBalanceCents = debitNormal ? totalDebit - totalCredit : totalCredit - totalDebit;
+      node.descendantIds = descendants;
+
+      return { debit: totalDebit, credit: totalCredit, descendants };
+    }
+
+    const roots = childrenByParent.get(null) || [];
+    for (const root of roots) {
+      walk(root, 0, '');
+    }
+
+    // Defensive fallback if any account had an orphaned cycle
+    for (const acc of flatAccounts) {
+      if (!visited.has(acc.id)) {
+        walk(acc, 0, '');
+      }
+    }
+
+    return ordered;
   }
 
   function listAccounts(ledgerId) {
     const ledger = resolveLedger(ledgerId);
-    return selectAccountsWithTotals.all(ledger.id).map(mapAccountRow);
+    const flat = selectAccountsWithTotals.all(ledger.id).map(mapAccountRow);
+    return buildAccountTreeList(flat);
   }
 
-  function createAccount({ code, name, type }, ledgerId) {
+  function resolveValidatedParentId(rawParentId, accountType, ledgerId, selfId = null) {
+    if (rawParentId === undefined || rawParentId === null || rawParentId === '') {
+      return null;
+    }
+    const parentId = Number(rawParentId);
+    if (!Number.isInteger(parentId) || parentId <= 0) {
+      throw new LedgerError('Invalid parent account ID.');
+    }
+    if (selfId !== null && parentId === selfId) {
+      throw new LedgerError('An account cannot be its own parent.');
+    }
+
+    const parent = selectAccountByIdAndLedger.get(parentId, ledgerId);
+    if (!parent) {
+      throw new LedgerError('Parent account not found in this bookkeeping system.', 404);
+    }
+    if (parent.isSystem) {
+      throw new LedgerError('Cannot create sub-accounts under a system account.');
+    }
+    if (parent.type !== accountType) {
+      throw new LedgerError(
+        `Sub-account must have the same type as its parent (${parent.type}).`
+      );
+    }
+
+    // Cycle check when moving an existing account
+    if (selfId !== null) {
+      let cursor = parent;
+      const seen = new Set([selfId]);
+      while (cursor && cursor.parentAccountId !== null && cursor.parentAccountId !== undefined) {
+        const nextId = Number(cursor.parentAccountId);
+        if (seen.has(nextId)) {
+          throw new LedgerError('Cannot move an account under one of its own sub-accounts.');
+        }
+        seen.add(nextId);
+        cursor = selectAccountByIdAndLedger.get(nextId, ledgerId);
+      }
+    }
+
+    return parentId;
+  }
+
+  function createAccount({ code, name, type, parentAccountId = null }, ledgerId) {
     const cleanCode = typeof code === 'string' ? code.trim() : '';
     const cleanName = typeof name === 'string' ? name.trim() : '';
     const cleanType = typeof type === 'string' ? type.trim().toLowerCase() : '';
@@ -730,20 +856,73 @@ export function createLedger(db) {
     }
 
     try {
-      return runInTransaction(db, () => {
+      const { newId, resolvedLedgerId } = runInTransaction(db, () => {
         const ledger = resolveLedger(ledgerId);
+        const validParentId = resolveValidatedParentId(parentAccountId, cleanType, ledger.id, null);
         const info = db
           .prepare(
-            'INSERT INTO accounts (ledger_id, code, name, type, is_system, created_at) VALUES (?, ?, ?, ?, 0, ?)'
+            'INSERT INTO accounts (ledger_id, code, name, type, parent_account_id, is_system, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
           )
-          .run(ledger.id, cleanCode, cleanName, cleanType, utcNowIso());
+          .run(ledger.id, cleanCode, cleanName, cleanType, validParentId, utcNowIso());
 
-        const created = selectAccountByIdAndLedger.get(info.lastInsertRowid, ledger.id);
-        return mapAccountRow({ ...created, debitCents: 0, creditCents: 0 });
+        return { newId: Number(info.lastInsertRowid), resolvedLedgerId: ledger.id };
       });
+      return listAccounts(resolvedLedgerId).find((a) => a.id === newId);
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError(`Account code "${cleanCode}" already exists in this system.`, 409);
+      }
+      throw err;
+    }
+  }
+
+  function updateAccount(accountId, { code, name, parentAccountId } = {}, ledgerId) {
+    const id = Number(accountId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid account ID.');
+    }
+
+    try {
+      const resolvedLedgerId = runInTransaction(db, () => {
+        const ledger = resolveLedger(ledgerId);
+        const existing = selectAccountByIdAndLedger.get(id, ledger.id);
+        if (!existing) {
+          throw new LedgerError('Account not found.', 404);
+        }
+        if (existing.isSystem) {
+          throw new LedgerError('System accounts cannot be modified.', 400);
+        }
+
+        const nextCode =
+          code !== undefined ? (typeof code === 'string' ? code.trim() : '') : existing.code;
+        const nextName =
+          name !== undefined ? (typeof name === 'string' ? name.trim() : '') : existing.name;
+
+        if (!nextCode || nextCode.length > 20) {
+          throw new LedgerError('Account code is required (1–20 characters).');
+        }
+        if (!nextName || nextName.length > 100) {
+          throw new LedgerError('Account name is required (1–100 characters).');
+        }
+
+        const nextParentId =
+          parentAccountId !== undefined
+            ? resolveValidatedParentId(parentAccountId, existing.type, ledger.id, id)
+            : existing.parentAccountId !== null && existing.parentAccountId !== undefined
+              ? Number(existing.parentAccountId)
+              : null;
+
+        db.prepare(
+          'UPDATE accounts SET code = ?, name = ?, parent_account_id = ? WHERE id = ? AND ledger_id = ?'
+        ).run(nextCode, nextName, nextParentId, id, ledger.id);
+
+        return ledger.id;
+      });
+
+      return listAccounts(resolvedLedgerId).find((a) => a.id === id);
+    } catch (err) {
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError(`Account code "${code}" already exists in this system.`, 409);
       }
       throw err;
     }
@@ -765,12 +944,32 @@ export function createLedger(db) {
         throw new LedgerError('System accounts cannot be deleted.', 400);
       }
 
+      const children = db
+        .prepare('SELECT COUNT(*) AS count FROM accounts WHERE parent_account_id = ? AND ledger_id = ?')
+        .get(id, ledger.id);
+      if (Number(children.count) > 0) {
+        throw new LedgerError(
+          'Cannot delete an account that has sub-accounts. Reassign or delete its sub-accounts first.',
+          409
+        );
+      }
+
       const usage = db
         .prepare('SELECT COUNT(*) AS count FROM journal_lines WHERE account_id = ?')
         .get(id);
       if (Number(usage.count) > 0) {
         throw new LedgerError(
           'Cannot delete an account that is used in journal entries. Set its balance to 0 first.',
+          409
+        );
+      }
+
+      const receiptUsage = db
+        .prepare('SELECT COUNT(*) AS count FROM receipt_items WHERE account_id = ?')
+        .get(id);
+      if (Number(receiptUsage.count) > 0) {
+        throw new LedgerError(
+          'Cannot delete an account referenced by itemized receipt items.',
           409
         );
       }
@@ -1718,15 +1917,20 @@ export function createLedger(db) {
     });
   }
 
-  function getAccountLedger(accountId, { startDate = null, endDate = null } = {}, ledgerId) {
+  function getAccountLedger(
+    accountId,
+    { startDate = null, endDate = null, includeSubaccounts = true } = {},
+    ledgerId
+  ) {
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid account ID.');
     }
 
     const ledger = resolveLedger(ledgerId);
-    const accountRow = selectAccountByIdAndLedger.get(id, ledger.id);
-    if (!accountRow) {
+    const allAccounts = listAccounts(ledger.id);
+    const accountObj = allAccounts.find((a) => a.id === id);
+    if (!accountObj) {
       throw new LedgerError('Account not found in this bookkeeping system.', 404);
     }
 
@@ -1739,11 +1943,18 @@ export function createLedger(db) {
         ? validateDate(String(endDate))
         : null;
 
-    const debitNormal = isDebitNormal(accountRow.type);
+    const useSubaccounts = Boolean(includeSubaccounts) && accountObj.hasChildren;
+    const includedAccountIds = useSubaccounts ? [id, ...accountObj.descendantIds] : [id];
+    const placeholders = includedAccountIds.map(() => '?').join(', ');
+
+    const debitNormal = accountObj.normalSide === 'debit';
     const rows = db
       .prepare(`
         SELECT
           jl.id AS lineId,
+          jl.account_id AS lineAccountId,
+          a.code AS lineAccountCode,
+          a.name AS lineAccountName,
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
           jl.memo,
@@ -1765,12 +1976,13 @@ export function createLedger(db) {
           u.username AS userUsername,
           u.display_name AS userDisplayName
         FROM journal_lines jl
+        JOIN accounts a ON a.id = jl.account_id
         JOIN journal_entries je ON je.id = jl.entry_id
         LEFT JOIN users u ON u.id = je.created_by_user_id
-        WHERE jl.account_id = ? AND je.ledger_id = ?
+        WHERE jl.account_id IN (${placeholders}) AND je.ledger_id = ?
         ORDER BY je.entry_date ASC, je.id ASC, jl.id ASC
       `)
-      .all(id, ledger.id);
+      .all(...includedAccountIds, ledger.id);
 
     const selectCounterparties = db.prepare(`
       SELECT a.code, a.name
@@ -1784,6 +1996,7 @@ export function createLedger(db) {
     let openingCarryForwardCents = 0;
     let totalDebitCents = 0;
     let totalCreditCents = 0;
+    const periodNetByAccount = new Map();
     const entries = [];
 
     for (const row of rows) {
@@ -1805,7 +2018,10 @@ export function createLedger(db) {
       totalDebitCents += debitCents;
       totalCreditCents += creditCents;
 
-      const others = selectCounterparties.all(row.entryId, id);
+      const lineAccId = Number(row.lineAccountId);
+      periodNetByAccount.set(lineAccId, (periodNetByAccount.get(lineAccId) || 0) + deltaCents);
+
+      const others = selectCounterparties.all(row.entryId, lineAccId);
       const uniqueOthers = [];
       const seenCodes = new Set();
       for (const o of others) {
@@ -1828,6 +2044,9 @@ export function createLedger(db) {
 
       entries.push({
         lineId: Number(row.lineId),
+        lineAccountId: lineAccId,
+        lineAccountCode: row.lineAccountCode,
+        lineAccountName: row.lineAccountName,
         entryId: Number(row.entryId),
         entryDate,
         description: row.description,
@@ -1849,16 +2068,46 @@ export function createLedger(db) {
       });
     }
 
+    // Build per-subaccount breakdown for parent accounts (great for category/diet spend ratios!)
+    const subaccountBreakdown = [];
+    if (useSubaccounts) {
+      const periodTotalNet = [...periodNetByAccount.values()].reduce((s, v) => s + v, 0);
+      for (const accId of includedAccountIds) {
+        const net = periodNetByAccount.get(accId) || 0;
+        if (net === 0 && accId === id) continue; // omit parent row if it only has child postings
+        const meta = allAccounts.find((a) => a.id === accId);
+        if (!meta) continue;
+        subaccountBreakdown.push({
+          accountId: meta.id,
+          code: meta.code,
+          name: meta.name,
+          fullPath: meta.fullPath,
+          isParentDirect: meta.id === id,
+          balanceCents: net,
+          percent:
+            periodTotalNet > 0 && net > 0
+              ? Math.round((net / periodTotalNet) * 1000) / 10
+              : 0,
+        });
+      }
+    }
+
     return {
       account: {
-        id: Number(accountRow.id),
-        ledgerId: Number(accountRow.ledgerId),
-        code: accountRow.code,
-        name: accountRow.name,
-        type: accountRow.type,
-        normalSide: debitNormal ? 'debit' : 'credit',
-        isSystem: Boolean(accountRow.isSystem),
+        id: accountObj.id,
+        ledgerId: accountObj.ledgerId,
+        code: accountObj.code,
+        name: accountObj.name,
+        fullPath: accountObj.fullPath,
+        type: accountObj.type,
+        normalSide: accountObj.normalSide,
+        isSystem: accountObj.isSystem,
+        hasChildren: accountObj.hasChildren,
+        childCount: accountObj.childCount,
       },
+      includeSubaccounts: useSubaccounts,
+      includedAccountIds,
+      subaccountBreakdown,
       openingCarryForwardCents,
       closingBalanceCents: runningBalanceCents,
       totalDebitCents,
@@ -2366,6 +2615,7 @@ export function createLedger(db) {
     deleteLedgerSystem,
     listAccounts,
     createAccount,
+    updateAccount,
     deleteAccount,
     getOpeningBalances,
     saveOpeningBalances,

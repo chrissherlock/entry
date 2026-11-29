@@ -376,7 +376,7 @@
           <form id="account-form" class="inline-form">
             <div class="field">
               <label for="acc-code">Code</label>
-              <input id="acc-code" name="code" type="text" placeholder="e.g. 5100" required />
+              <input id="acc-code" name="code" type="text" placeholder="e.g. 5110" required />
             </div>
             <div class="field field-grow">
               <label for="acc-name">Account Name</label>
@@ -384,7 +384,7 @@
                 id="acc-name"
                 name="name"
                 type="text"
-                placeholder="e.g. Groceries or Freelance Income"
+                placeholder="e.g. Fruit &amp; Veg, Dairy, Sweets"
                 required
               />
             </div>
@@ -395,7 +395,13 @@
                 <option value="liability">Liability</option>
                 <option value="equity">Equity</option>
                 <option value="income">Income</option>
-                <option value="expense">Expense</option>
+                <option value="expense" selected>Expense</option>
+              </select>
+            </div>
+            <div class="field field-grow">
+              <label for="acc-parent">Parent Account (optional)</label>
+              <select id="acc-parent" name="parentAccountId">
+                <option value="">None (Top-level account)</option>
               </select>
             </div>
             <div class="field field-action">
@@ -657,6 +663,10 @@
           <label for="al-filter-search">Search</label>
           <input id="al-filter-search" type="search" placeholder="Description, #ID, counterparty..." />
         </div>
+        <label class="toggle-inline hidden" id="al-include-subaccounts-wrap" style="height: 38px;">
+          <input type="checkbox" id="al-include-subaccounts" checked />
+          <span>Include sub-accounts</span>
+        </label>
         <label class="toggle-inline" style="height: 38px;">
           <input type="checkbox" id="al-hide-voided" />
           <span>Hide voided</span>
@@ -665,6 +675,8 @@
           <button type="button" class="btn btn-ghost btn-sm" id="al-filter-clear">Clear</button>
         </div>
       </div>
+
+      <div id="al-subaccount-breakdown" class="subaccount-breakdown hidden"></div>
 
       <div class="table-wrap modal-table-scroll">
         <table class="ledger-table">
@@ -683,6 +695,51 @@
           <tbody id="account-ledger-tbody"></tbody>
         </table>
       </div>
+    </dialog>
+
+    <!-- Edit Account Modal (Rename / Re-code / Assign Parent Account) -->
+    <dialog id="edit-account-dialog" class="modal" aria-labelledby="edit-account-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="edit-account-dialog-title">Edit Account</h2>
+          <p class="muted">
+            Rename, re-code, or organize this account under a parent account of the same type.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-edit-account-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="edit-account-form" novalidate>
+        <input type="hidden" id="edit-acc-id" />
+        <div class="form-row">
+          <div class="field">
+            <label for="edit-acc-code">Code</label>
+            <input id="edit-acc-code" type="text" maxlength="20" required />
+          </div>
+          <div class="field field-grow">
+            <label for="edit-acc-name">Account Name</label>
+            <input id="edit-acc-name" type="text" maxlength="100" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="edit-acc-parent">Parent Account (optional)</label>
+            <select id="edit-acc-parent">
+              <option value="">None (Top-level account)</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="save-edit-account-btn">
+            Save Account
+          </button>
+          <button type="button" class="btn btn-ghost" id="cancel-edit-account-btn">
+            Cancel
+          </button>
+        </div>
+      </form>
     </dialog>
 
     <!-- Void / Reverse Journal Entry Modal -->

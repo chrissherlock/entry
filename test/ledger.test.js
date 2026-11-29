@@ -2226,3 +2226,126 @@ test('createItemizedExpense rolls items up into balanced category journal lines 
 
   db.close();
 });
+
+test('hierarchical sub-accounts roll up parent balances without double-counting and provide diet/category breakdowns', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+  const admin = auth.listUsers()[0];
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+
+  // Create hierarchy: 5100 Groceries -> 5110 Fruit & Veg -> 5111 Fresh Fruit, 5120 Dairy, 5130 Sweets & Snacks
+  const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
+  const produce = ledger.createAccount({
+    code: '5110',
+    name: 'Fruit & Veg',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+  const freshFruit = ledger.createAccount({
+    code: '5111',
+    name: 'Fresh Fruit',
+    type: 'expense',
+    parentAccountId: produce.id,
+  });
+  const dairy = ledger.createAccount({
+    code: '5120',
+    name: 'Dairy',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+  const sweets = ledger.createAccount({
+    code: '5130',
+    name: 'Sweets & Snacks',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+
+  // Type mismatch rejected (asset under expense parent)
+  assert.throws(
+    () =>
+      ledger.createAccount({
+        code: '1500',
+        name: 'Wrong Type',
+        type: 'asset',
+        parentAccountId: groceries.id,
+      }),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Circular move rejected (moving Groceries under its own grandchild Fresh Fruit)
+  assert.throws(
+    () => ledger.updateAccount(groceries.id, { parentAccountId: freshFruit.id }),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Cannot delete parent while sub-accounts exist (409)
+  assert.throws(
+    () => ledger.deleteAccount(groceries.id),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // Post a single itemized Woolworths receipt spanning 3 grocery sub-accounts ($15 + $10 + $5 = $30)
+  ledger.createItemizedExpense(
+    {
+      entryDate: '2026-11-29',
+      merchant: 'Woolworths',
+      description: 'Weekly groceries',
+      paidFromAccountId: checking.id,
+      items: [
+        { itemName: 'Apples & Bananas', accountId: freshFruit.id, quantity: 1, unitPrice: '15.00' },
+        { itemName: 'Milk & Yoghurt', accountId: dairy.id, quantity: 1, unitPrice: '10.00' },
+        { itemName: 'Dark Chocolate', accountId: sweets.id, quantity: 1, unitPrice: '5.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  // Check tree metadata & roll-up balances (with ZERO double-counting in Trial Balance totals!)
+  const accounts = ledger.listAccounts();
+  const grocNode = accounts.find((a) => a.id === groceries.id);
+  const produceNode = accounts.find((a) => a.id === produce.id);
+  const fruitNode = accounts.find((a) => a.id === freshFruit.id);
+
+  assert.equal(grocNode.depth, 0);
+  assert.equal(grocNode.hasChildren, true);
+  assert.equal(grocNode.balanceCents, 0); // direct
+  assert.equal(grocNode.rollupBalanceCents, 3000); // rolled-up $30.00
+
+  assert.equal(produceNode.depth, 1);
+  assert.equal(produceNode.rollupBalanceCents, 1500); // rolled-up $15.00 from Fresh Fruit
+
+  assert.equal(fruitNode.depth, 2);
+  assert.equal(fruitNode.fullPath, 'Groceries › Fruit & Veg › Fresh Fruit');
+
+  const summary = ledger.getSummary();
+  assert.equal(summary.totals.expensesCents, 3000); // NOT double-counted!
+  assert.equal(summary.totals.isTrialBalanceBalanced, true);
+  assert.equal(summary.totals.isAccountingEquationBalanced, true);
+
+  // Parent Account Ledger includes all sub-accounts + percentage breakdown (50% / 33.3% / 16.7%)
+  const grocRegister = ledger.getAccountLedger(groceries.id, { includeSubaccounts: true });
+  assert.equal(grocRegister.entries.length, 3);
+  assert.equal(grocRegister.closingBalanceCents, 3000);
+  assert.equal(grocRegister.subaccountBreakdown.length, 4); // produce (0), freshFruit (50%), dairy (33.3%), sweets (16.7%)
+  const fruitShare = grocRegister.subaccountBreakdown.find((b) => b.accountId === freshFruit.id);
+  const dairyShare = grocRegister.subaccountBreakdown.find((b) => b.accountId === dairy.id);
+  const sweetsShare = grocRegister.subaccountBreakdown.find((b) => b.accountId === sweets.id);
+  assert.equal(fruitShare.percent, 50);
+  assert.equal(dairyShare.percent, 33.3);
+  assert.equal(sweetsShare.percent, 16.7);
+
+  // Direct-only register on Groceries parent returns 0 entries
+  const grocDirect = ledger.getAccountLedger(groceries.id, { includeSubaccounts: false });
+  assert.equal(grocDirect.entries.length, 0);
+
+  // Promote Sweets & Snacks to top-level via updateAccount
+  const promoted = ledger.updateAccount(sweets.id, { parentAccountId: null });
+  assert.equal(promoted.parentAccountId, null);
+  assert.equal(promoted.depth, 0);
+  assert.equal(ledger.listAccounts().find((a) => a.id === groceries.id).rollupBalanceCents, 2500);
+
+  db.close();
+});

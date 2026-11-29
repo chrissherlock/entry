@@ -468,6 +468,7 @@ export function createApp(db) {
       {
         startDate: req.query.startDate,
         endDate: req.query.endDate,
+        includeSubaccounts: req.query.includeSubaccounts !== 'false',
       },
       ledgerId
     );
@@ -478,6 +479,15 @@ export function createApp(db) {
     const ledgerId = getLedgerId(req);
     const account = ledger.createAccount(req.body ?? {}, ledgerId);
     res.status(201).json({
+      account,
+      ...buildStatePayload(account.ledgerId, req.user),
+    });
+  });
+
+  app.patch('/api/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId);
+    res.json({
       account,
       ...buildStatePayload(account.ledgerId, req.user),
     });

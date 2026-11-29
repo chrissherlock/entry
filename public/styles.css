@@ -1521,6 +1521,75 @@ select:disabled {
   white-space: nowrap;
 }
 
+.acc-tree-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.acc-tree-branch {
+  color: #9ca3af;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  user-select: none;
+}
+
+.acc-parent-row td {
+  background: #fafafa;
+}
+
+.acc-subtotal-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  display: block;
+}
+
+.subaccount-breakdown {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  background: var(--surface-subtle);
+}
+
+.subaccount-breakdown-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 8px 0;
+}
+
+.subaccount-breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.subaccount-breakdown-item {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) minmax(80px, 1.6fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.subaccount-bar-track {
+  height: 8px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.subaccount-bar-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 999px;
+}
+
 .empty-state {
   text-align: center;
   padding: 32px 16px;
