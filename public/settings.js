@@ -47,6 +47,9 @@ const ACTION_META = {
   'fixed_asset.depreciate': { label: 'Depreciation Posted', badge: 'equity' },
   'fixed_asset.dispose': { label: 'Asset Disposed', badge: 'liability' },
   'schedule.amortize': { label: 'Schedule Amortized', badge: 'equity' },
+  'ap.bill_create': { label: 'Vendor Bill Entered', badge: 'liability' },
+  'ap.bill_void': { label: 'Vendor Bill Voided', badge: 'expense' },
+  'ap.payment_create': { label: 'Bill Payment Posted', badge: 'asset' },
 };
 
 const els = {

@@ -163,6 +163,14 @@
         >
           Reports
         </button>
+        <button
+          class="tab"
+          role="tab"
+          aria-selected="false"
+          data-tab="payables"
+        >
+          Payables (AP)
+        </button>
       </nav>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -746,6 +754,323 @@
 
           <div id="report-output" class="report-output">
             <div class="empty-state">Select a report and click Run Report.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Payables (AP) Sub-Ledger (Phase 8) -->
+      <section id="panel-payables" class="panel hidden" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Accounts Payable (AP) Sub-Ledger</h2>
+              <p class="muted">
+                Manage vendors, purchase orders, vendor bills, payment runs, and AP Aging reconciled to the General Ledger.
+              </p>
+            </div>
+          </div>
+
+          <div class="summary-grid" style="margin-bottom: 14px;">
+            <div class="summary-card">
+              <span class="summary-label">Total Payable</span>
+              <strong class="summary-value money" id="ap-kpi-payable">$0.00</strong>
+            </div>
+            <div class="summary-card">
+              <span class="summary-label">Open / Partial Bills</span>
+              <strong class="summary-value" id="ap-kpi-open-bills">0</strong>
+            </div>
+            <div class="summary-card">
+              <span class="summary-label">Open Purchase Orders</span>
+              <strong class="summary-value" id="ap-kpi-open-pos">0</strong>
+            </div>
+            <div class="summary-card">
+              <span class="summary-label">Active Vendors</span>
+              <strong class="summary-value" id="ap-kpi-vendors">0</strong>
+            </div>
+          </div>
+
+          <div class="segmented" style="margin-bottom: 16px;" role="tablist">
+            <button type="button" class="seg-btn active" data-ap-subtab="bills">Bills &amp; Pay Bills</button>
+            <button type="button" class="seg-btn" data-ap-subtab="vendors">Vendors</button>
+            <button type="button" class="seg-btn" data-ap-subtab="pos">Purchase Orders</button>
+            <button type="button" class="seg-btn" data-ap-subtab="payments">Payment Register</button>
+            <button type="button" class="seg-btn" data-ap-subtab="aging">AP Aging</button>
+          </div>
+
+          <!-- Sub-tab 1: Bills & Pay Bills -->
+          <div id="ap-subpanel-bills">
+            <div class="period-section" style="padding-top: 0;">
+              <div class="card-header" style="margin-bottom: 10px;">
+                <div>
+                  <h3>Vendor Bills &amp; Pay Bills Checklist</h3>
+                  <p class="muted">Check one or more open bills from the same vendor to post a partial or full payment.</p>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 34px;">Pay</th>
+                      <th>Bill / Vendor</th>
+                      <th>Bill Date</th>
+                      <th>Due Date</th>
+                      <th class="num">Total</th>
+                      <th class="num">Balance Due</th>
+                      <th style="width: 120px;">Pay Amount</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ap-bills-tbody">
+                    <tr><td colspan="9" class="empty-state">Loading vendor bills...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <form id="ap-pay-bills-form" class="fiscal-period-detail" style="margin-top: 12px;" novalidate>
+                <div class="form-row">
+                  <div class="field">
+                    <label for="ap-pay-date">Payment Date</label>
+                    <input id="ap-pay-date" type="date" required />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="ap-pay-account">Paid From (Cash/Bank)</label>
+                    <select id="ap-pay-account" required></select>
+                  </div>
+                  <div class="field" style="width: 150px;">
+                    <label for="ap-pay-method">Method</label>
+                    <select id="ap-pay-method">
+                      <option value="bank_transfer">Bank Transfer</option>
+                      <option value="check">Check</option>
+                      <option value="card">Card</option>
+                      <option value="cash">Cash</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div class="field" style="width: 140px;">
+                    <label for="ap-pay-ref">Check # / Ref</label>
+                    <input id="ap-pay-ref" type="text" maxlength="60" placeholder="CHK-1042" />
+                  </div>
+                  <div class="field field-action">
+                    <button type="submit" class="btn btn-primary" id="ap-pay-submit-btn">
+                      Pay Selected Bills
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+              <h3>+ Enter Vendor Bill</h3>
+              <form id="ap-create-bill-form" style="margin-top: 10px;" novalidate>
+                <div class="form-row">
+                  <div class="field field-grow">
+                    <label for="ap-bill-vendor">Vendor</label>
+                    <select id="ap-bill-vendor" required></select>
+                  </div>
+                  <div class="field" style="width: 130px;">
+                    <label for="ap-bill-number">Bill / Inv #</label>
+                    <input id="ap-bill-number" type="text" maxlength="60" placeholder="INV-8821" />
+                  </div>
+                  <div class="field">
+                    <label for="ap-bill-date">Bill Date</label>
+                    <input id="ap-bill-date" type="date" required />
+                  </div>
+                  <div class="field">
+                    <label for="ap-bill-due">Due Date (auto from terms)</label>
+                    <input id="ap-bill-due" type="date" />
+                  </div>
+                </div>
+                <div class="form-row" style="margin-top: 8px;">
+                  <div class="field field-grow">
+                    <label for="ap-bill-account">Expense / Asset Account (Debit)</label>
+                    <select id="ap-bill-account" required></select>
+                  </div>
+                  <div class="field" style="width: 140px;">
+                    <label for="ap-bill-amount">Amount</label>
+                    <input id="ap-bill-amount" type="number" step="0.01" min="0.01" placeholder="450.00" required />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="ap-bill-desc">Description</label>
+                    <input id="ap-bill-desc" type="text" maxlength="200" placeholder="e.g. Monthly office supplies" />
+                  </div>
+                  <div class="field field-action">
+                    <button type="submit" class="btn btn-primary" id="ap-bill-submit-btn">+ Post Bill</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Sub-tab 2: Vendors -->
+          <div id="ap-subpanel-vendors" class="hidden">
+            <div class="period-section" style="padding-top: 0;">
+              <h3>Vendor Directory</h3>
+              <div class="table-wrap" style="margin-top: 8px;">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Vendor</th>
+                      <th>Terms</th>
+                      <th>Email / Phone</th>
+                      <th>Tax ID / ABN</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ap-vendors-tbody">
+                    <tr><td colspan="5" class="empty-state">Loading vendors...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+              <h3>+ Add Vendor</h3>
+              <form id="ap-create-vendor-form" style="margin-top: 10px;" novalidate>
+                <div class="form-row">
+                  <div class="field field-grow">
+                    <label for="ap-vendor-name">Vendor Name</label>
+                    <input id="ap-vendor-name" type="text" maxlength="160" placeholder="e.g. Acme Office Supplies" required />
+                  </div>
+                  <div class="field" style="width: 130px;">
+                    <label for="ap-vendor-terms">Terms (Days)</label>
+                    <input id="ap-vendor-terms" type="number" min="0" max="365" value="30" />
+                  </div>
+                  <div class="field">
+                    <label for="ap-vendor-email">Email</label>
+                    <input id="ap-vendor-email" type="email" maxlength="160" placeholder="ap@acme.com" />
+                  </div>
+                  <div class="field">
+                    <label for="ap-vendor-phone">Phone</label>
+                    <input id="ap-vendor-phone" type="text" maxlength="60" placeholder="555-0199" />
+                  </div>
+                  <div class="field">
+                    <label for="ap-vendor-taxid">Tax ID / ABN</label>
+                    <input id="ap-vendor-taxid" type="text" maxlength="60" placeholder="ABN 12 345 678 901" />
+                  </div>
+                  <div class="field field-action">
+                    <button type="submit" class="btn btn-primary" id="ap-vendor-submit-btn">+ Add Vendor</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Sub-tab 3: Purchase Orders -->
+          <div id="ap-subpanel-pos" class="hidden">
+            <div class="period-section" style="padding-top: 0;">
+              <h3>Purchase Orders</h3>
+              <div class="table-wrap" style="margin-top: 8px;">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>PO #</th>
+                      <th>Vendor</th>
+                      <th>PO Date</th>
+                      <th>Description</th>
+                      <th class="num">Total</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ap-pos-tbody">
+                    <tr><td colspan="7" class="empty-state">Loading purchase orders...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+              <h3>+ Create Purchase Order</h3>
+              <form id="ap-create-po-form" style="margin-top: 10px;" novalidate>
+                <div class="form-row">
+                  <div class="field field-grow">
+                    <label for="ap-po-vendor">Vendor</label>
+                    <select id="ap-po-vendor" required></select>
+                  </div>
+                  <div class="field">
+                    <label for="ap-po-date">PO Date</label>
+                    <input id="ap-po-date" type="date" required />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="ap-po-account">Expense / Asset Account</label>
+                    <select id="ap-po-account" required></select>
+                  </div>
+                  <div class="field" style="width: 130px;">
+                    <label for="ap-po-amount">Amount</label>
+                    <input id="ap-po-amount" type="number" step="0.01" min="0.01" placeholder="1200.00" required />
+                  </div>
+                  <div class="field field-grow">
+                    <label for="ap-po-desc">Description</label>
+                    <input id="ap-po-desc" type="text" maxlength="200" placeholder="Equipment order" />
+                  </div>
+                  <div class="field field-action">
+                    <button type="submit" class="btn btn-primary" id="ap-po-submit-btn">+ Create PO</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Sub-tab 4: Payment / Check Register -->
+          <div id="ap-subpanel-payments" class="hidden">
+            <h3>Check &amp; Bill Payment Register</h3>
+            <div class="table-wrap" style="margin-top: 8px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Vendor</th>
+                    <th>Method &amp; Ref #</th>
+                    <th>Paid From</th>
+                    <th>Bills Paid</th>
+                    <th class="num">Total</th>
+                    <th>Entry</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-payments-tbody">
+                  <tr><td colspan="7" class="empty-state">No bill payments recorded yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Sub-tab 5: AP Aging -->
+          <div id="ap-subpanel-aging" class="hidden">
+            <div class="card-header" style="margin-bottom: 10px;">
+              <div>
+                <h3>AP Aging Summary</h3>
+                <p class="muted" id="ap-aging-gl-check">Reconciles Total AP Aging directly to GL Accounts Payable.</p>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: flex-end;">
+                <div class="field" style="margin: 0;">
+                  <label for="ap-aging-asof" style="font-size: 11px;">As Of Date</label>
+                  <input id="ap-aging-asof" type="date" />
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="ap-aging-refresh-btn">Refresh</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Vendor</th>
+                    <th class="num">Current</th>
+                    <th class="num">1–30 Days</th>
+                    <th class="num">31–60 Days</th>
+                    <th class="num">61–90 Days</th>
+                    <th class="num">90+ Days</th>
+                    <th class="num">Total Payable</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-aging-tbody">
+                  <tr><td colspan="7" class="empty-state">Loading AP Aging...</td></tr>
+                </tbody>
+                <tfoot id="ap-aging-tfoot"></tfoot>
+              </table>
+            </div>
           </div>
         </div>
       </section>

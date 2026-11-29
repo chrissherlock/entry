@@ -30,6 +30,7 @@ import { createBudgets } from './budgets.js';
 import { createRecurring } from './recurring.js';
 import { createPeriods } from './periods.js';
 import { createAssets } from './assets.js';
+import { createPayables } from './payables.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -43,6 +44,7 @@ export function createApp(db) {
   const recurring = createRecurring(db, ledger);
   const periods = createPeriods(db, ledger);
   const assets = createAssets(db, ledger);
+  const payables = createPayables(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -1545,6 +1547,202 @@ export function createApp(db) {
       });
     }
   );
+
+  /* ---------------- Contacts & Accounts Payable (AP) Sub-Ledger (Phase 8) ---------------- */
+
+  app.get('/api/contacts', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const contacts = payables.listContacts(ledgerId, {
+      type: req.query.type || null,
+      includeArchived: req.query.includeArchived === 'true' || req.query.includeArchived === '1',
+    });
+    res.json({ contacts });
+  });
+
+  app.post('/api/contacts', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const contact = payables.createContact(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json({
+      contact,
+      contacts: payables.listContacts(contact.ledgerId),
+    });
+  });
+
+  app.patch('/api/contacts/:id', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const contact = payables.updateContact(req.params.id, req.body ?? {}, ledgerId, req.user);
+    res.json({
+      contact,
+      contacts: payables.listContacts(contact.ledgerId),
+    });
+  });
+
+  app.delete('/api/contacts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = payables.deleteContact(req.params.id, ledgerId, req.user);
+    res.json({
+      ...result,
+      contacts: payables.listContacts(ledgerId),
+    });
+  });
+
+  app.get('/api/purchase-orders', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({ purchaseOrders: payables.listPurchaseOrders(ledgerId) });
+  });
+
+  app.post('/api/purchase-orders', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const purchaseOrder = payables.createPurchaseOrder(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json({
+      purchaseOrder,
+      purchaseOrders: payables.listPurchaseOrders(purchaseOrder.ledgerId),
+    });
+  });
+
+  app.post(
+    '/api/purchase-orders/:id/convert',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = payables.convertPurchaseOrderToBill(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      const activeLedger = ledger.resolveLedger(result.bill.ledgerId);
+      audit.record({
+        actor: req.user,
+        action: 'ap.bill_create',
+        targetType: 'system',
+        targetId: activeLedger.id,
+        targetLabel: `${activeLedger.name} · ${result.bill.vendorName}`,
+        details: {
+          billId: result.bill.id,
+          billNumber: result.bill.billNumber,
+          totalCents: result.bill.totalCents,
+          poId: result.purchaseOrder.id,
+          journalEntryId: result.journalEntry.id,
+        },
+      });
+      res.status(201).json({
+        ...result,
+        purchaseOrders: payables.listPurchaseOrders(activeLedger.id),
+        bills: payables.listBills(activeLedger.id),
+        state: buildStatePayload(activeLedger.id, req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/purchase-orders/:id/cancel',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const purchaseOrder = payables.cancelPurchaseOrder(req.params.id, ledgerId, req.user);
+      res.json({
+        purchaseOrder,
+        purchaseOrders: payables.listPurchaseOrders(purchaseOrder.ledgerId),
+      });
+    }
+  );
+
+  app.get('/api/bills', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({
+      bills: payables.listBills(ledgerId, {
+        status: req.query.status || null,
+        vendorId: req.query.vendorId || null,
+      }),
+    });
+  });
+
+  app.post('/api/bills', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const { bill, journalEntry } = payables.createBill(req.body ?? {}, ledgerId, req.user);
+    const activeLedger = ledger.resolveLedger(bill.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'ap.bill_create',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: `${activeLedger.name} · ${bill.vendorName}`,
+      details: {
+        billId: bill.id,
+        billNumber: bill.billNumber,
+        totalCents: bill.totalCents,
+        journalEntryId: journalEntry.id,
+      },
+    });
+    res.status(201).json({
+      bill,
+      journalEntry,
+      bills: payables.listBills(activeLedger.id),
+      state: buildStatePayload(activeLedger.id, req.user),
+    });
+  });
+
+  app.post('/api/bills/:id/void', requireAuth, requirePermission('journal.void'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = payables.voidBill(req.params.id, req.body ?? {}, ledgerId, req.user);
+    const activeLedger = ledger.resolveLedger(result.bill.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'ap.bill_void',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: `${activeLedger.name} · ${result.bill.vendorName}`,
+      details: {
+        billId: result.bill.id,
+        billNumber: result.bill.billNumber,
+      },
+    });
+    res.json({
+      ...result,
+      bills: payables.listBills(activeLedger.id),
+      state: buildStatePayload(activeLedger.id, req.user),
+    });
+  });
+
+  app.get('/api/bill-payments', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({ payments: payables.listBillPayments(ledgerId) });
+  });
+
+  app.post('/api/bill-payments', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const { payment, journalEntry } = payables.payBills(req.body ?? {}, ledgerId, req.user);
+    const activeLedger = ledger.resolveLedger(payment.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'ap.payment_create',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: `${activeLedger.name} · ${payment.vendorName}`,
+      details: {
+        paymentId: payment.id,
+        paymentMethod: payment.paymentMethod,
+        referenceNumber: payment.referenceNumber,
+        totalCents: payment.totalCents,
+        journalEntryId: journalEntry.id,
+      },
+    });
+    res.status(201).json({
+      payment,
+      journalEntry,
+      bills: payables.listBills(activeLedger.id),
+      payments: payables.listBillPayments(activeLedger.id),
+      state: buildStatePayload(activeLedger.id, req.user),
+    });
+  });
+
+  app.get('/api/reports/ap-aging', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(payables.getApAging(ledgerId, { asOf: req.query.asOf || null }));
+  });
 
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, _req, res, _next) => {

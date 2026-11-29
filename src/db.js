@@ -1514,6 +1514,119 @@ function ensurePhase7FixedAssetsAndSchedulesSchema(db) {
   `);
 }
 
+function ensurePhase8ContactsAndAPSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS contacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      contact_type TEXT NOT NULL DEFAULT 'vendor' CHECK (contact_type IN ('vendor', 'customer', 'both')),
+      name TEXT NOT NULL COLLATE NOCASE,
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      payment_terms_days INTEGER NOT NULL DEFAULT 30 CHECK (payment_terms_days >= 0 AND payment_terms_days <= 365),
+      tax_id TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_at TEXT NOT NULL,
+      UNIQUE (ledger_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      po_number TEXT NOT NULL,
+      vendor_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+      po_date TEXT NOT NULL,
+      expected_date TEXT,
+      description TEXT NOT NULL DEFAULT '',
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      lines_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('draft', 'open', 'billed', 'cancelled')),
+      converted_bill_id INTEGER,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bills (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      vendor_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+      ap_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      bill_number TEXT NOT NULL DEFAULT '',
+      bill_date TEXT NOT NULL,
+      due_date TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partial', 'paid', 'void')),
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      po_id INTEGER REFERENCES purchase_orders(id) ON DELETE SET NULL,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bill_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      description TEXT NOT NULL DEFAULT '',
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bill_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      vendor_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+      payment_date TEXT NOT NULL,
+      payment_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      payment_method TEXT NOT NULL DEFAULT 'bank_transfer',
+      reference_number TEXT NOT NULL DEFAULT '',
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      notes TEXT NOT NULL DEFAULT '',
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bill_payment_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_id INTEGER NOT NULL REFERENCES bill_payments(id) ON DELETE CASCADE,
+      bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_contacts_ledger_type
+      ON contacts(ledger_id, contact_type, is_active);
+
+    CREATE INDEX IF NOT EXISTS idx_purchase_orders_ledger
+      ON purchase_orders(ledger_id, status, id);
+
+    CREATE INDEX IF NOT EXISTS idx_bills_ledger_status
+      ON bills(ledger_id, status, due_date);
+
+    CREATE INDEX IF NOT EXISTS idx_bill_lines_bill
+      ON bill_lines(bill_id);
+
+    CREATE INDEX IF NOT EXISTS idx_bill_payments_ledger
+      ON bill_payments(ledger_id, payment_date, id);
+
+    CREATE INDEX IF NOT EXISTS idx_bill_payment_allocs_bill
+      ON bill_payment_allocations(bill_id);
+  `);
+
+  const jlCols = db.prepare('PRAGMA table_info(journal_lines)').all();
+  const jlNames = new Set(jlCols.map((c) => c.name));
+  if (!jlNames.has('contact_id')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL;');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_journal_lines_contact ON journal_lines(contact_id);');
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -1640,6 +1753,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensurePhase5JournalAndRecurringSchema(db);
   ensurePhase6FiscalPeriodsSchema(db);
   ensurePhase7FixedAssetsAndSchedulesSchema(db);
+  ensurePhase8ContactsAndAPSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();

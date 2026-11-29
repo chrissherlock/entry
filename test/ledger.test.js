@@ -19,6 +19,7 @@ import { createBudgets } from '../src/budgets.js';
 import { createRecurring } from '../src/recurring.js';
 import { createPeriods } from '../src/periods.js';
 import { createAssets } from '../src/assets.js';
+import { createPayables } from '../src/payables.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -4332,6 +4333,174 @@ test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss
   assert.equal(defRevAfter.recognizedCents, 60000);
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === insExpAcc.id).balanceCents, 100000);
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === sales.id).balanceCents, 60000);
+
+  db.close();
+});
+
+test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill payments, and AP Aging reconciled to GL work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const payables = createPayables(db, ledger);
+  const admin = auth.listUsers().find((u) => u.role === 'admin');
+  const active = ledger.getLedger();
+
+  const cash = ledger.listAccounts(active.id).find((a) => a.code === '1100');
+  const ap = ledger.listAccounts(active.id).find((a) => a.code === '2100');
+  const generalExp = ledger.listAccounts(active.id).find((a) => a.code === '5000');
+
+  // 1. Vendors & duplicate name check
+  const acme = payables.createContact(
+    {
+      contactType: 'vendor',
+      name: 'Acme Supplies',
+      paymentTermsDays: 30,
+      email: 'ap@acme.test',
+      taxId: 'ABN-111',
+    },
+    active.id,
+    admin
+  );
+  assert.equal(acme.paymentTermsLabel, 'Net 30');
+  assert.throws(
+    () => payables.createContact({ contactType: 'vendor', name: 'acme supplies' }, active.id, admin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  const cloudCo = payables.createContact(
+    { contactType: 'vendor', name: 'Cloud Hosting Co', paymentTermsDays: 15 },
+    active.id,
+    admin
+  );
+
+  // 2. Purchase Order -> Convert to Bill (auto-posts Dr Expense / Cr AP + stamps contact_id)
+  const po = payables.createPurchaseOrder(
+    {
+      vendorId: acme.id,
+      poDate: '2026-01-10',
+      description: 'Office chairs order',
+      lines: [{ accountId: generalExp.id, amount: '1000.00', description: '5 ergonomic chairs' }],
+    },
+    active.id,
+    admin
+  );
+  assert.equal(po.poNumber, 'PO-0001');
+  assert.equal(po.status, 'open');
+
+  const conv = payables.convertPurchaseOrderToBill(po.id, {}, active.id, admin);
+  assert.equal(conv.purchaseOrder.status, 'billed');
+  assert.equal(conv.bill.dueDate, '2026-02-09'); // 2026-01-10 + 30 days
+  assert.equal(conv.bill.totalCents, 100000);
+
+  // Verify contact_id stamped on journal_lines
+  const stampedLines = db
+    .prepare('SELECT contact_id AS contactId FROM journal_lines WHERE entry_id = ?')
+    .all(conv.journalEntry.id);
+  assert.ok(stampedLines.every((l) => Number(l.contactId) === acme.id));
+
+  // 3. Additional bills across aging buckets (as of 2026-06-01)
+  // Bill B (Acme): due 2026-06-15 -> Current ($500)
+  const billB = payables.createBill(
+    {
+      vendorId: acme.id,
+      billNumber: 'AC-002',
+      billDate: '2026-05-16',
+      dueDate: '2026-06-15',
+      lines: [{ accountId: generalExp.id, amount: '500.00' }],
+    },
+    active.id,
+    admin
+  ).bill;
+
+  // Bill C (CloudCo): due 2026-05-15 -> 17 days past due -> 1-30 bucket ($200)
+  payables.createBill(
+    {
+      vendorId: cloudCo.id,
+      billNumber: 'CL-101',
+      billDate: '2026-04-30',
+      dueDate: '2026-05-15',
+      lines: [{ accountId: generalExp.id, amount: '200.00' }],
+    },
+    active.id,
+    admin
+  );
+
+  // Bill D (CloudCo): due 2026-04-15 -> 47 days past due -> 31-60 bucket ($300)
+  payables.createBill(
+    {
+      vendorId: cloudCo.id,
+      billNumber: 'CL-102',
+      billDate: '2026-03-31',
+      dueDate: '2026-04-15',
+      lines: [{ accountId: generalExp.id, amount: '300.00' }],
+    },
+    active.id,
+    admin
+  );
+
+  // Bill E (CloudCo): due 2026-03-20 -> 73 days past due -> 61-90 bucket ($400)
+  payables.createBill(
+    {
+      vendorId: cloudCo.id,
+      billNumber: 'CL-103',
+      billDate: '2026-03-05',
+      dueDate: '2026-03-20',
+      lines: [{ accountId: generalExp.id, amount: '400.00' }],
+    },
+    active.id,
+    admin
+  );
+
+  // Bill F (Acme, unpaid) to test voiding
+  const billToVoid = payables.createBill(
+    {
+      vendorId: acme.id,
+      billNumber: 'AC-ERR',
+      billDate: '2026-05-20',
+      lines: [{ accountId: generalExp.id, amount: '99.00' }],
+    },
+    active.id,
+    admin
+  ).bill;
+  const voided = payables.voidBill(billToVoid.id, { reason: 'Duplicate invoice' }, active.id, admin);
+  assert.equal(voided.bill.status, 'void');
+
+  // 4. Multi-bill partial + full payment run on 2026-05-25:
+  // Pay $300 of PO Bill ($1,000 -> $700 remaining, 90+ days past due as of 2026-06-01) + $500 of Bill B (paid in full)
+  const payRes = payables.payBills(
+    {
+      paymentDate: '2026-05-25',
+      paymentAccountId: cash.id,
+      paymentMethod: 'check',
+      referenceNumber: 'CHK-1001',
+      allocations: [
+        { billId: conv.bill.id, amount: '300.00' },
+        { billId: billB.id, amount: '500.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+  assert.equal(payRes.payment.totalCents, 80000);
+  assert.equal(payRes.payment.allocations.length, 2);
+
+  // Cannot void a partially paid bill
+  assert.throws(
+    () => payables.voidBill(conv.bill.id, {}, active.id, admin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // 5. AP Aging as of 2026-06-01 -> Reconciles to GL Accounts Payable ($1,600.00)!
+  const aging = payables.getApAging(active.id, { asOf: '2026-06-01' });
+  assert.equal(aging.totals.currentCents, 0); // Bill B was paid!
+  assert.equal(aging.totals.days1to30Cents, 20000); // CL-101 ($200)
+  assert.equal(aging.totals.days31to60Cents, 30000); // CL-102 ($300)
+  assert.equal(aging.totals.days61to90Cents, 40000); // CL-103 ($400)
+  assert.equal(aging.totals.days90PlusCents, 70000); // PO Bill ($700 remaining, due 2026-02-09 = 112 days past due)
+  assert.equal(aging.totals.totalCents, 160000); // $1,600.00
+  assert.equal(aging.glApBalanceCents, 160000);
+  assert.equal(aging.reconcilesToGl, true);
+  assert.equal(ledger.listAccounts(active.id).find((a) => a.id === ap.id).balanceCents, 160000);
 
   db.close();
 });

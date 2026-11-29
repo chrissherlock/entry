@@ -12,6 +12,7 @@ import { initBudgetsUI } from '/budgets.js';
 import { initRecurringAndAdjustingUI } from '/recurring.js';
 import { initPeriodsManager } from '/periods.js';
 import { initAssetsUI } from '/assets.js';
+import { initPayablesUI } from '/payables.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -107,6 +108,7 @@ const els = {
     accounts: document.getElementById('panel-accounts'),
     journal: document.getElementById('panel-journal'),
     reports: document.getElementById('panel-reports'),
+    payables: document.getElementById('panel-payables'),
   },
   // Transactions tab
   recordTxCard: document.getElementById('record-tx-card'),
@@ -2159,6 +2161,9 @@ function activateTab(tabName) {
   for (const [name, panel] of Object.entries(els.panels)) {
     panel.classList.toggle('hidden', name !== tabName);
   }
+  if (tabName === 'payables' && payablesUI) {
+    payablesUI.loadPayables();
+  }
 }
 
 function resetLocalFormsForSystemSwitch() {
@@ -3217,6 +3222,21 @@ const periodsManager = initPeriodsManager({
 });
 
 initAssetsUI({
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+  formatCents,
+  todayISO,
+  getAccounts: () => state.accounts || [],
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
+  },
+});
+
+const payablesUI = initPayablesUI({
   api,
   ledgerUrl,
   hasPerm,
