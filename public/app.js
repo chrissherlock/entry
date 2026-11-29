@@ -11,6 +11,7 @@ import { initReconciliationUI } from '/reconcile.js';
 import { initBudgetsUI } from '/budgets.js';
 import { initRecurringAndAdjustingUI } from '/recurring.js';
 import { initPeriodsManager } from '/periods.js';
+import { initAssetsUI } from '/assets.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -3212,6 +3213,21 @@ const periodsManager = initPeriodsManager({
       activateTab('reports');
       document.querySelector('[data-report-type="trial-balance"]')?.click();
     }
+  },
+});
+
+initAssetsUI({
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+  formatCents,
+  todayISO,
+  getAccounts: () => state.accounts || [],
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
   },
 });
 

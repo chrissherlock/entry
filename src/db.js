@@ -1428,6 +1428,92 @@ function ensurePhase6FiscalPeriodsSchema(db) {
   `);
 }
 
+function ensurePhase7FixedAssetsAndSchedulesSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fixed_assets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      asset_code TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL,
+      asset_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      accum_depr_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+      depr_expense_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+      purchase_date TEXT NOT NULL,
+      cost_cents INTEGER NOT NULL CHECK (cost_cents > 0),
+      salvage_value_cents INTEGER NOT NULL DEFAULT 0 CHECK (salvage_value_cents >= 0),
+      useful_life_months INTEGER NOT NULL DEFAULT 0 CHECK (useful_life_months >= 0),
+      method TEXT NOT NULL DEFAULT 'straight_line' CHECK (method IN ('straight_line')),
+      is_land INTEGER NOT NULL DEFAULT 0 CHECK (is_land IN (0, 1)),
+      accumulated_depreciation_cents INTEGER NOT NULL DEFAULT 0 CHECK (accumulated_depreciation_cents >= 0),
+      last_depreciated_month TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'fully_depreciated', 'disposed')),
+      disposal_date TEXT,
+      disposal_proceeds_cents INTEGER,
+      disposal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      disposal_gain_loss_cents INTEGER,
+      notes TEXT NOT NULL DEFAULT '',
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS fixed_asset_depreciation_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      asset_id INTEGER NOT NULL REFERENCES fixed_assets(id) ON DELETE CASCADE,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      period_month TEXT NOT NULL,
+      entry_date TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL,
+      UNIQUE (asset_id, period_month)
+    );
+
+    CREATE TABLE IF NOT EXISTS amortization_schedules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      schedule_type TEXT NOT NULL CHECK (schedule_type IN ('prepaid_expense', 'deferred_revenue')),
+      balance_sheet_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      income_statement_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      start_date TEXT NOT NULL,
+      total_amount_cents INTEGER NOT NULL CHECK (total_amount_cents > 0),
+      total_months INTEGER NOT NULL CHECK (total_months >= 1),
+      recognized_cents INTEGER NOT NULL DEFAULT 0 CHECK (recognized_cents >= 0),
+      months_recognized INTEGER NOT NULL DEFAULT 0 CHECK (months_recognized >= 0),
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'cancelled')),
+      notes TEXT NOT NULL DEFAULT '',
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS amortization_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      schedule_id INTEGER NOT NULL REFERENCES amortization_schedules(id) ON DELETE CASCADE,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      period_month TEXT NOT NULL,
+      entry_date TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL,
+      UNIQUE (schedule_id, period_month)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fixed_assets_ledger
+      ON fixed_assets(ledger_id, status, id);
+
+    CREATE INDEX IF NOT EXISTS idx_fixed_asset_runs_ledger
+      ON fixed_asset_depreciation_runs(ledger_id, period_month);
+
+    CREATE INDEX IF NOT EXISTS idx_amortization_schedules_ledger
+      ON amortization_schedules(ledger_id, status, id);
+
+    CREATE INDEX IF NOT EXISTS idx_amortization_runs_ledger
+      ON amortization_runs(ledger_id, period_month);
+  `);
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -1553,6 +1639,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensureReceiptItemsTable(db);
   ensurePhase5JournalAndRecurringSchema(db);
   ensurePhase6FiscalPeriodsSchema(db);
+  ensurePhase7FixedAssetsAndSchedulesSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();

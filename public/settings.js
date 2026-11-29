@@ -44,6 +44,9 @@ const ACTION_META = {
   'attachment.delete': { label: 'Receipt Removed', badge: 'expense' },
   'reconciliation.complete': { label: 'Bank Reconciled', badge: 'income' },
   'reconciliation.reopen': { label: 'Reconciliation Reopened', badge: 'liability' },
+  'fixed_asset.depreciate': { label: 'Depreciation Posted', badge: 'equity' },
+  'fixed_asset.dispose': { label: 'Asset Disposed', badge: 'liability' },
+  'schedule.amortize': { label: 'Schedule Amortized', badge: 'equity' },
 };
 
 const els = {

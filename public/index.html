@@ -517,6 +517,9 @@
                 <input type="checkbox" id="accounts-show-archived" />
                 <span>Show archived</span>
               </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="open-assets-btn">
+                Assets &amp; Schedules
+              </button>
               <button type="button" class="btn btn-ghost btn-sm hidden" id="open-period-btn">
                 Period Lock &amp; Close
               </button>
@@ -1745,6 +1748,277 @@
             </thead>
             <tbody id="period-closes-tbody"></tbody>
           </table>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Fixed Asset Register & Prepaid/Deferred Schedules Modal (Phase 7) -->
+    <dialog id="assets-dialog" class="modal modal-wide" aria-labelledby="assets-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="assets-dialog-title">Fixed Assets &amp; Amortization Schedules</h2>
+          <p class="muted">
+            Track long-term fixed assets, post straight-line monthly depreciation (never depreciating Land),
+            record disposals, and automate Prepaid Expense &amp; Deferred Revenue schedules.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-assets-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <div class="segmented" style="margin-bottom: 14px;" role="tablist">
+        <button type="button" class="seg-btn active" data-assets-tab="fixed-assets" id="tab-fixed-assets">
+          Fixed Asset Register
+        </button>
+        <button type="button" class="seg-btn" data-assets-tab="schedules" id="tab-amortization-schedules">
+          Prepaid &amp; Deferred Schedules
+        </button>
+      </div>
+
+      <!-- Panel A: Fixed Asset Register -->
+      <div id="panel-fixed-assets">
+        <div class="summary-grid" id="fa-kpi-strip" style="margin-bottom: 14px;">
+          <div class="summary-card">
+            <span class="summary-label">Total Cost</span>
+            <strong class="summary-value money" id="fa-kpi-cost">$0.00</strong>
+          </div>
+          <div class="summary-card">
+            <span class="summary-label">Accumulated Depr.</span>
+            <strong class="summary-value money" id="fa-kpi-accum">$0.00</strong>
+          </div>
+          <div class="summary-card">
+            <span class="summary-label">Net Book Value</span>
+            <strong class="summary-value money" id="fa-kpi-nbv">$0.00</strong>
+          </div>
+          <div class="summary-card">
+            <span class="summary-label">Active Assets</span>
+            <strong class="summary-value" id="fa-kpi-active">0</strong>
+          </div>
+        </div>
+
+        <div class="period-section" style="padding-top: 0;">
+          <div class="card-header" style="margin-bottom: 10px;">
+            <div>
+              <h3>Registered Fixed Assets</h3>
+              <p class="muted">Monthly depreciation posts balanced adjusting entries (<code>Dr Depreciation Expense / Cr Accumulated Depreciation</code>).</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+              <div class="field" style="margin: 0; min-width: 145px;">
+                <label for="fa-depr-month" style="font-size: 11px;">Depreciation Month</label>
+                <input id="fa-depr-month" type="month" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="fa-run-depr-btn">
+                Post Monthly Depreciation
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Asset</th>
+                  <th>Purchased</th>
+                  <th class="num">Cost</th>
+                  <th class="num">Accum. Depr.</th>
+                  <th class="num">Book Value</th>
+                  <th class="num">Monthly</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="fa-tbody">
+                <tr><td colspan="8" class="empty-state">Loading fixed assets...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Inline Record Disposal Panel -->
+        <div id="fa-dispose-panel" class="fiscal-period-detail hidden" style="margin-bottom: 14px;">
+          <div class="fiscal-period-detail-head">
+            <div>
+              <h4 id="fa-dispose-title" style="margin: 0;">Record Asset Disposal</h4>
+              <p class="muted" id="fa-dispose-meta" style="margin: 2px 0 0 0; font-size: 12px;"></p>
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost" id="fa-dispose-cancel-btn">Cancel</button>
+          </div>
+          <form id="fa-dispose-form" style="margin-top: 10px;" novalidate>
+            <input type="hidden" id="fa-dispose-asset-id" />
+            <div class="form-row">
+              <div class="field">
+                <label for="fa-dispose-date">Disposal Date</label>
+                <input id="fa-dispose-date" type="date" required />
+              </div>
+              <div class="field">
+                <label for="fa-dispose-proceeds">Sale Proceeds</label>
+                <input id="fa-dispose-proceeds" type="number" step="0.01" min="0" value="0.00" />
+              </div>
+              <div class="field field-grow">
+                <label for="fa-dispose-proceeds-acc">Proceeds Account (Cash/Bank)</label>
+                <select id="fa-dispose-proceeds-acc"></select>
+              </div>
+              <div class="field field-grow">
+                <label for="fa-dispose-gl-acc">Gain / Loss on Disposal Account</label>
+                <select id="fa-dispose-gl-acc"></select>
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px; align-items: center;">
+              <p class="muted" id="fa-dispose-preview" style="margin: 0; flex: 1; font-size: 12.5px;"></p>
+              <button type="submit" class="btn btn-danger btn-sm" id="fa-dispose-submit-btn">
+                Confirm Disposal &amp; Post Entry
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Add Fixed Asset Form -->
+        <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+          <h3>+ Register Fixed Asset</h3>
+          <form id="fa-create-form" style="margin-top: 10px;" novalidate>
+            <div class="form-row">
+              <div class="field" style="width: 110px;">
+                <label for="fa-code">Code</label>
+                <input id="fa-code" type="text" maxlength="40" placeholder="FA-001" />
+              </div>
+              <div class="field field-grow">
+                <label for="fa-name">Asset Name</label>
+                <input id="fa-name" type="text" maxlength="160" placeholder="e.g. Delivery Van, Warehouse Land" required />
+              </div>
+              <div class="field">
+                <label for="fa-purchase-date">Purchase Date</label>
+                <input id="fa-purchase-date" type="date" required />
+              </div>
+              <div class="field" style="width: 130px;">
+                <label for="fa-cost">Historical Cost</label>
+                <input id="fa-cost" type="number" step="0.01" min="0.01" placeholder="25000.00" required />
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="field field-grow">
+                <label for="fa-asset-acc">Asset Account (PP&amp;E / Non-Cash)</label>
+                <select id="fa-asset-acc" required></select>
+              </div>
+              <div class="field" style="justify-content: center; padding-top: 18px;">
+                <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px;">
+                  <input id="fa-is-land" type="checkbox" />
+                  <span><strong>Land</strong> (never depreciated under GAAP)</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="fa-depr-fields" class="form-row" style="margin-top: 8px;">
+              <div class="field" style="width: 130px;">
+                <label for="fa-salvage">Salvage Value</label>
+                <input id="fa-salvage" type="number" step="0.01" min="0" value="0.00" />
+              </div>
+              <div class="field" style="width: 140px;">
+                <label for="fa-life">Useful Life (Months)</label>
+                <input id="fa-life" type="number" min="1" max="1200" value="60" />
+              </div>
+              <div class="field field-grow">
+                <label for="fa-accum-acc">Accumulated Depreciation (Contra-Asset)</label>
+                <select id="fa-accum-acc"></select>
+              </div>
+              <div class="field field-grow">
+                <label for="fa-exp-acc">Depreciation Expense Account</label>
+                <select id="fa-exp-acc"></select>
+              </div>
+            </div>
+
+            <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+              <button type="submit" class="btn btn-primary" id="fa-create-btn">+ Register Asset</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Panel B: Prepaid Expense & Deferred Revenue Schedules -->
+      <div id="panel-amortization-schedules" class="hidden">
+        <div class="period-section" style="padding-top: 0;">
+          <div class="card-header" style="margin-bottom: 10px;">
+            <div>
+              <h3>Prepaid Expense &amp; Deferred Revenue Schedules</h3>
+              <p class="muted">Automatically amortize upfront payments or unearned revenue across multiple months.</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+              <div class="field" style="margin: 0; min-width: 145px;">
+                <label for="sched-month" style="font-size: 11px;">Recognition Month</label>
+                <input id="sched-month" type="month" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="sched-run-btn">
+                Post Monthly Amortization
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Schedule</th>
+                  <th>Type</th>
+                  <th>Start</th>
+                  <th class="num">Total</th>
+                  <th class="num">Recognized</th>
+                  <th class="num">Remaining</th>
+                  <th>Progress</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="sched-tbody">
+                <tr><td colspan="8" class="empty-state">Loading amortization schedules...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+          <h3>+ New Prepaid / Deferred Schedule</h3>
+          <form id="sched-create-form" style="margin-top: 10px;" novalidate>
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="sched-name">Schedule Name</label>
+                <input id="sched-name" type="text" maxlength="160" placeholder="e.g. Annual Business Insurance (12 mo)" required />
+              </div>
+              <div class="field" style="width: 190px;">
+                <label for="sched-type">Schedule Type</label>
+                <select id="sched-type">
+                  <option value="prepaid_expense">Prepaid Expense (Asset → Expense)</option>
+                  <option value="deferred_revenue">Deferred Revenue (Liability → Income)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sched-start-date">Start Date</label>
+                <input id="sched-start-date" type="date" required />
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="field" style="width: 140px;">
+                <label for="sched-total">Total Amount</label>
+                <input id="sched-total" type="number" step="0.01" min="0.01" placeholder="1200.00" required />
+              </div>
+              <div class="field" style="width: 120px;">
+                <label for="sched-months">Months</label>
+                <input id="sched-months" type="number" min="1" max="600" value="12" required />
+              </div>
+              <div class="field field-grow">
+                <label for="sched-bs-acc" id="sched-bs-label">Prepaid Asset Account</label>
+                <select id="sched-bs-acc" required></select>
+              </div>
+              <div class="field field-grow">
+                <label for="sched-is-acc" id="sched-is-label">Expense Account</label>
+                <select id="sched-is-acc" required></select>
+              </div>
+            </div>
+
+            <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+              <button type="submit" class="btn btn-primary" id="sched-create-btn">+ Create Schedule</button>
+            </div>
+          </form>
         </div>
       </div>
     </dialog>

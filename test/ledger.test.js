@@ -18,6 +18,7 @@ import { createReconciliation, parseBankStatement } from '../src/reconciliation.
 import { createBudgets } from '../src/budgets.js';
 import { createRecurring } from '../src/recurring.js';
 import { createPeriods } from '../src/periods.js';
+import { createAssets } from '../src/assets.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -4084,6 +4085,253 @@ test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklis
     () => periods.setPeriodStatus(fy2026After.periods[5].id, { status: 'open' }, active.id, admin),
     (err) => err instanceof LedgerError && err.status === 409
   );
+
+  db.close();
+});
+
+test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss disposal) and prepaid/deferred amortization schedules work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const assets = createAssets(db, ledger);
+  const admin = auth.listUsers().find((u) => u.role === 'admin');
+  const active = ledger.getLedger();
+
+  const cash = ledger.listAccounts(active.id).find((a) => a.code === '1100');
+  const sales = ledger.listAccounts(active.id).find((a) => a.code === '4000');
+  const vehiclesAcc = ledger.createAccount(
+    { code: '1500', name: 'Vehicles', type: 'asset', subtype: 'ppe' },
+    active.id
+  );
+  const landAcc = ledger.createAccount(
+    { code: '1510', name: 'Land', type: 'asset', subtype: 'ppe' },
+    active.id
+  );
+  const equipmentAcc = ledger.createAccount(
+    { code: '1520', name: 'Computer Equipment', type: 'asset', subtype: 'ppe' },
+    active.id
+  );
+  const accumDeprAcc = ledger.createAccount(
+    {
+      code: '1590',
+      name: 'Accumulated Depreciation',
+      type: 'asset',
+      subtype: 'ppe',
+      isContra: true,
+    },
+    active.id
+  );
+  const deprExpAcc = ledger.createAccount(
+    {
+      code: '5400',
+      name: 'Depreciation Expense',
+      type: 'expense',
+      subtype: 'operating_expense',
+      isNonCash: true,
+    },
+    active.id
+  );
+  const gainDispAcc = ledger.createAccount(
+    { code: '4900', name: 'Gain on Asset Disposal', type: 'income', subtype: 'non_operating_revenue' },
+    active.id
+  );
+  const lossDispAcc = ledger.createAccount(
+    { code: '5900', name: 'Loss on Asset Disposal', type: 'expense', subtype: 'non_operating_expense' },
+    active.id
+  );
+  const prepaidInsAcc = ledger.createAccount(
+    { code: '1300', name: 'Prepaid Insurance', type: 'asset', subtype: 'current_asset' },
+    active.id
+  );
+  const insExpAcc = ledger.createAccount(
+    { code: '5300', name: 'Insurance Expense', type: 'expense', subtype: 'operating_expense' },
+    active.id
+  );
+  const deferredRevAcc = ledger.createAccount(
+    { code: '2300', name: 'Deferred Subscription Revenue', type: 'liability', subtype: 'current_liability' },
+    active.id
+  );
+
+  // Record purchase journal entries for Van ($10,000) and Laptop ($3,000)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-01',
+      description: 'Purchase Delivery Van',
+      lines: [
+        { accountId: vehiclesAcc.id, debit: '10000.00' },
+        { accountId: cash.id, credit: '10000.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-01',
+      description: 'Purchase Office Laptop',
+      lines: [
+        { accountId: equipmentAcc.id, debit: '3000.00' },
+        { accountId: cash.id, credit: '3000.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+
+  // 1. Register Land (NEVER depreciated) + Delivery Van ($10,000 cost, $1,000 salvage, 3 mo = $3,000/mo)
+  const land = assets.createFixedAsset(
+    {
+      assetCode: 'FA-LAND',
+      name: 'Warehouse Land',
+      assetAccountId: landAcc.id,
+      purchaseDate: '2026-01-01',
+      cost: '100000.00',
+      isLand: true,
+    },
+    active.id,
+    admin
+  );
+  assert.equal(land.isLand, true);
+  assert.equal(land.monthlyDepreciationCents, 0);
+  assert.equal(land.depreciableBaseCents, 0);
+
+  const van = assets.createFixedAsset(
+    {
+      assetCode: 'FA-001',
+      name: 'Delivery Van',
+      assetAccountId: vehiclesAcc.id,
+      accumDeprAccountId: accumDeprAcc.id,
+      deprExpenseAccountId: deprExpAcc.id,
+      purchaseDate: '2026-01-01',
+      cost: '10000.00',
+      salvageValue: '1000.00',
+      usefulLifeMonths: 3,
+    },
+    active.id,
+    admin
+  );
+  assert.equal(van.monthlyDepreciationCents, 300000);
+
+  // 2. Monthly depreciation runner + idempotency + strict cap
+  const runJan = assets.postMonthlyDepreciation(active.id, { periodMonth: '2026-01' }, admin);
+  assert.equal(runJan.postedCount, 1); // Land skipped!
+  assert.equal(runJan.totalAmountCents, 300000);
+  // Idempotent on re-run
+  const runJanDup = assets.postMonthlyDepreciation(active.id, { periodMonth: '2026-01' }, admin);
+  assert.equal(runJanDup.postedCount, 0);
+
+  assets.postMonthlyDepreciation(active.id, { periodMonth: '2026-02' }, admin);
+  assets.postMonthlyDepreciation(active.id, { periodMonth: '2026-03' }, admin);
+
+  const vanFull = assets.getFixedAsset(van.id, active.id);
+  assert.equal(vanFull.accumulatedDepreciationCents, 900000); // Capped at $9,000 (cost - salvage)
+  assert.equal(vanFull.bookValueCents, 100000); // $1,000 salvage
+  assert.equal(vanFull.status, 'fully_depreciated');
+
+  // Month 4 posts nothing
+  const runApr = assets.postMonthlyDepreciation(active.id, { periodMonth: '2026-04' }, admin);
+  assert.equal(runApr.postedCount, 0);
+
+  // 3. Asset Disposal with Gain ($2,500 proceeds - $1,000 NBV = +$1,500 Gain)
+  const dispVan = assets.disposeFixedAsset(
+    van.id,
+    {
+      disposalDate: '2026-04-15',
+      proceeds: '2500.00',
+      proceedsAccountId: cash.id,
+      gainLossAccountId: gainDispAcc.id,
+    },
+    active.id,
+    admin
+  );
+  assert.equal(dispVan.bookValueCents, 100000);
+  assert.equal(dispVan.gainLossCents, 150000);
+  assert.equal(dispVan.asset.status, 'disposed');
+
+  const accountsAfterVanDisp = ledger.listAccounts(active.id);
+  assert.equal(accountsAfterVanDisp.find((a) => a.id === vehiclesAcc.id).balanceCents, 0);
+  assert.equal(accountsAfterVanDisp.find((a) => a.id === accumDeprAcc.id).balanceCents, 0);
+  assert.equal(accountsAfterVanDisp.find((a) => a.id === gainDispAcc.id).balanceCents, 150000);
+
+  // 4. Asset Disposal with Loss (Laptop $3,000 cost, 1 mo depr $1,000 -> NBV $2,000, sold for $1,200 -> -$800 Loss)
+  const laptop = assets.createFixedAsset(
+    {
+      name: 'Office Laptop',
+      assetAccountId: equipmentAcc.id,
+      accumDeprAccountId: accumDeprAcc.id,
+      deprExpenseAccountId: deprExpAcc.id,
+      purchaseDate: '2026-01-01',
+      cost: '3000.00',
+      salvageValue: '0.00',
+      usefulLifeMonths: 3,
+    },
+    active.id,
+    admin
+  );
+  assets.postMonthlyDepreciation(active.id, { periodMonth: '2026-01', assetIds: [laptop.id] }, admin);
+  const dispLaptop = assets.disposeFixedAsset(
+    laptop.id,
+    {
+      disposalDate: '2026-02-10',
+      proceeds: '1200.00',
+      proceedsAccountId: cash.id,
+      gainLossAccountId: lossDispAcc.id,
+    },
+    active.id,
+    admin
+  );
+  assert.equal(dispLaptop.bookValueCents, 200000);
+  assert.equal(dispLaptop.gainLossCents, -80000);
+  assert.equal(ledger.listAccounts(active.id).find((a) => a.id === lossDispAcc.id).balanceCents, 80000);
+
+  // 5. Prepaid Expense ($1,000 over 3 months -> exact penny reconciliation $333.33 + $333.33 + $333.34 = $1,000.00)
+  const prepaidSched = assets.createAmortizationSchedule(
+    {
+      name: 'Quarterly Business Insurance',
+      scheduleType: 'prepaid_expense',
+      balanceSheetAccountId: prepaidInsAcc.id,
+      incomeStatementAccountId: insExpAcc.id,
+      startDate: '2026-01-01',
+      totalAmount: '1000.00',
+      totalMonths: 3,
+    },
+    active.id,
+    admin
+  );
+  const defRevSched = assets.createAmortizationSchedule(
+    {
+      name: 'Bi-Monthly SaaS Retainer',
+      scheduleType: 'deferred_revenue',
+      balanceSheetAccountId: deferredRevAcc.id,
+      incomeStatementAccountId: sales.id,
+      startDate: '2026-01-01',
+      totalAmount: '600.00',
+      totalMonths: 2,
+    },
+    active.id,
+    admin
+  );
+
+  const am1 = assets.postMonthlyAmortization(active.id, { periodMonth: '2026-01' }, admin);
+  assert.equal(am1.postedCount, 2);
+  // Idempotent
+  const am1Dup = assets.postMonthlyAmortization(active.id, { periodMonth: '2026-01' }, admin);
+  assert.equal(am1Dup.postedCount, 0);
+
+  assets.postMonthlyAmortization(active.id, { periodMonth: '2026-02' }, admin);
+  const am3 = assets.postMonthlyAmortization(active.id, { periodMonth: '2026-03' }, admin);
+  assert.equal(am3.postedCount, 1); // Only prepaid insurance left for month 3 ($333.34)
+  assert.equal(am3.posted[0].amountCents, 33334);
+
+  const prepaidAfter = assets.listAmortizationSchedules(active.id).schedules.find((s) => s.id === prepaidSched.id);
+  const defRevAfter = assets.listAmortizationSchedules(active.id).schedules.find((s) => s.id === defRevSched.id);
+  assert.equal(prepaidAfter.status, 'completed');
+  assert.equal(prepaidAfter.recognizedCents, 100000);
+  assert.equal(prepaidAfter.remainingCents, 0);
+  assert.equal(defRevAfter.status, 'completed');
+  assert.equal(defRevAfter.recognizedCents, 60000);
+  assert.equal(ledger.listAccounts(active.id).find((a) => a.id === insExpAcc.id).balanceCents, 100000);
+  assert.equal(ledger.listAccounts(active.id).find((a) => a.id === sales.id).balanceCents, 60000);
 
   db.close();
 });
