@@ -1381,6 +1381,53 @@ function migrateSingleLedgerToMultiLedger(db) {
   }
 }
 
+function ensurePhase6FiscalPeriodsSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fiscal_periods (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      fiscal_year INTEGER NOT NULL CHECK (fiscal_year BETWEEN 1990 AND 2099),
+      period_number INTEGER NOT NULL CHECK (period_number BETWEEN 1 AND 12),
+      label TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'soft_closed', 'closed')),
+      closed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      closed_by_username TEXT NOT NULL DEFAULT '',
+      closed_at TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      UNIQUE (ledger_id, fiscal_year, period_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS closing_tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      period_id INTEGER NOT NULL REFERENCES fiscal_periods(id) ON DELETE CASCADE,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'general',
+      action_link TEXT NOT NULL DEFAULT '',
+      owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      relative_due_day INTEGER NOT NULL DEFAULT 1,
+      depends_on_task_id INTEGER REFERENCES closing_tasks(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'skipped')),
+      completed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      completed_by_username TEXT NOT NULL DEFAULT '',
+      completed_at TEXT,
+      notes TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fiscal_periods_ledger_year
+      ON fiscal_periods(ledger_id, fiscal_year, period_number);
+
+    CREATE INDEX IF NOT EXISTS idx_fiscal_periods_ledger_dates
+      ON fiscal_periods(ledger_id, start_date, end_date);
+
+    CREATE INDEX IF NOT EXISTS idx_closing_tasks_period
+      ON closing_tasks(period_id, sort_order, id);
+  `);
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -1505,6 +1552,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensureFiscalCloseTable(db);
   ensureReceiptItemsTable(db);
   ensurePhase5JournalAndRecurringSchema(db);
+  ensurePhase6FiscalPeriodsSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();

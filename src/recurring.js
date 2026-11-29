@@ -149,13 +149,28 @@ export function createRecurring(db, ledger) {
       const localStamp = formatLocalTimestampWithOffset(nowIso, tz);
 
       for (const item of targets) {
-        // Guard against period lock on reverseDate
+        // Guard against period lock or closed monthly fiscal period on reverseDate
         if (
           activeLedger.lockThroughDate &&
           Date.parse(item.reverseDate) <= Date.parse(activeLedger.lockThroughDate)
         ) {
           throw new LedgerError(
             `Cannot post auto-reversal for entry #${item.entryId} on ${item.reverseDate.slice(0, 10)} inside a locked period.`,
+            423
+          );
+        }
+        const revYmd = item.reverseDate.slice(0, 10);
+        const revPeriod = db
+          .prepare(`
+            SELECT label, status
+            FROM fiscal_periods
+            WHERE ledger_id = ? AND start_date <= ? AND end_date >= ?
+            LIMIT 1
+          `)
+          .get(activeLedger.id, revYmd, revYmd);
+        if (revPeriod && revPeriod.status !== 'open') {
+          throw new LedgerError(
+            `Cannot post auto-reversal for entry #${item.entryId} on ${revYmd} because fiscal period ${revPeriod.label} is ${revPeriod.status.replace('_', ' ')}.`,
             423
           );
         }

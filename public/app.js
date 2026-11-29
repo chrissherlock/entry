@@ -10,6 +10,7 @@ import { initReportsUI } from '/reports.js';
 import { initReconciliationUI } from '/reconcile.js';
 import { initBudgetsUI } from '/budgets.js';
 import { initRecurringAndAdjustingUI } from '/recurring.js';
+import { initPeriodsManager } from '/periods.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -3182,6 +3183,38 @@ async function loadClosePreview() {
   }
 }
 
+const periodsManager = initPeriodsManager({
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
+    renderPeriodDialogState();
+  },
+  onJumpAction(action) {
+    if (action === 'year_end_close') {
+      els.periodCloseForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    els.periodDialog?.close();
+    if (action === 'reconcile') {
+      activateTab('accounts');
+    } else if (action === 'recurring') {
+      activateTab('transactions');
+      document.getElementById('open-recurring-btn')?.click();
+    } else if (action === 'adjusting') {
+      activateTab('transactions');
+      document.getElementById('open-adjusting-btn')?.click();
+    } else if (action === 'trial_balance') {
+      activateTab('reports');
+      document.querySelector('[data-report-type="trial-balance"]')?.click();
+    }
+  },
+});
+
 async function openPeriodControlsDialog() {
   const canLock = hasPerm('period.lock');
   const canClose = hasPerm('period.close_year');
@@ -3190,18 +3223,22 @@ async function openPeriodControlsDialog() {
     return;
   }
   els.periodCloseDesc.value = '';
+  const postRevCheckbox = document.getElementById('period-close-post-reversals');
+  if (postRevCheckbox) postRevCheckbox.checked = true;
   renderPeriodDialogState();
   els.periodLockDate.disabled = !canLock;
   els.savePeriodLockBtn.disabled = !canLock;
   if (!canLock) els.unlockPeriodBtn.disabled = true;
   els.periodCloseForm.classList.toggle('hidden', !canClose);
   els.periodDialog.showModal();
+  const tasks = [periodsManager.loadFiscalPeriods()];
   if (canClose) {
-    await loadClosePreview();
+    tasks.push(loadClosePreview());
   } else {
     els.periodClosePreviewBox.innerHTML =
-      '<p class="muted">Year-end close requires the <code>period.close_year</code> permission (Controller or Administrator).</p>';
+      '<p class="muted">Year-End Close requires the <code>period.close_year</code> permission (Controller or Administrator).</p>';
   }
+  await Promise.all(tasks);
 }
 
 els.openPeriodBtn?.addEventListener('click', openPeriodControlsDialog);
@@ -3271,22 +3308,28 @@ els.periodCloseForm?.addEventListener('submit', async (e) => {
   els.runYearEndCloseBtn.disabled = true;
   els.runYearEndCloseBtn.textContent = 'Closing Fiscal Year...';
   try {
+    const postRevCheckbox = document.getElementById('period-close-post-reversals');
     const data = await api(ledgerUrl('/api/period/close-year'), {
       method: 'POST',
       body: JSON.stringify({
         periodEnd: latestClosePreview.periodEnd,
         description: els.periodCloseDesc.value.trim(),
+        postAutoReversals: postRevCheckbox ? postRevCheckbox.checked : true,
       }),
     });
     state = data;
     renderAll();
     renderPeriodDialogState();
-    await loadClosePreview();
+    await Promise.all([loadClosePreview(), periodsManager.loadFiscalPeriods()]);
     els.periodCloseDesc.value = '';
+    const revSuffix =
+      data.autoReversals?.postedCount > 0
+        ? ` Posted ${data.autoReversals.postedCount} Day-1 auto-reversing accrual(s).`
+        : '';
     showToast(
-      data.closingEntry
-        ? `Fiscal year closed (Closing Entry #${data.closingEntry.id}) and period locked.`
-        : 'Fiscal year closed ($0 net income) and period locked.',
+      (data.closingEntry
+        ? `Fiscal year closed (Closing Entry #${data.closingEntry.id}) and all 12 periods locked.`
+        : 'Fiscal year closed ($0 net income) and all 12 periods locked.') + revSuffix,
       'ok'
     );
   } catch (err) {

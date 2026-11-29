@@ -2141,3 +2141,141 @@ select:disabled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---------------- Phase 6: Monthly Fiscal Periods & Closing Checklist ---------------- */
+
+.fiscal-periods-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .fiscal-periods-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.fp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.fp-card:hover {
+  border-color: var(--primary);
+  background: var(--surface-subtle, #f8fafc);
+}
+
+.fp-card.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+  background: #eff6ff;
+}
+
+.fp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fp-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.fp-card-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fp-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.fp-status-open {
+  background: var(--ok-bg, #ecfdf5);
+  color: var(--ok-text, #065f46);
+  border: 1px solid var(--ok-border, #a7f3d0);
+}
+
+.fp-status-soft_closed {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.fp-status-closed {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.fp-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.fp-progress-fill {
+  height: 100%;
+  background: var(--primary, #2563eb);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.fp-progress-fill.is-complete {
+  background: #10b981;
+}
+
+.fiscal-period-detail {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle, #f8fafc);
+}
+
+.fiscal-period-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fp-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fp-task-done {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.fp-dep-hint {
+  display: block;
+  font-size: 11px;
+  color: #b45309;
+  margin-top: 2px;
+}

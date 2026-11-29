@@ -17,6 +17,7 @@ import { createReports } from '../src/reports.js';
 import { createReconciliation, parseBankStatement } from '../src/reconciliation.js';
 import { createBudgets } from '../src/budgets.js';
 import { createRecurring } from '../src/recurring.js';
+import { createPeriods } from '../src/periods.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -3861,6 +3862,228 @@ test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/for
   );
   assert.equal(runFormula.postedCount, 1);
   assert.equal(runFormula.posted[0].amountCents, 20000); // 0.2% of $100,000 = $200.00
+
+  db.close();
+});
+
+test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklist dependencies, and upgraded year-end close work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const periods = createPeriods(db, ledger);
+  const admin = auth.listUsers().find((u) => u.role === 'admin');
+  const clerk = auth.createUser({
+    username: 'p6clerk',
+    givenName: 'Sam',
+    familyName: 'Clerk',
+    password: 'password123',
+    role: 'clerk',
+  });
+
+  // Set calendar fiscal year 2026 (Jan 1 – Dec 31, 2026)
+  const active = ledger.getLedger();
+  db.prepare(
+    "UPDATE ledgers SET fiscal_year_start = '2026-01-01T00:00:00.000Z', fiscal_year_end = '2026-12-31T00:00:00.000Z', fiscal_year_start_month = 1 WHERE id = ?"
+  ).run(active.id);
+
+  // 1. Auto-seed 12 monthly periods and 7 default closing tasks per period
+  const fy2026 = periods.listFiscalPeriods(active.id, { fiscalYear: 2026 });
+  assert.equal(fy2026.periods.length, 12);
+  assert.equal(fy2026.periods[0].label, 'Jan 2026');
+  assert.equal(fy2026.periods[0].startDate, '2026-01-01');
+  assert.equal(fy2026.periods[0].endDate, '2026-01-31');
+  assert.equal(fy2026.periods[11].label, 'Dec 2026');
+  assert.equal(fy2026.periods[11].endDate, '2026-12-31');
+  assert.equal(fy2026.counts.open, 12);
+
+  const janDetail = periods.getFiscalPeriod(fy2026.periods[0].id, active.id);
+  assert.equal(janDetail.tasks.length, 7);
+  assert.equal(janDetail.tasks[0].dueLabel, 'Close + 2');
+  assert.equal(janDetail.tasks[0].dueDate, '2026-02-02');
+
+  // 2. Checklist dependency enforcement: Task 4 depends on Task 1 (Bank Rec)
+  const bankRecTask = janDetail.tasks[0];
+  const adjustingTask = janDetail.tasks[3];
+  assert.equal(adjustingTask.dependsOnTaskId, bankRecTask.id);
+  assert.equal(adjustingTask.isBlockedByDependency, true);
+
+  assert.throws(
+    () => periods.updateClosingTask(adjustingTask.id, { status: 'completed' }, active.id, admin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // Completing prerequisite unblocks dependent task
+  periods.updateClosingTask(bankRecTask.id, { status: 'completed' }, active.id, admin);
+  const unlocked = periods.updateClosingTask(adjustingTask.id, { status: 'completed' }, active.id, admin);
+  assert.equal(unlocked.task.status, 'completed');
+  assert.equal(unlocked.period.completedTasks, 2);
+
+  // Custom task create & delete
+  const custom = periods.createClosingTask(
+    janDetail.id,
+    { title: 'Verify petty cash count', relativeDueDay: 1 },
+    active.id,
+    admin
+  );
+  assert.equal(custom.period.totalTasks, 8);
+  const afterDel = periods.deleteClosingTask(custom.task.id, active.id, admin);
+  assert.equal(afterDel.period.totalTasks, 7);
+
+  // Accounts for posting tests
+  const cash = ledger.listAccounts(active.id).find((a) => a.code === '1100');
+  const sales = ledger.listAccounts(active.id).find((a) => a.code === '4000');
+  const generalExp = ledger.listAccounts(active.id).find((a) => a.code === '5000');
+  const accruedLiab = ledger.createAccount(
+    { code: '2150', name: 'Accrued Expenses', type: 'liability', subtype: 'current_liability' },
+    active.id
+  );
+  const ownerDraws = ledger.createAccount(
+    {
+      code: '3300',
+      name: 'Owner Draws',
+      type: 'equity',
+      subtype: 'dividends_draws',
+      isContra: true,
+    },
+    active.id
+  );
+
+  // 3. SOFT_CLOSED enforcement on Jan 2026
+  periods.setPeriodStatus(janDetail.id, { status: 'soft_closed' }, active.id, admin);
+
+  // Routine standard entry in soft_closed period is blocked (423) even for admin
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-01-15',
+          description: 'Late routine sale',
+          lines: [
+            { accountId: cash.id, debit: '500.00' },
+            { accountId: sales.id, credit: '500.00' },
+          ],
+        },
+        active.id,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 423
+  );
+
+  // Adjusting entry in soft_closed period is BLOCKED for clerk (no period.lock / period.close_year)
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-01-31',
+          description: 'Clerk accrual attempt',
+          entryType: 'adjusting',
+          lines: [
+            { accountId: generalExp.id, debit: '100.00' },
+            { accountId: accruedLiab.id, credit: '100.00' },
+          ],
+        },
+        active.id,
+        clerk
+      ),
+    (err) => err instanceof LedgerError && err.status === 423
+  );
+
+  // Adjusting entry in soft_closed period IS PERMITTED for admin
+  const softAdj = ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-31',
+      description: 'Controller Jan accrual',
+      entryType: 'adjusting',
+      adjustingCategory: 'accrued_expense',
+      lines: [
+        { accountId: generalExp.id, debit: '100.00' },
+        { accountId: accruedLiab.id, credit: '100.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+  assert.equal(softAdj.entryType, 'adjusting');
+
+  // 4. CLOSED enforcement on Jan 2026 blocks BOTH standard and adjusting entries (423)
+  periods.setPeriodStatus(janDetail.id, { status: 'closed' }, active.id, admin);
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-01-31',
+          description: 'Adjusting in closed period',
+          entryType: 'adjusting',
+          lines: [
+            { accountId: generalExp.id, debit: '50.00' },
+            { accountId: accruedLiab.id, credit: '50.00' },
+          ],
+        },
+        active.id,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 423
+  );
+
+  // 5. Upgraded Year-End Close: closes Income, Expense, AND dividends_draws into Retained Earnings + closes all 12 periods
+  // Post Feb 2026 revenue ($10,000), expense ($3,900 + $100 Jan accrual = $4,000), and Owner Draws ($1,500)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-02-10',
+      description: 'Consulting revenue',
+      lines: [
+        { accountId: cash.id, debit: '10000.00' },
+        { accountId: sales.id, credit: '10000.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-02-12',
+      description: 'Operating expenses',
+      lines: [
+        { accountId: generalExp.id, debit: '3900.00' },
+        { accountId: cash.id, credit: '3900.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-02-20',
+      description: 'Owner cash draw',
+      lines: [
+        { accountId: ownerDraws.id, debit: '1500.00' },
+        { accountId: cash.id, credit: '1500.00' },
+      ],
+    },
+    active.id,
+    admin
+  );
+
+  const preview = ledger.previewYearEndClose(active.id);
+  assert.equal(preview.netIncomeCents, 600000); // $10,000 - $4,000
+  assert.equal(preview.totalDividendsDrawsCents, 150000); // $1,500
+  assert.equal(preview.retainedEarningsTransferCents, 450000); // $6,000 - $1,500 = $4,500
+
+  ledger.closeFiscalYear(active.id, { description: 'Close FY 2026' }, admin);
+
+  const accountsAfterClose = ledger.listAccounts(active.id);
+  const drawsAfter = accountsAfterClose.find((a) => a.id === ownerDraws.id);
+  const retainedAfter = accountsAfterClose.find((a) => a.code === '3200');
+  assert.equal(drawsAfter.balanceCents, 0); // Owner Draws zeroed out!
+  assert.equal(retainedAfter.balanceCents, 450000); // Net Income ($6,000) - Draws ($1,500) = $4,500
+
+  // All 12 periods of FY 2026 are now permanently closed and cannot be reopened
+  const fy2026After = periods.listFiscalPeriods(active.id, { fiscalYear: 2026 });
+  assert.equal(fy2026After.counts.closed, 12);
+  assert.throws(
+    () => periods.setPeriodStatus(fy2026After.periods[5].id, { status: 'open' }, active.id, admin),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
 
   db.close();
 });

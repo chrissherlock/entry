@@ -1613,8 +1613,70 @@
         </button>
       </div>
 
+      <div class="period-section" id="monthly-periods-section">
+        <div class="card-header" style="margin-bottom: 10px;">
+          <div>
+            <h3>1. Monthly Fiscal Periods &amp; Closing Checklist</h3>
+            <p class="muted" id="fiscal-periods-summary-text">
+              Manage monthly period status (<code>OPEN</code> → <code>SOFT CLOSED</code> → <code>CLOSED</code>) and track closing tasks.
+            </p>
+          </div>
+          <div class="field" style="min-width: 130px; margin: 0;">
+            <label for="period-fy-select" style="font-size: 11px;">Fiscal Year</label>
+            <select id="period-fy-select"></select>
+          </div>
+        </div>
+
+        <div id="fiscal-periods-grid" class="fiscal-periods-grid">
+          <p class="muted">Loading fiscal periods...</p>
+        </div>
+
+        <div id="fiscal-period-detail" class="fiscal-period-detail hidden">
+          <div class="fiscal-period-detail-head">
+            <div>
+              <h4 id="fp-detail-title" style="margin: 0;">Period</h4>
+              <p class="muted" id="fp-detail-meta" style="margin: 2px 0 0 0; font-size: 12px;"></p>
+            </div>
+            <div class="fp-status-actions" id="fp-status-actions"></div>
+          </div>
+
+          <div class="table-wrap" style="margin-top: 10px;">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th style="width: 36px;">Done</th>
+                  <th>Closing Task</th>
+                  <th style="width: 120px;">Due Target</th>
+                  <th style="width: 150px;">Quick Action</th>
+                </tr>
+              </thead>
+              <tbody id="fp-tasks-tbody"></tbody>
+            </table>
+          </div>
+
+          <form id="fp-add-task-form" class="form-row" style="margin-top: 10px;" novalidate>
+            <div class="field field-grow">
+              <label for="fp-new-task-title">Add Custom Closing Task</label>
+              <input
+                id="fp-new-task-title"
+                type="text"
+                maxlength="200"
+                placeholder="e.g. Verify payroll liabilities & super accrual"
+              />
+            </div>
+            <div class="field" style="width: 120px;">
+              <label for="fp-new-task-due">Close + Days</label>
+              <input id="fp-new-task-due" type="number" min="-15" max="60" value="5" />
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-secondary" id="fp-add-task-btn">+ Add Task</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <div class="period-section">
-        <h3>1. Accounting Period Lock</h3>
+        <h3>2. Global Accounting Period Lock</h3>
         <p class="muted" id="period-lock-status-text">Currently unlocked.</p>
         <form id="period-lock-form" class="form-row" style="margin-top: 10px;" novalidate>
           <div class="field">
@@ -1636,7 +1698,7 @@
       <div class="period-section">
         <div class="card-header" style="margin-bottom: 10px;">
           <div>
-            <h3>2. Year-End Close</h3>
+            <h3>3. Year-End Close</h3>
             <p class="muted" id="period-fy-label">Active fiscal year: —</p>
           </div>
         </div>
@@ -1662,11 +1724,15 @@
               </button>
             </div>
           </div>
+          <label class="checkbox-label" style="margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px;">
+            <input id="period-close-post-reversals" type="checkbox" checked />
+            <span>Automatically post Day-1 auto-reversing accruals for the new fiscal year</span>
+          </label>
         </form>
       </div>
 
       <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
-        <h3>3. Closed Fiscal Years</h3>
+        <h3>4. Closed Fiscal Years</h3>
         <div class="table-wrap" style="margin-top: 8px;">
           <table class="ledger-table">
             <thead>

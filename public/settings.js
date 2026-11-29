@@ -36,6 +36,7 @@ const ACTION_META = {
   'opening_balances.update': { label: 'Opening Balances', badge: 'equity' },
   'period.lock': { label: 'Period Locked', badge: 'liability' },
   'period.unlock': { label: 'Period Unlocked', badge: 'asset' },
+  'period.status_change': { label: 'Period Status Changed', badge: 'liability' },
   'period.year_end_close': { label: 'Year-End Close', badge: 'equity' },
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
   'journal.adjusting': { label: 'Adjusting Entry', badge: 'equity' },

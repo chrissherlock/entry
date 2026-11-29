@@ -28,6 +28,7 @@ import { createReports } from './reports.js';
 import { createReconciliation } from './reconciliation.js';
 import { createBudgets } from './budgets.js';
 import { createRecurring } from './recurring.js';
+import { createPeriods } from './periods.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -39,6 +40,7 @@ export function createApp(db) {
   const reconciliation = createReconciliation(db, ledger);
   const budgets = createBudgets(db, ledger);
   const recurring = createRecurring(db, ledger);
+  const periods = createPeriods(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -151,6 +153,7 @@ export function createApp(db) {
     const budgetList = budgets.listBudgets(activeId);
     const dueTemplatesCount = recurring.listTemplates(activeId).filter((t) => t.isDue).length;
     const dueReversalsCount = recurring.listPendingAutoReversals(activeId).filter((r) => r.isDue).length;
+    const periodsSummary = periods.getPeriodsSummary(activeId);
     const ledgers = ledger.listLedgers();
     return {
       user,
@@ -159,6 +162,7 @@ export function createApp(db) {
       departments,
       budgets: budgetList,
       recurringSummary: { dueTemplatesCount, dueReversalsCount },
+      periodsSummary,
       accountMeta: {
         subtypesByType: ACCOUNT_SUBTYPES_BY_TYPE,
         subtypeLabels: ACCOUNT_SUBTYPE_LABELS,
@@ -1285,6 +1289,67 @@ export function createApp(db) {
     }
   );
 
+  /* ---------------- Monthly Fiscal Periods & Closing Checklist (Phase 6) ---------------- */
+
+  app.get('/api/fiscal-periods', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const data = periods.listFiscalPeriods(ledgerId, {
+      fiscalYear: req.query.fiscalYear,
+    });
+    res.json(data);
+  });
+
+  app.get('/api/fiscal-periods/:id', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const period = periods.getFiscalPeriod(req.params.id, ledgerId);
+    res.json(period);
+  });
+
+  app.patch('/api/fiscal-periods/:id/status', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = periods.setPeriodStatus(req.params.id, req.body ?? {}, ledgerId, req.user);
+    if (result.previousStatus !== result.period.status) {
+      const activeLedger = ledger.getLedger(result.ledgerId);
+      audit.record({
+        actor: req.user,
+        action: 'period.status_change',
+        targetType: 'system',
+        targetId: activeLedger.id,
+        targetLabel: `${activeLedger.name} · ${result.period.label}`,
+        details: {
+          periodId: result.period.id,
+          fiscalYear: result.period.fiscalYear,
+          periodNumber: result.period.periodNumber,
+          label: result.period.label,
+          previousStatus: result.previousStatus,
+          status: result.period.status,
+        },
+      });
+    }
+    res.json({
+      ...result,
+      state: buildStatePayload(result.ledgerId, req.user),
+    });
+  });
+
+  app.post('/api/fiscal-periods/:id/tasks', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = periods.createClosingTask(req.params.id, req.body ?? {}, ledgerId, req.user);
+    res.status(201).json(result);
+  });
+
+  app.patch('/api/closing-tasks/:id', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = periods.updateClosingTask(req.params.id, req.body ?? {}, ledgerId, req.user);
+    res.json(result);
+  });
+
+  app.delete('/api/closing-tasks/:id', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = periods.deleteClosingTask(req.params.id, ledgerId, req.user);
+    res.json(result);
+  });
+
   app.post(
     '/api/period/close-year',
     requireAuth,
@@ -1297,6 +1362,15 @@ export function createApp(db) {
         req.user
       );
 
+      let autoReversals = { postedCount: 0, posted: [] };
+      if (req.body?.postAutoReversals !== false) {
+        autoReversals = recurring.postDueAutoReversals(
+          activeLedger.id,
+          { asOf: activeLedger.fiscalYearStart.slice(0, 10) },
+          req.user
+        );
+      }
+
       audit.record({
         actor: req.user,
         action: 'period.year_end_close',
@@ -1308,12 +1382,14 @@ export function createApp(db) {
           periodEnd: closeRecord.periodEnd,
           netIncomeCents: closeRecord.netIncomeCents,
           closingEntryId: closeRecord.closingEntryId,
+          autoReversalsPosted: autoReversals.postedCount,
         },
       });
 
       res.status(201).json({
         closeRecord,
         closingEntry,
+        autoReversals,
         ...buildStatePayload(activeLedger.id, req.user),
       });
     }
