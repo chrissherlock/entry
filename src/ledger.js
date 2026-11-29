@@ -2,6 +2,8 @@ import {
   DEFAULT_ACCOUNTING_METHOD,
   DEFAULT_CURRENCY,
   DEFAULT_FISCAL_YEAR_START_MONTH,
+  DEFAULT_TIMEZONE,
+  formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
   OPENING_EQUITY_CODE,
   seedDefaultAccounts,
@@ -144,7 +146,24 @@ function mapCreatedBy(row) {
       : null;
   const username = row.createdByUsername || row.userUsername || 'system';
   const displayName = row.userDisplayName || row.createdByUsername || 'System';
-  return { id, username, displayName };
+  const timezone = row.createdByTimezone || DEFAULT_TIMEZONE;
+  const tzName = row.createdByTzName || '';
+  return { id, username, displayName, timezone, tzName };
+}
+
+function mapRecordedTimestamps(row) {
+  const createdAt = normalizeUtcTimestamp(row.createdAt);
+  const timezone = row.createdByTimezone || DEFAULT_TIMEZONE;
+  const fallback =
+    !row.createdAtLocal || !row.createdByTzName
+      ? formatLocalTimestampWithOffset(createdAt, timezone)
+      : null;
+  return {
+    createdAt,
+    createdAtLocal: row.createdAtLocal || fallback.localIso,
+    createdByTimezone: timezone,
+    createdByTzName: row.createdByTzName || fallback.tzName,
+  };
 }
 
 export function createLedger(db) {
@@ -223,7 +242,7 @@ export function createLedger(db) {
   );
 
   const selectActiveUserById = db.prepare(
-    'SELECT id, username, display_name AS displayName, is_disabled AS isDisabled FROM users WHERE id = ?'
+    'SELECT id, username, display_name AS displayName, timezone, is_disabled AS isDisabled FROM users WHERE id = ?'
   );
 
   const selectEntryBalanceCheck = db.prepare(`
@@ -237,7 +256,7 @@ export function createLedger(db) {
 
   function resolveActor(actor) {
     if (!actor) {
-      return { id: null, username: 'system' };
+      return { id: null, username: 'system', timezone: DEFAULT_TIMEZONE };
     }
     const userId = Number(actor.id);
     if (!Number.isInteger(userId) || userId <= 0) {
@@ -250,7 +269,11 @@ export function createLedger(db) {
     if (row.isDisabled) {
       throw new LedgerError('Disabled users cannot record transactions.', 403);
     }
-    return { id: Number(row.id), username: row.username };
+    return {
+      id: Number(row.id),
+      username: row.username,
+      timezone: row.timezone || DEFAULT_TIMEZONE,
+    };
   }
 
   function verifyEntryBalancedInDb(entryId) {
@@ -568,9 +591,10 @@ export function createLedger(db) {
               });
             }
 
+            const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
             const entryInfo = db
               .prepare(
-                "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?)"
+                "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?, ?, ?, ?)"
               )
               .run(
                 ledgerId,
@@ -578,6 +602,9 @@ export function createLedger(db) {
                 cleanOpeningDesc,
                 resolvedActor.id,
                 resolvedActor.username,
+                localStamp.timezone,
+                localStamp.tzName,
+                localStamp.localIso,
                 nowIso
               );
             const entryId = Number(entryInfo.lastInsertRowid);
@@ -721,6 +748,9 @@ export function createLedger(db) {
           je.entry_type AS entryType,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
+          je.created_by_timezone AS createdByTimezone,
+          je.created_by_tz_name AS createdByTzName,
+          je.created_at_local AS createdAtLocal,
           je.created_at AS createdAt,
           u.username AS userUsername,
           u.display_name AS userDisplayName
@@ -787,7 +817,7 @@ export function createLedger(db) {
         entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
-        createdAt: normalizeUtcTimestamp(entry.createdAt),
+        ...mapRecordedTimestamps(entry),
         createdBy: mapCreatedBy(entry),
         lines,
       },
@@ -906,9 +936,11 @@ export function createLedger(db) {
         return ledger.id;
       }
 
+      const nowIso = utcNowIso();
+      const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?)"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?, ?, ?, ?)"
         )
         .run(
           ledger.id,
@@ -916,7 +948,10 @@ export function createLedger(db) {
           cleanDescription,
           resolvedActor.id,
           resolvedActor.username,
-          utcNowIso()
+          localStamp.timezone,
+          localStamp.tzName,
+          localStamp.localIso,
+          nowIso
         );
 
       const entryId = Number(entryInfo.lastInsertRowid);
@@ -947,6 +982,9 @@ export function createLedger(db) {
           je.entry_type AS entryType,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
+          je.created_by_timezone AS createdByTimezone,
+          je.created_by_tz_name AS createdByTzName,
+          je.created_at_local AS createdAtLocal,
           je.created_at AS createdAt,
           u.username AS userUsername,
           u.display_name AS userDisplayName
@@ -993,7 +1031,7 @@ export function createLedger(db) {
       entryDate: normalizeUtcTimestamp(entry.entryDate),
       description: entry.description,
       entryType: entry.entryType,
-      createdAt: normalizeUtcTimestamp(entry.createdAt),
+      ...mapRecordedTimestamps(entry),
       createdBy: mapCreatedBy(entry),
       totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
       totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
@@ -1075,9 +1113,11 @@ export function createLedger(db) {
         );
       }
 
+      const nowIso = utcNowIso();
+      const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?)"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?, ?, ?, ?)"
         )
         .run(
           ledger.id,
@@ -1085,7 +1125,10 @@ export function createLedger(db) {
           cleanDescription,
           resolvedActor.id,
           resolvedActor.username,
-          utcNowIso()
+          localStamp.timezone,
+          localStamp.tzName,
+          localStamp.localIso,
+          nowIso
         );
 
       const newEntryId = Number(entryInfo.lastInsertRowid);
@@ -1146,6 +1189,9 @@ export function createLedger(db) {
           je.entry_type AS entryType,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
+          je.created_by_timezone AS createdByTimezone,
+          je.created_by_tz_name AS createdByTzName,
+          je.created_at_local AS createdAtLocal,
           je.created_at AS createdAt,
           u.username AS userUsername,
           u.display_name AS userDisplayName
@@ -1191,7 +1237,7 @@ export function createLedger(db) {
         entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
-        createdAt: normalizeUtcTimestamp(entry.createdAt),
+        ...mapRecordedTimestamps(entry),
         createdBy: mapCreatedBy(entry),
         totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
         totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),

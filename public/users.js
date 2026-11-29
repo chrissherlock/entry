@@ -194,10 +194,18 @@ function renderAuditTrail() {
     .map((log) => {
       const meta = ACTION_META[log.action] || { label: log.action, badge: 'system' };
       const summary = summarizeAuditDetails(log.action, log.details);
+      const actorTz = log.actorTimezone || 'UTC';
+      const actorTzName = log.actorTzName ? ` · ${log.actorTzName}` : '';
+      const actorLocal = (log.createdAtLocal || log.createdAt).replace('T', ' ');
+      const tooltip = `UTC: ${log.createdAt}\nActor local: ${log.createdAtLocal || log.createdAt} (${actorTz}${actorTzName})`;
+
       return `
         <tr>
-          <td class="code" title="UTC: ${escapeHtml(log.createdAt)}">
-            ${escapeHtml(formatDateTimeInZone(log.createdAt, tz))}
+          <td title="${escapeHtml(tooltip)}">
+            <div class="code">${escapeHtml(formatDateTimeInZone(log.createdAt, tz))}</div>
+            <div class="user-cell-username">
+              Actor: ${escapeHtml(actorLocal)} (${escapeHtml(actorTz)}${escapeHtml(actorTzName)})
+            </div>
           </td>
           <td><strong>${escapeHtml(log.actorUsername)}</strong></td>
           <td><span class="badge badge-${meta.badge}">${escapeHtml(meta.label)}</span></td>

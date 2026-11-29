@@ -522,6 +522,14 @@ function renderEntryCard(entry) {
       ? `${author.displayName} (${author.username})`
       : author.username
     : 'system';
+  const recordedTz = entry.createdByTimezone || 'UTC';
+  const recordedTzName = entry.createdByTzName ? ` · ${entry.createdByTzName}` : '';
+  const recordedLocal = entry.createdAtLocal || entry.createdAt;
+  const stampTooltip = `UTC: ${entry.createdAt}\nAuthor local: ${recordedLocal} (${recordedTz}${recordedTzName})`;
+  const originSuffix =
+    recordedTz !== tz
+      ? ` · Author local: ${recordedLocal.replace('T', ' ')} (${recordedTz})`
+      : ` (${recordedTz}${recordedTzName})`;
 
   return `
     <article class="journal-entry">
@@ -530,8 +538,8 @@ function renderEntryCard(entry) {
           <span class="code" title="UTC: ${escapeHtml(entry.entryDate)}">${escapeHtml(formattedEntryDate)}</span>
           &nbsp;&middot;&nbsp;
           <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
-          <span class="entry-posted-at" title="UTC: ${escapeHtml(entry.createdAt)}">
-            &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)} by <strong>${escapeHtml(authorLabel)}</strong>
+          <span class="entry-posted-at" title="${escapeHtml(stampTooltip)}">
+            &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)} by <strong>${escapeHtml(authorLabel)}</strong>${escapeHtml(originSuffix)}
           </span>
         </div>
         <div class="journal-entry-meta">

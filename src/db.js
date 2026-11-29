@@ -38,6 +38,67 @@ export function normalizeUtcTimestamp(value) {
   return str;
 }
 
+/**
+ * Formats a UTC instant into the user's local ISO-8601 timestamp with explicit UTC/DST offset
+ * (e.g. "2026-11-29T20:52:14+11:00") plus the IANA timezone and long DST/standard name.
+ */
+export function formatLocalTimestampWithOffset(utcIso, timeZone = DEFAULT_TIMEZONE) {
+  const iso = normalizeUtcTimestamp(utcIso);
+  const date = new Date(iso);
+  let safeZone = DEFAULT_TIMEZONE;
+  if (typeof timeZone === 'string' && timeZone.trim()) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: timeZone.trim() });
+      safeZone = timeZone.trim();
+    } catch {
+      safeZone = DEFAULT_TIMEZONE;
+    }
+  }
+
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const year = Number(map.year);
+  const month = Number(map.month);
+  const day = Number(map.day);
+  const hour = Number(map.hour);
+  const minute = Number(map.minute);
+  const second = Number(map.second);
+
+  const zonedAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  const actualWholeSecMs = Math.floor(date.getTime() / 1000) * 1000;
+  const offsetMin = Math.round((zonedAsUtcMs - actualWholeSecMs) / 60000);
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const absMin = Math.abs(offsetMin);
+  const offH = String(Math.floor(absMin / 60)).padStart(2, '0');
+  const offM = String(absMin % 60).padStart(2, '0');
+  const utcOffset = `${sign}${offH}:${offM}`;
+
+  const longParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: safeZone,
+    timeZoneName: 'long',
+  }).formatToParts(date);
+  const tzName = longParts.find((p) => p.type === 'timeZoneName')?.value || safeZone;
+
+  const localIso = `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}:${map.second}${utcOffset}`;
+
+  return {
+    timezone: safeZone,
+    tzName,
+    utcOffset,
+    localIso,
+  };
+}
+
 export const DEFAULT_ACCOUNTS = [
   { code: '1000', name: 'Cash', type: 'asset', isSystem: 0 },
   { code: '1100', name: 'Checking Account', type: 'asset', isSystem: 0 },
@@ -109,6 +170,17 @@ function ensureJournalEntryUserColumns(db) {
   if (!names.has('created_by_username')) {
     db.exec("ALTER TABLE journal_entries ADD COLUMN created_by_username TEXT NOT NULL DEFAULT '';");
   }
+  if (!names.has('created_by_timezone')) {
+    db.exec(
+      "ALTER TABLE journal_entries ADD COLUMN created_by_timezone TEXT NOT NULL DEFAULT 'UTC';"
+    );
+  }
+  if (!names.has('created_by_tz_name')) {
+    db.exec("ALTER TABLE journal_entries ADD COLUMN created_by_tz_name TEXT NOT NULL DEFAULT '';");
+  }
+  if (!names.has('created_at_local')) {
+    db.exec("ALTER TABLE journal_entries ADD COLUMN created_at_local TEXT NOT NULL DEFAULT '';");
+  }
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_journal_entries_user ON journal_entries(created_by_user_id);'
   );
@@ -138,11 +210,14 @@ function ensureAuthTables(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       actor_username TEXT NOT NULL,
+      actor_timezone TEXT NOT NULL DEFAULT 'UTC',
+      actor_tz_name TEXT NOT NULL DEFAULT '',
       action TEXT NOT NULL,
       target_type TEXT NOT NULL,
       target_id TEXT NOT NULL DEFAULT '',
       target_label TEXT NOT NULL DEFAULT '',
       details_json TEXT NOT NULL DEFAULT '{}',
+      created_at_local TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -164,6 +239,19 @@ function ensureAuthTables(db) {
   }
   if (!colNames.has('timezone')) {
     db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
+  }
+
+  // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later
+  const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
+  const auditColNames = new Set(auditCols.map((c) => c.name));
+  if (!auditColNames.has('actor_timezone')) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_timezone TEXT NOT NULL DEFAULT 'UTC';");
+  }
+  if (!auditColNames.has('actor_tz_name')) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_tz_name TEXT NOT NULL DEFAULT '';");
+  }
+  if (!auditColNames.has('created_at_local')) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN created_at_local TEXT NOT NULL DEFAULT '';");
   }
 
   // Seed default admin account on empty database, or ensure at least one admin exists
@@ -235,6 +323,9 @@ function migrateSingleLedgerToMultiLedger(db) {
         entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
         created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_by_username TEXT NOT NULL DEFAULT '',
+        created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
+        created_by_tz_name TEXT NOT NULL DEFAULT '',
+        created_at_local TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
@@ -340,6 +431,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
         created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_by_username TEXT NOT NULL DEFAULT '',
+        created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
+        created_by_tz_name TEXT NOT NULL DEFAULT '',
+        created_at_local TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 

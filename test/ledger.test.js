@@ -4,7 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createDatabase, OPENING_EQUITY_CODE } from '../src/db.js';
+import {
+  createDatabase,
+  formatLocalTimestampWithOffset,
+  OPENING_EQUITY_CODE,
+} from '../src/db.js';
 import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/ledger.js';
 import { createAuth, hashPassword, verifyPassword } from '../src/auth.js';
 import { createAuditLog } from '../src/audit.js';
@@ -814,7 +818,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
   assert.deepEqual(changes.role, { from: 'user', to: 'admin' });
 
   const entry = audit.record({
-    actor: { id: 1, username: 'admin' },
+    actor: { id: 1, username: 'admin', timezone: 'Australia/Sydney' },
     action: 'user.update',
     targetType: 'user',
     targetId: updated.id,
@@ -822,7 +826,15 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
     details: changes,
   });
   assert.match(entry.createdAt, /Z$/);
-  assert.equal(audit.list({ targetType: 'user' }).length, 1);
+  assert.match(entry.createdAtLocal, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+1[01]:00$/);
+  assert.equal(entry.actorTimezone, 'Australia/Sydney');
+  assert.match(entry.actorTzName, /^Australian Eastern (Daylight|Standard) Time$/);
+
+  const listedAudit = audit.list({ targetType: 'user' });
+  assert.equal(listedAudit.length, 1);
+  assert.equal(listedAudit[0].actorTimezone, 'Australia/Sydney');
+  assert.equal(listedAudit[0].createdAtLocal, entry.createdAtLocal);
+  assert.equal(listedAudit[0].actorTzName, entry.actorTzName);
 
   db.close();
 });
@@ -1034,6 +1046,71 @@ test('wizard createLedgerSystem atomically creates custom metadata, custom Chart
     LedgerError
   );
   assert.equal(ledger.listLedgers().length, beforeLedgers);
+
+  db.close();
+});
+
+test('transactions record both UTC timestamp and immutable user local date/time with timezone and DST state', () => {
+  // Verify DST vs Standard Time detection and half-hour offsets
+  const sydneyDst = formatLocalTimestampWithOffset('2026-11-29T09:52:14.000Z', 'Australia/Sydney');
+  assert.equal(sydneyDst.localIso, '2026-11-29T20:52:14+11:00');
+  assert.equal(sydneyDst.utcOffset, '+11:00');
+  assert.equal(sydneyDst.tzName, 'Australian Eastern Daylight Time');
+
+  const sydneyStd = formatLocalTimestampWithOffset('2026-07-15T09:52:14.000Z', 'Australia/Sydney');
+  assert.equal(sydneyStd.localIso, '2026-07-15T19:52:14+10:00');
+  assert.equal(sydneyStd.utcOffset, '+10:00');
+  assert.equal(sydneyStd.tzName, 'Australian Eastern Standard Time');
+
+  const adelaideDst = formatLocalTimestampWithOffset('2026-11-29T09:52:14.000Z', 'Australia/Adelaide');
+  assert.equal(adelaideDst.localIso, '2026-11-29T20:22:14+10:30');
+  assert.equal(adelaideDst.utcOffset, '+10:30');
+
+  const nyDst = formatLocalTimestampWithOffset('2026-07-15T12:00:00.000Z', 'America/New_York');
+  assert.equal(nyDst.localIso, '2026-07-15T08:00:00-04:00');
+  assert.equal(nyDst.tzName, 'Eastern Daylight Time');
+
+  // Verify transaction persists both UTC and author's local timestamp/timezone even if user later moves timezones
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+
+  const admin = auth.listUsers()[0];
+  const sydneyUser = auth.createUser({
+    username: 'sydney_acct',
+    displayName: 'Sydney Bookkeeper',
+    password: 'password123',
+    role: 'user',
+    timezone: 'Australia/Sydney',
+  });
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const expense = ledger.listAccounts().find((a) => a.code === '5000');
+
+  const tx = ledger.createJournalEntry(
+    {
+      entryDate: '2026-11-29T00:00:00+11:00',
+      description: 'Sydney lunch',
+      lines: [
+        { accountId: expense.id, debitCents: 2500, creditCents: 0 },
+        { accountId: checking.id, debitCents: 0, creditCents: 2500 },
+      ],
+    },
+    undefined,
+    sydneyUser
+  );
+
+  assert.match(tx.createdAt, /Z$/);
+  assert.match(tx.createdAtLocal, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+1[01]:00$/);
+  assert.equal(tx.createdByTimezone, 'Australia/Sydney');
+  assert.match(tx.createdByTzName, /^Australian Eastern (Daylight|Standard) Time$/);
+
+  // User later relocates to Europe/London; historical transaction keeps Australia/Sydney snapshot!
+  auth.updateUser(sydneyUser.id, { timezone: 'Europe/London' }, admin.id);
+  const reloaded = ledger.listJournalEntries()[0];
+  assert.equal(reloaded.createdByTimezone, 'Australia/Sydney');
+  assert.equal(reloaded.createdAtLocal, tx.createdAtLocal);
+  assert.equal(reloaded.createdByTzName, tx.createdByTzName);
 
   db.close();
 });
