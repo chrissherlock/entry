@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { COUNTRY_PRESETS, DATE_FORMATS, TIME_FORMATS } from '../public/regional.js';
 
 export { hashPassword, verifyPassword };
 export const SESSION_COOKIE_NAME = 'entry_session';
@@ -42,6 +43,56 @@ export function validateTimezone(tz) {
   }
 }
 
+export function validateCountry(country) {
+  const clean = typeof country === 'string' && country.trim() ? country.trim().toUpperCase() : 'INTL';
+  if (!COUNTRY_PRESETS[clean]) {
+    throw new LedgerError(`Unsupported country code "${country}".`);
+  }
+  return clean;
+}
+
+export function validateLocale(locale) {
+  const clean = typeof locale === 'string' && locale.trim() ? locale.trim() : 'en-US';
+  if (!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(clean)) {
+    throw new LedgerError(`Invalid locale "${locale}".`);
+  }
+  try {
+    new Intl.NumberFormat(clean);
+    return clean;
+  } catch {
+    throw new LedgerError(`Unsupported locale "${locale}".`);
+  }
+}
+
+export function validateDateFormat(dateFormat) {
+  const clean = typeof dateFormat === 'string' && dateFormat.trim() ? dateFormat.trim() : 'YMD';
+  if (!DATE_FORMATS.includes(clean)) {
+    throw new LedgerError(`Date format must be one of: ${DATE_FORMATS.join(', ')}.`);
+  }
+  return clean;
+}
+
+export function validateTimeFormat(timeFormat) {
+  const clean = typeof timeFormat === 'string' && timeFormat.trim() ? timeFormat.trim() : '24h';
+  if (!TIME_FORMATS.includes(clean)) {
+    throw new LedgerError(`Time format must be one of: ${TIME_FORMATS.join(', ')}.`);
+  }
+  return clean;
+}
+
+export function validateCurrencyCode(currency) {
+  const clean = typeof currency === 'string' && currency.trim() ? currency.trim().toUpperCase() : 'USD';
+  if (!/^[A-Z]{3}$/.test(clean)) {
+    throw new LedgerError('Currency must be a 3-letter ISO code (e.g. AUD, USD, GBP).');
+  }
+  try {
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: clean });
+    return clean;
+  } catch {
+    throw new LedgerError(`Unsupported currency "${currency}".`);
+  }
+}
+
 function mapUser(row) {
   if (!row) return null;
   return {
@@ -50,7 +101,12 @@ function mapUser(row) {
     displayName: row.displayName || row.username,
     role: row.role || 'user',
     isDisabled: Boolean(row.isDisabled),
+    country: row.country || 'INTL',
     timezone: row.timezone || DEFAULT_TIMEZONE,
+    locale: row.locale || 'en-US',
+    dateFormat: row.dateFormat || 'YMD',
+    timeFormat: row.timeFormat || '24h',
+    defaultCurrency: row.defaultCurrency || 'USD',
     createdAt: normalizeUtcTimestamp(row.createdAt),
   };
 }
@@ -94,7 +150,12 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      country,
       timezone,
+      locale,
+      date_format AS dateFormat,
+      time_format AS timeFormat,
+      default_currency AS defaultCurrency,
       created_at AS createdAt
     FROM users
     WHERE id = ?
@@ -108,7 +169,12 @@ export function createAuth(db) {
       password_hash AS passwordHash,
       role,
       is_disabled AS isDisabled,
+      country,
       timezone,
+      locale,
+      date_format AS dateFormat,
+      time_format AS timeFormat,
+      default_currency AS defaultCurrency,
       created_at AS createdAt
     FROM users
     WHERE username = ?
@@ -121,7 +187,12 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      country,
       timezone,
+      locale,
+      date_format AS dateFormat,
+      time_format AS timeFormat,
+      default_currency AS defaultCurrency,
       created_at AS createdAt
     FROM users
     ORDER BY id ASC
@@ -136,7 +207,12 @@ export function createAuth(db) {
       u.display_name AS displayName,
       u.role,
       u.is_disabled AS isDisabled,
+      u.country,
       u.timezone,
+      u.locale,
+      u.date_format AS dateFormat,
+      u.time_format AS timeFormat,
+      u.default_currency AS defaultCurrency,
       u.created_at AS createdAt
     FROM sessions s
     JOIN users u ON u.id = s.user_id
@@ -375,6 +451,77 @@ export function createAuth(db) {
     return updateUserWithDiff(targetUserId, updates, actingUserId).user;
   }
 
+  function updateUserRegionalSettings(userId, updates = {}) {
+    const id = Number(userId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid user ID.');
+    }
+
+    const existingRow = selectUserById.get(id);
+    if (!existingRow) {
+      throw new LedgerError('User not found.', 404);
+    }
+    const existing = mapUser(existingRow);
+
+    const hasCountryChange = updates.country !== undefined;
+    const nextCountry = hasCountryChange ? validateCountry(updates.country) : existing.country;
+    const preset = COUNTRY_PRESETS[nextCountry];
+
+    // If country changed and an individual field wasn't explicitly provided, apply that country's sane default
+    const usePresetFallback = hasCountryChange && nextCountry !== existing.country;
+
+    const nextTimezone =
+      updates.timezone !== undefined
+        ? validateTimezone(updates.timezone)
+        : usePresetFallback
+          ? preset.timezone
+          : existing.timezone;
+
+    const nextLocale =
+      updates.locale !== undefined
+        ? validateLocale(updates.locale)
+        : usePresetFallback
+          ? preset.locale
+          : existing.locale;
+
+    const nextDateFormat =
+      updates.dateFormat !== undefined
+        ? validateDateFormat(updates.dateFormat)
+        : usePresetFallback
+          ? preset.dateFormat
+          : existing.dateFormat;
+
+    const nextTimeFormat =
+      updates.timeFormat !== undefined
+        ? validateTimeFormat(updates.timeFormat)
+        : usePresetFallback
+          ? preset.timeFormat
+          : existing.timeFormat;
+
+    const nextCurrency =
+      updates.defaultCurrency !== undefined
+        ? validateCurrencyCode(updates.defaultCurrency)
+        : usePresetFallback
+          ? preset.defaultCurrency
+          : existing.defaultCurrency;
+
+    db.prepare(`
+      UPDATE users
+      SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?
+      WHERE id = ?
+    `).run(
+      nextCountry,
+      nextTimezone,
+      nextLocale,
+      nextDateFormat,
+      nextTimeFormat,
+      nextCurrency,
+      id
+    );
+
+    return mapUser(selectUserById.get(id));
+  }
+
   return {
     hasUsers,
     register,
@@ -385,5 +532,6 @@ export function createAuth(db) {
     createUser,
     updateUser,
     updateUserWithDiff,
+    updateUserRegionalSettings,
   };
 }

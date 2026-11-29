@@ -126,7 +126,7 @@ function renderUsersTable() {
           <td class="code">${escapeHtml(u.timezone || 'UTC')}</td>
           <td>${statusBadge}</td>
           <td class="code" title="UTC: ${escapeHtml(u.createdAt)}">
-            ${escapeHtml(formatDateTimeInZone(u.createdAt, tz))}
+            ${escapeHtml(formatDateTimeInZone(u.createdAt, currentUser))}
           </td>
           <td class="num">
             <div class="row-actions">
@@ -202,7 +202,7 @@ function renderAuditTrail() {
       return `
         <tr>
           <td title="${escapeHtml(tooltip)}">
-            <div class="code">${escapeHtml(formatDateTimeInZone(log.createdAt, tz))}</div>
+            <div class="code">${escapeHtml(formatDateTimeInZone(log.createdAt, currentUser))}</div>
             <div class="user-cell-username">
               Actor: ${escapeHtml(actorLocal)} (${escapeHtml(actorTz)}${escapeHtml(actorTzName)})
             </div>

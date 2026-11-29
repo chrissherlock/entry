@@ -13,7 +13,11 @@ import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../
 import { createAuth, hashPassword, verifyPassword } from '../src/auth.js';
 import { createAuditLog } from '../src/audit.js';
 import { createApp } from '../src/app.js';
-import { localDateToUtcIso, utcIsoToLocalDateInput } from '../public/time.js';
+import {
+  formatDateInZone,
+  localDateToUtcIso,
+  utcIsoToLocalDateInput,
+} from '../public/time.js';
 
 function extractCookieHeader(res) {
   const setCookie = res.headers.get('set-cookie');
@@ -1111,6 +1115,69 @@ test('transactions record both UTC timestamp and immutable user local date/time 
   assert.equal(reloaded.createdByTimezone, 'Australia/Sydney');
   assert.equal(reloaded.createdAtLocal, tx.createdAtLocal);
   assert.equal(reloaded.createdByTzName, tx.createdByTzName);
+
+  db.close();
+});
+
+test('end users can update regional settings by country with sane defaults and individual overrides', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const regularUser = auth.createUser({
+    username: 'jane',
+    displayName: 'Jane',
+    password: 'password123',
+    role: 'user',
+  });
+
+  // Switching country to AU applies Australia defaults automatically
+  const au = auth.updateUserRegionalSettings(regularUser.id, { country: 'AU' });
+  assert.equal(au.country, 'AU');
+  assert.equal(au.timezone, 'Australia/Sydney');
+  assert.equal(au.locale, 'en-AU');
+  assert.equal(au.dateFormat, 'DMY_TEXT');
+  assert.equal(au.timeFormat, '12h');
+  assert.equal(au.defaultCurrency, 'AUD');
+
+  // Switching to GB while overriding timezone and dateFormat keeps the overrides
+  const gbCustom = auth.updateUserRegionalSettings(regularUser.id, {
+    country: 'GB',
+    timezone: 'Australia/Perth',
+    dateFormat: 'YMD',
+  });
+  assert.equal(gbCustom.country, 'GB');
+  assert.equal(gbCustom.timezone, 'Australia/Perth');
+  assert.equal(gbCustom.dateFormat, 'YMD');
+  assert.equal(gbCustom.locale, 'en-GB');
+  assert.equal(gbCustom.timeFormat, '24h');
+  assert.equal(gbCustom.defaultCurrency, 'GBP');
+
+  // Verify date formatting honors each dateFormat preference
+  const sampleUtc = '2026-11-29T09:00:00.000Z';
+  assert.equal(formatDateInZone(sampleUtc, { timezone: 'UTC', dateFormat: 'YMD' }), '2026-11-29');
+  assert.equal(formatDateInZone(sampleUtc, { timezone: 'UTC', dateFormat: 'DMY' }), '29/11/2026');
+  assert.equal(formatDateInZone(sampleUtc, { timezone: 'UTC', dateFormat: 'MDY' }), '11/29/2026');
+  assert.equal(
+    formatDateInZone(sampleUtc, { timezone: 'UTC', locale: 'en-US', dateFormat: 'MDY_TEXT' }),
+    'Nov 29, 2026'
+  );
+  assert.equal(
+    formatDateInZone(sampleUtc, { timezone: 'UTC', locale: 'en-AU', dateFormat: 'DMY_TEXT' }),
+    '29 Nov 2026'
+  );
+
+  // Invalid values rejected
+  assert.throws(
+    () => auth.updateUserRegionalSettings(regularUser.id, { country: 'ZZ' }),
+    LedgerError
+  );
+  assert.throws(
+    () => auth.updateUserRegionalSettings(regularUser.id, { dateFormat: 'INVALID' }),
+    LedgerError
+  );
+  assert.throws(
+    () => auth.updateUserRegionalSettings(regularUser.id, { timeFormat: '99h' }),
+    LedgerError
+  );
 
   db.close();
 });

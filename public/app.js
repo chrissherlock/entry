@@ -1,4 +1,5 @@
 import {
+  formatCurrencyCents,
   formatDateInZone,
   formatDateTimeInZone,
   localDateToUtcIso,
@@ -146,17 +147,9 @@ function todayISO() {
 }
 
 function formatCents(cents) {
-  const value = (cents || 0) / 100;
-  const currency = state.activeLedger?.currency || 'USD';
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-    }).format(value);
-  } catch {
-    return `$${value.toFixed(2)}`;
-  }
+  const currency = state.activeLedger?.currency || state.user?.defaultCurrency || 'USD';
+  const locale = state.user?.locale || 'en-US';
+  return formatCurrencyCents(cents, currency, locale);
 }
 
 function centsToInputString(cents) {
@@ -514,8 +507,8 @@ function renderEntryCard(entry) {
       : '';
 
   const tz = userTimezone();
-  const formattedEntryDate = formatDateInZone(entry.entryDate, tz);
-  const formattedPostedAt = formatDateTimeInZone(entry.createdAt, tz);
+  const formattedEntryDate = formatDateInZone(entry.entryDate, state.user);
+  const formattedPostedAt = formatDateTimeInZone(entry.createdAt, state.user);
   const author = entry.createdBy;
   const authorLabel = author
     ? author.displayName && author.displayName !== author.username

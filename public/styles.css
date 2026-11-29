@@ -819,6 +819,15 @@ select:focus {
   white-space: nowrap;
 }
 
+.tz-link {
+  text-decoration: none;
+}
+
+.tz-link:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .audit-controls {
   display: flex;
   align-items: center;

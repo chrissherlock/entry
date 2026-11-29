@@ -51,6 +51,23 @@ export function normalizeUtcIso(value) {
   return str;
 }
 
+function resolvePrefs(prefsOrZone) {
+  if (typeof prefsOrZone === 'string') {
+    return {
+      timezone: prefsOrZone || 'UTC',
+      locale: 'en-US',
+      dateFormat: 'DMY_TEXT',
+      timeFormat: '24h',
+    };
+  }
+  return {
+    timezone: prefsOrZone?.timezone || 'UTC',
+    locale: prefsOrZone?.locale || 'en-US',
+    dateFormat: prefsOrZone?.dateFormat || 'YMD',
+    timeFormat: prefsOrZone?.timeFormat || '24h',
+  };
+}
+
 function getZoneOffsetMs(epochMs, timeZone) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -106,34 +123,71 @@ export function todayInZone(timeZone = 'UTC') {
   return utcIsoToLocalDateInput(new Date().toISOString(), timeZone);
 }
 
-export function formatDateInZone(utcIso, timeZone = 'UTC') {
+export function formatDateInZone(utcIso, prefsOrZone = 'UTC') {
   const iso = normalizeUtcIso(utcIso);
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return String(utcIso);
-  return new Intl.DateTimeFormat(undefined, {
-    timeZone,
+
+  const { timezone, locale, dateFormat } = resolvePrefs(prefsOrZone);
+
+  const numParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const np = Object.fromEntries(numParts.map((p) => [p.type, p.value]));
+
+  if (dateFormat === 'YMD') return `${np.year}-${np.month}-${np.day}`;
+  if (dateFormat === 'DMY') return `${np.day}/${np.month}/${np.year}`;
+  if (dateFormat === 'MDY') return `${np.month}/${np.day}/${np.year}`;
+
+  const textParts = new Intl.DateTimeFormat(locale, {
+    timeZone: timezone,
     year: 'numeric',
     month: 'short',
     day: '2-digit',
-  }).format(date);
+  }).formatToParts(date);
+  const tp = Object.fromEntries(textParts.map((p) => [p.type, p.value]));
+
+  if (dateFormat === 'MDY_TEXT') {
+    return `${tp.month} ${tp.day}, ${tp.year}`;
+  }
+  return `${tp.day} ${tp.month} ${tp.year}`;
 }
 
-export function formatDateTimeInZone(utcIso, timeZone = 'UTC') {
+export function formatDateTimeInZone(utcIso, prefsOrZone = 'UTC') {
   const iso = normalizeUtcIso(utcIso);
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return String(utcIso);
-  return new Intl.DateTimeFormat(undefined, {
-    timeZone,
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
+
+  const prefs = resolvePrefs(prefsOrZone);
+  const datePart = formatDateInZone(iso, prefs);
+  const timePart = new Intl.DateTimeFormat(prefs.locale, {
+    timeZone: prefs.timezone,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    hour12: prefs.timeFormat === '12h',
     timeZoneName: 'short',
   }).format(date);
+
+  return `${datePart}, ${timePart}`;
+}
+
+export function formatCurrencyCents(cents, currency = 'USD', locale = 'en-US') {
+  const value = (cents || 0) / 100;
+  try {
+    return new Intl.NumberFormat(locale || 'en-US', {
+      style: 'currency',
+      currency: currency || 'USD',
+      minimumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `$${value.toFixed(2)}`;
+  }
 }
 
 export function buildTimezoneOptionsHtml(selectedTimezone = 'UTC') {

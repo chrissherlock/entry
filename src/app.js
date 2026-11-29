@@ -31,6 +31,10 @@ export function createApp(db) {
     res.sendFile(path.join(PUBLIC_DIR, 'new-system.html'));
   });
 
+  app.get('/settings', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
+  });
+
   function getSessionToken(req) {
     const cookies = parseCookies(req.headers.cookie);
     return cookies[SESSION_COOKIE_NAME] || '';
@@ -135,6 +139,11 @@ export function createApp(db) {
     }
     clearSessionCookie(req, res);
     res.json({ ok: true });
+  });
+
+  app.patch('/api/auth/me/regional', requireAuth, (req, res) => {
+    const user = auth.updateUserRegionalSettings(req.user.id, req.body ?? {});
+    res.json({ user });
   });
 
   /* ---------------- User Management & Audit Routes (Admin Only) ---------------- */

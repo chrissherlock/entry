@@ -195,7 +195,12 @@ function ensureAuthTables(db) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
       is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+      country TEXT NOT NULL DEFAULT 'INTL',
       timezone TEXT NOT NULL DEFAULT 'UTC',
+      locale TEXT NOT NULL DEFAULT 'en-US',
+      date_format TEXT NOT NULL DEFAULT 'YMD',
+      time_format TEXT NOT NULL DEFAULT '24h',
+      default_currency TEXT NOT NULL DEFAULT 'USD',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -239,6 +244,21 @@ function ensureAuthTables(db) {
   }
   if (!colNames.has('timezone')) {
     db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
+  }
+  if (!colNames.has('country')) {
+    db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
+  }
+  if (!colNames.has('locale')) {
+    db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");
+  }
+  if (!colNames.has('date_format')) {
+    db.exec("ALTER TABLE users ADD COLUMN date_format TEXT NOT NULL DEFAULT 'YMD';");
+  }
+  if (!colNames.has('time_format')) {
+    db.exec("ALTER TABLE users ADD COLUMN time_format TEXT NOT NULL DEFAULT '24h';");
+  }
+  if (!colNames.has('default_currency')) {
+    db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'USD';");
   }
 
   // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later

@@ -1,4 +1,9 @@
-import { formatDateInZone, localDateToUtcIso, todayInZone } from '/time.js';
+import {
+  formatCurrencyCents,
+  formatDateInZone,
+  localDateToUtcIso,
+  todayInZone,
+} from '/time.js';
 
 const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -130,16 +135,7 @@ function isDebitNormal(type) {
 }
 
 function formatCents(cents) {
-  const value = (cents || 0) / 100;
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: selectedCurrency(),
-      minimumFractionDigits: 2,
-    }).format(value);
-  } catch {
-    return `$${value.toFixed(2)}`;
-  }
+  return formatCurrencyCents(cents, selectedCurrency(), currentUser?.locale || 'en-US');
 }
 
 function parseInputToCents(raw) {
@@ -456,11 +452,11 @@ function renderStep4Review() {
   const tz = userTimezone();
   const methodLabel = els.method.value === 'cash' ? 'Cash' : 'Accrual';
   const desc = els.description.value.trim();
-  const fyStartLabel = formatDateInZone(localDateToUtcIso(els.fyStart.value, tz), tz);
-  const fyEndLabel = formatDateInZone(localDateToUtcIso(els.fyEnd.value, tz), tz);
+  const fyStartLabel = formatDateInZone(localDateToUtcIso(els.fyStart.value, tz), currentUser);
+  const fyEndLabel = formatDateInZone(localDateToUtcIso(els.fyEnd.value, tz), currentUser);
   const openDateLabel = formatDateInZone(
     localDateToUtcIso(els.obDate.value || els.openingDate.value, tz),
-    tz
+    currentUser
   );
 
   els.reviewDetails.innerHTML = `
@@ -840,8 +836,11 @@ async function bootstrap() {
     els.openingDate.value = today;
     els.obDate.value = today;
 
-    // Sensible regional defaults based on user's timezone, then align fiscal year dates to currency
-    if (tz.startsWith('Australia/')) {
+    // Prefer the user's configured regional default currency, falling back to timezone hints
+    const prefCur = currentUser.defaultCurrency;
+    if (prefCur && [...els.currency.options].some((o) => o.value === prefCur)) {
+      els.currency.value = prefCur;
+    } else if (tz.startsWith('Australia/')) {
       els.currency.value = 'AUD';
     } else if (tz === 'Pacific/Auckland') {
       els.currency.value = 'NZD';

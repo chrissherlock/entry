@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Regional Settings — Entry</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="settings-page-view" class="hidden">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <a href="/" class="brand brand-link">
+            <span class="brand-mark" aria-hidden="true">⇄</span>
+            <div>
+              <h1>Entry</h1>
+              <p class="subtitle">Regional Settings</p>
+            </div>
+          </a>
+          <div class="topbar-controls">
+            <a href="/" class="btn btn-ghost btn-sm">&larr; Back to Ledger</a>
+            <div class="user-menu">
+              <span id="user-name" class="user-name"></span>
+              <span id="user-tz" class="tz-pill" title="Your display timezone"></span>
+              <a href="/users" class="btn btn-ghost btn-sm hidden" id="manage-users-btn">Users</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <div id="settings-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Regional Preferences</h2>
+              <p class="muted">
+                Choose your country to apply sensible defaults, then customize any individual
+                setting below. All dates and times remain stored in UTC.
+              </p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="reset-country-btn">
+              Reset to Country Defaults
+            </button>
+          </div>
+
+          <form id="regional-form" novalidate>
+            <div class="wizard-grid">
+              <div class="field field-span-2">
+                <label for="reg-country">Country / Region</label>
+                <select id="reg-country" name="country"></select>
+                <span id="reg-country-hint" class="field-hint"></span>
+              </div>
+
+              <div class="field">
+                <label for="reg-timezone">Timezone</label>
+                <select id="reg-timezone" name="timezone"></select>
+              </div>
+
+              <div class="field">
+                <label for="reg-locale">Number &amp; Currency Format Locale</label>
+                <select id="reg-locale" name="locale"></select>
+              </div>
+
+              <div class="field">
+                <label for="reg-date-format">Date Format</label>
+                <select id="reg-date-format" name="dateFormat">
+                  <option value="DMY_TEXT">29 Nov 2026 (Day Mon Year)</option>
+                  <option value="MDY_TEXT">Nov 29, 2026 (Mon Day, Year)</option>
+                  <option value="DMY">29/11/2026 (DD/MM/YYYY)</option>
+                  <option value="MDY">11/29/2026 (MM/DD/YYYY)</option>
+                  <option value="YMD">2026-11-29 (YYYY-MM-DD ISO)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="reg-time-format">Time Format</label>
+                <select id="reg-time-format" name="timeFormat">
+                  <option value="12h">12-hour (e.g. 08:58 pm)</option>
+                  <option value="24h">24-hour (e.g. 20:58)</option>
+                </select>
+              </div>
+
+              <div class="field field-span-2">
+                <label for="reg-currency">Default Currency for New Systems</label>
+                <select id="reg-currency" name="defaultCurrency"></select>
+              </div>
+            </div>
+
+            <!-- Live Preview -->
+            <div class="review-grid" style="margin-top: 18px; margin-bottom: 0;">
+              <div class="review-item">
+                <span class="stat-label">Preview Date</span>
+                <strong id="preview-date" class="code">—</strong>
+              </div>
+              <div class="review-item">
+                <span class="stat-label">Preview Date &amp; Time</span>
+                <strong id="preview-datetime" class="code">—</strong>
+              </div>
+              <div class="review-item">
+                <span class="stat-label">Preview Amount</span>
+                <strong id="preview-amount" class="money">—</strong>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button type="submit" class="btn btn-primary" id="save-regional-btn">
+                Save Regional Settings
+              </button>
+              <a href="/" class="btn btn-ghost">Cancel</a>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/settings.js"></script>
+  </body>
+</html>
