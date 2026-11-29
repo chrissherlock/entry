@@ -26,6 +26,7 @@ import { extractTextFromReceiptBuffer } from './ocr.js';
 import { parseReceiptOcr } from './receipt-parser.js';
 import { createReports } from './reports.js';
 import { createReconciliation } from './reconciliation.js';
+import { createBudgets } from './budgets.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -35,6 +36,7 @@ export function createApp(db) {
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
   const reconciliation = createReconciliation(db, ledger);
+  const budgets = createBudgets(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -144,12 +146,14 @@ export function createApp(db) {
     const journalEntries = ledger.listJournalEntries(activeId);
     const fiscalCloses = ledger.listFiscalCloses(activeId);
     const departments = ledger.listDepartments(activeId);
+    const budgetList = budgets.listBudgets(activeId);
     const ledgers = ledger.listLedgers();
     return {
       user,
       ledgers,
       ...summary,
       departments,
+      budgets: budgetList,
       accountMeta: {
         subtypesByType: ACCOUNT_SUBTYPES_BY_TYPE,
         subtypeLabels: ACCOUNT_SUBTYPE_LABELS,
@@ -925,6 +929,56 @@ export function createApp(db) {
         endDate: req.query.endDate,
       })
     );
+  });
+
+  app.get('/api/reports/budget-variance', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      budgets.getBudgetVariance(ledgerId, {
+        budgetId: req.query.budgetId,
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        departmentId: req.query.departmentId,
+      })
+    );
+  });
+
+  /* ---------------- Budgeting Routes (Phase 4) ---------------- */
+
+  app.get('/api/budgets', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({ budgets: budgets.listBudgets(getLedgerId(req)) });
+  });
+
+  app.post('/api/budgets', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const created = budgets.createBudget(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json({
+      ...created,
+      ...buildStatePayload(created.budget.ledgerId, req.user),
+    });
+  });
+
+  app.get('/api/budgets/:id', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(budgets.getBudget(req.params.id, ledgerId));
+  });
+
+  app.put('/api/budgets/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const updated = budgets.updateBudget(req.params.id, req.body ?? {}, ledgerId, req.user);
+    res.json({
+      ...updated,
+      ...buildStatePayload(updated.budget.ledgerId, req.user),
+    });
+  });
+
+  app.delete('/api/budgets/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = budgets.deleteBudget(req.params.id, ledgerId, req.user);
+    res.json({
+      ...result,
+      ...buildStatePayload(ledgerId, req.user),
+    });
   });
 
   /* ---------------- Bank & Credit Card Reconciliation Routes (Phase 3) ---------------- */

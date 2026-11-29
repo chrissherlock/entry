@@ -15,8 +15,10 @@ export function initReportsUI({
   escapeHtml,
   todayISO,
   userTimezone,
+  hasPerm,
   showToast,
   openAccountLedger,
+  openBudgetsDialog,
 }) {
   const els = {
     typeBtns: document.querySelectorAll('[data-report-type]'),
@@ -31,6 +33,10 @@ export function initReportsUI({
     modeWrap: document.getElementById('report-mode-wrap'),
     dept: document.getElementById('report-dept'),
     deptWrap: document.getElementById('report-dept-wrap'),
+    budget: document.getElementById('report-budget'),
+    budgetWrap: document.getElementById('report-budget-wrap'),
+    manageBudgetsWrap: document.getElementById('report-manage-budgets-wrap'),
+    manageBudgetsBtn: document.getElementById('open-budgets-btn'),
     compare: document.getElementById('report-compare'),
     compareWrap: document.getElementById('report-compare-wrap'),
     run: document.getElementById('report-run'),
@@ -124,7 +130,7 @@ export function initReportsUI({
     els.compareWrap?.classList.toggle('hidden', !(t === 'balance-sheet' || t === 'income-statement'));
 
     const depts = getState().departments || [];
-    const showDept = t === 'income-statement' && depts.length > 0;
+    const showDept = (t === 'income-statement' || t === 'budget-variance') && depts.length > 0;
     els.deptWrap?.classList.toggle('hidden', !showDept);
     if (els.dept) {
       const prev = els.dept.value;
@@ -136,6 +142,25 @@ export function initReportsUI({
         ),
       ].join('');
       if (prev && depts.some((d) => String(d.id) === prev)) els.dept.value = prev;
+    }
+
+    const isBudgetReport = t === 'budget-variance';
+    const budgetList = getState().budgets || [];
+    els.budgetWrap?.classList.toggle('hidden', !isBudgetReport);
+    els.manageBudgetsWrap?.classList.toggle(
+      'hidden',
+      !(isBudgetReport && hasPerm?.('accounts.manage'))
+    );
+    if (els.budget) {
+      const prev = els.budget.value;
+      els.budget.innerHTML = budgetList.length
+        ? budgetList
+            .map((b) => `<option value="${b.id}">${escapeHtml(b.name)} (${b.fiscalYear})</option>`)
+            .join('')
+        : '<option value="">No budgets yet</option>';
+      if (prev && budgetList.some((b) => String(b.id) === prev)) {
+        els.budget.value = prev;
+      }
     }
 
     for (const btn of els.typeBtns) {
@@ -531,6 +556,122 @@ export function initReportsUI({
     `;
   }
 
+  function renderBudgetVariance(data) {
+    if (!data.budget) {
+      const canCreate = hasPerm?.('accounts.manage');
+      return `
+        ${reportHeaderHtml('Budget vs. Actual Variance', 'No budget configured yet')}
+        <div class="empty-state">
+          No budgets have been created for this ledger yet.
+          ${canCreate ? '<div style="margin-top: 10px;"><button type="button" class="btn btn-primary btn-sm" id="report-create-first-budget">+ Create Your First Budget</button></div>' : ''}
+        </div>
+      `;
+    }
+
+    const t = data.totals;
+    const period = `${fmtDate(data.startDate)} – ${fmtDate(data.endDate)}`;
+    const metrics = `
+      <div class="report-metrics">
+        <div class="report-metric"><span>Budgeted Revenue</span><strong class="money">${fmtReportCents(t.budgetRevenueCents)}</strong></div>
+        <div class="report-metric"><span>Actual Revenue</span><strong class="money">${fmtReportCents(t.actualRevenueCents)}</strong></div>
+        <div class="report-metric"><span>Budgeted Expenses</span><strong class="money">${fmtReportCents(t.budgetExpenseCents)}</strong></div>
+        <div class="report-metric"><span>Actual Expenses</span><strong class="money">${fmtReportCents(t.actualExpenseCents)}</strong></div>
+        <div class="report-metric"><span>Net Income Variance</span><strong class="money ${t.netIncomeVarianceCents >= 0 ? 'var-fav' : 'var-unfav'}">${fmtReportCents(t.netIncomeVarianceCents)}</strong></div>
+      </div>
+    `;
+
+    const renderGroup = (title, rows, totActual, totBudget, totVar) => {
+      if (!rows.length) return '';
+      const rowsHtml = rows
+        .map((r) => {
+          const indent = Math.min(3, 1 + Number(r.depth || 0));
+          const varCls = r.isFavorable ? 'var-fav' : 'var-unfav';
+          const pct = r.utilizationPercent;
+          const barWidth = pct === null ? 0 : Math.min(100, Math.max(0, pct));
+          const barCls =
+            r.type === 'expense'
+              ? pct > 100
+                ? 'is-over'
+                : pct > 85
+                  ? 'is-warn'
+                  : ''
+              : pct !== null && pct < 85
+                ? 'is-warn'
+                : '';
+          const barHtml =
+            pct === null
+              ? '<span class="muted">—</span>'
+              : `<div class="budget-bar-wrap">
+                   <div class="budget-bar-track"><div class="budget-bar-fill ${barCls}" style="width:${barWidth}%;"></div></div>
+                   <span class="muted" style="font-size:11.5px;min-width:38px;text-align:right;">${pct}%</span>
+                 </div>`;
+          return `
+            <tr class="${r.hasChildren ? 'acc-parent-row' : ''}">
+              <td class="indent-${indent}">${accountNameHtml(r)}</td>
+              ${moneyCell(r.actualCents)}
+              ${moneyCell(r.budgetCents)}
+              <td class="num money ${varCls}">${fmtReportCents(r.varianceCents)}</td>
+              <td class="num ${varCls}">${fmtPct(r.variancePercent)}</td>
+              <td>${barHtml}</td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      const totCls = totVar >= 0 ? 'var-fav' : 'var-unfav';
+      return `
+        <tr class="report-section-row"><td colspan="6">${escapeHtml(title)}</td></tr>
+        ${rowsHtml}
+        <tr class="report-subtotal">
+          <td>Total ${escapeHtml(title)}</td>
+          ${moneyCell(totActual)}
+          ${moneyCell(totBudget)}
+          <td class="num money ${totCls}">${fmtReportCents(totVar)}</td>
+          <td></td>
+          <td></td>
+        </tr>
+      `;
+    };
+
+    const body = `
+      ${renderGroup('Income', data.incomeRows, t.actualRevenueCents, t.budgetRevenueCents, t.revenueVarianceCents)}
+      ${renderGroup('Expenses', data.expenseRows, t.actualExpenseCents, t.budgetExpenseCents, t.expenseVarianceCents)}
+      <tr class="report-grand-total">
+        <td>NET INCOME</td>
+        ${moneyCell(t.actualNetIncomeCents)}
+        ${moneyCell(t.budgetNetIncomeCents)}
+        <td class="num money ${t.netIncomeVarianceCents >= 0 ? 'var-fav' : 'var-unfav'}">${fmtReportCents(t.netIncomeVarianceCents)}</td>
+        <td></td>
+        <td></td>
+      </tr>
+    `;
+
+    const hasRows = data.incomeRows.length > 0 || data.expenseRows.length > 0;
+    return `
+      ${reportHeaderHtml(`Budget vs. Actual — ${data.budget.name} (${data.budget.fiscalYear})`, period)}
+      ${metrics}
+      ${
+        hasRows
+          ? `<div class="table-wrap">
+               <table class="ledger-table report-table">
+                 <thead>
+                   <tr>
+                     <th>Account</th>
+                     <th class="num">Actual</th>
+                     <th class="num">Budget</th>
+                     <th class="num">Variance ($)</th>
+                     <th class="num">Var (%)</th>
+                     <th>Utilization</th>
+                   </tr>
+                 </thead>
+                 <tbody>${body}</tbody>
+               </table>
+             </div>`
+          : '<div class="empty-state">No budgeted or actual activity in this date range. Click Manage Budgets to enter monthly targets.</div>'
+      }
+    `;
+  }
+
   async function runCurrentReport() {
     if (!els.output) return;
     if (!els.end.value) applyReportPreset();
@@ -571,6 +712,9 @@ export function initReportsUI({
           params.set('compareStartDate', reportStartIso(compareStart));
           params.set('compareEndDate', reportEndIso(compareEnd));
         }
+      } else if (t === 'budget-variance') {
+        if (els.budget?.value) params.set('budgetId', els.budget.value);
+        if (els.dept?.value) params.set('departmentId', els.dept.value);
       }
     }
 
@@ -582,6 +726,7 @@ export function initReportsUI({
       else if (t === 'income-statement') els.output.innerHTML = renderIncomeStatement(data);
       else if (t === 'cash-flow') els.output.innerHTML = renderCashFlow(data);
       else if (t === 'equity') els.output.innerHTML = renderEquity(data);
+      else if (t === 'budget-variance') els.output.innerHTML = renderBudgetVariance(data);
       else els.output.innerHTML = renderTrialBalance(data);
     } catch (err) {
       els.output.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
@@ -640,13 +785,22 @@ export function initReportsUI({
   els.format?.addEventListener('change', runCurrentReport);
   els.mode?.addEventListener('change', runCurrentReport);
   els.dept?.addEventListener('change', runCurrentReport);
+  els.budget?.addEventListener('change', runCurrentReport);
   els.compare?.addEventListener('change', runCurrentReport);
+  els.manageBudgetsBtn?.addEventListener('click', () => {
+    openBudgetsDialog?.(els.budget?.value || '');
+  });
   els.run?.addEventListener('click', runCurrentReport);
   els.exportCsv?.addEventListener('click', exportCsv);
   els.print?.addEventListener('click', () => window.print());
 
   // Drill-down: clicking any account in a report opens its full Account Ledger modal
   els.output?.addEventListener('click', (e) => {
+    const createBudgetBtn = e.target.closest('#report-create-first-budget');
+    if (createBudgetBtn) {
+      openBudgetsDialog?.('');
+      return;
+    }
     const btn = e.target.closest('button[data-report-account]');
     if (!btn) return;
     openAccountLedger(Number(btn.dataset.reportAccount));
@@ -662,6 +816,15 @@ export function initReportsUI({
       if (els.preset) els.preset.value = 'fiscal-year';
       applyReportPreset();
       syncReportControls();
+    },
+    onBudgetsUpdated(selectedBudgetId = '') {
+      syncReportControls();
+      if (selectedBudgetId && els.budget) {
+        els.budget.value = String(selectedBudgetId);
+      }
+      if (currentReportType === 'budget-variance') {
+        runCurrentReport();
+      }
     },
   };
 }

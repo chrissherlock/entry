@@ -667,6 +667,7 @@
             <button type="button" class="seg-btn" data-report-type="cash-flow">Cash Flow</button>
             <button type="button" class="seg-btn" data-report-type="equity">Equity</button>
             <button type="button" class="seg-btn" data-report-type="trial-balance">Trial Balance</button>
+            <button type="button" class="seg-btn" data-report-type="budget-variance">Budget vs. Actual</button>
           </div>
 
           <div class="journal-filter-bar no-print" id="report-controls">
@@ -710,6 +711,17 @@
               <select id="report-dept">
                 <option value="">All Tags</option>
               </select>
+            </div>
+            <div class="field hidden" id="report-budget-wrap">
+              <label for="report-budget">Budget</label>
+              <select id="report-budget">
+                <option value="">No budgets yet</option>
+              </select>
+            </div>
+            <div class="field field-action hidden" id="report-manage-budgets-wrap">
+              <button type="button" class="btn btn-ghost btn-sm" id="open-budgets-btn">
+                Manage Budgets
+              </button>
             </div>
             <label class="toggle-inline" id="report-compare-wrap" style="height: 38px;">
               <input type="checkbox" id="report-compare" />
@@ -904,6 +916,84 @@
           </thead>
           <tbody id="account-ledger-tbody"></tbody>
         </table>
+      </div>
+    </dialog>
+
+    <!-- Budget Manager & 12-Month Editor Modal (Phase 4) -->
+    <dialog id="budget-dialog" class="modal modal-wide" aria-labelledby="budget-dialog-title" style="max-width: 1120px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="budget-dialog-title">Budgets &amp; Monthly Targets</h2>
+          <p class="muted">
+            Set monthly targets for Income and Expense accounts (including sub-accounts). Parent accounts roll up child targets automatically in Budget vs. Actual.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-budget-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <!-- Create New Budget Bar -->
+      <form id="budget-create-form" class="form-row" style="margin-bottom: 14px; align-items: flex-end;" novalidate>
+        <div class="field field-grow">
+          <label for="budget-new-name">New Budget Name</label>
+          <input id="budget-new-name" type="text" maxlength="100" placeholder="e.g. 2026 Household Budget" required />
+        </div>
+        <div class="field" style="max-width: 100px;">
+          <label for="budget-new-year">Year</label>
+          <input id="budget-new-year" type="number" min="1990" max="2099" required />
+        </div>
+        <div class="field" style="max-width: 165px;">
+          <label for="budget-copy-year">Seed from Actuals (opt.)</label>
+          <input id="budget-copy-year" type="number" min="1990" max="2099" placeholder="e.g. 2025" />
+        </div>
+        <div class="field field-action">
+          <button type="submit" class="btn btn-primary btn-sm" id="budget-create-btn">+ Create Budget</button>
+        </div>
+      </form>
+
+      <!-- Active Budget Selector & 12-Month Grid -->
+      <div id="budget-editor-wrap" class="hidden">
+        <div class="rec-toolbar" style="justify-content: space-between; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <label for="budget-edit-select" style="font-size: 13px; font-weight: 600;">Editing:</label>
+            <select id="budget-edit-select"></select>
+            <span id="budget-edit-summary" class="muted" style="font-size: 12.5px;"></span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="budget-save-btn">Save Monthly Targets</button>
+            <button type="button" class="btn-danger-sm" id="budget-delete-btn">Delete Budget</button>
+          </div>
+        </div>
+
+        <div class="table-wrap modal-table-scroll" style="max-height: 50vh;">
+          <table class="ledger-table budget-grid-table">
+            <thead>
+              <tr>
+                <th style="min-width: 190px;">Account</th>
+                <th style="width: 54px;">Fill</th>
+                <th class="num">Jan</th>
+                <th class="num">Feb</th>
+                <th class="num">Mar</th>
+                <th class="num">Apr</th>
+                <th class="num">May</th>
+                <th class="num">Jun</th>
+                <th class="num">Jul</th>
+                <th class="num">Aug</th>
+                <th class="num">Sep</th>
+                <th class="num">Oct</th>
+                <th class="num">Nov</th>
+                <th class="num">Dec</th>
+                <th class="num">Annual</th>
+              </tr>
+            </thead>
+            <tbody id="budget-grid-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="budget-empty-msg" class="empty-state">
+        No budgets created yet. Create your first annual budget above.
       </div>
     </dialog>
 

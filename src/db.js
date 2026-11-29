@@ -491,6 +491,35 @@ function ensureReconciliationSchema(db) {
   );
 }
 
+function ensureBudgetsSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS budgets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      name TEXT NOT NULL COLLATE NOCASE,
+      fiscal_year INTEGER NOT NULL CHECK (fiscal_year BETWEEN 1990 AND 2099),
+      notes TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, name, fiscal_year)
+    );
+
+    CREATE TABLE IF NOT EXISTS budget_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      period_month INTEGER NOT NULL CHECK (period_month BETWEEN 1 AND 12),
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (budget_id, account_id, period_month)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_budgets_ledger ON budgets(ledger_id, fiscal_year DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_budget_lines_budget ON budget_lines(budget_id, account_id);
+  `);
+}
+
 function ensureLedgerMetadataColumns(db) {
   const cols = db.prepare('PRAGMA table_info(ledgers)').all();
   const names = new Set(cols.map((c) => c.name));
@@ -1340,6 +1369,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensureAccountTaxonomyColumns(db);
   ensureDepartmentsSchema(db);
   ensureReconciliationSchema(db);
+  ensureBudgetsSchema(db);
   ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
   ensureJournalEntryReversalSchema(db);

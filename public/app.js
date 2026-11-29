@@ -8,6 +8,7 @@ import {
 } from '/time.js';
 import { initReportsUI } from '/reports.js';
 import { initReconciliationUI } from '/reconcile.js';
+import { initBudgetsUI } from '/budgets.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -2235,7 +2236,24 @@ async function loadState(requestedLedgerId) {
 
 /* ---------------- Event Listeners ---------------- */
 
-const reportsUI = initReportsUI({
+let reportsUI = null;
+
+const budgetsUI = initBudgetsUI({
+  getState: () => state,
+  setState: (next) => {
+    state = next;
+  },
+  renderAll,
+  onBudgetChanged: (budgetId) => reportsUI?.onBudgetsUpdated(budgetId),
+  api,
+  ledgerUrl,
+  formatCents,
+  escapeHtml,
+  todayISO,
+  showToast,
+});
+
+reportsUI = initReportsUI({
   getState: () => state,
   api,
   ledgerUrl,
@@ -2243,8 +2261,10 @@ const reportsUI = initReportsUI({
   escapeHtml,
   todayISO,
   userTimezone,
+  hasPerm,
   showToast,
   openAccountLedger,
+  openBudgetsDialog: (budgetId) => budgetsUI.openBudgetsDialog(budgetId),
 });
 
 const reconciliationUI = initReconciliationUI({

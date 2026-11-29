@@ -1981,6 +1981,57 @@ select:disabled {
   }
 }
 
+.budget-grid-table th,
+.budget-grid-table td {
+  padding: 6px 6px;
+  font-size: 12px;
+}
+
+.budget-month-input {
+  width: 68px;
+  padding: 4px 5px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 115px;
+}
+
+.budget-bar-track {
+  flex: 1;
+  height: 7px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.budget-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #16a34a;
+}
+
+.budget-bar-fill.is-warn {
+  background: #d97706;
+}
+
+.budget-bar-fill.is-over {
+  background: #dc2626;
+}
+
+.var-fav {
+  color: #15803d;
+}
+
+.var-unfav {
+  color: #b91c1c;
+}
+
 .rec-bank-book-bar {
   display: flex;
   flex-wrap: wrap;

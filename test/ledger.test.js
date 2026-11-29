@@ -15,6 +15,7 @@ import { createAuditLog } from '../src/audit.js';
 import { createApp } from '../src/app.js';
 import { createReports } from '../src/reports.js';
 import { createReconciliation, parseBankStatement } from '../src/reconciliation.js';
+import { createBudgets } from '../src/budgets.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -3532,6 +3533,147 @@ test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjust
   assert.equal(ccImp.workspace.summary.differenceCents, 0);
   const ccDone = rec.completeReconciliation(ccStart.reconciliation.id, undefined, admin);
   assert.equal(ccDone.reconciliation.status, 'completed');
+
+  db.close();
+});
+
+test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, and copy-from-prior-year work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const budgets = createBudgets(db, ledger);
+  const auth = createAuth(db);
+  const admin = auth.listUsers()[0];
+  const viewer = auth.createUser({
+    username: 'budget_viewer',
+    givenName: 'View',
+    familyName: 'Only',
+    password: 'password123',
+    role: 'viewer',
+  });
+
+  const initial = ledger.listAccounts();
+  const cash = initial.find((a) => a.code === '1000');
+  const sales = initial.find((a) => a.code === '4000');
+
+  const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
+  const fruitVeg = ledger.createAccount({
+    code: '5101',
+    name: 'Fruit & Veg',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+  const sweets = ledger.createAccount({
+    code: '5102',
+    name: 'Sweets',
+    type: 'expense',
+    parentAccountId: groceries.id,
+  });
+
+  // Viewer cannot create budgets (403)
+  assert.throws(
+    () => budgets.createBudget({ name: 'Blocked', fiscalYear: 2026 }, undefined, viewer),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // Create 2026 budget and set January targets
+  const created = budgets.createBudget(
+    { name: '2026 Household Budget', fiscalYear: 2026, notes: 'Diet & grocery targets' },
+    undefined,
+    admin
+  );
+  budgets.updateBudget(
+    created.budget.id,
+    {
+      lines: [
+        { accountId: sales.id, periodMonth: 1, amount: '3000.00' },
+        { accountId: fruitVeg.id, periodMonth: 1, amount: '200.00' },
+        { accountId: sweets.id, periodMonth: 1, amount: '50.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  // Post actual January 2026 transactions
+  ledger.createJournalEntry(
+    {
+      entryDate: '2026-01-10',
+      description: 'January salary / sales',
+      lines: [
+        { accountId: cash.id, debit: '3200.00' },
+        { accountId: sales.id, credit: '3200.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  ledger.createItemizedExpense(
+    {
+      entryDate: '2026-01-15',
+      merchant: 'Woolworths',
+      description: 'Grocery shop',
+      paidFromAccountId: cash.id,
+      items: [
+        { itemName: 'Fresh Produce', accountId: fruitVeg.id, quantity: 1, unitPrice: '180.00' },
+        { itemName: 'Chocolate & Biscuits', accountId: sweets.id, quantity: 1, unitPrice: '75.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  // Run Budget vs. Actual variance for Jan 2026
+  const report = budgets.getBudgetVariance(undefined, {
+    budgetId: created.budget.id,
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+  });
+  assert.deepEqual(report.monthsIncluded, [1]);
+
+  // Income: Actual $3,200 vs Budget $3,000 -> +$200 Favorable
+  assert.equal(report.totals.actualRevenueCents, 320000);
+  assert.equal(report.totals.budgetRevenueCents, 300000);
+  assert.equal(report.totals.revenueVarianceCents, 20000);
+
+  // Groceries parent rolls up children ($255 actual vs $250 budget -> -$5 Unfavorable), with NO double-counting in grand totals!
+  const grocRow = report.expenseRows.find((r) => r.accountId === groceries.id);
+  const fvRow = report.expenseRows.find((r) => r.accountId === fruitVeg.id);
+  const swRow = report.expenseRows.find((r) => r.accountId === sweets.id);
+  assert.equal(grocRow.budgetCents, 25000);
+  assert.equal(grocRow.actualCents, 25500);
+  assert.equal(grocRow.varianceCents, -500);
+  assert.equal(grocRow.isFavorable, false);
+
+  assert.equal(fvRow.varianceCents, 2000); // $20 under budget (favorable)
+  assert.equal(fvRow.isFavorable, true);
+  assert.equal(fvRow.utilizationPercent, 90);
+
+  assert.equal(swRow.varianceCents, -2500); // $25 over budget (unfavorable)
+  assert.equal(swRow.isFavorable, false);
+  assert.equal(swRow.utilizationPercent, 150);
+
+  assert.equal(report.totals.budgetExpenseCents, 25000);
+  assert.equal(report.totals.actualExpenseCents, 25500);
+  assert.equal(report.totals.expenseVarianceCents, -500);
+  assert.equal(report.totals.netIncomeVarianceCents, 19500);
+
+  // Seed 2027 budget from 2026 actuals
+  const seeded = budgets.createBudget(
+    { name: '2027 Budget', fiscalYear: 2027, copyFromYear: 2026 },
+    undefined,
+    admin
+  );
+  const seededSales = seeded.rows.find((r) => r.accountId === sales.id);
+  const seededFv = seeded.rows.find((r) => r.accountId === fruitVeg.id);
+  const seededSw = seeded.rows.find((r) => r.accountId === sweets.id);
+  assert.equal(seededSales.months[1], 320000);
+  assert.equal(seededFv.months[1], 18000);
+  assert.equal(seededSw.months[1], 7500);
+
+  // Delete budget cleanly
+  const deleted = budgets.deleteBudget(seeded.budget.id, undefined, admin);
+  assert.equal(deleted.deletedId, seeded.budget.id);
+  assert.equal(budgets.listBudgets().length, 1);
 
   db.close();
 });
