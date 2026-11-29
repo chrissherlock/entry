@@ -220,10 +220,11 @@ let feedbackTimer = null;
 function showFeedback(message, type = 'ok') {
   els.feedback.textContent = message;
   els.feedback.className = `toast toast-${type}`;
+  els.feedback.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   clearTimeout(feedbackTimer);
   feedbackTimer = setTimeout(() => {
     els.feedback.classList.add('hidden');
-  }, 5000);
+  }, 6000);
 }
 
 function hideFeedback() {
@@ -231,13 +232,14 @@ function hideFeedback() {
 }
 
 async function api(url, options = {}) {
+  const { skipAuthRedirect = false, ...fetchOptions } = options;
   const res = await fetch(url, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
+    headers: { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) },
+    ...fetchOptions,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) {
+  if (res.status === 401 && !skipAuthRedirect) {
     window.location.replace('/');
     throw new Error(data.error || 'Authentication required.');
   }
@@ -1050,6 +1052,7 @@ els.myPasswordForm.addEventListener('submit', async (e) => {
   try {
     const data = await api('/api/auth/me/password', {
       method: 'POST',
+      skipAuthRedirect: true,
       body: JSON.stringify({ currentPassword, newPassword }),
     });
     if (data.user) {
