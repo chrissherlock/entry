@@ -20,6 +20,9 @@ let auditFilter = '';
 const ACTION_META = {
   'user.create': { label: 'User Created', badge: 'income' },
   'user.update': { label: 'User Updated', badge: 'asset' },
+  'user.profile_update': { label: 'Profile Updated', badge: 'asset' },
+  'user.password_change': { label: 'Password Changed', badge: 'liability' },
+  'user.regional_update': { label: 'Regional Settings', badge: 'asset' },
   'user.disable': { label: 'User Disabled', badge: 'expense' },
   'user.enable': { label: 'User Enabled', badge: 'income' },
   'system.create': { label: 'System Created', badge: 'equity' },
@@ -429,7 +432,12 @@ function summarizeAuditDetails(action, details = {}) {
   const fieldLabels = {
     username: 'username',
     title: 'title',
-    fullName: 'name',
+    givenName: 'given name',
+    middleNames: 'middle name(s)',
+    familyName: 'surname',
+    suffix: 'suffix',
+    nameOrder: 'name order',
+    fullName: 'formatted name',
     displayName: 'name',
     role: 'role',
     country: 'country',
@@ -439,6 +447,19 @@ function summarizeAuditDetails(action, details = {}) {
     timeFormat: 'time format',
     defaultCurrency: 'currency',
   };
+
+  if (details.useSystemRegional) {
+    parts.push(
+      details.useSystemRegional.to
+        ? 'regional mode: Personal → System Defaults'
+        : 'regional mode: System Defaults → Personal'
+    );
+  }
+  if (details.isMononym) {
+    parts.push(
+      details.isMononym.to ? 'mononym: No → Yes' : 'mononym: Yes → No'
+    );
+  }
 
   for (const [key, label] of Object.entries(fieldLabels)) {
     if (details[key]) {
@@ -453,7 +474,20 @@ function summarizeAuditDetails(action, details = {}) {
     );
   }
   if (details.passwordChanged) {
-    parts.push('password reset');
+    if (details.selfService) {
+      const notes = [];
+      if (details.clearedDefaultPassword) notes.push('default password cleared');
+      if (Number(details.otherSessionsRevoked) > 0) {
+        notes.push(
+          `${details.otherSessionsRevoked} other session${details.otherSessionsRevoked === 1 ? '' : 's'} revoked`
+        );
+      }
+      parts.push(
+        notes.length ? `password changed (${notes.join('; ')})` : 'password changed by user'
+      );
+    } else {
+      parts.push('password reset');
+    }
   }
 
   return parts.length ? parts.join('; ') : '—';
@@ -700,11 +734,13 @@ els.myProfileForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     currentUser = data.user;
+    if (data.auditLogs) auditLogs = data.auditLogs;
     renderHeaderAndRoleAccess();
     if (isAdmin()) {
       const usersData = await api('/api/users');
       users = usersData.users || [];
       renderUsersTable();
+      renderAuditTrail();
     }
     showFeedback(`Profile updated to "${currentUser.formattedName}".`, 'ok');
   } catch (err) {
@@ -749,6 +785,10 @@ els.myPasswordForm.addEventListener('submit', async (e) => {
     if (data.user) {
       currentUser = data.user;
       renderHeaderAndRoleAccess();
+    }
+    if (data.auditLogs) {
+      auditLogs = data.auditLogs;
+      renderAuditTrail();
     }
     els.myPasswordForm.reset();
     showFeedback('Password updated. Other active sessions have been signed out.', 'ok');
@@ -796,6 +836,7 @@ els.myForm.addEventListener('submit', async (e) => {
     });
     currentUser = data.user;
     if (data.systemSettings) systemSettings = data.systemSettings;
+    if (data.auditLogs) auditLogs = data.auditLogs;
 
     renderHeaderAndRoleAccess();
     els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);

@@ -1354,7 +1354,129 @@ test('users can update their own display name and password without modifying use
     adminLogin.token
   );
   assert.equal(changed.user.hasDefaultPassword, false);
+  assert.equal(changed.clearedDefaultPassword, true);
   assert.equal(auth.getSessionUser(adminLogin.token).hasDefaultPassword, false);
+
+  db.close();
+});
+
+test('self-service My Settings changes (profile, regional, password) produce auditable diffs without leaking passwords', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const audit = createAuditLog(db);
+
+  const user = auth.createUser({
+    username: 'claire',
+    givenName: 'Claire',
+    familyName: 'Ng',
+    password: 'initialpassword',
+    role: 'user',
+    timezone: 'Australia/Sydney',
+  });
+
+  // 1. Profile change with diff + no-op produces empty diff
+  const profRes = auth.updateMyProfileWithDiff(user.id, {
+    title: 'Dr',
+    givenName: 'Claire',
+    middleNames: 'May',
+    familyName: 'Ng',
+    suffix: 'CPA',
+    isMononym: false,
+    nameOrder: 'given_first',
+  });
+  assert.deepEqual(profRes.changes.title, { from: '(none)', to: 'Dr' });
+  assert.deepEqual(profRes.changes.middleNames, { from: '(none)', to: 'May' });
+  assert.deepEqual(profRes.changes.suffix, { from: '(none)', to: 'CPA' });
+  assert.deepEqual(profRes.changes.fullName, { from: 'Claire Ng', to: 'Dr Claire May Ng CPA' });
+
+  const profNoop = auth.updateMyProfileWithDiff(user.id, {
+    title: 'Dr',
+    givenName: 'Claire',
+    middleNames: 'May',
+    familyName: 'Ng',
+    suffix: 'CPA',
+    isMononym: false,
+    nameOrder: 'given_first',
+  });
+  assert.deepEqual(profNoop.changes, {});
+
+  audit.record({
+    actor: user,
+    action: 'user.profile_update',
+    targetType: 'user',
+    targetId: profRes.user.id,
+    targetLabel: `${profRes.user.formattedName} (${profRes.user.username})`,
+    details: profRes.changes,
+  });
+
+  // 2. Regional settings change (personal override -> back to system defaults -> no-op)
+  const regRes = auth.updateUserRegionalSettingsWithDiff(user.id, {
+    useSystemRegional: false,
+    country: 'JP',
+    timezone: 'Asia/Tokyo',
+  });
+  assert.deepEqual(regRes.changes.country, { from: 'INTL', to: 'JP' });
+  assert.deepEqual(regRes.changes.timezone, { from: 'Australia/Sydney', to: 'Asia/Tokyo' });
+  assert.deepEqual(regRes.changes.defaultCurrency, { from: 'USD', to: 'JPY' });
+
+  const regNoop = auth.updateUserRegionalSettingsWithDiff(user.id, {
+    useSystemRegional: false,
+    country: 'JP',
+    timezone: 'Asia/Tokyo',
+  });
+  assert.deepEqual(regNoop.changes, {});
+
+  audit.record({
+    actor: profRes.user,
+    action: 'user.regional_update',
+    targetType: 'user',
+    targetId: regRes.user.id,
+    targetLabel: `${regRes.user.formattedName} (${regRes.user.username})`,
+    details: regRes.changes,
+  });
+
+  const regBack = auth.updateUserRegionalSettingsWithDiff(user.id, { useSystemRegional: true });
+  assert.deepEqual(regBack.changes.useSystemRegional, { from: false, to: true });
+  assert.deepEqual(regBack.changes.country, { from: 'JP', to: 'INTL' });
+
+  // 3. Password change records metadata without leaking passwords
+  const s1 = auth.login({ username: 'claire', password: 'initialpassword' });
+  auth.login({ username: 'claire', password: 'initialpassword' });
+  const pwRes = auth.changeMyPassword(
+    user.id,
+    { currentPassword: 'initialpassword', newPassword: 'supersecretpassword99' },
+    s1.token
+  );
+  assert.equal(pwRes.clearedDefaultPassword, false);
+  assert.equal(pwRes.otherSessionsRevoked, 1);
+
+  audit.record({
+    actor: regBack.user,
+    action: 'user.password_change',
+    targetType: 'user',
+    targetId: pwRes.user.id,
+    targetLabel: `${pwRes.user.formattedName} (${pwRes.user.username})`,
+    details: {
+      passwordChanged: true,
+      selfService: true,
+      clearedDefaultPassword: pwRes.clearedDefaultPassword,
+      otherSessionsRevoked: pwRes.otherSessionsRevoked,
+    },
+  });
+
+  const logs = audit.list({ targetType: 'user' });
+  assert.equal(logs.length, 3);
+  assert.deepEqual(
+    logs.map((l) => l.action),
+    ['user.password_change', 'user.regional_update', 'user.profile_update']
+  );
+  assert.equal(logs[0].details.passwordChanged, true);
+  assert.equal(logs[0].details.selfService, true);
+  assert.equal(logs[0].details.otherSessionsRevoked, 1);
+  assert.ok(!JSON.stringify(logs).includes('supersecretpassword99'));
+  assert.ok(!JSON.stringify(logs).includes('initialpassword'));
+  assert.match(logs[2].createdAt, /Z$/);
+  assert.equal(logs[2].actorTimezone, 'Australia/Sydney');
 
   db.close();
 });

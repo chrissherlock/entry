@@ -143,18 +143,68 @@ export function createApp(db) {
   });
 
   app.patch('/api/auth/me/regional', requireAuth, (req, res) => {
-    const user = auth.updateUserRegionalSettings(req.user.id, req.body ?? {});
-    res.json({ user, systemSettings: auth.getSystemSettings() });
+    const { user, changes } = auth.updateUserRegionalSettingsWithDiff(req.user.id, req.body ?? {});
+
+    if (Object.keys(changes).length > 0) {
+      audit.record({
+        actor: req.user,
+        action: 'user.regional_update',
+        targetType: 'user',
+        targetId: user.id,
+        targetLabel: `${user.formattedName} (${user.username})`,
+        details: changes,
+      });
+    }
+
+    res.json({
+      user,
+      systemSettings: auth.getSystemSettings(),
+      ...(req.user.role === 'admin' ? { auditLogs: audit.list({ limit: 100 }) } : {}),
+    });
   });
 
   app.patch('/api/auth/me/profile', requireAuth, (req, res) => {
-    const user = auth.updateMyProfile(req.user.id, req.body ?? {});
-    res.json({ user });
+    const { user, changes } = auth.updateMyProfileWithDiff(req.user.id, req.body ?? {});
+
+    if (Object.keys(changes).length > 0) {
+      audit.record({
+        actor: req.user,
+        action: 'user.profile_update',
+        targetType: 'user',
+        targetId: user.id,
+        targetLabel: `${user.formattedName} (${user.username})`,
+        details: changes,
+      });
+    }
+
+    res.json({
+      user,
+      ...(req.user.role === 'admin' ? { auditLogs: audit.list({ limit: 100 }) } : {}),
+    });
   });
 
   app.post('/api/auth/me/password', requireAuth, (req, res) => {
     const result = auth.changeMyPassword(req.user.id, req.body ?? {}, getSessionToken(req));
-    res.json(result);
+
+    audit.record({
+      actor: req.user,
+      action: 'user.password_change',
+      targetType: 'user',
+      targetId: result.user.id,
+      targetLabel: `${result.user.formattedName} (${result.user.username})`,
+      details: {
+        passwordChanged: true,
+        selfService: true,
+        clearedDefaultPassword: result.clearedDefaultPassword,
+        otherSessionsRevoked: result.otherSessionsRevoked,
+      },
+    });
+
+    res.json({
+      ok: result.ok,
+      user: result.user,
+      ...(req.user.role === 'admin' ? { auditLogs: audit.list({ limit: 100 }) } : {}),
+    });
   });
 
   /* ---------------- System Settings, User Management & Audit Routes (Admin Only) ---------------- */
@@ -234,7 +284,7 @@ export function createApp(db) {
         action,
         targetType: 'user',
         targetId: updated.id,
-        targetLabel: `${updated.displayName} (${updated.username})`,
+        targetLabel: `${updated.formattedName} (${updated.username})`,
         details: changes,
       });
     }

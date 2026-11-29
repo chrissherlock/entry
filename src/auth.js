@@ -671,12 +671,7 @@ export function createAuth(db) {
     if (nextUsername !== existing.username) {
       changes.username = { from: existing.username, to: nextUsername };
     }
-    if (nextName.title !== existing.title) {
-      changes.title = { from: existing.title || '(none)', to: nextName.title || '(none)' };
-    }
-    if (nextFormattedName !== existing.formattedName) {
-      changes.fullName = { from: existing.formattedName, to: nextFormattedName };
-    }
+    Object.assign(changes, diffStructuredName(existing, nextName, nextFormattedName));
     if (nextRole !== existing.role) {
       changes.role = { from: existing.role, to: nextRole };
     }
@@ -838,7 +833,45 @@ export function createAuth(db) {
     };
   }
 
-  function updateUserRegionalSettings(userId, updates = {}) {
+  function diffStructuredName(existing, nextName, nextFormattedName) {
+    const changes = {};
+    if (nextName.title !== existing.title) {
+      changes.title = { from: existing.title || '(none)', to: nextName.title || '(none)' };
+    }
+    if (nextName.givenName !== existing.givenName) {
+      changes.givenName = {
+        from: existing.givenName || '(none)',
+        to: nextName.givenName || '(none)',
+      };
+    }
+    if (nextName.middleNames !== existing.middleNames) {
+      changes.middleNames = {
+        from: existing.middleNames || '(none)',
+        to: nextName.middleNames || '(none)',
+      };
+    }
+    if (nextName.familyName !== existing.familyName) {
+      changes.familyName = {
+        from: existing.familyName || '(none)',
+        to: nextName.familyName || '(none)',
+      };
+    }
+    if (nextName.suffix !== existing.suffix) {
+      changes.suffix = { from: existing.suffix || '(none)', to: nextName.suffix || '(none)' };
+    }
+    if (Boolean(nextName.isMononym) !== Boolean(existing.isMononym)) {
+      changes.isMononym = { from: Boolean(existing.isMononym), to: Boolean(nextName.isMononym) };
+    }
+    if (nextName.nameOrder !== existing.nameOrder) {
+      changes.nameOrder = { from: existing.nameOrder, to: nextName.nameOrder };
+    }
+    if (nextFormattedName !== existing.formattedName) {
+      changes.fullName = { from: existing.formattedName, to: nextFormattedName };
+    }
+    return changes;
+  }
+
+  function updateUserRegionalSettingsWithDiff(userId, updates = {}) {
     const id = Number(userId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid user ID.');
@@ -849,8 +882,27 @@ export function createAuth(db) {
       throw new LedgerError('User not found.', 404);
     }
 
+    const existing = resolveUserRow(existingRow);
+    const changes = {};
+
     if (updates.useSystemRegional === true) {
       const sys = getSystemSettings();
+      if (!existing.useSystemRegional) {
+        changes.useSystemRegional = { from: false, to: true };
+      }
+      for (const key of [
+        'country',
+        'timezone',
+        'locale',
+        'dateFormat',
+        'timeFormat',
+        'defaultCurrency',
+      ]) {
+        if (sys[key] !== existing[key]) {
+          changes[key] = { from: existing[key], to: sys[key] };
+        }
+      }
+
       db.prepare(`
         UPDATE users
         SET use_system_regional = 1, country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?
@@ -864,11 +916,25 @@ export function createAuth(db) {
         sys.defaultCurrency,
         id
       );
-      return resolveUserRow(selectUserById.get(id));
+      return { user: resolveUserRow(selectUserById.get(id)), changes };
     }
 
-    const existing = resolveUserRow(existingRow);
     const next = computeRegionalValues(existing, updates);
+    if (existing.useSystemRegional) {
+      changes.useSystemRegional = { from: true, to: false };
+    }
+    for (const key of [
+      'country',
+      'timezone',
+      'locale',
+      'dateFormat',
+      'timeFormat',
+      'defaultCurrency',
+    ]) {
+      if (next[key] !== existing[key]) {
+        changes[key] = { from: existing[key], to: next[key] };
+      }
+    }
 
     db.prepare(`
       UPDATE users
@@ -884,10 +950,14 @@ export function createAuth(db) {
       id
     );
 
-    return resolveUserRow(selectUserById.get(id));
+    return { user: resolveUserRow(selectUserById.get(id)), changes };
   }
 
-  function updateMyProfile(userId, updates = {}) {
+  function updateUserRegionalSettings(userId, updates = {}) {
+    return updateUserRegionalSettingsWithDiff(userId, updates).user;
+  }
+
+  function updateMyProfileWithDiff(userId, updates = {}) {
     const id = Number(userId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid user ID.');
@@ -916,6 +986,7 @@ export function createAuth(db) {
       fallbackUsername: existing.username,
     });
     const formatted = formatPersonalName({ ...nextName, fallbackUsername: existing.username });
+    const changes = diffStructuredName(existing, nextName, formatted);
 
     db.prepare(`
       UPDATE users
@@ -933,7 +1004,11 @@ export function createAuth(db) {
       formatted,
       id
     );
-    return resolveUserRow(selectUserById.get(id));
+    return { user: resolveUserRow(selectUserById.get(id)), changes };
+  }
+
+  function updateMyProfile(userId, updates = {}) {
+    return updateMyProfileWithDiff(userId, updates).user;
   }
 
   function changeMyPassword(userId, { currentPassword, newPassword } = {}, currentRawToken = '') {
@@ -948,7 +1023,9 @@ export function createAuth(db) {
     validatePassword(newPassword);
 
     const row = db
-      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE id = ?')
+      .prepare(
+        'SELECT id, password_hash AS passwordHash, has_default_password AS hasDefaultPassword FROM users WHERE id = ?'
+      )
       .get(id);
     if (!row) {
       throw new LedgerError('User not found.', 404);
@@ -958,6 +1035,9 @@ export function createAuth(db) {
       throw new LedgerError('Current password is incorrect.', 401);
     }
 
+    const clearedDefaultPassword = Boolean(row.hasDefaultPassword);
+    let otherSessionsRevoked = 0;
+
     const nextHash = hashPassword(newPassword);
     db.exec('BEGIN IMMEDIATE;');
     try {
@@ -966,10 +1046,10 @@ export function createAuth(db) {
         id
       );
       if (currentRawToken) {
-        db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(
-          id,
-          hashToken(currentRawToken)
-        );
+        const delInfo = db
+          .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?')
+          .run(id, hashToken(currentRawToken));
+        otherSessionsRevoked = Number(delInfo?.changes || 0);
       }
       db.exec('COMMIT;');
     } catch (err) {
@@ -977,7 +1057,12 @@ export function createAuth(db) {
       throw err;
     }
 
-    return { ok: true, user: resolveUserRow(selectUserById.get(id)) };
+    return {
+      ok: true,
+      user: resolveUserRow(selectUserById.get(id)),
+      clearedDefaultPassword,
+      otherSessionsRevoked,
+    };
   }
 
   return {
@@ -993,7 +1078,9 @@ export function createAuth(db) {
     getSystemSettings,
     updateSystemSettingsWithDiff,
     updateUserRegionalSettings,
+    updateUserRegionalSettingsWithDiff,
     updateMyProfile,
+    updateMyProfileWithDiff,
     changeMyPassword,
   };
 }
