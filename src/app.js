@@ -535,6 +535,20 @@ export function createApp(db) {
   });
 
   app.post(
+    '/api/expenses/itemized',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const entry = ledger.createItemizedExpense(req.body ?? {}, ledgerId, req.user);
+      res.status(201).json({
+        entry,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
+
+  app.post(
     '/api/journal-entries/:id/void',
     requireAuth,
     requirePermission('journal.void'),

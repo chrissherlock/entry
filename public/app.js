@@ -63,6 +63,10 @@ let customLines = [
   { accountId: '', memo: '', debit: '', credit: '' },
   { accountId: '', memo: '', debit: '', credit: '' },
 ];
+let receiptItemsDraft = [
+  { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+  { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+];
 
 const els = {
   // Auth screen
@@ -100,12 +104,24 @@ const els = {
   txModeBtns: document.querySelectorAll('[data-tx-mode]'),
   quickTxForm: document.getElementById('quick-tx-form'),
   txDate: document.getElementById('tx-date'),
+  txAmountWrap: document.getElementById('tx-amount-wrap'),
   txAmount: document.getElementById('tx-amount'),
+  txMerchantWrap: document.getElementById('tx-merchant-wrap'),
+  txMerchant: document.getElementById('tx-merchant'),
+  txReceiptNoWrap: document.getElementById('tx-receipt-no-wrap'),
+  txReceiptNumber: document.getElementById('tx-receipt-number'),
   txDescription: document.getElementById('tx-description'),
+  txDebitWrap: document.getElementById('tx-debit-wrap'),
   txDebitLabel: document.getElementById('tx-debit-label'),
   txCreditLabel: document.getElementById('tx-credit-label'),
   txDebitAccount: document.getElementById('tx-debit-account'),
   txCreditAccount: document.getElementById('tx-credit-account'),
+  txItemizeWrap: document.getElementById('tx-itemize-wrap'),
+  txItemizeToggle: document.getElementById('tx-itemize-toggle'),
+  receiptItemsSection: document.getElementById('receipt-items-section'),
+  receiptItemsTbody: document.getElementById('receipt-items-tbody'),
+  addReceiptItemBtn: document.getElementById('add-receipt-item-btn'),
+  receiptItemsTotal: document.getElementById('receipt-items-total'),
   quickTxPreviewText: document.getElementById('quick-tx-preview-text'),
   quickTxSubmit: document.getElementById('quick-tx-submit'),
   quickTxReset: document.getElementById('quick-tx-reset'),
@@ -421,14 +437,173 @@ function renderSummary() {
 
 /* ---------------- Transactions Tab ---------------- */
 
+function isItemizedExpenseMode() {
+  return currentTxMode === 'expense' && Boolean(els.txItemizeToggle?.checked);
+}
+
+function defaultExpenseAccountId() {
+  const acc = state.accounts.find((a) => !a.isSystem && a.type === 'expense');
+  return acc ? String(acc.id) : '';
+}
+
+function renderReceiptItemsRows() {
+  if (!els.receiptItemsTbody) return;
+  const fallbackAccId = defaultExpenseAccountId();
+  els.receiptItemsTbody.innerHTML = receiptItemsDraft
+    .map((item, idx) => {
+      const selectedAccId = item.accountId || fallbackAccId;
+      if (!item.accountId && fallbackAccId) {
+        receiptItemsDraft[idx].accountId = fallbackAccId;
+      }
+      return `
+        <tr data-receipt-idx="${idx}">
+          <td>
+            <input
+              type="text"
+              class="memo-input"
+              data-receipt-field="itemName"
+              maxlength="150"
+              value="${escapeHtml(item.itemName)}"
+              placeholder="e.g. Milk, Lightbulbs"
+              aria-label="Item ${idx + 1} name"
+            />
+          </td>
+          <td>
+            <select
+              class="line-account-select"
+              data-receipt-field="accountId"
+              aria-label="Account for item ${idx + 1}"
+            >
+              ${buildGroupedAccountOptions(['expense', 'asset'], selectedAccId)}
+            </select>
+          </td>
+          <td>
+            <input
+              type="number"
+              min="0.0001"
+              step="any"
+              class="qty-input"
+              data-receipt-field="quantity"
+              value="${escapeHtml(item.quantity)}"
+              aria-label="Quantity for item ${idx + 1}"
+            />
+          </td>
+          <td class="num">
+            <input
+              type="text"
+              inputmode="decimal"
+              class="amount-input"
+              data-receipt-field="unitPrice"
+              value="${escapeHtml(item.unitPrice)}"
+              placeholder="0.00"
+              aria-label="Unit price for item ${idx + 1}"
+            />
+          </td>
+          <td class="num money" data-receipt-line-total="${idx}">—</td>
+          <td class="num">
+            <button
+              type="button"
+              class="btn-danger-sm"
+              data-remove-receipt-item="${idx}"
+              ${receiptItemsDraft.length <= 1 ? 'disabled' : ''}
+              title="Remove item"
+            >&times;</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+  updateReceiptItemsTotals();
+}
+
+function updateReceiptItemsTotals() {
+  let totalCents = 0;
+  let hasError = false;
+  const buckets = new Map(); // accountId -> cents
+
+  receiptItemsDraft.forEach((item, idx) => {
+    const qty = Number(item.quantity);
+    const parsedPrice = parseInputToCents(item.unitPrice);
+    const cell = els.receiptItemsTbody?.querySelector(`td[data-receipt-line-total="${idx}"]`);
+    const priceInput = els.receiptItemsTbody?.querySelector(
+      `tr[data-receipt-idx="${idx}"] input[data-receipt-field="unitPrice"]`
+    );
+
+    const hasInput = item.itemName.trim() || item.unitPrice.trim();
+    const validQty = Number.isFinite(qty) && qty > 0;
+    const validPrice = parsedPrice.valid;
+
+    if (priceInput) priceInput.classList.toggle('invalid', !validPrice);
+
+    if (!hasInput) {
+      if (cell) cell.textContent = '—';
+      return;
+    }
+    if (!validQty || !validPrice || parsedPrice.cents === 0) {
+      hasError = true;
+      if (cell) cell.textContent = !validPrice || !validQty ? 'Invalid' : '—';
+      return;
+    }
+
+    const lineCents = Math.round(parsedPrice.cents * qty);
+    totalCents += lineCents;
+    if (cell) cell.textContent = formatCents(lineCents);
+
+    const accId = Number(item.accountId);
+    if (accId) {
+      buckets.set(accId, (buckets.get(accId) || 0) + lineCents);
+    }
+  });
+
+  if (els.receiptItemsTotal) {
+    els.receiptItemsTotal.textContent = formatCents(totalCents);
+  }
+
+  if (!isItemizedExpenseMode()) return;
+
+  if (hasError) {
+    els.quickTxPreviewText.textContent = 'Fix highlighted item quantities or prices to preview';
+    return;
+  }
+  if (totalCents <= 0 || buckets.size === 0) {
+    els.quickTxPreviewText.textContent =
+      'Add receipt items above to preview auto-grouped debits and single payment credit';
+    return;
+  }
+
+  const crAcc = state.accounts.find((a) => String(a.id) === els.txCreditAccount.value);
+  const crLabel = crAcc ? `${crAcc.code} ${crAcc.name}` : 'Paid From';
+
+  const drBits = [];
+  for (const [accId, cents] of buckets.entries()) {
+    if (cents === 0) continue;
+    const acc = state.accounts.find((a) => a.id === accId);
+    const label = acc ? `${acc.code} ${acc.name}` : `Account #${accId}`;
+    drBits.push(cents > 0 ? `DR ${label} ${formatCents(cents)}` : `CR ${label} ${formatCents(-cents)}`);
+  }
+
+  els.quickTxPreviewText.textContent = `${drBits.join(' + ')}  /  CR ${crLabel} ${formatCents(totalCents)}`;
+}
+
 function renderQuickTxForm() {
   if (currentTxMode === 'custom') return;
   const cfg = QUICK_MODE_CONFIG[currentTxMode];
+  const isExpense = currentTxMode === 'expense';
+  const itemized = isItemizedExpenseMode();
+
+  els.txMerchantWrap?.classList.toggle('hidden', !isExpense);
+  els.txReceiptNoWrap?.classList.toggle('hidden', !isExpense);
+  els.txItemizeWrap?.classList.toggle('hidden', !isExpense);
+  els.txAmountWrap?.classList.toggle('hidden', itemized);
+  els.txDebitWrap?.classList.toggle('hidden', itemized);
+  els.receiptItemsSection?.classList.toggle('hidden', !itemized);
 
   els.txDebitLabel.textContent = cfg.debitLabel;
   els.txCreditLabel.textContent = cfg.creditLabel;
-  els.txDescription.placeholder = cfg.placeholder;
-  els.quickTxSubmit.textContent = cfg.submitText;
+  els.txDescription.placeholder = itemized
+    ? 'e.g. Weekly grocery shop (optional if Merchant entered)'
+    : cfg.placeholder;
+  els.quickTxSubmit.textContent = itemized ? 'Record Itemized Expense' : cfg.submitText;
 
   const prevDebit = els.txDebitAccount.value;
   const prevCredit = els.txCreditAccount.value;
@@ -449,22 +624,30 @@ function renderQuickTxForm() {
   if (
     !creditAcc ||
     !cfg.creditPreferred.includes(creditAcc.type) ||
-    els.txCreditAccount.value === els.txDebitAccount.value
+    (!itemized && els.txCreditAccount.value === els.txDebitAccount.value)
   ) {
     const defCredit =
       state.accounts.find(
         (a) =>
           !a.isSystem &&
           cfg.creditPreferred.includes(a.type) &&
-          String(a.id) !== els.txDebitAccount.value
+          (itemized || String(a.id) !== els.txDebitAccount.value)
       ) || state.accounts.find((a) => !a.isSystem && String(a.id) !== els.txDebitAccount.value);
     if (defCredit) els.txCreditAccount.value = String(defCredit.id);
   }
 
-  updateQuickTxPreview();
+  if (itemized) {
+    renderReceiptItemsRows();
+  } else {
+    updateQuickTxPreview();
+  }
 }
 
 function updateQuickTxPreview() {
+  if (isItemizedExpenseMode()) {
+    updateReceiptItemsTotals();
+    return;
+  }
   const parsed = parseInputToCents(els.txAmount.value);
   els.txAmount.classList.toggle('invalid', !parsed.valid || parsed.cents < 0);
 
@@ -668,6 +851,59 @@ function renderEntryCard(entry) {
       ? ` · Author local: ${recordedLocal.replace('T', ' ')} (${recordedTz})`
       : ` (${recordedTz}${recordedTzName})`;
 
+  const merchantBits = [];
+  if (entry.merchant) merchantBits.push(entry.merchant);
+  if (entry.receiptNumber) merchantBits.push(`Receipt #${entry.receiptNumber}`);
+  const merchantBadgeHtml = merchantBits.length
+    ? `<span class="badge badge-system">${escapeHtml(merchantBits.join(' · '))}</span>`
+    : '';
+
+  let receiptDetailsHtml = '';
+  if (Array.isArray(entry.receiptItems) && entry.receiptItems.length > 0) {
+    const receiptTotalCents = entry.receiptItems.reduce((s, it) => s + it.lineTotalCents, 0);
+    const itemRows = entry.receiptItems
+      .map(
+        (it) => `
+        <tr>
+          <td>
+            <strong>${escapeHtml(it.itemName)}</strong>
+            ${it.notes ? `<span class="muted"> — ${escapeHtml(it.notes)}</span>` : ''}
+          </td>
+          <td>
+            <span class="code">${escapeHtml(it.accountCode)}</span> ${escapeHtml(it.accountName)}
+          </td>
+          <td class="num code">${escapeHtml(String(it.quantity))}</td>
+          <td class="num money">${formatCents(it.unitPriceCents)}</td>
+          <td class="num money"><strong>${formatCents(it.lineTotalCents)}</strong></td>
+        </tr>
+      `
+      )
+      .join('');
+    receiptDetailsHtml = `
+      <details class="receipt-details">
+        <summary>
+          Receipt Breakdown (${entry.receiptItems.length} item${entry.receiptItems.length === 1 ? '' : 's'} · ${formatCents(receiptTotalCents)})
+        </summary>
+        <div class="receipt-details-body">
+          <div class="table-wrap" style="border: none; border-radius: 0;">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Account</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Unit Price</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>${itemRows}</tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    `;
+  }
+
   return `
     <article class="${cardClasses.join(' ')}">
       <div class="journal-entry-head">
@@ -677,6 +913,7 @@ function renderEntryCard(entry) {
           <span class="code" title="UTC: ${escapeHtml(entry.entryDate)}">${escapeHtml(formattedEntryDate)}</span>
           &nbsp;&middot;&nbsp;
           <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
+          ${merchantBadgeHtml}
           <span class="entry-posted-at" title="${escapeHtml(stampTooltip)}">
             &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)} by <strong>${escapeHtml(authorLabel)}</strong>${escapeHtml(originSuffix)}
           </span>
@@ -710,6 +947,7 @@ function renderEntryCard(entry) {
           </tfoot>
         </table>
       </div>
+      ${receiptDetailsHtml}
     </article>
   `;
 }
@@ -963,10 +1201,13 @@ function renderJournalLedger() {
       const haystack = [
         `#${entry.id}`,
         entry.description,
+        entry.merchant || '',
+        entry.receiptNumber || '',
         entry.voidReason || '',
         entry.createdBy?.username || '',
         entry.createdBy?.displayName || '',
         ...entry.lines.flatMap((l) => [l.accountCode, l.accountName, l.memo || '']),
+        ...(entry.receiptItems || []).flatMap((it) => [it.itemName, it.notes || '']),
       ]
         .join(' ')
         .toLowerCase();
@@ -1021,10 +1262,13 @@ function renderAccountLedgerTable() {
       const hay = [
         `#${row.entryId}`,
         row.description,
+        row.merchant || '',
+        row.receiptNumber || '',
         row.memo,
         row.counterpartySummary,
         row.voidReason,
         row.createdBy?.username || '',
+        ...(row.receiptItems || []).flatMap((it) => [it.itemName, it.notes || '']),
       ]
         .join(' ')
         .toLowerCase();
@@ -1073,6 +1317,8 @@ function renderAccountLedgerTable() {
     const voidedTag = row.isVoided ? ' <span class="badge badge-expense">Voided</span>' : '';
 
     const subBits = [];
+    if (row.merchant) subBits.push(row.merchant);
+    if (row.receiptNumber) subBits.push(`Receipt #${row.receiptNumber}`);
     if (row.counterpartySummary && row.counterpartySummary !== '—') {
       subBits.push(`Offset: ${row.counterpartySummary}`);
     }
@@ -1085,6 +1331,31 @@ function renderAccountLedgerTable() {
       subBits.push(
         `Reverses #${row.reversesEntryId}${row.voidReason ? ` (${row.voidReason})` : ''}`
       );
+    }
+
+    let alReceiptHtml = '';
+    if (Array.isArray(row.receiptItems) && row.receiptItems.length > 0) {
+      const itemsLi = row.receiptItems
+        .map((it) => {
+          const isMatch = it.accountId === acc.id;
+          const qtyBit = it.quantity !== 1 ? `${it.quantity} × ` : '';
+          return `
+            <li class="${isMatch ? 'al-receipt-match' : ''}">
+              <span>
+                ${escapeHtml(qtyBit)}${escapeHtml(it.itemName)}
+                <span class="muted">(${escapeHtml(it.accountCode)} ${escapeHtml(it.accountName)})</span>
+              </span>
+              <span class="money">${formatCents(it.lineTotalCents)}</span>
+            </li>
+          `;
+        })
+        .join('');
+      alReceiptHtml = `
+        <details class="al-receipt-details">
+          <summary>Receipt (${row.receiptItems.length} item${row.receiptItems.length === 1 ? '' : 's'})</summary>
+          <ul class="al-receipt-list">${itemsLi}</ul>
+        </details>
+      `;
     }
 
     const actionCell =
@@ -1101,6 +1372,7 @@ function renderAccountLedgerTable() {
         <td>
           <div class="al-entry-desc"><strong>${escapeHtml(row.description)}</strong></div>
           ${subBits.length ? `<div class="al-entry-sub">${escapeHtml(subBits.join(' · '))}</div>` : ''}
+          ${alReceiptHtml}
         </td>
         <td>
           <span class="badge badge-${typeBadgeClass}">${escapeHtml(row.entryType)}</span>${voidedTag}
@@ -1196,7 +1468,14 @@ function activateTab(tabName) {
 
 function resetLocalFormsForSystemSwitch() {
   els.txAmount.value = '';
+  if (els.txMerchant) els.txMerchant.value = '';
+  if (els.txReceiptNumber) els.txReceiptNumber.value = '';
   els.txDescription.value = '';
+  if (els.txItemizeToggle) els.txItemizeToggle.checked = false;
+  receiptItemsDraft = [
+    { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+    { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+  ];
   els.txDebitAccount.value = '';
   els.txCreditAccount.value = '';
   els.customDescription.value = '';
@@ -1295,12 +1574,150 @@ els.txCreditAccount.addEventListener('change', updateQuickTxPreview);
 
 els.quickTxReset.addEventListener('click', () => {
   els.txAmount.value = '';
+  if (els.txMerchant) els.txMerchant.value = '';
+  if (els.txReceiptNumber) els.txReceiptNumber.value = '';
   els.txDescription.value = '';
-  updateQuickTxPreview();
+  receiptItemsDraft = [
+    { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+    { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+  ];
+  if (isItemizedExpenseMode()) {
+    renderReceiptItemsRows();
+  } else {
+    updateQuickTxPreview();
+  }
+});
+
+els.txItemizeToggle?.addEventListener('change', () => {
+  renderQuickTxForm();
+});
+
+els.receiptItemsTbody?.addEventListener('input', (e) => {
+  const row = e.target.closest('tr[data-receipt-idx]');
+  if (!row) return;
+  const idx = Number(row.dataset.receiptIdx);
+  const field = e.target.dataset.receiptField;
+  if (!field) return;
+  receiptItemsDraft[idx][field] = e.target.value;
+  updateReceiptItemsTotals();
+});
+
+els.receiptItemsTbody?.addEventListener('change', (e) => {
+  const row = e.target.closest('tr[data-receipt-idx]');
+  if (!row) return;
+  const idx = Number(row.dataset.receiptIdx);
+  const field = e.target.dataset.receiptField;
+  if (!field) return;
+  receiptItemsDraft[idx][field] = e.target.value;
+  updateReceiptItemsTotals();
+});
+
+els.receiptItemsTbody?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-remove-receipt-item]');
+  if (!btn || receiptItemsDraft.length <= 1) return;
+  const idx = Number(btn.dataset.removeReceiptItem);
+  receiptItemsDraft.splice(idx, 1);
+  renderReceiptItemsRows();
+});
+
+els.addReceiptItemBtn?.addEventListener('click', () => {
+  const lastAcc =
+    receiptItemsDraft[receiptItemsDraft.length - 1]?.accountId || defaultExpenseAccountId();
+  receiptItemsDraft.push({ itemName: '', accountId: lastAcc, quantity: '1', unitPrice: '' });
+  renderReceiptItemsRows();
+  const lastInput = els.receiptItemsTbody.querySelector(
+    'tr:last-child input[data-receipt-field="itemName"]'
+  );
+  if (lastInput) lastInput.focus();
 });
 
 els.quickTxForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+
+  const merchant = currentTxMode === 'expense' ? (els.txMerchant?.value || '').trim() : '';
+  const receiptNumber =
+    currentTxMode === 'expense' ? (els.txReceiptNumber?.value || '').trim() : '';
+
+  if (isItemizedExpenseMode()) {
+    const paidFromAccountId = Number(els.txCreditAccount.value);
+    if (!paidFromAccountId) {
+      showToast('Select a "Paid From" account.', 'err');
+      return;
+    }
+
+    const items = [];
+    for (let i = 0; i < receiptItemsDraft.length; i++) {
+      const raw = receiptItemsDraft[i];
+      const hasAny = raw.itemName.trim() || raw.unitPrice.trim();
+      if (!hasAny) continue;
+
+      if (!raw.itemName.trim()) {
+        showToast(`Item #${i + 1}: enter an item name.`, 'err');
+        return;
+      }
+      const qty = Number(raw.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        showToast(`Item #${i + 1} ("${raw.itemName.trim()}"): quantity must be greater than 0.`, 'err');
+        return;
+      }
+      const parsedPrice = parseInputToCents(raw.unitPrice);
+      if (!parsedPrice.valid || parsedPrice.cents === 0) {
+        showToast(
+          `Item #${i + 1} ("${raw.itemName.trim()}"): enter a valid non-zero unit price.`,
+          'err'
+        );
+        return;
+      }
+      const accountId = Number(raw.accountId);
+      if (!accountId) {
+        showToast(`Item #${i + 1} ("${raw.itemName.trim()}"): select a category account.`, 'err');
+        return;
+      }
+      items.push({
+        itemName: raw.itemName.trim(),
+        accountId,
+        quantity: qty,
+        unitPriceCents: parsedPrice.cents,
+        lineTotalCents: Math.round(parsedPrice.cents * qty),
+      });
+    }
+
+    if (!items.length) {
+      showToast('Add at least one item to the receipt.', 'err');
+      return;
+    }
+
+    const description = els.txDescription.value.trim() || merchant || 'Itemized Receipt';
+    try {
+      const data = await api(ledgerUrl('/api/expenses/itemized'), {
+        method: 'POST',
+        body: JSON.stringify({
+          entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
+          merchant,
+          receiptNumber,
+          description,
+          paidFromAccountId,
+          items,
+        }),
+      });
+      state = data;
+      if (els.txMerchant) els.txMerchant.value = '';
+      if (els.txReceiptNumber) els.txReceiptNumber.value = '';
+      els.txDescription.value = '';
+      receiptItemsDraft = [
+        { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+        { itemName: '', accountId: '', quantity: '1', unitPrice: '' },
+      ];
+      renderAll();
+      showToast(
+        `Recorded itemized receipt "${description}" (${items.length} item${items.length === 1 ? '' : 's'}, ${formatCents(data.entry.totalDebitCents)}).`,
+        'ok'
+      );
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+    return;
+  }
 
   const parsed = parseInputToCents(els.txAmount.value);
   if (!parsed.valid || parsed.cents <= 0) {
@@ -1308,7 +1725,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  const description = els.txDescription.value.trim();
+  const description = els.txDescription.value.trim() || merchant;
   if (!description) {
     showToast('Enter a description for the transaction.', 'err');
     return;
@@ -1331,6 +1748,8 @@ els.quickTxForm.addEventListener('submit', async (e) => {
       body: JSON.stringify({
         entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
         description,
+        merchant,
+        receiptNumber,
         lines: [
           { accountId: debitAccountId, debitCents: parsed.cents, creditCents: 0 },
           { accountId: creditAccountId, debitCents: 0, creditCents: parsed.cents },
@@ -1339,6 +1758,8 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     });
     state = data;
     els.txAmount.value = '';
+    if (els.txMerchant) els.txMerchant.value = '';
+    if (els.txReceiptNumber) els.txReceiptNumber.value = '';
     els.txDescription.value = '';
     renderAll();
     showToast(`Recorded "${description}" (${formatCents(parsed.cents)}).`, 'ok');

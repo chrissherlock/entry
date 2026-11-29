@@ -1030,6 +1030,39 @@ export function createLedger(db) {
     return getOpeningBalances(savedLedgerId);
   }
 
+  const selectReceiptItemsByEntry = db.prepare(`
+    SELECT
+      ri.id,
+      ri.account_id AS accountId,
+      a.code AS accountCode,
+      a.name AS accountName,
+      a.type AS accountType,
+      ri.item_name AS itemName,
+      ri.quantity,
+      ri.unit_price_cents AS unitPriceCents,
+      ri.line_total_cents AS lineTotalCents,
+      ri.notes
+    FROM receipt_items ri
+    JOIN accounts a ON a.id = ri.account_id
+    WHERE ri.entry_id = ?
+    ORDER BY ri.id ASC
+  `);
+
+  function getReceiptItemsForEntry(entryId) {
+    return selectReceiptItemsByEntry.all(entryId).map((item) => ({
+      id: Number(item.id),
+      accountId: Number(item.accountId),
+      accountCode: item.accountCode,
+      accountName: item.accountName,
+      accountType: item.accountType,
+      itemName: item.itemName,
+      quantity: Number(item.quantity),
+      unitPriceCents: Number(item.unitPriceCents),
+      lineTotalCents: Number(item.lineTotalCents),
+      notes: item.notes || '',
+    }));
+  }
+
   function getJournalEntryById(entryId, ledgerId) {
     const ledger = resolveLedger(ledgerId);
     const entry = db
@@ -1039,6 +1072,8 @@ export function createLedger(db) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.merchant,
+          je.receipt_number AS receiptNumber,
           je.reverses_entry_id AS reversesEntryId,
           je.voided_by_entry_id AS voidedByEntryId,
           je.void_reason AS voidReason,
@@ -1090,12 +1125,15 @@ export function createLedger(db) {
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
     const voidedByEntryId = entry.voidedByEntryId !== null ? Number(entry.voidedByEntryId) : null;
+    const receiptItems = getReceiptItemsForEntry(entry.id);
 
     return {
       id: Number(entry.id),
       entryDate: normalizeUtcTimestamp(entry.entryDate),
       description: entry.description,
       entryType: entry.entryType,
+      merchant: entry.merchant || '',
+      receiptNumber: entry.receiptNumber || '',
       reversesEntryId,
       voidedByEntryId,
       isVoided: voidedByEntryId !== null,
@@ -1105,15 +1143,26 @@ export function createLedger(db) {
       totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
       totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
       lines,
+      receiptItems,
     };
   }
 
-  function createJournalEntry({ entryDate, description, lines = [] }, ledgerId, actor = null) {
+  function createJournalEntry(
+    { entryDate, description, merchant = '', receiptNumber = '', lines = [] },
+    ledgerId,
+    actor = null
+  ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new LedgerError('Permission "journal.create" is required to post journal entries.', 403);
     }
     const validDate = validateDate(entryDate);
-    const cleanDescription = typeof description === 'string' ? description.trim() : '';
+    const cleanMerchant = typeof merchant === 'string' ? merchant.trim().slice(0, 120) : '';
+    const cleanReceiptNumber =
+      typeof receiptNumber === 'string' ? receiptNumber.trim().slice(0, 60) : '';
+    const cleanDescription =
+      typeof description === 'string' && description.trim()
+        ? description.trim()
+        : cleanMerchant;
 
     if (!cleanDescription || cleanDescription.length > 200) {
       throw new LedgerError('Description is required (1–200 characters).');
@@ -1190,12 +1239,14 @@ export function createLedger(db) {
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?, ?, ?, ?)"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, merchant, receipt_number, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .run(
           ledger.id,
           validDate,
           cleanDescription,
+          cleanMerchant,
+          cleanReceiptNumber,
           resolvedActor.id,
           resolvedActor.username,
           localStamp.timezone,
@@ -1216,6 +1267,225 @@ export function createLedger(db) {
       // Verify double-entry balance inside the same database transaction before commit
       verifyEntryBalancedInDb(newEntryId);
 
+      return { entryId: newEntryId, resolvedLedgerId: ledger.id };
+    });
+
+    return getJournalEntryById(entryId, resolvedLedgerId);
+  }
+
+  function createItemizedExpense(
+    {
+      entryDate,
+      merchant = '',
+      receiptNumber = '',
+      description = '',
+      paidFromAccountId,
+      items = [],
+    } = {},
+    ledgerId,
+    actor = null
+  ) {
+    if (actor && !actorHasPermission(actor, 'journal.create')) {
+      throw new LedgerError('Permission "journal.create" is required to post journal entries.', 403);
+    }
+
+    const validDate = validateDate(entryDate);
+    const cleanMerchant = typeof merchant === 'string' ? merchant.trim().slice(0, 120) : '';
+    const cleanReceiptNumber =
+      typeof receiptNumber === 'string' ? receiptNumber.trim().slice(0, 60) : '';
+    const cleanDescription =
+      typeof description === 'string' && description.trim()
+        ? description.trim().slice(0, 200)
+        : cleanMerchant || 'Itemized Receipt';
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new LedgerError('Add at least one item to the receipt.');
+    }
+    if (items.length > 200) {
+      throw new LedgerError('A single receipt can contain at most 200 items.');
+    }
+
+    const paidFromId = Number(paidFromAccountId);
+    if (!Number.isInteger(paidFromId) || paidFromId <= 0) {
+      throw new LedgerError('Select a valid "Paid From" account.');
+    }
+
+    const { entryId, resolvedLedgerId } = runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const resolvedActor = resolveActor(actor);
+      assertDateNotLocked(ledger, validDate);
+
+      const paidFromAcc = selectAccountByIdAndLedger.get(paidFromId, ledger.id);
+      if (!paidFromAcc || paidFromAcc.isSystem) {
+        throw new LedgerError('Selected "Paid From" account does not exist in this system.');
+      }
+
+      const normalizedItems = [];
+      const accountBuckets = new Map(); // accountId -> { totalCents, itemNames: [] }
+      let netReceiptTotalCents = 0;
+
+      for (let i = 0; i < items.length; i++) {
+        const raw = items[i];
+        const itemName = typeof raw?.itemName === 'string' ? raw.itemName.trim() : '';
+        if (!itemName || itemName.length > 150) {
+          throw new LedgerError(`Item #${i + 1}: item name is required (1–150 characters).`);
+        }
+
+        const accountId = Number(raw?.accountId);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+          throw new LedgerError(`Item #${i + 1} ("${itemName}"): select a valid account.`);
+        }
+        if (accountId === paidFromId) {
+          throw new LedgerError(
+            `Item #${i + 1} ("${itemName}"): item account must differ from the "Paid From" account.`
+          );
+        }
+
+        const itemAcc = selectAccountByIdAndLedger.get(accountId, ledger.id);
+        if (!itemAcc || itemAcc.isSystem) {
+          throw new LedgerError(
+            `Item #${i + 1} ("${itemName}"): selected account does not exist in this system.`
+          );
+        }
+
+        const qtyRaw =
+          raw.quantity === undefined || raw.quantity === null || raw.quantity === ''
+            ? 1
+            : Number(raw.quantity);
+        if (!Number.isFinite(qtyRaw) || qtyRaw <= 0 || qtyRaw > 100000) {
+          throw new LedgerError(`Item #${i + 1} ("${itemName}"): quantity must be greater than 0.`);
+        }
+        const quantity = Math.round(qtyRaw * 10000) / 10000;
+
+        let unitPriceCents;
+        let lineTotalCents;
+
+        if (raw.unitPriceCents !== undefined && raw.unitPriceCents !== null && raw.unitPriceCents !== '') {
+          unitPriceCents = Number(raw.unitPriceCents);
+        } else if (raw.unitPrice !== undefined && raw.unitPrice !== null && String(raw.unitPrice).trim() !== '') {
+          unitPriceCents = parseAmountToCents(raw.unitPrice);
+        } else if (raw.lineTotalCents !== undefined && raw.lineTotalCents !== null && raw.lineTotalCents !== '') {
+          lineTotalCents = Number(raw.lineTotalCents);
+          unitPriceCents = Math.round(lineTotalCents / quantity);
+        } else if (raw.amount !== undefined && raw.amount !== null && String(raw.amount).trim() !== '') {
+          lineTotalCents = parseAmountToCents(raw.amount);
+          unitPriceCents = Math.round(lineTotalCents / quantity);
+        } else {
+          throw new LedgerError(`Item #${i + 1} ("${itemName}"): enter a unit price or amount.`);
+        }
+
+        if (lineTotalCents === undefined) {
+          if (raw.lineTotalCents !== undefined && raw.lineTotalCents !== null && raw.lineTotalCents !== '') {
+            lineTotalCents = Number(raw.lineTotalCents);
+          } else {
+            lineTotalCents = Math.round(unitPriceCents * quantity);
+          }
+        }
+
+        if (!Number.isSafeInteger(unitPriceCents) || unitPriceCents === 0) {
+          throw new LedgerError(`Item #${i + 1} ("${itemName}"): enter a non-zero price.`);
+        }
+        if (!Number.isSafeInteger(lineTotalCents) || lineTotalCents === 0) {
+          throw new LedgerError(`Item #${i + 1} ("${itemName}"): line total must be non-zero.`);
+        }
+
+        const notes = typeof raw?.notes === 'string' ? raw.notes.trim().slice(0, 200) : '';
+        normalizedItems.push({
+          accountId: Number(itemAcc.id),
+          itemName,
+          quantity,
+          unitPriceCents,
+          lineTotalCents,
+          notes,
+        });
+
+        netReceiptTotalCents += lineTotalCents;
+        if (!accountBuckets.has(Number(itemAcc.id))) {
+          accountBuckets.set(Number(itemAcc.id), { totalCents: 0, itemNames: [] });
+        }
+        const bucket = accountBuckets.get(Number(itemAcc.id));
+        bucket.totalCents += lineTotalCents;
+        bucket.itemNames.push(itemName);
+      }
+
+      if (netReceiptTotalCents <= 0) {
+        throw new LedgerError('Receipt total must be greater than $0.00.');
+      }
+
+      // Build clean auto-rolled-up journal lines (1 line per distinct category + 1 payment line)
+      const journalLines = [];
+      for (const [accId, bucket] of accountBuckets.entries()) {
+        if (bucket.totalCents === 0) continue;
+        const previewNames =
+          bucket.itemNames.length <= 3
+            ? bucket.itemNames.join(', ')
+            : `${bucket.itemNames.slice(0, 3).join(', ')} (+${bucket.itemNames.length - 3} more)`;
+        journalLines.push({
+          accountId: accId,
+          debitCents: bucket.totalCents > 0 ? bucket.totalCents : 0,
+          creditCents: bucket.totalCents < 0 ? -bucket.totalCents : 0,
+          memo: previewNames.slice(0, 200),
+        });
+      }
+
+      if (journalLines.length === 0) {
+        throw new LedgerError('Receipt items net to zero across all accounts.');
+      }
+
+      journalLines.push({
+        accountId: paidFromId,
+        debitCents: 0,
+        creditCents: netReceiptTotalCents,
+        memo: cleanMerchant
+          ? `Payment to ${cleanMerchant}`.slice(0, 200)
+          : `Itemized receipt (${normalizedItems.length} item${normalizedItems.length === 1 ? '' : 's'})`,
+      });
+
+      const nowIso = utcNowIso();
+      const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
+      const entryInfo = db
+        .prepare(
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, merchant, receipt_number, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        .run(
+          ledger.id,
+          validDate,
+          cleanDescription,
+          cleanMerchant,
+          cleanReceiptNumber,
+          resolvedActor.id,
+          resolvedActor.username,
+          localStamp.timezone,
+          localStamp.tzName,
+          localStamp.localIso,
+          nowIso
+        );
+
+      const newEntryId = Number(entryInfo.lastInsertRowid);
+      const insertLine = db.prepare(
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+      );
+      for (const line of journalLines) {
+        insertLine.run(newEntryId, line.accountId, line.debitCents, line.creditCents, line.memo);
+      }
+
+      const insertReceiptItem = db.prepare(`
+        INSERT INTO receipt_items (entry_id, account_id, item_name, quantity, unit_price_cents, line_total_cents, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of normalizedItems) {
+        insertReceiptItem.run(
+          newEntryId,
+          item.accountId,
+          item.itemName,
+          item.quantity,
+          item.unitPriceCents,
+          item.lineTotalCents,
+          item.notes
+        );
+      }
+
+      verifyEntryBalancedInDb(newEntryId);
       return { entryId: newEntryId, resolvedLedgerId: ledger.id };
     });
 
@@ -1372,6 +1642,8 @@ export function createLedger(db) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.merchant,
+          je.receipt_number AS receiptNumber,
           je.reverses_entry_id AS reversesEntryId,
           je.voided_by_entry_id AS voidedByEntryId,
           je.void_reason AS voidReason,
@@ -1430,6 +1702,8 @@ export function createLedger(db) {
         entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
+        merchant: entry.merchant || '',
+        receiptNumber: entry.receiptNumber || '',
         reversesEntryId,
         voidedByEntryId,
         isVoided: voidedByEntryId !== null,
@@ -1439,6 +1713,7 @@ export function createLedger(db) {
         totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
         totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
         lines,
+        receiptItems: getReceiptItemsForEntry(entry.id),
       };
     });
   }
@@ -1476,6 +1751,8 @@ export function createLedger(db) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.merchant,
+          je.receipt_number AS receiptNumber,
           je.reverses_entry_id AS reversesEntryId,
           je.voided_by_entry_id AS voidedByEntryId,
           je.void_reason AS voidReason,
@@ -1556,6 +1833,8 @@ export function createLedger(db) {
         description: row.description,
         memo: row.memo || '',
         entryType: row.entryType,
+        merchant: row.merchant || '',
+        receiptNumber: row.receiptNumber || '',
         reversesEntryId,
         voidedByEntryId,
         isVoided: voidedByEntryId !== null,
@@ -1564,6 +1843,7 @@ export function createLedger(db) {
         debitCents,
         creditCents,
         runningBalanceCents,
+        receiptItems: getReceiptItemsForEntry(row.entryId),
         ...mapRecordedTimestamps(row),
         createdBy: mapCreatedBy(row),
       });
@@ -2090,6 +2370,7 @@ export function createLedger(db) {
     getOpeningBalances,
     saveOpeningBalances,
     createJournalEntry,
+    createItemizedExpense,
     voidJournalEntry,
     listJournalEntries,
     getAccountLedger,

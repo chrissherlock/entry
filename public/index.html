@@ -177,14 +177,14 @@
             </div>
           </div>
 
-          <!-- Quick 2-line form (Expense / Income / Transfer) -->
+          <!-- Quick 2-line form (Expense / Income / Transfer) + Itemized Receipt mode -->
           <form id="quick-tx-form" novalidate>
             <div class="form-row">
               <div class="field">
                 <label for="tx-date">Date</label>
                 <input id="tx-date" name="entryDate" type="date" required />
               </div>
-              <div class="field">
+              <div class="field" id="tx-amount-wrap">
                 <label for="tx-amount">Amount ($)</label>
                 <input
                   id="tx-amount"
@@ -196,26 +196,83 @@
                   required
                 />
               </div>
+              <div class="field field-grow" id="tx-merchant-wrap">
+                <label for="tx-merchant">Merchant / Store (optional)</label>
+                <input
+                  id="tx-merchant"
+                  name="merchant"
+                  type="text"
+                  maxlength="120"
+                  placeholder="e.g. Woolworths, Bunnings, Amazon"
+                />
+              </div>
+              <div class="field" id="tx-receipt-no-wrap">
+                <label for="tx-receipt-number">Receipt # (optional)</label>
+                <input
+                  id="tx-receipt-number"
+                  name="receiptNumber"
+                  type="text"
+                  maxlength="60"
+                  placeholder="e.g. INV-1042"
+                />
+              </div>
               <div class="field field-grow">
                 <label for="tx-description">Description</label>
                 <input
                   id="tx-description"
                   name="description"
                   type="text"
-                  placeholder="e.g. Office supplies"
+                  placeholder="e.g. Weekly grocery shop"
                   required
                 />
               </div>
             </div>
 
             <div class="form-row">
-              <div class="field field-grow">
+              <div class="field field-grow" id="tx-debit-wrap">
                 <label id="tx-debit-label" for="tx-debit-account">Expense Account (Debit)</label>
                 <select id="tx-debit-account" name="debitAccountId" required></select>
               </div>
               <div class="field field-grow">
                 <label id="tx-credit-label" for="tx-credit-account">Paid From (Credit)</label>
                 <select id="tx-credit-account" name="creditAccountId" required></select>
+              </div>
+              <label class="toggle-inline" id="tx-itemize-wrap" style="height: 38px;">
+                <input type="checkbox" id="tx-itemize-toggle" />
+                <span>Itemize receipt</span>
+              </label>
+            </div>
+
+            <!-- Itemized Receipt Lines (Expense mode only when "Itemize receipt" is checked) -->
+            <div id="receipt-items-section" class="hidden" style="margin-bottom: 14px;">
+              <div class="table-wrap">
+                <table class="ledger-table receipt-items-table">
+                  <thead>
+                    <tr>
+                      <th>Item</th>
+                      <th>Account</th>
+                      <th style="width: 68px;">Qty</th>
+                      <th class="num" style="width: 104px;">Unit Price</th>
+                      <th class="num" style="width: 98px;">Line Total</th>
+                      <th class="num" style="width: 38px;"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="receipt-items-tbody"></tbody>
+                  <tfoot>
+                    <tr class="total-row">
+                      <td colspan="4">
+                        <button type="button" class="btn btn-ghost btn-sm" id="add-receipt-item-btn">
+                          + Add Item
+                        </button>
+                        <span class="muted" style="font-size: 12px; font-weight: 400; margin-left: 8px;">
+                          Use a negative price for discounts or rounding.
+                        </span>
+                      </td>
+                      <td class="num money" id="receipt-items-total">$0.00</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
             </div>
 

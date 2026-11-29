@@ -2117,3 +2117,112 @@ test('getAccountLedger returns chronological account register with running balan
 
   db.close();
 });
+
+test('createItemizedExpense rolls items up into balanced category journal lines while keeping full item traceability and one-click void', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const ledger = createLedger(db);
+  const admin = auth.listUsers()[0];
+  const viewer = auth.createUser({
+    username: 'readonly_v',
+    givenName: 'Pat',
+    familyName: 'Viewer',
+    password: 'password123',
+    role: 'viewer',
+  });
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
+  const household = ledger.createAccount({ code: '5200', name: 'Household', type: 'expense' });
+
+  // Viewer blocked (403)
+  assert.throws(
+    () =>
+      ledger.createItemizedExpense(
+        {
+          entryDate: '2026-11-29',
+          merchant: 'Woolworths',
+          paidFromAccountId: checking.id,
+          items: [{ itemName: 'Milk', accountId: groceries.id, quantity: 1, unitPrice: '4.50' }],
+        },
+        undefined,
+        viewer
+      ),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // Item targeting same account as Paid From rejected (400)
+  assert.throws(
+    () =>
+      ledger.createItemizedExpense(
+        {
+          entryDate: '2026-11-29',
+          merchant: 'Woolworths',
+          paidFromAccountId: checking.id,
+          items: [{ itemName: 'Self', accountId: checking.id, quantity: 1, unitPrice: '10.00' }],
+        },
+        undefined,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Post 5-item Woolworths receipt (2 groceries + 1 coupon discount on groceries + 1 multi-qty household)
+  // Groceries: Milk $4.50 + Bread $5.00 - Member Discount $1.50 = $8.00
+  // Household: 2 x Lightbulbs @ $9.00 = $18.00
+  // Total paid from Checking = $26.00 (2600 cents)
+  const receipt = ledger.createItemizedExpense(
+    {
+      entryDate: '2026-11-29',
+      merchant: 'Woolworths',
+      receiptNumber: 'WW-9012',
+      description: 'Weekly shop',
+      paidFromAccountId: checking.id,
+      items: [
+        { itemName: 'Milk', accountId: groceries.id, quantity: 1, unitPrice: '4.50' },
+        { itemName: 'Bread', accountId: groceries.id, quantity: 1, unitPrice: '5.00' },
+        { itemName: 'Everyday Rewards Discount', accountId: groceries.id, quantity: 1, unitPrice: '-1.50' },
+        { itemName: 'LED Lightbulbs', accountId: household.id, quantity: 2, unitPrice: '9.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+
+  assert.equal(receipt.merchant, 'Woolworths');
+  assert.equal(receipt.receiptNumber, 'WW-9012');
+  assert.equal(receipt.receiptItems.length, 4);
+  assert.equal(receipt.totalDebitCents, 2600);
+  assert.equal(receipt.totalCreditCents, 2600);
+  // Rolled up into exactly 3 journal lines: DR Groceries $8.00, DR Household $18.00, CR Checking $26.00
+  assert.equal(receipt.lines.length, 3);
+  assert.equal(receipt.lines.find((l) => l.accountId === groceries.id).debitCents, 800);
+  assert.equal(receipt.lines.find((l) => l.accountId === household.id).debitCents, 1800);
+  assert.equal(receipt.lines.find((l) => l.accountId === checking.id).creditCents, 2600);
+
+  // Two-way traceability from both Groceries register and Checking register
+  const grocLedger = ledger.getAccountLedger(groceries.id);
+  assert.equal(grocLedger.entries.length, 1);
+  assert.equal(grocLedger.entries[0].entryId, receipt.id);
+  assert.equal(grocLedger.entries[0].debitCents, 800);
+  assert.equal(grocLedger.entries[0].merchant, 'Woolworths');
+  assert.equal(grocLedger.entries[0].receiptItems.length, 4);
+
+  const checkLedger = ledger.getAccountLedger(checking.id);
+  assert.equal(checkLedger.entries[0].creditCents, 2600);
+  assert.equal(checkLedger.entries[0].receiptItems.length, 4);
+
+  // Trial balance & accounting equation balanced
+  const sum = ledger.getSummary();
+  assert.equal(sum.totals.isTrialBalanceBalanced, true);
+  assert.equal(sum.totals.isAccountingEquationBalanced, true);
+  assert.equal(sum.totals.expensesCents, 2600);
+
+  // One-click void reverses all rolled-up accounts back to $0.00
+  const voided = ledger.voidJournalEntry(receipt.id, { reason: 'Returned all items' }, undefined, admin);
+  assert.equal(voided.originalEntry.isVoided, true);
+  assert.equal(ledger.getSummary().totals.expensesCents, 0);
+  assert.equal(ledger.getSummary().totals.assetsCents, 0);
+
+  db.close();
+});

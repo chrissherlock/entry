@@ -1404,6 +1404,123 @@ select:disabled {
   margin-top: 2px;
 }
 
+.receipt-details {
+  border-top: 1px solid var(--border);
+  background: #fafafa;
+}
+
+.receipt-details summary {
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.receipt-details summary:hover {
+  background: #f3f4f6;
+}
+
+.receipt-details-body {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.al-receipt-details {
+  margin-top: 6px;
+}
+
+.al-receipt-details summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.al-receipt-list {
+  margin: 6px 0 0 0;
+  padding: 6px 8px;
+  list-style: none;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.al-receipt-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.al-receipt-list li.al-receipt-match {
+  background: #dbeafe;
+  font-weight: 600;
+}
+
+.qty-input {
+  width: 100%;
+  min-width: 52px;
+  height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.qty-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.receipt-items-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.receipt-items-table th,
+.receipt-items-table td {
+  padding: 8px 6px;
+}
+
+.receipt-items-table th:first-child,
+.receipt-items-table td:first-child {
+  padding-left: 12px;
+}
+
+.receipt-items-table th:last-child,
+.receipt-items-table td:last-child {
+  padding-right: 10px;
+}
+
+.receipt-items-table .memo-input,
+.receipt-items-table .line-account-select,
+.receipt-items-table .amount-input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  padding: 6px 8px;
+}
+
+.receipt-items-table .line-account-select {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.receipt-items-table td.num.money {
+  white-space: nowrap;
+}
+
 .empty-state {
   text-align: center;
   padding: 32px 16px;

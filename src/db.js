@@ -304,6 +304,33 @@ function ensureFiscalCloseTable(db) {
   `);
 }
 
+function ensureReceiptItemsTable(db) {
+  const jeCols = db.prepare('PRAGMA table_info(journal_entries)').all();
+  const jeColNames = new Set(jeCols.map((c) => c.name));
+  if (!jeColNames.has('merchant')) {
+    db.exec("ALTER TABLE journal_entries ADD COLUMN merchant TEXT NOT NULL DEFAULT '';");
+  }
+  if (!jeColNames.has('receipt_number')) {
+    db.exec("ALTER TABLE journal_entries ADD COLUMN receipt_number TEXT NOT NULL DEFAULT '';");
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS receipt_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      item_name TEXT NOT NULL,
+      quantity REAL NOT NULL DEFAULT 1 CHECK (quantity > 0),
+      unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents != 0),
+      line_total_cents INTEGER NOT NULL CHECK (line_total_cents != 0),
+      notes TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_receipt_items_entry ON receipt_items(entry_id);
+    CREATE INDEX IF NOT EXISTS idx_receipt_items_account ON receipt_items(account_id);
+  `);
+}
+
 function ensureRolesTable(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS roles (
@@ -784,6 +811,8 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
         entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal', 'closing')),
+        merchant TEXT NOT NULL DEFAULT '',
+        receipt_number TEXT NOT NULL DEFAULT '',
         reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         void_reason TEXT NOT NULL DEFAULT '',
@@ -816,6 +845,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   ensureJournalEntryUserColumns(db);
   ensureJournalEntryReversalSchema(db);
   ensureFiscalCloseTable(db);
+  ensureReceiptItemsTable(db);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {
