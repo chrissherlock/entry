@@ -520,6 +520,131 @@ function ensureBudgetsSchema(db) {
   `);
 }
 
+function ensurePhase5JournalAndRecurringSchema(db) {
+  const tableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_entries'")
+    .get();
+  if (tableRow?.sql) {
+    const cols = db.prepare('PRAGMA table_info(journal_entries)').all();
+    const colNames = new Set(cols.map((c) => c.name));
+    const hasAdjustingCheck = tableRow.sql.includes("'adjusting'");
+    const hasPhase5Cols =
+      colNames.has('adjusting_category') &&
+      colNames.has('auto_reverse') &&
+      colNames.has('reverse_date') &&
+      colNames.has('auto_reversed_by_entry_id');
+
+    if (!hasAdjustingCheck || !hasPhase5Cols) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        db.exec(`
+          CREATE TABLE journal_entries_v5 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+            entry_date TEXT NOT NULL,
+            description TEXT NOT NULL,
+            entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'adjusting', 'reversal', 'closing')),
+            adjusting_category TEXT NOT NULL DEFAULT '',
+            auto_reverse INTEGER NOT NULL DEFAULT 0 CHECK (auto_reverse IN (0, 1)),
+            reverse_date TEXT NOT NULL DEFAULT '',
+            auto_reversed_by_entry_id INTEGER REFERENCES journal_entries_v5(id) ON DELETE SET NULL,
+            merchant TEXT NOT NULL DEFAULT '',
+            receipt_number TEXT NOT NULL DEFAULT '',
+            reverses_entry_id INTEGER REFERENCES journal_entries_v5(id) ON DELETE SET NULL,
+            voided_by_entry_id INTEGER REFERENCES journal_entries_v5(id) ON DELETE SET NULL,
+            void_reason TEXT NOT NULL DEFAULT '',
+            created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_by_username TEXT NOT NULL DEFAULT '',
+            created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
+            created_by_tz_name TEXT NOT NULL DEFAULT '',
+            created_at_local TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+          );
+        `);
+
+        const adjCatExpr = colNames.has('adjusting_category') ? 'adjusting_category' : "''";
+        const autoRevExpr = colNames.has('auto_reverse') ? 'auto_reverse' : '0';
+        const revDateExpr = colNames.has('reverse_date') ? 'reverse_date' : "''";
+        const autoRevByExpr = colNames.has('auto_reversed_by_entry_id') ? 'auto_reversed_by_entry_id' : 'NULL';
+        const merchantExpr = colNames.has('merchant') ? 'merchant' : "''";
+        const receiptNoExpr = colNames.has('receipt_number') ? 'receipt_number' : "''";
+
+        db.exec(`
+          INSERT INTO journal_entries_v5 (
+            id, ledger_id, entry_date, description, entry_type,
+            adjusting_category, auto_reverse, reverse_date, auto_reversed_by_entry_id,
+            merchant, receipt_number,
+            reverses_entry_id, voided_by_entry_id, void_reason,
+            created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at
+          )
+          SELECT
+            id, ledger_id, entry_date, description, entry_type,
+            ${adjCatExpr}, ${autoRevExpr}, ${revDateExpr}, ${autoRevByExpr},
+            ${merchantExpr}, ${receiptNoExpr},
+            reverses_entry_id, voided_by_entry_id, void_reason,
+            created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at
+          FROM journal_entries;
+
+          DROP TABLE journal_entries;
+          ALTER TABLE journal_entries_v5 RENAME TO journal_entries;
+        `);
+        createIndexes(db);
+        db.exec('COMMIT;');
+      } catch (err) {
+        db.exec('ROLLBACK;');
+        throw err;
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_auto_reverse
+      ON journal_entries(ledger_id, auto_reverse, reverse_date);
+
+    CREATE TABLE IF NOT EXISTS recurring_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      code TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL COLLATE NOCASE,
+      description TEXT NOT NULL DEFAULT '',
+      entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('standard', 'adjusting')),
+      adjusting_category TEXT NOT NULL DEFAULT '',
+      template_kind TEXT NOT NULL DEFAULT 'fixed' CHECK (template_kind IN ('fixed', 'formula')),
+      frequency TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('weekly', 'fortnightly', 'monthly', 'quarterly', 'annual')),
+      start_date TEXT NOT NULL,
+      next_run_date TEXT NOT NULL,
+      end_date TEXT NOT NULL DEFAULT '',
+      auto_reverse INTEGER NOT NULL DEFAULT 0 CHECK (auto_reverse IN (0, 1)),
+      lines_json TEXT NOT NULL DEFAULT '[]',
+      formula_json TEXT NOT NULL DEFAULT '{}',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS recurring_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      template_id INTEGER NOT NULL REFERENCES recurring_templates(id) ON DELETE CASCADE,
+      scheduled_date TEXT NOT NULL,
+      entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      ran_by_username TEXT NOT NULL DEFAULT '',
+      ran_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (template_id, scheduled_date)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_recurring_templates_ledger
+      ON recurring_templates(ledger_id, is_active, next_run_date);
+    CREATE INDEX IF NOT EXISTS idx_recurring_runs_template
+      ON recurring_runs(template_id, scheduled_date DESC);
+  `);
+}
+
 function ensureLedgerMetadataColumns(db) {
   const cols = db.prepare('PRAGMA table_info(ledgers)').all();
   const names = new Set(cols.map((c) => c.name));
@@ -1334,7 +1459,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
-        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal', 'closing')),
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'adjusting', 'reversal', 'closing')),
+        adjusting_category TEXT NOT NULL DEFAULT '',
+        auto_reverse INTEGER NOT NULL DEFAULT 0 CHECK (auto_reverse IN (0, 1)),
+        reverse_date TEXT NOT NULL DEFAULT '',
+        auto_reversed_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         merchant TEXT NOT NULL DEFAULT '',
         receipt_number TEXT NOT NULL DEFAULT '',
         reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
@@ -1375,6 +1504,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensureJournalEntryReversalSchema(db);
   ensureFiscalCloseTable(db);
   ensureReceiptItemsTable(db);
+  ensurePhase5JournalAndRecurringSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();

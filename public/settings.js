@@ -38,6 +38,7 @@ const ACTION_META = {
   'period.unlock': { label: 'Period Unlocked', badge: 'asset' },
   'period.year_end_close': { label: 'Year-End Close', badge: 'equity' },
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
+  'journal.adjusting': { label: 'Adjusting Entry', badge: 'equity' },
   'attachment.upload': { label: 'Receipt Attached', badge: 'income' },
   'attachment.delete': { label: 'Receipt Removed', badge: 'expense' },
   'reconciliation.complete': { label: 'Bank Reconciled', badge: 'income' },

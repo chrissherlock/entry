@@ -9,6 +9,7 @@ import {
 import { initReportsUI } from '/reports.js';
 import { initReconciliationUI } from '/reconcile.js';
 import { initBudgetsUI } from '/budgets.js';
+import { initRecurringAndAdjustingUI } from '/recurring.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -1233,19 +1234,26 @@ function renderEntryCard(entry) {
     .join('');
 
   const voidControl =
-    entry.entryType === 'standard' && !entry.isVoided && hasPerm('journal.void')
+    (entry.entryType === 'standard' || entry.entryType === 'adjusting') &&
+    !entry.isVoided &&
+    hasPerm('journal.void')
       ? `<button type="button" class="btn-danger-sm" data-void-entry="${entry.id}">Void</button>`
       : '';
 
   const entryBadgeClass =
-    entry.entryType === 'opening' || entry.entryType === 'closing'
+    entry.entryType === 'opening' || entry.entryType === 'closing' || entry.entryType === 'adjusting'
       ? 'equity'
       : entry.entryType === 'reversal'
         ? 'liability'
         : 'asset';
+  const autoRevBadge = entry.autoReverse
+    ? entry.autoReversedByEntryId
+      ? `<span class="badge badge-system">Auto-reversed #${entry.autoReversedByEntryId}</span>`
+      : `<span class="badge badge-contra">Auto-reverses ${escapeHtml(formatDateInZone(entry.reverseDate, state.user))}</span>`
+    : '';
   const voidedBadge = entry.isVoided
     ? '<span class="badge badge-expense">Voided</span>'
-    : '';
+    : autoRevBadge;
 
   let voidNoteHtml = '';
   if (entry.isVoided) {
@@ -2209,6 +2217,7 @@ function renderAll() {
   renderOpeningForm();
   renderAccountsTable();
   renderJournalLedger();
+  recurringUI?.updateDueBadge();
 }
 
 async function loadState(requestedLedgerId) {
@@ -2280,6 +2289,21 @@ const reconciliationUI = initReconciliationUI({
   todayISO,
   userTimezone,
   hasPerm,
+  showToast,
+  buildGroupedAccountOptions,
+});
+
+const recurringUI = initRecurringAndAdjustingUI({
+  getState: () => state,
+  setState: (next) => {
+    state = next;
+  },
+  renderAll,
+  api,
+  ledgerUrl,
+  formatCents,
+  escapeHtml,
+  todayISO,
   showToast,
   buildGroupedAccountOptions,
 });

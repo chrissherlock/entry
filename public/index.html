@@ -177,11 +177,19 @@
                 Log everyday income, expenses, transfers, or a custom multi-line journal entry.
               </p>
             </div>
-            <div class="segmented" role="group" aria-label="Transaction mode">
-              <button type="button" class="seg-btn active" data-tx-mode="expense">Expense</button>
-              <button type="button" class="seg-btn" data-tx-mode="income">Income</button>
-              <button type="button" class="seg-btn" data-tx-mode="transfer">Transfer</button>
-              <button type="button" class="seg-btn" data-tx-mode="custom">Journal Entry</button>
+            <div class="card-header-actions">
+              <div class="segmented" role="group" aria-label="Transaction mode">
+                <button type="button" class="seg-btn active" data-tx-mode="expense">Expense</button>
+                <button type="button" class="seg-btn" data-tx-mode="income">Income</button>
+                <button type="button" class="seg-btn" data-tx-mode="transfer">Transfer</button>
+                <button type="button" class="seg-btn" data-tx-mode="custom">Journal Entry</button>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="open-adjusting-btn">
+                + Adjusting Entry
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" id="open-recurring-btn">
+                Recurring &amp; Accruals
+              </button>
             </div>
           </div>
 
@@ -609,6 +617,7 @@
               <select id="journal-filter-type">
                 <option value="">All Types</option>
                 <option value="standard">Standard</option>
+                <option value="adjusting">Adjusting</option>
                 <option value="opening">Opening</option>
                 <option value="reversal">Reversal</option>
                 <option value="closing">Closing</option>
@@ -916,6 +925,213 @@
           </thead>
           <tbody id="account-ledger-tbody"></tbody>
         </table>
+      </div>
+    </dialog>
+
+    <!-- Adjusting Entry Modal (Phase 5 — Section 12 & 13) -->
+    <dialog id="adjusting-dialog" class="modal modal-wide" aria-labelledby="adjusting-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="adjusting-dialog-title">Post Period-End Adjusting Entry</h2>
+          <p class="muted">
+            Every adjusting entry touches at least one <strong>Balance Sheet</strong> account and one <strong>Income Statement</strong> account, with <strong>zero Cash</strong> accounts.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-adjusting-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="adjusting-form" novalidate>
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="adj-category">Adjusting Category</label>
+            <select id="adj-category">
+              <option value="accrued_expense">Accrued Expense (Dr Expense / Cr Accrued Liability)</option>
+              <option value="accrued_revenue">Accrued Revenue (Dr Accrued Receivable / Cr Revenue)</option>
+              <option value="deferred_expense">Deferred / Prepaid Expense (Dr Expense / Cr Prepaid Asset)</option>
+              <option value="deferred_revenue">Deferred / Unearned Revenue (Dr Unearned Liability / Cr Revenue)</option>
+              <option value="depreciation">Depreciation / Amortization (Dr Depr. Expense / Cr Accum. Depr.)</option>
+              <option value="other">Other Adjusting Entry</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="adj-date">Adjustment Date</label>
+            <input id="adj-date" type="date" required />
+          </div>
+          <div class="field" style="max-width: 140px;">
+            <label for="adj-amount">Amount</label>
+            <input id="adj-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" required />
+          </div>
+        </div>
+
+        <p class="field-hint" id="adj-category-hint" style="margin: -4px 0 12px 0;"></p>
+
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="adj-debit-account">Debit Account (Non-Cash)</label>
+            <select id="adj-debit-account" required></select>
+          </div>
+          <div class="field field-grow">
+            <label for="adj-credit-account">Credit Account (Non-Cash)</label>
+            <select id="adj-credit-account" required></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="adj-description">Description</label>
+            <input id="adj-description" type="text" maxlength="200" placeholder="e.g. Accrue December electricity bill" required />
+          </div>
+        </div>
+
+        <div class="form-row" style="align-items: center;">
+          <label class="toggle-inline">
+            <input type="checkbox" id="adj-auto-reverse" />
+            <span>Auto-reverse on first day of next period (recommended for accruals)</span>
+          </label>
+          <div class="field hidden" id="adj-reverse-date-wrap">
+            <label for="adj-reverse-date">Reversal Date</label>
+            <input id="adj-reverse-date" type="date" />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="adj-submit-btn">Post Adjusting Entry</button>
+          <button type="button" class="btn btn-ghost" id="cancel-adjusting-btn">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Recurring Templates & Pending Auto-Reversals Modal (Phase 5 — Section 13 & 19) -->
+    <dialog id="recurring-dialog" class="modal modal-wide" aria-labelledby="recurring-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="recurring-dialog-title">Recurring Templates &amp; Auto-Reversing Accruals</h2>
+          <p class="muted">
+            Post scheduled fixed/formula journal templates and Day-1 accrual reversals idempotently.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-recurring-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <!-- Pending Auto-Reversals -->
+      <div class="period-section">
+        <div class="card-header" style="margin-bottom: 8px;">
+          <div>
+            <h3 style="margin: 0; font-size: 14.5px;">Pending Auto-Reversing Accruals</h3>
+            <p class="muted" style="font-size: 12.5px;">Day-1 reversing entries queued from accruals.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="post-due-reversals-btn">
+            Post Due Reversals
+          </button>
+        </div>
+        <div id="pending-reversals-list"></div>
+      </div>
+
+      <!-- Recurring Templates List -->
+      <div class="period-section">
+        <div class="card-header" style="margin-bottom: 8px;">
+          <div>
+            <h3 style="margin: 0; font-size: 14.5px;">Scheduled Recurring &amp; Formula Templates</h3>
+            <p class="muted" style="font-size: 12.5px;">Fixed bills, rent, depreciation, or % formula entries.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="post-due-templates-btn">
+            Post Due Templates
+          </button>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Template</th>
+                <th>Kind / Freq</th>
+                <th>Next Run</th>
+                <th class="num">Runs</th>
+                <th class="num">Action</th>
+              </tr>
+            </thead>
+            <tbody id="recurring-templates-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Create New Recurring Template -->
+      <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+        <h3 style="margin: 0 0 10px 0; font-size: 14.5px;">+ New Recurring Template</h3>
+        <form id="recurring-create-form" novalidate>
+          <div class="form-row">
+            <div class="field" style="max-width: 90px;">
+              <label for="rt-code">Code</label>
+              <input id="rt-code" type="text" maxlength="20" placeholder="JE10" />
+            </div>
+            <div class="field field-grow">
+              <label for="rt-name">Template Name</label>
+              <input id="rt-name" type="text" maxlength="100" placeholder="e.g. Monthly Rent or Bad Debt Estimate" required />
+            </div>
+            <div class="field">
+              <label for="rt-kind">Kind</label>
+              <select id="rt-kind">
+                <option value="fixed">Fixed Amount</option>
+                <option value="formula">Formula (% of Account)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rt-entry-type">Entry Type</label>
+              <select id="rt-entry-type">
+                <option value="standard">Standard</option>
+                <option value="adjusting">Adjusting</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rt-frequency">Frequency</label>
+              <select id="rt-frequency">
+                <option value="weekly">Weekly</option>
+                <option value="fortnightly">Fortnightly</option>
+                <option value="monthly" selected>Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annual">Annual</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rt-start-date">Next Run Date</label>
+              <input id="rt-start-date" type="date" required />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="rt-debit-account">Debit Account</label>
+              <select id="rt-debit-account" required></select>
+            </div>
+            <div class="field field-grow">
+              <label for="rt-credit-account">Credit Account</label>
+              <select id="rt-credit-account" required></select>
+            </div>
+            <div class="field" id="rt-fixed-amount-wrap" style="max-width: 135px;">
+              <label for="rt-amount">Fixed Amount</label>
+              <input id="rt-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" />
+            </div>
+            <div class="field field-grow hidden" id="rt-formula-source-wrap">
+              <label for="rt-formula-source">Base Account (e.g. Sales)</label>
+              <select id="rt-formula-source"></select>
+            </div>
+            <div class="field hidden" id="rt-formula-rate-wrap" style="max-width: 115px;">
+              <label for="rt-formula-rate">Rate (%)</label>
+              <input id="rt-formula-rate" type="number" step="0.01" min="0.001" max="1000" placeholder="0.2" />
+            </div>
+          </div>
+
+          <div class="actions" style="justify-content: space-between; align-items: center;">
+            <label class="toggle-inline">
+              <input type="checkbox" id="rt-auto-reverse" />
+              <span>Auto-reverse on 1st of next month</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" id="rt-create-btn">+ Add Template</button>
+          </div>
+        </form>
       </div>
     </dialog>
 

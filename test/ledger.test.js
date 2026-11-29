@@ -16,6 +16,7 @@ import { createApp } from '../src/app.js';
 import { createReports } from '../src/reports.js';
 import { createReconciliation, parseBankStatement } from '../src/reconciliation.js';
 import { createBudgets } from '../src/budgets.js';
+import { createRecurring } from '../src/recurring.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -3674,6 +3675,192 @@ test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, a
   const deleted = budgets.deleteBudget(seeded.budget.id, undefined, admin);
   assert.equal(deleted.deletedId, seeded.budget.id);
   assert.equal(budgets.listBudgets().length, 1);
+
+  db.close();
+});
+
+test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/formula recurring templates work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const reports = createReports(db, ledger);
+  const recurring = createRecurring(db, ledger);
+  const auth = createAuth(db);
+  const admin = auth.listUsers()[0];
+
+  const initial = ledger.listAccounts();
+  const cash = initial.find((a) => a.code === '1000');
+  const ap = initial.find((a) => a.code === '2100');
+  const sales = initial.find((a) => a.code === '4000');
+  const genExp = initial.find((a) => a.code === '5000');
+
+  const accruedLiab = ledger.createAccount({ code: '2150', name: 'Accrued Liabilities', type: 'liability', subtype: 'current_liability' });
+  const repairsExp = ledger.createAccount({ code: '5300', name: 'Repairs Expense', type: 'expense' });
+  const rentExp = ledger.createAccount({ code: '5310', name: 'Rent Expense', type: 'expense' });
+  const badDebtExp = ledger.createAccount({ code: '5320', name: 'Bad Debts Expense', type: 'expense' });
+  const allowance = ledger.createAccount({
+    code: '1155',
+    name: 'Allowance for Doubtful Accounts',
+    type: 'asset',
+    subtype: 'current_asset',
+    isContra: true,
+  });
+
+  // 1. Adjusting Entry Guardrails (Section 12)
+  // Reject Cash account in an adjusting entry
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-12-31',
+          description: 'Invalid cash adjusting entry',
+          entryType: 'adjusting',
+          lines: [
+            { accountId: repairsExp.id, debit: '100.00' },
+            { accountId: cash.id, credit: '100.00' },
+          ],
+        },
+        undefined,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Reject BS-only adjusting entry (must touch >= 1 BS AND >= 1 IS)
+  assert.throws(
+    () =>
+      ledger.createJournalEntry(
+        {
+          entryDate: '2026-12-31',
+          description: 'Invalid BS-only adjusting entry',
+          entryType: 'adjusting',
+          lines: [
+            { accountId: accruedLiab.id, debit: '100.00' },
+            { accountId: ap.id, credit: '100.00' },
+          ],
+        },
+        undefined,
+        admin
+      ),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // 2. Section 13 Auto-Reversing Accrual Worked Example (Dec 31 $6,000 Repairs accrual -> Jan 1 auto-reverse -> Jan 5 bill)
+  const accrual = ledger.createJournalEntry(
+    {
+      entryDate: '2026-12-31',
+      description: 'Accrue December repairs',
+      entryType: 'adjusting',
+      adjustingCategory: 'accrued_expense',
+      autoReverse: true,
+      lines: [
+        { accountId: repairsExp.id, debit: '6000.00' },
+        { accountId: accruedLiab.id, credit: '6000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  assert.equal(accrual.entryType, 'adjusting');
+  assert.equal(accrual.autoReverse, true);
+  assert.equal(accrual.reverseDate.slice(0, 10), '2027-01-01');
+
+  // Unadjusted vs Adjusted Trial Balance distinguishes adjusting entries!
+  const tbUnadj = reports.getTrialBalance(undefined, { asOf: '2026-12-31', mode: 'unadjusted' });
+  const tbAdj = reports.getTrialBalance(undefined, { asOf: '2026-12-31', mode: 'adjusted' });
+  assert.equal(tbUnadj.rows.find((r) => r.accountId === repairsExp.id), undefined);
+  assert.equal(tbAdj.rows.find((r) => r.accountId === repairsExp.id).netDebitCents, 600000);
+
+  // Year-end close 2026, then post due auto-reversals on 2027-01-01
+  ledger.closeFiscalYear(undefined, { description: 'Close FY 2026' }, admin);
+  const revRun1 = recurring.postDueAutoReversals(undefined, { asOf: '2027-01-01' }, admin);
+  assert.equal(revRun1.postedCount, 1);
+  // Idempotent on second run
+  const revRun2 = recurring.postDueAutoReversals(undefined, { asOf: '2027-01-01' }, admin);
+  assert.equal(revRun2.postedCount, 0);
+
+  // Routine Jan 5 vendor invoice for $6,000 -> Jan 2027 Repairs Expense nets to $0.00!
+  ledger.createJournalEntry(
+    {
+      entryDate: '2027-01-05',
+      description: 'Repairs vendor invoice',
+      lines: [
+        { accountId: repairsExp.id, debit: '6000.00' },
+        { accountId: ap.id, credit: '6000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  const isJan2027 = reports.getIncomeStatement(undefined, {
+    startDate: '2027-01-01',
+    endDate: '2027-01-31',
+  });
+  assert.equal(isJan2027.totals.totalExpenseCents, 0);
+
+  // 3. Fixed Recurring Template (JE10 Monthly Rent $2,000) & Idempotency
+  const rentTpl = recurring.createTemplate(
+    {
+      code: 'JE10',
+      name: 'Monthly Rent',
+      templateKind: 'fixed',
+      entryType: 'standard',
+      frequency: 'monthly',
+      startDate: '2027-01-01',
+      lines: [
+        { accountId: rentExp.id, debit: '2000.00', credit: '0' },
+        { accountId: cash.id, debit: '0', credit: '2000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  const runFixed1 = recurring.postDueTemplates(undefined, { asOf: '2027-02-05' }, admin);
+  assert.equal(runFixed1.postedCount, 2); // Jan 1 and Feb 1
+  const runFixed2 = recurring.postDueTemplates(undefined, { asOf: '2027-02-05' }, admin);
+  assert.equal(runFixed2.postedCount, 0); // Idempotent!
+  const rentAfter = recurring.listTemplates().find((t) => t.id === rentTpl.id);
+  assert.equal(rentAfter.nextRunDate.slice(0, 10), '2027-03-01');
+  assert.equal(rentAfter.runCount, 2);
+
+  // 4. Formula Recurring Template (JE03 Bad Debts = 0.2% of Monthly Sales)
+  ledger.createJournalEntry(
+    {
+      entryDate: '2027-01-15',
+      description: 'January credit sales',
+      lines: [
+        { accountId: cash.id, debit: '100000.00' },
+        { accountId: sales.id, credit: '100000.00' },
+      ],
+    },
+    undefined,
+    admin
+  );
+  const badDebtTpl = recurring.createTemplate(
+    {
+      code: 'JE03',
+      name: 'Monthly Bad Debt Estimate',
+      templateKind: 'formula',
+      entryType: 'adjusting',
+      adjustingCategory: 'other',
+      frequency: 'monthly',
+      startDate: '2027-01-31',
+      formula: {
+        sourceAccountId: sales.id,
+        rate: 0.002,
+        debitAccountId: badDebtExp.id,
+        creditAccountId: allowance.id,
+      },
+    },
+    undefined,
+    admin
+  );
+  const runFormula = recurring.postDueTemplates(
+    undefined,
+    { asOf: '2027-01-31', templateIds: [badDebtTpl.id] },
+    admin
+  );
+  assert.equal(runFormula.postedCount, 1);
+  assert.equal(runFormula.posted[0].amountCents, 20000); // 0.2% of $100,000 = $200.00
 
   db.close();
 });

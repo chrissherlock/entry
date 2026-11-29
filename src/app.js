@@ -27,6 +27,7 @@ import { parseReceiptOcr } from './receipt-parser.js';
 import { createReports } from './reports.js';
 import { createReconciliation } from './reconciliation.js';
 import { createBudgets } from './budgets.js';
+import { createRecurring } from './recurring.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -37,6 +38,7 @@ export function createApp(db) {
   const reports = createReports(db, ledger);
   const reconciliation = createReconciliation(db, ledger);
   const budgets = createBudgets(db, ledger);
+  const recurring = createRecurring(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -147,6 +149,8 @@ export function createApp(db) {
     const fiscalCloses = ledger.listFiscalCloses(activeId);
     const departments = ledger.listDepartments(activeId);
     const budgetList = budgets.listBudgets(activeId);
+    const dueTemplatesCount = recurring.listTemplates(activeId).filter((t) => t.isDue).length;
+    const dueReversalsCount = recurring.listPendingAutoReversals(activeId).filter((r) => r.isDue).length;
     const ledgers = ledger.listLedgers();
     return {
       user,
@@ -154,6 +158,7 @@ export function createApp(db) {
       ...summary,
       departments,
       budgets: budgetList,
+      recurringSummary: { dueTemplatesCount, dueReversalsCount },
       accountMeta: {
         subtypesByType: ACCOUNT_SUBTYPES_BY_TYPE,
         subtypeLabels: ACCOUNT_SUBTYPE_LABELS,
@@ -980,6 +985,122 @@ export function createApp(db) {
       ...buildStatePayload(ledgerId, req.user),
     });
   });
+
+  /* ---------------- Adjusting Entries, Auto-Reversals & Recurring Templates (Phase 5) ---------------- */
+
+  app.post(
+    '/api/adjusting-entries',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const entry = ledger.createJournalEntry(
+        { ...(req.body ?? {}), entryType: 'adjusting' },
+        ledgerId,
+        req.user
+      );
+      const payload = buildStatePayload(ledgerId, req.user);
+      audit.record({
+        actor: req.user,
+        action: 'journal.adjusting',
+        targetType: 'journal',
+        targetId: entry.id,
+        targetLabel: `#${entry.id} ${entry.description}`,
+        details: {
+          adjustingCategory: entry.adjustingCategory,
+          autoReverse: entry.autoReverse,
+          reverseDate: entry.reverseDate,
+          amountCents: entry.totalDebitCents,
+        },
+      });
+      res.status(201).json({ entry, ...payload });
+    }
+  );
+
+  app.get('/api/reversals/pending', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({
+      pendingReversals: recurring.listPendingAutoReversals(getLedgerId(req), {
+        asOf: req.query.asOf,
+      }),
+    });
+  });
+
+  app.post(
+    '/api/reversals/post-due',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = recurring.postDueAutoReversals(ledgerId, req.body ?? {}, req.user);
+      res.json({
+        ...result,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
+
+  app.get('/api/recurring-templates', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({
+      templates: recurring.listTemplates(getLedgerId(req), { asOf: req.query.asOf }),
+      pendingReversals: recurring.listPendingAutoReversals(getLedgerId(req), { asOf: req.query.asOf }),
+    });
+  });
+
+  app.post(
+    '/api/recurring-templates',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const template = recurring.createTemplate(req.body ?? {}, ledgerId, req.user);
+      res.status(201).json({
+        template,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
+
+  app.patch(
+    '/api/recurring-templates/:id',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const template = recurring.updateTemplate(req.params.id, req.body ?? {}, ledgerId, req.user);
+      res.json({
+        template,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
+
+  app.delete(
+    '/api/recurring-templates/:id',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = recurring.deleteTemplate(req.params.id, ledgerId, req.user);
+      res.json({
+        ...result,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/recurring-templates/post-due',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = recurring.postDueTemplates(ledgerId, req.body ?? {}, req.user);
+      res.json({
+        ...result,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
 
   /* ---------------- Bank & Credit Card Reconciliation Routes (Phase 3) ---------------- */
 

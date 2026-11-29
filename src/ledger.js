@@ -2083,6 +2083,10 @@ export function createLedger(db, options = {}) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.adjusting_category AS adjustingCategory,
+          je.auto_reverse AS autoReverse,
+          je.reverse_date AS reverseDate,
+          je.auto_reversed_by_entry_id AS autoReversedByEntryId,
           je.merchant,
           je.receipt_number AS receiptNumber,
           je.reverses_entry_id AS reversesEntryId,
@@ -2145,6 +2149,10 @@ export function createLedger(db, options = {}) {
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
     const voidedByEntryId = entry.voidedByEntryId !== null ? Number(entry.voidedByEntryId) : null;
+    const autoReversedByEntryId =
+      entry.autoReversedByEntryId !== null && entry.autoReversedByEntryId !== undefined
+        ? Number(entry.autoReversedByEntryId)
+        : null;
     const receiptItems = getReceiptItemsForEntry(entry.id);
 
     return {
@@ -2152,6 +2160,10 @@ export function createLedger(db, options = {}) {
       entryDate: normalizeUtcTimestamp(entry.entryDate),
       description: entry.description,
       entryType: entry.entryType,
+      adjustingCategory: entry.adjustingCategory || '',
+      autoReverse: Boolean(entry.autoReverse),
+      reverseDate: entry.reverseDate ? normalizeUtcTimestamp(entry.reverseDate) : null,
+      autoReversedByEntryId,
       merchant: entry.merchant || '',
       receiptNumber: entry.receiptNumber || '',
       reversesEntryId,
@@ -2168,15 +2180,59 @@ export function createLedger(db, options = {}) {
     };
   }
 
+  function firstDayOfNextMonthIso(dateIso) {
+    const d = new Date(normalizeUtcTimestamp(dateIso));
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0)).toISOString();
+  }
+
+  const ALLOWED_ADJUSTING_CATEGORIES = new Set([
+    '',
+    'accrued_revenue',
+    'accrued_expense',
+    'deferred_revenue',
+    'deferred_expense',
+    'depreciation',
+    'other',
+  ]);
+
   function createJournalEntry(
-    { entryDate, description, merchant = '', receiptNumber = '', lines = [] },
+    {
+      entryDate,
+      description,
+      entryType = 'standard',
+      adjustingCategory = '',
+      autoReverse = false,
+      reverseDate = null,
+      merchant = '',
+      receiptNumber = '',
+      lines = [],
+    },
     ledgerId,
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new LedgerError('Permission "journal.create" is required to post journal entries.', 403);
     }
+    const cleanEntryType = entryType === 'adjusting' ? 'adjusting' : 'standard';
+    const cleanAdjCategory =
+      cleanEntryType === 'adjusting' && typeof adjustingCategory === 'string'
+        ? adjustingCategory.trim().toLowerCase()
+        : '';
+    if (!ALLOWED_ADJUSTING_CATEGORIES.has(cleanAdjCategory)) {
+      throw new LedgerError(`Invalid adjusting entry category "${cleanAdjCategory}".`);
+    }
+
     const validDate = validateDate(entryDate);
+    const wantAutoReverse = Boolean(autoReverse);
+    const validReverseDate = wantAutoReverse
+      ? reverseDate && String(reverseDate).trim()
+        ? validateDate(reverseDate)
+        : firstDayOfNextMonthIso(validDate)
+      : '';
+    if (wantAutoReverse && Date.parse(validReverseDate) <= Date.parse(validDate)) {
+      throw new LedgerError('Auto-reverse date must be after the entry date.');
+    }
+
     const cleanMerchant = typeof merchant === 'string' ? merchant.trim().slice(0, 120) : '';
     const cleanReceiptNumber =
       typeof receiptNumber === 'string' ? receiptNumber.trim().slice(0, 60) : '';
@@ -2197,6 +2253,8 @@ export function createLedger(db, options = {}) {
       const resolvedActor = resolveActor(actor);
       assertDateNotLocked(ledger, validDate);
       const normalizedLines = [];
+      let hasBSAccount = false;
+      let hasISAccount = false;
 
       for (let i = 0; i < lines.length; i++) {
         const rawLine = lines[i];
@@ -2215,6 +2273,20 @@ export function createLedger(db, options = {}) {
           throw new LedgerError(
             `Line ${i + 1}: account "${account.code} ${account.name}" is archived and cannot receive new postings.`
           );
+        }
+
+        if (cleanEntryType === 'adjusting') {
+          if (account.cashFlowBucket === 'cash' || account.subtype === 'cash_bank') {
+            throw new LedgerError(
+              `Adjusting entries cannot involve Cash/Bank account "${account.code} ${account.name}". Use a standard entry for cash transactions.`
+            );
+          }
+          if (account.type === 'asset' || account.type === 'liability' || account.type === 'equity') {
+            hasBSAccount = true;
+          }
+          if (account.type === 'income' || account.type === 'expense') {
+            hasISAccount = true;
+          }
         }
 
         const debitCents =
@@ -2254,6 +2326,12 @@ export function createLedger(db, options = {}) {
         });
       }
 
+      if (cleanEntryType === 'adjusting' && (!hasBSAccount || !hasISAccount)) {
+        throw new LedgerError(
+          'Adjusting entries must touch at least one Balance Sheet account (Asset/Liability/Equity) and at least one Income Statement account (Income/Expense), with zero Cash accounts.'
+        );
+      }
+
       const totalDebitCents = normalizedLines.reduce((sum, l) => sum + l.debitCents, 0);
       const totalCreditCents = normalizedLines.reduce((sum, l) => sum + l.creditCents, 0);
 
@@ -2266,13 +2344,22 @@ export function createLedger(db, options = {}) {
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
       const entryInfo = db
-        .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, merchant, receipt_number, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
+        .prepare(`
+          INSERT INTO journal_entries (
+            ledger_id, entry_date, description, entry_type,
+            adjusting_category, auto_reverse, reverse_date,
+            merchant, receipt_number,
+            created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
         .run(
           ledger.id,
           validDate,
           cleanDescription,
+          cleanEntryType,
+          cleanAdjCategory,
+          wantAutoReverse ? 1 : 0,
+          validReverseDate,
           cleanMerchant,
           cleanReceiptNumber,
           resolvedActor.id,
@@ -2718,6 +2805,10 @@ export function createLedger(db, options = {}) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.adjusting_category AS adjustingCategory,
+          je.auto_reverse AS autoReverse,
+          je.reverse_date AS reverseDate,
+          je.auto_reversed_by_entry_id AS autoReversedByEntryId,
           je.merchant,
           je.receipt_number AS receiptNumber,
           je.reverses_entry_id AS reversesEntryId,
@@ -2779,12 +2870,20 @@ export function createLedger(db, options = {}) {
         entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
       const voidedByEntryId =
         entry.voidedByEntryId !== null ? Number(entry.voidedByEntryId) : null;
+      const autoReversedByEntryId =
+        entry.autoReversedByEntryId !== null && entry.autoReversedByEntryId !== undefined
+          ? Number(entry.autoReversedByEntryId)
+          : null;
 
       return {
         id: Number(entry.id),
         entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
+        adjustingCategory: entry.adjustingCategory || '',
+        autoReverse: Boolean(entry.autoReverse),
+        reverseDate: entry.reverseDate ? normalizeUtcTimestamp(entry.reverseDate) : null,
+        autoReversedByEntryId,
         merchant: entry.merchant || '',
         receiptNumber: entry.receiptNumber || '',
         reversesEntryId,
@@ -2852,6 +2951,10 @@ export function createLedger(db, options = {}) {
           je.entry_date AS entryDate,
           je.description,
           je.entry_type AS entryType,
+          je.adjusting_category AS adjustingCategory,
+          je.auto_reverse AS autoReverse,
+          je.reverse_date AS reverseDate,
+          je.auto_reversed_by_entry_id AS autoReversedByEntryId,
           je.merchant,
           je.receipt_number AS receiptNumber,
           je.reverses_entry_id AS reversesEntryId,
