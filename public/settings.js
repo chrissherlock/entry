@@ -29,6 +29,9 @@ const ACTION_META = {
   'system.delete': { label: 'System Deleted', badge: 'liability' },
   'system_settings.update': { label: 'System Settings', badge: 'equity' },
   'opening_balances.update': { label: 'Opening Balances', badge: 'equity' },
+  'period.lock': { label: 'Period Locked', badge: 'liability' },
+  'period.unlock': { label: 'Period Unlocked', badge: 'asset' },
+  'period.year_end_close': { label: 'Year-End Close', badge: 'equity' },
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
 };
 
@@ -434,6 +437,21 @@ function summarizeAuditDetails(action, details = {}) {
     return details.cleared
       ? 'Cleared opening balances'
       : `Updated opening balances (${details.lineCount ?? 0} lines)`;
+  }
+  if (action === 'period.lock') {
+    const dateLabel = details.lockThroughDate ? String(details.lockThroughDate).slice(0, 10) : '';
+    return `Locked accounting period through ${dateLabel}`;
+  }
+  if (action === 'period.unlock') {
+    const prevLabel = details.previousLockThroughDate
+      ? String(details.previousLockThroughDate).slice(0, 10)
+      : '';
+    return prevLabel ? `Unlocked period (was locked through ${prevLabel})` : 'Unlocked accounting period';
+  }
+  if (action === 'period.year_end_close') {
+    const endLabel = details.periodEnd ? String(details.periodEnd).slice(0, 10) : '';
+    const entryPart = details.closingEntryId ? ` · Closing Entry #${details.closingEntryId}` : ' · $0 net income';
+    return `Closed fiscal year ending ${endLabel}${entryPart}`;
   }
   if (action === 'journal.void') {
     const base = `Voided #${details.originalEntryId ?? '?'} via reversing entry #${details.reversalEntryId ?? '?'}`;

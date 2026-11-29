@@ -86,6 +86,7 @@
             </a>
           </div>
           <div id="balance-pill" class="pill pill-ok">Balanced</div>
+          <div id="period-lock-pill" class="pill pill-lock hidden" title="Accounting period lock"></div>
           <div class="user-menu">
             <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
               <span id="user-name" class="user-name"></span>
@@ -352,9 +353,14 @@
               <h2>Chart of Accounts &amp; Trial Balance</h2>
               <p class="muted">Live balances computed directly from posted journal lines.</p>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="open-opening-btn">
-              Opening Balances
-            </button>
+            <div class="card-header-actions">
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="open-period-btn">
+                Period Lock &amp; Close
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" id="open-opening-btn">
+                Opening Balances
+              </button>
+            </div>
           </div>
 
           <div class="table-wrap">
@@ -534,6 +540,91 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Period Locking & Year-End Close Modal (Admin Only) -->
+    <dialog id="period-dialog" class="modal modal-wide" aria-labelledby="period-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="period-dialog-title">Period Locking &amp; Year-End Close</h2>
+          <p class="muted">
+            Prevent backdated edits in closed periods and roll temporary Income &amp; Expense
+            accounts into <strong>3200 Retained Earnings</strong> at fiscal year end.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-period-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <div class="period-section">
+        <h3>1. Accounting Period Lock</h3>
+        <p class="muted" id="period-lock-status-text">Currently unlocked.</p>
+        <form id="period-lock-form" class="form-row" style="margin-top: 10px;" novalidate>
+          <div class="field">
+            <label for="period-lock-date">Lock Through Date (inclusive)</label>
+            <input id="period-lock-date" type="date" required />
+          </div>
+          <div class="field field-action" style="flex-direction: row; gap: 8px;">
+            <button type="submit" class="btn btn-primary" id="save-period-lock-btn">
+              Lock Period
+            </button>
+            <button type="button" class="btn btn-ghost" id="unlock-period-btn">
+              Unlock
+            </button>
+          </div>
+        </form>
+        <p class="field-hint hidden" id="period-lock-floor-hint"></p>
+      </div>
+
+      <div class="period-section">
+        <div class="card-header" style="margin-bottom: 10px;">
+          <div>
+            <h3>2. Year-End Close</h3>
+            <p class="muted" id="period-fy-label">Active fiscal year: —</p>
+          </div>
+        </div>
+
+        <div id="period-close-preview-box">
+          <p class="muted">Loading closing entry preview...</p>
+        </div>
+
+        <form id="period-close-form" novalidate style="margin-top: 12px;">
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="period-close-desc">Closing Entry Description (optional)</label>
+              <input
+                id="period-close-desc"
+                type="text"
+                maxlength="200"
+                placeholder="Year-End Closing Entry"
+              />
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-danger" id="run-year-end-close-btn">
+                Close Fiscal Year &amp; Lock Period
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+        <h3>3. Closed Fiscal Years</h3>
+        <div class="table-wrap" style="margin-top: 8px;">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Fiscal Year</th>
+                <th class="num">Net Income Closed</th>
+                <th>Closing Entry</th>
+                <th>Closed By</th>
+              </tr>
+            </thead>
+            <tbody id="period-closes-tbody"></tbody>
+          </table>
+        </div>
+      </div>
     </dialog>
     </div>
 

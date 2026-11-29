@@ -54,6 +54,7 @@ let state = {
   totals: null,
   openingBalances: { entry: null, balances: [] },
   journalEntries: [],
+  fiscalCloses: [],
 };
 
 let currentTxMode = 'expense';
@@ -80,6 +81,7 @@ const els = {
   // Systems & topbar
   ledgerSelect: document.getElementById('ledger-select'),
   balancePill: document.getElementById('balance-pill'),
+  periodLockPill: document.getElementById('period-lock-pill'),
   statAssets: document.getElementById('stat-assets'),
   statLiabilities: document.getElementById('stat-liabilities'),
   statEquity: document.getElementById('stat-equity'),
@@ -147,9 +149,26 @@ const els = {
   voidReversalDate: document.getElementById('void-reversal-date'),
   voidReason: document.getElementById('void-reason'),
   confirmVoidBtn: document.getElementById('confirm-void-btn'),
+  // Period locking & year-end close modal
+  openPeriodBtn: document.getElementById('open-period-btn'),
+  periodDialog: document.getElementById('period-dialog'),
+  closePeriodDialog: document.getElementById('close-period-dialog'),
+  periodLockStatusText: document.getElementById('period-lock-status-text'),
+  periodLockForm: document.getElementById('period-lock-form'),
+  periodLockDate: document.getElementById('period-lock-date'),
+  savePeriodLockBtn: document.getElementById('save-period-lock-btn'),
+  unlockPeriodBtn: document.getElementById('unlock-period-btn'),
+  periodLockFloorHint: document.getElementById('period-lock-floor-hint'),
+  periodFyLabel: document.getElementById('period-fy-label'),
+  periodClosePreviewBox: document.getElementById('period-close-preview-box'),
+  periodCloseForm: document.getElementById('period-close-form'),
+  periodCloseDesc: document.getElementById('period-close-desc'),
+  runYearEndCloseBtn: document.getElementById('run-year-end-close-btn'),
+  periodClosesTbody: document.getElementById('period-closes-tbody'),
 };
 
 let pendingVoidEntryId = null;
+let latestClosePreview = null;
 
 function userTimezone() {
   return state.user?.timezone || 'UTC';
@@ -227,6 +246,7 @@ async function api(url, options = {}) {
 function showAuthView(customHint = '') {
   if (els.openingDialog?.open) els.openingDialog.close();
   if (els.voidDialog?.open) els.voidDialog.close();
+  if (els.periodDialog?.open) els.periodDialog.close();
   els.appView.classList.add('hidden');
   els.authView.classList.remove('hidden');
   els.authHint.textContent = customHint || 'Sign in to access your bookkeeping systems.';
@@ -253,6 +273,9 @@ function renderUserControls() {
   }
   if (els.openOpeningBtn) {
     els.openOpeningBtn.classList.toggle('hidden', !isAdmin);
+  }
+  if (els.openPeriodBtn) {
+    els.openPeriodBtn.classList.toggle('hidden', !isAdmin);
   }
   if (els.defaultPasswordBanner) {
     const showWarning = isAdmin && Boolean(state.user?.hasDefaultPassword);
@@ -328,6 +351,16 @@ function renderSummary() {
   const ok = t.isTrialBalanceBalanced && t.isAccountingEquationBalanced;
   els.balancePill.textContent = ok ? 'Books Balanced' : 'Out of Balance';
   els.balancePill.className = `pill ${ok ? 'pill-ok' : 'pill-err'}`;
+
+  if (els.periodLockPill) {
+    const lockIso = state.activeLedger?.lockThroughDate;
+    if (lockIso) {
+      els.periodLockPill.textContent = `Locked ≤ ${formatDateInZone(lockIso, state.user)}`;
+      els.periodLockPill.classList.remove('hidden');
+    } else {
+      els.periodLockPill.classList.add('hidden');
+    }
+  }
 }
 
 /* ---------------- Transactions Tab ---------------- */
@@ -530,7 +563,7 @@ function renderEntryCard(entry) {
       : '';
 
   const entryBadgeClass =
-    entry.entryType === 'opening'
+    entry.entryType === 'opening' || entry.entryType === 'closing'
       ? 'equity'
       : entry.entryType === 'reversal'
         ? 'liability'
@@ -559,6 +592,7 @@ function renderEntryCard(entry) {
   const cardClasses = ['journal-entry'];
   if (entry.isVoided) cardClasses.push('journal-entry-voided');
   if (entry.entryType === 'reversal') cardClasses.push('journal-entry-reversal');
+  if (entry.entryType === 'closing') cardClasses.push('journal-entry-closing');
 
   const tz = userTimezone();
   const formattedEntryDate = formatDateInZone(entry.entryDate, state.user);
@@ -1162,6 +1196,242 @@ els.voidForm?.addEventListener('submit', async (e) => {
 
 // Opening balances modal listeners
 els.openOpeningBtn.addEventListener('click', openOpeningBalancesDialog);
+
+// Period locking & year-end close modal
+function renderPeriodDialogState() {
+  const ledger = state.activeLedger;
+  if (!ledger) return;
+
+  const lockIso = ledger.lockThroughDate;
+  const closes = state.fiscalCloses || [];
+  const latestClose = closes.length ? closes[0] : null;
+
+  if (lockIso) {
+    els.periodLockStatusText.innerHTML = `Entries dated on or before <strong>${escapeHtml(formatDateInZone(lockIso, state.user))}</strong> are locked against posting, voiding, or opening balance edits.`;
+    els.periodLockDate.value = utcIsoToLocalDateInput(lockIso, userTimezone());
+  } else {
+    els.periodLockStatusText.textContent =
+      'Currently unlocked. Set a lock date to prevent backdated edits in prior periods.';
+    els.periodLockDate.value = todayISO();
+  }
+
+  if (latestClose) {
+    const floorLabel = formatDateInZone(latestClose.periodEnd, state.user);
+    els.periodLockFloorHint.textContent = `Minimum lock date: ${floorLabel} (latest closed fiscal year).`;
+    els.periodLockFloorHint.classList.remove('hidden');
+    els.unlockPeriodBtn.disabled = true;
+    els.unlockPeriodBtn.title = 'Cannot fully unlock because a fiscal year has been closed';
+  } else {
+    els.periodLockFloorHint.classList.add('hidden');
+    els.unlockPeriodBtn.disabled = !lockIso;
+    els.unlockPeriodBtn.title = '';
+  }
+
+  const fyStartLabel = formatDateInZone(ledger.fiscalYearStart, state.user);
+  const fyEndLabel = formatDateInZone(ledger.fiscalYearEnd, state.user);
+  els.periodFyLabel.innerHTML = `Active fiscal year: <strong>${escapeHtml(fyStartLabel)} &ndash; ${escapeHtml(fyEndLabel)}</strong>`;
+
+  if (!closes.length) {
+    els.periodClosesTbody.innerHTML = `
+      <tr>
+        <td colspan="4" class="empty-state">No fiscal years closed yet.</td>
+      </tr>
+    `;
+  } else {
+    els.periodClosesTbody.innerHTML = closes
+      .map((c) => {
+        const range = `${formatDateInZone(c.periodStart, state.user)} – ${formatDateInZone(c.periodEnd, state.user)}`;
+        const entryCell = c.closingEntryId ? `<span class="code">#${c.closingEntryId}</span>` : '<span class="muted">None ($0)</span>';
+        const closedAtLabel = formatDateTimeInZone(c.closedAt, state.user);
+        return `
+          <tr>
+            <td class="code">${escapeHtml(range)}</td>
+            <td class="num money">${formatCents(c.netIncomeCents)}</td>
+            <td>${entryCell}</td>
+            <td><strong>${escapeHtml(c.closedByUsername)}</strong> <span class="muted">· ${escapeHtml(closedAtLabel)}</span></td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+}
+
+async function loadClosePreview() {
+  els.periodClosePreviewBox.innerHTML = '<p class="muted">Loading closing entry preview...</p>';
+  els.runYearEndCloseBtn.disabled = true;
+  try {
+    const preview = await api(ledgerUrl('/api/period/close-preview'));
+    latestClosePreview = preview;
+
+    if (preview.alreadyClosed) {
+      els.periodClosePreviewBox.innerHTML =
+        '<p class="muted">This fiscal year has already been closed.</p>';
+      return;
+    }
+
+    const nextRange = `${formatDateInZone(preview.nextFiscalYearStart, state.user)} – ${formatDateInZone(preview.nextFiscalYearEnd, state.user)}`;
+    if (!preview.lines.length) {
+      els.periodClosePreviewBox.innerHTML = `
+        <div class="offset-box" style="margin-top: 0;">
+          <div class="offset-row">
+            <span class="muted">Income &amp; Expense Balances to Close</span>
+            <strong>None ($0.00 net income)</strong>
+          </div>
+          <div class="offset-row">
+            <span class="muted">Next Active Fiscal Year</span>
+            <strong class="code">${escapeHtml(nextRange)}</strong>
+          </div>
+        </div>
+      `;
+    } else {
+      const rows = preview.lines
+        .map(
+          (l) => `
+          <tr>
+            <td class="code">${escapeHtml(l.accountCode)}</td>
+            <td>${escapeHtml(l.accountName)}${l.isRetainedEarnings && preview.retainedEarningsAccount?.willCreate ? ' <span class="badge badge-equity">New</span>' : ''}</td>
+            <td class="num money">${l.debitCents ? formatCents(l.debitCents) : ''}</td>
+            <td class="num money">${l.creditCents ? formatCents(l.creditCents) : ''}</td>
+          </tr>
+        `
+        )
+        .join('');
+      els.periodClosePreviewBox.innerHTML = `
+        <div class="table-wrap" style="margin-bottom: 10px;">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Account</th>
+                <th class="num">Debit</th>
+                <th class="num">Credit</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+            <tfoot>
+              <tr class="total-row">
+                <td colspan="2">Closing Entry Totals (Net Income: ${formatCents(preview.netIncomeCents)})</td>
+                <td class="num money">${formatCents(preview.totalDebitCents)}</td>
+                <td class="num money">${formatCents(preview.totalCreditCents)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="field-hint">
+          Closing will post this balanced entry on ${escapeHtml(formatDateInZone(preview.periodEnd, state.user))},
+          lock the period through that date, and advance the active fiscal year to <strong>${escapeHtml(nextRange)}</strong>.
+        </p>
+      `;
+    }
+    els.runYearEndCloseBtn.disabled = false;
+  } catch (err) {
+    els.periodClosePreviewBox.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+async function openPeriodControlsDialog() {
+  if (state.user?.role !== 'admin') {
+    showToast('Administrator access required for period controls.', 'err');
+    return;
+  }
+  els.periodCloseDesc.value = '';
+  renderPeriodDialogState();
+  els.periodDialog.showModal();
+  await loadClosePreview();
+}
+
+els.openPeriodBtn?.addEventListener('click', openPeriodControlsDialog);
+els.closePeriodDialog?.addEventListener('click', () => els.periodDialog.close());
+els.periodDialog?.addEventListener('click', (e) => {
+  if (e.target === els.periodDialog) els.periodDialog.close();
+});
+
+els.periodLockForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!els.periodLockDate.value) {
+    showToast('Select a date to lock through.', 'err');
+    return;
+  }
+  els.savePeriodLockBtn.disabled = true;
+  try {
+    const data = await api(ledgerUrl('/api/period/lock'), {
+      method: 'PUT',
+      body: JSON.stringify({
+        lockThroughDate: localDateToUtcIso(els.periodLockDate.value, userTimezone()),
+      }),
+    });
+    state = data;
+    renderAll();
+    renderPeriodDialogState();
+    showToast(
+      `Period locked through ${formatDateInZone(state.activeLedger.lockThroughDate, state.user)}.`,
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    els.savePeriodLockBtn.disabled = false;
+  }
+});
+
+els.unlockPeriodBtn?.addEventListener('click', async () => {
+  els.unlockPeriodBtn.disabled = true;
+  try {
+    const data = await api(ledgerUrl('/api/period/lock'), {
+      method: 'PUT',
+      body: JSON.stringify({ lockThroughDate: '' }),
+    });
+    state = data;
+    renderAll();
+    renderPeriodDialogState();
+    showToast('Accounting period unlocked.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+    renderPeriodDialogState();
+  }
+});
+
+els.periodCloseForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ledger = state.activeLedger;
+  if (!ledger || !latestClosePreview || latestClosePreview.alreadyClosed) return;
+  const endLabel = formatDateInZone(latestClosePreview.periodEnd, state.user);
+  if (
+    !window.confirm(
+      `Close fiscal year ending ${endLabel}? This will post the closing entry to Retained Earnings, lock the period through ${endLabel}, and advance to the next fiscal year.`
+    )
+  ) {
+    return;
+  }
+
+  els.runYearEndCloseBtn.disabled = true;
+  els.runYearEndCloseBtn.textContent = 'Closing Fiscal Year...';
+  try {
+    const data = await api(ledgerUrl('/api/period/close-year'), {
+      method: 'POST',
+      body: JSON.stringify({
+        periodEnd: latestClosePreview.periodEnd,
+        description: els.periodCloseDesc.value.trim(),
+      }),
+    });
+    state = data;
+    renderAll();
+    renderPeriodDialogState();
+    await loadClosePreview();
+    els.periodCloseDesc.value = '';
+    showToast(
+      data.closingEntry
+        ? `Fiscal year closed (Closing Entry #${data.closingEntry.id}) and period locked.`
+        : 'Fiscal year closed ($0 net income) and period locked.',
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    els.runYearEndCloseBtn.disabled = false;
+    els.runYearEndCloseBtn.textContent = 'Close Fiscal Year & Lock Period';
+  }
+});
 
 els.closeOpeningDialog.addEventListener('click', () => {
   els.openingDialog.close();

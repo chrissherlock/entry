@@ -8,6 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
 
 export const OPENING_EQUITY_CODE = '3900';
+export const RETAINED_EARNINGS_CODE = '3200';
 export const DEFAULT_LEDGER_NAME = 'Default';
 export const DEFAULT_CURRENCY = 'USD';
 export const DEFAULT_FISCAL_YEAR_START_MONTH = 1;
@@ -106,6 +107,7 @@ export const DEFAULT_ACCOUNTS = [
   { code: '2000', name: 'Credit Card', type: 'liability', isSystem: 0 },
   { code: '2100', name: 'Accounts Payable', type: 'liability', isSystem: 0 },
   { code: '3000', name: "Owner's Equity", type: 'equity', isSystem: 0 },
+  { code: RETAINED_EARNINGS_CODE, name: 'Retained Earnings', type: 'equity', isSystem: 0 },
   { code: OPENING_EQUITY_CODE, name: 'Opening Balance Equity', type: 'equity', isSystem: 1 },
   { code: '4000', name: 'Sales / Income', type: 'income', isSystem: 0 },
   { code: '5000', name: 'General Expenses', type: 'expense', isSystem: 0 },
@@ -156,6 +158,9 @@ function ensureLedgerMetadataColumns(db) {
   if (!names.has('description')) {
     db.exec("ALTER TABLE ledgers ADD COLUMN description TEXT NOT NULL DEFAULT '';");
   }
+  if (!names.has('lock_through_date')) {
+    db.exec("ALTER TABLE ledgers ADD COLUMN lock_through_date TEXT NOT NULL DEFAULT '';");
+  }
 }
 
 function ensureJournalEntryUserColumns(db) {
@@ -194,7 +199,7 @@ function ensureJournalEntryReversalSchema(db) {
 
   const cols = db.prepare('PRAGMA table_info(journal_entries)').all();
   const colNames = new Set(cols.map((c) => c.name));
-  const hasReversalCheck = tableRow.sql.includes("'reversal'");
+  const hasReversalCheck = tableRow.sql.includes("'reversal'") && tableRow.sql.includes("'closing'");
   const hasReversalCols =
     colNames.has('reverses_entry_id') &&
     colNames.has('voided_by_entry_id') &&
@@ -213,7 +218,7 @@ function ensureJournalEntryReversalSchema(db) {
         ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
-        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal')),
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal', 'closing')),
         reverses_entry_id INTEGER REFERENCES journal_entries_v3(id) ON DELETE SET NULL,
         voided_by_entry_id INTEGER REFERENCES journal_entries_v3(id) ON DELETE SET NULL,
         void_reason TEXT NOT NULL DEFAULT '',
@@ -276,6 +281,26 @@ function ensureJournalEntryReversalSchema(db) {
   } finally {
     db.exec('PRAGMA foreign_keys = ON;');
   }
+}
+
+function ensureFiscalCloseTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fiscal_year_closes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      closing_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      net_income_cents INTEGER NOT NULL DEFAULT 0,
+      closed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      closed_by_username TEXT NOT NULL DEFAULT '',
+      closed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, period_end)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fiscal_year_closes_ledger
+      ON fiscal_year_closes(ledger_id, period_end DESC);
+  `);
 }
 
 function ensureAuthTables(db) {
@@ -623,6 +648,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         fiscal_year_end TEXT NOT NULL DEFAULT '',
         accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
         description TEXT NOT NULL DEFAULT '',
+        lock_through_date TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
 
@@ -642,7 +668,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
         ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
         entry_date TEXT NOT NULL,
         description TEXT NOT NULL,
-        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal')),
+        entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard', 'reversal', 'closing')),
         reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         void_reason TEXT NOT NULL DEFAULT '',
@@ -674,6 +700,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   ensureLedgerMetadataColumns(db);
   ensureJournalEntryUserColumns(db);
   ensureJournalEntryReversalSchema(db);
+  ensureFiscalCloseTable(db);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {

@@ -1203,6 +1203,34 @@ select:disabled {
   background: #b91c1c;
 }
 
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pill-lock {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.period-section {
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.period-section h3 {
+  margin: 0 0 4px 0;
+  font-size: 15px;
+}
+
+.journal-entry-closing .journal-entry-head {
+  background: #eff6ff;
+}
+
 .empty-state {
   text-align: center;
   padding: 32px 16px;

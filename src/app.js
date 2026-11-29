@@ -105,6 +105,7 @@ export function createApp(db) {
     const activeId = summary.activeLedger.id;
     const openingBalances = ledger.getOpeningBalances(activeId);
     const journalEntries = ledger.listJournalEntries(activeId);
+    const fiscalCloses = ledger.listFiscalCloses(activeId);
     const ledgers = ledger.listLedgers();
     return {
       user,
@@ -112,6 +113,7 @@ export function createApp(db) {
       ...summary,
       openingBalances,
       journalEntries,
+      fiscalCloses,
     };
   }
 
@@ -468,6 +470,70 @@ export function createApp(db) {
     res.status(405).json({
       error:
         'Posted journal entries are immutable and cannot be deleted. Void the entry to post a reversing entry instead.',
+    });
+  });
+
+  /* ---------------- Period Locking & Year-End Close Routes (Admin Only) ---------------- */
+
+  app.put('/api/period/lock', requireAuth, requireAdmin, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const { activeLedger, previousLockThroughDate, lockThroughDate } = ledger.setPeriodLock(
+      ledgerId,
+      req.body ?? {},
+      req.user
+    );
+
+    if (previousLockThroughDate !== lockThroughDate) {
+      audit.record({
+        actor: req.user,
+        action: lockThroughDate ? 'period.lock' : 'period.unlock',
+        targetType: 'system',
+        targetId: activeLedger.id,
+        targetLabel: activeLedger.name,
+        details: {
+          previousLockThroughDate: previousLockThroughDate || '(unlocked)',
+          lockThroughDate: lockThroughDate || '(unlocked)',
+        },
+      });
+    }
+
+    res.json(buildStatePayload(activeLedger.id, req.user));
+  });
+
+  app.get('/api/period/close-preview', requireAuth, requireAdmin, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const preview = ledger.previewYearEndClose(ledgerId, {
+      periodEnd: req.query.periodEnd,
+    });
+    res.json(preview);
+  });
+
+  app.post('/api/period/close-year', requireAuth, requireAdmin, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const { closeRecord, closingEntry, activeLedger } = ledger.closeFiscalYear(
+      ledgerId,
+      req.body ?? {},
+      req.user
+    );
+
+    audit.record({
+      actor: req.user,
+      action: 'period.year_end_close',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: activeLedger.name,
+      details: {
+        periodStart: closeRecord.periodStart,
+        periodEnd: closeRecord.periodEnd,
+        netIncomeCents: closeRecord.netIncomeCents,
+        closingEntryId: closeRecord.closingEntryId,
+      },
+    });
+
+    res.status(201).json({
+      closeRecord,
+      closingEntry,
+      ...buildStatePayload(activeLedger.id, req.user),
     });
   });
 

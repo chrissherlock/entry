@@ -6,6 +6,7 @@ import {
   formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
   OPENING_EQUITY_CODE,
+  RETAINED_EARNINGS_CODE,
   seedDefaultAccounts,
   utcNowIso,
 } from './db.js';
@@ -177,6 +178,7 @@ export function createLedger(db) {
       l.fiscal_year_end AS fiscalYearEnd,
       l.accounting_method AS accountingMethod,
       l.description,
+      l.lock_through_date AS lockThroughDate,
       l.created_at AS createdAt,
       COUNT(DISTINCT je.id) AS entryCount
     FROM ledgers l
@@ -195,6 +197,7 @@ export function createLedger(db) {
       fiscal_year_end AS fiscalYearEnd,
       accounting_method AS accountingMethod,
       description,
+      lock_through_date AS lockThroughDate,
       created_at AS createdAt
     FROM ledgers
     WHERE id = ?
@@ -210,6 +213,7 @@ export function createLedger(db) {
       fiscal_year_end AS fiscalYearEnd,
       accounting_method AS accountingMethod,
       description,
+      lock_through_date AS lockThroughDate,
       created_at AS createdAt
     FROM ledgers
     ORDER BY id ASC
@@ -238,7 +242,7 @@ export function createLedger(db) {
   );
 
   const selectOpeningEquityAccount = db.prepare(
-    'SELECT id, ledger_id AS ledgerId, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ? AND (code = ? OR is_system = 1) LIMIT 1'
+    'SELECT id, ledger_id AS ledgerId, code, name, type, is_system AS isSystem FROM accounts WHERE ledger_id = ? AND (code = ? OR is_system = 1) ORDER BY CASE WHEN code = ? THEN 0 ELSE 1 END LIMIT 1'
   );
 
   const selectActiveUserById = db.prepare(`
@@ -316,8 +320,30 @@ export function createLedger(db) {
         : fallbackFy.fiscalYearEnd,
       accountingMethod: row.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
       description: row.description || '',
+      lockThroughDate: row.lockThroughDate ? normalizeUtcTimestamp(row.lockThroughDate) : null,
       createdAt,
     };
+  }
+
+  function assertDateNotLocked(ledger, dateIso) {
+    if (!ledger?.lockThroughDate) return;
+    if (Date.parse(dateIso) <= Date.parse(ledger.lockThroughDate)) {
+      throw new LedgerError(
+        `This accounting period is locked through ${ledger.lockThroughDate.slice(0, 10)}. Choose a later date or have an administrator adjust the period lock.`,
+        423
+      );
+    }
+  }
+
+  function addYearsToIso(isoStr, years = 1) {
+    const d = new Date(normalizeUtcTimestamp(isoStr));
+    const origMonth = d.getUTCMonth();
+    d.setUTCFullYear(d.getUTCFullYear() + years);
+    // Guard Feb 29 -> Feb 28 in non-leap years
+    if (d.getUTCMonth() !== origMonth) {
+      d.setUTCDate(0);
+    }
+    return d.toISOString();
   }
 
   function validateCurrency(currency) {
@@ -861,7 +887,19 @@ export function createLedger(db) {
       const ledger = resolveLedger(ledgerId);
       const resolvedActor = resolveActor(actor);
 
-      const openingEquity = selectOpeningEquityAccount.get(ledger.id, OPENING_EQUITY_CODE);
+      assertDateNotLocked(ledger, validDate);
+      const existingOpening = db
+        .prepare("SELECT entry_date AS entryDate FROM journal_entries WHERE ledger_id = ? AND entry_type = 'opening' LIMIT 1")
+        .get(ledger.id);
+      if (existingOpening?.entryDate) {
+        assertDateNotLocked(ledger, normalizeUtcTimestamp(existingOpening.entryDate));
+      }
+
+      const openingEquity = selectOpeningEquityAccount.get(
+        ledger.id,
+        OPENING_EQUITY_CODE,
+        OPENING_EQUITY_CODE
+      );
       if (!openingEquity) {
         throw new LedgerError('Opening Balance Equity system account is missing.', 500);
       }
@@ -1080,6 +1118,7 @@ export function createLedger(db) {
     const { entryId, resolvedLedgerId } = runInTransaction(db, () => {
       const ledger = resolveLedger(ledgerId);
       const resolvedActor = resolveActor(actor);
+      assertDateNotLocked(ledger, validDate);
       const normalizedLines = [];
 
       for (let i = 0; i < lines.length; i++) {
@@ -1218,6 +1257,9 @@ export function createLedger(db) {
       if (original.entryType === 'reversal') {
         throw new LedgerError('Reversing entries cannot be voided.', 400);
       }
+      if (original.entryType === 'closing') {
+        throw new LedgerError('Year-end closing entries cannot be voided.', 400);
+      }
       if (original.voidedByEntryId !== null) {
         throw new LedgerError('This journal entry has already been voided.', 409);
       }
@@ -1239,6 +1281,8 @@ export function createLedger(db) {
         reversalDate !== null && reversalDate !== undefined && reversalDate !== ''
           ? validateDate(reversalDate)
           : normalizeUtcTimestamp(original.entryDate);
+
+      assertDateNotLocked(ledger, validReversalDate);
 
       const reversalDesc = `Void: ${original.description}`.slice(0, 200);
       const nowIso = utcNowIso();
@@ -1444,6 +1488,443 @@ export function createLedger(db) {
     };
   }
 
+  function listFiscalCloses(ledgerId) {
+    const ledger = resolveLedger(ledgerId);
+    const rows = db
+      .prepare(`
+        SELECT
+          id,
+          ledger_id AS ledgerId,
+          period_start AS periodStart,
+          period_end AS periodEnd,
+          closing_entry_id AS closingEntryId,
+          net_income_cents AS netIncomeCents,
+          closed_by_user_id AS closedByUserId,
+          closed_by_username AS closedByUsername,
+          closed_at AS closedAt
+        FROM fiscal_year_closes
+        WHERE ledger_id = ?
+        ORDER BY period_end DESC, id DESC
+      `)
+      .all(ledger.id);
+
+    return rows.map((row) => ({
+      id: Number(row.id),
+      ledgerId: Number(row.ledgerId),
+      periodStart: normalizeUtcTimestamp(row.periodStart),
+      periodEnd: normalizeUtcTimestamp(row.periodEnd),
+      closingEntryId: row.closingEntryId !== null ? Number(row.closingEntryId) : null,
+      netIncomeCents: Number(row.netIncomeCents),
+      closedByUserId: row.closedByUserId !== null ? Number(row.closedByUserId) : null,
+      closedByUsername: row.closedByUsername || 'system',
+      closedAt: normalizeUtcTimestamp(row.closedAt),
+    }));
+  }
+
+  function findRetainedEarningsAccount(ledgerId) {
+    const byCode = db
+      .prepare(
+        "SELECT id, code, name, type FROM accounts WHERE ledger_id = ? AND code = ? AND type = 'equity' LIMIT 1"
+      )
+      .get(ledgerId, RETAINED_EARNINGS_CODE);
+    if (byCode) {
+      return {
+        id: Number(byCode.id),
+        code: byCode.code,
+        name: byCode.name,
+        type: byCode.type,
+      };
+    }
+
+    const byName = db
+      .prepare(
+        "SELECT id, code, name, type FROM accounts WHERE ledger_id = ? AND type = 'equity' AND LOWER(name) LIKE '%retained earnings%' ORDER BY code ASC LIMIT 1"
+      )
+      .get(ledgerId);
+    if (byName) {
+      return {
+        id: Number(byName.id),
+        code: byName.code,
+        name: byName.name,
+        type: byName.type,
+      };
+    }
+    return null;
+  }
+
+  function ensureRetainedEarningsAccount(ledgerId) {
+    const existing = findRetainedEarningsAccount(ledgerId);
+    if (existing) return existing;
+
+    // Pick code '3200' if available, else pick next available 32xx code
+    let code = RETAINED_EARNINGS_CODE;
+    let suffix = 1;
+    while (
+      db.prepare('SELECT id FROM accounts WHERE ledger_id = ? AND code = ?').get(ledgerId, code)
+    ) {
+      code = String(Number(RETAINED_EARNINGS_CODE) + suffix);
+      suffix += 1;
+    }
+
+    const info = db
+      .prepare(
+        "INSERT INTO accounts (ledger_id, code, name, type, is_system, created_at) VALUES (?, ?, 'Retained Earnings', 'equity', 0, ?)"
+      )
+      .run(ledgerId, code, utcNowIso());
+
+    return {
+      id: Number(info.lastInsertRowid),
+      code,
+      name: 'Retained Earnings',
+      type: 'equity',
+    };
+  }
+
+  function computeClosingLinesForPeriod(ledgerId, periodEndIso) {
+    const rows = db
+      .prepare(`
+        SELECT
+          a.id,
+          a.code,
+          a.name,
+          a.type,
+          COALESCE(SUM(jl.debit_cents), 0) AS debitCents,
+          COALESCE(SUM(jl.credit_cents), 0) AS creditCents
+        FROM accounts a
+        JOIN journal_lines jl ON jl.account_id = a.id
+        JOIN journal_entries je ON je.id = jl.entry_id
+        WHERE a.ledger_id = ?
+          AND a.type IN ('income', 'expense')
+          AND je.entry_date <= ?
+        GROUP BY a.id
+        ORDER BY a.type ASC, a.code ASC, a.id ASC
+      `)
+      .all(ledgerId, periodEndIso);
+
+    const closingLines = [];
+    let totalIncomeCents = 0;
+    let totalExpensesCents = 0;
+
+    for (const row of rows) {
+      const debit = Number(row.debitCents);
+      const credit = Number(row.creditCents);
+
+      if (row.type === 'income') {
+        const netIncomeAccount = credit - debit; // credit-normal
+        totalIncomeCents += netIncomeAccount;
+        if (netIncomeAccount !== 0) {
+          closingLines.push({
+            accountId: Number(row.id),
+            accountCode: row.code,
+            accountName: row.name,
+            accountType: row.type,
+            debitCents: netIncomeAccount > 0 ? netIncomeAccount : 0,
+            creditCents: netIncomeAccount < 0 ? -netIncomeAccount : 0,
+            memo: 'Year-end close of income account',
+          });
+        }
+      } else if (row.type === 'expense') {
+        const netExpenseAccount = debit - credit; // debit-normal
+        totalExpensesCents += netExpenseAccount;
+        if (netExpenseAccount !== 0) {
+          closingLines.push({
+            accountId: Number(row.id),
+            accountCode: row.code,
+            accountName: row.name,
+            accountType: row.type,
+            debitCents: netExpenseAccount < 0 ? -netExpenseAccount : 0,
+            creditCents: netExpenseAccount > 0 ? netExpenseAccount : 0,
+            memo: 'Year-end close of expense account',
+          });
+        }
+      }
+    }
+
+    const netIncomeCents = totalIncomeCents - totalExpensesCents;
+    return {
+      closingLines,
+      totalIncomeCents,
+      totalExpensesCents,
+      netIncomeCents,
+    };
+  }
+
+  function setPeriodLock(ledgerId, { lockThroughDate = '' } = {}, actor = null) {
+    if (actor?.role && actor.role !== 'admin') {
+      throw new LedgerError('Administrator access required to change period locks.', 403);
+    }
+
+    const result = runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      resolveActor(actor);
+
+      const latestCloseRow = db
+        .prepare('SELECT MAX(period_end) AS latestClose FROM fiscal_year_closes WHERE ledger_id = ?')
+        .get(ledger.id);
+      const latestClose = latestCloseRow?.latestClose
+        ? normalizeUtcTimestamp(latestCloseRow.latestClose)
+        : null;
+
+      const raw = lockThroughDate === null || lockThroughDate === undefined
+        ? ''
+        : String(lockThroughDate).trim();
+
+      let nextLock = null;
+      if (!raw) {
+        if (latestClose) {
+          throw new LedgerError(
+            `Cannot unlock before the latest closed fiscal year (${latestClose.slice(0, 10)}).`,
+            409
+          );
+        }
+      } else {
+        nextLock = validateDate(raw);
+        if (latestClose && Date.parse(nextLock) < Date.parse(latestClose)) {
+          throw new LedgerError(
+            `Cannot move the period lock earlier than the latest closed fiscal year (${latestClose.slice(0, 10)}).`,
+            409
+          );
+        }
+      }
+
+      db.prepare('UPDATE ledgers SET lock_through_date = ? WHERE id = ?').run(
+        nextLock || '',
+        ledger.id
+      );
+
+      return {
+        ledgerId: ledger.id,
+        previousLockThroughDate: ledger.lockThroughDate,
+        lockThroughDate: nextLock,
+      };
+    });
+
+    return {
+      activeLedger: resolveLedger(result.ledgerId),
+      previousLockThroughDate: result.previousLockThroughDate,
+      lockThroughDate: result.lockThroughDate,
+    };
+  }
+
+  function previewYearEndClose(ledgerId, { periodEnd = null } = {}) {
+    const ledger = resolveLedger(ledgerId);
+    const targetEnd =
+      periodEnd !== null && periodEnd !== undefined && periodEnd !== ''
+        ? validateDate(periodEnd)
+        : ledger.fiscalYearEnd;
+    const targetStart = ledger.fiscalYearStart;
+
+    const existingClose = db
+      .prepare('SELECT id FROM fiscal_year_closes WHERE ledger_id = ? AND period_end = ?')
+      .get(ledger.id, targetEnd);
+
+    const { closingLines, totalIncomeCents, totalExpensesCents, netIncomeCents } =
+      computeClosingLinesForPeriod(ledger.id, targetEnd);
+
+    const retainedAccount = findRetainedEarningsAccount(ledger.id) || {
+      id: null,
+      code: RETAINED_EARNINGS_CODE,
+      name: 'Retained Earnings',
+      type: 'equity',
+      willCreate: true,
+    };
+
+    const previewLines = [...closingLines];
+    if (netIncomeCents !== 0) {
+      previewLines.push({
+        accountId: retainedAccount.id,
+        accountCode: retainedAccount.code,
+        accountName: retainedAccount.name,
+        accountType: 'equity',
+        debitCents: netIncomeCents < 0 ? -netIncomeCents : 0,
+        creditCents: netIncomeCents > 0 ? netIncomeCents : 0,
+        memo:
+          netIncomeCents > 0
+            ? 'Close net income to Retained Earnings'
+            : 'Close net loss to Retained Earnings',
+        isRetainedEarnings: true,
+      });
+    }
+
+    const totalDebitCents = previewLines.reduce((sum, l) => sum + l.debitCents, 0);
+    const totalCreditCents = previewLines.reduce((sum, l) => sum + l.creditCents, 0);
+
+    return {
+      ledgerId: ledger.id,
+      periodStart: targetStart,
+      periodEnd: targetEnd,
+      alreadyClosed: Boolean(existingClose),
+      retainedEarningsAccount: retainedAccount,
+      totalIncomeCents,
+      totalExpensesCents,
+      netIncomeCents,
+      lines: previewLines,
+      totalDebitCents,
+      totalCreditCents,
+      nextFiscalYearStart: addYearsToIso(targetStart, 1),
+      nextFiscalYearEnd: addYearsToIso(targetEnd, 1),
+    };
+  }
+
+  function closeFiscalYear(ledgerId, { periodEnd = null, description = '' } = {}, actor = null) {
+    if (actor?.role && actor.role !== 'admin') {
+      throw new LedgerError('Administrator access required to close a fiscal year.', 403);
+    }
+
+    const result = runInTransaction(db, () => {
+      const ledger = resolveLedger(ledgerId);
+      const resolvedActor = resolveActor(actor);
+
+      const targetEnd =
+        periodEnd !== null && periodEnd !== undefined && periodEnd !== ''
+          ? validateDate(periodEnd)
+          : ledger.fiscalYearEnd;
+      const targetStart = ledger.fiscalYearStart;
+
+      const existingClose = db
+        .prepare('SELECT id FROM fiscal_year_closes WHERE ledger_id = ? AND period_end = ?')
+        .get(ledger.id, targetEnd);
+      if (existingClose) {
+        throw new LedgerError('This fiscal year end date has already been closed.', 409);
+      }
+
+      const latestCloseRow = db
+        .prepare('SELECT MAX(period_end) AS latestClose FROM fiscal_year_closes WHERE ledger_id = ?')
+        .get(ledger.id);
+      if (
+        latestCloseRow?.latestClose &&
+        Date.parse(targetEnd) <= Date.parse(normalizeUtcTimestamp(latestCloseRow.latestClose))
+      ) {
+        throw new LedgerError(
+          `Cannot close a period on or before the last closed fiscal year (${normalizeUtcTimestamp(latestCloseRow.latestClose).slice(0, 10)}).`,
+          400
+        );
+      }
+
+      const { closingLines, netIncomeCents } = computeClosingLinesForPeriod(ledger.id, targetEnd);
+      const retainedAccount = ensureRetainedEarningsAccount(ledger.id);
+
+      const finalLines = [...closingLines];
+      if (netIncomeCents !== 0) {
+        finalLines.push({
+          accountId: retainedAccount.id,
+          debitCents: netIncomeCents < 0 ? -netIncomeCents : 0,
+          creditCents: netIncomeCents > 0 ? netIncomeCents : 0,
+          memo:
+            netIncomeCents > 0
+              ? 'Close net income to Retained Earnings'
+              : 'Close net loss to Retained Earnings',
+        });
+      }
+
+      const nowIso = utcNowIso();
+      let closingEntryId = null;
+
+      if (finalLines.length > 0) {
+        const cleanDesc =
+          typeof description === 'string' && description.trim()
+            ? description.trim().slice(0, 200)
+            : `Year-End Closing Entry (${targetEnd.slice(0, 10)})`;
+
+        const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
+        const entryInfo = db
+          .prepare(`
+            INSERT INTO journal_entries (
+              ledger_id,
+              entry_date,
+              description,
+              entry_type,
+              created_by_user_id,
+              created_by_username,
+              created_by_timezone,
+              created_by_tz_name,
+              created_at_local,
+              created_at
+            ) VALUES (?, ?, ?, 'closing', ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            ledger.id,
+            targetEnd,
+            cleanDesc,
+            resolvedActor.id,
+            resolvedActor.username,
+            localStamp.timezone,
+            localStamp.tzName,
+            localStamp.localIso,
+            nowIso
+          );
+
+        closingEntryId = Number(entryInfo.lastInsertRowid);
+        const insertLine = db.prepare(
+          'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+        );
+        for (const line of finalLines) {
+          insertLine.run(closingEntryId, line.accountId, line.debitCents, line.creditCents, line.memo);
+        }
+        verifyEntryBalancedInDb(closingEntryId);
+      }
+
+      const closeInfo = db
+        .prepare(`
+          INSERT INTO fiscal_year_closes (
+            ledger_id,
+            period_start,
+            period_end,
+            closing_entry_id,
+            net_income_cents,
+            closed_by_user_id,
+            closed_by_username,
+            closed_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          ledger.id,
+          targetStart,
+          targetEnd,
+          closingEntryId,
+          netIncomeCents,
+          resolvedActor.id,
+          resolvedActor.username,
+          nowIso
+        );
+
+      // Auto-lock through at least targetEnd
+      const nextLock =
+        ledger.lockThroughDate && Date.parse(ledger.lockThroughDate) > Date.parse(targetEnd)
+          ? ledger.lockThroughDate
+          : targetEnd;
+
+      // Advance the active fiscal year to the next year
+      const nextFyStart = addYearsToIso(targetStart, 1);
+      const nextFyEnd = addYearsToIso(targetEnd, 1);
+
+      db.prepare(`
+        UPDATE ledgers
+        SET lock_through_date = ?, fiscal_year_start = ?, fiscal_year_end = ?
+        WHERE id = ?
+      `).run(nextLock, nextFyStart, nextFyEnd, ledger.id);
+
+      return {
+        ledgerId: ledger.id,
+        closeId: Number(closeInfo.lastInsertRowid),
+        closingEntryId,
+      };
+    });
+
+    const closes = listFiscalCloses(result.ledgerId);
+    const closeRecord = closes.find((c) => c.id === result.closeId) || closes[0];
+    const closingEntry = result.closingEntryId
+      ? getJournalEntryById(result.closingEntryId, result.ledgerId)
+      : null;
+
+    return {
+      closeRecord,
+      closingEntry,
+      activeLedger: resolveLedger(result.ledgerId),
+      fiscalCloses: closes,
+    };
+  }
+
   return {
     resolveLedger,
     listLedgers,
@@ -1458,5 +1939,9 @@ export function createLedger(db) {
     voidJournalEntry,
     listJournalEntries,
     getSummary,
+    listFiscalCloses,
+    setPeriodLock,
+    previewYearEndClose,
+    closeFiscalYear,
   };
 }
