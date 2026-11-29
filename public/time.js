@@ -183,10 +183,11 @@ export function formatCurrencyCents(cents, currency = 'AUD', locale = 'en-AU') {
     return new Intl.NumberFormat(locale || 'en-AU', {
       style: 'currency',
       currency: currency || 'AUD',
+      currencyDisplay: 'code',
       minimumFractionDigits: 2,
     }).format(value);
   } catch {
-    return `$${value.toFixed(2)}`;
+    return `${currency || 'AUD'} ${value.toFixed(2)}`;
   }
 }
 
