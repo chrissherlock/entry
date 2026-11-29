@@ -1847,11 +1847,11 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
-  // 1. All 7 predefined accounting-industry roles are seeded automatically
+  // 1. All 8 predefined accounting-industry roles are seeded automatically
   const allRoles = auth.listRoles();
   assert.deepEqual(
     allRoles.map((r) => r.key),
-    ['admin', 'controller', 'accountant', 'bookkeeper', 'clerk', 'auditor', 'viewer']
+    ['admin', 'owner', 'controller', 'accountant', 'bookkeeper', 'clerk', 'auditor', 'viewer']
   );
   assert.ok(allRoles.every((r) => r.isSystem === true));
 
@@ -4887,6 +4887,46 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   assert.equal(accsAfterPr.find((a) => a.id === payrollTaxExp.id).balanceCents, 112000); // $350 + $770
   assert.equal(accsAfterPr.find((a) => a.id === taxPayable.id).balanceCents, 175000); // $1,400 + $350
   assert.equal(accsAfterPr.find((a) => a.id === superPayable.id).balanceCents, 77000); // $770
+
+  // Verify Business Owner role and payroll.manage RBAC enforcement
+  const owner = auth.createUser({
+    username: 'p10owner',
+    givenName: 'Alex',
+    familyName: 'Founder',
+    password: 'password123',
+    role: 'owner',
+  });
+  assert.ok(owner.permissions.includes('cash.receive'));
+  assert.ok(owner.permissions.includes('bank.reconcile'));
+  assert.ok(owner.permissions.includes('payroll.manage'));
+  assert.ok(owner.permissions.includes('period.close_year'));
+  assert.ok(!owner.permissions.includes('users.manage'));
+  assert.ok(!owner.permissions.includes('roles.manage'));
+  assert.ok(!owner.permissions.includes('settings.system'));
+
+  // Bookkeeper cannot view or post payroll (403), while Owner and Controller can
+  assert.throws(
+    () => enterprise.listPayrollRuns(active.id, bookkeeper),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+  assert.throws(
+    () =>
+      enterprise.createPayrollRun(
+        {
+          payPeriodStart: '2026-06-15',
+          payPeriodEnd: '2026-06-28',
+          payDate: '2026-06-29',
+          cashAccountId: cash.id,
+          wagesExpenseAccountId: wagesExp.id,
+          lines: [{ employeeName: 'Test', gross: '1000.00' }],
+        },
+        active.id,
+        bookkeeper
+      ),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+  assert.equal(enterprise.listPayrollRuns(active.id, owner).length, 1);
+  assert.equal(enterprise.listPayrollRuns(active.id, controller).length, 1);
 
   db.close();
 });

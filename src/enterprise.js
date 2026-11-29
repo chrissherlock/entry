@@ -844,7 +844,10 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
 
   /* ---------------- 10C. Payroll Register & CSV Import ---------------- */
 
-  function listPayrollRuns(ledgerId = null) {
+  function listPayrollRuns(ledgerId = null, actor = null) {
+    if (actor && !actorHasPermission(actor, 'payroll.manage')) {
+      throw new LedgerError('Permission "payroll.manage" is required to view payroll runs.', 403);
+    }
     const activeLedger = resolveActiveLedger(ledgerId);
     const rows = db
       .prepare(`
@@ -916,8 +919,8 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
     ledgerId = null,
     actor = null
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new LedgerError('Permission "journal.create" is required to record payroll runs.', 403);
+    if (actor && !actorHasPermission(actor, 'payroll.manage')) {
+      throw new LedgerError('Permission "payroll.manage" is required to record payroll runs.', 403);
     }
 
     const activeLedger = resolveActiveLedger(ledgerId);

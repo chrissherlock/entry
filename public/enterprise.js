@@ -179,8 +179,17 @@ export function initEnterpriseUI({
   }
 
   function renderPayroll() {
-    const canCreate = hasPerm('journal.create');
-    els.payrollForm?.classList.toggle('hidden', !canCreate);
+    const canPayroll = hasPerm('payroll.manage');
+    const payrollTabBtn = document.getElementById('tab-ent-payroll');
+    payrollTabBtn?.classList.toggle('hidden', !canPayroll);
+    els.payrollForm?.classList.toggle('hidden', !canPayroll);
+
+    if (!canPayroll) {
+      els.payrollTbody.innerHTML = `
+        <tr><td colspan="7" class="empty-state">Payroll access requires the <code>payroll.manage</code> permission.</td></tr>
+      `;
+      return;
+    }
 
     if (!runs.length) {
       els.payrollTbody.innerHTML = `
@@ -208,11 +217,12 @@ export function initEnterpriseUI({
 
   async function loadAll() {
     try {
+      const canPayroll = hasPerm('payroll.manage');
       const [cfg, appRes, invRes, prRes] = await Promise.all([
         api(ledgerUrl('/api/enterprise/controls')),
         api(ledgerUrl('/api/approvals')),
         api(ledgerUrl('/api/inventory/items')),
-        api(ledgerUrl('/api/payroll/runs')),
+        canPayroll ? api(ledgerUrl('/api/payroll/runs')) : Promise.resolve({ runs: [] }),
       ]);
       controls = cfg;
       approvals = appRes.approvals || [];

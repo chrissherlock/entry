@@ -49,6 +49,12 @@ export const PERMISSIONS = [
     label: 'Reconcile Bank Accounts',
     description: 'Perform and finalize bank/credit card reconciliations (segregated from cash receipts).',
   },
+  {
+    key: 'payroll.manage',
+    group: 'Internal Controls (SoD)',
+    label: 'Manage & Post Payroll',
+    description: 'View payroll history, import payroll CSVs, and post salary/wage runs to the General Ledger.',
+  },
   // Chart of Accounts & Opening Balances
   {
     key: 'accounts.manage',
@@ -129,10 +135,35 @@ export const PREDEFINED_ROLES = [
     permissions: [...ALL_PERMISSION_KEYS],
   },
   {
+    key: 'owner',
+    name: 'Business Owner',
+    description:
+      'Full end-to-end control of the business books — transactions, cash receipts, AP/AR, bank reconciliation, budgets, assets, inventory, payroll, and period close — without IT user/role/system administration.',
+    isSystem: true,
+    permissions: [
+      'ledger.view',
+      'journal.create',
+      'journal.void',
+      'journal.approve',
+      'cash.receive',
+      'ar.post',
+      'ap.approve',
+      'bank.reconcile',
+      'payroll.manage',
+      'accounts.manage',
+      'opening_balances.manage',
+      'period.lock',
+      'period.close_year',
+      'systems.create',
+      'systems.delete',
+      'audit.view',
+    ],
+  },
+  {
     key: 'controller',
     name: 'Financial Controller',
     description:
-      'Full accounting oversight including Chart of Accounts, opening balances, period locking, year-end close, system management, and audit review—separated from IT user/role administration.',
+      'Full accounting oversight including Chart of Accounts, opening balances, period locking, year-end close, payroll, system management, and audit review—separated from IT user/role administration.',
     isSystem: true,
     permissions: [
       'ledger.view',
@@ -141,6 +172,7 @@ export const PREDEFINED_ROLES = [
       'journal.approve',
       'ap.approve',
       'bank.reconcile',
+      'payroll.manage',
       'ar.post',
       'accounts.manage',
       'opening_balances.manage',

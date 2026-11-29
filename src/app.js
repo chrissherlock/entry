@@ -2085,12 +2085,12 @@ export function createApp(db) {
     }
   );
 
-  app.get('/api/payroll/runs', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  app.get('/api/payroll/runs', requireAuth, requirePermission('payroll.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
-    res.json({ runs: enterprise.listPayrollRuns(ledgerId) });
+    res.json({ runs: enterprise.listPayrollRuns(ledgerId, req.user) });
   });
 
-  app.post('/api/payroll/runs', requireAuth, requirePermission('journal.create'), (req, res) => {
+  app.post('/api/payroll/runs', requireAuth, requirePermission('payroll.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const { run, journalEntry } = enterprise.createPayrollRun(req.body ?? {}, ledgerId, req.user);
     const activeLedger = ledger.resolveLedger(run.ledgerId);
@@ -2111,7 +2111,7 @@ export function createApp(db) {
     res.status(201).json({
       run,
       journalEntry,
-      runs: enterprise.listPayrollRuns(activeLedger.id),
+      runs: enterprise.listPayrollRuns(activeLedger.id, req.user),
       state: buildStatePayload(activeLedger.id, req.user),
     });
   });
