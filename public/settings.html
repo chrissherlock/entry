@@ -190,6 +190,35 @@
               </div>
             </form>
           </div>
+
+          <div class="card" id="admin-systems-card" style="margin-top: 18px;">
+            <div class="card-header">
+              <div>
+                <h2>Bookkeeping Systems</h2>
+                <p class="muted">
+                  Create or manage separate bookkeeping systems (each with its own Chart of Accounts, currency, and fiscal year).
+                </p>
+              </div>
+              <a href="/systems/new" class="btn btn-primary btn-sm" id="admin-new-system-btn">
+                + New System
+              </a>
+            </div>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>System Name</th>
+                    <th>Currency</th>
+                    <th>Method</th>
+                    <th>Fiscal Year</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-systems-tbody">
+                  <tr><td colspan="4" class="empty-state">Loading systems...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <!-- TAB 2: User Management (Admins Only) -->

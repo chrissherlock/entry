@@ -241,12 +241,25 @@ export function initReconciliationUI({
       .join('');
   }
 
+  function closeReconcileInline() {
+    els.dialog?.classList.add('hidden');
+    const accountsPanel = document.getElementById('panel-accounts');
+    for (const card of accountsPanel?.querySelectorAll(':scope > .card') || []) {
+      if (card.id !== 'opening-dialog' && card.id !== 'reconcile-dialog') {
+        card.classList.remove('hidden');
+      }
+    }
+  }
+
   async function openReconcileDialog(accountId) {
     activeAccountId = Number(accountId);
     unmatchedRows = [];
     els.unmatchedBox.classList.add('hidden');
     els.adjForm.classList.add('hidden');
-    els.dialog.showModal();
+    const accountsPanel = document.getElementById('panel-accounts');
+    for (const card of accountsPanel?.querySelectorAll(':scope > .card') || []) {
+      card.classList.toggle('hidden', card.id !== 'reconcile-dialog');
+    }
 
     try {
       const data = await api(ledgerUrl(`/api/reconciliations?accountId=${activeAccountId}`));
@@ -263,17 +276,14 @@ export function initReconciliationUI({
         showStartView(false);
       }
     } catch (err) {
-      els.dialog.close();
+      closeReconcileInline();
       showToast(err.message, 'err');
     }
   }
 
   // Event listeners
-  els.closeBtn?.addEventListener('click', () => els.dialog.close());
-  els.saveCloseBtn?.addEventListener('click', () => els.dialog.close());
-  els.dialog?.addEventListener('click', (e) => {
-    if (e.target === els.dialog) els.dialog.close();
-  });
+  els.closeBtn?.addEventListener('click', closeReconcileInline);
+  els.saveCloseBtn?.addEventListener('click', closeReconcileInline);
 
   els.startForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -467,7 +477,7 @@ export function initReconciliationUI({
       );
       setState(data);
       renderAll();
-      els.dialog.close();
+      closeReconcileInline();
       showToast(
         `Reconciled ${data.workspace.account.code} ${data.workspace.account.name} (${data.workspace.summary.clearedCount} items).`,
         'ok'

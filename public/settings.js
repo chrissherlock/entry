@@ -1496,6 +1496,38 @@ async function bootstrap() {
     if (hasPerm('settings.system')) {
       populateRegionalSelects(sysRefs, systemSettings);
       updateSystemPreview();
+      const adminNewSysBtn = document.getElementById('admin-new-system-btn');
+      if (adminNewSysBtn) {
+        adminNewSysBtn.classList.toggle('hidden', !hasPerm('systems.create'));
+      }
+      const systemsTbody = document.getElementById('admin-systems-tbody');
+      if (systemsTbody) {
+        try {
+          const ledgersData = await api('/api/ledgers');
+          const list = ledgersData.ledgers || [];
+          systemsTbody.innerHTML = list.length
+            ? list
+                .map((l) => {
+                  const fy =
+                    l.fiscalYearStart && l.fiscalYearEnd
+                      ? `${formatDateInZone(l.fiscalYearStart, currentUser)} – ${formatDateInZone(l.fiscalYearEnd, currentUser)}`
+                      : '—';
+                  return `
+                    <tr>
+                      <td><strong>${escapeHtml(l.name)}</strong></td>
+                      <td class="code">${escapeHtml(l.currency || 'USD')}</td>
+                      <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
+                      <td class="code">${escapeHtml(fy)}</td>
+                    </tr>
+                  `;
+                })
+                .join('')
+            : '<tr><td colspan="4" class="empty-state">No bookkeeping systems found.</td></tr>';
+        } catch {
+          systemsTbody.innerHTML =
+            '<tr><td colspan="4" class="empty-state">Unable to load systems.</td></tr>';
+        }
+      }
     }
 
     if (hasPerm('users.manage')) {

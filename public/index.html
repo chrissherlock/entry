@@ -78,14 +78,6 @@
           </div>
         </div>
         <div class="topbar-controls">
-          <div class="system-switcher">
-            <label for="ledger-select" class="sr-only">Active bookkeeping system</label>
-            <select id="ledger-select" aria-label="Active bookkeeping system"></select>
-            <a href="/systems/new" class="btn btn-ghost btn-sm" id="new-system-btn">
-              + New System
-            </a>
-          </div>
-          <div id="balance-pill" class="pill pill-ok">Balanced</div>
           <div id="period-lock-pill" class="pill pill-lock hidden" title="Accounting period lock"></div>
           <div class="user-menu">
             <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
@@ -95,10 +87,14 @@
             <a href="/settings#system" class="icon-btn hidden" id="settings-btn" aria-label="System Settings & Administration" title="System Settings & Administration">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
             </a>
             <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
+          </div>
+          <div class="system-switcher">
+            <label for="ledger-select" class="sr-only">Active bookkeeping system</label>
+            <select id="ledger-select" aria-label="Active bookkeeping system"></select>
           </div>
         </div>
       </div>
@@ -122,10 +118,6 @@
         <article class="stat-card">
           <span class="stat-label">Net Income</span>
           <strong id="stat-net-income" class="stat-value money">$0.00</strong>
-        </article>
-        <article class="stat-card">
-          <span class="stat-label">Trial Balance</span>
-          <strong id="stat-trial" class="stat-value money">$0.00</strong>
         </article>
       </section>
 
@@ -179,6 +171,14 @@
         >
           Receivables (AR)
         </button>
+              <button
+          class="tab"
+          role="tab"
+          aria-selected="false"
+          data-tab="operations"
+        >
+          Operations
+        </button>
       </nav>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -198,14 +198,10 @@
                 <button type="button" class="seg-btn active" data-tx-mode="expense">Expense</button>
                 <button type="button" class="seg-btn" data-tx-mode="income">Income</button>
                 <button type="button" class="seg-btn" data-tx-mode="transfer">Transfer</button>
-                <button type="button" class="seg-btn" data-tx-mode="custom">Journal Entry</button>
+                <button type="button" class="seg-btn" data-tx-mode="custom">Journal</button>
+                <button type="button" class="seg-btn" data-tx-mode="adjusting" id="open-adjusting-btn">Adjusting</button>
+                <button type="button" class="seg-btn" data-tx-mode="recurring" id="open-recurring-btn">Recurring</button>
               </div>
-              <button type="button" class="btn btn-ghost btn-sm" id="open-adjusting-btn">
-                + Adjusting Entry
-              </button>
-              <button type="button" class="btn btn-ghost btn-sm" id="open-recurring-btn">
-                Recurring &amp; Accruals
-              </button>
             </div>
           </div>
 
@@ -445,6 +441,211 @@
             </div>
           </div>
           <div id="recent-tx-list" class="journal-list"></div>
+
+          <div id="adjusting-dialog" class="inline-subpanel hidden">
+      <div class="modal-head">
+        <div>
+          <h2 id="adjusting-dialog-title">Post Period-End Adjusting Entry</h2>
+          <p class="muted">
+            Every adjusting entry touches at least one <strong>Balance Sheet</strong> account and one <strong>Income Statement</strong> account, with <strong>zero Cash</strong> accounts.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-adjusting-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="adjusting-form" novalidate>
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="adj-category">Adjusting Category</label>
+            <select id="adj-category">
+              <option value="accrued_expense">Accrued Expense (Dr Expense / Cr Accrued Liability)</option>
+              <option value="accrued_revenue">Accrued Revenue (Dr Accrued Receivable / Cr Revenue)</option>
+              <option value="deferred_expense">Deferred / Prepaid Expense (Dr Expense / Cr Prepaid Asset)</option>
+              <option value="deferred_revenue">Deferred / Unearned Revenue (Dr Unearned Liability / Cr Revenue)</option>
+              <option value="depreciation">Depreciation / Amortization (Dr Depr. Expense / Cr Accum. Depr.)</option>
+              <option value="other">Other Adjusting Entry</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="adj-date">Adjustment Date</label>
+            <input id="adj-date" type="date" required />
+          </div>
+          <div class="field" style="max-width: 140px;">
+            <label for="adj-amount">Amount</label>
+            <input id="adj-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" required />
+          </div>
+        </div>
+
+        <p class="field-hint" id="adj-category-hint" style="margin: -4px 0 12px 0;"></p>
+
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="adj-debit-account">Debit Account (Non-Cash)</label>
+            <select id="adj-debit-account" required></select>
+          </div>
+          <div class="field field-grow">
+            <label for="adj-credit-account">Credit Account (Non-Cash)</label>
+            <select id="adj-credit-account" required></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="adj-description">Description</label>
+            <input id="adj-description" type="text" maxlength="200" placeholder="e.g. Accrue December electricity bill" required />
+          </div>
+        </div>
+
+        <div class="form-row" style="align-items: center;">
+          <label class="toggle-inline">
+            <input type="checkbox" id="adj-auto-reverse" />
+            <span>Auto-reverse on first day of next period (recommended for accruals)</span>
+          </label>
+          <div class="field hidden" id="adj-reverse-date-wrap">
+            <label for="adj-reverse-date">Reversal Date</label>
+            <input id="adj-reverse-date" type="date" />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="adj-submit-btn">Post Adjusting Entry</button>
+          <button type="button" class="btn btn-ghost" id="cancel-adjusting-btn">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+          <div id="recurring-dialog" class="inline-subpanel hidden">
+      <div class="modal-head">
+        <div>
+          <h2 id="recurring-dialog-title">Recurring Templates &amp; Auto-Reversing Accruals</h2>
+          <p class="muted">
+            Post scheduled fixed/formula journal templates and Day-1 accrual reversals idempotently.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-recurring-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <!-- Pending Auto-Reversals -->
+      <div class="period-section">
+        <div class="card-header" style="margin-bottom: 8px;">
+          <div>
+            <h3 style="margin: 0; font-size: 14.5px;">Pending Auto-Reversing Accruals</h3>
+            <p class="muted" style="font-size: 12.5px;">Day-1 reversing entries queued from accruals.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="post-due-reversals-btn">
+            Post Due Reversals
+          </button>
+        </div>
+        <div id="pending-reversals-list"></div>
+      </div>
+
+      <!-- Recurring Templates List -->
+      <div class="period-section">
+        <div class="card-header" style="margin-bottom: 8px;">
+          <div>
+            <h3 style="margin: 0; font-size: 14.5px;">Scheduled Recurring &amp; Formula Templates</h3>
+            <p class="muted" style="font-size: 12.5px;">Fixed bills, rent, depreciation, or % formula entries.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="post-due-templates-btn">
+            Post Due Templates
+          </button>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Template</th>
+                <th>Kind / Freq</th>
+                <th>Next Run</th>
+                <th class="num">Runs</th>
+                <th class="num">Action</th>
+              </tr>
+            </thead>
+            <tbody id="recurring-templates-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Create New Recurring Template -->
+      <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+        <h3 style="margin: 0 0 10px 0; font-size: 14.5px;">+ New Recurring Template</h3>
+        <form id="recurring-create-form" novalidate>
+          <div class="form-row">
+            <div class="field" style="max-width: 90px;">
+              <label for="rt-code">Code</label>
+              <input id="rt-code" type="text" maxlength="20" placeholder="JE10" />
+            </div>
+            <div class="field field-grow">
+              <label for="rt-name">Template Name</label>
+              <input id="rt-name" type="text" maxlength="100" placeholder="e.g. Monthly Rent or Bad Debt Estimate" required />
+            </div>
+            <div class="field">
+              <label for="rt-kind">Kind</label>
+              <select id="rt-kind">
+                <option value="fixed">Fixed Amount</option>
+                <option value="formula">Formula (% of Account)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rt-entry-type">Entry Type</label>
+              <select id="rt-entry-type">
+                <option value="standard">Standard</option>
+                <option value="adjusting">Adjusting</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rt-frequency">Frequency</label>
+              <select id="rt-frequency">
+                <option value="weekly">Weekly</option>
+                <option value="fortnightly">Fortnightly</option>
+                <option value="monthly" selected>Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annual">Annual</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rt-start-date">Next Run Date</label>
+              <input id="rt-start-date" type="date" required />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="rt-debit-account">Debit Account</label>
+              <select id="rt-debit-account" required></select>
+            </div>
+            <div class="field field-grow">
+              <label for="rt-credit-account">Credit Account</label>
+              <select id="rt-credit-account" required></select>
+            </div>
+            <div class="field" id="rt-fixed-amount-wrap" style="max-width: 135px;">
+              <label for="rt-amount">Fixed Amount</label>
+              <input id="rt-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" />
+            </div>
+            <div class="field field-grow hidden" id="rt-formula-source-wrap">
+              <label for="rt-formula-source">Base Account (e.g. Sales)</label>
+              <select id="rt-formula-source"></select>
+            </div>
+            <div class="field hidden" id="rt-formula-rate-wrap" style="max-width: 115px;">
+              <label for="rt-formula-rate">Rate (%)</label>
+              <input id="rt-formula-rate" type="number" step="0.01" min="0.001" max="1000" placeholder="0.2" />
+            </div>
+          </div>
+
+          <div class="actions" style="justify-content: space-between; align-items: center;">
+            <label class="toggle-inline">
+              <input type="checkbox" id="rt-auto-reverse" />
+              <span>Auto-reverse on 1st of next month</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" id="rt-create-btn">+ Add Template</button>
+          </div>
+        </form>
+      </div>
+    </div>
         </div>
       </section>
 
@@ -533,18 +734,10 @@
                 <input type="checkbox" id="accounts-show-archived" />
                 <span>Show archived</span>
               </label>
-              <button type="button" class="btn btn-ghost btn-sm" id="open-enterprise-btn">
-                Controls &amp; Ops
-              </button>
-              <button type="button" class="btn btn-ghost btn-sm" id="open-assets-btn">
-                Assets &amp; Schedules
-              </button>
-              <button type="button" class="btn btn-ghost btn-sm hidden" id="open-period-btn">
-                Period Lock &amp; Close
-              </button>
-              <button type="button" class="btn btn-ghost btn-sm" id="open-opening-btn">
-                Opening Balances
-              </button>
+              <div class="segmented" role="tablist" aria-label="Accounts views">
+                <button type="button" class="seg-btn active" id="accounts-view-coa-btn">Chart of Accounts</button>
+                <button type="button" class="seg-btn" id="open-opening-btn">Opening Balances</button>
+              </div>
             </div>
           </div>
 
@@ -604,6 +797,276 @@
 
           <div id="departments-list" class="departments-list"></div>
         </div>
+      
+        <div id="opening-dialog" class="card hidden">
+      <div class="modal-head">
+        <div>
+          <h2 id="opening-dialog-title">Opening Balances</h2>
+          <p class="muted">
+            Enter your starting balances as of the opening date. Any net difference is
+            automatically balanced against <strong>3900 Opening Balance Equity</strong>.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-opening-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="opening-form" novalidate>
+        <div class="form-row">
+          <div class="field">
+            <label for="opening-date">Opening Date</label>
+            <input id="opening-date" name="entryDate" type="date" required />
+          </div>
+          <div class="field field-grow">
+            <label for="opening-description">Description</label>
+            <input
+              id="opening-description"
+              name="description"
+              type="text"
+              value="Opening Balances"
+              placeholder="Opening Balances"
+            />
+          </div>
+          <label class="toggle-inline">
+            <input type="checkbox" id="toggle-all-types" />
+            <span>Include Income &amp; Expense</span>
+          </label>
+        </div>
+
+        <div class="table-wrap modal-table-scroll">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Account</th>
+                <th>Type</th>
+                <th>Normal Side</th>
+                <th class="num">Opening Balance ($)</th>
+                <th class="num">Preview DR / CR</th>
+              </tr>
+            </thead>
+            <tbody id="opening-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="offset-box" id="offset-preview">
+          <div class="offset-row">
+            <span class="muted">Entered Debits / Credits</span>
+            <span class="money" id="preview-entered">$0.00 DR &nbsp;|&nbsp; $0.00 CR</span>
+          </div>
+          <div class="offset-row offset-highlight">
+            <span>
+              Auto-offset &rarr; <strong>3900 Opening Balance Equity</strong>
+            </span>
+            <strong class="money" id="preview-offset">No offset needed ($0.00)</strong>
+          </div>
+          <div class="offset-row offset-total">
+            <span>Balanced Journal Total</span>
+            <strong class="money" id="preview-total">$0.00 DR = $0.00 CR</strong>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="save-opening-btn">
+            Save Opening Balances
+          </button>
+          <button type="button" class="btn btn-ghost" id="clear-opening-btn">
+            Clear Inputs
+          </button>
+        </div>
+      </form>
+    </div>
+
+        <div id="reconcile-dialog" class="card hidden">
+      <div class="modal-head">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h2 id="reconcile-dialog-title">Bank Reconciliation</h2>
+            <span id="rec-account-badge" class="badge badge-asset">asset</span>
+          </div>
+          <p class="muted" id="rec-dialog-subtitle">
+            Match your bank or credit card statement against posted ledger lines until the difference is $0.00.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-reconcile-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <!-- Start / Edit Statement Info + History -->
+      <div id="rec-start-panel">
+        <form id="rec-start-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label>Beginning Balance</label>
+              <input id="rec-beginning-display" type="text" disabled />
+            </div>
+            <div class="field">
+              <label for="rec-statement-date">Statement Date</label>
+              <input id="rec-statement-date" type="date" required />
+            </div>
+            <div class="field">
+              <label for="rec-ending-balance">Statement Ending Balance</label>
+              <input
+                id="rec-ending-balance"
+                type="text"
+                inputmode="decimal"
+                class="amount-input"
+                placeholder="0.00"
+                required
+              />
+            </div>
+            <div class="field field-grow">
+              <label for="rec-notes">Notes (optional)</label>
+              <input id="rec-notes" type="text" maxlength="300" placeholder="e.g. Nov 2026 statement" />
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="rec-start-submit-btn">
+              Start Reconciliation
+            </button>
+            <button type="button" class="btn btn-ghost hidden" id="rec-back-to-workspace-btn">
+              Back to Workspace
+            </button>
+          </div>
+        </form>
+
+        <div style="margin-top: 20px;">
+          <h3 style="margin: 0 0 8px 0; font-size: 14px;">Completed Reconciliations</h3>
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Statement Date</th>
+                  <th class="num">Beginning</th>
+                  <th class="num">Ending</th>
+                  <th>Reconciled By</th>
+                  <th class="num">Action</th>
+                </tr>
+              </thead>
+              <tbody id="rec-history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Reconciliation Workspace -->
+      <div id="rec-workspace-panel" class="hidden">
+        <div class="report-metrics" id="rec-summary-metrics">
+          <div class="report-metric">
+            <span>Beginning Balance</span>
+            <strong id="rec-sum-beginning" class="money">$0.00</strong>
+          </div>
+          <div class="report-metric">
+            <span>Cleared Balance</span>
+            <strong id="rec-sum-cleared" class="money">$0.00</strong>
+          </div>
+          <div class="report-metric">
+            <span>Statement Ending</span>
+            <strong id="rec-sum-ending" class="money">$0.00</strong>
+          </div>
+          <div class="report-metric" id="rec-diff-card">
+            <span>Difference</span>
+            <strong id="rec-sum-diff" class="money">$0.00</strong>
+          </div>
+        </div>
+
+        <div class="rec-bank-book-bar" id="rec-bank-book-bar"></div>
+
+        <div class="rec-toolbar">
+          <label for="rec-import-file" class="btn btn-ocr btn-sm" style="cursor: pointer;">
+            Import Statement (CSV / OFX)
+          </label>
+          <input
+            id="rec-import-file"
+            type="file"
+            accept=".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain"
+            class="sr-only"
+          />
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-toggle-adj-btn">
+            + Bank Fee / Interest
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-clear-to-date-btn">
+            Clear All &le; Stmt Date
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-edit-info-btn">
+            Edit Statement Info
+          </button>
+        </div>
+
+        <!-- Inline Quick Bank Fee / Interest Adjustment -->
+        <form id="rec-adj-form" class="rec-adj-box hidden" novalidate>
+          <div class="form-row" style="margin-bottom: 8px;">
+            <div class="field">
+              <label for="rec-adj-date">Date</label>
+              <input id="rec-adj-date" type="date" required />
+            </div>
+            <div class="field">
+              <label for="rec-adj-dir">Type</label>
+              <select id="rec-adj-dir">
+                <option value="decrease">Bank Fee / Charge (Decrease)</option>
+                <option value="increase">Interest / Deposit (Increase)</option>
+              </select>
+            </div>
+            <div class="field" style="max-width: 120px;">
+              <label for="rec-adj-amount">Amount</label>
+              <input id="rec-adj-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" required />
+            </div>
+            <div class="field field-grow">
+              <label for="rec-adj-offset">Offset Account</label>
+              <select id="rec-adj-offset" required></select>
+            </div>
+            <div class="field field-grow">
+              <label for="rec-adj-desc">Description</label>
+              <input id="rec-adj-desc" type="text" maxlength="160" placeholder="e.g. Monthly bank service charge" />
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-primary btn-sm" id="rec-adj-submit">Post &amp; Clear</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Unmatched Imported Statement Rows -->
+        <div id="rec-unmatched-box" class="ocr-banner hidden">
+          <div class="ocr-banner-head" style="margin-bottom: 6px;">
+            <div id="rec-import-summary"></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="rec-dismiss-import">Dismiss</button>
+          </div>
+          <div id="rec-unmatched-list"></div>
+        </div>
+
+        <div class="table-wrap modal-table-scroll" style="max-height: 44vh;">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th style="width: 36px;">Clr</th>
+                <th>Date</th>
+                <th>Entry</th>
+                <th>Description</th>
+                <th class="num" id="rec-col-out">Payment / Out</th>
+                <th class="num" id="rec-col-in">Deposit / In</th>
+              </tr>
+            </thead>
+            <tbody id="rec-lines-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="actions" style="justify-content: space-between; margin-top: 14px;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" id="rec-finish-btn" disabled>
+              Finish Reconciliation
+            </button>
+            <button type="button" class="btn btn-ghost" id="rec-save-close-btn">
+              Save &amp; Close
+            </button>
+          </div>
+          <button type="button" class="btn-danger-sm" id="rec-cancel-btn">
+            Cancel Reconciliation
+          </button>
+        </div>
+      </div>
+    </div>
       </section>
 
       <!-- TAB 4: Journal Ledger -->
@@ -767,6 +1230,83 @@
             <div class="empty-state">Select a report and click Run Report.</div>
           </div>
         </div>
+      
+        <div id="budget-dialog" class="card hidden">
+      <div class="modal-head">
+        <div>
+          <h2 id="budget-dialog-title">Budgets &amp; Monthly Targets</h2>
+          <p class="muted">
+            Set monthly targets for Income and Expense accounts (including sub-accounts). Parent accounts roll up child targets automatically in Budget vs. Actual.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-budget-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <!-- Create New Budget Bar -->
+      <form id="budget-create-form" class="form-row" style="margin-bottom: 14px; align-items: flex-end;" novalidate>
+        <div class="field field-grow">
+          <label for="budget-new-name">New Budget Name</label>
+          <input id="budget-new-name" type="text" maxlength="100" placeholder="e.g. 2026 Household Budget" required />
+        </div>
+        <div class="field" style="max-width: 100px;">
+          <label for="budget-new-year">Year</label>
+          <input id="budget-new-year" type="number" min="1990" max="2099" required />
+        </div>
+        <div class="field" style="max-width: 165px;">
+          <label for="budget-copy-year">Seed from Actuals (opt.)</label>
+          <input id="budget-copy-year" type="number" min="1990" max="2099" placeholder="e.g. 2025" />
+        </div>
+        <div class="field field-action">
+          <button type="submit" class="btn btn-primary btn-sm" id="budget-create-btn">+ Create Budget</button>
+        </div>
+      </form>
+
+      <!-- Active Budget Selector & 12-Month Grid -->
+      <div id="budget-editor-wrap" class="hidden">
+        <div class="rec-toolbar" style="justify-content: space-between; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <label for="budget-edit-select" style="font-size: 13px; font-weight: 600;">Editing:</label>
+            <select id="budget-edit-select"></select>
+            <span id="budget-edit-summary" class="muted" style="font-size: 12.5px;"></span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="budget-save-btn">Save Monthly Targets</button>
+            <button type="button" class="btn-danger-sm" id="budget-delete-btn">Delete Budget</button>
+          </div>
+        </div>
+
+        <div class="table-wrap modal-table-scroll" style="max-height: 50vh;">
+          <table class="ledger-table budget-grid-table">
+            <thead>
+              <tr>
+                <th style="min-width: 190px;">Account</th>
+                <th style="width: 54px;">Fill</th>
+                <th class="num">Jan</th>
+                <th class="num">Feb</th>
+                <th class="num">Mar</th>
+                <th class="num">Apr</th>
+                <th class="num">May</th>
+                <th class="num">Jun</th>
+                <th class="num">Jul</th>
+                <th class="num">Aug</th>
+                <th class="num">Sep</th>
+                <th class="num">Oct</th>
+                <th class="num">Nov</th>
+                <th class="num">Dec</th>
+                <th class="num">Annual</th>
+              </tr>
+            </thead>
+            <tbody id="budget-grid-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="budget-empty-msg" class="empty-state">
+        No budgets created yet. Create your first annual budget above.
+      </div>
+    </div>
       </section>
 
       <!-- TAB 5: Payables (AP) Sub-Ledger (Phase 8) -->
@@ -1443,860 +1983,30 @@
           </div>
         </div>
       </section>
-    </main>
-
-    <!-- Opening Balances Modal -->
-    <dialog id="opening-dialog" class="modal modal-wide" aria-labelledby="opening-dialog-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="opening-dialog-title">Opening Balances</h2>
-          <p class="muted">
-            Enter your starting balances as of the opening date. Any net difference is
-            automatically balanced against <strong>3900 Opening Balance Equity</strong>.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-opening-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <form id="opening-form" novalidate>
-        <div class="form-row">
-          <div class="field">
-            <label for="opening-date">Opening Date</label>
-            <input id="opening-date" name="entryDate" type="date" required />
-          </div>
-          <div class="field field-grow">
-            <label for="opening-description">Description</label>
-            <input
-              id="opening-description"
-              name="description"
-              type="text"
-              value="Opening Balances"
-              placeholder="Opening Balances"
-            />
-          </div>
-          <label class="toggle-inline">
-            <input type="checkbox" id="toggle-all-types" />
-            <span>Include Income &amp; Expense</span>
-          </label>
-        </div>
-
-        <div class="table-wrap modal-table-scroll">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Account</th>
-                <th>Type</th>
-                <th>Normal Side</th>
-                <th class="num">Opening Balance ($)</th>
-                <th class="num">Preview DR / CR</th>
-              </tr>
-            </thead>
-            <tbody id="opening-tbody"></tbody>
-          </table>
-        </div>
-
-        <div class="offset-box" id="offset-preview">
-          <div class="offset-row">
-            <span class="muted">Entered Debits / Credits</span>
-            <span class="money" id="preview-entered">$0.00 DR &nbsp;|&nbsp; $0.00 CR</span>
-          </div>
-          <div class="offset-row offset-highlight">
-            <span>
-              Auto-offset &rarr; <strong>3900 Opening Balance Equity</strong>
-            </span>
-            <strong class="money" id="preview-offset">No offset needed ($0.00)</strong>
-          </div>
-          <div class="offset-row offset-total">
-            <span>Balanced Journal Total</span>
-            <strong class="money" id="preview-total">$0.00 DR = $0.00 CR</strong>
-          </div>
-        </div>
-
-        <div class="actions">
-          <button type="submit" class="btn btn-primary" id="save-opening-btn">
-            Save Opening Balances
-          </button>
-          <button type="button" class="btn btn-ghost" id="clear-opening-btn">
-            Clear Inputs
-          </button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- Account Ledger (General Ledger Register) Modal -->
-    <dialog
-      id="account-ledger-dialog"
-      class="modal modal-wide"
-      aria-labelledby="account-ledger-title"
-    >
-      <div class="modal-head">
-        <div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <h2 id="account-ledger-title">Account Ledger</h2>
-            <span id="account-ledger-type-badge" class="badge badge-asset">asset</span>
-            <span id="account-ledger-normal" class="muted" style="font-size: 13px;"></span>
-          </div>
-          <p class="muted">
-            Chronological register for this account with running balance. Select any posted
-            transaction to void/reverse it.
-          </p>
-        </div>
-        <div class="card-header-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="account-ledger-open-journal-btn">
-            Filter in Journal
-          </button>
-          <button
-            type="button"
-            class="modal-close"
-            id="close-account-ledger-dialog"
-            aria-label="Close"
-          >
-            &times;
-          </button>
-        </div>
-      </div>
-
-      <div class="account-ledger-stats">
-        <div class="account-ledger-stat">
-          <span class="stat-label">Total Debits</span>
-          <strong id="al-total-debit" class="money">$0.00</strong>
-        </div>
-        <div class="account-ledger-stat">
-          <span class="stat-label">Total Credits</span>
-          <strong id="al-total-credit" class="money">$0.00</strong>
-        </div>
-        <div class="account-ledger-stat">
-          <span class="stat-label">Closing Balance</span>
-          <strong id="al-closing-balance" class="money">$0.00</strong>
-        </div>
-        <div class="account-ledger-stat">
-          <span class="stat-label">Transactions</span>
-          <strong id="al-entry-count">0</strong>
-        </div>
-      </div>
-
-      <div class="journal-filter-bar" style="margin-bottom: 12px;">
-        <div class="field">
-          <label for="al-filter-from">From</label>
-          <input id="al-filter-from" type="date" />
-        </div>
-        <div class="field">
-          <label for="al-filter-to">To</label>
-          <input id="al-filter-to" type="date" />
-        </div>
-        <div class="field field-grow">
-          <label for="al-filter-search">Search</label>
-          <input id="al-filter-search" type="search" placeholder="Description, #ID, counterparty..." />
-        </div>
-        <label class="toggle-inline hidden" id="al-include-subaccounts-wrap" style="height: 38px;">
-          <input type="checkbox" id="al-include-subaccounts" checked />
-          <span>Include sub-accounts</span>
-        </label>
-        <label class="toggle-inline" style="height: 38px;">
-          <input type="checkbox" id="al-hide-voided" />
-          <span>Hide voided</span>
-        </label>
-        <div class="field field-action">
-          <button type="button" class="btn btn-ghost btn-sm" id="al-filter-clear">Clear</button>
-        </div>
-      </div>
-
-      <div id="al-subaccount-breakdown" class="subaccount-breakdown hidden"></div>
-
-      <div class="table-wrap modal-table-scroll">
-        <table class="ledger-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Date</th>
-              <th>Description &amp; Counterparty</th>
-              <th>Type</th>
-              <th class="num">Debit</th>
-              <th class="num">Credit</th>
-              <th class="num">Running Balance</th>
-              <th class="num">Action</th>
-            </tr>
-          </thead>
-          <tbody id="account-ledger-tbody"></tbody>
-        </table>
-      </div>
-    </dialog>
-
-    <!-- Adjusting Entry Modal (Phase 5 — Section 12 & 13) -->
-    <dialog id="adjusting-dialog" class="modal modal-wide" aria-labelledby="adjusting-dialog-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="adjusting-dialog-title">Post Period-End Adjusting Entry</h2>
-          <p class="muted">
-            Every adjusting entry touches at least one <strong>Balance Sheet</strong> account and one <strong>Income Statement</strong> account, with <strong>zero Cash</strong> accounts.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-adjusting-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <form id="adjusting-form" novalidate>
-        <div class="form-row">
-          <div class="field field-grow">
-            <label for="adj-category">Adjusting Category</label>
-            <select id="adj-category">
-              <option value="accrued_expense">Accrued Expense (Dr Expense / Cr Accrued Liability)</option>
-              <option value="accrued_revenue">Accrued Revenue (Dr Accrued Receivable / Cr Revenue)</option>
-              <option value="deferred_expense">Deferred / Prepaid Expense (Dr Expense / Cr Prepaid Asset)</option>
-              <option value="deferred_revenue">Deferred / Unearned Revenue (Dr Unearned Liability / Cr Revenue)</option>
-              <option value="depreciation">Depreciation / Amortization (Dr Depr. Expense / Cr Accum. Depr.)</option>
-              <option value="other">Other Adjusting Entry</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="adj-date">Adjustment Date</label>
-            <input id="adj-date" type="date" required />
-          </div>
-          <div class="field" style="max-width: 140px;">
-            <label for="adj-amount">Amount</label>
-            <input id="adj-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" required />
-          </div>
-        </div>
-
-        <p class="field-hint" id="adj-category-hint" style="margin: -4px 0 12px 0;"></p>
-
-        <div class="form-row">
-          <div class="field field-grow">
-            <label for="adj-debit-account">Debit Account (Non-Cash)</label>
-            <select id="adj-debit-account" required></select>
-          </div>
-          <div class="field field-grow">
-            <label for="adj-credit-account">Credit Account (Non-Cash)</label>
-            <select id="adj-credit-account" required></select>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="field field-grow">
-            <label for="adj-description">Description</label>
-            <input id="adj-description" type="text" maxlength="200" placeholder="e.g. Accrue December electricity bill" required />
-          </div>
-        </div>
-
-        <div class="form-row" style="align-items: center;">
-          <label class="toggle-inline">
-            <input type="checkbox" id="adj-auto-reverse" />
-            <span>Auto-reverse on first day of next period (recommended for accruals)</span>
-          </label>
-          <div class="field hidden" id="adj-reverse-date-wrap">
-            <label for="adj-reverse-date">Reversal Date</label>
-            <input id="adj-reverse-date" type="date" />
-          </div>
-        </div>
-
-        <div class="actions">
-          <button type="submit" class="btn btn-primary" id="adj-submit-btn">Post Adjusting Entry</button>
-          <button type="button" class="btn btn-ghost" id="cancel-adjusting-btn">Cancel</button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- Recurring Templates & Pending Auto-Reversals Modal (Phase 5 — Section 13 & 19) -->
-    <dialog id="recurring-dialog" class="modal modal-wide" aria-labelledby="recurring-dialog-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="recurring-dialog-title">Recurring Templates &amp; Auto-Reversing Accruals</h2>
-          <p class="muted">
-            Post scheduled fixed/formula journal templates and Day-1 accrual reversals idempotently.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-recurring-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <!-- Pending Auto-Reversals -->
-      <div class="period-section">
-        <div class="card-header" style="margin-bottom: 8px;">
-          <div>
-            <h3 style="margin: 0; font-size: 14.5px;">Pending Auto-Reversing Accruals</h3>
-            <p class="muted" style="font-size: 12.5px;">Day-1 reversing entries queued from accruals.</p>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="post-due-reversals-btn">
-            Post Due Reversals
-          </button>
-        </div>
-        <div id="pending-reversals-list"></div>
-      </div>
-
-      <!-- Recurring Templates List -->
-      <div class="period-section">
-        <div class="card-header" style="margin-bottom: 8px;">
-          <div>
-            <h3 style="margin: 0; font-size: 14.5px;">Scheduled Recurring &amp; Formula Templates</h3>
-            <p class="muted" style="font-size: 12.5px;">Fixed bills, rent, depreciation, or % formula entries.</p>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="post-due-templates-btn">
-            Post Due Templates
-          </button>
-        </div>
-        <div class="table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>Template</th>
-                <th>Kind / Freq</th>
-                <th>Next Run</th>
-                <th class="num">Runs</th>
-                <th class="num">Action</th>
-              </tr>
-            </thead>
-            <tbody id="recurring-templates-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Create New Recurring Template -->
-      <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
-        <h3 style="margin: 0 0 10px 0; font-size: 14.5px;">+ New Recurring Template</h3>
-        <form id="recurring-create-form" novalidate>
-          <div class="form-row">
-            <div class="field" style="max-width: 90px;">
-              <label for="rt-code">Code</label>
-              <input id="rt-code" type="text" maxlength="20" placeholder="JE10" />
+      <!-- TAB 7: Operations (Periods, Fixed Assets, Controls/Inventory/Payroll) -->
+      <section id="panel-operations" class="panel hidden" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Business Operations &amp; Period Controls</h2>
+              <p class="muted">
+                Manage monthly fiscal periods, fixed asset depreciation, prepaid schedules, and optional business modules.
+              </p>
             </div>
-            <div class="field field-grow">
-              <label for="rt-name">Template Name</label>
-              <input id="rt-name" type="text" maxlength="100" placeholder="e.g. Monthly Rent or Bad Debt Estimate" required />
-            </div>
-            <div class="field">
-              <label for="rt-kind">Kind</label>
-              <select id="rt-kind">
-                <option value="fixed">Fixed Amount</option>
-                <option value="formula">Formula (% of Account)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="rt-entry-type">Entry Type</label>
-              <select id="rt-entry-type">
-                <option value="standard">Standard</option>
-                <option value="adjusting">Adjusting</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="rt-frequency">Frequency</label>
-              <select id="rt-frequency">
-                <option value="weekly">Weekly</option>
-                <option value="fortnightly">Fortnightly</option>
-                <option value="monthly" selected>Monthly</option>
-                <option value="quarterly">Quarterly</option>
-                <option value="annual">Annual</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="rt-start-date">Next Run Date</label>
-              <input id="rt-start-date" type="date" required />
+            <div class="segmented" role="tablist" aria-label="Operations tools">
+              <button type="button" class="seg-btn active" data-ops-subtab="periods" id="open-period-btn">
+                Fiscal Periods &amp; Close
+              </button>
+              <button type="button" class="seg-btn" data-ops-subtab="assets" id="open-assets-btn">
+                Fixed Assets &amp; Schedules
+              </button>
+              <button type="button" class="seg-btn" data-ops-subtab="enterprise" id="open-enterprise-btn">
+                Controls, Inventory &amp; Payroll
+              </button>
             </div>
           </div>
 
-          <div class="form-row">
-            <div class="field field-grow">
-              <label for="rt-debit-account">Debit Account</label>
-              <select id="rt-debit-account" required></select>
-            </div>
-            <div class="field field-grow">
-              <label for="rt-credit-account">Credit Account</label>
-              <select id="rt-credit-account" required></select>
-            </div>
-            <div class="field" id="rt-fixed-amount-wrap" style="max-width: 135px;">
-              <label for="rt-amount">Fixed Amount</label>
-              <input id="rt-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" />
-            </div>
-            <div class="field field-grow hidden" id="rt-formula-source-wrap">
-              <label for="rt-formula-source">Base Account (e.g. Sales)</label>
-              <select id="rt-formula-source"></select>
-            </div>
-            <div class="field hidden" id="rt-formula-rate-wrap" style="max-width: 115px;">
-              <label for="rt-formula-rate">Rate (%)</label>
-              <input id="rt-formula-rate" type="number" step="0.01" min="0.001" max="1000" placeholder="0.2" />
-            </div>
-          </div>
-
-          <div class="actions" style="justify-content: space-between; align-items: center;">
-            <label class="toggle-inline">
-              <input type="checkbox" id="rt-auto-reverse" />
-              <span>Auto-reverse on 1st of next month</span>
-            </label>
-            <button type="submit" class="btn btn-primary btn-sm" id="rt-create-btn">+ Add Template</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
-
-    <!-- Budget Manager & 12-Month Editor Modal (Phase 4) -->
-    <dialog id="budget-dialog" class="modal modal-wide" aria-labelledby="budget-dialog-title" style="max-width: 1120px;">
-      <div class="modal-head">
-        <div>
-          <h2 id="budget-dialog-title">Budgets &amp; Monthly Targets</h2>
-          <p class="muted">
-            Set monthly targets for Income and Expense accounts (including sub-accounts). Parent accounts roll up child targets automatically in Budget vs. Actual.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-budget-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <!-- Create New Budget Bar -->
-      <form id="budget-create-form" class="form-row" style="margin-bottom: 14px; align-items: flex-end;" novalidate>
-        <div class="field field-grow">
-          <label for="budget-new-name">New Budget Name</label>
-          <input id="budget-new-name" type="text" maxlength="100" placeholder="e.g. 2026 Household Budget" required />
-        </div>
-        <div class="field" style="max-width: 100px;">
-          <label for="budget-new-year">Year</label>
-          <input id="budget-new-year" type="number" min="1990" max="2099" required />
-        </div>
-        <div class="field" style="max-width: 165px;">
-          <label for="budget-copy-year">Seed from Actuals (opt.)</label>
-          <input id="budget-copy-year" type="number" min="1990" max="2099" placeholder="e.g. 2025" />
-        </div>
-        <div class="field field-action">
-          <button type="submit" class="btn btn-primary btn-sm" id="budget-create-btn">+ Create Budget</button>
-        </div>
-      </form>
-
-      <!-- Active Budget Selector & 12-Month Grid -->
-      <div id="budget-editor-wrap" class="hidden">
-        <div class="rec-toolbar" style="justify-content: space-between; margin-bottom: 10px;">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <label for="budget-edit-select" style="font-size: 13px; font-weight: 600;">Editing:</label>
-            <select id="budget-edit-select"></select>
-            <span id="budget-edit-summary" class="muted" style="font-size: 12.5px;"></span>
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <button type="button" class="btn btn-primary btn-sm" id="budget-save-btn">Save Monthly Targets</button>
-            <button type="button" class="btn-danger-sm" id="budget-delete-btn">Delete Budget</button>
-          </div>
-        </div>
-
-        <div class="table-wrap modal-table-scroll" style="max-height: 50vh;">
-          <table class="ledger-table budget-grid-table">
-            <thead>
-              <tr>
-                <th style="min-width: 190px;">Account</th>
-                <th style="width: 54px;">Fill</th>
-                <th class="num">Jan</th>
-                <th class="num">Feb</th>
-                <th class="num">Mar</th>
-                <th class="num">Apr</th>
-                <th class="num">May</th>
-                <th class="num">Jun</th>
-                <th class="num">Jul</th>
-                <th class="num">Aug</th>
-                <th class="num">Sep</th>
-                <th class="num">Oct</th>
-                <th class="num">Nov</th>
-                <th class="num">Dec</th>
-                <th class="num">Annual</th>
-              </tr>
-            </thead>
-            <tbody id="budget-grid-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="budget-empty-msg" class="empty-state">
-        No budgets created yet. Create your first annual budget above.
-      </div>
-    </dialog>
-
-    <!-- Bank & Credit Card Reconciliation Modal (Phase 3) -->
-    <dialog
-      id="reconcile-dialog"
-      class="modal modal-wide"
-      aria-labelledby="reconcile-dialog-title"
-    >
-      <div class="modal-head">
-        <div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <h2 id="reconcile-dialog-title">Bank Reconciliation</h2>
-            <span id="rec-account-badge" class="badge badge-asset">asset</span>
-          </div>
-          <p class="muted" id="rec-dialog-subtitle">
-            Match your bank or credit card statement against posted ledger lines until the difference is $0.00.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-reconcile-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <!-- Start / Edit Statement Info + History -->
-      <div id="rec-start-panel">
-        <form id="rec-start-form" novalidate>
-          <div class="form-row">
-            <div class="field">
-              <label>Beginning Balance</label>
-              <input id="rec-beginning-display" type="text" disabled />
-            </div>
-            <div class="field">
-              <label for="rec-statement-date">Statement Date</label>
-              <input id="rec-statement-date" type="date" required />
-            </div>
-            <div class="field">
-              <label for="rec-ending-balance">Statement Ending Balance</label>
-              <input
-                id="rec-ending-balance"
-                type="text"
-                inputmode="decimal"
-                class="amount-input"
-                placeholder="0.00"
-                required
-              />
-            </div>
-            <div class="field field-grow">
-              <label for="rec-notes">Notes (optional)</label>
-              <input id="rec-notes" type="text" maxlength="300" placeholder="e.g. Nov 2026 statement" />
-            </div>
-          </div>
-          <div class="actions">
-            <button type="submit" class="btn btn-primary" id="rec-start-submit-btn">
-              Start Reconciliation
-            </button>
-            <button type="button" class="btn btn-ghost hidden" id="rec-back-to-workspace-btn">
-              Back to Workspace
-            </button>
-          </div>
-        </form>
-
-        <div style="margin-top: 20px;">
-          <h3 style="margin: 0 0 8px 0; font-size: 14px;">Completed Reconciliations</h3>
-          <div class="table-wrap">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>Statement Date</th>
-                  <th class="num">Beginning</th>
-                  <th class="num">Ending</th>
-                  <th>Reconciled By</th>
-                  <th class="num">Action</th>
-                </tr>
-              </thead>
-              <tbody id="rec-history-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- Active Reconciliation Workspace -->
-      <div id="rec-workspace-panel" class="hidden">
-        <div class="report-metrics" id="rec-summary-metrics">
-          <div class="report-metric">
-            <span>Beginning Balance</span>
-            <strong id="rec-sum-beginning" class="money">$0.00</strong>
-          </div>
-          <div class="report-metric">
-            <span>Cleared Balance</span>
-            <strong id="rec-sum-cleared" class="money">$0.00</strong>
-          </div>
-          <div class="report-metric">
-            <span>Statement Ending</span>
-            <strong id="rec-sum-ending" class="money">$0.00</strong>
-          </div>
-          <div class="report-metric" id="rec-diff-card">
-            <span>Difference</span>
-            <strong id="rec-sum-diff" class="money">$0.00</strong>
-          </div>
-        </div>
-
-        <div class="rec-bank-book-bar" id="rec-bank-book-bar"></div>
-
-        <div class="rec-toolbar">
-          <label for="rec-import-file" class="btn btn-ocr btn-sm" style="cursor: pointer;">
-            Import Statement (CSV / OFX)
-          </label>
-          <input
-            id="rec-import-file"
-            type="file"
-            accept=".csv,.ofx,.qfx,text/csv,application/x-ofx,text/plain"
-            class="sr-only"
-          />
-          <button type="button" class="btn btn-ghost btn-sm" id="rec-toggle-adj-btn">
-            + Bank Fee / Interest
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" id="rec-clear-to-date-btn">
-            Clear All &le; Stmt Date
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" id="rec-edit-info-btn">
-            Edit Statement Info
-          </button>
-        </div>
-
-        <!-- Inline Quick Bank Fee / Interest Adjustment -->
-        <form id="rec-adj-form" class="rec-adj-box hidden" novalidate>
-          <div class="form-row" style="margin-bottom: 8px;">
-            <div class="field">
-              <label for="rec-adj-date">Date</label>
-              <input id="rec-adj-date" type="date" required />
-            </div>
-            <div class="field">
-              <label for="rec-adj-dir">Type</label>
-              <select id="rec-adj-dir">
-                <option value="decrease">Bank Fee / Charge (Decrease)</option>
-                <option value="increase">Interest / Deposit (Increase)</option>
-              </select>
-            </div>
-            <div class="field" style="max-width: 120px;">
-              <label for="rec-adj-amount">Amount</label>
-              <input id="rec-adj-amount" type="text" inputmode="decimal" class="amount-input" placeholder="0.00" required />
-            </div>
-            <div class="field field-grow">
-              <label for="rec-adj-offset">Offset Account</label>
-              <select id="rec-adj-offset" required></select>
-            </div>
-            <div class="field field-grow">
-              <label for="rec-adj-desc">Description</label>
-              <input id="rec-adj-desc" type="text" maxlength="160" placeholder="e.g. Monthly bank service charge" />
-            </div>
-            <div class="field field-action">
-              <button type="submit" class="btn btn-primary btn-sm" id="rec-adj-submit">Post &amp; Clear</button>
-            </div>
-          </div>
-        </form>
-
-        <!-- Unmatched Imported Statement Rows -->
-        <div id="rec-unmatched-box" class="ocr-banner hidden">
-          <div class="ocr-banner-head" style="margin-bottom: 6px;">
-            <div id="rec-import-summary"></div>
-            <button type="button" class="btn btn-ghost btn-sm" id="rec-dismiss-import">Dismiss</button>
-          </div>
-          <div id="rec-unmatched-list"></div>
-        </div>
-
-        <div class="table-wrap modal-table-scroll" style="max-height: 44vh;">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th style="width: 36px;">Clr</th>
-                <th>Date</th>
-                <th>Entry</th>
-                <th>Description</th>
-                <th class="num" id="rec-col-out">Payment / Out</th>
-                <th class="num" id="rec-col-in">Deposit / In</th>
-              </tr>
-            </thead>
-            <tbody id="rec-lines-tbody"></tbody>
-          </table>
-        </div>
-
-        <div class="actions" style="justify-content: space-between; margin-top: 14px;">
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary" id="rec-finish-btn" disabled>
-              Finish Reconciliation
-            </button>
-            <button type="button" class="btn btn-ghost" id="rec-save-close-btn">
-              Save &amp; Close
-            </button>
-          </div>
-          <button type="button" class="btn-danger-sm" id="rec-cancel-btn">
-            Cancel Reconciliation
-          </button>
-        </div>
-      </div>
-    </dialog>
-
-    <!-- Edit Account Modal (Rename / Re-code / Assign Parent Account) -->
-    <dialog id="edit-account-dialog" class="modal" aria-labelledby="edit-account-dialog-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="edit-account-dialog-title">Edit Account</h2>
-          <p class="muted">
-            Rename, re-code, or organize this account under a parent account of the same type.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-edit-account-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <form id="edit-account-form" novalidate>
-        <input type="hidden" id="edit-acc-id" />
-        <div class="form-row">
-          <div class="field">
-            <label for="edit-acc-code">Code</label>
-            <input id="edit-acc-code" type="text" maxlength="20" required />
-          </div>
-          <div class="field field-grow">
-            <label for="edit-acc-name">Account Name</label>
-            <input id="edit-acc-name" type="text" maxlength="100" required />
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="field field-grow">
-            <label for="edit-acc-subtype">Classification / Subtype</label>
-            <select id="edit-acc-subtype"></select>
-          </div>
-          <div class="field field-grow">
-            <label for="edit-acc-cashflow">Cash Flow Bucket</label>
-            <select id="edit-acc-cashflow">
-              <option value="cash">Cash &amp; Equivalents</option>
-              <option value="operating">Operating</option>
-              <option value="investing">Investing</option>
-              <option value="financing">Financing</option>
-              <option value="none">None (P&amp;L / Retained Earnings)</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="field field-grow">
-            <label for="edit-acc-parent">Parent Account (optional)</label>
-            <select id="edit-acc-parent">
-              <option value="">None (Top-level account)</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row" style="gap: 16px;">
-          <label class="toggle-inline">
-            <input type="checkbox" id="edit-acc-contra" />
-            <span>Contra account</span>
-          </label>
-          <label class="toggle-inline" id="edit-acc-noncash-wrap">
-            <input type="checkbox" id="edit-acc-noncash" />
-            <span>Non-cash expense</span>
-          </label>
-          <label class="toggle-inline">
-            <input type="checkbox" id="edit-acc-active" checked />
-            <span>Active (allow postings)</span>
-          </label>
-        </div>
-        <div class="actions">
-          <button type="submit" class="btn btn-primary" id="save-edit-account-btn">
-            Save Account
-          </button>
-          <button type="button" class="btn btn-ghost" id="cancel-edit-account-btn">
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- Hidden file input for attaching receipts to existing posted entries -->
-    <input
-      id="entry-attach-input"
-      type="file"
-      accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
-      multiple
-      class="sr-only"
-    />
-
-    <!-- Receipt Attachment Viewer Modal (Images & PDFs) -->
-    <dialog
-      id="attachment-viewer-dialog"
-      class="modal modal-wide"
-      aria-labelledby="attachment-viewer-title"
-    >
-      <div class="modal-head">
-        <div>
-          <h2 id="attachment-viewer-title">Receipt Attachment</h2>
-          <p class="muted" id="attachment-viewer-meta">—</p>
-        </div>
-        <div class="card-header-actions">
-          <button
-            type="button"
-            class="btn btn-ocr btn-sm"
-            id="attachment-ocr-btn"
-          >
-            Scan with OCR
-          </button>
-          <a
-            id="attachment-open-tab-link"
-            href="#"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn btn-ghost btn-sm"
-          >
-            Open in Tab
-          </a>
-          <a id="attachment-download-link" href="#" class="btn btn-ghost btn-sm">Download</a>
-          <button
-            type="button"
-            class="btn-danger-sm hidden"
-            id="attachment-delete-btn"
-          >
-            Remove
-          </button>
-          <button
-            type="button"
-            class="modal-close"
-            id="close-attachment-viewer"
-            aria-label="Close"
-          >
-            &times;
-          </button>
-        </div>
-      </div>
-
-      <div id="attachment-viewer-body" class="attachment-viewer-body"></div>
-      <div id="attachment-ocr-panel" class="ocr-banner hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
-    </dialog>
-
-    <!-- Void / Reverse Journal Entry Modal -->
-    <dialog id="void-dialog" class="modal" aria-labelledby="void-dialog-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="void-dialog-title">Void Journal Entry</h2>
-          <p class="muted">
-            Posted entries are immutable. Voiding posts an equal and opposite reversing entry so
-            your ledger and audit trail remain intact.
-          </p>
-        </div>
-        <button type="button" class="modal-close" id="close-void-dialog" aria-label="Close">
-          &times;
-        </button>
-      </div>
-
-      <form id="void-form" novalidate>
-        <div class="offset-box" style="margin-top: 0; margin-bottom: 14px;">
-          <div class="offset-row">
-            <span class="muted">Entry to Void</span>
-            <strong id="void-entry-summary">—</strong>
-          </div>
-          <div class="offset-row">
-            <span class="muted">Amount to Reverse</span>
-            <strong class="money" id="void-entry-amount">$0.00</strong>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="field">
-            <label for="void-reversal-date">Reversal Date</label>
-            <input id="void-reversal-date" name="reversalDate" type="date" required />
-          </div>
-          <div class="field field-grow">
-            <label for="void-reason">Reason (optional)</label>
-            <input
-              id="void-reason"
-              name="reason"
-              type="text"
-              maxlength="200"
-              placeholder="e.g. Duplicate entry, wrong account, cancelled payment"
-            />
-          </div>
-        </div>
-
-        <div class="actions">
-          <button type="submit" class="btn btn-danger" id="confirm-void-btn">
-            Post Reversing Entry
-          </button>
-          <button type="button" class="btn btn-ghost" id="cancel-void-btn">
-            Cancel
-          </button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- Period Locking & Year-End Close Modal (Admin Only) -->
-    <dialog id="period-dialog" class="modal modal-wide" aria-labelledby="period-dialog-title">
+          <div id="period-dialog" class="inline-subpanel">
       <div class="modal-head">
         <div>
           <h2 id="period-dialog-title">Period Locking &amp; Year-End Close</h2>
@@ -2444,10 +2154,9 @@
           </table>
         </div>
       </div>
-    </dialog>
+    </div>
 
-    <!-- Fixed Asset Register & Prepaid/Deferred Schedules Modal (Phase 7) -->
-    <dialog id="assets-dialog" class="modal modal-wide" aria-labelledby="assets-dialog-title">
+          <div id="assets-dialog" class="inline-subpanel hidden">
       <div class="modal-head">
         <div>
           <h2 id="assets-dialog-title">Fixed Assets &amp; Amortization Schedules</h2>
@@ -2715,10 +2424,9 @@
           </form>
         </div>
       </div>
-    </dialog>
+    </div>
 
-    <!-- Enterprise Controls, 4-Eyes Approvals, Inventory & Payroll Modal (Phase 10) -->
-    <dialog id="enterprise-dialog" class="modal modal-wide" aria-labelledby="enterprise-dialog-title">
+          <div id="enterprise-dialog" class="inline-subpanel hidden">
       <div class="modal-head">
         <div>
           <h2 id="enterprise-dialog-title">Enterprise Controls, Inventory &amp; Payroll</h2>
@@ -2933,7 +2641,307 @@
           </form>
         </div>
       </div>
+    </div>
+        </div>
+      </section>
+    </main>
+
+
+    <!-- Account Ledger (General Ledger Register) Modal -->
+    <dialog
+      id="account-ledger-dialog"
+      class="modal modal-wide"
+      aria-labelledby="account-ledger-title"
+    >
+      <div class="modal-head">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h2 id="account-ledger-title">Account Ledger</h2>
+            <span id="account-ledger-type-badge" class="badge badge-asset">asset</span>
+            <span id="account-ledger-normal" class="muted" style="font-size: 13px;"></span>
+          </div>
+          <p class="muted">
+            Chronological register for this account with running balance. Select any posted
+            transaction to void/reverse it.
+          </p>
+        </div>
+        <div class="card-header-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="account-ledger-open-journal-btn">
+            Filter in Journal
+          </button>
+          <button
+            type="button"
+            class="modal-close"
+            id="close-account-ledger-dialog"
+            aria-label="Close"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <div class="account-ledger-stats">
+        <div class="account-ledger-stat">
+          <span class="stat-label">Total Debits</span>
+          <strong id="al-total-debit" class="money">$0.00</strong>
+        </div>
+        <div class="account-ledger-stat">
+          <span class="stat-label">Total Credits</span>
+          <strong id="al-total-credit" class="money">$0.00</strong>
+        </div>
+        <div class="account-ledger-stat">
+          <span class="stat-label">Closing Balance</span>
+          <strong id="al-closing-balance" class="money">$0.00</strong>
+        </div>
+        <div class="account-ledger-stat">
+          <span class="stat-label">Transactions</span>
+          <strong id="al-entry-count">0</strong>
+        </div>
+      </div>
+
+      <div class="journal-filter-bar" style="margin-bottom: 12px;">
+        <div class="field">
+          <label for="al-filter-from">From</label>
+          <input id="al-filter-from" type="date" />
+        </div>
+        <div class="field">
+          <label for="al-filter-to">To</label>
+          <input id="al-filter-to" type="date" />
+        </div>
+        <div class="field field-grow">
+          <label for="al-filter-search">Search</label>
+          <input id="al-filter-search" type="search" placeholder="Description, #ID, counterparty..." />
+        </div>
+        <label class="toggle-inline hidden" id="al-include-subaccounts-wrap" style="height: 38px;">
+          <input type="checkbox" id="al-include-subaccounts" checked />
+          <span>Include sub-accounts</span>
+        </label>
+        <label class="toggle-inline" style="height: 38px;">
+          <input type="checkbox" id="al-hide-voided" />
+          <span>Hide voided</span>
+        </label>
+        <div class="field field-action">
+          <button type="button" class="btn btn-ghost btn-sm" id="al-filter-clear">Clear</button>
+        </div>
+      </div>
+
+      <div id="al-subaccount-breakdown" class="subaccount-breakdown hidden"></div>
+
+      <div class="table-wrap modal-table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Date</th>
+              <th>Description &amp; Counterparty</th>
+              <th>Type</th>
+              <th class="num">Debit</th>
+              <th class="num">Credit</th>
+              <th class="num">Running Balance</th>
+              <th class="num">Action</th>
+            </tr>
+          </thead>
+          <tbody id="account-ledger-tbody"></tbody>
+        </table>
+      </div>
     </dialog>
+
+
+
+
+
+    <!-- Edit Account Modal (Rename / Re-code / Assign Parent Account) -->
+    <dialog id="edit-account-dialog" class="modal" aria-labelledby="edit-account-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="edit-account-dialog-title">Edit Account</h2>
+          <p class="muted">
+            Rename, re-code, or organize this account under a parent account of the same type.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-edit-account-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="edit-account-form" novalidate>
+        <input type="hidden" id="edit-acc-id" />
+        <div class="form-row">
+          <div class="field">
+            <label for="edit-acc-code">Code</label>
+            <input id="edit-acc-code" type="text" maxlength="20" required />
+          </div>
+          <div class="field field-grow">
+            <label for="edit-acc-name">Account Name</label>
+            <input id="edit-acc-name" type="text" maxlength="100" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="edit-acc-subtype">Classification / Subtype</label>
+            <select id="edit-acc-subtype"></select>
+          </div>
+          <div class="field field-grow">
+            <label for="edit-acc-cashflow">Cash Flow Bucket</label>
+            <select id="edit-acc-cashflow">
+              <option value="cash">Cash &amp; Equivalents</option>
+              <option value="operating">Operating</option>
+              <option value="investing">Investing</option>
+              <option value="financing">Financing</option>
+              <option value="none">None (P&amp;L / Retained Earnings)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="edit-acc-parent">Parent Account (optional)</label>
+            <select id="edit-acc-parent">
+              <option value="">None (Top-level account)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row" style="gap: 16px;">
+          <label class="toggle-inline">
+            <input type="checkbox" id="edit-acc-contra" />
+            <span>Contra account</span>
+          </label>
+          <label class="toggle-inline" id="edit-acc-noncash-wrap">
+            <input type="checkbox" id="edit-acc-noncash" />
+            <span>Non-cash expense</span>
+          </label>
+          <label class="toggle-inline">
+            <input type="checkbox" id="edit-acc-active" checked />
+            <span>Active (allow postings)</span>
+          </label>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="save-edit-account-btn">
+            Save Account
+          </button>
+          <button type="button" class="btn btn-ghost" id="cancel-edit-account-btn">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Hidden file input for attaching receipts to existing posted entries -->
+    <input
+      id="entry-attach-input"
+      type="file"
+      accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+      multiple
+      class="sr-only"
+    />
+
+    <!-- Receipt Attachment Viewer Modal (Images & PDFs) -->
+    <dialog
+      id="attachment-viewer-dialog"
+      class="modal modal-wide"
+      aria-labelledby="attachment-viewer-title"
+    >
+      <div class="modal-head">
+        <div>
+          <h2 id="attachment-viewer-title">Receipt Attachment</h2>
+          <p class="muted" id="attachment-viewer-meta">—</p>
+        </div>
+        <div class="card-header-actions">
+          <button
+            type="button"
+            class="btn btn-ocr btn-sm"
+            id="attachment-ocr-btn"
+          >
+            Scan with OCR
+          </button>
+          <a
+            id="attachment-open-tab-link"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-ghost btn-sm"
+          >
+            Open in Tab
+          </a>
+          <a id="attachment-download-link" href="#" class="btn btn-ghost btn-sm">Download</a>
+          <button
+            type="button"
+            class="btn-danger-sm hidden"
+            id="attachment-delete-btn"
+          >
+            Remove
+          </button>
+          <button
+            type="button"
+            class="modal-close"
+            id="close-attachment-viewer"
+            aria-label="Close"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <div id="attachment-viewer-body" class="attachment-viewer-body"></div>
+      <div id="attachment-ocr-panel" class="ocr-banner hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
+    </dialog>
+
+    <!-- Void / Reverse Journal Entry Modal -->
+    <dialog id="void-dialog" class="modal" aria-labelledby="void-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="void-dialog-title">Void Journal Entry</h2>
+          <p class="muted">
+            Posted entries are immutable. Voiding posts an equal and opposite reversing entry so
+            your ledger and audit trail remain intact.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-void-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="void-form" novalidate>
+        <div class="offset-box" style="margin-top: 0; margin-bottom: 14px;">
+          <div class="offset-row">
+            <span class="muted">Entry to Void</span>
+            <strong id="void-entry-summary">—</strong>
+          </div>
+          <div class="offset-row">
+            <span class="muted">Amount to Reverse</span>
+            <strong class="money" id="void-entry-amount">$0.00</strong>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label for="void-reversal-date">Reversal Date</label>
+            <input id="void-reversal-date" name="reversalDate" type="date" required />
+          </div>
+          <div class="field field-grow">
+            <label for="void-reason">Reason (optional)</label>
+            <input
+              id="void-reason"
+              name="reason"
+              type="text"
+              maxlength="200"
+              placeholder="e.g. Duplicate entry, wrong account, cancelled payment"
+            />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-danger" id="confirm-void-btn">
+            Post Reversing Entry
+          </button>
+          <button type="button" class="btn btn-ghost" id="cancel-void-btn">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+
+
     </div>
 
     <script type="module" src="/app.js"></script>

@@ -112,6 +112,7 @@ const els = {
     reports: document.getElementById('panel-reports'),
     payables: document.getElementById('panel-payables'),
     receivables: document.getElementById('panel-receivables'),
+    operations: document.getElementById('panel-operations'),
   },
   // Transactions tab
   recordTxCard: document.getElementById('record-tx-card'),
@@ -541,11 +542,17 @@ function renderSummary() {
   els.statLiabilities.textContent = formatCents(t.liabilitiesCents);
   els.statEquity.textContent = formatCents(t.equityCents);
   els.statNetIncome.textContent = formatCents(t.netIncomeCents);
-  els.statTrial.textContent = formatCents(t.totalDebitCents);
+  if (els.statTrial) {
+    els.statTrial.textContent = formatCents(t.totalDebitCents);
+  }
 
   const ok = t.isTrialBalanceBalanced && t.isAccountingEquationBalanced;
-  els.balancePill.textContent = ok ? 'Books Balanced' : 'Out of Balance';
-  els.balancePill.className = `pill ${ok ? 'pill-ok' : 'pill-err'}`;
+  if (els.balancePill) {
+    els.balancePill.textContent = ok ? 'Books Balanced' : 'Out of Balance';
+    els.balancePill.className = `pill ${ok ? 'pill-ok' : 'pill-err'}`;
+  } else if (!ok) {
+    showToast('Warning: Books are out of balance.', 'err');
+  }
 
   if (els.periodLockPill) {
     const lockIso = state.activeLedger?.lockThroughDate;
@@ -1208,7 +1215,10 @@ function updateCustomTotals() {
 }
 
 function setTxMode(mode) {
+  if (mode === 'adjusting' || mode === 'recurring') return;
   currentTxMode = mode;
+  document.getElementById('adjusting-dialog')?.classList.add('hidden');
+  document.getElementById('recurring-dialog')?.classList.add('hidden');
   for (const btn of els.txModeBtns) {
     btn.classList.toggle('active', btn.dataset.txMode === mode);
   }
@@ -1546,6 +1556,20 @@ function renderOpeningForm() {
 
 /* ---------------- Chart of Accounts & Journal Ledger ---------------- */
 
+function closeOpeningBalancesInline() {
+  els.openingDialog?.classList.add('hidden');
+  document.getElementById('accounts-view-coa-btn')?.classList.add('active');
+  document.getElementById('open-opening-btn')?.classList.remove('active');
+  const accountsPanel = document.getElementById('panel-accounts');
+  for (const card of accountsPanel?.querySelectorAll(':scope > .card') || []) {
+    if (card.id !== 'opening-dialog' && card.id !== 'reconcile-dialog') {
+      card.classList.remove('hidden');
+    }
+  }
+}
+
+document.getElementById('accounts-view-coa-btn')?.addEventListener('click', closeOpeningBalancesInline);
+
 function openOpeningBalancesDialog() {
   if (!hasPerm('opening_balances.manage')) {
     showToast('Permission "opening_balances.manage" is required to set opening balances.', 'err');
@@ -1553,7 +1577,12 @@ function openOpeningBalancesDialog() {
   }
   syncDraftsFromServer();
   renderOpeningForm();
-  els.openingDialog.showModal();
+  document.getElementById('accounts-view-coa-btn')?.classList.remove('active');
+  document.getElementById('open-opening-btn')?.classList.add('active');
+  const accountsPanel = document.getElementById('panel-accounts');
+  for (const card of accountsPanel?.querySelectorAll(':scope > .card') || []) {
+    card.classList.toggle('hidden', card.id !== 'opening-dialog');
+  }
 }
 
 function renderDepartments() {
@@ -2169,6 +2198,9 @@ function activateTab(tabName) {
   }
   if (tabName === 'receivables' && receivablesUI) {
     receivablesUI.loadReceivables();
+  }
+  if (tabName === 'operations') {
+    activateOperationsSubtab(activeOpsSubtab);
   }
 }
 
@@ -3211,7 +3243,6 @@ const periodsManager = initPeriodsManager({
       els.periodCloseForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    els.periodDialog?.close();
     if (action === 'reconcile') {
       activateTab('accounts');
     } else if (action === 'recurring') {
@@ -3227,7 +3258,7 @@ const periodsManager = initPeriodsManager({
   },
 });
 
-initAssetsUI({
+const assetsUI = initAssetsUI({
   api,
   ledgerUrl,
   hasPerm,
@@ -3272,7 +3303,7 @@ const receivablesUI = initReceivablesUI({
   },
 });
 
-initEnterpriseUI({
+const enterpriseUI = initEnterpriseUI({
   api,
   ledgerUrl,
   hasPerm,
@@ -3288,13 +3319,34 @@ initEnterpriseUI({
   },
 });
 
+let activeOpsSubtab = 'periods';
+const opsSubtabBtns = document.querySelectorAll('[data-ops-subtab]');
+
+async function activateOperationsSubtab(name) {
+  activeOpsSubtab = name;
+  for (const btn of opsSubtabBtns) {
+    btn.classList.toggle('active', btn.dataset.opsSubtab === name);
+  }
+  document.getElementById('period-dialog')?.classList.toggle('hidden', name !== 'periods');
+  document.getElementById('assets-dialog')?.classList.toggle('hidden', name !== 'assets');
+  document.getElementById('enterprise-dialog')?.classList.toggle('hidden', name !== 'enterprise');
+
+  if (name === 'periods') {
+    await openPeriodControlsDialog();
+  } else if (name === 'assets') {
+    await assetsUI.openDialog();
+  } else if (name === 'enterprise') {
+    await enterpriseUI.openDialog();
+  }
+}
+
+for (const btn of opsSubtabBtns) {
+  btn.addEventListener('click', () => activateOperationsSubtab(btn.dataset.opsSubtab));
+}
+
 async function openPeriodControlsDialog() {
   const canLock = hasPerm('period.lock');
   const canClose = hasPerm('period.close_year');
-  if (!canLock && !canClose) {
-    showToast('You do not have permission to manage period controls.', 'err');
-    return;
-  }
   els.periodCloseDesc.value = '';
   const postRevCheckbox = document.getElementById('period-close-post-reversals');
   if (postRevCheckbox) postRevCheckbox.checked = true;
@@ -3303,7 +3355,6 @@ async function openPeriodControlsDialog() {
   els.savePeriodLockBtn.disabled = !canLock;
   if (!canLock) els.unlockPeriodBtn.disabled = true;
   els.periodCloseForm.classList.toggle('hidden', !canClose);
-  els.periodDialog.showModal();
   const tasks = [periodsManager.loadFiscalPeriods()];
   if (canClose) {
     tasks.push(loadClosePreview());
@@ -3313,12 +3364,6 @@ async function openPeriodControlsDialog() {
   }
   await Promise.all(tasks);
 }
-
-els.openPeriodBtn?.addEventListener('click', openPeriodControlsDialog);
-els.closePeriodDialog?.addEventListener('click', () => els.periodDialog.close());
-els.periodDialog?.addEventListener('click', (e) => {
-  if (e.target === els.periodDialog) els.periodDialog.close();
-});
 
 els.periodLockForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -3413,15 +3458,7 @@ els.periodCloseForm?.addEventListener('submit', async (e) => {
   }
 });
 
-els.closeOpeningDialog.addEventListener('click', () => {
-  els.openingDialog.close();
-});
-
-els.openingDialog.addEventListener('click', (e) => {
-  if (e.target === els.openingDialog) {
-    els.openingDialog.close();
-  }
-});
+els.closeOpeningDialog?.addEventListener('click', closeOpeningBalancesInline);
 
 els.openingTbody.addEventListener('input', (e) => {
   const input = e.target.closest('input[data-account-id]');
@@ -3469,7 +3506,7 @@ els.openingForm.addEventListener('submit', async (e) => {
     state = data;
     syncDraftsFromServer();
     renderAll();
-    els.openingDialog.close();
+    closeOpeningBalancesInline();
     showToast(
       balances.length
         ? 'Opening balances saved and balanced against Opening Balance Equity.'

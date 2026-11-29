@@ -195,7 +195,7 @@ body {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -2292,4 +2292,30 @@ select:disabled {
   font-size: 11px;
   color: #b45309;
   margin-top: 2px;
+}
+
+/* ---------------- Inline Sub-Panels (replacing complex modals) ---------------- */
+
+.inline-subpanel {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.inline-subpanel > .modal-head {
+  padding: 0 0 12px 0;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.inline-subpanel > .modal-head .modal-close {
+  display: none;
+}
+
+#opening-dialog > .modal-head,
+#reconcile-dialog > .modal-head,
+#budget-dialog > .modal-head {
+  padding: 0 0 12px 0;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
 }

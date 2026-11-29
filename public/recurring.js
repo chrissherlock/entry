@@ -128,20 +128,37 @@ export function initRecurringAndAdjustingUI({
     }
   }
 
+  function showInlinePanel(panelEl) {
+    document.getElementById('quick-tx-form')?.classList.add('hidden');
+    document.getElementById('custom-tx-form')?.classList.add('hidden');
+    adj.dialog?.classList.toggle('hidden', panelEl !== adj.dialog);
+    rec.dialog?.classList.toggle('hidden', panelEl !== rec.dialog);
+    for (const btn of document.querySelectorAll('[data-tx-mode]')) {
+      const m = btn.dataset.txMode;
+      const active =
+        (panelEl === adj.dialog && m === 'adjusting') ||
+        (panelEl === rec.dialog && m === 'recurring');
+      btn.classList.toggle('active', active);
+    }
+  }
+
+  function returnToExpenseForm() {
+    adj.dialog?.classList.add('hidden');
+    rec.dialog?.classList.add('hidden');
+    document.querySelector('[data-tx-mode="expense"]')?.click();
+  }
+
   function openAdjustingDialog() {
     if (adj.date) adj.date.value = todayISO();
     if (adj.amount) adj.amount.value = '';
     if (adj.desc) adj.desc.value = '';
     syncAdjustingCategory();
-    adj.dialog.showModal();
+    showInlinePanel(adj.dialog);
   }
 
   adj.openBtn?.addEventListener('click', openAdjustingDialog);
-  adj.closeBtn?.addEventListener('click', () => adj.dialog.close());
-  adj.cancelBtn?.addEventListener('click', () => adj.dialog.close());
-  adj.dialog?.addEventListener('click', (e) => {
-    if (e.target === adj.dialog) adj.dialog.close();
-  });
+  adj.closeBtn?.addEventListener('click', returnToExpenseForm);
+  adj.cancelBtn?.addEventListener('click', returnToExpenseForm);
   adj.category?.addEventListener('change', syncAdjustingCategory);
   adj.date?.addEventListener('change', () => {
     if (adj.autoReverse?.checked && adj.date.value && adj.reverseDate) {
@@ -176,7 +193,8 @@ export function initRecurringAndAdjustingUI({
       });
       setState(data);
       renderAll();
-      adj.dialog.close();
+      if (adj.amount) adj.amount.value = '';
+      if (adj.desc) adj.desc.value = '';
       showToast(`Posted adjusting entry #${data.entry.id}.`, 'ok');
     } catch (err) {
       showToast(err.message, 'err');
@@ -282,7 +300,7 @@ export function initRecurringAndAdjustingUI({
     rec.credit.innerHTML = buildGroupedAccountOptions(['asset', 'liability', 'income'], '');
     rec.formulaSource.innerHTML = buildGroupedAccountOptions(['income', 'expense'], '');
     syncRecurringKind();
-    rec.dialog.showModal();
+    showInlinePanel(rec.dialog);
     try {
       await refreshRecurringModal();
     } catch (err) {
@@ -291,10 +309,7 @@ export function initRecurringAndAdjustingUI({
   }
 
   rec.openBtn?.addEventListener('click', openRecurringDialog);
-  rec.closeBtn?.addEventListener('click', () => rec.dialog.close());
-  rec.dialog?.addEventListener('click', (e) => {
-    if (e.target === rec.dialog) rec.dialog.close();
-  });
+  rec.closeBtn?.addEventListener('click', returnToExpenseForm);
   rec.kind?.addEventListener('change', syncRecurringKind);
 
   rec.postDueReversalsBtn?.addEventListener('click', async () => {

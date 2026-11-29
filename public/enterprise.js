@@ -234,15 +234,8 @@ export function initEnterpriseUI({
     if (els.prPayDate && !els.prPayDate.value) els.prPayDate.value = today;
     populatePickers();
     switchTab('approvals');
-    els.dialog?.showModal();
     await loadAll();
   }
-
-  els.openBtn?.addEventListener('click', openDialog);
-  els.closeBtn?.addEventListener('click', () => els.dialog?.close());
-  els.dialog?.addEventListener('click', (e) => {
-    if (e.target === els.dialog) els.dialog.close();
-  });
 
   for (const btn of els.tabBtns) {
     btn.addEventListener('click', () => switchTab(btn.dataset.entTab));

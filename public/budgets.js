@@ -158,10 +158,18 @@ export function initBudgetsUI({
     }
   }
 
+  function closeBudgetsInline() {
+    els.dialog?.classList.add('hidden');
+    const reportsPanel = document.getElementById('panel-reports');
+    reportsPanel?.querySelector(':scope > .card:first-child')?.classList.remove('hidden');
+  }
+
   async function openBudgetsDialog(preferredBudgetId = '') {
     const yearNow = Number((todayISO() || '2026-01-01').slice(0, 4));
     if (els.newYear && !els.newYear.value) els.newYear.value = String(yearNow);
-    els.dialog.showModal();
+    const reportsPanel = document.getElementById('panel-reports');
+    reportsPanel?.querySelector(':scope > .card:first-child')?.classList.add('hidden');
+    els.dialog?.classList.remove('hidden');
 
     const list = getState().budgets || [];
     populateBudgetSelect(preferredBudgetId || list[0]?.id || '');
@@ -174,10 +182,7 @@ export function initBudgetsUI({
     }
   }
 
-  els.closeBtn?.addEventListener('click', () => els.dialog.close());
-  els.dialog?.addEventListener('click', (e) => {
-    if (e.target === els.dialog) els.dialog.close();
-  });
+  els.closeBtn?.addEventListener('click', closeBudgetsInline);
 
   els.editSelect?.addEventListener('change', () => {
     loadBudgetById(els.editSelect.value);
