@@ -373,6 +373,180 @@ export function createLedger(db) {
     return getOpeningBalances();
   }
 
+  function getJournalEntryById(entryId) {
+    const entry = db
+      .prepare(`
+        SELECT
+          id,
+          entry_date AS entryDate,
+          description,
+          entry_type AS entryType,
+          created_at AS createdAt
+        FROM journal_entries
+        WHERE id = ?
+      `)
+      .get(entryId);
+
+    if (!entry) return null;
+
+    const lines = db
+      .prepare(`
+        SELECT
+          jl.id,
+          jl.account_id AS accountId,
+          a.code AS accountCode,
+          a.name AS accountName,
+          a.type AS accountType,
+          a.is_system AS isSystem,
+          jl.debit_cents AS debitCents,
+          jl.credit_cents AS creditCents,
+          jl.memo
+        FROM journal_lines jl
+        JOIN accounts a ON a.id = jl.account_id
+        WHERE jl.entry_id = ?
+        ORDER BY jl.debit_cents DESC, a.code ASC, jl.id ASC
+      `)
+      .all(entry.id)
+      .map((line) => ({
+        id: Number(line.id),
+        accountId: Number(line.accountId),
+        accountCode: line.accountCode,
+        accountName: line.accountName,
+        accountType: line.accountType,
+        isSystem: Boolean(line.isSystem),
+        debitCents: Number(line.debitCents),
+        creditCents: Number(line.creditCents),
+        memo: line.memo,
+      }));
+
+    return {
+      id: Number(entry.id),
+      entryDate: entry.entryDate,
+      description: entry.description,
+      entryType: entry.entryType,
+      createdAt: entry.createdAt,
+      totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
+      totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
+      lines,
+    };
+  }
+
+  function createJournalEntry({ entryDate, description, lines = [] }) {
+    const validDate = validateDate(entryDate);
+    const cleanDescription = typeof description === 'string' ? description.trim() : '';
+
+    if (!cleanDescription || cleanDescription.length > 200) {
+      throw new LedgerError('Description is required (1–200 characters).');
+    }
+    if (!Array.isArray(lines) || lines.length < 2) {
+      throw new LedgerError('A journal entry requires at least two lines.');
+    }
+
+    const normalizedLines = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const accountId = Number(rawLine?.accountId);
+      if (!Number.isInteger(accountId) || accountId <= 0) {
+        throw new LedgerError(`Line ${i + 1}: select a valid account.`);
+      }
+
+      const account = selectAccountById.get(accountId);
+      if (!account) {
+        throw new LedgerError(`Line ${i + 1}: account ID ${accountId} does not exist.`);
+      }
+
+      const debitCents =
+        rawLine.debitCents !== undefined
+          ? Number(rawLine.debitCents)
+          : parseAmountToCents(rawLine.debit);
+      const creditCents =
+        rawLine.creditCents !== undefined
+          ? Number(rawLine.creditCents)
+          : parseAmountToCents(rawLine.credit);
+
+      if (!Number.isSafeInteger(debitCents) || debitCents < 0) {
+        throw new LedgerError(`Line ${i + 1}: debit amount must be a non-negative currency value.`);
+      }
+      if (!Number.isSafeInteger(creditCents) || creditCents < 0) {
+        throw new LedgerError(`Line ${i + 1}: credit amount must be a non-negative currency value.`);
+      }
+      if (debitCents > 0 && creditCents > 0) {
+        throw new LedgerError(`Line ${i + 1}: enter either a debit or a credit, not both.`);
+      }
+      if (debitCents === 0 && creditCents === 0) {
+        throw new LedgerError(`Line ${i + 1}: enter an amount greater than $0.00.`);
+      }
+
+      const memo = typeof rawLine.memo === 'string' ? rawLine.memo.trim().slice(0, 200) : '';
+      normalizedLines.push({
+        accountId: Number(account.id),
+        debitCents,
+        creditCents,
+        memo,
+      });
+    }
+
+    const totalDebitCents = normalizedLines.reduce((sum, l) => sum + l.debitCents, 0);
+    const totalCreditCents = normalizedLines.reduce((sum, l) => sum + l.creditCents, 0);
+
+    if (totalDebitCents === 0 || totalDebitCents !== totalCreditCents) {
+      throw new LedgerError(
+        `Entry is out of balance: debits ($${(totalDebitCents / 100).toFixed(2)}) must equal credits ($${(totalCreditCents / 100).toFixed(2)}).`
+      );
+    }
+
+    const entryId = runInTransaction(db, () => {
+      const entryInfo = db
+        .prepare(
+          "INSERT INTO journal_entries (entry_date, description, entry_type) VALUES (?, ?, 'standard')"
+        )
+        .run(validDate, cleanDescription);
+
+      const insertLine = db.prepare(
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
+      );
+
+      for (const line of normalizedLines) {
+        insertLine.run(
+          entryInfo.lastInsertRowid,
+          line.accountId,
+          line.debitCents,
+          line.creditCents,
+          line.memo
+        );
+      }
+
+      return Number(entryInfo.lastInsertRowid);
+    });
+
+    return getJournalEntryById(entryId);
+  }
+
+  function deleteJournalEntry(entryId) {
+    const id = Number(entryId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid journal entry ID.');
+    }
+
+    const entry = db
+      .prepare('SELECT id, entry_type AS entryType FROM journal_entries WHERE id = ?')
+      .get(id);
+
+    if (!entry) {
+      throw new LedgerError('Journal entry not found.', 404);
+    }
+    if (entry.entryType === 'opening') {
+      throw new LedgerError(
+        'Opening balance entries should be updated or cleared from the Opening Balances tab.',
+        400
+      );
+    }
+
+    db.prepare('DELETE FROM journal_entries WHERE id = ?').run(id);
+    return { deletedId: id };
+  }
+
   function listJournalEntries() {
     const entries = db
       .prepare(`
@@ -489,6 +663,8 @@ export function createLedger(db) {
     deleteAccount,
     getOpeningBalances,
     saveOpeningBalances,
+    createJournalEntry,
+    deleteJournalEntry,
     listJournalEntries,
     getSummary,
   };

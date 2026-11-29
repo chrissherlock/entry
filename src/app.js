@@ -57,6 +57,32 @@ export function createApp(db) {
     res.json({ journalEntries: ledger.listJournalEntries() });
   });
 
+  app.post('/api/journal-entries', (req, res) => {
+    const entry = ledger.createJournalEntry(req.body ?? {});
+    const summary = ledger.getSummary();
+    const openingBalances = ledger.getOpeningBalances();
+    const journalEntries = ledger.listJournalEntries();
+    res.status(201).json({
+      entry,
+      ...summary,
+      openingBalances,
+      journalEntries,
+    });
+  });
+
+  app.delete('/api/journal-entries/:id', (req, res) => {
+    const result = ledger.deleteJournalEntry(req.params.id);
+    const summary = ledger.getSummary();
+    const openingBalances = ledger.getOpeningBalances();
+    const journalEntries = ledger.listJournalEntries();
+    res.json({
+      ...result,
+      ...summary,
+      openingBalances,
+      journalEntries,
+    });
+  });
+
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, _req, res, _next) => {
     if (err instanceof LedgerError) {

@@ -36,8 +36,12 @@
           <strong id="stat-equity" class="stat-value money">$0.00</strong>
         </article>
         <article class="stat-card">
-          <span class="stat-label">Trial Balance (DR / CR)</span>
-          <strong id="stat-trial" class="stat-value money">$0.00 / $0.00</strong>
+          <span class="stat-label">Net Income</span>
+          <strong id="stat-net-income" class="stat-value money">$0.00</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Trial Balance</span>
+          <strong id="stat-trial" class="stat-value money">$0.00</strong>
         </article>
       </section>
 
@@ -47,6 +51,14 @@
           class="tab active"
           role="tab"
           aria-selected="true"
+          data-tab="transactions"
+        >
+          Transactions
+        </button>
+        <button
+          class="tab"
+          role="tab"
+          aria-selected="false"
           data-tab="opening"
         >
           Opening Balances
@@ -71,8 +83,155 @@
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-      <!-- TAB 1: Opening Balances -->
-      <section id="panel-opening" class="panel" role="tabpanel">
+      <!-- TAB 1: Transactions (Income, Expenses, Transfers, Custom Journal Entry) -->
+      <section id="panel-transactions" class="panel" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Record Transaction</h2>
+              <p class="muted">
+                Log everyday income, expenses, transfers, or a custom multi-line journal entry.
+              </p>
+            </div>
+            <div class="segmented" role="group" aria-label="Transaction mode">
+              <button type="button" class="seg-btn active" data-tx-mode="expense">Expense</button>
+              <button type="button" class="seg-btn" data-tx-mode="income">Income</button>
+              <button type="button" class="seg-btn" data-tx-mode="transfer">Transfer</button>
+              <button type="button" class="seg-btn" data-tx-mode="custom">Journal Entry</button>
+            </div>
+          </div>
+
+          <!-- Quick 2-line form (Expense / Income / Transfer) -->
+          <form id="quick-tx-form" novalidate>
+            <div class="form-row">
+              <div class="field">
+                <label for="tx-date">Date</label>
+                <input id="tx-date" name="entryDate" type="date" required />
+              </div>
+              <div class="field">
+                <label for="tx-amount">Amount ($)</label>
+                <input
+                  id="tx-amount"
+                  name="amount"
+                  type="text"
+                  inputmode="decimal"
+                  class="amount-input"
+                  placeholder="0.00"
+                  required
+                />
+              </div>
+              <div class="field field-grow">
+                <label for="tx-description">Description</label>
+                <input
+                  id="tx-description"
+                  name="description"
+                  type="text"
+                  placeholder="e.g. Office supplies"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="field field-grow">
+                <label id="tx-debit-label" for="tx-debit-account">Expense Account (Debit)</label>
+                <select id="tx-debit-account" name="debitAccountId" required></select>
+              </div>
+              <div class="field field-grow">
+                <label id="tx-credit-label" for="tx-credit-account">Paid From (Credit)</label>
+                <select id="tx-credit-account" name="creditAccountId" required></select>
+              </div>
+            </div>
+
+            <div class="offset-box" id="quick-tx-preview">
+              <div class="offset-row">
+                <span class="muted">Double-Entry Preview</span>
+                <span id="quick-tx-preview-text" class="money muted">
+                  Enter an amount to preview debits and credits
+                </span>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button type="submit" class="btn btn-primary" id="quick-tx-submit">
+                Record Expense
+              </button>
+              <button type="button" class="btn btn-ghost" id="quick-tx-reset">
+                Clear
+              </button>
+            </div>
+          </form>
+
+          <!-- Custom multi-line journal entry form -->
+          <form id="custom-tx-form" class="hidden" novalidate>
+            <div class="form-row">
+              <div class="field">
+                <label for="custom-date">Date</label>
+                <input id="custom-date" name="entryDate" type="date" required />
+              </div>
+              <div class="field field-grow">
+                <label for="custom-description">Description</label>
+                <input
+                  id="custom-description"
+                  name="description"
+                  type="text"
+                  placeholder="e.g. Split purchase or owner contribution"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th>Memo (optional)</th>
+                    <th class="num">Debit ($)</th>
+                    <th class="num">Credit ($)</th>
+                    <th class="num"></th>
+                  </tr>
+                </thead>
+                <tbody id="custom-lines-tbody"></tbody>
+                <tfoot>
+                  <tr class="total-row">
+                    <td colspan="2">
+                      <button type="button" class="btn btn-ghost btn-sm" id="add-custom-line">
+                        + Add Line
+                      </button>
+                    </td>
+                    <td class="num money" id="custom-total-debit">$0.00</td>
+                    <td class="num money" id="custom-total-credit">$0.00</td>
+                    <td class="num" id="custom-balance-badge"></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div class="actions">
+              <button type="submit" class="btn btn-primary" id="custom-tx-submit">
+                Post Journal Entry
+              </button>
+              <button type="button" class="btn btn-ghost" id="custom-tx-reset">
+                Reset Lines
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Recent Transactions</h2>
+              <p class="muted">Latest posted entries (view full history in Journal Ledger).</p>
+            </div>
+          </div>
+          <div id="recent-tx-list" class="journal-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Opening Balances -->
+      <section id="panel-opening" class="panel hidden" role="tabpanel">
         <div class="card">
           <div class="card-header">
             <div>
@@ -151,7 +310,7 @@
         </div>
       </section>
 
-      <!-- TAB 2: Chart of Accounts -->
+      <!-- TAB 3: Chart of Accounts -->
       <section id="panel-accounts" class="panel hidden" role="tabpanel">
         <div class="card">
           <div class="card-header">
@@ -164,7 +323,7 @@
           <form id="account-form" class="inline-form">
             <div class="field">
               <label for="acc-code">Code</label>
-              <input id="acc-code" name="code" type="text" placeholder="e.g. 1300" required />
+              <input id="acc-code" name="code" type="text" placeholder="e.g. 5100" required />
             </div>
             <div class="field field-grow">
               <label for="acc-name">Account Name</label>
@@ -172,7 +331,7 @@
                 id="acc-name"
                 name="name"
                 type="text"
-                placeholder="e.g. Petty Cash"
+                placeholder="e.g. Groceries or Freelance Income"
                 required
               />
             </div>
@@ -227,7 +386,7 @@
         </div>
       </section>
 
-      <!-- TAB 3: Journal Ledger -->
+      <!-- TAB 4: Journal Ledger -->
       <section id="panel-journal" class="panel hidden" role="tabpanel">
         <div class="card">
           <div class="card-header">

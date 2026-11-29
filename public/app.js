@@ -8,6 +8,33 @@ const GROUP_LABELS = {
   expense: 'Expenses',
 };
 
+const QUICK_MODE_CONFIG = {
+  expense: {
+    debitLabel: 'Expense Account (Debit)',
+    creditLabel: 'Paid From (Credit)',
+    debitPreferred: ['expense'],
+    creditPreferred: ['asset', 'liability'],
+    placeholder: 'e.g. Groceries, rent, software subscription',
+    submitText: 'Record Expense',
+  },
+  income: {
+    debitLabel: 'Deposited Into (Debit)',
+    creditLabel: 'Income Account (Credit)',
+    debitPreferred: ['asset'],
+    creditPreferred: ['income'],
+    placeholder: 'e.g. Client payment, salary, interest',
+    submitText: 'Record Income',
+  },
+  transfer: {
+    debitLabel: 'To Account (Debit)',
+    creditLabel: 'From Account (Credit)',
+    debitPreferred: ['asset', 'liability', 'equity'],
+    creditPreferred: ['asset', 'liability', 'equity'],
+    placeholder: 'e.g. Move to savings or pay credit card',
+    submitText: 'Record Transfer',
+  },
+};
+
 let state = {
   accounts: [],
   totals: null,
@@ -15,22 +42,53 @@ let state = {
   journalEntries: [],
 };
 
-// Track unsaved opening input strings by accountId so toggling filter preserves edits
+let currentTxMode = 'expense';
 const draftOpeningAmounts = new Map();
+let customLines = [
+  { accountId: '', memo: '', debit: '', credit: '' },
+  { accountId: '', memo: '', debit: '', credit: '' },
+];
 
 const els = {
   balancePill: document.getElementById('balance-pill'),
   statAssets: document.getElementById('stat-assets'),
   statLiabilities: document.getElementById('stat-liabilities'),
   statEquity: document.getElementById('stat-equity'),
+  statNetIncome: document.getElementById('stat-net-income'),
   statTrial: document.getElementById('stat-trial'),
   toast: document.getElementById('toast'),
   tabs: document.querySelectorAll('.tab'),
   panels: {
+    transactions: document.getElementById('panel-transactions'),
     opening: document.getElementById('panel-opening'),
     accounts: document.getElementById('panel-accounts'),
     journal: document.getElementById('panel-journal'),
   },
+  // Transactions tab
+  txModeBtns: document.querySelectorAll('[data-tx-mode]'),
+  quickTxForm: document.getElementById('quick-tx-form'),
+  txDate: document.getElementById('tx-date'),
+  txAmount: document.getElementById('tx-amount'),
+  txDescription: document.getElementById('tx-description'),
+  txDebitLabel: document.getElementById('tx-debit-label'),
+  txCreditLabel: document.getElementById('tx-credit-label'),
+  txDebitAccount: document.getElementById('tx-debit-account'),
+  txCreditAccount: document.getElementById('tx-credit-account'),
+  quickTxPreviewText: document.getElementById('quick-tx-preview-text'),
+  quickTxSubmit: document.getElementById('quick-tx-submit'),
+  quickTxReset: document.getElementById('quick-tx-reset'),
+  // Custom journal entry form
+  customTxForm: document.getElementById('custom-tx-form'),
+  customDate: document.getElementById('custom-date'),
+  customDescription: document.getElementById('custom-description'),
+  customLinesTbody: document.getElementById('custom-lines-tbody'),
+  addCustomLineBtn: document.getElementById('add-custom-line'),
+  customTotalDebit: document.getElementById('custom-total-debit'),
+  customTotalCredit: document.getElementById('custom-total-credit'),
+  customBalanceBadge: document.getElementById('custom-balance-badge'),
+  customTxReset: document.getElementById('custom-tx-reset'),
+  recentTxList: document.getElementById('recent-tx-list'),
+  // Opening balances tab
   toggleAllTypes: document.getElementById('toggle-all-types'),
   openingForm: document.getElementById('opening-form'),
   openingDate: document.getElementById('opening-date'),
@@ -40,11 +98,13 @@ const els = {
   previewOffset: document.getElementById('preview-offset'),
   previewTotal: document.getElementById('preview-total'),
   clearOpeningBtn: document.getElementById('clear-opening-btn'),
+  // Chart of accounts tab
   accountForm: document.getElementById('account-form'),
   accountsTbody: document.getElementById('accounts-tbody'),
   tbTotalDebit: document.getElementById('tb-total-debit'),
   tbTotalCredit: document.getElementById('tb-total-credit'),
   tbStatus: document.getElementById('tb-status'),
+  // Journal ledger tab
   journalList: document.getElementById('journal-list'),
 };
 
@@ -119,6 +179,37 @@ async function api(url, options = {}) {
   return data;
 }
 
+function buildGroupedAccountOptions(preferredTypes = null, selectedId = '') {
+  const nonSystem = state.accounts.filter((a) => !a.isSystem);
+  const orderedGroups = preferredTypes
+    ? [
+        ...preferredTypes,
+        ...GROUP_ORDER.filter((t) => !preferredTypes.includes(t)),
+      ]
+    : GROUP_ORDER;
+
+  const html = [];
+  if (!preferredTypes) {
+    html.push('<option value="">Select account...</option>');
+  }
+
+  for (const type of orderedGroups) {
+    const accounts = nonSystem.filter((a) => a.type === type);
+    if (!accounts.length) continue;
+    const isOther = preferredTypes && !preferredTypes.includes(type);
+    const label = isOther ? `${GROUP_LABELS[type]} (other)` : GROUP_LABELS[type];
+    const opts = accounts
+      .map(
+        (acc) =>
+          `<option value="${acc.id}" ${String(acc.id) === String(selectedId) ? 'selected' : ''}>${escapeHtml(acc.code)} ${escapeHtml(acc.name)}</option>`
+      )
+      .join('');
+    html.push(`<optgroup label="${label}">${opts}</optgroup>`);
+  }
+
+  return html.join('');
+}
+
 function syncDraftsFromServer() {
   draftOpeningAmounts.clear();
   for (const item of state.openingBalances.balances || []) {
@@ -127,7 +218,6 @@ function syncDraftsFromServer() {
   if (state.openingBalances.entry) {
     els.openingDate.value = state.openingBalances.entry.entryDate;
     els.openingDescription.value = state.openingBalances.entry.description;
-    // Automatically expand toggle if any income/expense account has an opening balance
     const hasPLOpening = state.openingBalances.balances.some((b) => {
       const acc = state.accounts.find((a) => a.id === b.accountId);
       return acc && !BALANCE_SHEET_TYPES.has(acc.type);
@@ -138,6 +228,9 @@ function syncDraftsFromServer() {
   } else if (!els.openingDate.value) {
     els.openingDate.value = todayISO();
   }
+
+  if (!els.txDate.value) els.txDate.value = todayISO();
+  if (!els.customDate.value) els.customDate.value = todayISO();
 }
 
 function renderSummary() {
@@ -147,12 +240,266 @@ function renderSummary() {
   els.statAssets.textContent = formatCents(t.assetsCents);
   els.statLiabilities.textContent = formatCents(t.liabilitiesCents);
   els.statEquity.textContent = formatCents(t.equityCents);
-  els.statTrial.textContent = `${formatCents(t.totalDebitCents)} / ${formatCents(t.totalCreditCents)}`;
+  els.statNetIncome.textContent = formatCents(t.netIncomeCents);
+  els.statTrial.textContent = formatCents(t.totalDebitCents);
 
   const ok = t.isTrialBalanceBalanced && t.isAccountingEquationBalanced;
   els.balancePill.textContent = ok ? 'Books Balanced' : 'Out of Balance';
   els.balancePill.className = `pill ${ok ? 'pill-ok' : 'pill-err'}`;
 }
+
+/* ---------------- Transactions Tab ---------------- */
+
+function renderQuickTxForm() {
+  if (currentTxMode === 'custom') return;
+  const cfg = QUICK_MODE_CONFIG[currentTxMode];
+
+  els.txDebitLabel.textContent = cfg.debitLabel;
+  els.txCreditLabel.textContent = cfg.creditLabel;
+  els.txDescription.placeholder = cfg.placeholder;
+  els.quickTxSubmit.textContent = cfg.submitText;
+
+  const prevDebit = els.txDebitAccount.value;
+  const prevCredit = els.txCreditAccount.value;
+
+  els.txDebitAccount.innerHTML = buildGroupedAccountOptions(cfg.debitPreferred, prevDebit);
+  els.txCreditAccount.innerHTML = buildGroupedAccountOptions(cfg.creditPreferred, prevCredit);
+
+  // Pick sensible defaults if current selection doesn't match preferred types
+  const debitAcc = state.accounts.find((a) => String(a.id) === els.txDebitAccount.value);
+  if (!debitAcc || !cfg.debitPreferred.includes(debitAcc.type)) {
+    const defDebit = state.accounts.find(
+      (a) => !a.isSystem && cfg.debitPreferred.includes(a.type)
+    );
+    if (defDebit) els.txDebitAccount.value = String(defDebit.id);
+  }
+
+  const creditAcc = state.accounts.find((a) => String(a.id) === els.txCreditAccount.value);
+  if (
+    !creditAcc ||
+    !cfg.creditPreferred.includes(creditAcc.type) ||
+    els.txCreditAccount.value === els.txDebitAccount.value
+  ) {
+    const defCredit =
+      state.accounts.find(
+        (a) =>
+          !a.isSystem &&
+          cfg.creditPreferred.includes(a.type) &&
+          String(a.id) !== els.txDebitAccount.value
+      ) || state.accounts.find((a) => !a.isSystem && String(a.id) !== els.txDebitAccount.value);
+    if (defCredit) els.txCreditAccount.value = String(defCredit.id);
+  }
+
+  updateQuickTxPreview();
+}
+
+function updateQuickTxPreview() {
+  const parsed = parseInputToCents(els.txAmount.value);
+  els.txAmount.classList.toggle('invalid', !parsed.valid || parsed.cents < 0);
+
+  if (!parsed.valid || parsed.cents <= 0) {
+    els.quickTxPreviewText.textContent = 'Enter a positive amount to preview debits and credits';
+    return;
+  }
+
+  const drAcc = state.accounts.find((a) => String(a.id) === els.txDebitAccount.value);
+  const crAcc = state.accounts.find((a) => String(a.id) === els.txCreditAccount.value);
+  const amt = formatCents(parsed.cents);
+  const drLabel = drAcc ? `${drAcc.code} ${drAcc.name}` : 'Debit Account';
+  const crLabel = crAcc ? `${crAcc.code} ${crAcc.name}` : 'Credit Account';
+
+  els.quickTxPreviewText.textContent = `DR ${drLabel} ${amt}  /  CR ${crLabel} ${amt}`;
+}
+
+function renderCustomLines() {
+  els.customLinesTbody.innerHTML = customLines
+    .map(
+      (line, idx) => `
+      <tr data-line-index="${idx}">
+        <td>
+          <select class="line-account-select" data-field="accountId" aria-label="Account for line ${idx + 1}">
+            ${buildGroupedAccountOptions(null, line.accountId)}
+          </select>
+        </td>
+        <td>
+          <input
+            type="text"
+            class="line-memo-input"
+            data-field="memo"
+            value="${escapeHtml(line.memo)}"
+            placeholder="Optional note"
+          />
+        </td>
+        <td class="num">
+          <input
+            type="text"
+            inputmode="decimal"
+            class="line-amount-input"
+            data-field="debit"
+            value="${escapeHtml(line.debit)}"
+            placeholder="0.00"
+            aria-label="Debit for line ${idx + 1}"
+          />
+        </td>
+        <td class="num">
+          <input
+            type="text"
+            inputmode="decimal"
+            class="line-amount-input"
+            data-field="credit"
+            value="${escapeHtml(line.credit)}"
+            placeholder="0.00"
+            aria-label="Credit for line ${idx + 1}"
+          />
+        </td>
+        <td class="num">
+          <button
+            type="button"
+            class="btn-danger-sm"
+            data-remove-line="${idx}"
+            ${customLines.length <= 2 ? 'disabled' : ''}
+          >&times;</button>
+        </td>
+      </tr>
+    `
+    )
+    .join('');
+
+  updateCustomTotals();
+}
+
+function updateCustomTotals() {
+  let totalDebit = 0;
+  let totalCredit = 0;
+  let allValid = true;
+
+  customLines.forEach((line, idx) => {
+    const dr = parseInputToCents(line.debit);
+    const cr = parseInputToCents(line.credit);
+    const row = els.customLinesTbody.querySelector(`tr[data-line-index="${idx}"]`);
+    const drInput = row?.querySelector('input[data-field="debit"]');
+    const crInput = row?.querySelector('input[data-field="credit"]');
+
+    const drInvalid = !dr.valid || dr.cents < 0 || (dr.cents > 0 && cr.cents > 0);
+    const crInvalid = !cr.valid || cr.cents < 0 || (dr.cents > 0 && cr.cents > 0);
+
+    if (drInput) drInput.classList.toggle('invalid', drInvalid);
+    if (crInput) crInput.classList.toggle('invalid', crInvalid);
+
+    if (drInvalid || crInvalid) {
+      allValid = false;
+    } else {
+      totalDebit += dr.cents;
+      totalCredit += cr.cents;
+    }
+  });
+
+  els.customTotalDebit.textContent = formatCents(totalDebit);
+  els.customTotalCredit.textContent = formatCents(totalCredit);
+
+  if (!allValid) {
+    els.customBalanceBadge.innerHTML = '<span class="status-err">Invalid line</span>';
+  } else if (totalDebit === 0 && totalCredit === 0) {
+    els.customBalanceBadge.innerHTML = '<span class="muted">Enter amounts</span>';
+  } else if (totalDebit === totalCredit) {
+    els.customBalanceBadge.innerHTML = '<span class="status-ok">Balanced</span>';
+  } else {
+    const diff = Math.abs(totalDebit - totalCredit);
+    const side = totalDebit > totalCredit ? 'CR' : 'DR';
+    els.customBalanceBadge.innerHTML = `<span class="status-err">Off by ${formatCents(diff)} ${side}</span>`;
+  }
+}
+
+function setTxMode(mode) {
+  currentTxMode = mode;
+  for (const btn of els.txModeBtns) {
+    btn.classList.toggle('active', btn.dataset.txMode === mode);
+  }
+  const isCustom = mode === 'custom';
+  els.quickTxForm.classList.toggle('hidden', isCustom);
+  els.customTxForm.classList.toggle('hidden', !isCustom);
+  if (isCustom) {
+    renderCustomLines();
+  } else {
+    renderQuickTxForm();
+  }
+}
+
+function renderEntryCard(entry) {
+  const lineRows = entry.lines
+    .map(
+      (line) => `
+      <tr>
+        <td class="code">${escapeHtml(line.accountCode)}</td>
+        <td>
+          ${escapeHtml(line.accountName)}
+          ${line.memo ? `<span class="muted"> — ${escapeHtml(line.memo)}</span>` : ''}
+        </td>
+        <td class="num money">${line.debitCents ? formatCents(line.debitCents) : ''}</td>
+        <td class="num money">${line.creditCents ? formatCents(line.creditCents) : ''}</td>
+      </tr>
+    `
+    )
+    .join('');
+
+  const deleteControl =
+    entry.entryType === 'standard'
+      ? `<button type="button" class="btn-danger-sm" data-delete-entry="${entry.id}">Delete</button>`
+      : '';
+
+  return `
+    <article class="journal-entry">
+      <div class="journal-entry-head">
+        <div>
+          <span class="code">${escapeHtml(entry.entryDate)}</span>
+          &nbsp;&middot;&nbsp;
+          <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
+        </div>
+        <div class="journal-entry-meta">
+          <span class="badge badge-${entry.entryType === 'opening' ? 'equity' : 'asset'}">
+            ${escapeHtml(entry.entryType)}
+          </span>
+          ${deleteControl}
+        </div>
+      </div>
+      <div class="table-wrap" style="border: none; border-radius: 0;">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Account</th>
+              <th class="num">Debit</th>
+              <th class="num">Credit</th>
+            </tr>
+          </thead>
+          <tbody>${lineRows}</tbody>
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="2">Entry Totals</td>
+              <td class="num money">${formatCents(entry.totalDebitCents)}</td>
+              <td class="num money">${formatCents(entry.totalCreditCents)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </article>
+  `;
+}
+
+function renderRecentTransactions() {
+  const recent = state.journalEntries.filter((e) => e.entryType === 'standard').slice(0, 5);
+  if (!recent.length) {
+    els.recentTxList.innerHTML = `
+      <div class="empty-state">
+        No transactions recorded yet. Use the form above to log your first expense, income, or transfer.
+      </div>
+    `;
+    return;
+  }
+  els.recentTxList.innerHTML = recent.map(renderEntryCard).join('');
+}
+
+/* ---------------- Opening Balances Tab ---------------- */
 
 function computeLineSide(account, cents) {
   if (!cents) return { debitCents: 0, creditCents: 0 };
@@ -256,6 +603,8 @@ function renderOpeningForm() {
   updateOpeningPreview();
 }
 
+/* ---------------- Chart of Accounts & Journal Ledger ---------------- */
+
 function renderAccountsTable() {
   const rows = state.accounts.map((acc) => {
     const hasActivity = acc.debitCents > 0 || acc.creditCents > 0;
@@ -295,71 +644,20 @@ function renderJournalLedger() {
   if (!state.journalEntries.length) {
     els.journalList.innerHTML = `
       <div class="empty-state">
-        No journal entries posted yet. Enter and save your Opening Balances to create your first
-        double-entry journal record.
+        No journal entries posted yet. Record a transaction or save your Opening Balances to get started.
       </div>
     `;
     return;
   }
 
-  els.journalList.innerHTML = state.journalEntries
-    .map((entry) => {
-      const lineRows = entry.lines
-        .map(
-          (line) => `
-          <tr>
-            <td class="code">${escapeHtml(line.accountCode)}</td>
-            <td>
-              ${escapeHtml(line.accountName)}
-              ${line.memo ? `<span class="muted"> — ${escapeHtml(line.memo)}</span>` : ''}
-            </td>
-            <td class="num money">${line.debitCents ? formatCents(line.debitCents) : ''}</td>
-            <td class="num money">${line.creditCents ? formatCents(line.creditCents) : ''}</td>
-          </tr>
-        `
-        )
-        .join('');
-
-      return `
-        <article class="journal-entry">
-          <div class="journal-entry-head">
-            <div>
-              <span class="code">${escapeHtml(entry.entryDate)}</span>
-              &nbsp;&middot;&nbsp;
-              <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
-            </div>
-            <span class="badge badge-${entry.entryType === 'opening' ? 'equity' : 'asset'}">
-              ${escapeHtml(entry.entryType)}
-            </span>
-          </div>
-          <div class="table-wrap" style="border: none; border-radius: 0;">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Account</th>
-                  <th class="num">Debit</th>
-                  <th class="num">Credit</th>
-                </tr>
-              </thead>
-              <tbody>${lineRows}</tbody>
-              <tfoot>
-                <tr class="total-row">
-                  <td colspan="2">Entry Totals</td>
-                  <td class="num money">${formatCents(entry.totalDebitCents)}</td>
-                  <td class="num money">${formatCents(entry.totalCreditCents)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
+  els.journalList.innerHTML = state.journalEntries.map(renderEntryCard).join('');
 }
 
 function renderAll() {
   renderSummary();
+  renderQuickTxForm();
+  if (currentTxMode === 'custom') renderCustomLines();
+  renderRecentTransactions();
   renderOpeningForm();
   renderAccountsTable();
   renderJournalLedger();
@@ -371,6 +669,8 @@ async function loadState() {
   syncDraftsFromServer();
   renderAll();
 }
+
+/* ---------------- Event Listeners ---------------- */
 
 // Tab switching
 for (const tab of els.tabs) {
@@ -387,7 +687,186 @@ for (const tab of els.tabs) {
   });
 }
 
-// Live preview on opening balance input
+// Transaction mode switcher
+for (const btn of els.txModeBtns) {
+  btn.addEventListener('click', () => setTxMode(btn.dataset.txMode));
+}
+
+els.txAmount.addEventListener('input', updateQuickTxPreview);
+els.txDebitAccount.addEventListener('change', updateQuickTxPreview);
+els.txCreditAccount.addEventListener('change', updateQuickTxPreview);
+
+els.quickTxReset.addEventListener('click', () => {
+  els.txAmount.value = '';
+  els.txDescription.value = '';
+  updateQuickTxPreview();
+});
+
+els.quickTxForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  const parsed = parseInputToCents(els.txAmount.value);
+  if (!parsed.valid || parsed.cents <= 0) {
+    showToast('Enter a valid amount greater than $0.00.', 'err');
+    return;
+  }
+
+  const description = els.txDescription.value.trim();
+  if (!description) {
+    showToast('Enter a description for the transaction.', 'err');
+    return;
+  }
+
+  const debitAccountId = Number(els.txDebitAccount.value);
+  const creditAccountId = Number(els.txCreditAccount.value);
+  if (!debitAccountId || !creditAccountId) {
+    showToast('Select both debit and credit accounts.', 'err');
+    return;
+  }
+  if (debitAccountId === creditAccountId) {
+    showToast('Debit and credit accounts must be different.', 'err');
+    return;
+  }
+
+  try {
+    const data = await api('/api/journal-entries', {
+      method: 'POST',
+      body: JSON.stringify({
+        entryDate: els.txDate.value || todayISO(),
+        description,
+        lines: [
+          { accountId: debitAccountId, debitCents: parsed.cents, creditCents: 0 },
+          { accountId: creditAccountId, debitCents: 0, creditCents: parsed.cents },
+        ],
+      }),
+    });
+    state = data;
+    els.txAmount.value = '';
+    els.txDescription.value = '';
+    renderAll();
+    showToast(`Recorded "${description}" (${formatCents(parsed.cents)}).`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+// Custom multi-line journal entry listeners
+els.customLinesTbody.addEventListener('input', (e) => {
+  const row = e.target.closest('tr[data-line-index]');
+  if (!row) return;
+  const idx = Number(row.dataset.lineIndex);
+  const field = e.target.dataset.field;
+  if (!field) return;
+
+  customLines[idx][field] = e.target.value;
+  updateCustomTotals();
+});
+
+els.customLinesTbody.addEventListener('change', (e) => {
+  const row = e.target.closest('tr[data-line-index]');
+  if (!row) return;
+  const idx = Number(row.dataset.lineIndex);
+  const field = e.target.dataset.field;
+  if (!field) return;
+
+  customLines[idx][field] = e.target.value;
+  updateCustomTotals();
+});
+
+els.customLinesTbody.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-remove-line]');
+  if (!btn || customLines.length <= 2) return;
+  const idx = Number(btn.dataset.removeLine);
+  customLines.splice(idx, 1);
+  renderCustomLines();
+});
+
+els.addCustomLineBtn.addEventListener('click', () => {
+  customLines.push({ accountId: '', memo: '', debit: '', credit: '' });
+  renderCustomLines();
+});
+
+els.customTxReset.addEventListener('click', () => {
+  els.customDescription.value = '';
+  customLines = [
+    { accountId: '', memo: '', debit: '', credit: '' },
+    { accountId: '', memo: '', debit: '', credit: '' },
+  ];
+  renderCustomLines();
+});
+
+els.customTxForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  const description = els.customDescription.value.trim();
+  if (!description) {
+    showToast('Enter a description for the journal entry.', 'err');
+    return;
+  }
+
+  const lines = [];
+  for (let i = 0; i < customLines.length; i++) {
+    const raw = customLines[i];
+    const hasAnyValue = raw.accountId || raw.debit.trim() || raw.credit.trim() || raw.memo.trim();
+    if (!hasAnyValue) continue;
+
+    const dr = parseInputToCents(raw.debit);
+    const cr = parseInputToCents(raw.credit);
+    if (!dr.valid || !cr.valid || dr.cents < 0 || cr.cents < 0) {
+      showToast(`Line ${i + 1}: enter valid non-negative amounts.`, 'err');
+      return;
+    }
+
+    lines.push({
+      accountId: Number(raw.accountId),
+      debitCents: dr.cents,
+      creditCents: cr.cents,
+      memo: raw.memo.trim(),
+    });
+  }
+
+  try {
+    const data = await api('/api/journal-entries', {
+      method: 'POST',
+      body: JSON.stringify({
+        entryDate: els.customDate.value || todayISO(),
+        description,
+        lines,
+      }),
+    });
+    state = data;
+    els.customDescription.value = '';
+    customLines = [
+      { accountId: '', memo: '', debit: '', credit: '' },
+      { accountId: '', memo: '', debit: '', credit: '' },
+    ];
+    renderAll();
+    showToast(`Posted journal entry "${description}".`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+// Delete standard journal entry (works in both Recent Transactions and Journal Ledger)
+async function handleDeleteEntryClick(e) {
+  const btn = e.target.closest('button[data-delete-entry]');
+  if (!btn) return;
+  const entryId = Number(btn.dataset.deleteEntry);
+
+  try {
+    const data = await api(`/api/journal-entries/${entryId}`, { method: 'DELETE' });
+    state = data;
+    renderAll();
+    showToast('Transaction deleted.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+els.recentTxList.addEventListener('click', handleDeleteEntryClick);
+els.journalList.addEventListener('click', handleDeleteEntryClick);
+
+// Opening balance listeners
 els.openingTbody.addEventListener('input', (e) => {
   const input = e.target.closest('input[data-account-id]');
   if (!input) return;
@@ -405,7 +884,6 @@ els.clearOpeningBtn.addEventListener('click', () => {
   renderOpeningForm();
 });
 
-// Save opening balances
 els.openingForm.addEventListener('submit', async (e) => {
   e.preventDefault();
 
@@ -446,7 +924,7 @@ els.openingForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Add new account
+// Add / Delete Account listeners
 els.accountForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const formData = new FormData(els.accountForm);
@@ -471,7 +949,6 @@ els.accountForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Delete unused account
 els.accountsTbody.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-delete-account]');
   if (!btn) return;

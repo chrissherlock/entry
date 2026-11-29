@@ -174,8 +174,109 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(updated.totals.equityCents, 250075);
     assert.equal(updated.totals.isTrialBalanceBalanced, true);
     assert.equal(updated.journalEntries.length, 1);
+
+    // Post an income entry via API
+    const allAccounts = updated.accounts;
+    const checking = allAccounts.find((a) => a.code === '1100');
+    const income = allAccounts.find((a) => a.code === '4000');
+    const expense = allAccounts.find((a) => a.code === '5000');
+
+    const incRes = await fetch(`${base}/api/journal-entries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entryDate: '2026-11-29',
+        description: 'Client Invoice #101',
+        lines: [
+          { accountId: checking.id, debitCents: 100000, creditCents: 0 },
+          { accountId: income.id, debitCents: 0, creditCents: 100000 },
+        ],
+      }),
+    });
+    assert.equal(incRes.status, 201);
+    const afterIncome = await incRes.json();
+    assert.equal(afterIncome.totals.netIncomeCents, 100000);
+    assert.equal(afterIncome.totals.isAccountingEquationBalanced, true);
+
+    // Post an expense entry via API
+    const expRes = await fetch(`${base}/api/journal-entries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entryDate: '2026-11-29',
+        description: 'Office Supplies',
+        lines: [
+          { accountId: expense.id, debitCents: 15025, creditCents: 0 },
+          { accountId: checking.id, debitCents: 0, creditCents: 15025 },
+        ],
+      }),
+    });
+    assert.equal(expRes.status, 201);
+    const afterExpense = await expRes.json();
+    assert.equal(afterExpense.totals.incomeCents, 100000);
+    assert.equal(afterExpense.totals.expensesCents, 15025);
+    assert.equal(afterExpense.totals.netIncomeCents, 84975);
+    assert.equal(afterExpense.totals.isAccountingEquationBalanced, true);
+
+    // Delete the expense entry via API
+    const delRes = await fetch(`${base}/api/journal-entries/${afterExpense.entry.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(delRes.status, 200);
+    const afterDelete = await delRes.json();
+    assert.equal(afterDelete.totals.expensesCents, 0);
+    assert.equal(afterDelete.totals.netIncomeCents, 100000);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
   }
+});
+
+test('createJournalEntry enforces balance, multi-line splits, and protects opening entries from deletion', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+
+  const checking = ledger.listAccounts().find((a) => a.code === '1100');
+  const cash = ledger.listAccounts().find((a) => a.code === '1000');
+  const expense = ledger.listAccounts().find((a) => a.code === '5000');
+
+  // Unbalanced entry rejected
+  assert.throws(
+    () =>
+      ledger.createJournalEntry({
+        entryDate: '2026-11-29',
+        description: 'Bad entry',
+        lines: [
+          { accountId: expense.id, debit: '100.00', credit: '' },
+          { accountId: checking.id, debit: '', credit: '90.00' },
+        ],
+      }),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  // Split 3-line transaction succeeds (paid $100 expense with $60 checking + $40 cash)
+  const split = ledger.createJournalEntry({
+    entryDate: '2026-11-29',
+    description: 'Split payment',
+    lines: [
+      { accountId: expense.id, debit: '100.00', memo: 'Hardware' },
+      { accountId: checking.id, credit: '60.00' },
+      { accountId: cash.id, credit: '40.00' },
+    ],
+  });
+  assert.equal(split.lines.length, 3);
+  assert.equal(split.totalDebitCents, 10000);
+  assert.equal(split.totalCreditCents, 10000);
+
+  // Opening entry cannot be deleted via deleteJournalEntry
+  const opening = ledger.saveOpeningBalances({
+    entryDate: '2026-01-01',
+    balances: [{ accountId: checking.id, amount: '500' }],
+  });
+  assert.throws(
+    () => ledger.deleteJournalEntry(opening.entry.id),
+    (err) => err instanceof LedgerError && err.status === 400
+  );
+
+  db.close();
 });
