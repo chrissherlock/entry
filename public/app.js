@@ -71,7 +71,6 @@ const els = {
   tabs: document.querySelectorAll('.tab'),
   panels: {
     transactions: document.getElementById('panel-transactions'),
-    opening: document.getElementById('panel-opening'),
     accounts: document.getElementById('panel-accounts'),
     journal: document.getElementById('panel-journal'),
   },
@@ -99,7 +98,10 @@ const els = {
   customBalanceBadge: document.getElementById('custom-balance-badge'),
   customTxReset: document.getElementById('custom-tx-reset'),
   recentTxList: document.getElementById('recent-tx-list'),
-  // Opening balances tab
+  // Opening balances modal
+  openingDialog: document.getElementById('opening-dialog'),
+  openOpeningBtn: document.getElementById('open-opening-btn'),
+  closeOpeningDialog: document.getElementById('close-opening-dialog'),
   toggleAllTypes: document.getElementById('toggle-all-types'),
   openingForm: document.getElementById('opening-form'),
   openingDate: document.getElementById('opening-date'),
@@ -616,7 +618,19 @@ function renderOpeningForm() {
 
 /* ---------------- Chart of Accounts & Journal Ledger ---------------- */
 
+function openOpeningBalancesDialog() {
+  syncDraftsFromServer();
+  renderOpeningForm();
+  els.openingDialog.showModal();
+}
+
 function renderAccountsTable() {
+  if (els.openOpeningBtn) {
+    els.openOpeningBtn.textContent = state.openingBalances.entry
+      ? 'Edit Opening Balances'
+      : 'Set Opening Balances';
+  }
+
   const rows = state.accounts.map((acc) => {
     const hasActivity = acc.debitCents > 0 || acc.creditCents > 0;
     const systemTag = acc.isSystem ? '<span class="badge badge-system">System</span>' : '';
@@ -850,8 +864,8 @@ els.newSystemForm.addEventListener('submit', async (e) => {
     renderAll();
     els.newSystemForm.reset();
     els.systemDialog.close();
-    activateTab('opening');
-    showToast(`Created system "${state.activeLedger.name}". Enter your opening balances to begin.`, 'ok');
+    openOpeningBalancesDialog();
+    showToast(`Created system "${state.activeLedger.name}". Set your opening balances or close to start logging transactions.`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   }
@@ -1072,7 +1086,19 @@ async function handleDeleteEntryClick(e) {
 els.recentTxList.addEventListener('click', handleDeleteEntryClick);
 els.journalList.addEventListener('click', handleDeleteEntryClick);
 
-// Opening balance listeners
+// Opening balances modal listeners
+els.openOpeningBtn.addEventListener('click', openOpeningBalancesDialog);
+
+els.closeOpeningDialog.addEventListener('click', () => {
+  els.openingDialog.close();
+});
+
+els.openingDialog.addEventListener('click', (e) => {
+  if (e.target === els.openingDialog) {
+    els.openingDialog.close();
+  }
+});
+
 els.openingTbody.addEventListener('input', (e) => {
   const input = e.target.closest('input[data-account-id]');
   if (!input) return;
@@ -1119,6 +1145,7 @@ els.openingForm.addEventListener('submit', async (e) => {
     state = data;
     syncDraftsFromServer();
     renderAll();
+    els.openingDialog.close();
     showToast(
       balances.length
         ? 'Opening balances saved and balanced against Opening Balance Equity.'

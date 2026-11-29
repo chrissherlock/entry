@@ -567,9 +567,20 @@ select:focus {
   border-radius: 12px;
   padding: 20px;
   width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-shadow: 0 20px 45px rgba(17, 24, 39, 0.16);
   background: var(--surface);
   color: var(--text);
+}
+
+.modal-wide {
+  width: min(860px, calc(100vw - 32px));
+}
+
+.modal-table-scroll {
+  max-height: 45vh;
+  overflow-y: auto;
 }
 
 .modal::backdrop {

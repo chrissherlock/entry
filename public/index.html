@@ -68,14 +68,6 @@
           class="tab"
           role="tab"
           aria-selected="false"
-          data-tab="opening"
-        >
-          Opening Balances
-        </button>
-        <button
-          class="tab"
-          role="tab"
-          aria-selected="false"
           data-tab="accounts"
         >
           Chart of Accounts
@@ -239,87 +231,7 @@
         </div>
       </section>
 
-      <!-- TAB 2: Opening Balances -->
-      <section id="panel-opening" class="panel hidden" role="tabpanel">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>Opening Balances</h2>
-              <p class="muted">
-                Enter your starting balances as of the opening date. Any net difference is
-                automatically balanced against <strong>3900 Opening Balance Equity</strong>.
-              </p>
-            </div>
-            <label class="toggle-inline">
-              <input type="checkbox" id="toggle-all-types" />
-              <span>Include Income &amp; Expense accounts</span>
-            </label>
-          </div>
-
-          <form id="opening-form" novalidate>
-            <div class="form-row">
-              <div class="field">
-                <label for="opening-date">Opening Date</label>
-                <input id="opening-date" name="entryDate" type="date" required />
-              </div>
-              <div class="field field-grow">
-                <label for="opening-description">Description</label>
-                <input
-                  id="opening-description"
-                  name="description"
-                  type="text"
-                  value="Opening Balances"
-                  placeholder="Opening Balances"
-                />
-              </div>
-            </div>
-
-            <div class="table-wrap">
-              <table class="ledger-table">
-                <thead>
-                  <tr>
-                    <th>Code</th>
-                    <th>Account</th>
-                    <th>Type</th>
-                    <th>Normal Side</th>
-                    <th class="num">Opening Balance ($)</th>
-                    <th class="num">Preview DR / CR</th>
-                  </tr>
-                </thead>
-                <tbody id="opening-tbody"></tbody>
-              </table>
-            </div>
-
-            <div class="offset-box" id="offset-preview">
-              <div class="offset-row">
-                <span class="muted">Entered Debits / Credits</span>
-                <span class="money" id="preview-entered">$0.00 DR &nbsp;|&nbsp; $0.00 CR</span>
-              </div>
-              <div class="offset-row offset-highlight">
-                <span>
-                  Auto-offset &rarr; <strong>3900 Opening Balance Equity</strong>
-                </span>
-                <strong class="money" id="preview-offset">No offset needed ($0.00)</strong>
-              </div>
-              <div class="offset-row offset-total">
-                <span>Balanced Journal Total</span>
-                <strong class="money" id="preview-total">$0.00 DR = $0.00 CR</strong>
-              </div>
-            </div>
-
-            <div class="actions">
-              <button type="submit" class="btn btn-primary" id="save-opening-btn">
-                Save Opening Balances
-              </button>
-              <button type="button" class="btn btn-ghost" id="clear-opening-btn">
-                Clear Inputs
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
-
-      <!-- TAB 3: Chart of Accounts -->
+      <!-- TAB 2: Chart of Accounts -->
       <section id="panel-accounts" class="panel hidden" role="tabpanel">
         <div class="card">
           <div class="card-header">
@@ -366,6 +278,9 @@
               <h2>Chart of Accounts &amp; Trial Balance</h2>
               <p class="muted">Live balances computed directly from posted journal lines.</p>
             </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="open-opening-btn">
+              Opening Balances
+            </button>
           </div>
 
           <div class="table-wrap">
@@ -446,6 +361,87 @@
         <h3>Existing Systems</h3>
         <ul id="systems-list" class="systems-list"></ul>
       </div>
+    </dialog>
+
+    <!-- Opening Balances Modal -->
+    <dialog id="opening-dialog" class="modal modal-wide" aria-labelledby="opening-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="opening-dialog-title">Opening Balances</h2>
+          <p class="muted">
+            Enter your starting balances as of the opening date. Any net difference is
+            automatically balanced against <strong>3900 Opening Balance Equity</strong>.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-opening-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <form id="opening-form" novalidate>
+        <div class="form-row">
+          <div class="field">
+            <label for="opening-date">Opening Date</label>
+            <input id="opening-date" name="entryDate" type="date" required />
+          </div>
+          <div class="field field-grow">
+            <label for="opening-description">Description</label>
+            <input
+              id="opening-description"
+              name="description"
+              type="text"
+              value="Opening Balances"
+              placeholder="Opening Balances"
+            />
+          </div>
+          <label class="toggle-inline">
+            <input type="checkbox" id="toggle-all-types" />
+            <span>Include Income &amp; Expense</span>
+          </label>
+        </div>
+
+        <div class="table-wrap modal-table-scroll">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Account</th>
+                <th>Type</th>
+                <th>Normal Side</th>
+                <th class="num">Opening Balance ($)</th>
+                <th class="num">Preview DR / CR</th>
+              </tr>
+            </thead>
+            <tbody id="opening-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="offset-box" id="offset-preview">
+          <div class="offset-row">
+            <span class="muted">Entered Debits / Credits</span>
+            <span class="money" id="preview-entered">$0.00 DR &nbsp;|&nbsp; $0.00 CR</span>
+          </div>
+          <div class="offset-row offset-highlight">
+            <span>
+              Auto-offset &rarr; <strong>3900 Opening Balance Equity</strong>
+            </span>
+            <strong class="money" id="preview-offset">No offset needed ($0.00)</strong>
+          </div>
+          <div class="offset-row offset-total">
+            <span>Balanced Journal Total</span>
+            <strong class="money" id="preview-total">$0.00 DR = $0.00 CR</strong>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="save-opening-btn">
+            Save Opening Balances
+          </button>
+          <button type="button" class="btn btn-ghost" id="clear-opening-btn">
+            Clear Inputs
+          </button>
+        </div>
+      </form>
     </dialog>
 
     <script type="module" src="/app.js"></script>
