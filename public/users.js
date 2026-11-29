@@ -1,12 +1,31 @@
+import {
+  buildTimezoneOptionsHtml,
+  formatDateTimeInZone,
+  getBrowserTimezone,
+} from '/time.js';
+
 let currentUser = null;
 let users = [];
+let auditLogs = [];
+let auditFilter = '';
+
+const ACTION_META = {
+  'user.create': { label: 'User Created', badge: 'income' },
+  'user.update': { label: 'User Updated', badge: 'asset' },
+  'user.disable': { label: 'User Disabled', badge: 'expense' },
+  'user.enable': { label: 'User Enabled', badge: 'income' },
+  'system.create': { label: 'System Created', badge: 'equity' },
+  'system.delete': { label: 'System Deleted', badge: 'liability' },
+};
 
 const els = {
   pageView: document.getElementById('users-page-view'),
   userName: document.getElementById('user-name'),
+  userTz: document.getElementById('user-tz'),
   logoutBtn: document.getElementById('logout-btn'),
   feedback: document.getElementById('users-feedback'),
   createUserForm: document.getElementById('create-user-form'),
+  newUserTimezone: document.getElementById('new-user-timezone'),
   editUserCard: document.getElementById('edit-user-card'),
   editUserForm: document.getElementById('edit-user-form'),
   editUserTitle: document.getElementById('edit-user-title'),
@@ -15,9 +34,18 @@ const els = {
   editUserDisplay: document.getElementById('edit-user-display'),
   editUserPassword: document.getElementById('edit-user-password'),
   editUserRole: document.getElementById('edit-user-role'),
+  editUserTimezone: document.getElementById('edit-user-timezone'),
   cancelEditUserBtn: document.getElementById('cancel-edit-user'),
   usersTbody: document.getElementById('users-tbody'),
+  auditTzLabel: document.getElementById('audit-tz-label'),
+  auditFilterBtns: document.querySelectorAll('[data-audit-filter]'),
+  refreshAuditBtn: document.getElementById('refresh-audit-btn'),
+  auditTbody: document.getElementById('audit-tbody'),
 };
+
+function userTimezone() {
+  return currentUser?.timezone || 'UTC';
+}
 
 function escapeHtml(text) {
   return String(text)
@@ -25,11 +53,6 @@ function escapeHtml(text) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function formatDate(isoLike) {
-  if (!isoLike) return '—';
-  return String(isoLike).slice(0, 10);
 }
 
 let feedbackTimer = null;
@@ -68,8 +91,16 @@ function closeEditForm() {
   els.editUserCard.classList.add('hidden');
 }
 
+function renderHeaderUser() {
+  const tz = userTimezone();
+  els.userName.textContent = currentUser.displayName || currentUser.username;
+  els.userTz.textContent = tz;
+  els.auditTzLabel.textContent = tz;
+}
+
 function renderUsersTable() {
   const selfId = currentUser?.id;
+  const tz = userTimezone();
   els.usersTbody.innerHTML = users
     .map((u) => {
       const isSelf = u.id === selfId;
@@ -92,8 +123,11 @@ function renderUsersTable() {
             <div class="user-cell-username">${escapeHtml(u.username)}</div>
           </td>
           <td>${roleBadge}</td>
+          <td class="code">${escapeHtml(u.timezone || 'UTC')}</td>
           <td>${statusBadge}</td>
-          <td class="code">${escapeHtml(formatDate(u.createdAt))}</td>
+          <td class="code" title="UTC: ${escapeHtml(u.createdAt)}">
+            ${escapeHtml(formatDateTimeInZone(u.createdAt, tz))}
+          </td>
           <td class="num">
             <div class="row-actions">
               <button type="button" class="btn btn-ghost btn-sm" data-edit-user="${u.id}">Edit</button>
@@ -106,6 +140,81 @@ function renderUsersTable() {
     .join('');
 }
 
+function summarizeAuditDetails(action, details = {}) {
+  if (!details || typeof details !== 'object') return '—';
+  const parts = [];
+
+  if (action === 'user.create') {
+    if (details.role) parts.push(`role: ${details.role}`);
+    if (details.timezone) parts.push(`timezone: ${details.timezone}`);
+    return parts.join('; ') || 'Account created';
+  }
+
+  if (action === 'system.create') return 'Created bookkeeping system';
+  if (action === 'system.delete') return 'Deleted bookkeeping system';
+
+  if (details.username) {
+    parts.push(`username: ${details.username.from} → ${details.username.to}`);
+  }
+  if (details.displayName) {
+    parts.push(`name: ${details.displayName.from} → ${details.displayName.to}`);
+  }
+  if (details.role) {
+    parts.push(`role: ${details.role.from} → ${details.role.to}`);
+  }
+  if (details.timezone) {
+    parts.push(`timezone: ${details.timezone.from} → ${details.timezone.to}`);
+  }
+  if (details.isDisabled) {
+    parts.push(details.isDisabled.to ? 'status: Active → Disabled (sessions revoked)' : 'status: Disabled → Active');
+  }
+  if (details.passwordChanged) {
+    parts.push('password reset');
+  }
+
+  return parts.length ? parts.join('; ') : '—';
+}
+
+function renderAuditTrail() {
+  const tz = userTimezone();
+  const visible = auditFilter
+    ? auditLogs.filter((l) => l.targetType === auditFilter)
+    : auditLogs;
+
+  if (!visible.length) {
+    els.auditTbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="empty-state">No audit events recorded yet.</td>
+      </tr>
+    `;
+    return;
+  }
+
+  els.auditTbody.innerHTML = visible
+    .map((log) => {
+      const meta = ACTION_META[log.action] || { label: log.action, badge: 'system' };
+      const summary = summarizeAuditDetails(log.action, log.details);
+      return `
+        <tr>
+          <td class="code" title="UTC: ${escapeHtml(log.createdAt)}">
+            ${escapeHtml(formatDateTimeInZone(log.createdAt, tz))}
+          </td>
+          <td><strong>${escapeHtml(log.actorUsername)}</strong></td>
+          <td><span class="badge badge-${meta.badge}">${escapeHtml(meta.label)}</span></td>
+          <td>${escapeHtml(log.targetLabel || log.targetId || '—')}</td>
+          <td class="audit-details">${escapeHtml(summary)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+async function refreshAuditLogs() {
+  const data = await api('/api/audit-logs?limit=100');
+  auditLogs = data.logs || [];
+  renderAuditTrail();
+}
+
 async function bootstrap() {
   try {
     const me = await api('/api/auth/me');
@@ -114,11 +223,19 @@ async function bootstrap() {
       return;
     }
     currentUser = me.user;
-    els.userName.textContent = currentUser.displayName || currentUser.username;
+    renderHeaderUser();
 
-    const data = await api('/api/users');
-    users = data.users || [];
+    els.newUserTimezone.innerHTML = buildTimezoneOptionsHtml(getBrowserTimezone());
+    els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml('UTC');
+
+    const [usersData, auditData] = await Promise.all([
+      api('/api/users'),
+      api('/api/audit-logs?limit=100'),
+    ]);
+    users = usersData.users || [];
+    auditLogs = auditData.logs || [];
     renderUsersTable();
+    renderAuditTrail();
     els.pageView.classList.remove('hidden');
   } catch (err) {
     showFeedback(err.message, 'err');
@@ -144,6 +261,7 @@ els.createUserForm.addEventListener('submit', async (e) => {
     displayName: String(fd.get('displayName') || '').trim(),
     password: String(fd.get('password') || ''),
     role: String(fd.get('role') || 'user'),
+    timezone: String(fd.get('timezone') || 'UTC'),
   };
 
   try {
@@ -152,9 +270,15 @@ els.createUserForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
     els.createUserForm.reset();
+    els.newUserTimezone.value = getBrowserTimezone();
     renderUsersTable();
-    showFeedback(`Created user "${data.user.displayName}" (${data.user.role}).`, 'ok');
+    renderAuditTrail();
+    showFeedback(
+      `Created user "${data.user.displayName}" (${data.user.role}, ${data.user.timezone}).`,
+      'ok'
+    );
   } catch (err) {
     showFeedback(err.message, 'err');
   }
@@ -172,6 +296,7 @@ els.usersTbody.addEventListener('click', async (e) => {
     els.editUserUsername.value = target.username;
     els.editUserDisplay.value = target.displayName;
     els.editUserRole.value = target.role;
+    els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
     els.editUserPassword.value = '';
     els.editUserCard.classList.remove('hidden');
     els.editUserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -190,7 +315,9 @@ els.usersTbody.addEventListener('click', async (e) => {
         body: JSON.stringify({ isDisabled: nextDisabled }),
       });
       users = data.users;
+      if (data.auditLogs) auditLogs = data.auditLogs;
       renderUsersTable();
+      renderAuditTrail();
       showFeedback(
         nextDisabled
           ? `Disabled "${data.user.displayName}" and revoked active sessions.`
@@ -211,6 +338,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
     username: els.editUserUsername.value.trim(),
     displayName: els.editUserDisplay.value.trim(),
     role: els.editUserRole.value,
+    timezone: els.editUserTimezone.value,
   };
   if (els.editUserPassword.value) {
     payload.password = els.editUserPassword.value;
@@ -222,9 +350,10 @@ els.editUserForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
     if (data.currentUser) {
       currentUser = data.currentUser;
-      els.userName.textContent = currentUser.displayName || currentUser.username;
+      renderHeaderUser();
     }
     if (currentUser?.role !== 'admin') {
       window.location.replace('/');
@@ -232,10 +361,25 @@ els.editUserForm.addEventListener('submit', async (e) => {
     }
     closeEditForm();
     renderUsersTable();
+    renderAuditTrail();
     showFeedback(`Updated "${data.user.displayName}".`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
   }
+});
+
+for (const btn of els.auditFilterBtns) {
+  btn.addEventListener('click', () => {
+    auditFilter = btn.dataset.auditFilter || '';
+    for (const b of els.auditFilterBtns) {
+      b.classList.toggle('active', b === btn);
+    }
+    renderAuditTrail();
+  });
+}
+
+els.refreshAuditBtn.addEventListener('click', () => {
+  refreshAuditLogs().catch((err) => showFeedback(err.message, 'err'));
 });
 
 bootstrap();

@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createDatabase, OPENING_EQUITY_CODE } from '../src/db.js';
-import { createLedger, LedgerError, parseAmountToCents } from '../src/ledger.js';
+import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/ledger.js';
 import { createAuth, hashPassword, verifyPassword } from '../src/auth.js';
+import { createAuditLog } from '../src/audit.js';
 import { createApp } from '../src/app.js';
+import { localDateToUtcIso, utcIsoToLocalDateInput } from '../public/time.js';
 
 function extractCookieHeader(res) {
   const setCookie = res.headers.get('set-cookie');
@@ -47,7 +49,7 @@ test('opening balances auto-offset to Opening Balance Equity and keep books bala
     ],
   });
 
-  assert.equal(result.entry.entryDate, '2026-01-01');
+  assert.equal(result.entry.entryDate, '2026-01-01T00:00:00.000Z');
   assert.equal(result.entry.lines.length, 3);
 
   const offsetLine = result.entry.lines.find((l) => l.accountCode === OPENING_EQUITY_CODE);
@@ -91,7 +93,7 @@ test('re-saving opening balances replaces previous opening entry cleanly and han
 
   const entries = ledger.listJournalEntries();
   assert.equal(entries.length, 1);
-  assert.equal(entries[0].entryDate, '2026-01-02');
+  assert.equal(entries[0].entryDate, '2026-01-02T00:00:00.000Z');
   assert.equal(entries[0].totalDebitCents, 75000);
   assert.equal(entries[0].totalCreditCents, 75000);
 
@@ -735,8 +737,92 @@ test('admin user management supports creating, modifying, disabling/enabling use
       body: JSON.stringify({ role: 'user' }),
     });
     assert.equal(lastAdminDemoteRes.status, 400);
+
+    // Audit trail recorded all admin changes in UTC without leaking passwords
+    const auditRes = await fetch(`${base}/api/audit-logs`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(auditRes.status, 200);
+    const { logs } = await auditRes.json();
+    assert.ok(logs.length >= 4);
+    assert.equal(logs.some((l) => l.action === 'user.create'), true);
+    assert.equal(logs.some((l) => l.action === 'user.update' && l.details.passwordChanged === true), true);
+    assert.equal(logs.some((l) => l.action === 'user.disable'), true);
+    assert.equal(logs.some((l) => l.action === 'user.enable'), true);
+    assert.equal(JSON.stringify(logs).includes('updatedpassword'), false);
+    assert.match(logs[0].createdAt, /Z$/);
+
+    // Non-admin blocked from viewing audit logs
+    const userAuditRes = await fetch(`${base}/api/audit-logs`, {
+      headers: { Cookie: extractCookieHeader(reloginRes) },
+    });
+    assert.equal(userAuditRes.status, 403);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
   }
+});
+
+test('dates are stored strictly in UTC and convert accurately per user timezone', () => {
+  // Backend date normalization to UTC ISO-8601
+  assert.equal(validateDate('2026-11-29'), '2026-11-29T00:00:00.000Z');
+  assert.equal(validateDate('2026-11-29T00:00:00+11:00'), '2026-11-28T13:00:00.000Z');
+  assert.throws(() => validateDate('not-a-date'), LedgerError);
+
+  // Frontend local-zone <-> UTC round-trips
+  const sydneyUtc = localDateToUtcIso('2026-11-29', 'Australia/Sydney');
+  assert.equal(sydneyUtc, '2026-11-28T13:00:00.000Z');
+  assert.equal(utcIsoToLocalDateInput(sydneyUtc, 'Australia/Sydney'), '2026-11-29');
+  assert.equal(utcIsoToLocalDateInput(sydneyUtc, 'UTC'), '2026-11-28');
+
+  const nyUtc = localDateToUtcIso('2026-11-29', 'America/New_York');
+  assert.equal(nyUtc, '2026-11-29T05:00:00.000Z');
+  assert.equal(utcIsoToLocalDateInput(nyUtc, 'America/New_York'), '2026-11-29');
+
+  // User timezone validation & audit log recording in UTC
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const audit = createAuditLog(db);
+
+  const sydneyUser = auth.createUser({
+    username: 'sydney_user',
+    displayName: 'Sam',
+    password: 'password123',
+    role: 'user',
+    timezone: 'Australia/Sydney',
+  });
+  assert.equal(sydneyUser.timezone, 'Australia/Sydney');
+  assert.match(sydneyUser.createdAt, /Z$/);
+
+  assert.throws(
+    () =>
+      auth.createUser({
+        username: 'bad_tz',
+        password: 'password123',
+        timezone: 'Mars/Olympus_Mons',
+      }),
+    LedgerError
+  );
+
+  const { user: updated, changes } = auth.updateUserWithDiff(
+    sydneyUser.id,
+    { timezone: 'America/New_York', role: 'admin' },
+    1
+  );
+  assert.equal(updated.timezone, 'America/New_York');
+  assert.deepEqual(changes.timezone, { from: 'Australia/Sydney', to: 'America/New_York' });
+  assert.deepEqual(changes.role, { from: 'user', to: 'admin' });
+
+  const entry = audit.record({
+    actor: { id: 1, username: 'admin' },
+    action: 'user.update',
+    targetType: 'user',
+    targetId: updated.id,
+    targetLabel: updated.username,
+    details: changes,
+  });
+  assert.match(entry.createdAt, /Z$/);
+  assert.equal(audit.list({ targetType: 'user' }).length, 1);
+
+  db.close();
 });

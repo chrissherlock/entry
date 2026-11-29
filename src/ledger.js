@@ -1,4 +1,9 @@
-import { OPENING_EQUITY_CODE, seedDefaultAccounts } from './db.js';
+import {
+  normalizeUtcTimestamp,
+  OPENING_EQUITY_CODE,
+  seedDefaultAccounts,
+  utcNowIso,
+} from './db.js';
 
 export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
 const DEBIT_NORMAL_TYPES = new Set(['asset', 'expense']);
@@ -47,21 +52,36 @@ export function parseAmountToCents(value) {
 }
 
 export function validateDate(dateStr) {
-  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    throw new LedgerError('Date must be in YYYY-MM-DD format.');
+  if (typeof dateStr !== 'string' || !dateStr.trim()) {
+    throw new LedgerError('Date must be in YYYY-MM-DD or ISO-8601 UTC format.');
   }
 
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    throw new LedgerError(`Invalid calendar date "${dateStr}".`);
+  const trimmed = dateStr.trim();
+
+  // Bare YYYY-MM-DD calendar date -> canonical UTC midnight ISO string
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [year, month, day] = trimmed.split('-').map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    if (
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day
+    ) {
+      throw new LedgerError(`Invalid calendar date "${dateStr}".`);
+    }
+    return parsed.toISOString();
   }
 
-  return dateStr;
+  // Full ISO-8601 timestamp with Z or explicit offset -> normalize to UTC ISO-8601
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new LedgerError(`Invalid date/time "${dateStr}".`);
+    }
+    return parsed.toISOString();
+  }
+
+  throw new LedgerError('Date must be in YYYY-MM-DD or ISO-8601 UTC format.');
 }
 
 function runInTransaction(db, fn) {
@@ -128,7 +148,11 @@ export function createLedger(db) {
       if (!first) {
         throw new LedgerError('No bookkeeping system exists.', 500);
       }
-      return { id: Number(first.id), name: first.name, createdAt: first.createdAt };
+      return {
+        id: Number(first.id),
+        name: first.name,
+        createdAt: normalizeUtcTimestamp(first.createdAt),
+      };
     }
 
     const id = Number(ledgerId);
@@ -141,14 +165,18 @@ export function createLedger(db) {
       throw new LedgerError('Bookkeeping system not found.', 404);
     }
 
-    return { id: Number(found.id), name: found.name, createdAt: found.createdAt };
+    return {
+      id: Number(found.id),
+      name: found.name,
+      createdAt: normalizeUtcTimestamp(found.createdAt),
+    };
   }
 
   function listLedgers() {
     return selectAllLedgers.all().map((row) => ({
       id: Number(row.id),
       name: row.name,
-      createdAt: row.createdAt,
+      createdAt: normalizeUtcTimestamp(row.createdAt),
       entryCount: Number(row.entryCount ?? 0),
     }));
   }
@@ -161,7 +189,9 @@ export function createLedger(db) {
 
     try {
       const newId = runInTransaction(db, () => {
-        const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(cleanName);
+        const info = db
+          .prepare('INSERT INTO ledgers (name, created_at) VALUES (?, ?)')
+          .run(cleanName, utcNowIso());
         const ledgerId = Number(info.lastInsertRowid);
         seedDefaultAccounts(db, ledgerId);
         return ledgerId;
@@ -189,7 +219,7 @@ export function createLedger(db) {
       db.prepare('DELETE FROM ledgers WHERE id = ?').run(ledger.id);
     });
 
-    return { deletedId: ledger.id };
+    return { deletedId: ledger.id, deletedName: ledger.name };
   }
 
   function mapAccountRow(row) {
@@ -339,10 +369,10 @@ export function createLedger(db) {
     return {
       entry: {
         id: Number(entry.id),
-        entryDate: entry.entryDate,
+        entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
-        createdAt: entry.createdAt,
+        createdAt: normalizeUtcTimestamp(entry.createdAt),
         lines,
       },
       balances,
@@ -456,9 +486,9 @@ export function createLedger(db) {
 
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type) VALUES (?, ?, ?, 'opening')"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_at) VALUES (?, ?, ?, 'opening', ?)"
         )
-        .run(ledger.id, validDate, cleanDescription);
+        .run(ledger.id, validDate, cleanDescription, utcNowIso());
 
       const insertLine = db.prepare(
         'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
@@ -527,10 +557,10 @@ export function createLedger(db) {
 
     return {
       id: Number(entry.id),
-      entryDate: entry.entryDate,
+      entryDate: normalizeUtcTimestamp(entry.entryDate),
       description: entry.description,
       entryType: entry.entryType,
-      createdAt: entry.createdAt,
+      createdAt: normalizeUtcTimestamp(entry.createdAt),
       totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
       totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
       lines,
@@ -606,9 +636,9 @@ export function createLedger(db) {
     const entryId = runInTransaction(db, () => {
       const entryInfo = db
         .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type) VALUES (?, ?, ?, 'standard')"
+          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_at) VALUES (?, ?, ?, 'standard', ?)"
         )
-        .run(ledger.id, validDate, cleanDescription);
+        .run(ledger.id, validDate, cleanDescription, utcNowIso());
 
       const insertLine = db.prepare(
         'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
@@ -703,10 +733,10 @@ export function createLedger(db) {
 
       return {
         id: Number(entry.id),
-        entryDate: entry.entryDate,
+        entryDate: normalizeUtcTimestamp(entry.entryDate),
         description: entry.description,
         entryType: entry.entryType,
-        createdAt: entry.createdAt,
+        createdAt: normalizeUtcTimestamp(entry.createdAt),
         totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
         totalCreditCents: lines.reduce((sum, l) => sum + l.creditCents, 0),
         lines,

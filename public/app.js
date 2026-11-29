@@ -1,3 +1,11 @@
+import {
+  formatDateInZone,
+  formatDateTimeInZone,
+  localDateToUtcIso,
+  todayInZone,
+  utcIsoToLocalDateInput,
+} from '/time.js';
+
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
 const GROUP_LABELS = {
@@ -64,6 +72,7 @@ const els = {
   authUsername: document.getElementById('auth-username'),
   authPassword: document.getElementById('auth-password'),
   userName: document.getElementById('user-name'),
+  userTz: document.getElementById('user-tz'),
   manageUsersBtn: document.getElementById('manage-users-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
@@ -134,12 +143,12 @@ const els = {
   journalList: document.getElementById('journal-list'),
 };
 
+function userTimezone() {
+  return state.user?.timezone || 'UTC';
+}
+
 function todayISO() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return todayInZone(userTimezone());
 }
 
 function formatCents(cents) {
@@ -228,7 +237,11 @@ function showAppView() {
 }
 
 function renderUserControls() {
+  const tz = userTimezone();
   els.userName.textContent = state.user?.displayName || state.user?.username || '';
+  if (els.userTz) {
+    els.userTz.textContent = tz;
+  }
   const isAdmin = state.user?.role === 'admin';
   els.manageUsersBtn.classList.toggle('hidden', !isAdmin);
 }
@@ -265,12 +278,13 @@ function buildGroupedAccountOptions(preferredTypes = null, selectedId = '') {
 }
 
 function syncDraftsFromServer() {
+  const tz = userTimezone();
   draftOpeningAmounts.clear();
   for (const item of state.openingBalances.balances || []) {
     draftOpeningAmounts.set(item.accountId, centsToInputString(item.balanceCents));
   }
   if (state.openingBalances.entry) {
-    els.openingDate.value = state.openingBalances.entry.entryDate;
+    els.openingDate.value = utcIsoToLocalDateInput(state.openingBalances.entry.entryDate, tz);
     els.openingDescription.value = state.openingBalances.entry.description;
     const hasPLOpening = state.openingBalances.balances.some((b) => {
       const acc = state.accounts.find((a) => a.id === b.accountId);
@@ -501,13 +515,20 @@ function renderEntryCard(entry) {
       ? `<button type="button" class="btn-danger-sm" data-delete-entry="${entry.id}">Delete</button>`
       : '';
 
+  const tz = userTimezone();
+  const formattedEntryDate = formatDateInZone(entry.entryDate, tz);
+  const formattedPostedAt = formatDateTimeInZone(entry.createdAt, tz);
+
   return `
     <article class="journal-entry">
       <div class="journal-entry-head">
         <div>
-          <span class="code">${escapeHtml(entry.entryDate)}</span>
+          <span class="code" title="UTC: ${escapeHtml(entry.entryDate)}">${escapeHtml(formattedEntryDate)}</span>
           &nbsp;&middot;&nbsp;
           <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
+          <span class="entry-posted-at" title="UTC: ${escapeHtml(entry.createdAt)}">
+            &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)}
+          </span>
         </div>
         <div class="journal-entry-meta">
           <span class="badge badge-${entry.entryType === 'opening' ? 'equity' : 'asset'}">
@@ -996,7 +1017,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     const data = await api(ledgerUrl('/api/journal-entries'), {
       method: 'POST',
       body: JSON.stringify({
-        entryDate: els.txDate.value || todayISO(),
+        entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
         description,
         lines: [
           { accountId: debitAccountId, debitCents: parsed.cents, creditCents: 0 },
@@ -1093,7 +1114,7 @@ els.customTxForm.addEventListener('submit', async (e) => {
     const data = await api(ledgerUrl('/api/journal-entries'), {
       method: 'POST',
       body: JSON.stringify({
-        entryDate: els.customDate.value || todayISO(),
+        entryDate: localDateToUtcIso(els.customDate.value || todayISO(), userTimezone()),
         description,
         lines,
       }),
@@ -1181,7 +1202,7 @@ els.openingForm.addEventListener('submit', async (e) => {
     const data = await api(ledgerUrl('/api/opening-balances'), {
       method: 'PUT',
       body: JSON.stringify({
-        entryDate: els.openingDate.value || todayISO(),
+        entryDate: localDateToUtcIso(els.openingDate.value || todayISO(), userTimezone()),
         description: els.openingDescription.value.trim() || 'Opening Balances',
         balances,
       }),

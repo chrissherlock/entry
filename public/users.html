@@ -21,6 +21,7 @@
             <a href="/" class="btn btn-ghost btn-sm">&larr; Back to Ledger</a>
             <div class="user-menu">
               <span id="user-name" class="user-name"></span>
+              <span id="user-tz" class="tz-pill" title="Your display timezone"></span>
               <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
             </div>
           </div>
@@ -83,6 +84,10 @@
                 </select>
               </div>
               <div class="field">
+                <label for="new-user-timezone">Timezone</label>
+                <select id="new-user-timezone" name="timezone"></select>
+              </div>
+              <div class="field">
                 <button type="submit" class="btn btn-primary">Create User</button>
               </div>
             </div>
@@ -132,6 +137,10 @@
                 </select>
               </div>
               <div class="field">
+                <label for="edit-user-timezone">Timezone</label>
+                <select id="edit-user-timezone" name="timezone"></select>
+              </div>
+              <div class="field">
                 <button type="submit" class="btn btn-primary">Save Changes</button>
               </div>
             </div>
@@ -155,12 +164,50 @@
                 <tr>
                   <th>User</th>
                   <th>Role</th>
+                  <th>Timezone</th>
                   <th>Status</th>
                   <th>Created</th>
                   <th class="num">Actions</th>
                 </tr>
               </thead>
               <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Admin Audit Trail Card -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Admin Audit Trail</h2>
+              <p class="muted">
+                Stored in UTC and displayed in your timezone (<strong id="audit-tz-label">UTC</strong>).
+              </p>
+            </div>
+            <div class="audit-controls">
+              <div class="segmented" role="group" aria-label="Filter audit trail">
+                <button type="button" class="seg-btn active" data-audit-filter="">All</button>
+                <button type="button" class="seg-btn" data-audit-filter="user">Users</button>
+                <button type="button" class="seg-btn" data-audit-filter="system">Systems</button>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="refresh-audit-btn">
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
             </table>
           </div>
         </section>

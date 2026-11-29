@@ -8,6 +8,7 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
 } from './auth.js';
+import { createAuditLog } from './audit.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -16,6 +17,7 @@ export function createApp(db) {
   const app = express();
   const ledger = createLedger(db);
   const auth = createAuth(db);
+  const audit = createAuditLog(db);
 
   app.use(express.json());
   app.use(express.static(PUBLIC_DIR));
@@ -130,7 +132,7 @@ export function createApp(db) {
     res.json({ ok: true });
   });
 
-  /* ---------------- User Management Routes (Admin Only) ---------------- */
+  /* ---------------- User Management & Audit Routes (Admin Only) ---------------- */
 
   app.get('/api/users', requireAuth, requireAdmin, (_req, res) => {
     res.json({ users: auth.listUsers() });
@@ -138,13 +140,66 @@ export function createApp(db) {
 
   app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
     const user = auth.createUser(req.body ?? {});
-    res.status(201).json({ user, users: auth.listUsers() });
+    audit.record({
+      actor: req.user,
+      action: 'user.create',
+      targetType: 'user',
+      targetId: user.id,
+      targetLabel: `${user.displayName} (${user.username})`,
+      details: {
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+        timezone: user.timezone,
+      },
+    });
+    res.status(201).json({
+      user,
+      users: auth.listUsers(),
+      auditLogs: audit.list({ limit: 100 }),
+    });
   });
 
   app.patch('/api/users/:id', requireAuth, requireAdmin, (req, res) => {
-    const updated = auth.updateUser(req.params.id, req.body ?? {}, req.user.id);
+    const { user: updated, changes } = auth.updateUserWithDiff(
+      req.params.id,
+      req.body ?? {},
+      req.user.id
+    );
     const currentUser = updated.id === req.user.id ? updated : req.user;
-    res.json({ user: updated, currentUser, users: auth.listUsers() });
+
+    if (Object.keys(changes).length > 0) {
+      let action = 'user.update';
+      if (changes.isDisabled?.to === true) {
+        action = 'user.disable';
+      } else if (changes.isDisabled?.to === false) {
+        action = 'user.enable';
+      }
+
+      audit.record({
+        actor: req.user,
+        action,
+        targetType: 'user',
+        targetId: updated.id,
+        targetLabel: `${updated.displayName} (${updated.username})`,
+        details: changes,
+      });
+    }
+
+    res.json({
+      user: updated,
+      currentUser,
+      users: auth.listUsers(),
+      auditLogs: audit.list({ limit: 100 }),
+    });
+  });
+
+  app.get('/api/audit-logs', requireAuth, requireAdmin, (req, res) => {
+    const logs = audit.list({
+      limit: req.query.limit,
+      targetType: req.query.targetType,
+    });
+    res.json({ logs });
   });
 
   /* ---------------- Protected Ledger Routes ---------------- */
@@ -155,6 +210,14 @@ export function createApp(db) {
 
   app.post('/api/ledgers', requireAuth, (req, res) => {
     const created = ledger.createLedgerSystem(req.body ?? {});
+    audit.record({
+      actor: req.user,
+      action: 'system.create',
+      targetType: 'system',
+      targetId: created.id,
+      targetLabel: created.name,
+      details: { name: created.name },
+    });
     res.status(201).json({
       ledger: created,
       ...buildStatePayload(created.id, req.user),
@@ -163,6 +226,14 @@ export function createApp(db) {
 
   app.delete('/api/ledgers/:id', requireAuth, (req, res) => {
     const result = ledger.deleteLedgerSystem(req.params.id);
+    audit.record({
+      actor: req.user,
+      action: 'system.delete',
+      targetType: 'system',
+      targetId: result.deletedId,
+      targetLabel: result.deletedName,
+      details: { name: result.deletedName },
+    });
     res.json({
       ...result,
       ...buildStatePayload(undefined, req.user),

@@ -11,6 +11,29 @@ export const OPENING_EQUITY_CODE = '3900';
 export const DEFAULT_LEDGER_NAME = 'Default';
 export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
+export const DEFAULT_TIMEZONE = 'UTC';
+
+export function utcNowIso() {
+  return new Date().toISOString();
+}
+
+export function normalizeUtcTimestamp(value) {
+  if (!value) return utcNowIso();
+  const str = String(value).trim();
+  // Already ISO-8601 with Z or explicit offset
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(str)) {
+    return new Date(str).toISOString();
+  }
+  // Legacy SQLite datetime('now'): "YYYY-MM-DD HH:MM:SS" (UTC)
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
+    return `${str.replace(' ', 'T')}Z`;
+  }
+  // Legacy calendar date: "YYYY-MM-DD" -> UTC midnight
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return `${str}T00:00:00.000Z`;
+  }
+  return str;
+}
 
 export const DEFAULT_ACCOUNTS = [
   { code: '1000', name: 'Cash', type: 'asset', isSystem: 0 },
@@ -51,21 +74,36 @@ function ensureAuthTables(db) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
       is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      actor_username TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL DEFAULT '',
+      target_label TEXT NOT NULL DEFAULT '',
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
   `);
 
-  // Migrate existing users table if role / is_disabled columns were added later
+  // Migrate existing users table if role / is_disabled / timezone columns were added later
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   const colNames = new Set(userCols.map((c) => c.name));
 
@@ -75,13 +113,22 @@ function ensureAuthTables(db) {
   if (!colNames.has('is_disabled')) {
     db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
   }
+  if (!colNames.has('timezone')) {
+    db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
+  }
 
   // Seed default admin account on empty database, or ensure at least one admin exists
   const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
   if (userCount === 0) {
     db.prepare(
-      "INSERT INTO users (username, display_name, password_hash, role, is_disabled) VALUES (?, ?, ?, 'admin', 0)"
-    ).run(DEFAULT_ADMIN_USERNAME, 'Administrator', hashPassword(DEFAULT_ADMIN_PASSWORD));
+      "INSERT INTO users (username, display_name, password_hash, role, is_disabled, timezone, created_at) VALUES (?, ?, ?, 'admin', 0, ?, ?)"
+    ).run(
+      DEFAULT_ADMIN_USERNAME,
+      'Administrator',
+      hashPassword(DEFAULT_ADMIN_PASSWORD),
+      DEFAULT_TIMEZONE,
+      utcNowIso()
+    );
   } else {
     const adminCount = Number(
       db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get().count

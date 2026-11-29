@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
 
@@ -31,6 +32,16 @@ export function parseCookies(headerValue) {
   return cookies;
 }
 
+export function validateTimezone(tz) {
+  const clean = typeof tz === 'string' && tz.trim() ? tz.trim() : DEFAULT_TIMEZONE;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: clean });
+    return clean;
+  } catch {
+    throw new LedgerError(`Invalid IANA timezone "${tz}".`);
+  }
+}
+
 function mapUser(row) {
   if (!row) return null;
   return {
@@ -39,7 +50,8 @@ function mapUser(row) {
     displayName: row.displayName || row.username,
     role: row.role || 'user',
     isDisabled: Boolean(row.isDisabled),
-    createdAt: row.createdAt,
+    timezone: row.timezone || DEFAULT_TIMEZONE,
+    createdAt: normalizeUtcTimestamp(row.createdAt),
   };
 }
 
@@ -82,6 +94,7 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      timezone,
       created_at AS createdAt
     FROM users
     WHERE id = ?
@@ -95,6 +108,7 @@ export function createAuth(db) {
       password_hash AS passwordHash,
       role,
       is_disabled AS isDisabled,
+      timezone,
       created_at AS createdAt
     FROM users
     WHERE username = ?
@@ -107,6 +121,7 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      timezone,
       created_at AS createdAt
     FROM users
     ORDER BY id ASC
@@ -121,6 +136,7 @@ export function createAuth(db) {
       u.display_name AS displayName,
       u.role,
       u.is_disabled AS isDisabled,
+      u.timezone,
       u.created_at AS createdAt
     FROM sessions s
     JOIN users u ON u.id = s.user_id
@@ -133,36 +149,43 @@ export function createAuth(db) {
   }
 
   function createSession(userId) {
-    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
+    const nowIso = utcNowIso();
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
 
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashToken(token);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
 
-    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
-      tokenHash,
-      userId,
-      expiresAt
-    );
+    db.prepare(
+      'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+    ).run(tokenHash, userId, expiresAt, nowIso);
 
     return { token, expiresAt };
   }
 
-  function insertUserRecord({ username, displayName = '', password, role }) {
+  function insertUserRecord({
+    username,
+    displayName = '',
+    password,
+    role,
+    timezone = DEFAULT_TIMEZONE,
+  }) {
     const cleanUsername = validateUsername(username);
     const cleanDisplayName = validateDisplayName(displayName);
     validatePassword(password);
     const cleanRole = validateRole(role);
+    const cleanTimezone = validateTimezone(timezone);
 
     const passwordHash = hashPassword(password);
     const finalDisplay = cleanDisplayName || cleanUsername;
+    const createdAt = utcNowIso();
 
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, display_name, password_hash, role, is_disabled) VALUES (?, ?, ?, ?, 0)'
+          'INSERT INTO users (username, display_name, password_hash, role, is_disabled, timezone, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)'
         )
-        .run(cleanUsername, finalDisplay, passwordHash, cleanRole);
+        .run(cleanUsername, finalDisplay, passwordHash, cleanRole, cleanTimezone, createdAt);
       return mapUser(selectUserById.get(Number(info.lastInsertRowid)));
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
@@ -172,10 +195,9 @@ export function createAuth(db) {
     }
   }
 
-  function register({ username, displayName = '', password }) {
-    // First registered user automatically becomes an admin
+  function register({ username, displayName = '', password, timezone = DEFAULT_TIMEZONE }) {
     const role = hasUsers() ? 'user' : 'admin';
-    const user = insertUserRecord({ username, displayName, password, role });
+    const user = insertUserRecord({ username, displayName, password, role, timezone });
     const session = createSession(user.id);
     return { user, ...session };
   }
@@ -227,20 +249,27 @@ export function createAuth(db) {
     return selectAllUsers.all().map(mapUser);
   }
 
-  function createUser({ username, displayName = '', password, role = 'user' }) {
-    return insertUserRecord({ username, displayName, password, role });
+  function createUser({
+    username,
+    displayName = '',
+    password,
+    role = 'user',
+    timezone = DEFAULT_TIMEZONE,
+  }) {
+    return insertUserRecord({ username, displayName, password, role, timezone });
   }
 
-  function updateUser(targetUserId, updates = {}, actingUserId = null) {
+  function updateUserWithDiff(targetUserId, updates = {}, actingUserId = null) {
     const id = Number(targetUserId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid user ID.');
     }
 
-    const existing = selectUserById.get(id);
-    if (!existing) {
+    const existingRow = selectUserById.get(id);
+    if (!existingRow) {
       throw new LedgerError('User not found.', 404);
     }
+    const existing = mapUser(existingRow);
 
     const nextUsername =
       updates.username !== undefined ? validateUsername(updates.username) : existing.username;
@@ -253,7 +282,9 @@ export function createAuth(db) {
 
     const nextRole = updates.role !== undefined ? validateRole(updates.role) : existing.role;
     const nextIsDisabled =
-      updates.isDisabled !== undefined ? Boolean(updates.isDisabled) : Boolean(existing.isDisabled);
+      updates.isDisabled !== undefined ? Boolean(updates.isDisabled) : existing.isDisabled;
+    const nextTimezone =
+      updates.timezone !== undefined ? validateTimezone(updates.timezone) : existing.timezone;
 
     let nextPasswordHash = null;
     if (updates.password !== undefined && updates.password !== '') {
@@ -280,23 +311,44 @@ export function createAuth(db) {
       }
     }
 
+    const changes = {};
+    if (nextUsername !== existing.username) {
+      changes.username = { from: existing.username, to: nextUsername };
+    }
+    if (nextDisplayName !== existing.displayName) {
+      changes.displayName = { from: existing.displayName, to: nextDisplayName };
+    }
+    if (nextRole !== existing.role) {
+      changes.role = { from: existing.role, to: nextRole };
+    }
+    if (nextTimezone !== existing.timezone) {
+      changes.timezone = { from: existing.timezone, to: nextTimezone };
+    }
+    if (nextIsDisabled !== existing.isDisabled) {
+      changes.isDisabled = { from: existing.isDisabled, to: nextIsDisabled };
+    }
+    if (nextPasswordHash) {
+      changes.passwordChanged = true;
+    }
+
     db.exec('BEGIN IMMEDIATE;');
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, timezone = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextDisplayName,
           nextRole,
           nextIsDisabled ? 1 : 0,
+          nextTimezone,
           nextPasswordHash,
           id
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ? WHERE id = ?'
-        ).run(nextUsername, nextDisplayName, nextRole, nextIsDisabled ? 1 : 0, id);
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, timezone = ? WHERE id = ?'
+        ).run(nextUsername, nextDisplayName, nextRole, nextIsDisabled ? 1 : 0, nextTimezone, id);
       }
 
       if (nextIsDisabled) {
@@ -312,7 +364,15 @@ export function createAuth(db) {
       throw err;
     }
 
-    return mapUser(selectUserById.get(id));
+    return {
+      user: mapUser(selectUserById.get(id)),
+      previous: existing,
+      changes,
+    };
+  }
+
+  function updateUser(targetUserId, updates = {}, actingUserId = null) {
+    return updateUserWithDiff(targetUserId, updates, actingUserId).user;
   }
 
   return {
@@ -324,5 +384,6 @@ export function createAuth(db) {
     listUsers,
     createUser,
     updateUser,
+    updateUserWithDiff,
   };
 }
