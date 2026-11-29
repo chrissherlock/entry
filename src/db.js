@@ -1714,6 +1714,138 @@ function ensurePhase9ReceivablesSchema(db) {
   `);
 }
 
+function ensurePhase10EnterpriseModulesSchema(db) {
+  const ledgerCols = new Set(db.prepare('PRAGMA table_info(ledgers)').all().map((c) => c.name));
+  if (!ledgerCols.has('approval_enabled')) {
+    db.exec('ALTER TABLE ledgers ADD COLUMN approval_enabled INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!ledgerCols.has('approval_threshold_cents')) {
+    db.exec('ALTER TABLE ledgers ADD COLUMN approval_threshold_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!ledgerCols.has('enable_inventory')) {
+    db.exec('ALTER TABLE ledgers ADD COLUMN enable_inventory INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!ledgerCols.has('enable_payroll')) {
+    db.exec('ALTER TABLE ledgers ADD COLUMN enable_payroll INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  for (const tbl of ['journal_entries', 'purchase_orders', 'bill_payments', 'credit_memos']) {
+    const cols = new Set(db.prepare(`PRAGMA table_info(${tbl})`).all().map((c) => c.name));
+    if (!cols.has('approval_status')) {
+      db.exec(`ALTER TABLE ${tbl} ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'posted';`);
+    }
+    if (!cols.has('approved_by_user_id')) {
+      db.exec(`ALTER TABLE ${tbl} ADD COLUMN approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;`);
+    }
+    if (!cols.has('approved_by_username')) {
+      db.exec(`ALTER TABLE ${tbl} ADD COLUMN approved_by_username TEXT NOT NULL DEFAULT '';`);
+    }
+    if (!cols.has('approved_at')) {
+      db.exec(`ALTER TABLE ${tbl} ADD COLUMN approved_at TEXT;`);
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS approval_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      entity_type TEXT NOT NULL CHECK (entity_type IN ('journal_entry', 'purchase_order', 'bill_payment', 'credit_memo')),
+      entity_id INTEGER,
+      amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0),
+      summary TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('draft', 'pending_approval', 'posted', 'rejected')),
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      approved_by_username TEXT NOT NULL DEFAULT '',
+      approved_at TEXT,
+      rejection_reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      CHECK (created_by_user_id IS NULL OR approved_by_user_id IS NULL OR created_by_user_id != approved_by_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS inventory_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      sku TEXT NOT NULL COLLATE NOCASE,
+      name TEXT NOT NULL,
+      costing_method TEXT NOT NULL DEFAULT 'weighted_average' CHECK (costing_method IN ('weighted_average', 'fifo')),
+      inventory_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      cogs_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      shrinkage_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+      quantity_on_hand REAL NOT NULL DEFAULT 0,
+      total_value_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_value_cents >= 0),
+      unit_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),
+      fifo_layers_json TEXT NOT NULL DEFAULT '[]',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_at TEXT NOT NULL,
+      UNIQUE (ledger_id, sku)
+    );
+
+    CREATE TABLE IF NOT EXISTS inventory_movements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      movement_type TEXT NOT NULL CHECK (movement_type IN ('purchase', 'sale', 'count_adjustment')),
+      movement_date TEXT NOT NULL,
+      quantity_delta REAL NOT NULL,
+      unit_cost_cents INTEGER NOT NULL DEFAULT 0,
+      total_cost_cents INTEGER NOT NULL DEFAULT 0,
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS payroll_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      pay_period_start TEXT NOT NULL,
+      pay_period_end TEXT NOT NULL,
+      pay_date TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      total_gross_cents INTEGER NOT NULL CHECK (total_gross_cents > 0),
+      total_employer_tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_employer_tax_cents >= 0),
+      total_tax_withheld_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_tax_withheld_cents >= 0),
+      total_super_benefit_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_super_benefit_cents >= 0),
+      total_net_pay_cents INTEGER NOT NULL CHECK (total_net_pay_cents >= 0),
+      cash_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      wages_expense_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      payroll_tax_expense_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+      tax_payable_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+      super_payable_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+      journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS payroll_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
+      employee_name TEXT NOT NULL,
+      gross_cents INTEGER NOT NULL CHECK (gross_cents > 0),
+      employer_tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (employer_tax_cents >= 0),
+      tax_withheld_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_withheld_cents >= 0),
+      super_benefit_cents INTEGER NOT NULL DEFAULT 0 CHECK (super_benefit_cents >= 0),
+      net_pay_cents INTEGER NOT NULL CHECK (net_pay_cents >= 0)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_approval_requests_ledger
+      ON approval_requests(ledger_id, status, id);
+
+    CREATE INDEX IF NOT EXISTS idx_inventory_items_ledger
+      ON inventory_items(ledger_id, is_active, sku);
+
+    CREATE INDEX IF NOT EXISTS idx_inventory_movements_item
+      ON inventory_movements(item_id, movement_date, id);
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_runs_ledger
+      ON payroll_runs(ledger_id, pay_date, id);
+  `);
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
@@ -1842,6 +1974,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensurePhase7FixedAssetsAndSchedulesSchema(db);
   ensurePhase8ContactsAndAPSchema(db);
   ensurePhase9ReceivablesSchema(db);
+  ensurePhase10EnterpriseModulesSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();

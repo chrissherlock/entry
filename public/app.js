@@ -14,6 +14,7 @@ import { initPeriodsManager } from '/periods.js';
 import { initAssetsUI } from '/assets.js';
 import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
+import { initEnterpriseUI } from '/enterprise.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -3265,6 +3266,22 @@ const receivablesUI = initReceivablesUI({
   formatCents,
   todayISO,
   getAccounts: () => state.accounts || [],
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
+  },
+});
+
+initEnterpriseUI({
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+  formatCents,
+  todayISO,
+  getAccounts: () => state.accounts || [],
+  getCurrentUser: () => state.user,
   onStateUpdated(nextState) {
     state = nextState;
     renderAll();

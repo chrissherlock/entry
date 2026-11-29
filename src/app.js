@@ -32,6 +32,7 @@ import { createPeriods } from './periods.js';
 import { createAssets } from './assets.js';
 import { createPayables } from './payables.js';
 import { createReceivables } from './receivables.js';
+import { createEnterprise } from './enterprise.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -47,6 +48,7 @@ export function createApp(db) {
   const assets = createAssets(db, ledger);
   const payables = createPayables(db, ledger);
   const receivables = createReceivables(db, ledger, payables);
+  const enterprise = createEnterprise(db, ledger, payables, receivables);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -1922,6 +1924,197 @@ export function createApp(db) {
       );
     }
   );
+
+  /* ---------------- Enterprise Controls, 4-Eyes Approvals, Inventory & Payroll (Phase 10) ---------------- */
+
+  app.get('/api/enterprise/controls', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(enterprise.getControlsConfig(ledgerId));
+  });
+
+  app.put('/api/enterprise/controls', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const config = enterprise.updateControlsConfig(ledgerId, req.body ?? {}, req.user);
+    const activeLedger = ledger.resolveLedger(config.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'enterprise.controls_update',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: activeLedger.name,
+      details: config,
+    });
+    res.json(config);
+  });
+
+  app.get('/api/approvals', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({
+      approvals: enterprise.listApprovalRequests(ledgerId, { status: req.query.status || null }),
+    });
+  });
+
+  app.post('/api/approvals', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const request = enterprise.submitApprovalRequest(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json({
+      request,
+      approvals: enterprise.listApprovalRequests(request.ledgerId),
+    });
+  });
+
+  app.post('/api/approvals/:id/approve', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = enterprise.approveRequest(req.params.id, ledgerId, req.user);
+    const activeLedger = ledger.resolveLedger(result.request.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'approval.approve',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: `${activeLedger.name} · Approval #${result.request.id}`,
+      details: {
+        requestId: result.request.id,
+        entityType: result.request.entityType,
+        entityId: result.request.entityId,
+        createdByUsername: result.request.createdByUsername,
+      },
+    });
+    res.json({
+      ...result,
+      approvals: enterprise.listApprovalRequests(activeLedger.id),
+      state: buildStatePayload(activeLedger.id, req.user),
+    });
+  });
+
+  app.post('/api/approvals/:id/reject', requireAuth, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = enterprise.rejectRequest(req.params.id, req.body ?? {}, ledgerId, req.user);
+    const activeLedger = ledger.resolveLedger(result.request.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'approval.reject',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: `${activeLedger.name} · Approval #${result.request.id}`,
+      details: {
+        requestId: result.request.id,
+        reason: result.request.rejectionReason,
+      },
+    });
+    res.json({
+      ...result,
+      approvals: enterprise.listApprovalRequests(activeLedger.id),
+    });
+  });
+
+  app.get('/api/inventory/items', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({ items: enterprise.listInventoryItems(ledgerId) });
+  });
+
+  app.post('/api/inventory/items', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const item = enterprise.createInventoryItem(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json({
+      item,
+      items: enterprise.listInventoryItems(item.ledgerId),
+    });
+  });
+
+  app.post(
+    '/api/inventory/items/:id/purchase',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = enterprise.recordInventoryPurchase(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      const activeLedger = ledger.resolveLedger(result.item.ledgerId);
+      res.status(201).json({
+        ...result,
+        items: enterprise.listInventoryItems(activeLedger.id),
+        state: buildStatePayload(activeLedger.id, req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/inventory/items/:id/sale',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = enterprise.recordInventorySale(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      const activeLedger = ledger.resolveLedger(result.item.ledgerId);
+      res.status(201).json({
+        ...result,
+        items: enterprise.listInventoryItems(activeLedger.id),
+        state: buildStatePayload(activeLedger.id, req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/inventory/items/:id/count',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const result = enterprise.recordPhysicalCount(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      const activeLedger = ledger.resolveLedger(result.item.ledgerId);
+      res.status(result.journalEntry ? 201 : 200).json({
+        ...result,
+        items: enterprise.listInventoryItems(activeLedger.id),
+        state: buildStatePayload(activeLedger.id, req.user),
+      });
+    }
+  );
+
+  app.get('/api/payroll/runs', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({ runs: enterprise.listPayrollRuns(ledgerId) });
+  });
+
+  app.post('/api/payroll/runs', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const { run, journalEntry } = enterprise.createPayrollRun(req.body ?? {}, ledgerId, req.user);
+    const activeLedger = ledger.resolveLedger(run.ledgerId);
+    audit.record({
+      actor: req.user,
+      action: 'payroll.run_post',
+      targetType: 'system',
+      targetId: activeLedger.id,
+      targetLabel: `${activeLedger.name} · ${run.payDate}`,
+      details: {
+        runId: run.id,
+        employees: run.lines.length,
+        totalGrossCents: run.totalGrossCents,
+        totalNetPayCents: run.totalNetPayCents,
+        journalEntryId: journalEntry.id,
+      },
+    });
+    res.status(201).json({
+      run,
+      journalEntry,
+      runs: enterprise.listPayrollRuns(activeLedger.id),
+      state: buildStatePayload(activeLedger.id, req.user),
+    });
+  });
 
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, _req, res, _next) => {

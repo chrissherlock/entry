@@ -21,6 +21,7 @@ import { createPeriods } from '../src/periods.js';
 import { createAssets } from '../src/assets.js';
 import { createPayables } from '../src/payables.js';
 import { createReceivables } from '../src/receivables.js';
+import { createEnterprise, detectSodWarnings } from '../src/enterprise.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -4651,6 +4652,241 @@ test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to 
   assert.equal(stmt.totalChargesCents, 100000);
   assert.equal(stmt.totalCreditsCents, 100000);
   assert.equal(stmt.closingBalanceCents, 200000);
+
+  db.close();
+});
+
+test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg inventory & COGS, and payroll CSV import work end-to-end', () => {
+  const db = createDatabase(':memory:');
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const payables = createPayables(db, ledger);
+  const receivables = createReceivables(db, ledger, payables);
+  const enterprise = createEnterprise(db, ledger, payables, receivables);
+  const admin = auth.listUsers().find((u) => u.role === 'admin');
+  const controller = auth.createUser({
+    username: 'p10ctrl',
+    givenName: 'Clara',
+    familyName: 'Controller',
+    password: 'password123',
+    role: 'controller',
+  });
+  const bookkeeper = auth.createUser({
+    username: 'p10bk',
+    givenName: 'Ben',
+    familyName: 'Bookkeeper',
+    password: 'password123',
+    role: 'bookkeeper',
+  });
+  const active = ledger.getLedger();
+
+  // 10A. Granular SoD permissions & conflict detection
+  assert.ok(bookkeeper.permissions.includes('cash.receive'));
+  assert.ok(!bookkeeper.permissions.includes('bank.reconcile'));
+  assert.ok(!bookkeeper.permissions.includes('journal.approve'));
+  assert.ok(controller.permissions.includes('journal.approve'));
+  assert.ok(controller.permissions.includes('ap.approve'));
+  assert.ok(controller.permissions.includes('bank.reconcile'));
+  assert.ok(detectSodWarnings(['cash.receive', 'bank.reconcile']).length >= 1);
+
+  // Per-ledger enterprise controls toggle
+  const cfg = enterprise.updateControlsConfig(
+    active.id,
+    {
+      approvalEnabled: true,
+      approvalThreshold: '500.00',
+      enableInventory: true,
+      enablePayroll: true,
+    },
+    admin
+  );
+  assert.equal(cfg.approvalEnabled, true);
+  assert.equal(cfg.approvalThresholdCents, 50000);
+  assert.equal(cfg.enableInventory, true);
+  assert.equal(cfg.enablePayroll, true);
+
+  const cash = ledger.listAccounts(active.id).find((a) => a.code === '1100');
+  const generalExp = ledger.listAccounts(active.id).find((a) => a.code === '5000');
+
+  // 4-Eyes Approval: admin submits -> admin CANNOT self-approve -> controller CAN approve
+  const req = enterprise.submitApprovalRequest(
+    {
+      entityType: 'journal_entry',
+      amountCents: 75000,
+      summary: 'High-value consulting fee',
+      payload: {
+        entryDate: '2026-06-01',
+        description: 'High-value consulting fee',
+        lines: [
+          { accountId: generalExp.id, debit: '750.00' },
+          { accountId: cash.id, credit: '750.00' },
+        ],
+      },
+    },
+    active.id,
+    admin
+  );
+  assert.equal(req.status, 'pending_approval');
+
+  // Self-approval blocked (403)
+  assert.throws(
+    () => enterprise.approveRequest(req.id, active.id, admin),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // DB CHECK constraint also blocks created_by_user_id == approved_by_user_id
+  assert.throws(() => {
+    db.prepare('UPDATE approval_requests SET approved_by_user_id = created_by_user_id WHERE id = ?').run(
+      req.id
+    );
+  });
+
+  // Second authorized user (controller) approves -> entry posts to GL!
+  const approved = enterprise.approveRequest(req.id, active.id, controller);
+  assert.equal(approved.request.status, 'posted');
+  assert.equal(approved.request.approvedByUserId, controller.id);
+  assert.ok(approved.postedEntry.id > 0);
+
+  // 10B. Perpetual Inventory & COGS (FIFO + Weighted Average + Physical Count Shrinkage)
+  const invAsset = ledger.createAccount(
+    { code: '1350', name: 'Merchandise Inventory', type: 'asset', subtype: 'current_asset' },
+    active.id
+  );
+  const cogsAcc = ledger.createAccount(
+    { code: '5100', name: 'Cost of Goods Sold', type: 'expense', subtype: 'cogs' },
+    active.id
+  );
+  const shrinkAcc = ledger.createAccount(
+    { code: '5150', name: 'Inventory Shrinkage', type: 'expense', subtype: 'operating_expense' },
+    active.id
+  );
+
+  // FIFO: Buy 10 @ $10, Buy 10 @ $20, Sell 12 -> COGS = 10*$10 + 2*$20 = $140
+  const fifoItem = enterprise.createInventoryItem(
+    {
+      sku: 'FIFO-01',
+      name: 'Espresso Machine',
+      costingMethod: 'fifo',
+      inventoryAccountId: invAsset.id,
+      cogsAccountId: cogsAcc.id,
+      shrinkageAccountId: shrinkAcc.id,
+    },
+    active.id,
+    admin
+  );
+  enterprise.recordInventoryPurchase(
+    fifoItem.id,
+    { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
+    active.id,
+    admin
+  );
+  enterprise.recordInventoryPurchase(
+    fifoItem.id,
+    { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
+    active.id,
+    admin
+  );
+  const fifoSale = enterprise.recordInventorySale(
+    fifoItem.id,
+    { movementDate: '2026-06-04', quantity: 12 },
+    active.id,
+    admin
+  );
+  assert.equal(fifoSale.cogsCents, 14000); // $140.00
+  assert.equal(fifoSale.item.quantityOnHand, 8);
+  assert.equal(fifoSale.item.totalValueCents, 16000); // 8 * $20 = $160.00
+
+  // Weighted Average: Buy 10 @ $10, Buy 10 @ $20 (avg $15), Sell 4 ($60 COGS), Count 14 (-2 shrinkage = $30)
+  const avgItem = enterprise.createInventoryItem(
+    {
+      sku: 'AVG-01',
+      name: 'Coffee Beans 1kg',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: invAsset.id,
+      cogsAccountId: cogsAcc.id,
+      shrinkageAccountId: shrinkAcc.id,
+    },
+    active.id,
+    admin
+  );
+  enterprise.recordInventoryPurchase(
+    avgItem.id,
+    { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
+    active.id,
+    admin
+  );
+  enterprise.recordInventoryPurchase(
+    avgItem.id,
+    { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
+    active.id,
+    admin
+  );
+  const avgSale = enterprise.recordInventorySale(
+    avgItem.id,
+    { movementDate: '2026-06-04', quantity: 4 },
+    active.id,
+    admin
+  );
+  assert.equal(avgSale.cogsCents, 6000); // 4 * $15 = $60.00
+  const countAdj = enterprise.recordPhysicalCount(
+    avgItem.id,
+    { movementDate: '2026-06-30', countedQuantity: 14 },
+    active.id,
+    admin
+  );
+  assert.equal(countAdj.quantityDelta, -2);
+  assert.equal(countAdj.adjustmentCents, 3000); // 2 * $15 = $30.00 shrinkage
+  assert.equal(countAdj.item.totalValueCents, 21000); // 14 * $15 = $210.00
+  assert.equal(ledger.listAccounts(active.id).find((a) => a.id === shrinkAcc.id).balanceCents, 3000);
+
+  // 10C. Payroll Register & CSV Import
+  const wagesExp = ledger.createAccount(
+    { code: '5200', name: 'Salaries & Wages Expense', type: 'expense', subtype: 'operating_expense' },
+    active.id
+  );
+  const payrollTaxExp = ledger.createAccount(
+    { code: '5210', name: 'Payroll Tax & Super Expense', type: 'expense', subtype: 'operating_expense' },
+    active.id
+  );
+  const taxPayable = ledger.createAccount(
+    { code: '2200', name: 'Payroll Tax Payable', type: 'liability', subtype: 'current_liability' },
+    active.id
+  );
+  const superPayable = ledger.createAccount(
+    { code: '2210', name: 'Superannuation Payable', type: 'liability', subtype: 'current_liability' },
+    active.id
+  );
+
+  const csv = [
+    'Employee, Gross, Employer Tax, Tax Withheld, Super',
+    'Jane Doe, 4000.00, 200.00, 800.00, 440.00',
+    'John Smith, 3000.00, 150.00, 600.00, 330.00',
+  ].join('\n');
+
+  const prRes = enterprise.createPayrollRun(
+    {
+      payPeriodStart: '2026-06-01',
+      payPeriodEnd: '2026-06-14',
+      payDate: '2026-06-15',
+      description: 'June Fortnightly Payroll',
+      cashAccountId: cash.id,
+      wagesExpenseAccountId: wagesExp.id,
+      payrollTaxExpenseAccountId: payrollTaxExp.id,
+      taxPayableAccountId: taxPayable.id,
+      superPayableAccountId: superPayable.id,
+      csvText: csv,
+    },
+    active.id,
+    admin
+  );
+  assert.equal(prRes.run.lines.length, 2);
+  assert.equal(prRes.run.totalGrossCents, 700000); // $7,000
+  assert.equal(prRes.run.totalNetPayCents, 560000); // $5,600 cash
+  const accsAfterPr = ledger.listAccounts(active.id);
+  assert.equal(accsAfterPr.find((a) => a.id === wagesExp.id).balanceCents, 700000);
+  assert.equal(accsAfterPr.find((a) => a.id === payrollTaxExp.id).balanceCents, 112000); // $350 + $770
+  assert.equal(accsAfterPr.find((a) => a.id === taxPayable.id).balanceCents, 175000); // $1,400 + $350
+  assert.equal(accsAfterPr.find((a) => a.id === superPayable.id).balanceCents, 77000); // $770
 
   db.close();
 });

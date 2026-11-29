@@ -18,6 +18,37 @@ export const PERMISSIONS = [
     label: 'Void / Reverse Entries',
     description: 'Void posted journal entries by posting equal and opposite reversing entries.',
   },
+  // Segregation of Duties & Approvals (Phase 10)
+  {
+    key: 'journal.approve',
+    group: 'Internal Controls (SoD)',
+    label: 'Approve Journal Entries (4-Eyes)',
+    description: 'Approve or reject pending journal entries submitted by another user.',
+  },
+  {
+    key: 'cash.receive',
+    group: 'Internal Controls (SoD)',
+    label: 'Receive Customer Cash',
+    description: 'Record customer cash and bank receipts (segregated from bank reconciliation).',
+  },
+  {
+    key: 'ar.post',
+    group: 'Internal Controls (SoD)',
+    label: 'Post AR Invoices & Credits',
+    description: 'Issue customer invoices and credit memos in the AR sub-ledger.',
+  },
+  {
+    key: 'ap.approve',
+    group: 'Internal Controls (SoD)',
+    label: 'Approve AP Payments & POs',
+    description: 'Approve vendor purchase orders and bill payment runs (4-eyes).',
+  },
+  {
+    key: 'bank.reconcile',
+    group: 'Internal Controls (SoD)',
+    label: 'Reconcile Bank Accounts',
+    description: 'Perform and finalize bank/credit card reconciliations (segregated from cash receipts).',
+  },
   // Chart of Accounts & Opening Balances
   {
     key: 'accounts.manage',
@@ -107,6 +138,10 @@ export const PREDEFINED_ROLES = [
       'ledger.view',
       'journal.create',
       'journal.void',
+      'journal.approve',
+      'ap.approve',
+      'bank.reconcile',
+      'ar.post',
       'accounts.manage',
       'opening_balances.manage',
       'period.lock',
@@ -120,12 +155,15 @@ export const PREDEFINED_ROLES = [
     key: 'accountant',
     name: 'Senior Accountant (CPA / CA)',
     description:
-      'Full day-to-day and period accounting: post/void entries, manage Chart of Accounts, set opening balances, lock periods, and review the Audit Trail. Cannot execute year-end close or delete systems.',
+      'Full day-to-day and period accounting: post/void entries, manage Chart of Accounts, set opening balances, lock periods, reconcile banks, and review the Audit Trail. Cannot execute year-end close or delete systems.',
     isSystem: true,
     permissions: [
       'ledger.view',
       'journal.create',
       'journal.void',
+      'journal.approve',
+      'bank.reconcile',
+      'ar.post',
       'accounts.manage',
       'opening_balances.manage',
       'period.lock',
@@ -136,17 +174,17 @@ export const PREDEFINED_ROLES = [
     key: 'bookkeeper',
     name: 'Bookkeeper',
     description:
-      'Operational bookkeeping: view books, post transactions, and void erroneous entries via reversing entries. Cannot modify Chart of Accounts, opening balances, or period locks.',
+      'Operational bookkeeping: view books, post transactions, receive customer cash, post AR invoices, and void erroneous entries via reversing entries. Segregated from bank reconciliation and 4-eyes approvals.',
     isSystem: true,
-    permissions: ['ledger.view', 'journal.create', 'journal.void'],
+    permissions: ['ledger.view', 'journal.create', 'journal.void', 'cash.receive', 'ar.post'],
   },
   {
     key: 'clerk',
     name: 'Accounting Clerk',
     description:
-      'Maker-checker data entry role: view books and record new transactions, but cannot void posted entries or alter accounts, opening balances, or periods.',
+      'Maker-checker data entry role: view books, record new transactions, and receive customer cash, but cannot void posted entries, reconcile banks, or approve entries.',
     isSystem: true,
-    permissions: ['ledger.view', 'journal.create'],
+    permissions: ['ledger.view', 'journal.create', 'cash.receive'],
   },
   {
     key: 'auditor',

@@ -533,6 +533,9 @@
                 <input type="checkbox" id="accounts-show-archived" />
                 <span>Show archived</span>
               </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="open-enterprise-btn">
+                Controls &amp; Ops
+              </button>
               <button type="button" class="btn btn-ghost btn-sm" id="open-assets-btn">
                 Assets &amp; Schedules
               </button>
@@ -2708,6 +2711,224 @@
 
             <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
               <button type="submit" class="btn btn-primary" id="sched-create-btn">+ Create Schedule</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Enterprise Controls, 4-Eyes Approvals, Inventory & Payroll Modal (Phase 10) -->
+    <dialog id="enterprise-dialog" class="modal modal-wide" aria-labelledby="enterprise-dialog-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="enterprise-dialog-title">Enterprise Controls, Inventory &amp; Payroll</h2>
+          <p class="muted">
+            Configure per-ledger 4-Eyes Approval Controls (<code>created_by != approved_by</code>),
+            Perpetual Inventory/COGS (Weighted-Average &amp; FIFO), and Payroll Register &amp; CSV Import.
+          </p>
+        </div>
+        <button type="button" class="modal-close" id="close-enterprise-dialog" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <div class="segmented" style="margin-bottom: 14px;" role="tablist">
+        <button type="button" class="seg-btn active" data-ent-tab="approvals" id="tab-ent-approvals">
+          4-Eyes Approvals &amp; Controls
+        </button>
+        <button type="button" class="seg-btn" data-ent-tab="inventory" id="tab-ent-inventory">
+          Inventory &amp; COGS
+        </button>
+        <button type="button" class="seg-btn" data-ent-tab="payroll" id="tab-ent-payroll">
+          Payroll Register
+        </button>
+      </div>
+
+      <!-- Tab 1: 4-Eyes Approvals & Module Toggles -->
+      <div id="ent-panel-approvals">
+        <div class="period-section" style="padding-top: 0;">
+          <h3>Ledger Controls &amp; Business Modules</h3>
+          <form id="ent-controls-form" style="margin-top: 8px;" novalidate>
+            <div class="form-row" style="align-items: center; gap: 16px;">
+              <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;">
+                <input id="ent-approval-enabled" type="checkbox" />
+                <span>Enable 4-Eyes Approvals</span>
+              </label>
+              <div class="field" style="width: 150px; margin: 0;">
+                <label for="ent-approval-threshold" style="font-size: 11px;">Threshold Amount</label>
+                <input id="ent-approval-threshold" type="number" step="0.01" min="0" value="0.00" />
+              </div>
+              <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;">
+                <input id="ent-enable-inventory" type="checkbox" />
+                <span>Inventory / COGS</span>
+              </label>
+              <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;">
+                <input id="ent-enable-payroll" type="checkbox" />
+                <span>Payroll Register</span>
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm" id="ent-save-controls-btn">
+                Save Controls
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+          <h3>4-Eyes Approval Queue</h3>
+          <p class="muted" style="margin-bottom: 8px;">
+            Pending submissions require review by a second authorized user (<code>created_by != approved_by</code>).
+          </p>
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Type</th>
+                  <th>Summary</th>
+                  <th class="num">Amount</th>
+                  <th>Submitted By</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="ent-approvals-tbody">
+                <tr><td colspan="7" class="empty-state">No approval requests.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Perpetual Inventory & COGS -->
+      <div id="ent-panel-inventory" class="hidden">
+        <div class="period-section" style="padding-top: 0;">
+          <h3>Inventory Register (Weighted-Average &amp; FIFO)</h3>
+          <div class="table-wrap" style="margin-top: 8px;">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>SKU / Item</th>
+                  <th>Method</th>
+                  <th class="num">On Hand</th>
+                  <th class="num">Unit Cost</th>
+                  <th class="num">Total Value</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ent-inv-tbody">
+                <tr><td colspan="6" class="empty-state">No inventory items created yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+          <h3>+ Add Inventory Item</h3>
+          <form id="ent-inv-create-form" style="margin-top: 10px;" novalidate>
+            <div class="form-row">
+              <div class="field" style="width: 120px;">
+                <label for="ent-inv-sku">SKU</label>
+                <input id="ent-inv-sku" type="text" maxlength="60" placeholder="SKU-100" required />
+              </div>
+              <div class="field field-grow">
+                <label for="ent-inv-name">Item Name</label>
+                <input id="ent-inv-name" type="text" maxlength="160" placeholder="Coffee Beans (1kg)" required />
+              </div>
+              <div class="field" style="width: 170px;">
+                <label for="ent-inv-method">Costing Method</label>
+                <select id="ent-inv-method">
+                  <option value="weighted_average">Weighted Average</option>
+                  <option value="fifo">FIFO</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="field field-grow">
+                <label for="ent-inv-asset-acc">Inventory Asset Account</label>
+                <select id="ent-inv-asset-acc" required></select>
+              </div>
+              <div class="field field-grow">
+                <label for="ent-inv-cogs-acc">COGS Expense Account</label>
+                <select id="ent-inv-cogs-acc" required></select>
+              </div>
+              <div class="field field-action">
+                <button type="submit" class="btn btn-primary" id="ent-inv-create-btn">+ Add Item</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Tab 3: Payroll Register & CSV Import -->
+      <div id="ent-panel-payroll" class="hidden">
+        <div class="period-section" style="padding-top: 0;">
+          <h3>Payroll Run History</h3>
+          <div class="table-wrap" style="margin-top: 8px;">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Pay Date</th>
+                  <th>Period</th>
+                  <th>Employees</th>
+                  <th class="num">Gross</th>
+                  <th class="num">Net Cash</th>
+                  <th class="num">Tax / Super</th>
+                  <th>Entry</th>
+                </tr>
+              </thead>
+              <tbody id="ent-payroll-tbody">
+                <tr><td colspan="7" class="empty-state">No payroll runs posted yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="period-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+          <h3>+ Record or Import Payroll Run (CSV)</h3>
+          <form id="ent-payroll-form" style="margin-top: 10px;" novalidate>
+            <div class="form-row">
+              <div class="field">
+                <label for="ent-pr-start">Period Start</label>
+                <input id="ent-pr-start" type="date" required />
+              </div>
+              <div class="field">
+                <label for="ent-pr-end">Period End</label>
+                <input id="ent-pr-end" type="date" required />
+              </div>
+              <div class="field">
+                <label for="ent-pr-paydate">Pay Date</label>
+                <input id="ent-pr-paydate" type="date" required />
+              </div>
+              <div class="field field-grow">
+                <label for="ent-pr-desc">Description</label>
+                <input id="ent-pr-desc" type="text" maxlength="200" placeholder="Fortnightly Payroll" />
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="field field-grow">
+                <label for="ent-pr-cash">Cash / Bank Account</label>
+                <select id="ent-pr-cash" required></select>
+              </div>
+              <div class="field field-grow">
+                <label for="ent-pr-wages">Wages Expense Account</label>
+                <select id="ent-pr-wages" required></select>
+              </div>
+              <div class="field field-grow">
+                <label for="ent-pr-tax-liab">Tax / Super Payable (Liability)</label>
+                <select id="ent-pr-tax-liab"></select>
+              </div>
+            </div>
+            <div class="field" style="margin-top: 8px;">
+              <label for="ent-pr-csv">Payroll CSV (<code>Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits</code>)</label>
+              <textarea
+                id="ent-pr-csv"
+                rows="3"
+                placeholder="Employee, Gross, Employer Tax, Tax Withheld, Super&#10;Jane Doe, 4000.00, 200.00, 800.00, 440.00"
+                style="width: 100%; font-family: ui-monospace, monospace; font-size: 12px; padding: 8px;"
+              ></textarea>
+            </div>
+            <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+              <button type="submit" class="btn btn-primary" id="ent-pr-submit-btn">+ Post Payroll Run</button>
             </div>
           </form>
         </div>

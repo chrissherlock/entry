@@ -55,6 +55,10 @@ const ACTION_META = {
   'ar.payment_receive': { label: 'Payment Received', badge: 'income' },
   'ar.credit_memo': { label: 'Credit Memo Issued', badge: 'liability' },
   'ar.bad_debt_adjust': { label: 'Bad Debt Adjusted', badge: 'equity' },
+  'enterprise.controls_update': { label: 'Controls Updated', badge: 'equity' },
+  'approval.approve': { label: '4-Eyes Approved', badge: 'income' },
+  'approval.reject': { label: '4-Eyes Rejected', badge: 'expense' },
+  'payroll.run_post': { label: 'Payroll Posted', badge: 'liability' },
 };
 
 const els = {
