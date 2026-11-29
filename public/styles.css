@@ -43,6 +43,57 @@ body {
   margin-bottom: 24px;
 }
 
+.security-banner {
+  background: #b91c1c;
+  color: #ffffff;
+  border-bottom: 1px solid #991b1b;
+  padding: 10px 0;
+}
+
+.security-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.security-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.security-banner-text svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.btn-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  background: #ffffff;
+  color: #991b1b;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.btn-banner:hover {
+  background: #fef2f2;
+}
+
 .topbar-inner {
   display: flex;
   align-items: center;

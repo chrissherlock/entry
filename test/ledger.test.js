@@ -530,10 +530,11 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   const auth = createAuth(db);
   assert.equal(auth.hasUsers(), true); // seeded with default admin account
 
-  // Default admin/admin account works out of the box
+  // Default admin/admin account works out of the box and is flagged with hasDefaultPassword
   const defaultAdminLogin = auth.login({ username: 'admin', password: 'admin' });
   assert.equal(defaultAdminLogin.user.username, 'admin');
   assert.equal(defaultAdminLogin.user.role, 'admin');
+  assert.equal(defaultAdminLogin.user.hasDefaultPassword, true);
   auth.logout(defaultAdminLogin.token);
 
   const reg = auth.register({
@@ -1299,6 +1300,17 @@ test('users can update their own display name and password without modifying use
     (err) => err instanceof LedgerError && err.status === 401
   );
   assert.equal(auth.login({ username: 'alex', password: 'newpassword123' }).user.username, 'alex');
+
+  // Default admin starts with hasDefaultPassword = true and clears it once changed
+  const adminLogin = auth.login({ username: 'admin', password: 'admin' });
+  assert.equal(adminLogin.user.hasDefaultPassword, true);
+  const changed = auth.changeMyPassword(
+    adminLogin.user.id,
+    { currentPassword: 'admin', newPassword: 'strong-new-admin-pass' },
+    adminLogin.token
+  );
+  assert.equal(changed.user.hasDefaultPassword, false);
+  assert.equal(auth.getSessionUser(adminLogin.token).hasDefaultPassword, false);
 
   db.close();
 });

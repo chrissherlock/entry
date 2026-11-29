@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { hashPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
@@ -195,6 +195,7 @@ function ensureAuthTables(db) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
       is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+      has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
       use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
       country TEXT NOT NULL DEFAULT 'INTL',
       timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -281,6 +282,18 @@ function ensureAuthTables(db) {
       "UPDATE users SET use_system_regional = 0 WHERE country != 'INTL' OR timezone != 'UTC';"
     );
   }
+  if (!colNames.has('has_default_password')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1));'
+    );
+    // One-time check on migration: flag default admin if password is still the default 'admin'
+    const existingAdmin = db
+      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
+      .get(DEFAULT_ADMIN_USERNAME);
+    if (existingAdmin && verifyPassword(DEFAULT_ADMIN_PASSWORD, existingAdmin.passwordHash)) {
+      db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
+    }
+  }
 
   // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later
   const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
@@ -299,7 +312,7 @@ function ensureAuthTables(db) {
   const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
   if (userCount === 0) {
     db.prepare(
-      "INSERT INTO users (username, display_name, password_hash, role, is_disabled, use_system_regional, timezone, created_at) VALUES (?, ?, ?, 'admin', 0, 1, ?, ?)"
+      "INSERT INTO users (username, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, ?, ?, 'admin', 0, 1, 1, ?, ?)"
     ).run(
       DEFAULT_ADMIN_USERNAME,
       'Administrator',

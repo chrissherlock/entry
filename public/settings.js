@@ -31,6 +31,8 @@ const els = {
   pageView: document.getElementById('settings-page-view'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
+  defaultPasswordBanner: document.getElementById('default-password-banner'),
+  bannerChangePasswordBtn: document.getElementById('banner-change-password-btn'),
   adminCogIndicator: document.getElementById('admin-cog-indicator'),
   logoutBtn: document.getElementById('logout-btn'),
   feedback: document.getElementById('settings-feedback'),
@@ -64,6 +66,7 @@ const els = {
   myDisplayName: document.getElementById('my-display-name'),
   myRoleBadge: document.getElementById('my-role-badge'),
   saveProfileBtn: document.getElementById('save-profile-btn'),
+  myPasswordCard: document.getElementById('my-password-card'),
   myPasswordForm: document.getElementById('my-password-form'),
   myCurrentPassword: document.getElementById('my-current-password'),
   myNewPassword: document.getElementById('my-new-password'),
@@ -151,8 +154,16 @@ async function api(url, options = {}) {
 
 /* ---------------- Tab Navigation ---------------- */
 
+function focusPasswordChangeCard() {
+  activateSettingsTab('my-settings');
+  els.myPasswordCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  els.myCurrentPassword?.focus();
+}
+
 function activateSettingsTab(tabName) {
-  const normalized = tabName === 'my-regional' ? 'my-settings' : tabName;
+  const focusPassword = tabName === 'my-settings-password';
+  const normalized =
+    tabName === 'my-regional' || tabName === 'my-settings-password' ? 'my-settings' : tabName;
   const allowed = isAdmin() ? ['system', 'users', 'audit', 'my-settings'] : ['my-settings'];
   const defaultTab = isAdmin() ? 'system' : 'my-settings';
   const target = allowed.includes(normalized) ? normalized : defaultTab;
@@ -167,6 +178,12 @@ function activateSettingsTab(tabName) {
   }
   if (window.location.hash !== `#${target}`) {
     history.replaceState(null, '', `#${target}`);
+  }
+  if (focusPassword) {
+    requestAnimationFrame(() => {
+      els.myPasswordCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      els.myCurrentPassword?.focus();
+    });
   }
 }
 
@@ -473,6 +490,10 @@ function renderHeaderAndRoleAccess() {
   els.tabBtnSystem.classList.toggle('hidden', !admin);
   els.tabBtnUsers.classList.toggle('hidden', !admin);
   els.tabBtnAudit.classList.toggle('hidden', !admin);
+  if (els.defaultPasswordBanner) {
+    const showWarning = admin && Boolean(currentUser.hasDefaultPassword);
+    els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
+  }
 
   els.myUsernameReadonly.value = currentUser.username || '';
   els.myDisplayName.value = currentUser.displayName || '';
@@ -482,6 +503,9 @@ function renderHeaderAndRoleAccess() {
 
 /* ---------------- Event Listeners ---------------- */
 
+els.bannerChangePasswordBtn?.addEventListener('click', focusPasswordChangeCard);
+
+// Tab & hash navigation
 for (const btn of els.tabs) {
   btn.addEventListener('click', () => activateSettingsTab(btn.dataset.settingsTab));
 }
@@ -604,10 +628,14 @@ els.myPasswordForm.addEventListener('submit', async (e) => {
   els.savePasswordBtn.disabled = true;
   els.savePasswordBtn.textContent = 'Updating...';
   try {
-    await api('/api/auth/me/password', {
+    const data = await api('/api/auth/me/password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     });
+    if (data.user) {
+      currentUser = data.user;
+      renderHeaderAndRoleAccess();
+    }
     els.myPasswordForm.reset();
     showFeedback('Password updated. Other active sessions have been signed out.', 'ok');
   } catch (err) {

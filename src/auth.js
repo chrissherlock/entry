@@ -115,6 +115,7 @@ function mapUser(row, sysSettings) {
     displayName: row.displayName || row.username,
     role: row.role || 'user',
     isDisabled: Boolean(row.isDisabled),
+    hasDefaultPassword: Boolean(row.hasDefaultPassword),
     useSystemRegional,
     country: effective.country || 'INTL',
     timezone: effective.timezone || DEFAULT_TIMEZONE,
@@ -187,6 +188,7 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      has_default_password AS hasDefaultPassword,
       use_system_regional AS useSystemRegional,
       country,
       timezone,
@@ -207,6 +209,7 @@ export function createAuth(db) {
       password_hash AS passwordHash,
       role,
       is_disabled AS isDisabled,
+      has_default_password AS hasDefaultPassword,
       use_system_regional AS useSystemRegional,
       country,
       timezone,
@@ -226,6 +229,7 @@ export function createAuth(db) {
       display_name AS displayName,
       role,
       is_disabled AS isDisabled,
+      has_default_password AS hasDefaultPassword,
       use_system_regional AS useSystemRegional,
       country,
       timezone,
@@ -247,6 +251,7 @@ export function createAuth(db) {
       u.display_name AS displayName,
       u.role,
       u.is_disabled AS isDisabled,
+      u.has_default_password AS hasDefaultPassword,
       u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
@@ -470,7 +475,7 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, display_name = ?, role = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextDisplayName,
@@ -692,7 +697,10 @@ export function createAuth(db) {
     const nextHash = hashPassword(newPassword);
     db.exec('BEGIN IMMEDIATE;');
     try {
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(nextHash, id);
+      db.prepare('UPDATE users SET password_hash = ?, has_default_password = 0 WHERE id = ?').run(
+        nextHash,
+        id
+      );
       if (currentRawToken) {
         db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(
           id,
@@ -705,7 +713,7 @@ export function createAuth(db) {
       throw err;
     }
 
-    return { ok: true };
+    return { ok: true, user: resolveUserRow(selectUserById.get(id)) };
   }
 
   return {

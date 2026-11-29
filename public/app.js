@@ -74,6 +74,7 @@ const els = {
   authPassword: document.getElementById('auth-password'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
+  defaultPasswordBanner: document.getElementById('default-password-banner'),
   settingsBtn: document.getElementById('settings-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
@@ -236,6 +237,10 @@ function renderUserControls() {
   const isAdmin = state.user?.role === 'admin';
   if (els.settingsBtn) {
     els.settingsBtn.classList.toggle('hidden', !isAdmin);
+  }
+  if (els.defaultPasswordBanner) {
+    const showWarning = isAdmin && Boolean(state.user?.hasDefaultPassword);
+    els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
   }
 }
 

@@ -39,6 +39,7 @@ const els = {
   pageView: document.getElementById('wizard-page-view'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
+  defaultPasswordBanner: document.getElementById('default-password-banner'),
   settingsBtn: document.getElementById('settings-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   feedback: document.getElementById('wizard-feedback'),
@@ -834,6 +835,10 @@ async function bootstrap() {
     els.userTz.textContent = tz;
     if (els.settingsBtn) {
       els.settingsBtn.classList.toggle('hidden', currentUser.role !== 'admin');
+    }
+    if (els.defaultPasswordBanner) {
+      const showWarning = currentUser.role === 'admin' && Boolean(currentUser.hasDefaultPassword);
+      els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
     }
 
     const today = todayInZone(tz);
