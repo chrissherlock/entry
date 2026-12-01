@@ -400,6 +400,48 @@ function renderSetupBreadcrumbs(activeId, doneSet = null) {
 }
 
 function renderSignedOutSetupStage() {
+  const awaitingMatthew =
+    Boolean(existingMazoSystem) &&
+    sessionStorage.getItem('entry_tut_awaiting_matthew') === '1';
+
+  if (awaitingMatthew) {
+    els.stageCard.innerHTML = `
+      ${renderSetupBreadcrumbs('0.5')}
+      <div class="tut-month-header">
+        <div>
+          <span class="tut-month-kicker">Setup · Step 0.5 of 5 · Sign In as Business Owner</span>
+          <h3 style="margin: 4px 0 0 0;">Sign In as Matthew Sherlock (<code>matthew</code>)</h3>
+        </div>
+      </div>
+      <div class="tut-left-two-stack">
+        <div class="tut-story-box">
+          <div class="tut-box-label">Handover Complete — Now Sign In as Matthew!</div>
+          <p style="margin: 0;">
+            You've signed out of the local Admin account. Now sign into <strong>${escapeHtml(existingMazoSystem.name)}</strong> as <strong>Matthew Sherlock (Business Owner)</strong> to set up Mazo Resells' 44-account Australian Chart of Accounts and begin Month 1!
+          </p>
+        </div>
+        <div class="tut-concept-box">
+          <div class="tut-box-label">Matthew's Login Credentials</div>
+          <p style="margin: 0;">
+            <strong>Username:</strong> <code>matthew</code><br/>
+            <strong>Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose in Step 0.4)</em>
+          </p>
+        </div>
+      </div>
+      <ol class="tut-setup-checklist">
+        <li>In the right pane, make sure the <strong>Bookkeeping System</strong> tab is selected.</li>
+        <li>Select <strong>${escapeHtml(existingMazoSystem.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
+        <li>Enter <strong>Username:</strong> <code>matthew</code> and Matthew's password, then click <strong>Sign In to System</strong>!</li>
+      </ol>
+      <div class="actions">
+        <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
+          I've Signed In as Matthew — Check Now
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   if (existingMazoSystem) {
     els.stageCard.innerHTML = `
       ${renderSetupBreadcrumbs('0.3')}
@@ -827,12 +869,17 @@ function renderAll() {
       refreshAuthAndTutorial();
       return;
     }
+    const awaitingMatthew =
+      Boolean(existingMazoSystem) &&
+      sessionStorage.getItem('entry_tut_awaiting_matthew') === '1';
     els.progressText.textContent =
       viewingPhase === 'background'
         ? 'Background · Meet Matthew'
-        : existingMazoSystem
-          ? 'Step 0.3 · Sign Into Mazo Resells'
-          : 'Step 0.1 · Sign In';
+        : awaitingMatthew
+          ? 'Step 0.5 · Sign In as Matthew'
+          : existingMazoSystem
+            ? 'Step 0.3 · Sign Into Mazo Resells'
+            : 'Step 0.1 · Sign In';
     els.progressFill.style.width = '0%';
     els.controlsBar?.classList.add('hidden');
     renderBadges();
@@ -941,6 +988,9 @@ async function handleRunSetupStep(stepId, { skip = false, verifyOnly = false } =
       body: JSON.stringify({ stepId, skip, verifyOnly }),
     });
     tutorial = data.tutorial;
+    if (stepId === '0.4' && String(currentUser?.username || '').toLowerCase() !== 'matthew') {
+      sessionStorage.setItem('entry_tut_awaiting_matthew', '1');
+    }
     if (data.state?.accounts) {
       ledgerAccounts = data.state.accounts;
     }
@@ -1269,6 +1319,9 @@ async function refreshAuthAndTutorial() {
     }
     currentUser = me.user;
     authMode = 'tutorial';
+    if (String(me.user?.username || '').toLowerCase() === 'matthew') {
+      sessionStorage.removeItem('entry_tut_awaiting_matthew');
+    }
     const data = await api('/api/tutorial/mazo/state');
     tutorial = data.tutorial;
 
@@ -1437,6 +1490,7 @@ els.stageCard?.addEventListener('click', async (e) => {
 
   if (e.target.closest('#tut-switch-to-matthew-btn')) {
     try {
+      sessionStorage.setItem('entry_tut_awaiting_matthew', '1');
       await api('/api/auth/logout', { method: 'POST' });
       navigateFrame('/');
       await refreshAuthAndTutorial();
