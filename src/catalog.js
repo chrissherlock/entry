@@ -144,6 +144,112 @@ export function createZipBuffer(entries) {
   return Buffer.concat([...localChunks, centralDir, eocd]);
 }
 
+/**
+ * Pure-Node PKZIP 2.0 archive parser (zero external dependencies).
+ * Validates EOCD, Central Directory, Local File Headers, and CRC-32 checksums.
+ * Returns Map<normalizedPath, Buffer> of file entries (directories omitted).
+ */
+export function parseZipBuffer(buf, { maxTotalBytes = 250 * 1024 * 1024, maxEntries = 10000 } = {}) {
+  if (!Buffer.isBuffer(buf) || buf.length < 22) {
+    throw new LedgerError('Invalid or empty .zip backup file.', 400);
+  }
+  const minOffset = Math.max(0, buf.length - 65557);
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= minOffset; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new LedgerError('Uploaded file is not a valid PKZIP (.zip) archive.', 400);
+  }
+
+  const entryCount = buf.readUInt16LE(eocdOffset + 10);
+  const centralSize = buf.readUInt32LE(eocdOffset + 12);
+  const centralOffset = buf.readUInt32LE(eocdOffset + 16);
+  if (entryCount > maxEntries) {
+    throw new LedgerError(`Backup archive contains too many files (${entryCount}).`, 400);
+  }
+  if (centralOffset + centralSize > eocdOffset) {
+    throw new LedgerError('Corrupt .zip archive (central directory out of bounds).', 400);
+  }
+
+  const files = new Map();
+  let cursor = centralOffset;
+  let totalUncompressed = 0;
+
+  for (let i = 0; i < entryCount; i++) {
+    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new LedgerError('Corrupt .zip archive (invalid central directory header).', 400);
+    }
+    const method = buf.readUInt16LE(cursor + 10);
+    const expectedCrc = buf.readUInt32LE(cursor + 16);
+    const compSize = buf.readUInt32LE(cursor + 20);
+    const uncompSize = buf.readUInt32LE(cursor + 24);
+    const nameLen = buf.readUInt16LE(cursor + 28);
+    const extraLen = buf.readUInt16LE(cursor + 30);
+    const commentLen = buf.readUInt16LE(cursor + 32);
+    const localHeaderOffset = buf.readUInt32LE(cursor + 42);
+
+    const rawName = buf
+      .subarray(cursor + 46, cursor + 46 + nameLen)
+      .toString('utf8')
+      .replace(/\\/g, '/');
+    cursor += 46 + nameLen + extraLen + commentLen;
+
+    if (!rawName || rawName.endsWith('/') || rawName.startsWith('__MACOSX/')) continue;
+
+    const normalized = path.posix.normalize(rawName);
+    if (
+      normalized.startsWith('/') ||
+      normalized === '..' ||
+      normalized.startsWith('../') ||
+      normalized.includes('\0')
+    ) {
+      throw new LedgerError(`Unsafe path in backup archive: "${rawName}".`, 400);
+    }
+
+    if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new LedgerError('Corrupt .zip archive (invalid local file header).', 400);
+    }
+    const localNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > buf.length) {
+      throw new LedgerError('Corrupt .zip archive (truncated file data).', 400);
+    }
+
+    totalUncompressed += uncompSize;
+    if (totalUncompressed > maxTotalBytes) {
+      throw new LedgerError('Backup archive exceeds the maximum allowed uncompressed size.', 413);
+    }
+
+    const compSlice = buf.subarray(dataStart, dataEnd);
+    let fileData;
+    if (method === 0) {
+      fileData = Buffer.from(compSlice);
+    } else if (method === 8) {
+      try {
+        fileData = zlib.inflateRawSync(compSlice);
+      } catch {
+        throw new LedgerError(`Corrupt compressed entry "${normalized}" in .zip archive.`, 400);
+      }
+    } else {
+      throw new LedgerError(`Unsupported ZIP compression method (${method}) for "${normalized}".`, 400);
+    }
+
+    if (crc32(fileData) !== expectedCrc) {
+      throw new LedgerError(`Checksum mismatch for "${normalized}" — backup archive may be corrupted.`, 400);
+    }
+
+    files.set(normalized, fileData);
+  }
+
+  return files;
+}
+
 function collectDirectoryEntries(dirPath, zipPrefix) {
   const out = [];
   if (!fs.existsSync(dirPath)) return out;
@@ -1096,6 +1202,211 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
+  function restoreSystemFromZip(
+    zipBuffer,
+    { nameOverride = '', overwriteSystemId = null } = {},
+    actorUsername = 'admin'
+  ) {
+    const entries = parseZipBuffer(zipBuffer);
+
+    // Find the SQLite .db file (top-level or inside a single folder)
+    const dbEntryList = [...entries.entries()].filter(
+      ([name]) => name.toLowerCase().endsWith('.db') && !name.startsWith('attachments/')
+    );
+    if (dbEntryList.length === 0) {
+      throw new LedgerError('No SQLite (.db) database file found inside this .zip backup.', 400);
+    }
+    if (dbEntryList.length > 1) {
+      throw new LedgerError('Backup .zip contains multiple .db files — expected a single system database.', 400);
+    }
+    const [, dbBytes] = dbEntryList[0];
+    const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
+    if (dbBytes.length < 100 || !dbBytes.subarray(0, 16).equals(SQLITE_MAGIC)) {
+      throw new LedgerError('The .db file inside the backup is not a valid SQLite 3 database.', 400);
+    }
+
+    // Optional manifest.json
+    let manifest = null;
+    const manifestBytes = entries.get('manifest.json');
+    if (manifestBytes) {
+      try {
+        manifest = JSON.parse(manifestBytes.toString('utf8'));
+      } catch {
+        manifest = null;
+      }
+    }
+
+    // Collect attachments/* entries
+    const attachmentFiles = [];
+    for (const [entryPath, data] of entries.entries()) {
+      if (entryPath.startsWith('attachments/') && entryPath.length > 'attachments/'.length) {
+        const relPath = entryPath.slice('attachments/'.length);
+        if (!relPath || relPath.startsWith('/') || relPath.includes('..')) continue;
+        attachmentFiles.push({ relPath, data });
+      }
+    }
+
+    // Validate the SQLite DB in a temp directory first (runs any newer schema migrations safely)
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-check-'));
+    const tmpDbPath = path.join(tmpDir, 'restore.db');
+    let validatedLedgerMeta = null;
+    try {
+      fs.writeFileSync(tmpDbPath, dbBytes);
+      const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments') });
+      try {
+        const row = checkDb
+          .prepare(
+            `SELECT id, name, currency, fiscal_year_start AS fiscalYearStart,
+                    fiscal_year_end AS fiscalYearEnd, accounting_method AS accountingMethod,
+                    description
+             FROM ledgers ORDER BY id ASC LIMIT 1`
+          )
+          .get();
+        if (!row) {
+          throw new LedgerError('Backup database does not contain a valid Entry bookkeeping ledger.', 400);
+        }
+        validatedLedgerMeta = row;
+      } finally {
+        checkDb.close();
+      }
+    } catch (err) {
+      if (err instanceof LedgerError) throw err;
+      throw new LedgerError(`Backup database failed validation: ${err.message}`, 400);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    const writeAttachments = (targetAttachmentsDir) => {
+      fs.rmSync(targetAttachmentsDir, { recursive: true, force: true });
+      fs.mkdirSync(targetAttachmentsDir, { recursive: true });
+      for (const att of attachmentFiles) {
+        const dest = path.resolve(targetAttachmentsDir, att.relPath);
+        const rootPrefix = `${path.resolve(targetAttachmentsDir)}${path.sep}`;
+        if (!dest.startsWith(rootPrefix)) continue;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, att.data);
+      }
+    };
+
+    // Mode A: Overwrite an existing system (with automatic .pre-restore.bak safety copy)
+    if (overwriteSystemId !== null && overwriteSystemId !== undefined && String(overwriteSystemId) !== '') {
+      const target = getSystemById(overwriteSystemId);
+      if (!target) {
+        throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
+      }
+      closeSystemContext(target.slug);
+      const { dbPath, attachmentsDir } = getSystemPaths(target);
+      if (fs.existsSync(dbPath)) {
+        const bakPath = `${dbPath}.pre-restore-${Date.now()}.bak`;
+        fs.copyFileSync(dbPath, bakPath);
+      }
+      fs.rmSync(`${dbPath}-wal`, { force: true });
+      fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.writeFileSync(dbPath, dbBytes);
+      writeAttachments(attachmentsDir);
+
+      // Re-open to run any migrations & update catalog metadata
+      const ctx = getSystemContext(target.slug);
+      const ledgerMeta = ctx.ledger.resolveLedger(1);
+      catalogDb
+        .prepare(
+          `UPDATE systems
+           SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
+               description = ?, is_archived = 0
+           WHERE id = ?`
+        )
+        .run(
+          ledgerMeta.currency || target.currency,
+          ledgerMeta.accountingMethod || target.accountingMethod,
+          ledgerMeta.fiscalYearStart || target.fiscalYearStart,
+          ledgerMeta.fiscalYearEnd || target.fiscalYearEnd,
+          ledgerMeta.description || target.description,
+          target.id
+        );
+
+      const updated = getSystemById(target.id);
+      recordCatalogAudit(actorUsername, 'system.restore_overwrite', updated.slug, updated.name, {
+        attachmentsRestored: attachmentFiles.length,
+        sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+      });
+      return {
+        system: updated,
+        attachmentsRestored: attachmentFiles.length,
+        mode: 'overwrite',
+      };
+    }
+
+    // Mode B: Restore as a brand-new isolated bookkeeping system (default, safest)
+    const rawDesiredName =
+      String(nameOverride || '').trim() ||
+      String(manifest?.system?.name || '').trim() ||
+      String(validatedLedgerMeta.name || '').trim() ||
+      'Restored System';
+
+    let finalName = rawDesiredName.slice(0, 80);
+    if (catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(finalName)) {
+      const base = rawDesiredName.slice(0, 65);
+      finalName = `${base} (Restored)`;
+      let n = 2;
+      while (catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(finalName)) {
+        finalName = `${base} (Restored ${n})`;
+        n++;
+      }
+    }
+
+    const slug = generateUniqueSlug(finalName);
+    const dbFilename = `${slug}.db`;
+    const attachmentsDirname = path.join(slug, 'attachments');
+    const dbPath = path.join(systemsDir, dbFilename);
+    const attachmentsDir = path.join(systemsDir, attachmentsDirname);
+
+    try {
+      fs.writeFileSync(dbPath, dbBytes);
+      writeAttachments(attachmentsDir);
+
+      // Open restored DB, ensure migrations, and sync ledger #1's name with finalName
+      const db = createDatabase(dbPath, { attachmentsDir });
+      try {
+        db.prepare('UPDATE ledgers SET name = ? WHERE id = 1').run(finalName);
+      } finally {
+        db.close();
+      }
+
+      const registered = registerExistingSystemFile({
+        slug,
+        name: finalName,
+        dbFilename,
+        attachmentsDirname,
+        currency: validatedLedgerMeta.currency || manifest?.system?.currency || DEFAULT_CURRENCY,
+        accountingMethod:
+          validatedLedgerMeta.accountingMethod || manifest?.system?.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
+        fiscalYearStart: validatedLedgerMeta.fiscalYearStart || manifest?.system?.fiscalYearStart || '',
+        fiscalYearEnd: validatedLedgerMeta.fiscalYearEnd || manifest?.system?.fiscalYearEnd || '',
+        description: validatedLedgerMeta.description || '',
+        isArchived: false,
+        isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
+      });
+
+      recordCatalogAudit(actorUsername, 'system.restore', registered.slug, registered.name, {
+        attachmentsRestored: attachmentFiles.length,
+        sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+      });
+
+      return {
+        system: registered,
+        attachmentsRestored: attachmentFiles.length,
+        mode: 'new',
+      };
+    } catch (err) {
+      closeSystemContext(slug);
+      fs.rmSync(dbPath, { force: true });
+      fs.rmSync(`${dbPath}-wal`, { force: true });
+      fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      throw err;
+    }
+  }
+
   function ensureDefaultSystemExists() {
     const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
     if (count === 0 && !options.skipDefaultSystem) {
@@ -1148,6 +1459,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     setSystemArchived,
     deleteSystem,
     backupSystemDatabase,
+    restoreSystemFromZip,
     closeAll,
   };
 }

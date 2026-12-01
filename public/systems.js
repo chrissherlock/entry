@@ -21,6 +21,13 @@ const els = {
   searchInput: document.getElementById('sys-search-input'),
   countLabel: document.getElementById('sys-count-label'),
   tbody: document.getElementById('sys-table-tbody'),
+  // Restore from .zip
+  restoreForm: document.getElementById('sys-restore-form'),
+  restoreFile: document.getElementById('sys-restore-file'),
+  restoreTarget: document.getElementById('sys-restore-target'),
+  restoreNameWrap: document.getElementById('sys-restore-name-wrap'),
+  restoreName: document.getElementById('sys-restore-name'),
+  restoreBtn: document.getElementById('sys-restore-btn'),
   // Admins tab
   createAdminForm: document.getElementById('cat-create-admin-form'),
   newUsername: document.getElementById('cat-new-username'),
@@ -173,6 +180,23 @@ function renderSystemsTable() {
       `;
     })
     .join('');
+
+  if (els.restoreTarget) {
+    const prev = els.restoreTarget.value;
+    els.restoreTarget.innerHTML = [
+      '<option value="">Restore as a new system (recommended)</option>',
+      ...systemsList.map(
+        (s) =>
+          `<option value="${s.id}">Overwrite existing: ${escapeHtml(s.name)} (${escapeHtml(s.dbFilename)})</option>`
+      ),
+    ].join('');
+    if (prev && systemsList.some((s) => String(s.id) === String(prev))) {
+      els.restoreTarget.value = prev;
+    }
+    if (els.restoreNameWrap) {
+      els.restoreNameWrap.classList.toggle('hidden', Boolean(els.restoreTarget.value));
+    }
+  }
 }
 
 function renderAdminsTable() {
@@ -377,6 +401,69 @@ els.defaultsForm?.addEventListener('submit', async (e) => {
     showFeedback('Global defaults saved for all newly created systems.', 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
+  }
+});
+
+els.restoreTarget?.addEventListener('change', () => {
+  els.restoreNameWrap?.classList.toggle('hidden', Boolean(els.restoreTarget.value));
+});
+
+els.restoreForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const file = els.restoreFile?.files?.[0];
+  if (!file) {
+    showFeedback('Select a .zip backup file to restore.', 'err');
+    return;
+  }
+  const overwriteId = els.restoreTarget?.value || '';
+  const nameOverride = els.restoreName?.value.trim() || '';
+  if (overwriteId) {
+    const targetSys = systemsList.find((s) => String(s.id) === String(overwriteId));
+    const confirmed = window.confirm(
+      `Overwrite "${targetSys?.name || 'selected system'}" with "${file.name}"?\n\nA safety .pre-restore.bak copy of its current database will be kept on disk.`
+    );
+    if (!confirmed) return;
+  }
+
+  const params = new URLSearchParams();
+  if (overwriteId) params.set('overwriteSystemId', overwriteId);
+  else if (nameOverride) params.set('name', nameOverride);
+
+  if (els.restoreBtn) {
+    els.restoreBtn.disabled = true;
+    els.restoreBtn.textContent = 'Restoring...';
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const url = `/api/catalog/systems/restore${params.toString() ? `?${params.toString()}` : ''}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/zip' },
+      body: buf,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Restore failed (${res.status})`);
+    }
+    systemsList = data.systems || systemsList;
+    els.restoreForm.reset();
+    renderSystems();
+    const attText =
+      data.attachmentsRestored > 0
+        ? ` + ${data.attachmentsRestored} attachment${data.attachmentsRestored === 1 ? '' : 's'}`
+        : '';
+    showFeedback(
+      `${data.mode === 'overwrite' ? 'Overwrote' : 'Restored'} "${data.system.name}" (${data.system.dbFilename}${attText}).`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    if (els.restoreBtn) {
+      els.restoreBtn.disabled = false;
+      els.restoreBtn.textContent = 'Restore from .zip';
+    }
   }
 });
 

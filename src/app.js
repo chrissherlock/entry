@@ -73,6 +73,7 @@ export function createApp(dbOrCatalog) {
     if (
       /^\/api\/journal-entries\/\d+\/attachments(?:\/|$)/.test(req.path) ||
       req.path === '/api/ocr/receipt' ||
+      req.path === '/api/catalog/systems/restore' ||
       /^\/api\/reconciliations\/\d+\/import(?:\/|$)/.test(req.path)
     ) {
       next();
@@ -525,6 +526,32 @@ export function createApp(dbOrCatalog) {
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
   });
+
+  app.post(
+    '/api/catalog/systems/restore',
+    requireCatalogAuth,
+    express.raw({ type: '*/*', limit: '100mb' }),
+    (req, res) => {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        throw new LedgerError('Upload a valid .zip backup file.', 400);
+      }
+      const nameOverride = typeof req.query.name === 'string' ? req.query.name : '';
+      const overwriteSystemId =
+        typeof req.query.overwriteSystemId === 'string' && req.query.overwriteSystemId.trim()
+          ? Number(req.query.overwriteSystemId)
+          : null;
+      const result = catalog.restoreSystemFromZip(
+        req.body,
+        { nameOverride, overwriteSystemId },
+        req.catalogUser.username
+      );
+      res.status(201).json({
+        ok: true,
+        ...result,
+        systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      });
+    }
+  );
 
   app.get('/api/catalog/settings', requireCatalogAuth, (_req, res) => {
     res.json({ settings: catalog.getCatalogSettings() });
