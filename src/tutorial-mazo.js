@@ -2,6 +2,25 @@ export const MAZO_TUTORIAL_KEY = 'mazo_resells_y1';
 export const MAZO_FISCAL_YEAR_START = '2026-07-01';
 export const MAZO_FISCAL_YEAR_END = '2027-06-30';
 
+export const MAZO_BACKGROUND = {
+  businessName: 'Mazo Resells',
+  founderName: 'Matthew Sherlock',
+  location: 'Australia (AUD · FY 1 Jul 2026 – 30 Jun 2027)',
+  tagline: 'Sneakers, Streetwear & Vintage Clothing — Built the Right Way From Day 1',
+  founderBio:
+    'Matthew Sherlock is a young Australian entrepreneur full of vim and vigour. He has a great eye for rare sneakers, hype streetwear, and vintage clothing, and the drive to turn his passion into a real business. Like most first-time founders, Matthew is starting out with very little formal accounting experience — but he is determined to break into the reselling industry the right way: clean books, honest GST reporting, real profit tracking, and zero guesswork.',
+  businessRundown:
+    'Mazo Resells starts solo in Matthew\'s bedroom with $10,000 of personal savings, an $8,000 startup loan from his parents, an ABN with GST registration, a DSLR photography rig, UV counterfeit-detection lights, and a Shopify storefront. Over 12 action-packed months, you\'ll guide Mazo Resells through its first online sneaker drop, Japanese streetwear imports, surviving real operational setbacks (counterfeit traps, water-damaged boxes, a bankrupt B2B client, and a chargeback), going viral on TikTok & Instagram, running a Sneakerland convention booth with consignment sales, hiring his first employees (Chloe and Liam), and opening Mazo Resells\' first physical retail boutique!',
+  highlights: [
+    'Separate personal money from business money (Owner\'s Capital vs. Owner\'s Drawings)',
+    'Master Australian GST (GST Collected, GST Paid Clearing, and quarterly BAS refunds)',
+    'Track real Inventory, Landed Import Costs, COGS, and inventory write-downs',
+    'Handle agency Consignment sales, VIP Pre-Order liabilities, and Bad Debt write-offs',
+    'Run real Australian payroll (PAYG Withholding, 11.5% Superannuation & Annual Leave)',
+    'Learn the golden rule of business finance: why Profit does NOT equal Cash',
+  ],
+};
+
 export const MAZO_SETUP_STEPS = [
   {
     id: '0.1',
