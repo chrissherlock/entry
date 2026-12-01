@@ -78,6 +78,10 @@ export function createApp(db) {
     res.sendFile(path.join(PUBLIC_DIR, 'new-system.html'));
   });
 
+  app.get('/systems', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'systems.html'));
+  });
+
   app.get('/settings', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });

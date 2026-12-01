@@ -90,6 +90,7 @@ const els = {
   authUsername: document.getElementById('auth-username'),
   authPassword: document.getElementById('auth-password'),
   authSystem: document.getElementById('auth-system'),
+  authAdminSystemsBtn: document.getElementById('auth-admin-systems-btn'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
   defaultPasswordBanner: document.getElementById('default-password-banner'),
@@ -376,6 +377,8 @@ async function api(url, options = {}) {
   return data;
 }
 
+const SYSTEM_ADMIN_LOGIN_VALUE = '__admin_systems__';
+
 async function loadLoginSystems() {
   if (!els.authSystem) return;
   try {
@@ -383,19 +386,29 @@ async function loadLoginSystems() {
     if (!res.ok) return;
     const data = await res.json();
     const systems = Array.isArray(data.systems) ? data.systems : [];
-    const prevValue = els.authSystem.value;
+    const params = new URLSearchParams(window.location.search);
+    const prevValue =
+      els.authSystem.value || (params.get('mode') === 'systems' ? SYSTEM_ADMIN_LOGIN_VALUE : '');
     const options = [
       '<option value="">Auto (first available system)</option>',
       ...systems.map(
         (s) =>
           `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
       ),
+      `<option value="${SYSTEM_ADMIN_LOGIN_VALUE}">System Administration Only (Manage Systems)</option>`,
     ];
     els.authSystem.innerHTML = options.join('');
-    if (prevValue && systems.some((s) => String(s.id) === String(prevValue))) {
+    if (
+      prevValue === SYSTEM_ADMIN_LOGIN_VALUE ||
+      (prevValue && systems.some((s) => String(s.id) === String(prevValue)))
+    ) {
       els.authSystem.value = prevValue;
     } else {
       els.authSystem.value = '';
+    }
+    if (els.authSystem.value === SYSTEM_ADMIN_LOGIN_VALUE && els.authHint) {
+      els.authHint.textContent =
+        'Sign in with an Administrator account to create, archive, restore, or delete bookkeeping systems.';
     }
   } catch {
     // keep default Auto option if offline/unavailable
@@ -3914,7 +3927,10 @@ els.authForm.addEventListener('submit', async (e) => {
 
   const username = els.authUsername.value.trim();
   const password = els.authPassword.value;
-  const selectedLedgerId = els.authSystem?.value ? Number(els.authSystem.value) : undefined;
+  const rawSystemVal = els.authSystem?.value || '';
+  const isSystemAdminOnly = rawSystemVal === SYSTEM_ADMIN_LOGIN_VALUE;
+  const selectedLedgerId =
+    !isSystemAdminOnly && rawSystemVal ? Number(rawSystemVal) : undefined;
 
   try {
     const payload = { username, password };
@@ -3925,6 +3941,24 @@ els.authForm.addEventListener('submit', async (e) => {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+
+    if (isSystemAdminOnly) {
+      const perms = Array.isArray(res.user?.permissions) ? res.user.permissions : [];
+      const canAdminSystems =
+        perms.includes('settings.system') ||
+        perms.includes('systems.create') ||
+        perms.includes('systems.delete');
+      if (!canAdminSystems) {
+        await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+        els.authError.textContent =
+          'Administrator permissions are required for System Administration Only.';
+        els.authError.classList.remove('hidden');
+        return;
+      }
+      window.location.assign('/systems');
+      return;
+    }
+
     state.user = res.user;
     if (res.activeLedgerId) {
       persistActiveLedger(res.activeLedgerId);
@@ -3942,6 +3976,24 @@ els.authForm.addEventListener('submit', async (e) => {
     els.authError.textContent = err.message;
     els.authError.classList.remove('hidden');
   }
+});
+
+els.authAdminSystemsBtn?.addEventListener('click', () => {
+  if (els.authSystem) {
+    if (![...els.authSystem.options].some((o) => o.value === SYSTEM_ADMIN_LOGIN_VALUE)) {
+      els.authSystem.insertAdjacentHTML(
+        'beforeend',
+        `<option value="${SYSTEM_ADMIN_LOGIN_VALUE}">System Administration Only (Manage Systems)</option>`
+      );
+    }
+    els.authSystem.value = SYSTEM_ADMIN_LOGIN_VALUE;
+  }
+  if (els.authHint) {
+    els.authHint.textContent =
+      'Sign in with an Administrator account to create, archive, restore, or delete bookkeeping systems.';
+  }
+  els.authError?.classList.add('hidden');
+  els.authUsername?.focus();
 });
 
 els.logoutBtn.addEventListener('click', async () => {

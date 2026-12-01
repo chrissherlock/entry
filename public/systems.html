@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>System Administration — Entry</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="systems-page-view" class="hidden">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">⇄</span>
+            <div>
+              <h1>Entry — System Administration</h1>
+              <p class="subtitle">Create, archive, restore, or delete bookkeeping systems</p>
+            </div>
+          </div>
+          <div class="topbar-controls">
+            <div class="user-menu">
+              <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
+                <span id="sys-user-name" class="user-name"></span>
+                <span id="sys-user-role" class="tz-pill"></span>
+              </a>
+              <a href="/settings#users" class="btn btn-ghost btn-sm" id="sys-users-link">Users &amp; Permissions</a>
+              <a href="/" class="btn btn-ghost btn-sm">Open Books</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="sys-logout-btn">Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="container" style="padding-top: 24px; padding-bottom: 48px;">
+        <div id="sys-feedback" class="toast hidden" role="status" style="margin-bottom: 16px;"></div>
+
+        <section id="sys-forbidden-card" class="card hidden">
+          <h2>Administrator Permission Required</h2>
+          <p class="muted">
+            Your account does not have permission to administer bookkeeping systems. Sign in with an Administrator account or return to your books.
+          </p>
+          <div class="actions" style="margin-top: 14px;">
+            <a href="/" class="btn btn-primary btn-sm">Return to Books</a>
+          </div>
+        </section>
+
+        <section id="sys-admin-card" class="card hidden">
+          <div class="card-header">
+            <div>
+              <h2>Bookkeeping Systems</h2>
+              <p class="muted">
+                Archive older systems to hide them from the login and switcher lists while preserving their history, or permanently delete unused systems.
+              </p>
+            </div>
+            <a href="/systems/new" class="btn btn-primary btn-sm" id="sys-new-btn">
+              + New System
+            </a>
+          </div>
+
+          <div class="form-row" style="margin-bottom: 14px; align-items: center;">
+            <div class="segmented" role="group" aria-label="Filter systems">
+              <button type="button" class="seg-btn active" data-sys-filter="all">All</button>
+              <button type="button" class="seg-btn" data-sys-filter="active">Active</button>
+              <button type="button" class="seg-btn" data-sys-filter="archived">Archived</button>
+            </div>
+            <div class="field field-grow" style="margin-bottom: 0; max-width: 320px;">
+              <label for="sys-search-input" class="sr-only">Search systems</label>
+              <input
+                id="sys-search-input"
+                type="search"
+                placeholder="Filter by system name or currency..."
+              />
+            </div>
+            <span id="sys-count-label" class="muted code" style="margin-left: auto;"></span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>System Name</th>
+                  <th>Currency</th>
+                  <th>Method</th>
+                  <th>Fiscal Year</th>
+                  <th>Status</th>
+                  <th class="num">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="sys-table-tbody">
+                <tr><td colspan="6" class="empty-state">Loading bookkeeping systems...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/systems.js"></script>
+  </body>
+</html>
