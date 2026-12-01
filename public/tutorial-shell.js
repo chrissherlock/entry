@@ -950,10 +950,10 @@ async function refreshAuthAndTutorial() {
             </p>
           </div>
           <ol class="tut-setup-checklist">
-            <li><strong>Name:</strong> <code>Tutorial: Mazo Resells (Year 1)</code> (or <code>Mazo Resells</code>)</li>
-            <li><strong>Currency:</strong> <code>AUD</code> · <strong>Method:</strong> <code>Accrual</code> · <strong>Fiscal Year:</strong> <code>2026-07-01</code> to <code>2027-06-30</code></li>
-            <li><strong>System Admin Account:</strong> Choose a username (e.g. <code>admin</code>) and <strong>your own password</strong> for this new system. <em>(Each database has its own independent users — this does NOT change your Catalog Admin password!)</em></li>
-            <li>Click <strong>Create Bookkeeping System</strong> in the right pane — this tutorial will automatically advance to Step 0.3!</li>
+            <li><strong>Step 1 (System Details):</strong> Enter <strong>Name:</strong> <code>Tutorial: Mazo Resells (Year 1)</code> (or <code>Mazo Resells</code>), <strong>Currency:</strong> <code>AUD</code>, <strong>Method:</strong> <code>Accrual</code>, <strong>Fiscal Year:</strong> <code>2026-07-01</code> to <code>2027-06-30</code>, and choose a <strong>System Admin username &amp; password</strong> for this new system <em>(this does NOT change your Catalog Admin password)</em>. Then click <strong>Next: Chart of Accounts &rarr;</strong>.</li>
+            <li><strong>Step 2 (Chart of Accounts):</strong> Leave the starter accounts as-is (we'll load all 44 Australian accounts in Step 0.4) and click <strong>Next: Opening Balances &rarr;</strong>.</li>
+            <li><strong>Step 3 (Opening Balances):</strong> Leave all opening balances at <code>$0.00</code> (Matthew starts fresh on 1 July!) and click <strong>Next: Review &amp; Create &rarr;</strong>.</li>
+            <li><strong>Step 4 (Review &amp; Create):</strong> Click <strong>Create Bookkeeping System</strong> in the right pane — this tutorial will automatically advance to Step 0.3!</li>
           </ol>
           <div class="actions" style="flex-wrap: wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="tut-check-created-btn">
