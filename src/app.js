@@ -517,7 +517,7 @@ export function createApp(dbOrCatalog) {
       req.params.id,
       req.catalogUser.username
     );
-    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Length', String(buffer.length));
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

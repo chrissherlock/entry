@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createDatabase,
@@ -42,6 +43,123 @@ import { createTutorial } from './tutorial.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', 'data');
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc = CRC32_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function dosDateTime(date = new Date()) {
+  const year = Math.max(1980, date.getUTCFullYear());
+  const dosDate = ((year - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate();
+  const dosTime =
+    (date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | Math.floor(date.getUTCSeconds() / 2);
+  return { dosDate, dosTime };
+}
+
+/**
+ * Builds a standard PKZIP 2.0 archive Buffer in pure Node.js (zero external dependencies).
+ * Each entry: { name: string, data: Buffer } (trailing '/' in name creates a directory entry).
+ */
+export function createZipBuffer(entries) {
+  const { dosDate, dosTime } = dosDateTime();
+  const localChunks = [];
+  const centralChunks = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name.replace(/\\/g, '/'), 'utf8');
+    const rawData = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data || '');
+    const isDir = entry.name.endsWith('/');
+    const useDeflate = !isDir && rawData.length > 0;
+    const compData = useDeflate ? zlib.deflateRawSync(rawData) : rawData;
+    const method = useDeflate ? 8 : 0;
+    const checksum = crc32(rawData);
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0); // Local file header signature
+    localHeader.writeUInt16LE(20, 4); // Version needed (2.0)
+    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(dosTime, 10);
+    localHeader.writeUInt16LE(dosDate, 12);
+    localHeader.writeUInt32LE(checksum, 14);
+    localHeader.writeUInt32LE(compData.length, 18);
+    localHeader.writeUInt32LE(rawData.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28); // Extra length
+
+    localChunks.push(localHeader, nameBuf, compData);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0); // Central directory signature
+    centralHeader.writeUInt16LE(20, 4); // Version made by
+    centralHeader.writeUInt16LE(20, 6); // Version needed
+    centralHeader.writeUInt16LE(0x0800, 8); // UTF-8 flag
+    centralHeader.writeUInt16LE(method, 10);
+    centralHeader.writeUInt16LE(dosTime, 12);
+    centralHeader.writeUInt16LE(dosDate, 14);
+    centralHeader.writeUInt32LE(checksum, 16);
+    centralHeader.writeUInt32LE(compData.length, 20);
+    centralHeader.writeUInt32LE(rawData.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30); // Extra length
+    centralHeader.writeUInt16LE(0, 32); // Comment length
+    centralHeader.writeUInt16LE(0, 34); // Disk number
+    centralHeader.writeUInt16LE(0, 36); // Internal attrs
+    centralHeader.writeUInt32LE(isDir ? 0x10 : 0, 38); // External attrs
+    centralHeader.writeUInt32LE(offset, 42); // Local header offset
+
+    centralChunks.push(centralHeader, nameBuf);
+    offset += localHeader.length + nameBuf.length + compData.length;
+  }
+
+  const centralDir = Buffer.concat(centralChunks);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); // End of central directory signature
+  eocd.writeUInt16LE(0, 4); // Disk number
+  eocd.writeUInt16LE(0, 6); // Central dir disk
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20); // Comment length
+
+  return Buffer.concat([...localChunks, centralDir, eocd]);
+}
+
+function collectDirectoryEntries(dirPath, zipPrefix) {
+  const out = [];
+  if (!fs.existsSync(dirPath)) return out;
+  const items = fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  for (const item of items) {
+    const full = path.join(dirPath, item.name);
+    const entryName = `${zipPrefix}/${item.name}`;
+    if (item.isDirectory()) {
+      out.push(...collectDirectoryEntries(full, entryName));
+    } else if (item.isFile()) {
+      out.push({ name: entryName, data: fs.readFileSync(full) });
+    }
+  }
+  return out;
+}
 
 export function slugifySystemName(name) {
   const base = String(name || '')
@@ -927,6 +1045,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
     const ctx = getSystemContext(sys.slug);
+    const { attachmentsDir } = getSystemPaths(sys);
     const tmpFile = path.join(
       os.tmpdir(),
       `entry-backup-${sys.slug}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
@@ -934,14 +1053,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     try {
       const safePath = tmpFile.replace(/'/g, "''");
       ctx.db.exec(`VACUUM INTO '${safePath}';`);
-      const buffer = fs.readFileSync(tmpFile);
+      const dbBuffer = fs.readFileSync(tmpFile);
       const dateStamp = utcNowIso().slice(0, 10);
+      const attachmentEntries = collectDirectoryEntries(attachmentsDir, 'attachments');
+
+      const manifest = {
+        format: 'entry-system-backup-v1',
+        exportedAt: utcNowIso(),
+        system: {
+          slug: sys.slug,
+          name: sys.name,
+          dbFilename: sys.dbFilename,
+          currency: sys.currency,
+          accountingMethod: sys.accountingMethod,
+          fiscalYearStart: sys.fiscalYearStart,
+          fiscalYearEnd: sys.fiscalYearEnd,
+        },
+        attachmentCount: attachmentEntries.length,
+      };
+
+      const zipEntries = [
+        { name: sys.dbFilename, data: dbBuffer },
+        { name: 'attachments/', data: Buffer.alloc(0) },
+        ...attachmentEntries,
+        { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
+      ];
+
+      const zipBuffer = createZipBuffer(zipEntries);
       recordCatalogAudit(actorUsername, 'system.backup', sys.slug, sys.name, {
-        sizeBytes: buffer.length,
+        sizeBytes: zipBuffer.length,
+        attachmentCount: attachmentEntries.length,
       });
       return {
-        filename: `${sys.slug}-${dateStamp}.db`,
-        buffer,
+        filename: `${sys.slug}-${dateStamp}.zip`,
+        buffer: zipBuffer,
       };
     } finally {
       fs.rmSync(tmpFile, { force: true });

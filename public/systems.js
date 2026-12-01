@@ -144,7 +144,7 @@ function renderSystemsTable() {
       const cannotArchive = !s.isArchived && activeCount <= 1;
       const cannotDelete = totalCount <= 1 || (!s.isArchived && activeCount <= 1);
 
-      const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download standalone SQLite .db backup">Backup</a>`;
+      const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup (.zip)</a>`;
       const archiveBtn = s.isArchived
         ? `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="false">Restore</button>`
         : `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive</button>`;

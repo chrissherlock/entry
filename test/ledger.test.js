@@ -5201,10 +5201,16 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
     );
     assert.ok(cafeCtx.auth.login({ username: 'mia_admin', password: 'miapassword123' }).user);
 
-    // Backup produces a non-empty valid SQLite header
+    // Backup produces a valid .zip archive bundling the SQLite .db + attachments/ + manifest.json
+    fs.writeFileSync(path.join(burgerCtx.db.attachmentsDir, 'receipt-1.txt'), 'sample receipt');
     const backup = cat.backupSystemDatabase(burgerSys.id, catLogin.user.username);
     assert.ok(backup.filename.startsWith('burger-van-'));
-    assert.equal(backup.buffer.subarray(0, 15).toString('utf8'), 'SQLite format 3');
+    assert.ok(backup.filename.endsWith('.zip'));
+    assert.equal(backup.buffer.subarray(0, 4).toString('hex'), '504b0304'); // PK\x03\x04 ZIP header
+    const zipStr = backup.buffer.toString('latin1');
+    assert.ok(zipStr.includes('burger-van.db'));
+    assert.ok(zipStr.includes('attachments/receipt-1.txt'));
+    assert.ok(zipStr.includes('manifest.json'));
 
     // Archive hides from active list; restore brings it back
     cat.setSystemArchived(cafeSys.id, true, catLogin.user.username);
