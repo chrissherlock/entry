@@ -48,7 +48,7 @@
 
 <h2 id="3-1-reading-your-financial-statements">3.1 Reading Your Financial Statements</h2>
 
-<p>Every business in the world — from a weekend burger van to McDonald's — measures itself using <strong>four standard financial statements</strong>. Open the <strong>Reports</strong> tab to generate all four (plus the Trial Balance) for any date range, compare against a prior period, export to CSV, or print to PDF.</p>
+<p>Every business in the world — from a weekend burger van to McDonald's — measures itself using <strong>four standard financial statements</strong>. Open the <strong>Reports</strong> tab to generate all four — plus the <strong>Trial Balance</strong>, <strong>Budget vs. Actual</strong>, and <strong>Tax / BAS Return</strong> — for any date range, compare against a prior period, export to CSV, or print to PDF.</p>
 
 <h3 id="3-1-1-income-statement-profit-loss">3.1.1 Income Statement (Profit &amp; Loss)</h3>
 
@@ -104,6 +104,15 @@
 <ul>
   <li><strong>Statement of Equity:</strong> Shows how Owner's Equity and Retained Earnings rolled forward from the start of the period to the end.</li>
   <li><strong>As-Of Trial Balance:</strong> Lists every account's debit and credit totals on any historical date in three modes: <strong>Unadjusted</strong> (before adjusting entries), <strong>Adjusted</strong> (after adjusting entries), and <strong>Post-Closing</strong> (after Year-End Close).</li>
+</ul>
+
+<h3 id="3-1-5-tax-bas-return">3.1.5 Tax / BAS Return</h3>
+
+<p><strong>Question it answers:</strong> <em>&quot;How much GST / VAT / Sales Tax did I collect, how much input tax credit can I claim back, and what do I owe (or get refunded from) the tax authority?&quot;</em></p>
+
+<ul>
+  <li>Automatically formats your return boxes for your selected jurisdiction — for example, <strong>ATO BAS</strong> boxes (<code>G1</code>, <code>G10</code>, <code>G11</code>, <code>1A</code>, <code>1B</code>, <code>W1</code>, <code>W2</code>, <code>NET</code>) for Australia, or <strong>HMRC VAT Return</strong> boxes (<code>Box 1</code>–<code>Box 7</code>) for the United Kingdom.</li>
+  <li>Includes a full <strong>Breakdown by Tax Code</strong> table (Net, Tax, Gross, and line count per code), CSV/PDF export, and a one-click <strong>Post Settlement Entry</strong> form to clear your tax accounts when you lodge and pay (or receive a refund).</li>
 </ul>
 
 <hr />
@@ -221,12 +230,56 @@
 
 <hr />
 
+<h2 id="3-6-international-tax-australian-gst-ato-bas">3.6 International Tax, Australian GST &amp; ATO BAS</h2>
+
+<p>Indirect taxes like <strong>Australian GST (10%)</strong>, <strong>New Zealand GST (15%)</strong>, <strong>UK / EU VAT</strong>, <strong>Canada GST/HST</strong>, and <strong>US Sales Tax</strong> are <em>not</em> your business income or expenses — you are simply collecting tax on behalf of the government (a <strong>Liability</strong>) and, in GST/VAT countries, claiming back tax you paid on business purchases (an <strong>Input Tax Credit</strong>).</p>
+
+<h3 id="3-6-1-enabling-a-country-preset-operations-tax-gst">3.6.1 Enabling a Country Preset (<code>Operations → Tax &amp; GST</code>)</h3>
+
+<ol>
+  <li>Open <strong>Operations → Tax &amp; GST</strong>.</li>
+  <li>Choose your country / jurisdiction preset:
+    <ul>
+      <li><strong>Australia (<code>AU</code>):</strong> 10% GST (<code>GST</code>, <code>GST_CAP</code> for G10 capital purchases, <code>GST_FREE</code>, <code>INPUT_TAXED</code>, <code>BAS_EXCLUDED</code>) + <strong>ATO BAS</strong> reporting.</li>
+      <li><strong>New Zealand (<code>NZ</code>):</strong> 15% GST + IRD GST Return.</li>
+      <li><strong>United Kingdom (<code>GB</code>):</strong> 20% Standard / 5% Reduced / 0% Zero-Rated VAT + <strong>HMRC VAT Return</strong>.</li>
+      <li><strong>European Union (<code>EU</code>):</strong> Standard / Reduced / Zero / Reverse-Charge VAT.</li>
+      <li><strong>Canada (<code>CA</code>):</strong> 5% GST / 13% HST + CRA Return.</li>
+      <li><strong>United States (<code>US</code>):</strong> Tax-exclusive, non-recoverable Sales Tax (purchase tax stays in your expense account rather than splitting into a clearing credit).</li>
+      <li><strong>Custom (<code>CUSTOM</code>):</strong> Build your own tax label, accounts, and tax codes for any regional jurisdiction.</li>
+    </ul>
+  </li>
+  <li>Optionally enter your Tax Registration Number (e.g., <strong>ABN</strong>, <strong>VAT #</strong>, or <strong>EIN</strong>) and click <strong><code>Apply Preset &amp; Enable</code></strong>. Entry automatically provisions <code>2200 Tax Collected</code> (Liability) and <code>2210 Tax Paid / Clearing</code> (where recoverable) if they don't already exist.</li>
+  <li>Need a custom local rate (e.g., a state sales tax or special levy)? Add it in the <strong>Tax Codes</strong> table at the bottom — rates are stored in exact integer basis points so there is zero floating-point rounding drift.</li>
+</ol>
+
+<h3 id="3-6-2-how-taxed-transactions-flow-through-your-books">3.6.2 How Taxed Transactions Flow Through Your Books</h3>
+
+<p>Once registered, <strong>Transactions → Expense</strong> and <strong>Transactions → Income</strong> automatically show a <strong>Tax Code</strong> picker and <strong>Tax Inclusive / Tax Exclusive</strong> toggle:</p>
+
+<ul>
+  <li><strong>Australian Sale (<code>AUD 550.00</code> Tax Inclusive @ <code>10% GST</code>):</strong> <code>Dr Checking AUD 550.00</code> / <code>Cr Sales Revenue AUD 500.00</code> + <code>Cr 2200 GST Collected AUD 50.00</code>.</li>
+  <li><strong>Australian Expense (<code>AUD 110.00</code> Tax Inclusive @ <code>10% GST</code>):</strong> <code>Dr Office Supplies AUD 100.00</code> + <code>Dr 2210 GST Paid AUD 10.00</code> / <code>Cr Checking AUD 110.00</code>.</li>
+  <li><strong>Non-Recoverable Purchase Tax (e.g., US Sales Tax or Input-Taxed):</strong> The full tax-inclusive amount stays in the Expense/Asset account with no clearing split.</li>
+</ul>
+
+<h3 id="3-6-3-running-your-bas-tax-return-posting-settlement">3.6.3 Running Your BAS / Tax Return &amp; Posting Settlement</h3>
+
+<ol>
+  <li>Open <strong>Reports → Tax / BAS Return</strong>, pick your reporting period (e.g., Australian Q1 <code>1 Jul – 30 Sep</code>), and click <strong><code>Run Report</code></strong>.</li>
+  <li>Review your jurisdiction boxes (e.g., ATO <code>G1</code> Total Sales, <code>G10</code> Capital Purchases, <code>G11</code> Non-Capital Purchases, <code>1A</code> GST on Sales, <code>1B</code> GST on Purchases, <code>W1</code>/<code>W2</code> Payroll, and <code>NET</code> Payable/Refundable) plus the per-code breakdown.</li>
+  <li>When you lodge and pay the ATO/HMRC/tax authority (or receive a refund), choose the <strong>Settlement Date</strong> and <strong>Bank Account</strong> at the bottom of the report and click <strong><code>Post Settlement</code></strong>. Entry posts one balanced journal entry that clears both <code>2200 Tax Collected</code> and <code>2210 Tax Paid</code> to <code>$0.00</code> and records the net cash payment or refund.</li>
+</ol>
+
+<hr />
+
 <h3 id="try-it-in-entry-chapter-3-lab">Try It in Entry (Chapter 3 Lab)</h3>
 
 <ol>
   <li>Go to <strong>Reports → Income Statement</strong> and toggle between <strong>Single-Step</strong> and <strong>Multi-Step</strong> — confirm Net Income is identical in both.</li>
   <li>Go to <strong>Reports → Budget vs. Actual → Manage Budgets</strong>, create a budget for the current year, set <code>5000 General Expenses</code> to <code>AUD 200</code> for the current month, save, and check your variance bar.</li>
   <li>Go to <strong>Operations → Fiscal Periods &amp; Close</strong>, click the first month card, check off Task 1 (<em>Reconcile Bank &amp; Credit Card Accounts</em>), and notice how it unlocks Task 4!</li>
+  <li>Go to <strong>Operations → Tax &amp; GST</strong>, apply the <strong>Australia (AU)</strong> preset, post a <code>AUD 110.00</code> Tax-Inclusive expense and a <code>AUD 550.00</code> Tax-Inclusive sale on <strong>Transactions</strong>, then open <strong>Reports → Tax / BAS Return</strong> to see boxes <code>G1</code>, <code>G11</code>, <code>1A</code>, <code>1B</code>, and your net BAS payable!</li>
 </ol>
 
           </div>

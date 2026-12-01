@@ -12,9 +12,12 @@
   - Quick everyday modes (**Expense**, **Income**, **Transfer**) and multi-line **General Journal** entries with integer-cent math and immutable void/reversing entries.
   - Hierarchical **Chart of Accounts** with sub-account roll-ups, contra-accounts, cash-flow buckets, archiving, and Cost Center / Project tags.
   - Local **Receipt Attachments & Offline OCR** (images and PDFs).
-- **GAAP Financial Statements & Budgeting:**
-  - Classified **Balance Sheet**, **Income Statement (P&L)**, **Indirect Cash Flow Statement**, **Statement of Equity**, and **As-Of Trial Balance** with account drill-down registers.
+- **GAAP Financial Statements, Tax Returns & Budgeting:**
+  - Classified **Balance Sheet**, **Income Statement (P&L)**, **Indirect Cash Flow Statement**, **Statement of Equity**, **As-Of Trial Balance**, and **Tax / BAS Return** with account drill-down registers, CSV export, and Print/PDF.
   - **12-Month Budgets** with Variance Analysis and copy-from-prior-year.
+- **International Indirect Tax Engine (Australian GST / ATO BAS & Multi-Jurisdiction):**
+  - Built-in country presets for **Australia (10% GST + ATO BAS boxes `G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`)**, **New Zealand (15% GST)**, **United Kingdom (20%/5%/0% VAT + HMRC Boxes 1–7)**, **European Union (VAT)**, **Canada (GST/HST)**, **United States (non-recoverable Sales Tax)**, and **Custom** tax codes.
+  - Auto-provisions `2200 Tax Collected` and `2210 Tax Paid (Clearing)` accounts, supports Tax-Inclusive & Tax-Exclusive entry with exact integer-cent math, and posts one-click **Tax / BAS Settlement** entries.
 - **Month-End, Sub-Ledgers & Operations:**
   - **Bank & Credit Card Reconciliation** with CSV/OFX import.
   - **Recurring & Formula Templates**, **Adjusting Entries** (zero-cash guardrail), and **Auto-Reversing Accruals**.
