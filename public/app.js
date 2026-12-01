@@ -98,7 +98,7 @@ const els = {
   settingsBtn: document.getElementById('settings-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
-  ledgerSelect: document.getElementById('ledger-select'),
+  activeSystemBadge: document.getElementById('active-system-badge'),
   newSystemBtn: document.getElementById('new-system-btn'),
   balancePill: document.getElementById('balance-pill'),
   periodLockPill: document.getElementById('period-lock-pill'),
@@ -2372,15 +2372,11 @@ function resetLocalFormsForSystemSwitch() {
 }
 
 function renderSystemControls() {
-  const activeId = activeLedgerId();
-  const list = state.ledgers || [];
-  els.ledgerSelect.innerHTML = list
-    .map(
-      (l) =>
-        `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)} (${escapeHtml(l.currency || 'AUD')})</option>`
-    )
-    .join('');
-  els.ledgerSelect.disabled = list.length <= 1;
+  if (!els.activeSystemBadge) return;
+  const active = state.activeLedger;
+  els.activeSystemBadge.textContent = active
+    ? `${active.name} (${active.currency || 'AUD'})`
+    : '';
 }
 
 function applyTutorialReportHighlights(highlightedSet) {
@@ -2569,22 +2565,6 @@ for (const tab of els.tabs) {
     }
   });
 }
-
-// System switcher
-els.ledgerSelect.addEventListener('change', async () => {
-  const id = Number(els.ledgerSelect.value);
-  if (!id || id === activeLedgerId()) return;
-  try {
-    await loadState(id);
-    reportsUI.onLedgerSwitch();
-    if (!els.panels.reports?.classList.contains('hidden')) {
-      reportsUI.openReportsTab();
-    }
-    showToast(`Switched to "${state.activeLedger.name}".`, 'ok');
-  } catch (err) {
-    showToast(err.message, 'err');
-  }
-});
 
 // Transaction mode switcher
 for (const btn of els.txModeBtns) {
