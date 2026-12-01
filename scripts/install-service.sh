@@ -6,6 +6,7 @@
 #   sudo ./scripts/install-service.sh --system  # Install & start system-wide systemd service (Linux)
 #   ./scripts/install-service.sh --dry-run    # Print rendered config without installing
 #   ./scripts/install-service.sh --status     # Check service status
+#   ./scripts/install-service.sh --restart    # Restart installed startup service
 #   ./scripts/install-service.sh --uninstall  # Stop and remove startup service
 
 set -euo pipefail
@@ -23,9 +24,10 @@ for arg in "$@"; do
     --system) SYSTEM_WIDE="true" ;;
     --uninstall) MODE="uninstall" ;;
     --status) MODE="status" ;;
+    --restart) MODE="restart" ;;
     --dry-run) DRY_RUN="true" ;;
     -h|--help)
-      sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -64,6 +66,11 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
       launchctl print "$DOMAIN/$LABEL"
       exit 0
       ;;
+    restart)
+      launchctl kickstart -k "$DOMAIN/$LABEL"
+      echo "Restarted macOS LaunchAgent: $LABEL"
+      exit 0
+      ;;
     uninstall)
       launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
       rm -f "$PLIST_DEST"
@@ -99,6 +106,11 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
         systemctl status entry.service --no-pager
         exit 0
         ;;
+      restart)
+        systemctl restart entry.service
+        echo "Restarted system-wide systemd unit: entry.service"
+        exit 0
+        ;;
       uninstall)
         systemctl disable --now entry.service 2>/dev/null || true
         rm -f "$UNIT_DEST"
@@ -127,6 +139,11 @@ elif [[ "$OS_NAME" == "Linux" ]]; then
     case "$MODE" in
       status)
         systemctl --user status entry.service --no-pager
+        exit 0
+        ;;
+      restart)
+        systemctl --user restart entry.service
+        echo "Restarted user systemd unit: entry.service"
         exit 0
         ;;
       uninstall)

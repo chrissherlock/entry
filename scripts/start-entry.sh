@@ -1,8 +1,31 @@
 #!/usr/bin/env bash
-# Launch Entry double-entry bookkeeping server on Linux or macOS.
+# Launch, stop, check status, or restart the Entry double-entry bookkeeping server on Linux or macOS.
 # Designed for direct terminal use as well as systemd and launchd startup services.
+#
+# Usage:
+#   ./scripts/start-entry.sh            # Start Entry in the foreground (used by launchd/systemd)
+#   ./scripts/start-entry.sh restart    # Restart Entry (restarts service if installed, or stops PORT & starts fresh)
+#   ./scripts/start-entry.sh stop       # Stop running Entry server on PORT
+#   ./scripts/start-entry.sh status     # Check if Entry is running on PORT
 
 set -euo pipefail
+
+ACTION="start"
+case "${1:-start}" in
+  start|--start) ACTION="start" ;;
+  restart|--restart) ACTION="restart" ;;
+  stop|--stop) ACTION="stop" ;;
+  status|--status) ACTION="status" ;;
+  -h|--help)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "Unknown command: $1" >&2
+    echo "Usage: $0 [start|restart|stop|status]" >&2
+    exit 2
+    ;;
+esac
 
 # Resolve repository root even when called via symlink or another working directory
 SOURCE="${BASH_SOURCE[0]}"
@@ -72,6 +95,86 @@ fi
 
 export NODE_ENV="${NODE_ENV:-production}"
 export PORT="${PORT:-3000}"
+
+find_port_pids() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -ti "tcp:${PORT}" -sTCP:LISTEN 2>/dev/null || true
+  elif command -v fuser >/dev/null 2>&1; then
+    fuser "${PORT}/tcp" 2>/dev/null | tr -s ' ' '\n' || true
+  fi
+}
+
+stop_port_processes() {
+  local pids
+  pids="$(find_port_pids)"
+  if [[ -z "$pids" ]]; then
+    return 0
+  fi
+  echo "Stopping Entry process(es) on port $PORT (PID: $(echo "$pids" | tr '\n' ' '))..."
+  # Send SIGTERM first for graceful SQLite shutdown
+  for pid in $pids; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if [[ -z "$(find_port_pids)" ]]; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  # Fallback SIGKILL if still holding port
+  pids="$(find_port_pids)"
+  for pid in $pids; do
+    kill -9 "$pid" 2>/dev/null || true
+  done
+}
+
+OS_NAME="$(uname -s)"
+
+if [[ "$ACTION" == "status" ]]; then
+  pids="$(find_port_pids)"
+  if [[ -n "$pids" ]]; then
+    echo "Entry is running on http://localhost:$PORT (PID: $(echo "$pids" | tr '\n' ' '))"
+    exit 0
+  else
+    echo "Entry is not running on port $PORT."
+    exit 1
+  fi
+fi
+
+if [[ "$ACTION" == "stop" ]]; then
+  if [[ "$OS_NAME" == "Darwin" ]] && launchctl print "gui/$(id -u)/com.entry.bookkeeping" >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/com.entry.bookkeeping" 2>/dev/null || true
+    echo "Stopped macOS LaunchAgent com.entry.bookkeeping."
+    exit 0
+  fi
+  if [[ -z "$(find_port_pids)" ]]; then
+    echo "Entry is not running on port $PORT."
+    exit 0
+  fi
+  stop_port_processes
+  echo "Entry stopped."
+  exit 0
+fi
+
+if [[ "$ACTION" == "restart" ]]; then
+  if [[ "$OS_NAME" == "Darwin" ]] && launchctl print "gui/$(id -u)/com.entry.bookkeeping" >/dev/null 2>&1; then
+    launchctl kickstart -k "gui/$(id -u)/com.entry.bookkeeping"
+    echo "Restarted macOS LaunchAgent com.entry.bookkeeping (http://localhost:$PORT)."
+    exit 0
+  elif [[ "$OS_NAME" == "Linux" ]] && command -v systemctl >/dev/null 2>&1; then
+    if systemctl --user is-active --quiet entry.service 2>/dev/null; then
+      systemctl --user restart entry.service
+      echo "Restarted systemd user service entry.service (http://localhost:$PORT)."
+      exit 0
+    elif systemctl is-active --quiet entry.service 2>/dev/null; then
+      systemctl restart entry.service
+      echo "Restarted systemd system service entry.service (http://localhost:$PORT)."
+      exit 0
+    fi
+  fi
+  stop_port_processes
+  echo "Starting Entry on http://localhost:$PORT..."
+fi
 
 # Ensure data and attachments directories exist before startup
 DB_TARGET="${DB_PATH:-$REPO_DIR/data/ledger.db}"
