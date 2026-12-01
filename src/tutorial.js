@@ -111,9 +111,17 @@ export function createTutorial(db, ledger, auth) {
 
   function createTutorialLedgerForUser(user) {
     const baseName = 'Tutorial: Mazo Resells (Year 1)';
+    // In Database-Per-System mode, the dedicated tutorial DB already has this primary ledger.
+    // Reuse it instead of creating a duplicate second ledger inside the same DB!
+    const existingPrimary = db.prepare('SELECT id FROM ledgers WHERE name = ?').get(baseName);
+    const totalLedgers = db.prepare('SELECT COUNT(*) AS cnt FROM ledgers').get()?.cnt || 0;
+    if (existingPrimary && totalLedgers === 1) {
+      ensureMazoAccounts(Number(existingPrimary.id));
+      return Number(existingPrimary.id);
+    }
+
     let candidate = baseName;
-    const existing = db.prepare('SELECT id FROM ledgers WHERE name = ?').get(candidate);
-    if (existing) {
+    if (existingPrimary) {
       candidate = `${baseName} (${user.username})`;
     }
     let suffix = 2;
@@ -688,7 +696,7 @@ export function createTutorial(db, ledger, auth) {
             auth.createUser({
               username: 'matthew',
               givenName: 'Matthew',
-              familyName: 'Mazo',
+              familyName: 'Sherlock',
               password: 'mazoresells',
               role: 'owner',
               timezone: 'Australia/Sydney',

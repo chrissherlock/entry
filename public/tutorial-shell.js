@@ -365,26 +365,27 @@ function renderSignedOutSetupStage() {
     <div class="tut-month-header">
       <div>
         <span class="tut-month-kicker">Setup · Step 0.1 of 5</span>
-        <h3 style="margin: 4px 0 0 0;">Sign In as Administrator</h3>
+        <h3 style="margin: 4px 0 0 0;">Sign In as Catalog Administrator</h3>
       </div>
     </div>
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
         <div class="tut-box-label">The Story</div>
         <p style="margin: 0;">
-          Welcome to <strong>Mazo Resells (Year 1)</strong>! Before Matthew sells his first pair of sneakers, we'll set up Entry for an Australian business — starting by signing in as an Administrator on the right pane.
+          Welcome to <strong>Mazo Resells (Year 1)</strong>! Because Entry isolates every business in its own SQLite database, we first sign in as the <strong>Catalog Administrator</strong> on the right pane to create a dedicated <code>tutorial-mazo-resells.db</code> system for Matthew.
         </p>
       </div>
       <div class="tut-concept-box">
-        <div class="tut-box-label">Why Start as Admin?</div>
+        <div class="tut-box-label">Why Catalog Admin First?</div>
         <p style="margin: 0;">
-          Administrators configure Australian system defaults (<code>AUD</code>, <code>DD/MM/YYYY</code>, <code>Australia/Sydney</code>), create separate bookkeeping systems, set up the Chart of Accounts, and create dedicated user accounts with system permissions.
+          The Catalog Administrator creates, backs up, and manages isolated bookkeeping databases without touching your real business books. (If you already created <strong>Tutorial: Mazo Resells (Year 1)</strong>, you can pick it in the Bookkeeping System dropdown and sign in directly!)
         </p>
       </div>
     </div>
     <ol class="tut-setup-checklist">
-      <li>Use the <strong>Sign In</strong> form in the right pane to log in with your Administrator account (e.g. <code>admin</code>).</li>
-      <li>As soon as you sign in, this left tutorial pane will automatically unlock Step 0.2!</li>
+      <li>In the right pane, enter your <strong>Catalog Administrator</strong> username (e.g. <code>admin</code>) and password.</li>
+      <li>Click <strong>"System Administration Only (Manage Systems)"</strong> to log into the Catalog Admin console.</li>
+      <li>This left pane will immediately let you create &amp; enter the isolated <strong>Mazo Resells</strong> database!</li>
     </ol>
     <div class="actions">
       <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
@@ -917,34 +918,98 @@ async function refreshAuthAndTutorial() {
       tutorial = null;
       els.controlsBar?.classList.add('hidden');
       renderMonthStepper();
-      els.progressText.textContent = 'Catalog Admin · Provision Tutorial DB';
+      els.progressText.textContent = 'Setup 0.1 · Catalog Admin';
       els.stageCard.innerHTML = `
         <div class="tut-month-header">
           <div>
-            <span class="tut-month-kicker">Catalog Admin · Separate SQLite Database</span>
-            <h3 style="margin: 4px 0 0 0;">Provision "Tutorial: Mazo Resells (Year 1)"</h3>
+            <span class="tut-month-kicker">Setup · Step 0.1 of 5 · Catalog Administrator</span>
+            <h3 style="margin: 4px 0 0 0;">Create the Isolated "Mazo Resells" System Database</h3>
           </div>
         </div>
         <div class="tut-story-box" style="margin-bottom: 12px;">
           <div class="tut-box-label">Database-Per-System Isolation</div>
           <p style="margin: 0;">
-            You are signed in as <strong>Catalog Administrator</strong>. Click below to create a dedicated, isolated SQLite database (<code>tutorial-mazo-resells.db</code>) with all 44 Australian accounts for Mazo Resells!
+            You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Click below to create a dedicated, isolated SQLite database (<code>tutorial-mazo-resells.db</code>) configured for <strong>AUD</strong>, <strong>Accrual</strong>, <strong>FY 1 Jul 2026 – 30 Jun 2027</strong>, and all 44 Australian accounts — then automatically enter Mazo Resells to continue Setup Step 0.2!
           </p>
         </div>
-        <div class="actions">
-          <button type="button" class="btn btn-primary btn-sm" id="tut-provision-db-btn">
-            Create &amp; Provision Mazo Resells Database &rarr;
+        <div class="actions" style="flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="tut-provision-enter-btn">
+            Create &amp; Enter Mazo Resells Tutorial &rarr;
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="tut-provision-only-btn">
+            Create DB Only (Stay in /systems)
           </button>
         </div>
       `;
-      document.getElementById('tut-provision-db-btn')?.addEventListener('click', async () => {
+      document.getElementById('tut-provision-enter-btn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('tut-provision-enter-btn');
+        if (btn) btn.disabled = true;
         try {
-          await api('/api/catalog/tutorial/provision', { method: 'POST' });
+          await api('/api/catalog/tutorial/provision', {
+            method: 'POST',
+            body: JSON.stringify({ autoSignIn: true }),
+          });
+          showToast('Created tutorial-mazo-resells.db and signed into Mazo Resells!', 'ok');
+          navigateFrame('/settings#system');
+          await refreshAuthAndTutorial();
+        } catch (err) {
+          showToast(err.message, 'err');
+          if (btn) btn.disabled = false;
+        }
+      });
+      document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/catalog/tutorial/provision', {
+            method: 'POST',
+            body: JSON.stringify({ autoSignIn: false }),
+          });
           showToast(
-            'Created tutorial-mazo-resells.db! Sign out on the right and sign into "Tutorial: Mazo Resells (Year 1)" (admin / admin) to begin Month 1.',
+            'Created tutorial-mazo-resells.db! You can inspect it in /systems, then sign out and sign into "Tutorial: Mazo Resells (Year 1)" (admin / admin).',
             'ok'
           );
           navigateFrame('/systems');
+        } catch (err) {
+          showToast(err.message, 'err');
+        }
+      });
+      return;
+    }
+
+    // In Database-Per-System mode, never pollute a user's real business DB with tutorial entries!
+    if (me.multiDb && me.mode === 'system' && me.system && !me.system.isTutorial) {
+      currentUser = me.user;
+      tutorial = null;
+      els.controlsBar?.classList.add('hidden');
+      renderMonthStepper();
+      els.progressText.textContent = 'Switch to Tutorial Database';
+      els.stageCard.innerHTML = `
+        <div class="tut-month-header">
+          <div>
+            <span class="tut-month-kicker">Database-Per-System Protection</span>
+            <h3 style="margin: 4px 0 0 0;">Signed Into "${escapeHtml(me.system.name)}"</h3>
+          </div>
+        </div>
+        <div class="tut-story-box" style="margin-bottom: 12px;">
+          <div class="tut-box-label">Keep Your Real Books Clean</div>
+          <p style="margin: 0;">
+            You are currently signed into <strong>${escapeHtml(me.system.name)}</strong> (<code>${escapeHtml(me.system.dbFilename || '')}</code>). To keep your real books untouched, the Mazo Resells tutorial runs in its own separate SQLite database (<code>tutorial-mazo-resells.db</code>).
+          </p>
+        </div>
+        <ol class="tut-setup-checklist">
+          <li>Click <strong>Sign Out &amp; Switch</strong> below.</li>
+          <li>Sign in as <strong>Catalog Administrator</strong> via <strong>"System Administration Only (Manage Systems)"</strong> to create the Mazo Resells database (or sign directly into <strong>Tutorial: Mazo Resells (Year 1)</strong> if it already exists).</li>
+        </ol>
+        <div class="actions">
+          <button type="button" class="btn btn-primary btn-sm" id="tut-signout-switch-btn">
+            Sign Out &amp; Switch to Catalog Admin &rarr;
+          </button>
+        </div>
+      `;
+      document.getElementById('tut-signout-switch-btn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/auth/logout', { method: 'POST' });
+          navigateFrame('/');
+          await refreshAuthAndTutorial();
         } catch (err) {
           showToast(err.message, 'err');
         }

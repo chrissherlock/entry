@@ -24,17 +24,17 @@ export const MAZO_BACKGROUND = {
 export const MAZO_SETUP_STEPS = [
   {
     id: '0.1',
-    title: 'Sign In as Administrator',
-    targetUrl: '/',
+    title: 'Catalog Admin: Create the "Mazo Resells" System Database',
+    targetUrl: '/systems',
     requiresAdmin: false,
     story:
-      'Before Matthew can open Mazo Resells, we need to configure Entry for an Australian business. That starts by signing in as an Administrator on the right so you have access to System Settings, Bookkeeping Systems, and User Management.',
+      'In Entry\'s Database-Per-System architecture, every business lives in its own isolated SQLite database. First, sign in as the Catalog Administrator ("System Administration Only") to provision a dedicated database (tutorial-mazo-resells.db) for Mazo Resells, then sign into that system.',
     concept:
-      'Administrators configure global defaults (country, timezone, currency), create new bookkeeping systems, and assign user roles and system permissions. Everyday bookkeeping can then be delegated to a Business Owner or Bookkeeper account.',
-    actionLabel: 'Continue (Signed In)',
+      'The Catalog Administrator (catalog.db) manages creating, backing up, archiving, and deleting isolated business databases without mixing credentials with individual company books.',
+    actionLabel: 'Continue (Signed Into Mazo Resells)',
     instructions: [
-      'On the right pane, sign in with your Administrator username and password.',
-      'Once signed in, click "Continue" below to move to Australian System Settings.',
+      'On the login screen, enter your Catalog Administrator credentials and click "System Administration Only (Manage Systems)".',
+      'Create and provision the isolated "Tutorial: Mazo Resells (Year 1)" database, then sign into it to continue to Step 0.2.',
     ],
   },
   {
@@ -43,7 +43,7 @@ export const MAZO_SETUP_STEPS = [
     targetUrl: '/settings#system',
     requiresAdmin: true,
     story:
-      'Mazo Resells operates in Australia: prices are in AUD, dates are DD/MM/YYYY, and transactions are timestamped in Australian time (Australia/Sydney). Setting System Defaults ensures every new user and business system inherits Australian standards automatically.',
+      'Mazo Resells operates in Australia: prices are in AUD, dates are DD/MM/YYYY, and transactions are timestamped in Australian time (Australia/Sydney). Setting System Defaults ensures every user in Mazo Resells inherits Australian standards automatically.',
     concept:
       'Entry stores all timestamps in UTC internally and formats them using System or User regional settings. Configuring Australia (AU), AUD, en-AU, and Australia/Sydney once keeps every report, receipt, and audit log consistent.',
     actionLabel: 'Auto-Configure Australia Defaults',
@@ -54,17 +54,17 @@ export const MAZO_SETUP_STEPS = [
   },
   {
     id: '0.3',
-    title: 'Create the "Mazo Resells" Bookkeeping System',
-    targetUrl: '/systems/new',
+    title: 'Verify Isolated System & Fiscal Year (AUD · Accrual)',
+    targetUrl: '/?tab=operations',
     requiresAdmin: true,
     story:
-      'Every business needs its own isolated set of books. We will create a dedicated bookkeeping system called "Tutorial: Mazo Resells (Year 1)" configured for AUD, Accrual Accounting, and the Australian Financial Year (1 July 2026 – 30 June 2027).',
+      'Now that Mazo Resells is running in its own isolated database (tutorial-mazo-resells.db), let\'s confirm its accounting basis (Accrual), currency (AUD), and Australian Financial Year (1 July 2026 – 30 June 2027).',
     concept:
-      'Accrual accounting records income when earned and expenses when incurred (not just when cash moves). Keeping Mazo Resells in its own system isolates its Chart of Accounts, GST, and Financial Statements from your other books.',
-    actionLabel: 'Auto-Create Mazo Resells System',
+      'Accrual accounting records income when earned and expenses when incurred (not just when cash moves). Keeping Mazo Resells in its own database isolates its Chart of Accounts, GST, attachments, and Financial Statements from your real books.',
+    actionLabel: 'Verify Mazo Resells System Settings',
     instructions: [
-      'Explore the New Bookkeeping System wizard on the right (Notice Currency = AUD, Accounting Method = Accrual, and Fiscal Year = 1 Jul – 30 Jun).',
-      'Click "Auto-Create Mazo Resells System" below to provision the tutorial ledger cleanly (without touching your real books).',
+      'Check the active system badge in the top bar ("Tutorial: Mazo Resells (Year 1) (AUD)") and review Fiscal Periods in Operations.',
+      'Click "Verify Mazo Resells System Settings" below to confirm the tutorial database is ready.',
     ],
   },
   {
@@ -84,17 +84,17 @@ export const MAZO_SETUP_STEPS = [
   },
   {
     id: '0.5',
-    title: 'Create Matthew\'s User Account & System Permissions',
+    title: 'Create Matthew Sherlock\'s Business Owner Account',
     targetUrl: '/settings#users',
     requiresAdmin: true,
     story:
-      'Good internal controls mean Matthew shouldn\'t do daily sneaker drops under the IT Admin login. Let\'s create a dedicated "Business Owner" account for Matthew (username: matthew) and restrict his Bookkeeping System Access so he only sees Mazo Resells.',
+      'Good internal controls mean Matthew shouldn\'t do daily sneaker drops under the system Admin login. Let\'s create a dedicated "Business Owner" account for Matthew Sherlock (username: matthew) inside Mazo Resells.',
     concept:
-      'Separation of Roles & System Permissions: the Business Owner role gives Matthew full control over his business books (transactions, reports, AP/AR, inventory, payroll, year-end close) without IT admin access, while per-system permissions keep other systems private.',
+      'Separation of Roles: the Business Owner role gives Matthew full control over his business books (transactions, reports, AP/AR, inventory, payroll, year-end close) without IT admin access, while Database-Per-System isolation keeps every other business completely separate.',
     actionLabel: 'Auto-Create Matthew (Business Owner)',
     instructions: [
-      'Look at Settings → Users on the right: notice the Role selector and the Bookkeeping System Access box ("Selected systems only").',
-      'Click "Auto-Create Matthew" below to create matthew (password: mazoresells) with the Business Owner role restricted to Mazo Resells — then begin Month 1!',
+      'Look at Settings → Users on the right: notice the predefined accounting roles including Business Owner.',
+      'Click "Auto-Create Matthew" below to create matthew (password: mazoresells) with the Business Owner role — then begin Month 1!',
     ],
   },
 ];

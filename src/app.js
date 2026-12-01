@@ -602,8 +602,18 @@ export function createApp(dbOrCatalog) {
     const ctx = catalog.getSystemContext(sys.slug);
     const adminUser = ctx.auth.listUsers().find((u) => u.role === 'admin') || ctx.auth.listUsers()[0];
     ctx.tutorial.startOrResume(adminUser);
+    ctx.tutorial.completeSetupStep(adminUser, { stepId: '0.1' });
+
+    let signedIn = false;
+    if (req.body?.autoSignIn && adminUser) {
+      const session = ctx.auth.createSession(adminUser.id);
+      setSessionCookie(req, res, `sys.${sys.slug}.${session.token}`);
+      signedIn = true;
+    }
+
     res.json({
       ok: true,
+      signedIn,
       system: sys,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
     });

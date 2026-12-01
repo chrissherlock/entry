@@ -1495,6 +1495,7 @@ export function createAuth(db) {
     hasUsers,
     register,
     login,
+    createSession,
     getSessionUser,
     logout,
     listUsers,
