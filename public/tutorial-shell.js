@@ -1272,17 +1272,47 @@ async function refreshAuthAndTutorial() {
     const data = await api('/api/tutorial/mazo/state');
     tutorial = data.tutorial;
 
-    // Auto-mark Step 0.1 (Sign In) done once signed in!
-    if (tutorial && !tutorial.setupSteps?.find((s) => s.id === '0.1')?.completed) {
-      const s01 = await api('/api/tutorial/mazo/setup-step', {
-        method: 'POST',
-        body: JSON.stringify({ stepId: '0.1' }),
-      });
-      tutorial = s01.tutorial;
-      if (s01.state?.accounts) {
-        ledgerAccounts = s01.state.accounts;
+    // Auto-mark Step 0.1 done once signed into Mazo Resells, and auto-verify 0.2 & 0.3
+    // if the user already created the system with Australian defaults in Catalog Admin!
+    if (tutorial) {
+      if (!tutorial.setupSteps?.find((s) => s.id === '0.1')?.completed) {
+        const s01 = await api('/api/tutorial/mazo/setup-step', {
+          method: 'POST',
+          body: JSON.stringify({ stepId: '0.1' }),
+        });
+        tutorial = s01.tutorial;
+        if (s01.state?.accounts) ledgerAccounts = s01.state.accounts;
       }
-    } else if (tutorial?.ledgerId) {
+      if (me.multiDb && !tutorial.setupSteps?.find((s) => s.id === '0.2')?.completed) {
+        try {
+          const s02 = await api('/api/tutorial/mazo/setup-step', {
+            method: 'POST',
+            body: JSON.stringify({ stepId: '0.2', verifyOnly: true }),
+          });
+          tutorial = s02.tutorial;
+          if (s02.state?.accounts) ledgerAccounts = s02.state.accounts;
+        } catch {
+          // Leave on 0.2 so the user can configure Australian Regional Settings
+        }
+      }
+      if (
+        me.multiDb &&
+        tutorial.setupSteps?.find((s) => s.id === '0.2')?.completed &&
+        !tutorial.setupSteps?.find((s) => s.id === '0.3')?.completed
+      ) {
+        try {
+          const s03 = await api('/api/tutorial/mazo/setup-step', {
+            method: 'POST',
+            body: JSON.stringify({ stepId: '0.3', verifyOnly: true }),
+          });
+          tutorial = s03.tutorial;
+          if (s03.state?.accounts) ledgerAccounts = s03.state.accounts;
+        } catch {
+          // Leave on 0.3 so the user can see what needs fixing
+        }
+      }
+    }
+    if (tutorial?.ledgerId && !ledgerAccounts.length) {
       try {
         const st = await api(`/api/state?ledgerId=${tutorial.ledgerId}`);
         ledgerAccounts = st.accounts || [];
