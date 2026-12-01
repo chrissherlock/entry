@@ -692,24 +692,6 @@ export function createTutorial(db, ledger, auth) {
         );
       }
     } else if (stepId === '0.4') {
-      const existing = new Set(
-        db
-          .prepare('SELECT code FROM accounts WHERE ledger_id = ?')
-          .all(Number(progressRow.ledgerId))
-          .map((a) => String(a.code))
-      );
-      const missing = MAZO_ACCOUNTS.filter((a) => !existing.has(a.code));
-      if (missing.length > 0) {
-        const preview = missing
-          .slice(0, 5)
-          .map((a) => `${a.code} ${a.name}`)
-          .join(', ');
-        const more = missing.length > 5 ? ` (+${missing.length - 5} more)` : '';
-        errors.push(
-          `Missing ${missing.length} of ${MAZO_ACCOUNTS.length} required Australian accounts: ${preview}${more}. Add them in Chart of Accounts or click "Verify & Provision 44 Australian Accounts".`
-        );
-      }
-    } else if (stepId === '0.5') {
       const matthew = auth.listUsers().find((u) => u.username.toLowerCase() === 'matthew');
       if (!matthew) {
         errors.push(
@@ -724,6 +706,24 @@ export function createTutorial(db, ledger, auth) {
             `User "matthew" has role "${matthew.roleName || matthew.role}" — change his role to "Business Owner" (owner) in Settings → Users.`
           );
         }
+      }
+    } else if (stepId === '0.5') {
+      const existing = new Set(
+        db
+          .prepare('SELECT code FROM accounts WHERE ledger_id = ?')
+          .all(Number(progressRow.ledgerId))
+          .map((a) => String(a.code))
+      );
+      const missing = MAZO_ACCOUNTS.filter((a) => !existing.has(a.code));
+      if (missing.length > 0) {
+        const preview = missing
+          .slice(0, 5)
+          .map((a) => `${a.code} ${a.name}`)
+          .join(', ');
+        const more = missing.length > 5 ? ` (+${missing.length - 5} more)` : '';
+        errors.push(
+          `Missing ${missing.length} of ${MAZO_ACCOUNTS.length} required Australian accounts: ${preview}${more}. Add them in Chart of Accounts or click "Provision 44 Australian Accounts".`
+        );
       }
     }
     return errors;
@@ -771,9 +771,6 @@ export function createTutorial(db, ledger, auth) {
         ensureMazoAccounts(progressRow.ledgerId);
         message = 'Created "Tutorial: Mazo Resells (Year 1)" (AUD · Accrual · 1 Jul 2026 – 30 Jun 2027).';
       } else if (step.id === '0.4') {
-        ensureMazoAccounts(progressRow.ledgerId);
-        message = `Verified all ${MAZO_ACCOUNTS.length} Australian Chart of Accounts entries in Mazo Resells.`;
-      } else if (step.id === '0.5') {
         if (user.role === 'admin' || user.permissions?.includes('users.manage')) {
           const existing = auth.listUsers().find((u) => u.username.toLowerCase() === 'matthew');
           if (!existing) {
@@ -788,7 +785,7 @@ export function createTutorial(db, ledger, auth) {
               allowedLedgerIds: [progressRow.ledgerId],
             });
             message =
-              'Created user "matthew" (Business Owner, password: "mazoresells") restricted to Mazo Resells.';
+              'Created user "matthew" (Business Owner, password: "mazoresells") for Mazo Resells.';
           } else {
             if (!existing.allSystemsAccess && !existing.allowedLedgerIds.includes(progressRow.ledgerId)) {
               auth.updateUserWithDiff(
@@ -805,6 +802,9 @@ export function createTutorial(db, ledger, auth) {
         } else {
           message = 'Skipped user creation (requires Admin role).';
         }
+      } else if (step.id === '0.5') {
+        ensureMazoAccounts(progressRow.ledgerId);
+        message = `Provisioned all ${MAZO_ACCOUNTS.length} Australian Chart of Accounts entries in Mazo Resells.`;
       }
     }
 

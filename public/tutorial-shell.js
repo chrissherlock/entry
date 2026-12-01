@@ -367,8 +367,8 @@ const SETUP_BREADCRUMB_DEFS = [
   { id: '0.1', short: 'Catalog Admin' },
   { id: '0.2', short: 'Create DB & AU Defaults' },
   { id: '0.3', short: 'Sign Into Mazo' },
-  { id: '0.4', short: '44 AU Accounts' },
-  { id: '0.5', short: 'Matthew User' },
+  { id: '0.4', short: 'Matthew User' },
+  { id: '0.5', short: '44 AU Accounts' },
 ];
 
 function renderSubstepBreadcrumbs(items) {

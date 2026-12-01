@@ -69,32 +69,32 @@ export const MAZO_SETUP_STEPS = [
   },
   {
     id: '0.4',
-    title: 'Set Up the Australian Chart of Accounts (44 Accounts)',
-    targetUrl: '/?tab=accounts',
-    requiresAdmin: false,
-    story:
-      'A real Australian sneaker & streetwear business needs more than basic starter accounts. Matthew needs dedicated accounts for GST Collected & GST Paid (Clearing), Merchandise Inventory, Consignor Payable, Unearned Pre-Order Revenue, Studio Equipment + Accumulated Depreciation, PAYG Withholding, Superannuation, Annual Leave Provision, and Owner\'s Drawings.',
-    concept:
-      'A well-designed Chart of Accounts groups Assets (1xxx), Liabilities (2xxx), Equity (3xxx), Revenue (4xxx), and COGS/Expenses (5xxx), and tags Contra-Accounts (like Accumulated Depreciation and Owner\'s Drawings) and Cash-Flow Buckets so Financial Statements generate automatically.',
-    actionLabel: 'Verify & Provision 44 Australian Accounts',
-    instructions: [
-      'Click "Verify & Provision 44 Australian Accounts" below to ensure every required Australian account is ready in Mazo Resells.',
-      'Inspect the Chart of Accounts table on the right — notice the Assets, Liabilities, Equity, Income, and Expense badges and Contra tags!',
-    ],
-  },
-  {
-    id: '0.5',
     title: 'Create Matthew Sherlock\'s Business Owner Account',
     targetUrl: '/settings#users',
     requiresAdmin: true,
     story:
-      'Good internal controls mean Matthew shouldn\'t do daily sneaker drops under the system Admin login. Let\'s create a dedicated "Business Owner" account for Matthew Sherlock (username: matthew) inside Mazo Resells.',
+      'Before setting up the books, IT Admin should hand the keys over to Matthew! Good internal controls mean Matthew shouldn\'t run Mazo Resells under the IT Admin login. Let\'s create a dedicated "Business Owner" account for Matthew Sherlock (username: matthew) so Matthew himself can set up his Chart of Accounts and run Year 1.',
     concept:
-      'Separation of Roles: the Business Owner role gives Matthew full control over his business books (transactions, reports, AP/AR, inventory, payroll, year-end close) without IT admin access, while Database-Per-System isolation keeps every other business completely separate.',
+      'Separation of Roles: IT Admin handles system & user setup, while the Business Owner role gives Matthew full control over his Chart of Accounts, transactions, GST/BAS, reports, AP/AR, inventory, payroll, and year-end close.',
     actionLabel: 'Auto-Create Matthew (Business Owner)',
     instructions: [
-      'Look at Settings → Users on the right: notice the predefined accounting roles including Business Owner.',
-      'Click "Auto-Create Matthew" below to create matthew (password: mazoresells) with the Business Owner role — then begin Month 1!',
+      'In Settings → Users on the right, create a user for Matthew Sherlock (username: matthew, role: Business Owner) — then click "Check My Work" (or click Auto-Create below).',
+      'Tip: After creating Matthew, you can optionally sign out of Admin and sign back in as matthew (password: mazoresells) to experience Entry as the Business Owner!',
+    ],
+  },
+  {
+    id: '0.5',
+    title: 'Set Up Matthew\'s Australian Chart of Accounts (44 Accounts)',
+    targetUrl: '/?tab=accounts',
+    requiresAdmin: false,
+    story:
+      'Now that Matthew has his Business Owner account, it\'s time for Matthew to set up Mazo Resells\' real Australian Chart of Accounts: GST Collected & GST Paid (Clearing), Merchandise Inventory, Consignor Payable, Unearned Pre-Order Revenue, Studio Equipment + Accumulated Depreciation, PAYG Withholding, Superannuation, Annual Leave Provision, and Owner\'s Drawings.',
+    concept:
+      'The Business Owner (and their accountant/bookkeeper) owns the Chart of Accounts — grouping Assets (1xxx), Liabilities (2xxx), Equity (3xxx), Revenue (4xxx), and COGS/Expenses (5xxx), with Contra-Accounts and Cash-Flow Buckets so Financial Statements generate automatically.',
+    actionLabel: 'Provision 44 Australian Accounts',
+    instructions: [
+      'Click "Provision 44 Australian Accounts" below (or add accounts in Chart of Accounts on the right and click "Check My Work").',
+      'Inspect the Chart of Accounts table on the right — notice the Assets, Liabilities, Equity, Income, and Expense badges and Contra tags — then begin Month 1!',
     ],
   },
 ];
