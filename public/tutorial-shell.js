@@ -27,6 +27,7 @@ const els = {
 };
 
 let currentUser = null;
+let authMode = null; // null | 'catalog' | 'wrong_system' | 'tutorial'
 let tutorial = null;
 let ledgerAccounts = [];
 let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
@@ -714,6 +715,10 @@ function renderMonthStage() {
 
 function renderAll() {
   if (!currentUser || !tutorial) {
+    if (viewingPhase !== 'background' && (authMode === 'catalog' || authMode === 'wrong_system')) {
+      refreshAuthAndTutorial();
+      return;
+    }
     els.progressText.textContent =
       viewingPhase === 'background' ? 'Background · Meet Matthew' : 'Step 0.1 · Sign In';
     els.progressFill.style.width = '0%';
@@ -933,13 +938,16 @@ async function refreshAuthAndTutorial() {
     const me = await api('/api/auth/me');
     if (!me.authenticated) {
       currentUser = null;
+      authMode = null;
       tutorial = null;
       renderAll();
       return;
     }
     if (me.mode === 'catalog') {
       currentUser = me.user;
+      authMode = 'catalog';
       tutorial = null;
+      viewingPhase = 'setup';
       els.controlsBar?.classList.add('hidden');
       renderMonthStepper();
 
@@ -1092,7 +1100,9 @@ async function refreshAuthAndTutorial() {
     );
     if (me.multiDb && me.mode === 'system' && me.system && !isMazoSystem) {
       currentUser = me.user;
+      authMode = 'wrong_system';
       tutorial = null;
+      viewingPhase = 'setup';
       els.controlsBar?.classList.add('hidden');
       renderMonthStepper();
       els.progressText.textContent = 'Switch to Tutorial Database';
@@ -1131,6 +1141,7 @@ async function refreshAuthAndTutorial() {
       return;
     }
     currentUser = me.user;
+    authMode = 'tutorial';
     const data = await api('/api/tutorial/mazo/state');
     tutorial = data.tutorial;
 
