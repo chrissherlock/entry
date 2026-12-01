@@ -512,7 +512,11 @@ export function createApp(db) {
       req.query.all === '1' &&
       (actorHasPermission(req.user, 'users.manage') ||
         actorHasPermission(req.user, 'settings.system'));
-    res.json({ ledgers: includeAll ? ledger.listLedgers() : getAccessibleLedgers(req.user) });
+    res.json({
+      ledgers: includeAll
+        ? ledger.listLedgers({ includeArchived: true })
+        : getAccessibleLedgers(req.user),
+    });
   });
 
   app.get('/api/ledgers/defaults', requireAuth, requirePermission('ledger.view'), (_req, res) => {
@@ -566,6 +570,32 @@ export function createApp(db) {
     });
   });
 
+  app.patch(
+    '/api/ledgers/:id/archive',
+    requireAuth,
+    requirePermission('systems.delete'),
+    (req, res) => {
+      if (!auth.userCanAccessLedger(req.user, req.params.id)) {
+        throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+      }
+      const nextArchived = Boolean(req.body?.isArchived);
+      const updated = ledger.setLedgerArchived(req.params.id, nextArchived);
+      audit.record({
+        actor: req.user,
+        action: nextArchived ? 'system.archive' : 'system.restore',
+        targetType: 'system',
+        targetId: updated.id,
+        targetLabel: updated.name,
+        details: { name: updated.name, isArchived: nextArchived },
+      });
+      res.json({
+        ledger: updated,
+        ledgers: ledger.listLedgers({ includeArchived: true }),
+        ...auditListIfAllowed(req.user),
+      });
+    }
+  );
+
   app.delete('/api/ledgers/:id', requireAuth, requirePermission('systems.delete'), (req, res) => {
     if (!auth.userCanAccessLedger(req.user, req.params.id)) {
       throw new LedgerError('You do not have access to this bookkeeping system.', 403);
@@ -582,6 +612,8 @@ export function createApp(db) {
     res.json({
       ...result,
       ...buildStatePayload(undefined, req.user),
+      allLedgers: ledger.listLedgers({ includeArchived: true }),
+      ...auditListIfAllowed(req.user),
     });
   });
 

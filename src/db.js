@@ -674,6 +674,11 @@ function ensureLedgerMetadataColumns(db) {
   if (!names.has('lock_through_date')) {
     db.exec("ALTER TABLE ledgers ADD COLUMN lock_through_date TEXT NOT NULL DEFAULT '';");
   }
+  if (!names.has('is_archived')) {
+    db.exec(
+      'ALTER TABLE ledgers ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1));'
+    );
+  }
 }
 
 function ensureJournalEntryUserColumns(db) {

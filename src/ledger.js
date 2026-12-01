@@ -312,12 +312,13 @@ export function createLedger(db, options = {}) {
       l.accounting_method AS accountingMethod,
       l.description,
       l.lock_through_date AS lockThroughDate,
+      l.is_archived AS isArchived,
       l.created_at AS createdAt,
       COUNT(DISTINCT je.id) AS entryCount
     FROM ledgers l
     LEFT JOIN journal_entries je ON je.ledger_id = l.id
     GROUP BY l.id
-    ORDER BY l.id ASC
+    ORDER BY l.is_archived ASC, l.id ASC
   `);
 
   const selectLedgerById = db.prepare(`
@@ -331,6 +332,7 @@ export function createLedger(db, options = {}) {
       accounting_method AS accountingMethod,
       description,
       lock_through_date AS lockThroughDate,
+      is_archived AS isArchived,
       created_at AS createdAt
     FROM ledgers
     WHERE id = ?
@@ -347,9 +349,10 @@ export function createLedger(db, options = {}) {
       accounting_method AS accountingMethod,
       description,
       lock_through_date AS lockThroughDate,
+      is_archived AS isArchived,
       created_at AS createdAt
     FROM ledgers
-    ORDER BY id ASC
+    ORDER BY is_archived ASC, id ASC
     LIMIT 1
   `);
 
@@ -489,6 +492,7 @@ export function createLedger(db, options = {}) {
       accountingMethod: row.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
       description: row.description || '',
       lockThroughDate: row.lockThroughDate ? normalizeUtcTimestamp(row.lockThroughDate) : null,
+      isArchived: Boolean(row.isArchived),
       createdAt,
     };
   }
@@ -591,11 +595,12 @@ export function createLedger(db, options = {}) {
     return mapLedgerRow(found);
   }
 
-  function listLedgers() {
-    return selectAllLedgers.all().map((row) => ({
+  function listLedgers({ includeArchived = false } = {}) {
+    const rows = selectAllLedgers.all().map((row) => ({
       ...mapLedgerRow(row),
       entryCount: Number(row.entryCount ?? 0),
     }));
+    return includeArchived ? rows : rows.filter((r) => !r.isArchived);
   }
 
   function createLedgerSystem(
@@ -908,6 +913,26 @@ export function createLedger(db, options = {}) {
     }
   }
 
+  function setLedgerArchived(ledgerId, isArchived) {
+    return runInTransaction(db, () => {
+      const target = resolveLedger(ledgerId);
+      const nextArchived = Boolean(isArchived);
+      if (nextArchived && !target.isArchived) {
+        const activeCount = Number(
+          db.prepare('SELECT COUNT(*) AS count FROM ledgers WHERE is_archived = 0').get().count
+        );
+        if (activeCount <= 1) {
+          throw new LedgerError('At least one active bookkeeping system is required.', 400);
+        }
+      }
+      db.prepare('UPDATE ledgers SET is_archived = ? WHERE id = ?').run(
+        nextArchived ? 1 : 0,
+        target.id
+      );
+      return resolveLedger(target.id);
+    });
+  }
+
   function deleteLedgerSystem(ledgerId) {
     let storageKeysToCheck = [];
     const result = runInTransaction(db, () => {
@@ -915,6 +940,17 @@ export function createLedger(db, options = {}) {
       const total = Number(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count);
       if (total <= 1) {
         throw new LedgerError('Cannot delete the only bookkeeping system.', 400);
+      }
+      if (!ledger.isArchived) {
+        const activeCount = Number(
+          db.prepare('SELECT COUNT(*) AS count FROM ledgers WHERE is_archived = 0').get().count
+        );
+        if (activeCount <= 1) {
+          throw new LedgerError(
+            'Cannot delete the only active bookkeeping system. Restore another system first.',
+            400
+          );
+        }
       }
 
       storageKeysToCheck = db
@@ -3813,6 +3849,7 @@ export function createLedger(db, options = {}) {
     getLedger: resolveLedger,
     listLedgers,
     createLedgerSystem,
+    setLedgerArchived,
     deleteLedgerSystem,
     listAccounts,
     createAccount,

@@ -32,7 +32,9 @@ const ACTION_META = {
   'role.update': { label: 'Role Updated', badge: 'asset' },
   'role.delete': { label: 'Role Deleted', badge: 'expense' },
   'system.create': { label: 'System Created', badge: 'equity' },
-  'system.delete': { label: 'System Deleted', badge: 'liability' },
+  'system.archive': { label: 'System Archived', badge: 'liability' },
+  'system.restore': { label: 'System Restored', badge: 'income' },
+  'system.delete': { label: 'System Deleted', badge: 'expense' },
   'system_settings.update': { label: 'System Settings', badge: 'equity' },
   'opening_balances.update': { label: 'Opening Balances', badge: 'equity' },
   'period.lock': { label: 'Period Locked', badge: 'liability' },
@@ -744,6 +746,8 @@ function summarizeAuditDetails(action, details = {}) {
     if (details.accountingMethod) bits.push(details.accountingMethod);
     return bits.length ? `Created system (${bits.join(', ')})` : 'Created bookkeeping system';
   }
+  if (action === 'system.archive') return 'Archived bookkeeping system';
+  if (action === 'system.restore') return 'Restored bookkeeping system';
   if (action === 'system.delete') return 'Deleted bookkeeping system';
   if (action === 'opening_balances.update') {
     return details.cleared
@@ -1627,6 +1631,117 @@ els.logoutBtn.addEventListener('click', async () => {
   }
 });
 
+function renderAdminSystemsTable() {
+  const systemsTbody = document.getElementById('admin-systems-tbody');
+  if (!systemsTbody) return;
+  const canDelete = hasPerm('systems.delete');
+  const activeCount = allLedgers.filter((l) => !l.isArchived).length;
+  const totalCount = allLedgers.length;
+
+  if (!allLedgers.length) {
+    systemsTbody.innerHTML =
+      '<tr><td colspan="6" class="empty-state">No bookkeeping systems found.</td></tr>';
+    return;
+  }
+
+  systemsTbody.innerHTML = allLedgers
+    .map((l) => {
+      const fy =
+        l.fiscalYearStart && l.fiscalYearEnd
+          ? `${formatDateInZone(l.fiscalYearStart, currentUser)} – ${formatDateInZone(l.fiscalYearEnd, currentUser)}`
+          : '—';
+      const statusBadge = l.isArchived
+        ? '<span class="badge badge-liability">Archived</span>'
+        : '<span class="badge badge-income">Active</span>';
+      const cannotArchive = !l.isArchived && activeCount <= 1;
+      const cannotDelete = totalCount <= 1 || (!l.isArchived && activeCount <= 1);
+      const archiveBtn = canDelete
+        ? l.isArchived
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${l.id}" data-next-archived="false">Restore</button>`
+          : `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${l.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive</button>`
+        : '';
+      const deleteBtn = canDelete
+        ? `<button type="button" class="btn-danger-sm" data-delete-system="${l.id}" data-system-name="${escapeHtml(l.name)}" data-entry-count="${Number(l.entryCount || 0)}" ${cannotDelete ? 'disabled title="At least one active system must remain"' : ''}>Delete</button>`
+        : '';
+
+      return `
+        <tr class="${l.isArchived ? 'row-disabled' : ''}">
+          <td>
+            <strong>${escapeHtml(l.name)}</strong>
+            ${l.entryCount ? `<div class="user-cell-username">${Number(l.entryCount)} journal ${Number(l.entryCount) === 1 ? 'entry' : 'entries'}</div>` : ''}
+          </td>
+          <td class="code">${escapeHtml(l.currency || 'AUD')}</td>
+          <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
+          <td class="code">${escapeHtml(fy)}</td>
+          <td>${statusBadge}</td>
+          <td class="num">
+            <div class="row-actions">${archiveBtn}${deleteBtn}</div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+document.getElementById('admin-systems-tbody')?.addEventListener('click', async (e) => {
+  const archiveBtn = e.target.closest('button[data-archive-system]');
+  if (archiveBtn) {
+    hideFeedback();
+    const id = Number(archiveBtn.dataset.archiveSystem);
+    const nextArchived = archiveBtn.dataset.nextArchived === 'true';
+    try {
+      const data = await api(`/api/ledgers/${id}/archive`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isArchived: nextArchived }),
+      });
+      allLedgers = data.ledgers || allLedgers;
+      if (data.auditLogs) auditLogs = data.auditLogs;
+      renderAdminSystemsTable();
+      if (hasPerm('users.manage')) {
+        renderSystemAccessCheckboxes(els.newUserSystemsList, []);
+        renderUsersTable();
+      }
+      renderAuditTrail();
+      showFeedback(
+        nextArchived
+          ? `Archived bookkeeping system "${data.ledger.name}".`
+          : `Restored bookkeeping system "${data.ledger.name}".`,
+        'ok'
+      );
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+    return;
+  }
+
+  const delBtn = e.target.closest('button[data-delete-system]');
+  if (delBtn) {
+    hideFeedback();
+    const id = Number(delBtn.dataset.deleteSystem);
+    const name = delBtn.dataset.systemName || `System #${id}`;
+    const entryCount = Number(delBtn.dataset.entryCount || 0);
+    const msg =
+      entryCount > 0
+        ? `Permanently delete bookkeeping system "${name}" and all ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'}? This cannot be undone. (Tip: use Archive if you want to keep the history.)`
+        : `Permanently delete bookkeeping system "${name}"? This cannot be undone.`;
+    if (!window.confirm(msg)) return;
+    try {
+      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
+      allLedgers = data.allLedgers || allLedgers.filter((l) => Number(l.id) !== id);
+      if (data.auditLogs) auditLogs = data.auditLogs;
+      renderAdminSystemsTable();
+      if (hasPerm('users.manage')) {
+        renderSystemAccessCheckboxes(els.newUserSystemsList, []);
+        renderUsersTable();
+      }
+      renderAuditTrail();
+      showFeedback(`Deleted bookkeeping system "${name}".`, 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+  }
+});
+
 /* ---------------- Bootstrap ---------------- */
 
 async function bootstrap() {
@@ -1666,27 +1781,7 @@ async function bootstrap() {
       if (adminNewSysBtn) {
         adminNewSysBtn.classList.toggle('hidden', !hasPerm('systems.create'));
       }
-      const systemsTbody = document.getElementById('admin-systems-tbody');
-      if (systemsTbody) {
-        systemsTbody.innerHTML = allLedgers.length
-          ? allLedgers
-              .map((l) => {
-                const fy =
-                  l.fiscalYearStart && l.fiscalYearEnd
-                    ? `${formatDateInZone(l.fiscalYearStart, currentUser)} – ${formatDateInZone(l.fiscalYearEnd, currentUser)}`
-                    : '—';
-                return `
-                  <tr>
-                    <td><strong>${escapeHtml(l.name)}</strong></td>
-                    <td class="code">${escapeHtml(l.currency || 'AUD')}</td>
-                    <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
-                    <td class="code">${escapeHtml(fy)}</td>
-                  </tr>
-                `;
-              })
-              .join('')
-          : '<tr><td colspan="4" class="empty-state">No bookkeeping systems found.</td></tr>';
-      }
+      renderAdminSystemsTable();
     }
 
     if (hasPerm('users.manage')) {

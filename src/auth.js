@@ -906,7 +906,9 @@ export function createAuth(db) {
     }
 
     const user = resolveUserRow(row);
-    const allLedgers = db.prepare('SELECT id, name FROM ledgers ORDER BY id ASC').all();
+    const allLedgers = db
+      .prepare('SELECT id, name FROM ledgers WHERE is_archived = 0 ORDER BY id ASC')
+      .all();
     const accessible = filterLedgersForUser(user, allLedgers);
 
     if (allLedgers.length > 0 && accessible.length === 0) {
