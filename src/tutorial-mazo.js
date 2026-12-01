@@ -54,8 +54,8 @@ export const MAZO_SETUP_STEPS = [
   },
   {
     id: '0.3',
-    title: 'Sign Out of Catalog Admin & Verify Mazo Resells System',
-    targetUrl: '/?tab=operations',
+    title: 'Verify Mazo Resells System Settings (AUD · Accrual · AU FY)',
+    targetUrl: '/settings#system',
     requiresAdmin: true,
     story:
       'Catalog Admin only manages databases — it cannot post transactions inside a business. After signing out of Catalog Admin and signing into Mazo Resells with the System Admin password you chose, let\'s verify the system is ready.',
