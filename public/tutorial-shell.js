@@ -33,6 +33,7 @@ let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
 let actionMode = 'auto'; // 'auto' | 'manual'
 let showManualHints = false;
 let manualValidationErrors = [];
+let setupValidationErrors = [];
 let highlightedAccountIds = [];
 let activeQuizQuarter = null;
 let selectedQuizOption = '';
@@ -461,9 +462,25 @@ function renderSetupStage() {
       ${(activeSetup.instructions || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
     </ol>
 
+    ${
+      setupValidationErrors.length
+        ? `
+      <div class="tut-validation-box" role="alert" style="margin-bottom: 12px;">
+        <strong>Not quite ready yet — here's what needs fixing:</strong>
+        <ul>
+          ${setupValidationErrors.map((msg) => `<li>${escapeHtml(msg)}</li>`).join('')}
+        </ul>
+      </div>
+    `
+        : ''
+    }
+
     <div class="actions" style="flex-wrap: wrap;">
-      <button type="button" class="btn btn-primary btn-sm" data-tut-run-setup="${escapeHtml(activeSetup.id)}">
-        ${escapeHtml(activeSetup.actionLabel)} &rarr;
+      <button type="button" class="btn btn-primary btn-sm" data-tut-verify-setup="${escapeHtml(activeSetup.id)}">
+        Check My Work &rarr;
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-run-setup="${escapeHtml(activeSetup.id)}">
+        ${escapeHtml(activeSetup.actionLabel)}
       </button>
       <button type="button" class="btn btn-ghost btn-sm" data-tut-open-frame="${escapeHtml(activeSetup.targetUrl)}">
         Open Screen on Right
@@ -799,11 +816,12 @@ function openQuizModal(quarter) {
   }
 }
 
-async function handleRunSetupStep(stepId, skip = false) {
+async function handleRunSetupStep(stepId, { skip = false, verifyOnly = false } = {}) {
+  setupValidationErrors = [];
   try {
     const data = await api('/api/tutorial/mazo/setup-step', {
       method: 'POST',
-      body: JSON.stringify({ stepId, skip }),
+      body: JSON.stringify({ stepId, skip, verifyOnly }),
     });
     tutorial = data.tutorial;
     if (data.state?.accounts) {
@@ -823,7 +841,13 @@ async function handleRunSetupStep(stepId, skip = false) {
     }
     renderAll();
   } catch (err) {
-    showToast(err.message, 'err');
+    if (Array.isArray(err.validationErrors) && err.validationErrors.length) {
+      setupValidationErrors = err.validationErrors;
+      renderAll();
+      showToast('Check the setup hints in the left pane.', 'err');
+    } else {
+      showToast(err.message, 'err');
+    }
   }
 }
 
@@ -955,6 +979,7 @@ async function refreshAuthAndTutorial() {
             <li><strong>Step 3 (Opening Balances):</strong> Leave all opening balances at <code>$0.00</code> (Matthew starts fresh on 1 July!) and click <strong>Next: Review &amp; Create &rarr;</strong>.</li>
             <li><strong>Step 4 (Review &amp; Create):</strong> Click <strong>Create Bookkeeping System</strong> in the right pane — this tutorial will automatically advance to Step 0.3!</li>
           </ol>
+          <div id="tut-catalog-check-err" class="tut-validation-box hidden" role="alert" style="margin-bottom: 12px;"></div>
           <div class="actions" style="flex-wrap: wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="tut-check-created-btn">
               I Created It — Check Now
@@ -976,7 +1001,27 @@ async function refreshAuthAndTutorial() {
             </div>
           </details>
         `;
-        document.getElementById('tut-check-created-btn')?.addEventListener('click', () => refreshAuthAndTutorial());
+        document.getElementById('tut-check-created-btn')?.addEventListener('click', async () => {
+          const errBox = document.getElementById('tut-catalog-check-err');
+          try {
+            const checkList = await api('/api/catalog/systems');
+            const found = (checkList.systems || []).find(
+              (s) => !s.isArchived && (s.isTutorial || /mazo\s*resells/i.test(s.name))
+            );
+            if (!found) {
+              if (errBox) {
+                errBox.innerHTML =
+                  '<strong>Not found yet:</strong> No system named <code>Tutorial: Mazo Resells (Year 1)</code> or <code>Mazo Resells</code> exists yet. Complete Steps 1–4 of the wizard on the right and click <strong>Create Bookkeeping System</strong>.';
+                errBox.classList.remove('hidden');
+              }
+              showToast('No Mazo Resells system found yet — finish Step 4 of the wizard.', 'err');
+              return;
+            }
+            await refreshAuthAndTutorial();
+          } catch (err) {
+            showToast(err.message, 'err');
+          }
+        });
         document.getElementById('tut-open-wizard-btn')?.addEventListener('click', () => navigateFrame('/systems/new'));
         document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
           const pw = document.getElementById('tut-quick-admin-pw')?.value.trim() || '';
@@ -1222,17 +1267,25 @@ els.stageCard?.addEventListener('click', async (e) => {
     return;
   }
 
+  const verifySetup = e.target.closest('[data-tut-verify-setup]');
+  if (verifySetup) {
+    verifySetup.disabled = true;
+    await handleRunSetupStep(verifySetup.dataset.tutVerifySetup, { verifyOnly: true });
+    verifySetup.disabled = false;
+    return;
+  }
+
   const runSetup = e.target.closest('[data-tut-run-setup]');
   if (runSetup) {
     runSetup.disabled = true;
-    await handleRunSetupStep(runSetup.dataset.tutRunSetup, false);
+    await handleRunSetupStep(runSetup.dataset.tutRunSetup, { skip: false });
     runSetup.disabled = false;
     return;
   }
 
   const skipSetup = e.target.closest('[data-tut-skip-setup]');
   if (skipSetup) {
-    await handleRunSetupStep(skipSetup.dataset.tutSkipSetup, true);
+    await handleRunSetupStep(skipSetup.dataset.tutSkipSetup, { skip: true });
     return;
   }
 

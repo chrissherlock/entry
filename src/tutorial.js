@@ -657,7 +657,79 @@ export function createTutorial(db, ledger, auth) {
     return buildCurriculumPayload(progressRow);
   }
 
-  function completeSetupStep(user, { stepId, skip = false } = {}) {
+  function verifySetupStep(stepId, progressRow) {
+    const errors = [];
+    if (stepId === '0.2') {
+      const sys = auth.getSystemSettings();
+      if (sys.country !== 'AU') {
+        errors.push(`Country is "${sys.country}" — change it to Australia (AU) in Settings → System and click Save.`);
+      }
+      if (sys.defaultCurrency !== 'AUD') {
+        errors.push(`Default Currency is "${sys.defaultCurrency}" — change it to AUD.`);
+      }
+      if (sys.timezone !== 'Australia/Sydney') {
+        errors.push(`Timezone is "${sys.timezone}" — change it to Australia/Sydney.`);
+      }
+      if (sys.locale !== 'en-AU') {
+        errors.push(`Locale is "${sys.locale}" — change it to en-AU.`);
+      }
+      if (sys.dateFormat !== 'DMY') {
+        errors.push(`Date Format is "${sys.dateFormat}" — change it to DD/MM/YYYY (DMY).`);
+      }
+    } else if (stepId === '0.3') {
+      const activeLedger = ledger.resolveLedger(progressRow.ledgerId);
+      if (String(activeLedger.currency || '').toUpperCase() !== 'AUD') {
+        errors.push(`System currency is "${activeLedger.currency}" — Mazo Resells should be AUD.`);
+      }
+      if (activeLedger.accountingMethod !== 'accrual') {
+        errors.push(`Accounting method is "${activeLedger.accountingMethod}" — Mazo Resells uses Accrual accounting.`);
+      }
+      const fyStart = String(activeLedger.fiscalYearStart || '').slice(0, 10);
+      const fyEnd = String(activeLedger.fiscalYearEnd || '').slice(0, 10);
+      if (fyStart !== MAZO_FISCAL_YEAR_START || fyEnd !== MAZO_FISCAL_YEAR_END) {
+        errors.push(
+          `Fiscal Year is ${fyStart || 'unset'} to ${fyEnd || 'unset'} — Australian FY for Mazo Resells should be ${MAZO_FISCAL_YEAR_START} to ${MAZO_FISCAL_YEAR_END}.`
+        );
+      }
+    } else if (stepId === '0.4') {
+      const existing = new Set(
+        db
+          .prepare('SELECT code FROM accounts WHERE ledger_id = ?')
+          .all(Number(progressRow.ledgerId))
+          .map((a) => String(a.code))
+      );
+      const missing = MAZO_ACCOUNTS.filter((a) => !existing.has(a.code));
+      if (missing.length > 0) {
+        const preview = missing
+          .slice(0, 5)
+          .map((a) => `${a.code} ${a.name}`)
+          .join(', ');
+        const more = missing.length > 5 ? ` (+${missing.length - 5} more)` : '';
+        errors.push(
+          `Missing ${missing.length} of ${MAZO_ACCOUNTS.length} required Australian accounts: ${preview}${more}. Add them in Chart of Accounts or click "Verify & Provision 44 Australian Accounts".`
+        );
+      }
+    } else if (stepId === '0.5') {
+      const matthew = auth.listUsers().find((u) => u.username.toLowerCase() === 'matthew');
+      if (!matthew) {
+        errors.push(
+          'User "matthew" was not found yet — go to Settings → Users and create a user with username "matthew" and role "Business Owner".'
+        );
+      } else {
+        if (matthew.isDisabled) {
+          errors.push('User "matthew" is currently disabled — re-enable the account in Settings → Users.');
+        }
+        if (matthew.role !== 'owner') {
+          errors.push(
+            `User "matthew" has role "${matthew.roleName || matthew.role}" — change his role to "Business Owner" (owner) in Settings → Users.`
+          );
+        }
+      }
+    }
+    return errors;
+  }
+
+  function completeSetupStep(user, { stepId, skip = false, verifyOnly = false } = {}) {
     const step = MAZO_SETUP_STEPS.find((s) => s.id === String(stepId || '').trim());
     if (!step) {
       throw new LedgerError(`Unknown setup step "${stepId}".`, 404);
@@ -672,7 +744,15 @@ export function createTutorial(db, ledger, auth) {
 
     let message = `Completed Setup Step ${step.id}: ${step.title}`;
 
-    if (!skip) {
+    if (verifyOnly) {
+      const errors = verifySetupStep(step.id, progressRow);
+      if (errors.length > 0) {
+        const err = new LedgerError('Setup check failed — review the items below.', 400);
+        err.validationErrors = errors;
+        throw err;
+      }
+      message = `Verified Setup Step ${step.id}: everything is configured correctly!`;
+    } else if (!skip) {
       if (step.id === '0.2') {
         if (user.role === 'admin' || user.permissions?.includes('settings.system')) {
           auth.updateSystemSettingsWithDiff({
