@@ -46,11 +46,13 @@ render_template() {
   local log_dir="$2"
   local svc_user="$3"
   local svc_group="$4"
+  local app_exec="${5:-$REPO_DIR/scripts/start-entry.sh}"
   sed \
     -e "s|__REPO_DIR__|$(escape_sed "$REPO_DIR")|g" \
     -e "s|__LOG_DIR__|$(escape_sed "$log_dir")|g" \
     -e "s|__USER__|$(escape_sed "$svc_user")|g" \
     -e "s|__GROUP__|$(escape_sed "$svc_group")|g" \
+    -e "s|__APP_EXEC__|$(escape_sed "$app_exec")|g" \
     "$tpl"
 }
 
@@ -58,8 +60,48 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
   LABEL="com.entry.bookkeeping"
   PLIST_TPL="$REPO_DIR/deploy/launchd/$LABEL.plist"
   PLIST_DEST="$HOME/Library/LaunchAgents/$LABEL.plist"
+  APP_BUNDLE="$HOME/Applications/Entry.app"
+  APP_EXEC="$APP_BUNDLE/Contents/MacOS/Entry"
   LOG_DIR="$HOME/Library/Logs"
   DOMAIN="gui/$(id -u)"
+
+  build_macos_app_wrapper() {
+    mkdir -p "$APP_BUNDLE/Contents/MacOS"
+    cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>$LABEL</string>
+  <key>CFBundleName</key>
+  <string>Entry</string>
+  <key>CFBundleDisplayName</key>
+  <string>Entry</string>
+  <key>CFBundleExecutable</key>
+  <string>Entry</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleVersion</key>
+  <string>1.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>LSUIElement</key>
+  <true/>
+</dict>
+</plist>
+EOF
+    cat > "$APP_EXEC" <<EOF
+#!/usr/bin/env bash
+exec "$REPO_DIR/scripts/start-entry.sh"
+EOF
+    chmod +x "$APP_EXEC"
+    if command -v codesign >/dev/null 2>&1; then
+      codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+    fi
+    # Register bundle with LaunchServices so Login Items displays "Entry" instead of "bash"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_BUNDLE" >/dev/null 2>&1 || true
+  }
 
   case "$MODE" in
     status)
@@ -74,22 +116,24 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
     uninstall)
       launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
       rm -f "$PLIST_DEST"
+      rm -rf "$APP_BUNDLE"
       echo "Uninstalled macOS LaunchAgent: $PLIST_DEST"
       exit 0
       ;;
     install)
       if [[ "$DRY_RUN" == "true" ]]; then
-        render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)"
+        render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC"
         exit 0
       fi
       mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
       chmod +x "$REPO_DIR/scripts/start-entry.sh"
-      render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" > "$PLIST_DEST"
+      build_macos_app_wrapper
+      render_template "$PLIST_TPL" "$LOG_DIR" "$USER" "$(id -gn)" "$APP_EXEC" > "$PLIST_DEST"
       plutil -lint "$PLIST_DEST" >/dev/null
       launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
       launchctl bootstrap "$DOMAIN" "$PLIST_DEST"
       launchctl kickstart -k "$DOMAIN/$LABEL"
-      echo "Installed and started macOS LaunchAgent: $PLIST_DEST"
+      echo "Installed and started macOS LaunchAgent: $PLIST_DEST (App bundle: $APP_BUNDLE)"
       echo "Logs: $LOG_DIR/entry.out.log and $LOG_DIR/entry.err.log"
       ;;
   esac

@@ -15,10 +15,12 @@
   <key>Label</key>
   <string>com.entry.bookkeeping</string>
 
+  <key>AssociatedBundleIdentifiers</key>
+  <string>com.entry.bookkeeping</string>
+
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/bash</string>
-    <string>__REPO_DIR__/scripts/start-entry.sh</string>
+    <string>__APP_EXEC__</string>
   </array>
 
   <key>WorkingDirectory</key>
