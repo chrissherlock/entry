@@ -5037,6 +5037,23 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.equal(started.started, true);
   assert.equal(started.totalSteps, MAZO_STEPS.length);
   assert.equal(started.completedCount, 0);
+  assert.equal(started.setupSteps.length, 5);
+
+  // Month 0 Australian Business Setup (Steps 0.1–0.5)
+  for (const sid of ['0.1', '0.2', '0.3', '0.4', '0.5']) {
+    const sRes = tutorial.completeSetupStep(admin, { stepId: sid });
+    assert.equal(sRes.ok, true);
+  }
+  const sysAfterSetup = auth.getSystemSettings();
+  assert.equal(sysAfterSetup.country, 'AU');
+  assert.equal(sysAfterSetup.defaultCurrency, 'AUD');
+  assert.equal(sysAfterSetup.timezone, 'Australia/Sydney');
+  const matthewUser = auth.listUsers().find((u) => u.username === 'matthew');
+  assert.ok(matthewUser);
+  assert.equal(matthewUser.role, 'owner');
+  assert.equal(matthewUser.allSystemsAccess, false);
+  assert.deepEqual(matthewUser.allowedLedgerIds, [started.ledgerId]);
+
   const accounts = ledger.listAccounts(started.ledgerId);
   assert.equal(accounts.length, MAZO_ACCOUNTS.length);
 

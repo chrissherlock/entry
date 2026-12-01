@@ -6,6 +6,7 @@ import {
   MAZO_FISCAL_YEAR_START,
   MAZO_MONTHS,
   MAZO_QUIZZES,
+  MAZO_SETUP_STEPS,
   MAZO_STEPS,
   MAZO_TUTORIAL_KEY,
 } from './tutorial-mazo.js';
@@ -187,9 +188,16 @@ export function createTutorial(db, ledger, auth) {
 
   function buildCurriculumPayload(progressRow) {
     const completedSet = new Set(progressRow?.completedSteps || []);
+    const completedSetupSet = new Set(progressRow?.stepEntries?._setupDone || []);
     const passedQuizSet = new Set(progressRow?.passedQuizzes || []);
     const accountByCode = progressRow ? ensureMazoAccounts(progressRow.ledgerId) : new Map();
     const accountMetaByCode = new Map(MAZO_ACCOUNTS.map((a) => [a.code, a]));
+
+    const setupSteps = MAZO_SETUP_STEPS.map((s, idx) => ({
+      index: idx,
+      ...s,
+      completed: completedSetupSet.has(s.id),
+    }));
 
     const steps = MAZO_STEPS.map((s, idx) => ({
       index: idx,
@@ -246,6 +254,8 @@ export function createTutorial(db, ledger, auth) {
       pendingQuizQuarter,
       isFinished,
       scorecard,
+      setupSteps,
+      setupCompletedCount: completedSetupSet.size,
       months: MAZO_MONTHS,
       steps,
       quizzes: MAZO_QUIZZES.map((q) => ({
@@ -635,13 +645,107 @@ export function createTutorial(db, ledger, auth) {
     return buildCurriculumPayload(progressRow);
   }
 
+  function completeSetupStep(user, { stepId, skip = false } = {}) {
+    const step = MAZO_SETUP_STEPS.find((s) => s.id === String(stepId || '').trim());
+    if (!step) {
+      throw new LedgerError(`Unknown setup step "${stepId}".`, 404);
+    }
+
+    // Ensure a progress row exists when starting setup (0.3+ or any setup step)
+    let progressRow = getProgressRow(user.id);
+    if (!progressRow) {
+      startOrResume(user);
+      progressRow = getProgressRow(user.id);
+    }
+
+    let message = `Completed Setup Step ${step.id}: ${step.title}`;
+
+    if (!skip) {
+      if (step.id === '0.2') {
+        if (user.role === 'admin' || user.permissions?.includes('settings.system')) {
+          auth.updateSystemSettingsWithDiff({
+            country: 'AU',
+            timezone: 'Australia/Sydney',
+            locale: 'en-AU',
+            dateFormat: 'DMY',
+            timeFormat: '24h',
+            defaultCurrency: 'AUD',
+          });
+          message = 'Configured Australian System Settings (AU · AUD · Australia/Sydney · DD/MM/YYYY).';
+        } else {
+          message = 'Skipped system-wide regional update (requires Admin role).';
+        }
+      } else if (step.id === '0.3') {
+        ensureMazoAccounts(progressRow.ledgerId);
+        message = 'Created "Tutorial: Mazo Resells (Year 1)" (AUD · Accrual · 1 Jul 2026 – 30 Jun 2027).';
+      } else if (step.id === '0.4') {
+        ensureMazoAccounts(progressRow.ledgerId);
+        message = `Verified all ${MAZO_ACCOUNTS.length} Australian Chart of Accounts entries in Mazo Resells.`;
+      } else if (step.id === '0.5') {
+        if (user.role === 'admin' || user.permissions?.includes('users.manage')) {
+          const existing = auth.listUsers().find((u) => u.username.toLowerCase() === 'matthew');
+          if (!existing) {
+            auth.createUser({
+              username: 'matthew',
+              givenName: 'Matthew',
+              familyName: 'Mazo',
+              password: 'mazoresells',
+              role: 'owner',
+              timezone: 'Australia/Sydney',
+              allSystemsAccess: false,
+              allowedLedgerIds: [progressRow.ledgerId],
+            });
+            message =
+              'Created user "matthew" (Business Owner, password: "mazoresells") restricted to Mazo Resells.';
+          } else {
+            if (!existing.allSystemsAccess && !existing.allowedLedgerIds.includes(progressRow.ledgerId)) {
+              auth.updateUserWithDiff(
+                existing.id,
+                {
+                  allSystemsAccess: false,
+                  allowedLedgerIds: [...existing.allowedLedgerIds, progressRow.ledgerId],
+                },
+                user.id
+              );
+            }
+            message = 'Verified user "matthew" has Business Owner access to Mazo Resells.';
+          }
+        } else {
+          message = 'Skipped user creation (requires Admin role).';
+        }
+      }
+    }
+
+    const done = Array.isArray(progressRow.stepEntries._setupDone)
+      ? [...progressRow.stepEntries._setupDone]
+      : [];
+    if (!done.includes(step.id)) {
+      done.push(step.id);
+    }
+    progressRow.stepEntries._setupDone = done;
+    saveProgress(progressRow);
+
+    return {
+      ok: true,
+      stepId: step.id,
+      message,
+      tutorial: buildCurriculumPayload(progressRow),
+    };
+  }
+
   function resetTutorial(user) {
+    const progressRow = getProgressRow(user.id);
+    if (progressRow) {
+      delete progressRow.stepEntries._setupDone;
+      saveProgress(progressRow);
+    }
     return replayFromMonth(user, 1);
   }
 
   return {
     getTutorialState,
     startOrResume,
+    completeSetupStep,
     postStep,
     submitQuiz,
     replayFromMonth,

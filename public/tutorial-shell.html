@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Interactive Tutorial: Mazo Resells (Year 1) — Entry</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg, #f6f8fb);
+      }
+      .split-shell {
+        display: flex;
+        height: 100vh;
+        width: 100vw;
+        overflow: hidden;
+      }
+      .split-left {
+        width: 430px;
+        min-width: 340px;
+        max-width: 640px;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: #ffffff;
+        border-right: 1px solid var(--border);
+        flex-shrink: 0;
+        z-index: 2;
+      }
+      .split-resizer {
+        width: 6px;
+        cursor: col-resize;
+        background: #e2e8f0;
+        flex-shrink: 0;
+        transition: background 0.15s ease;
+      }
+      .split-resizer:hover,
+      .split-resizer.dragging {
+        background: var(--primary, #2563eb);
+      }
+      .split-right {
+        flex: 1;
+        min-width: 0;
+        height: 100vh;
+        position: relative;
+        background: var(--bg, #f6f8fb);
+      }
+      .split-right iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+      }
+      .split-left-head {
+        padding: 14px 16px 12px 16px;
+        border-bottom: 1px solid var(--border);
+        background: #f8fafc;
+      }
+      .split-left-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .split-left-title {
+        margin: 4px 0 0 0;
+        font-size: 16px;
+        line-height: 1.25;
+      }
+      .split-left-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      .split-left-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+      .split-left-scroll {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px 16px 28px 16px;
+      }
+      .tut-setup-checklist {
+        margin: 10px 0 12px 0;
+        padding-left: 18px;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .tut-setup-checklist li {
+        margin-bottom: 6px;
+      }
+      .tut-toast {
+        margin-bottom: 10px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .tut-toast.ok {
+        background: #ecfdf5;
+        border: 1px solid #6ee7b7;
+        color: #065f46;
+      }
+      .tut-toast.err {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+      }
+      .tut-nav-jump-row {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .tut-left-two-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      @media (max-width: 900px) {
+        .split-shell {
+          flex-direction: column;
+        }
+        .split-left {
+          width: 100% !important;
+          max-width: none;
+          height: 46vh;
+          border-right: none;
+          border-bottom: 1px solid var(--border);
+        }
+        .split-resizer {
+          display: none;
+        }
+        .split-right {
+          height: 54vh;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="split-shell">
+      <!-- LEFT PANE: Interactive Tutorial -->
+      <aside class="split-left" id="split-left" aria-label="Interactive Tutorial: Mazo Resells">
+        <div class="split-left-head">
+          <div class="split-left-top">
+            <span class="tutorial-badge-tag">Interactive Tutorial</span>
+            <a href="/" class="btn btn-ghost btn-sm" id="tut-exit-full-btn">Exit Tutorial</a>
+          </div>
+          <h1 class="split-left-title">Mazo Resells — Year 1 (AUD)</h1>
+          <div class="split-left-meta">
+            <span id="tut-progress-text" class="code muted">Setup · 0 / 50 steps</span>
+            <div id="tut-badges-strip" class="tut-badges-strip"></div>
+          </div>
+          <div class="tut-progress-bar-track" style="margin: 8px 0 0 0;">
+            <div id="tut-progress-bar-fill" class="tut-progress-bar-fill" style="width: 0%;"></div>
+          </div>
+          <div class="split-left-controls" id="tut-controls-bar">
+            <select id="tut-replay-month" class="tut-mini-select" aria-label="Replay from month">
+              <option value="1">M1 (Jul)</option>
+              <option value="2">M2 (Aug)</option>
+              <option value="3">M3 (Sep)</option>
+              <option value="4">M4 (Oct)</option>
+              <option value="5">M5 (Nov)</option>
+              <option value="6">M6 (Dec)</option>
+              <option value="7">M7 (Jan)</option>
+              <option value="8">M8 (Feb)</option>
+              <option value="9">M9 (Mar)</option>
+              <option value="10">M10 (Apr)</option>
+              <option value="11">M11 (May)</option>
+              <option value="12">M12 (Jun)</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-replay-btn">Replay</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-reset-btn">Reset All</button>
+          </div>
+        </div>
+
+        <div class="split-left-scroll">
+          <div id="tut-toast" class="tut-toast hidden" role="status"></div>
+          <div id="tut-month-stepper" class="tut-month-stepper"></div>
+          <div id="tut-affected-strip" class="tut-affected-strip hidden"></div>
+          <div id="tut-stage-card" class="tut-stage-card"></div>
+        </div>
+      </aside>
+
+      <div class="split-resizer" id="split-resizer" title="Drag to resize tutorial pane"></div>
+
+      <!-- RIGHT PANE: Live Interactive Entry App -->
+      <main class="split-right">
+        <iframe
+          id="tutorial-app-frame"
+          src="/?tutorialEmbed=1"
+          title="Entry — Live Bookkeeping Application"
+        ></iframe>
+      </main>
+    </div>
+
+    <!-- Quarter Quiz Checkpoint Modal -->
+    <dialog id="tutorial-quiz-dialog" class="modal tutorial-quiz-modal" aria-labelledby="tut-quiz-heading">
+      <div class="modal-head">
+        <div>
+          <span id="tut-quiz-quarter-pill" class="tutorial-badge-tag">Quarter 1 Checkpoint</span>
+          <h2 id="tut-quiz-heading" style="margin: 6px 0 0 0;">Quarter Quiz</h2>
+        </div>
+        <button type="button" class="modal-close" id="close-tut-quiz-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="tut-quiz-question" class="tut-quiz-question"></p>
+        <div id="tut-quiz-options" class="tut-quiz-options"></div>
+        <div id="tut-quiz-feedback" class="tut-quiz-feedback hidden"></div>
+        <div class="actions" style="margin-top: 16px;">
+          <button type="button" class="btn btn-primary" id="tut-quiz-submit-btn">Check Answer</button>
+          <button type="button" class="btn btn-primary hidden" id="tut-quiz-continue-btn">Continue &rarr;</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/tutorial-shell.js"></script>
+  </body>
+</html>

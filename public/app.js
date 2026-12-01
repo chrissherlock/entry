@@ -291,6 +291,17 @@ let queuedReceiptFiles = [];
 let pendingAttachEntryId = null;
 let viewingAttachment = null;
 let tutorialUI = null;
+const isEmbeddedInTutorial =
+  window.self !== window.top ||
+  new URLSearchParams(window.location.search).get('tutorialEmbed') === '1';
+let embeddedManualTutorialMode = false;
+let embeddedHighlightedAccountIds = new Set();
+
+if (isEmbeddedInTutorial) {
+  document.getElementById('auth-tutorial-box')?.classList.add('hidden');
+  document.getElementById('tutorial-toggle-btn')?.classList.add('hidden');
+  document.getElementById('tutorial-dock')?.classList.add('hidden');
+}
 
 function userTimezone() {
   return state.user?.timezone || 'UTC';
@@ -1755,7 +1766,10 @@ function renderAccountsTable() {
     const rowClasses = [];
     if (hasChildren) rowClasses.push('acc-parent-row');
     if (isArchived) rowClasses.push('acc-archived-row');
-    if (tutorialUI?.getHighlightedAccountIds().has(acc.id)) {
+    if (
+      tutorialUI?.getHighlightedAccountIds().has(acc.id) ||
+      embeddedHighlightedAccountIds.has(acc.id)
+    ) {
       rowClasses.push('tutorial-highlight');
     }
 
@@ -2284,7 +2298,12 @@ function renderSystemControls() {
 }
 
 function applyTutorialReportHighlights(highlightedSet) {
-  const set = highlightedSet || tutorialUI?.getHighlightedAccountIds() || new Set();
+  const set =
+    highlightedSet ||
+    (isEmbeddedInTutorial
+      ? embeddedHighlightedAccountIds
+      : tutorialUI?.getHighlightedAccountIds()) ||
+    new Set();
   for (const el of document.querySelectorAll('#panel-reports [data-view-account-ledger]')) {
     const tr = el.closest('tr');
     if (!tr) continue;
@@ -2330,7 +2349,9 @@ async function loadState(requestedLedgerId) {
   resetLocalFormsForSystemSwitch();
   syncDraftsFromServer();
   renderAll();
-  await tutorialUI?.syncOnStateLoaded();
+  if (!isEmbeddedInTutorial) {
+    await tutorialUI?.syncOnStateLoaded();
+  }
 }
 
 /* ---------------- Event Listeners ---------------- */
@@ -2870,7 +2891,15 @@ els.customTxForm.addEventListener('submit', async (e) => {
     });
   }
 
-  if (tutorialUI?.isTryItYourselfActive()) {
+  if (isEmbeddedInTutorial && embeddedManualTutorialMode) {
+    window.parent.postMessage(
+      { type: 'ENTRY_MANUAL_JOURNAL_SUBMIT', lines },
+      window.location.origin
+    );
+    return;
+  }
+
+  if (!isEmbeddedInTutorial && tutorialUI?.isTryItYourselfActive()) {
     await tutorialUI.handleManualJournalSubmit(lines);
     return;
   }
@@ -3860,8 +3889,17 @@ async function bootstrap() {
       return;
     }
     state.user = me.user;
-    await loadState();
+    const params = new URLSearchParams(window.location.search);
+    const paramLedgerId = params.get('ledgerId');
+    await loadState(paramLedgerId ? Number(paramLedgerId) : undefined);
     showAppView();
+    const paramTab = params.get('tab');
+    if (paramTab && els.panels[paramTab]) {
+      activateTab(paramTab);
+      if (paramTab === 'reports') {
+        reportsUI?.openReportsTab();
+      }
+    }
   } catch (err) {
     showAuthView();
     els.authError.textContent = err.message;
@@ -3897,6 +3935,9 @@ els.authForm.addEventListener('submit', async (e) => {
     await loadState(res.activeLedgerId || undefined);
     showAppView();
     showToast(`Signed in as ${state.user.displayName}.`, 'ok');
+    if (isEmbeddedInTutorial) {
+      window.parent.postMessage({ type: 'ENTRY_AUTH_CHANGED', authenticated: true }, window.location.origin);
+    }
   } catch (err) {
     els.authError.textContent = err.message;
     els.authError.classList.remove('hidden');
@@ -3911,6 +3952,75 @@ els.logoutBtn.addEventListener('click', async () => {
   }
   state.user = null;
   showAuthView('You have been signed out.');
+  if (isEmbeddedInTutorial) {
+    window.parent.postMessage({ type: 'ENTRY_AUTH_CHANGED', authenticated: false }, window.location.origin);
+  }
 });
+
+if (isEmbeddedInTutorial) {
+  window.addEventListener('message', async (event) => {
+    if (event.origin !== window.location.origin) return;
+    const msg = event.data || {};
+    if (msg.type === 'TUTORIAL_RELOAD_STATE') {
+      embeddedHighlightedAccountIds = new Set(
+        (msg.highlightedAccountIds || []).map((id) => Number(id))
+      );
+      await loadState(msg.ledgerId ? Number(msg.ledgerId) : undefined);
+      renderAccountsTable();
+      applyTutorialReportHighlights(embeddedHighlightedAccountIds);
+    } else if (msg.type === 'TUTORIAL_PREPARE_JOURNAL') {
+      embeddedManualTutorialMode = true;
+      if (msg.ledgerId && activeLedgerId() !== Number(msg.ledgerId)) {
+        await loadState(Number(msg.ledgerId));
+      }
+      activateTab('transactions');
+      setTxMode('custom');
+      els.customDate.value = msg.entryDate || todayISO();
+      els.customDescription.value = msg.description || '';
+      const count = Math.max(2, Number(msg.lineCount || 2));
+      customLines = Array.from({ length: count }, () => ({
+        accountId: '',
+        memo: '',
+        debit: '',
+        credit: '',
+      }));
+      renderCustomLines();
+      els.customTxForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (msg.type === 'TUTORIAL_SET_MANUAL_MODE') {
+      embeddedManualTutorialMode = Boolean(msg.active);
+    } else if (msg.type === 'TUTORIAL_REQUEST_CUSTOM_LINES') {
+      const lines = [];
+      for (const raw of customLines) {
+        const hasAnyValue =
+          raw.accountId || raw.debit.trim() || raw.credit.trim() || raw.memo.trim();
+        if (!hasAnyValue) continue;
+        const dr = parseInputToCents(raw.debit);
+        const cr = parseInputToCents(raw.credit);
+        lines.push({
+          accountId: Number(raw.accountId),
+          debitCents: dr.valid ? dr.cents : 0,
+          creditCents: cr.valid ? cr.cents : 0,
+          memo: raw.memo.trim(),
+        });
+      }
+      window.parent.postMessage(
+        { type: 'ENTRY_CUSTOM_LINES_REPLY', lines },
+        window.location.origin
+      );
+    } else if (msg.type === 'TUTORIAL_OPEN_ACCOUNT') {
+      if (msg.accountId) {
+        openAccountLedger(Number(msg.accountId));
+      }
+    } else if (msg.type === 'TUTORIAL_ACTIVATE_TAB') {
+      if (msg.tab && els.panels[msg.tab]) {
+        activateTab(msg.tab);
+        if (msg.tab === 'reports') {
+          await reportsUI?.openReportsTab();
+          applyTutorialReportHighlights(embeddedHighlightedAccountIds);
+        }
+      }
+    }
+  });
+}
 
 bootstrap();

@@ -2884,3 +2884,24 @@ tr.tutorial-highlight td {
   background: #ecfdf5;
   border-color: #6ee7b7;
 }
+
+.auth-tutorial-box {
+  margin-top: 16px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}

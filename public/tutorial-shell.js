@@ -1,0 +1,1211 @@
+import { formatCurrencyCents } from '/time.js';
+
+const els = {
+  splitLeft: document.getElementById('split-left'),
+  resizer: document.getElementById('split-resizer'),
+  appFrame: document.getElementById('tutorial-app-frame'),
+  progressText: document.getElementById('tut-progress-text'),
+  progressFill: document.getElementById('tut-progress-bar-fill'),
+  badgesStrip: document.getElementById('tut-badges-strip'),
+  controlsBar: document.getElementById('tut-controls-bar'),
+  replayMonth: document.getElementById('tut-replay-month'),
+  replayBtn: document.getElementById('tut-replay-btn'),
+  resetBtn: document.getElementById('tut-reset-btn'),
+  toast: document.getElementById('tut-toast'),
+  monthStepper: document.getElementById('tut-month-stepper'),
+  affectedStrip: document.getElementById('tut-affected-strip'),
+  stageCard: document.getElementById('tut-stage-card'),
+  quizDialog: document.getElementById('tutorial-quiz-dialog'),
+  quizQuarterPill: document.getElementById('tut-quiz-quarter-pill'),
+  quizHeading: document.getElementById('tut-quiz-heading'),
+  quizQuestion: document.getElementById('tut-quiz-question'),
+  quizOptions: document.getElementById('tut-quiz-options'),
+  quizFeedback: document.getElementById('tut-quiz-feedback'),
+  quizSubmitBtn: document.getElementById('tut-quiz-submit-btn'),
+  quizContinueBtn: document.getElementById('tut-quiz-continue-btn'),
+  closeQuizDialog: document.getElementById('close-tut-quiz-dialog'),
+};
+
+let currentUser = null;
+let tutorial = null;
+let ledgerAccounts = [];
+let viewingPhase = 'setup'; // 'setup' | 1..12
+let actionMode = 'auto'; // 'auto' | 'manual'
+let showManualHints = false;
+let manualValidationErrors = [];
+let highlightedAccountIds = [];
+let activeQuizQuarter = null;
+let selectedQuizOption = '';
+let toastTimer = null;
+
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatAud(cents) {
+  return formatCurrencyCents(Number(cents || 0), 'AUD', 'en-AU');
+}
+
+function showToast(msg, type = 'ok') {
+  if (!els.toast) return;
+  els.toast.textContent = msg;
+  els.toast.className = `tut-toast ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.classList.add('hidden');
+  }, 5500);
+}
+
+async function api(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    if (Array.isArray(data.validationErrors)) {
+      err.validationErrors = data.validationErrors;
+    }
+    throw err;
+  }
+  return data;
+}
+
+function postToFrame(type, payload = {}) {
+  try {
+    els.appFrame?.contentWindow?.postMessage({ type, ...payload }, window.location.origin);
+  } catch {
+    // ignore cross-origin or unloading errors
+  }
+}
+
+function navigateFrame(pathWithQuery) {
+  if (!els.appFrame) return;
+  const sep = pathWithQuery.includes('?') ? '&' : '?';
+  const [beforeHash, hashPart] = pathWithQuery.split('#');
+  const target = `${beforeHash}${beforeHash.includes('tutorialEmbed=1') ? '' : `${sep}tutorialEmbed=1`}${hashPart ? `#${hashPart}` : ''}`;
+  els.appFrame.src = target;
+}
+
+function getActiveStep() {
+  if (!tutorial?.steps) return null;
+  return tutorial.steps.find((s) => !s.completed) || null;
+}
+
+function getActiveSetupStep() {
+  if (!tutorial?.setupSteps) return null;
+  return tutorial.setupSteps.find((s) => !s.completed) || null;
+}
+
+function isSetupComplete() {
+  if (!tutorial?.setupSteps) return false;
+  return tutorial.setupSteps.every((s) => s.completed);
+}
+
+function renderBadges() {
+  if (!els.badgesStrip) return;
+  const passed = new Set(tutorial?.passedQuizzes || []);
+  els.badgesStrip.innerHTML = [1, 2, 3, 4]
+    .map((q) => {
+      const earned = passed.has(q);
+      return `
+        <button
+          type="button"
+          class="tut-quarter-badge ${earned ? 'earned' : ''}"
+          data-tut-open-quiz="${q}"
+          title="${earned ? `Q${q} Mastered — click to review` : `Quarter ${q} Quiz`}"
+        >
+          ${earned ? `&#9733; Q${q}` : `Q${q}`}
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function renderAffectedStrip() {
+  if (!els.affectedStrip) return;
+  if (!highlightedAccountIds.length || !ledgerAccounts.length) {
+    els.affectedStrip.classList.add('hidden');
+    els.affectedStrip.innerHTML = '';
+    return;
+  }
+  const byId = new Map(ledgerAccounts.map((a) => [Number(a.id), a]));
+  const chips = highlightedAccountIds
+    .map((id) => byId.get(Number(id)))
+    .filter(Boolean)
+    .map(
+      (acc) => `
+      <button
+        type="button"
+        class="tut-affected-chip"
+        data-tut-open-account="${acc.id}"
+        title="Click to inspect T-Account / Ledger in the right pane"
+      >
+        <span class="code">${escapeHtml(acc.code)}</span>
+        <span>${escapeHtml(acc.name)}</span>
+        <strong class="money">${escapeHtml(formatAud(acc.balanceCents))}</strong>
+      </button>
+    `
+    )
+    .join('');
+  if (!chips) {
+    els.affectedStrip.classList.add('hidden');
+    return;
+  }
+  els.affectedStrip.innerHTML = `
+    <span class="tut-affected-label">Updated Accounts (click to inspect):</span>
+    <div class="tut-affected-chips">${chips}</div>
+  `;
+  els.affectedStrip.classList.remove('hidden');
+}
+
+function renderMonthStepper() {
+  if (!els.monthStepper) return;
+  if (!currentUser || !tutorial) {
+    els.monthStepper.innerHTML = `
+      <button type="button" class="tut-month-pill current viewing" data-tut-phase="setup">
+        <span class="tut-month-num">Setup</span>
+        <span class="tut-month-cal">M0</span>
+      </button>
+    `;
+    return;
+  }
+
+  const completedSet = new Set(tutorial.completedSteps || []);
+  const passedQuizzes = new Set(tutorial.passedQuizzes || []);
+  const setupDone = isSetupComplete();
+  const activeStep = getActiveStep();
+  const activeMonth = activeStep ? activeStep.month : 12;
+
+  const html = [
+    `
+      <button
+        type="button"
+        class="tut-month-pill ${setupDone ? 'done' : 'current'} ${viewingPhase === 'setup' ? 'viewing' : ''}"
+        data-tut-phase="setup"
+        title="Month 0: Australian Business Setup (Admin, Settings, System, Accounts & Users)"
+      >
+        <span class="tut-month-num">${setupDone ? '&#10003; ' : ''}Setup</span>
+        <span class="tut-month-cal">M0</span>
+      </button>
+    `,
+  ];
+
+  for (const m of tutorial.months) {
+    const mSteps = tutorial.steps.filter((s) => s.month === m.month);
+    const doneCount = mSteps.filter((s) => completedSet.has(s.id)).length;
+    const allDone = doneCount === mSteps.length && mSteps.length > 0;
+    const locked = m.quarter > 1 && !passedQuizzes.has(m.quarter - 1);
+    const isCurrent = setupDone && m.month === activeMonth && !tutorial.isFinished;
+    const isViewing = viewingPhase === m.month;
+
+    html.push(`
+      <button
+        type="button"
+        class="tut-month-pill ${allDone ? 'done' : ''} ${isCurrent ? 'current' : ''} ${isViewing ? 'viewing' : ''} ${locked ? 'locked' : ''}"
+        data-tut-phase="${m.month}"
+        ${locked ? 'disabled title="Pass the prior Quarter Quiz to unlock"' : `title="Month ${m.month}: ${escapeHtml(m.title)}"`}
+      >
+        <span class="tut-month-num">${locked ? '&#128274;' : allDone ? '&#10003;' : ''} M${m.month}</span>
+        <span class="tut-month-cal">${escapeHtml(m.calendarLabel.split(' ')[0])}</span>
+      </button>
+    `);
+
+    if (m.month % 3 === 0) {
+      const q = m.month / 3;
+      const quizPassed = passedQuizzes.has(q);
+      const quizPending = tutorial.pendingQuizQuarter === q;
+      html.push(`
+        <button
+          type="button"
+          class="tut-quiz-pill ${quizPassed ? 'passed' : ''} ${quizPending ? 'pending' : ''}"
+          data-tut-open-quiz="${q}"
+          ${!quizPassed && !quizPending ? 'disabled title="Finish Q' + q + ' steps to unlock"' : ''}
+        >
+          ${quizPassed ? `&#9733; Q${q}` : quizPending ? `Q${q} Quiz!` : `Q${q}`}
+        </button>
+      `);
+    }
+  }
+
+  els.monthStepper.innerHTML = html.join('');
+}
+
+function renderScorecardHtml(sc) {
+  if (!sc) return '';
+  return `
+    <div class="tut-scorecard">
+      <span class="tutorial-badge-tag">Year 1 Complete</span>
+      <h3 style="margin: 6px 0 4px 0;">Mazo Resells — Year 1 Financial Scorecard</h3>
+      <p class="muted" style="margin: 0; font-size: 13px;">
+        Compare accrual Net Profit vs. physical Cash at Bank, Unsold Inventory, and the refundable Store Bond!
+      </p>
+      <div class="tut-scorecard-grid">
+        <div class="tut-score-box">
+          <span class="stat-label">Total Net Revenue</span>
+          <strong class="money">${escapeHtml(formatAud(sc.totalRevenueCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Cost of Goods Sold</span>
+          <strong class="money">${escapeHtml(formatAud(sc.cogsCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Gross Profit</span>
+          <strong class="money">${escapeHtml(formatAud(sc.grossProfitCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Operating Expenses</span>
+          <strong class="money">${escapeHtml(formatAud(sc.operatingExpensesCents))}</strong>
+        </div>
+        <div class="tut-score-box tut-score-highlight">
+          <span class="stat-label">Year 1 Net Profit</span>
+          <strong class="money">${escapeHtml(formatAud(sc.netProfitCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Cash at Bank (30 Jun)</span>
+          <strong class="money">${escapeHtml(formatAud(sc.cashAtBankCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Cash on Hand (Till)</span>
+          <strong class="money">${escapeHtml(formatAud(sc.cashOnHandCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Unsold Inventory</span>
+          <strong class="money">${escapeHtml(formatAud(sc.inventoryCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Refundable Store Bond</span>
+          <strong class="money">${escapeHtml(formatAud(sc.securityBondCents))}</strong>
+        </div>
+        <div class="tut-score-box">
+          <span class="stat-label">Retained Earnings</span>
+          <strong class="money">${escapeHtml(formatAud(sc.retainedEarningsCents))}</strong>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSignedOutSetupStage() {
+  els.stageCard.innerHTML = `
+    <div class="tut-month-header">
+      <div>
+        <span class="tut-month-kicker">Setup · Step 0.1 of 5</span>
+        <h3 style="margin: 4px 0 0 0;">Sign In as Administrator</h3>
+      </div>
+    </div>
+    <div class="tut-left-two-stack">
+      <div class="tut-story-box">
+        <div class="tut-box-label">The Story</div>
+        <p style="margin: 0;">
+          Welcome to <strong>Mazo Resells (Year 1)</strong>! Before Matthew sells his first pair of sneakers, we'll set up Entry for an Australian business — starting by signing in as an Administrator on the right pane.
+        </p>
+      </div>
+      <div class="tut-concept-box">
+        <div class="tut-box-label">Why Start as Admin?</div>
+        <p style="margin: 0;">
+          Administrators configure Australian system defaults (<code>AUD</code>, <code>DD/MM/YYYY</code>, <code>Australia/Sydney</code>), create separate bookkeeping systems, set up the Chart of Accounts, and create dedicated user accounts with system permissions.
+        </p>
+      </div>
+    </div>
+    <ol class="tut-setup-checklist">
+      <li>Use the <strong>Sign In</strong> form in the right pane to log in with your Administrator account (e.g. <code>admin</code>).</li>
+      <li>As soon as you sign in, this left tutorial pane will automatically unlock Step 0.2!</li>
+    </ol>
+    <div class="actions">
+      <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
+        I've Signed In — Check Now
+      </button>
+    </div>
+  `;
+}
+
+function renderSetupStage() {
+  const steps = tutorial.setupSteps || [];
+  const activeSetup = getActiveSetupStep();
+
+  const miniList = steps
+    .map((s) => {
+      const isCur = activeSetup && s.id === activeSetup.id;
+      return `
+        <div class="tut-mini-step ${s.completed ? 'done' : ''} ${isCur ? 'current' : ''}">
+          <span class="tut-mini-step-id">${s.completed ? '&#10003;' : isCur ? '&#9654;' : '&bull;'} ${escapeHtml(s.id)}</span>
+          <span>${escapeHtml(s.title)}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (!activeSetup) {
+    els.stageCard.innerHTML = `
+      <div class="tut-month-header">
+        <div>
+          <span class="tut-month-kicker">Setup Complete (5 / 5)</span>
+          <h3 style="margin: 4px 0 0 0;">Australian Business Ready!</h3>
+        </div>
+      </div>
+      <p style="margin: 0 0 12px 0; font-size: 13.5px;">
+        Australian settings, the <strong>Mazo Resells</strong> bookkeeping system, all 44 Australian accounts, and Matthew's <strong>Business Owner</strong> user account are all configured. Time to start Month 1!
+      </p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" data-tut-phase="1">
+          Start Month 1: Bedroom Setup &rarr;
+        </button>
+      </div>
+      <div class="tut-mini-steps-list" style="margin-top: 14px;">${miniList}</div>
+    `;
+    return;
+  }
+
+  const isAdmin = currentUser?.role === 'admin';
+  const needsAdminNote =
+    activeSetup.requiresAdmin && !isAdmin
+      ? `<p class="muted" style="font-size: 12.5px; margin: 8px 0 0 0;">Note: You are signed in as <strong>${escapeHtml(currentUser?.roleName || currentUser?.role)}</strong>. You can skip this admin step to continue straight to Month 1.</p>`
+      : '';
+
+  els.stageCard.innerHTML = `
+    <div class="tut-month-header">
+      <div>
+        <span class="tut-month-kicker">Australian Setup · Step ${escapeHtml(activeSetup.id)} (${activeSetup.index + 1} of ${steps.length})</span>
+        <h3 style="margin: 4px 0 0 0;">${escapeHtml(activeSetup.title)}</h3>
+      </div>
+    </div>
+
+    <div class="tut-left-two-stack">
+      <div class="tut-story-box">
+        <div class="tut-box-label">Why This Matters</div>
+        <p style="margin: 0;">${escapeHtml(activeSetup.story)}</p>
+      </div>
+      <div class="tut-concept-box">
+        <div class="tut-box-label">Accounting &amp; Controls Concept</div>
+        <p style="margin: 0;">${escapeHtml(activeSetup.concept)}</p>
+      </div>
+    </div>
+
+    <ol class="tut-setup-checklist">
+      ${(activeSetup.instructions || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+    </ol>
+
+    <div class="actions" style="flex-wrap: wrap;">
+      <button type="button" class="btn btn-primary btn-sm" data-tut-run-setup="${escapeHtml(activeSetup.id)}">
+        ${escapeHtml(activeSetup.actionLabel)} &rarr;
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-open-frame="${escapeHtml(activeSetup.targetUrl)}">
+        Open Screen on Right
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-skip-setup="${escapeHtml(activeSetup.id)}">
+        Skip Step
+      </button>
+    </div>
+    ${needsAdminNote}
+
+    <div class="tut-mini-steps-list" style="margin-top: 14px;">${miniList}</div>
+  `;
+}
+
+function renderMonthStage() {
+  const activeStep = getActiveStep();
+
+  if (tutorial.isFinished && viewingPhase === 12) {
+    els.stageCard.innerHTML = `
+      ${renderScorecardHtml(tutorial.scorecard)}
+      <div class="tut-nav-jump-row" style="margin-top: 12px;">
+        <button type="button" class="btn btn-primary btn-sm" data-tut-frame-tab="reports">
+          View Financial Statements on Right
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" data-tut-frame-tab="accounts">
+          View Trial Balance
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  if (tutorial.pendingQuizQuarter) {
+    const q = tutorial.quizzes.find((item) => item.quarter === tutorial.pendingQuizQuarter);
+    els.stageCard.innerHTML = `
+      <div class="tut-quiz-banner">
+        <div>
+          <span class="tutorial-badge-tag">End of Quarter ${q.quarter} Checkpoint</span>
+          <h3 style="margin: 6px 0 4px 0;">Quarter ${q.quarter} Complete!</h3>
+          <p class="muted" style="margin: 0; font-size: 13px;">
+            Topic: <strong>${escapeHtml(q.topic)}</strong> — Pass this quiz to earn <strong>${escapeHtml(q.badgeTitle)}</strong>${q.quarter < 4 ? ` and unlock Month ${q.afterMonth + 1}` : ''}.
+          </p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-tut-open-quiz="${q.quarter}">
+          Take Q${q.quarter} Quiz &rarr;
+        </button>
+      </div>
+      ${tutorial.scorecard ? `<div style="margin-top: 12px;">${renderScorecardHtml(tutorial.scorecard)}</div>` : ''}
+    `;
+    return;
+  }
+
+  const monthMeta = tutorial.months.find((m) => m.month === viewingPhase) || tutorial.months[0];
+  const monthSteps = tutorial.steps.filter((s) => s.month === monthMeta.month);
+  const isViewingActiveMonth = activeStep && activeStep.month === monthMeta.month;
+
+  const stepListHtml = monthSteps
+    .map((s) => {
+      const isCurrent = activeStep && s.id === activeStep.id;
+      return `
+        <div class="tut-mini-step ${s.completed ? 'done' : ''} ${isCurrent ? 'current' : ''}">
+          <span class="tut-mini-step-id">${s.completed ? '&#10003;' : isCurrent ? '&#9654;' : '&bull;'} ${escapeHtml(s.id)}</span>
+          <span>${escapeHtml(s.title)}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (!isViewingActiveMonth) {
+    const allDone = monthSteps.every((s) => s.completed);
+    els.stageCard.innerHTML = `
+      <div class="tut-month-header">
+        <div>
+          <span class="tut-month-kicker">Month ${monthMeta.month} · ${escapeHtml(monthMeta.calendarLabel)} · Q${monthMeta.quarter}</span>
+          <h3 style="margin: 4px 0 0 0;">${escapeHtml(monthMeta.title)}</h3>
+        </div>
+      </div>
+      <p style="font-size: 13.5px; margin: 0 0 12px 0;">${escapeHtml(monthMeta.story)}</p>
+      <div class="actions" style="margin-bottom: 12px;">
+        ${activeStep ? `<button type="button" class="btn btn-primary btn-sm" data-tut-jump-active="1">Back to Step ${escapeHtml(activeStep.id)}</button>` : ''}
+        ${allDone ? `<button type="button" class="btn btn-ghost btn-sm" data-tut-replay-this="${monthMeta.month}">Replay Month ${monthMeta.month}</button>` : ''}
+      </div>
+      <div class="tut-mini-steps-list">${stepListHtml}</div>
+    `;
+    return;
+  }
+
+  const stepPos = monthSteps.findIndex((s) => s.id === activeStep.id) + 1;
+  const linesTableHtml = activeStep.isYearEndClose
+    ? `
+      <div class="tut-yearend-box" style="font-size: 13px;">
+        <strong>Year-End Closing Routine (30 June 2027)</strong>
+        <p class="muted" style="margin: 6px 0 0 0;">
+          Run Entry's Year-End Close to transfer Year 1 Revenue, Expenses, and Owner's Drawings into <code>3200 Retained Earnings</code> and unlock Matthew's Scorecard.
+        </p>
+      </div>
+    `
+    : `
+      <div class="table-wrap" style="margin: 8px 0;">
+        <table class="ledger-table" style="font-size: 12.5px;">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th class="num">DR</th>
+              <th class="num">CR</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeStep.lines
+              .map(
+                (l) => `
+              <tr>
+                <td><span class="code">${escapeHtml(l.code)}</span> ${escapeHtml(l.accountName)}</td>
+                <td class="num money">${l.side === 'debit' ? escapeHtml(formatAud(l.amountCents)) : ''}</td>
+                <td class="num money">${l.side === 'credit' ? escapeHtml(formatAud(l.amountCents)) : ''}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+  const validationHtml = manualValidationErrors.length
+    ? `
+      <div class="tut-validation-box">
+        <strong>Check these details:</strong>
+        <ul>
+          ${manualValidationErrors.map((msg) => `<li>${escapeHtml(msg)}</li>`).join('')}
+        </ul>
+      </div>
+    `
+    : '';
+
+  const hintsHtml = showManualHints
+    ? `
+      <div class="tut-hint-box">
+        <strong>Accounts needed:</strong>
+        ${activeStep.lines
+          .map(
+            (l) =>
+              `<span class="perm-pill">${l.side === 'debit' ? 'DR' : 'CR'} ${escapeHtml(l.code)} ${escapeHtml(l.accountName)}</span>`
+          )
+          .join(' ')}
+      </div>
+    `
+    : '';
+
+  const actionHtml = activeStep.isYearEndClose
+    ? `
+      ${linesTableHtml}
+      <div class="actions" style="margin-top: 10px;">
+        <button type="button" class="btn btn-primary" id="tut-autopost-btn">
+          Run Year-End Close &rarr;
+        </button>
+      </div>
+    `
+    : `
+      <div class="tut-mode-bar">
+        <div class="segmented" role="group" aria-label="Action mode">
+          <button type="button" class="seg-btn ${actionMode === 'auto' ? 'active' : ''}" data-tut-mode="auto">
+            Auto-Post
+          </button>
+          <button type="button" class="seg-btn ${actionMode === 'manual' ? 'active' : ''}" data-tut-mode="manual">
+            Try It Yourself
+          </button>
+        </div>
+      </div>
+
+      ${
+        actionMode === 'auto'
+          ? `
+        ${linesTableHtml}
+        <div class="actions" style="margin-top: 10px;">
+          <button type="button" class="btn btn-primary" id="tut-autopost-btn">
+            Auto-Post Step ${escapeHtml(activeStep.id)} &rarr;
+          </button>
+        </div>
+      `
+          : `
+        <div class="tut-manual-box">
+          <p style="margin: 0 0 8px 0; font-size: 13px;">
+            Fill in the <strong>${activeStep.lines.length} Debit/Credit lines</strong> in Entry's General Journal form on the right, then click <strong>Post Journal Entry</strong> (or Validate below)!
+          </p>
+          ${hintsHtml}
+          ${validationHtml}
+          <div class="actions" style="margin-top: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="tut-validate-manual-btn">
+              Validate &amp; Post Entry
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-toggle-hint-btn">
+              ${showManualHints ? 'Hide Hints' : 'Show Account Hints'}
+            </button>
+          </div>
+        </div>
+      `
+      }
+    `;
+
+  els.stageCard.innerHTML = `
+    <div class="tut-month-header">
+      <div>
+        <span class="tut-month-kicker">Month ${monthMeta.month} · ${escapeHtml(monthMeta.calendarLabel)} · Step ${escapeHtml(activeStep.id)} (${stepPos}/${monthSteps.length})</span>
+        <h3 style="margin: 4px 0 0 0;">${escapeHtml(monthMeta.title)}</h3>
+      </div>
+    </div>
+
+    <div class="tut-left-two-stack">
+      <div class="tut-story-box">
+        <div class="tut-box-label">The Business Story</div>
+        <p style="margin: 0;">${escapeHtml(monthMeta.story)}</p>
+      </div>
+      <div class="tut-concept-box">
+        <div class="tut-box-label">Accounting Concept — ${escapeHtml(activeStep.title)}</div>
+        <p style="margin: 0;">${escapeHtml(activeStep.concept)}</p>
+      </div>
+    </div>
+
+    ${actionHtml}
+
+    <div class="tut-nav-jump-row">
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-frame-tab="accounts">Chart of Accounts</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-frame-tab="journal">Journal</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-frame-tab="reports">Reports</button>
+    </div>
+
+    <div class="tut-mini-steps-list" style="margin-top: 12px;">${stepListHtml}</div>
+  `;
+}
+
+function renderAll() {
+  if (!currentUser || !tutorial) {
+    els.progressText.textContent = 'Step 0.1 · Sign In';
+    els.progressFill.style.width = '0%';
+    els.controlsBar?.classList.add('hidden');
+    renderBadges();
+    renderMonthStepper();
+    renderAffectedStrip();
+    renderSignedOutSetupStage();
+    return;
+  }
+
+  els.controlsBar?.classList.remove('hidden');
+  const totalAll = (tutorial.setupSteps?.length || 0) + (tutorial.totalSteps || 50);
+  const doneAll = (tutorial.setupCompletedCount || 0) + (tutorial.completedCount || 0);
+  const pct = Math.round((doneAll / Math.max(1, totalAll)) * 100);
+  els.progressText.textContent = `${doneAll} / ${totalAll} steps (${pct}%)`;
+  els.progressFill.style.width = `${pct}%`;
+
+  const activeStep = getActiveStep();
+  if (activeStep && els.replayMonth) {
+    els.replayMonth.value = String(activeStep.month);
+  }
+
+  renderBadges();
+  renderMonthStepper();
+  renderAffectedStrip();
+  if (viewingPhase === 'setup') {
+    renderSetupStage();
+  } else {
+    renderMonthStage();
+  }
+}
+
+function syncManualJournalInFrame() {
+  const step = getActiveStep();
+  if (!step || step.isYearEndClose || !tutorial?.ledgerId) return;
+  const ensureOnMain = () => {
+    postToFrame('TUTORIAL_PREPARE_JOURNAL', {
+      ledgerId: tutorial.ledgerId,
+      entryDate: step.entryDate,
+      description: `[Mazo ${step.id}] ${step.description}`,
+      lineCount: step.lines.length,
+    });
+  };
+  const framePath = els.appFrame?.contentWindow?.location?.pathname || '/';
+  if (framePath !== '/') {
+    navigateFrame('/');
+    els.appFrame.addEventListener('load', ensureOnMain, { once: true });
+  } else {
+    ensureOnMain();
+  }
+}
+
+function openQuizModal(quarter) {
+  if (!tutorial || !els.quizDialog) return;
+  const quiz = tutorial.quizzes.find((q) => q.quarter === Number(quarter));
+  if (!quiz) return;
+
+  activeQuizQuarter = quiz.quarter;
+  selectedQuizOption = '';
+  els.quizQuarterPill.textContent = `Quarter ${quiz.quarter} Checkpoint · End of Month ${quiz.afterMonth}`;
+  els.quizHeading.textContent = quiz.topic;
+  els.quizQuestion.textContent = quiz.question;
+  els.quizFeedback.classList.add('hidden');
+  els.quizFeedback.innerHTML = '';
+
+  els.quizOptions.innerHTML = quiz.options
+    .map(
+      (opt) => `
+      <label class="tut-quiz-option" data-quiz-opt="${escapeHtml(opt.key)}">
+        <input type="radio" name="tutQuizOption" value="${escapeHtml(opt.key)}" />
+        <span class="tut-quiz-opt-key">${escapeHtml(opt.key)}</span>
+        <span>${escapeHtml(opt.text)}</span>
+      </label>
+    `
+    )
+    .join('');
+
+  if (quiz.passed && quiz.explanation) {
+    els.quizFeedback.className = 'tut-quiz-feedback ok';
+    els.quizFeedback.innerHTML = `<strong>&#9733; ${escapeHtml(quiz.badgeTitle)} Earned!</strong><p style="margin: 6px 0 0 0;">${escapeHtml(quiz.explanation)}</p>`;
+    els.quizFeedback.classList.remove('hidden');
+    els.quizSubmitBtn.classList.add('hidden');
+    els.quizContinueBtn.classList.remove('hidden');
+    els.quizContinueBtn.textContent = 'Close';
+  } else {
+    els.quizSubmitBtn.classList.remove('hidden');
+    els.quizSubmitBtn.disabled = false;
+    els.quizContinueBtn.classList.add('hidden');
+  }
+
+  if (!els.quizDialog.open) {
+    els.quizDialog.showModal();
+  }
+}
+
+async function handleRunSetupStep(stepId, skip = false) {
+  try {
+    const data = await api('/api/tutorial/mazo/setup-step', {
+      method: 'POST',
+      body: JSON.stringify({ stepId, skip }),
+    });
+    tutorial = data.tutorial;
+    if (data.state?.accounts) {
+      ledgerAccounts = data.state.accounts;
+    }
+    showToast(data.message || `Completed Step ${stepId}.`, 'ok');
+
+    const nextSetup = getActiveSetupStep();
+    if (nextSetup) {
+      viewingPhase = 'setup';
+      if (nextSetup.targetUrl) {
+        navigateFrame(nextSetup.targetUrl);
+      }
+    } else {
+      viewingPhase = getActiveStep()?.month || 1;
+      navigateFrame(`/?ledgerId=${tutorial.ledgerId}`);
+    }
+    renderAll();
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+async function handlePostStep(mode, manualLines = null) {
+  const step = getActiveStep();
+  if (!step) return;
+  manualValidationErrors = [];
+
+  try {
+    if (!tutorial?.started) {
+      const started = await api('/api/tutorial/mazo/start', { method: 'POST' });
+      tutorial = started.tutorial;
+    }
+
+    const data = await api('/api/tutorial/mazo/post-step', {
+      method: 'POST',
+      body: JSON.stringify({
+        stepId: step.id,
+        mode,
+        lines: mode === 'manual' ? manualLines : undefined,
+      }),
+    });
+
+    tutorial = data.tutorial;
+    ledgerAccounts = data.state?.accounts || [];
+    highlightedAccountIds = data.affectedAccountIds || [];
+    showManualHints = false;
+
+    const nextStep = getActiveStep();
+    viewingPhase = nextStep ? nextStep.month : 12;
+    renderAll();
+
+    // Refresh right pane & highlight affected accounts
+    const framePath = els.appFrame?.contentWindow?.location?.pathname || '/';
+    if (framePath !== '/') {
+      navigateFrame('/');
+      els.appFrame.addEventListener(
+        'load',
+        () => {
+          postToFrame('TUTORIAL_RELOAD_STATE', {
+            ledgerId: tutorial.ledgerId,
+            highlightedAccountIds,
+          });
+          if (mode === 'manual' && nextStep && !nextStep.isYearEndClose && !data.quizRequired) {
+            syncManualJournalInFrame();
+          }
+        },
+        { once: true }
+      );
+    } else {
+      postToFrame('TUTORIAL_RELOAD_STATE', {
+        ledgerId: tutorial.ledgerId,
+        highlightedAccountIds,
+      });
+      if (mode === 'manual' && nextStep && !nextStep.isYearEndClose && !data.quizRequired) {
+        syncManualJournalInFrame();
+      }
+    }
+
+    showToast(
+      step.isYearEndClose
+        ? 'Year 1 Closed! Review Matthew\'s Financial Scorecard.'
+        : `Posted Step ${step.id}: ${step.title}`,
+      'ok'
+    );
+
+    if (data.quizRequired) {
+      openQuizModal(data.quizRequired);
+    }
+  } catch (err) {
+    if (Array.isArray(err.validationErrors) && err.validationErrors.length) {
+      manualValidationErrors = err.validationErrors;
+      renderAll();
+      showToast('Check the validation hints in the left pane.', 'err');
+    } else {
+      showToast(err.message, 'err');
+    }
+  }
+}
+
+async function refreshAuthAndTutorial() {
+  try {
+    const me = await api('/api/auth/me');
+    if (!me.authenticated) {
+      currentUser = null;
+      tutorial = null;
+      renderAll();
+      return;
+    }
+    currentUser = me.user;
+    const data = await api('/api/tutorial/mazo/state');
+    tutorial = data.tutorial;
+
+    // Auto-mark Step 0.1 (Sign In) done once signed in!
+    if (tutorial && !tutorial.setupSteps?.find((s) => s.id === '0.1')?.completed) {
+      const s01 = await api('/api/tutorial/mazo/setup-step', {
+        method: 'POST',
+        body: JSON.stringify({ stepId: '0.1' }),
+      });
+      tutorial = s01.tutorial;
+      if (s01.state?.accounts) {
+        ledgerAccounts = s01.state.accounts;
+      }
+    } else if (tutorial?.ledgerId) {
+      try {
+        const st = await api(`/api/state?ledgerId=${tutorial.ledgerId}`);
+        ledgerAccounts = st.accounts || [];
+      } catch {
+        // ignore
+      }
+    }
+
+    if (isSetupComplete()) {
+      const nextStep = getActiveStep();
+      viewingPhase = nextStep ? nextStep.month : 12;
+      if (tutorial.ledgerId) {
+        postToFrame('TUTORIAL_RELOAD_STATE', {
+          ledgerId: tutorial.ledgerId,
+          highlightedAccountIds,
+        });
+      }
+    } else {
+      viewingPhase = 'setup';
+      const activeSetup = getActiveSetupStep();
+      if (activeSetup?.targetUrl) {
+        navigateFrame(activeSetup.targetUrl);
+      }
+    }
+    renderAll();
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+/* ---------------- Draggable Split-Pane Resizer ---------------- */
+
+let isDragging = false;
+els.resizer?.addEventListener('mousedown', () => {
+  isDragging = true;
+  els.resizer.classList.add('dragging');
+  els.appFrame.style.pointerEvents = 'none';
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const clamped = Math.max(340, Math.min(640, e.clientX));
+  els.splitLeft.style.width = `${clamped}px`;
+});
+window.addEventListener('mouseup', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  els.resizer.classList.remove('dragging');
+  els.appFrame.style.pointerEvents = '';
+});
+
+/* ---------------- Frame <-> Tutorial Message Bridge ---------------- */
+
+window.addEventListener('message', (event) => {
+  if (event.origin !== window.location.origin) return;
+  const msg = event.data || {};
+  if (msg.type === 'ENTRY_AUTH_CHANGED') {
+    refreshAuthAndTutorial();
+  } else if (msg.type === 'ENTRY_MANUAL_JOURNAL_SUBMIT') {
+    if (actionMode === 'manual' && viewingPhase !== 'setup') {
+      handlePostStep('manual', msg.lines || []);
+    }
+  } else if (msg.type === 'ENTRY_CUSTOM_LINES_REPLY') {
+    handlePostStep('manual', msg.lines || []);
+  }
+});
+
+/* ---------------- UI Event Listeners ---------------- */
+
+els.monthStepper?.addEventListener('click', (e) => {
+  const phaseBtn = e.target.closest('[data-tut-phase]');
+  if (phaseBtn && !phaseBtn.disabled) {
+    const val = phaseBtn.dataset.tutPhase;
+    viewingPhase = val === 'setup' ? 'setup' : Number(val);
+    renderAll();
+    if (viewingPhase === 'setup') {
+      const s = getActiveSetupStep();
+      if (s?.targetUrl) navigateFrame(s.targetUrl);
+    } else if (tutorial?.ledgerId) {
+      const framePath = els.appFrame?.contentWindow?.location?.pathname || '/';
+      if (framePath !== '/') {
+        navigateFrame('/');
+        els.appFrame.addEventListener(
+          'load',
+          () => postToFrame('TUTORIAL_RELOAD_STATE', { ledgerId: tutorial.ledgerId }),
+          { once: true }
+        );
+      } else {
+        postToFrame('TUTORIAL_RELOAD_STATE', { ledgerId: tutorial.ledgerId });
+      }
+    }
+    return;
+  }
+  const qBtn = e.target.closest('[data-tut-open-quiz]');
+  if (qBtn && !qBtn.disabled) {
+    openQuizModal(Number(qBtn.dataset.tutOpenQuiz));
+  }
+});
+
+els.badgesStrip?.addEventListener('click', (e) => {
+  const qBtn = e.target.closest('[data-tut-open-quiz]');
+  if (qBtn) {
+    const q = Number(qBtn.dataset.tutOpenQuiz);
+    const quizObj = tutorial?.quizzes?.find((item) => item.quarter === q);
+    if (quizObj && (quizObj.passed || tutorial.pendingQuizQuarter === q)) {
+      openQuizModal(q);
+    }
+  }
+});
+
+els.affectedStrip?.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-tut-open-account]');
+  if (chip) {
+    postToFrame('TUTORIAL_OPEN_ACCOUNT', { accountId: Number(chip.dataset.tutOpenAccount) });
+  }
+});
+
+els.stageCard?.addEventListener('click', async (e) => {
+  if (e.target.closest('#tut-check-login-btn')) {
+    await refreshAuthAndTutorial();
+    return;
+  }
+
+  const runSetup = e.target.closest('[data-tut-run-setup]');
+  if (runSetup) {
+    runSetup.disabled = true;
+    await handleRunSetupStep(runSetup.dataset.tutRunSetup, false);
+    runSetup.disabled = false;
+    return;
+  }
+
+  const skipSetup = e.target.closest('[data-tut-skip-setup]');
+  if (skipSetup) {
+    await handleRunSetupStep(skipSetup.dataset.tutSkipSetup, true);
+    return;
+  }
+
+  const openFrameBtn = e.target.closest('[data-tut-open-frame]');
+  if (openFrameBtn) {
+    navigateFrame(openFrameBtn.dataset.tutOpenFrame);
+    return;
+  }
+
+  const phaseBtn = e.target.closest('[data-tut-phase]');
+  if (phaseBtn) {
+    viewingPhase = phaseBtn.dataset.tutPhase === 'setup' ? 'setup' : Number(phaseBtn.dataset.tutPhase);
+    if (viewingPhase !== 'setup' && tutorial?.ledgerId) {
+      navigateFrame('/');
+      els.appFrame.addEventListener(
+        'load',
+        () => postToFrame('TUTORIAL_RELOAD_STATE', { ledgerId: tutorial.ledgerId }),
+        { once: true }
+      );
+    }
+    renderAll();
+    return;
+  }
+
+  const modeBtn = e.target.closest('[data-tut-mode]');
+  if (modeBtn) {
+    actionMode = modeBtn.dataset.tutMode;
+    manualValidationErrors = [];
+    renderAll();
+    postToFrame('TUTORIAL_SET_MANUAL_MODE', { active: actionMode === 'manual' });
+    if (actionMode === 'manual') {
+      syncManualJournalInFrame();
+    }
+    return;
+  }
+
+  if (e.target.closest('#tut-autopost-btn')) {
+    const btn = e.target.closest('#tut-autopost-btn');
+    btn.disabled = true;
+    await handlePostStep('auto');
+    btn.disabled = false;
+    return;
+  }
+
+  if (e.target.closest('#tut-validate-manual-btn')) {
+    postToFrame('TUTORIAL_REQUEST_CUSTOM_LINES');
+    return;
+  }
+
+  if (e.target.closest('#tut-toggle-hint-btn')) {
+    showManualHints = !showManualHints;
+    renderAll();
+    return;
+  }
+
+  const quizBtn = e.target.closest('[data-tut-open-quiz]');
+  if (quizBtn) {
+    openQuizModal(Number(quizBtn.dataset.tutOpenQuiz));
+    return;
+  }
+
+  if (e.target.closest('[data-tut-jump-active]')) {
+    const activeStep = getActiveStep();
+    if (activeStep) {
+      viewingPhase = activeStep.month;
+      renderAll();
+    }
+    return;
+  }
+
+  const replayThis = e.target.closest('[data-tut-replay-this]');
+  if (replayThis) {
+    els.replayMonth.value = replayThis.dataset.tutReplayThis;
+    els.replayBtn.click();
+    return;
+  }
+
+  const frameTabBtn = e.target.closest('[data-tut-frame-tab]');
+  if (frameTabBtn) {
+    const tab = frameTabBtn.dataset.tutFrameTab;
+    const framePath = els.appFrame?.contentWindow?.location?.pathname || '/';
+    if (framePath !== '/') {
+      navigateFrame('/');
+      els.appFrame.addEventListener(
+        'load',
+        () => {
+          postToFrame('TUTORIAL_RELOAD_STATE', {
+            ledgerId: tutorial?.ledgerId,
+            highlightedAccountIds,
+          });
+          postToFrame('TUTORIAL_ACTIVATE_TAB', { tab });
+        },
+        { once: true }
+      );
+    } else {
+      postToFrame('TUTORIAL_ACTIVATE_TAB', { tab });
+    }
+  }
+});
+
+els.replayBtn?.addEventListener('click', async () => {
+  const month = Number(els.replayMonth?.value || 1);
+  if (
+    !window.confirm(
+      `Replay from Month ${month}? This clears tutorial entries from Month ${month} onward so you can practice them again.`
+    )
+  ) {
+    return;
+  }
+  try {
+    const data = await api('/api/tutorial/mazo/replay-month', {
+      method: 'POST',
+      body: JSON.stringify({ month }),
+    });
+    tutorial = data.tutorial;
+    ledgerAccounts = data.state?.accounts || [];
+    viewingPhase = month;
+    highlightedAccountIds = [];
+    manualValidationErrors = [];
+    renderAll();
+    postToFrame('TUTORIAL_RELOAD_STATE', {
+      ledgerId: tutorial.ledgerId,
+      highlightedAccountIds: [],
+    });
+    showToast(`Replaying from Month ${month}.`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+els.resetBtn?.addEventListener('click', async () => {
+  if (
+    !window.confirm(
+      'Reset the entire Mazo Resells tutorial (including Setup steps, journal entries, and quiz badges)?'
+    )
+  ) {
+    return;
+  }
+  try {
+    const data = await api('/api/tutorial/mazo/reset', { method: 'POST' });
+    tutorial = data.tutorial;
+    ledgerAccounts = data.state?.accounts || [];
+    viewingPhase = 'setup';
+    actionMode = 'auto';
+    highlightedAccountIds = [];
+    manualValidationErrors = [];
+    renderAll();
+    postToFrame('TUTORIAL_RELOAD_STATE', {
+      ledgerId: tutorial.ledgerId,
+      highlightedAccountIds: [],
+    });
+    showToast('Tutorial reset to Setup Step 0.1.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+});
+
+// Quiz Modal
+els.quizOptions?.addEventListener('change', (e) => {
+  const radio = e.target.closest('input[name="tutQuizOption"]');
+  if (radio) selectedQuizOption = radio.value;
+});
+
+els.quizSubmitBtn?.addEventListener('click', async () => {
+  if (!selectedQuizOption) {
+    showToast('Select an answer first.', 'err');
+    return;
+  }
+  els.quizSubmitBtn.disabled = true;
+  try {
+    const data = await api('/api/tutorial/mazo/quiz', {
+      method: 'POST',
+      body: JSON.stringify({ quarter: activeQuizQuarter, selectedKey: selectedQuizOption }),
+    });
+    tutorial = data.tutorial;
+
+    for (const card of els.quizOptions.querySelectorAll('.tut-quiz-option')) {
+      const key = card.dataset.quizOpt;
+      card.classList.remove('is-correct', 'is-wrong');
+      if (key === data.selectedKey) {
+        card.classList.add(data.correct ? 'is-correct' : 'is-wrong');
+      }
+    }
+
+    if (data.correct) {
+      els.quizFeedback.className = 'tut-quiz-feedback ok';
+      els.quizFeedback.innerHTML = `
+        <strong>&#9733; Correct! ${escapeHtml(data.badgeTitle)} Badge Awarded!</strong>
+        <p style="margin: 6px 0 0 0;">${escapeHtml(data.explanation)}</p>
+      `;
+      els.quizSubmitBtn.classList.add('hidden');
+      els.quizContinueBtn.classList.remove('hidden');
+      els.quizContinueBtn.textContent =
+        activeQuizQuarter < 4
+          ? `Unlock Month ${activeQuizQuarter * 3 + 1} →`
+          : 'View Year 1 Scorecard →';
+      renderAll();
+    } else {
+      els.quizFeedback.className = 'tut-quiz-feedback err';
+      els.quizFeedback.innerHTML = `
+        <strong>Not quite — try again!</strong>
+        <p style="margin: 6px 0 0 0;">${escapeHtml(data.explanation)}</p>
+      `;
+      els.quizSubmitBtn.disabled = false;
+    }
+    els.quizFeedback.classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message, 'err');
+    els.quizSubmitBtn.disabled = false;
+  }
+});
+
+els.quizContinueBtn?.addEventListener('click', () => {
+  els.quizDialog.close();
+  const activeStep = getActiveStep();
+  viewingPhase = activeStep ? activeStep.month : 12;
+  renderAll();
+});
+
+els.closeQuizDialog?.addEventListener('click', () => {
+  els.quizDialog.close();
+});
+
+refreshAuthAndTutorial();

@@ -82,6 +82,10 @@ export function createApp(db) {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });
 
+  app.get('/tutorial', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'tutorial-shell.html'));
+  });
+
   app.get('/manual', (req, res, next) => {
     if (!req.originalUrl.endsWith('/')) {
       res.redirect(301, '/manual/');
@@ -2208,6 +2212,17 @@ export function createApp(db) {
     res.json({
       tutorial: tutState,
       state: buildStatePayload(tutState.ledgerId, refreshedUser),
+    });
+  });
+
+  app.post('/api/tutorial/mazo/setup-step', requireAuth, (req, res) => {
+    const result = tutorial.completeSetupStep(req.user, req.body ?? {});
+    const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    res.json({
+      ...result,
+      state: result.tutorial.ledgerId
+        ? buildStatePayload(result.tutorial.ledgerId, refreshedUser)
+        : null,
     });
   });
 
