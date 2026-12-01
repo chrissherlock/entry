@@ -363,9 +363,46 @@ function renderScorecardHtml(sc) {
   `;
 }
 
+const SETUP_BREADCRUMB_DEFS = [
+  { id: '0.1', short: 'Catalog Admin' },
+  { id: '0.2', short: 'Create DB & AU Defaults' },
+  { id: '0.3', short: 'Sign Into Mazo' },
+  { id: '0.4', short: '44 AU Accounts' },
+  { id: '0.5', short: 'Matthew User' },
+];
+
+function renderSubstepBreadcrumbs(items) {
+  if (!items || !items.length) return '';
+  const parts = [];
+  items.forEach((item, idx) => {
+    const cls = item.done ? 'done' : item.current ? 'current' : '';
+    const icon = item.done ? '&#10003;' : item.current ? '&#9654;' : '&#9675;';
+    parts.push(
+      `<span class="tut-crumb ${cls}" title="${escapeHtml(item.fullTitle || item.label)}"><span>${icon}</span><span>${escapeHtml(item.label)}</span></span>`
+    );
+    if (idx < items.length - 1) {
+      parts.push('<span class="tut-crumb-sep" aria-hidden="true">&rsaquo;</span>');
+    }
+  });
+  return `<nav class="tut-breadcrumbs" aria-label="Sub-step progress">${parts.join('')}</nav>`;
+}
+
+function renderSetupBreadcrumbs(activeId, doneSet = null) {
+  const activeIdx = SETUP_BREADCRUMB_DEFS.findIndex((d) => d.id === activeId);
+  return renderSubstepBreadcrumbs(
+    SETUP_BREADCRUMB_DEFS.map((d, idx) => ({
+      label: `${d.id} ${d.short}`,
+      fullTitle: `Step ${d.id}: ${d.short}`,
+      done: doneSet ? doneSet.has(d.id) : activeIdx > -1 && idx < activeIdx,
+      current: d.id === activeId,
+    }))
+  );
+}
+
 function renderSignedOutSetupStage() {
   if (existingMazoSystem) {
     els.stageCard.innerHTML = `
+      ${renderSetupBreadcrumbs('0.3')}
       <div class="tut-month-header">
         <div>
           <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Sign Into Mazo Resells</span>
@@ -401,6 +438,7 @@ function renderSignedOutSetupStage() {
   }
 
   els.stageCard.innerHTML = `
+    ${renderSetupBreadcrumbs('0.1')}
     <div class="tut-month-header">
       <div>
         <span class="tut-month-kicker">Setup · Step 0.1 of 5</span>
@@ -477,7 +515,9 @@ function renderSetupStage() {
       ? `<p class="muted" style="font-size: 12.5px; margin: 8px 0 0 0;">Note: You are signed in as <strong>${escapeHtml(currentUser?.roleName || currentUser?.role)}</strong>. You can skip this admin step to continue straight to Month 1.</p>`
       : '';
 
+  const setupDoneSet = new Set(steps.filter((s) => s.completed).map((s) => s.id));
   els.stageCard.innerHTML = `
+    ${renderSetupBreadcrumbs(activeSetup.id, setupDoneSet)}
     <div class="tut-month-header">
       <div>
         <span class="tut-month-kicker">Australian Setup · Step ${escapeHtml(activeSetup.id)} (${activeSetup.index + 1} of ${steps.length})</span>
@@ -719,7 +759,17 @@ function renderMonthStage() {
       }
     `;
 
+  const monthBreadcrumbs = renderSubstepBreadcrumbs(
+    monthSteps.map((s) => ({
+      label: `${s.id} ${s.title.length > 22 ? `${s.title.slice(0, 21)}…` : s.title}`,
+      fullTitle: `Step ${s.id}: ${s.title}`,
+      done: Boolean(s.completed),
+      current: Boolean(activeStep && s.id === activeStep.id),
+    }))
+  );
+
   els.stageCard.innerHTML = `
+    ${monthBreadcrumbs}
     <div class="tut-month-header">
       <div>
         <span class="tut-month-kicker">Month ${monthMeta.month} · ${escapeHtml(monthMeta.calendarLabel)} · Step ${escapeHtml(activeStep.id)} (${stepPos}/${monthSteps.length})</span>
@@ -1023,6 +1073,7 @@ async function refreshAuthAndTutorial() {
           navigateFrame('/systems/new');
         }
         els.stageCard.innerHTML = `
+          ${renderSetupBreadcrumbs('0.2')}
           <div class="tut-month-header">
             <div>
               <span class="tut-month-kicker">Setup · Step 0.2 of 5 · Catalog Administrator</span>
@@ -1109,6 +1160,7 @@ async function refreshAuthAndTutorial() {
       // Step 0.3: System exists, still signed in as Catalog Admin -> explicitly instruct to SIGN OUT and log into Mazo Resells!
       els.progressText.textContent = 'Setup 0.3 · Sign Out & Log In';
       els.stageCard.innerHTML = `
+        ${renderSetupBreadcrumbs('0.3')}
         <div class="tut-month-header">
           <div>
             <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Switch From Catalog Admin</span>
