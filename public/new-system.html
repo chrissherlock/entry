@@ -50,8 +50,20 @@
       </header>
 
       <main class="container">
+        <!-- Creation Mode Switcher (Catalog Admin mode) -->
+        <div id="wiz-mode-bar" class="hidden" style="margin-bottom: 16px;">
+          <div class="segmented" role="tablist" aria-label="System creation method">
+            <button type="button" class="seg-btn active" data-wiz-mode="blank" role="tab" aria-selected="true">
+              Create Blank System (4-Step Wizard)
+            </button>
+            <button type="button" class="seg-btn" data-wiz-mode="backup" role="tab" aria-selected="false">
+              Create from Backup (.zip)
+            </button>
+          </div>
+        </div>
+
         <!-- Stepper -->
-        <ol class="stepper" aria-label="Setup steps">
+        <ol class="stepper" id="wiz-stepper" aria-label="Setup steps">
           <li class="stepper-item active" data-step-indicator="1">
             <button type="button" class="stepper-btn" data-jump-step="1">
               <span class="step-num">1</span>
@@ -79,6 +91,49 @@
         </ol>
 
         <div id="wizard-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+
+        <!-- Create from Backup (.zip) Panel -->
+        <section id="wiz-backup-panel" class="card hidden">
+          <div class="card-header">
+            <div>
+              <h2>Create New System from Backup (<code>.zip</code>)</h2>
+              <p class="muted">
+                Clone or restore a previously backed-up Entry <code>.zip</code> archive (SQLite database + attachments) into a brand-new isolated bookkeeping system.
+              </p>
+            </div>
+          </div>
+
+          <form id="wiz-backup-form" novalidate>
+            <div class="wizard-grid">
+              <div class="field field-span-2">
+                <label for="wiz-backup-file">Backup Archive (<code>.zip</code>)</label>
+                <input id="wiz-backup-file" type="file" accept=".zip,application/zip" required />
+                <p class="field-hint">
+                  Select a <code>.zip</code> file created using the <strong>Backup (.zip)</strong> button in Catalog Admin.
+                </p>
+              </div>
+              <div class="field field-span-2">
+                <label for="wiz-backup-name">New System Name (optional)</label>
+                <input
+                  id="wiz-backup-name"
+                  type="text"
+                  maxlength="80"
+                  placeholder="Leave blank to keep the backup's name (or enter a new name)"
+                />
+                <p class="field-hint">
+                  If a system with that name already exists, Entry will automatically append <code>(Restored)</code> so your existing system is never overwritten.
+                </p>
+              </div>
+            </div>
+
+            <div class="wizard-nav">
+              <a href="/systems" class="btn btn-ghost">Cancel</a>
+              <button type="submit" class="btn btn-primary" id="wiz-backup-submit-btn">
+                Create System from Backup
+              </button>
+            </div>
+          </form>
+        </section>
 
         <!-- STEP 1: System Basics -->
         <section id="step-1" class="card wizard-panel">

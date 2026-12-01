@@ -44,6 +44,14 @@ const els = {
   settingsBtn: document.getElementById('settings-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   feedback: document.getElementById('wizard-feedback'),
+  modeBar: document.getElementById('wiz-mode-bar'),
+  modeBtns: document.querySelectorAll('[data-wiz-mode]'),
+  stepper: document.getElementById('wiz-stepper'),
+  backupPanel: document.getElementById('wiz-backup-panel'),
+  backupForm: document.getElementById('wiz-backup-form'),
+  backupFile: document.getElementById('wiz-backup-file'),
+  backupName: document.getElementById('wiz-backup-name'),
+  backupSubmitBtn: document.getElementById('wiz-backup-submit-btn'),
   stepperItems: document.querySelectorAll('[data-step-indicator]'),
   panels: {
     1: document.getElementById('step-1'),
@@ -933,6 +941,70 @@ async function bootstrap() {
     existingLedgers = ledgersData.systems || ledgersData.ledgers || [];
 
     renderExistingSystems();
+    if (isCatalogMode) {
+      els.modeBar?.classList.remove('hidden');
+      const setWizMode = (mode) => {
+        const isBackup = mode === 'backup';
+        for (const btn of els.modeBtns || []) {
+          const active = btn.dataset.wizMode === mode;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+        els.stepper?.classList.toggle('hidden', isBackup);
+        els.backupPanel?.classList.toggle('hidden', !isBackup);
+        for (const key of [1, 2, 3, 4]) {
+          els.panels[key]?.classList.toggle('hidden', isBackup || currentStep !== key);
+        }
+      };
+      for (const btn of els.modeBtns || []) {
+        btn.addEventListener('click', () => setWizMode(btn.dataset.wizMode));
+      }
+      els.backupForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const file = els.backupFile?.files?.[0];
+        if (!file) {
+          showFeedback('Select a .zip backup archive first.', 'err');
+          return;
+        }
+        const customName = els.backupName?.value.trim() || '';
+        const params = new URLSearchParams();
+        if (customName) params.set('name', customName);
+
+        if (els.backupSubmitBtn) {
+          els.backupSubmitBtn.disabled = true;
+          els.backupSubmitBtn.textContent = 'Creating System...';
+        }
+        try {
+          const buf = await file.arrayBuffer();
+          const url = `/api/catalog/systems/restore${params.toString() ? `?${params.toString()}` : ''}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/zip' },
+            body: buf,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || `Restore failed (${res.status})`);
+          }
+          if (window.parent && window.parent !== window) {
+            try {
+              window.parent.postMessage({ type: 'ENTRY_SYSTEM_CREATED' }, window.location.origin);
+            } catch {
+              // ignore
+            }
+          }
+          window.location.assign('/systems');
+        } catch (err) {
+          showFeedback(err.message, 'err');
+          if (els.backupSubmitBtn) {
+            els.backupSubmitBtn.disabled = false;
+            els.backupSubmitBtn.textContent = 'Create System from Backup';
+          }
+        }
+      });
+    }
+
     els.pageView.classList.remove('hidden');
     els.name.focus();
   } catch (err) {
