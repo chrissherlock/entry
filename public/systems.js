@@ -185,12 +185,12 @@ function renderSystemsTable() {
     const prev = els.restoreTarget.value;
     els.restoreTarget.innerHTML = [
       '<option value="">Restore as a new system (recommended)</option>',
-      ...systemsList.map(
+      ...allSystems.map(
         (s) =>
           `<option value="${s.id}">Overwrite existing: ${escapeHtml(s.name)} (${escapeHtml(s.dbFilename)})</option>`
       ),
     ].join('');
-    if (prev && systemsList.some((s) => String(s.id) === String(prev))) {
+    if (prev && allSystems.some((s) => String(s.id) === String(prev))) {
       els.restoreTarget.value = prev;
     }
     if (els.restoreNameWrap) {
@@ -418,7 +418,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
   const overwriteId = els.restoreTarget?.value || '';
   const nameOverride = els.restoreName?.value.trim() || '';
   if (overwriteId) {
-    const targetSys = systemsList.find((s) => String(s.id) === String(overwriteId));
+    const targetSys = allSystems.find((s) => String(s.id) === String(overwriteId));
     const confirmed = window.confirm(
       `Overwrite "${targetSys?.name || 'selected system'}" with "${file.name}"?\n\nA safety .pre-restore.bak copy of its current database will be kept on disk.`
     );
@@ -446,9 +446,9 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     if (!res.ok) {
       throw new Error(data.error || `Restore failed (${res.status})`);
     }
-    systemsList = data.systems || systemsList;
+    allSystems = data.systems || allSystems;
     els.restoreForm.reset();
-    renderSystems();
+    renderSystemsTable();
     const attText =
       data.attachmentsRestored > 0
         ? ` + ${data.attachmentsRestored} attachment${data.attachmentsRestored === 1 ? '' : 's'}`
