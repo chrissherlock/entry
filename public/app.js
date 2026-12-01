@@ -103,6 +103,7 @@ const els = {
   logoutBtn: document.getElementById('logout-btn'),
   // Systems & topbar
   activeSystemBadge: document.getElementById('active-system-badge'),
+  resumeTutorialBtn: document.getElementById('resume-tutorial-btn'),
   newSystemBtn: document.getElementById('new-system-btn'),
   balancePill: document.getElementById('balance-pill'),
   periodLockPill: document.getElementById('period-lock-pill'),
@@ -2406,11 +2407,19 @@ function resetLocalFormsForSystemSwitch() {
 }
 
 function renderSystemControls() {
-  if (!els.activeSystemBadge) return;
   const active = state.activeLedger;
-  els.activeSystemBadge.textContent = active
-    ? `${active.name} (${active.currency || 'AUD'})`
-    : '';
+  if (els.activeSystemBadge) {
+    els.activeSystemBadge.textContent = active
+      ? `${active.name} (${active.currency || 'AUD'})`
+      : '';
+  }
+  if (els.resumeTutorialBtn) {
+    const isTut =
+      Boolean(active) &&
+      !isEmbeddedInTutorial &&
+      /mazo\s*resells|^tutorial:/i.test(String(active.name || ''));
+    els.resumeTutorialBtn.classList.toggle('hidden', !isTut);
+  }
 }
 
 function applyTutorialReportHighlights(highlightedSet) {
