@@ -3992,8 +3992,23 @@ els.authAdminSystemsBtn?.addEventListener('click', () => {
     els.authHint.textContent =
       'Sign in with an Administrator account to create, archive, restore, or delete bookkeeping systems.';
   }
-  els.authError?.classList.add('hidden');
-  els.authUsername?.focus();
+  const hasUser = Boolean(els.authUsername?.value.trim());
+  const hasPass = Boolean(els.authPassword?.value);
+  if (hasUser && hasPass) {
+    els.authError?.classList.add('hidden');
+    els.authForm?.requestSubmit();
+    return;
+  }
+  if (els.authError) {
+    els.authError.textContent =
+      'Enter your Administrator username and password, then click Sign In (or click this button again).';
+    els.authError.classList.remove('hidden');
+  }
+  if (!hasUser) {
+    els.authUsername?.focus();
+  } else {
+    els.authPassword?.focus();
+  }
 });
 
 els.logoutBtn.addEventListener('click', async () => {
