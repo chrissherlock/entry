@@ -2000,6 +2000,52 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensurePhase10EnterpriseModulesSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
   db.exec(`
+    CREATE TABLE IF NOT EXISTS tax_settings (
+      ledger_id INTEGER PRIMARY KEY REFERENCES ledgers(id) ON DELETE CASCADE,
+      is_tax_registered INTEGER NOT NULL DEFAULT 0 CHECK (is_tax_registered IN (0, 1)),
+      jurisdiction TEXT NOT NULL DEFAULT 'AU',
+      tax_label TEXT NOT NULL DEFAULT 'GST',
+      reporting_basis TEXT NOT NULL DEFAULT 'accrual' CHECK (reporting_basis IN ('accrual', 'cash')),
+      reporting_frequency TEXT NOT NULL DEFAULT 'quarterly' CHECK (reporting_frequency IN ('monthly', 'quarterly', 'annual')),
+      tax_id_number TEXT NOT NULL DEFAULT '',
+      default_price_mode TEXT NOT NULL DEFAULT 'inclusive' CHECK (default_price_mode IN ('inclusive', 'exclusive')),
+      collected_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+      paid_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS tax_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      code TEXT NOT NULL COLLATE NOCASE,
+      name TEXT NOT NULL,
+      rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (rate_bps >= 0 AND rate_bps <= 10000),
+      applies_to TEXT NOT NULL DEFAULT 'both' CHECK (applies_to IN ('both', 'sales', 'purchases')),
+      is_recoverable INTEGER NOT NULL DEFAULT 1 CHECK (is_recoverable IN (0, 1)),
+      report_category TEXT NOT NULL DEFAULT 'standard',
+      is_default_sales INTEGER NOT NULL DEFAULT 0 CHECK (is_default_sales IN (0, 1)),
+      is_default_purchases INTEGER NOT NULL DEFAULT 0 CHECK (is_default_purchases IN (0, 1)),
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tax_codes_ledger ON tax_codes(ledger_id, is_active);
+  `);
+  const jlTaxCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+  if (!jlTaxCols.has('tax_code_id')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL;');
+  }
+  if (!jlTaxCols.has('tax_rate_bps')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!jlTaxCols.has('net_amount_cents')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN net_amount_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!jlTaxCols.has('tax_amount_cents')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_amount_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_journal_lines_tax_code ON journal_lines(tax_code_id);');
+  db.exec(`
     CREATE TABLE IF NOT EXISTS tutorial_progress (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

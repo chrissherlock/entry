@@ -3,6 +3,7 @@ import {
   localDateToUtcIso,
   utcIsoToLocalDateInput,
 } from '/time.js';
+import { bindTaxReturnActions, renderTaxReturnReport } from '/tax.js';
 
 /**
  * Financial Statements & Reports UI Controller (Phase 2)
@@ -19,6 +20,7 @@ export function initReportsUI({
   showToast,
   openAccountLedger,
   openBudgetsDialog,
+  onStateUpdated,
 }) {
   const els = {
     typeBtns: document.querySelectorAll('[data-report-type]'),
@@ -701,6 +703,9 @@ export function initReportsUI({
     } else if (t === 'trial-balance') {
       params.set('asOf', reportEndIso(end));
       params.set('mode', els.mode?.value || 'post_closing');
+    } else if (t === 'tax-return') {
+      params.set('startDate', start);
+      params.set('endDate', end);
     } else {
       params.set('startDate', reportStartIso(start));
       params.set('endDate', reportEndIso(end));
@@ -727,7 +732,25 @@ export function initReportsUI({
       else if (t === 'cash-flow') els.output.innerHTML = renderCashFlow(data);
       else if (t === 'equity') els.output.innerHTML = renderEquity(data);
       else if (t === 'budget-variance') els.output.innerHTML = renderBudgetVariance(data);
-      else els.output.innerHTML = renderTrialBalance(data);
+      else if (t === 'tax-return') {
+        lastReportTitle = data?.report?.reportTitle || 'tax-return';
+        els.output.innerHTML = renderTaxReturnReport(data, {
+          escapeHtml,
+          formatCents,
+          hasPerm,
+          accounts: getState().accounts || [],
+          todayISO,
+        });
+        bindTaxReturnActions(els.output, {
+          api,
+          ledgerUrl,
+          showToast,
+          onSettled(settledData) {
+            if (onStateUpdated && settledData?.accounts) onStateUpdated(settledData);
+            runCurrentReport();
+          },
+        });
+      } else els.output.innerHTML = renderTrialBalance(data);
     } catch (err) {
       els.output.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
       showToast(err.message, 'err');

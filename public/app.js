@@ -15,6 +15,7 @@ import { initAssetsUI } from '/assets.js';
 import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
+import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
 import { initTutorialUI } from '/tutorial.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -138,6 +139,10 @@ const els = {
   txDepartment: document.getElementById('tx-department'),
   txItemizeWrap: document.getElementById('tx-itemize-wrap'),
   txItemizeToggle: document.getElementById('tx-itemize-toggle'),
+  txTaxRow: document.getElementById('tx-tax-row'),
+  txTaxCode: document.getElementById('tx-tax-code'),
+  txTaxCodeLabel: document.getElementById('tx-tax-code-label'),
+  txPriceMode: document.getElementById('tx-price-mode'),
   ocrReviewBanner: document.getElementById('ocr-review-banner'),
   ocrReviewSummary: document.getElementById('ocr-review-summary'),
   ocrReviewRaw: document.getElementById('ocr-review-raw'),
@@ -1142,9 +1147,56 @@ function renderQuickTxForm() {
   }
 
   if (itemized) {
+    els.txTaxRow?.classList.add('hidden');
     renderReceiptItemsRows();
   } else {
+    renderQuickTxTaxControls();
     updateQuickTxPreview();
+  }
+}
+
+function getSelectedQuickTaxCode() {
+  if (!state.taxConfig?.settings?.isTaxRegistered) return null;
+  if (currentTxMode !== 'expense' && currentTxMode !== 'income') return null;
+  const id = Number(els.txTaxCode?.value || 0);
+  if (!id) return null;
+  return (state.taxConfig.codes || []).find((c) => Number(c.id) === id && c.isActive) || null;
+}
+
+function renderQuickTxTaxControls() {
+  const taxCfg = state.taxConfig;
+  const showTax =
+    Boolean(taxCfg?.settings?.isTaxRegistered) &&
+    (currentTxMode === 'expense' || currentTxMode === 'income') &&
+    !isItemizedExpenseMode();
+  els.txTaxRow?.classList.toggle('hidden', !showTax);
+  if (!showTax || !els.txTaxCode) return;
+
+  const side = currentTxMode === 'income' ? 'sales' : 'purchases';
+  const eligible = (taxCfg.codes || []).filter(
+    (c) => c.isActive && (c.appliesTo === 'both' || c.appliesTo === side)
+  );
+  if (els.txTaxCodeLabel) {
+    els.txTaxCodeLabel.textContent = `${taxCfg.settings.taxLabel || 'Tax'} Code`;
+  }
+  const prevVal = els.txTaxCode.value;
+  const defaultCode = eligible.find((c) =>
+    side === 'sales' ? c.isDefaultSales : c.isDefaultPurchases
+  );
+  els.txTaxCode.innerHTML = [
+    '<option value="">No Tax / Out of Scope</option>',
+    ...eligible.map(
+      (c) =>
+        `<option value="${c.id}">${escapeHtml(c.code)} — ${escapeHtml(c.name)} (${Number(c.ratePercent).toFixed(2)}%)</option>`
+    ),
+  ].join('');
+  if (prevVal && eligible.some((c) => String(c.id) === String(prevVal))) {
+    els.txTaxCode.value = prevVal;
+  } else if (defaultCode) {
+    els.txTaxCode.value = String(defaultCode.id);
+  }
+  if (els.txPriceMode && !els.txPriceMode.dataset.userTouched) {
+    els.txPriceMode.value = taxCfg.settings.defaultPriceMode || 'inclusive';
   }
 }
 
@@ -1163,10 +1215,28 @@ function updateQuickTxPreview() {
 
   const drAcc = state.accounts.find((a) => String(a.id) === els.txDebitAccount.value);
   const crAcc = state.accounts.find((a) => String(a.id) === els.txCreditAccount.value);
-  const amt = formatCents(parsed.cents);
   const drLabel = drAcc ? `${drAcc.code} ${drAcc.name}` : 'Debit Account';
   const crLabel = crAcc ? `${crAcc.code} ${crAcc.name}` : 'Credit Account';
 
+  const taxCode = getSelectedQuickTaxCode();
+  if (taxCode) {
+    const priceMode = els.txPriceMode?.value || state.taxConfig?.settings?.defaultPriceMode || 'inclusive';
+    const b = calculateClientTaxBreakdown(parsed.cents, taxCode.rateBps, priceMode);
+    const taxLabel = state.taxConfig?.settings?.taxLabel || 'Tax';
+    if (b.taxCents > 0 && (currentTxMode === 'income' || taxCode.isRecoverable)) {
+      if (currentTxMode === 'expense') {
+        els.quickTxPreviewText.textContent = `DR ${drLabel} ${formatCents(b.netCents)} + DR ${taxLabel} Paid ${formatCents(b.taxCents)}  /  CR ${crLabel} ${formatCents(b.grossCents)} (${taxCode.code})`;
+      } else {
+        els.quickTxPreviewText.textContent = `DR ${drLabel} ${formatCents(b.grossCents)}  /  CR ${crLabel} ${formatCents(b.netCents)} + CR ${taxLabel} Collected ${formatCents(b.taxCents)} (${taxCode.code})`;
+      }
+      return;
+    }
+    const amt = formatCents(b.grossCents);
+    els.quickTxPreviewText.textContent = `DR ${drLabel} ${amt}  /  CR ${crLabel} ${amt} (${taxCode.code}, ${formatCents(b.taxCents)} ${taxLabel})`;
+    return;
+  }
+
+  const amt = formatCents(parsed.cents);
   els.quickTxPreviewText.textContent = `DR ${drLabel} ${amt}  /  CR ${crLabel} ${amt}`;
 }
 
@@ -2401,6 +2471,10 @@ reportsUI = initReportsUI({
   showToast,
   openAccountLedger,
   openBudgetsDialog: (budgetId) => budgetsUI.openBudgetsDialog(budgetId),
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
+  },
 });
 
 const reconciliationUI = initReconciliationUI({
@@ -2791,30 +2865,54 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  const selectedTaxCode = getSelectedQuickTaxCode();
+
   try {
-    const data = await api(ledgerUrl('/api/journal-entries'), {
-      method: 'POST',
-      body: JSON.stringify({
-        entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
-        description,
-        merchant,
-        receiptNumber,
-        lines: [
-          {
-            accountId: debitAccountId,
-            debitCents: parsed.cents,
-            creditCents: 0,
-            departmentId: currentTxMode === 'expense' || currentTxMode === 'transfer' ? departmentId : null,
-          },
-          {
-            accountId: creditAccountId,
-            debitCents: 0,
-            creditCents: parsed.cents,
-            departmentId: currentTxMode === 'income' ? departmentId : null,
-          },
-        ],
-      }),
-    });
+    let data;
+    if (selectedTaxCode && (currentTxMode === 'expense' || currentTxMode === 'income')) {
+      const priceMode =
+        els.txPriceMode?.value || state.taxConfig?.settings?.defaultPriceMode || 'inclusive';
+      data = await api(ledgerUrl('/api/tax/transactions'), {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: currentTxMode,
+          entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
+          description,
+          merchant,
+          receiptNumber,
+          amountCents: parsed.cents,
+          categoryAccountId: currentTxMode === 'expense' ? debitAccountId : creditAccountId,
+          settlementAccountId: currentTxMode === 'expense' ? creditAccountId : debitAccountId,
+          taxCodeId: selectedTaxCode.id,
+          priceMode,
+          departmentId,
+        }),
+      });
+    } else {
+      data = await api(ledgerUrl('/api/journal-entries'), {
+        method: 'POST',
+        body: JSON.stringify({
+          entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
+          description,
+          merchant,
+          receiptNumber,
+          lines: [
+            {
+              accountId: debitAccountId,
+              debitCents: parsed.cents,
+              creditCents: 0,
+              departmentId: currentTxMode === 'expense' || currentTxMode === 'transfer' ? departmentId : null,
+            },
+            {
+              accountId: creditAccountId,
+              debitCents: 0,
+              creditCents: parsed.cents,
+              departmentId: currentTxMode === 'income' ? departmentId : null,
+            },
+          ],
+        }),
+      });
+    }
     state = data;
     const uploadedCount = await uploadQueuedFilesToEntry(data.entry.id);
     els.txAmount.value = '';
@@ -2826,7 +2924,10 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     const attNote = uploadedCount
       ? ` + ${uploadedCount} attachment${uploadedCount === 1 ? '' : 's'}`
       : '';
-    showToast(`Recorded "${description}" (${formatCents(parsed.cents)}${attNote}).`, 'ok');
+    const taxNote = data.breakdown
+      ? ` (Net ${formatCents(data.breakdown.netCents)} + ${state.taxConfig?.settings?.taxLabel || 'Tax'} ${formatCents(data.breakdown.taxCents)})`
+      : '';
+    showToast(`Recorded "${description}" (${formatCents(data.breakdown ? data.breakdown.grossCents : parsed.cents)}${taxNote}${attNote}).`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   }
@@ -3465,6 +3566,25 @@ const enterpriseUI = initEnterpriseUI({
   },
 });
 
+const taxUI = initTaxUI({
+  getState: () => state,
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+  onStateUpdated(nextState) {
+    state = nextState;
+    renderAll();
+  },
+});
+
+els.txTaxCode?.addEventListener('change', updateQuickTxPreview);
+els.txPriceMode?.addEventListener('change', () => {
+  els.txPriceMode.dataset.userTouched = '1';
+  updateQuickTxPreview();
+});
+
 let activeOpsSubtab = 'periods';
 const opsSubtabBtns = document.querySelectorAll('[data-ops-subtab]');
 
@@ -3476,6 +3596,7 @@ async function activateOperationsSubtab(name) {
   document.getElementById('period-dialog')?.classList.toggle('hidden', name !== 'periods');
   document.getElementById('assets-dialog')?.classList.toggle('hidden', name !== 'assets');
   document.getElementById('enterprise-dialog')?.classList.toggle('hidden', name !== 'enterprise');
+  document.getElementById('tax-dialog')?.classList.toggle('hidden', name !== 'tax');
 
   if (name === 'periods') {
     await openPeriodControlsDialog();
@@ -3483,6 +3604,8 @@ async function activateOperationsSubtab(name) {
     await assetsUI.openDialog();
   } else if (name === 'enterprise') {
     await enterpriseUI.openDialog();
+  } else if (name === 'tax') {
+    taxUI.openDialog();
   }
 }
 

@@ -39,6 +39,7 @@ import { createAssets } from './assets.js';
 import { createPayables } from './payables.js';
 import { createReceivables } from './receivables.js';
 import { createEnterprise } from './enterprise.js';
+import { createTaxEngine } from './tax.js';
 import { createTutorial } from './tutorial.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -181,6 +182,7 @@ export function buildSystemContext(db) {
   const payables = createPayables(db, ledger);
   const receivables = createReceivables(db, ledger, payables);
   const enterprise = createEnterprise(db, ledger, payables, receivables);
+  const tax = createTaxEngine(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
   const tutorial = createTutorial(db, ledger, auth);
@@ -196,6 +198,7 @@ export function buildSystemContext(db) {
     payables,
     receivables,
     enterprise,
+    tax,
     auth,
     audit,
     tutorial,

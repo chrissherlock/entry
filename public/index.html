@@ -358,6 +358,22 @@
               </label>
             </div>
 
+            <div class="form-row hidden" id="tx-tax-row">
+              <div class="field field-grow">
+                <label for="tx-tax-code" id="tx-tax-code-label">Tax Code</label>
+                <select id="tx-tax-code" name="taxCodeId">
+                  <option value="">No Tax / Out of Scope</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tx-price-mode">Amounts Are</label>
+                <select id="tx-price-mode" name="priceMode">
+                  <option value="inclusive">Tax Inclusive</option>
+                  <option value="exclusive">Tax Exclusive</option>
+                </select>
+              </div>
+            </div>
+
             <!-- OCR Scan Review Banner (shown after scanning a receipt) -->
             <div id="ocr-review-banner" class="ocr-banner hidden" role="status" aria-live="polite">
               <div class="ocr-banner-head">
@@ -1243,6 +1259,7 @@
             <button type="button" class="seg-btn" data-report-type="equity">Equity</button>
             <button type="button" class="seg-btn" data-report-type="trial-balance">Trial Balance</button>
             <button type="button" class="seg-btn" data-report-type="budget-variance">Budget vs. Actual</button>
+            <button type="button" class="seg-btn" data-report-type="tax-return" id="report-tab-tax">Tax / BAS Return</button>
           </div>
 
           <div class="journal-filter-bar no-print" id="report-controls">
@@ -2084,6 +2101,9 @@
               <button type="button" class="seg-btn" data-ops-subtab="enterprise" id="open-enterprise-btn">
                 Controls, Inventory &amp; Payroll
               </button>
+              <button type="button" class="seg-btn" data-ops-subtab="tax" id="open-tax-btn">
+                Tax &amp; GST
+              </button>
             </div>
           </div>
 
@@ -2721,6 +2741,162 @@
             </div>
           </form>
         </div>
+      </div>
+    </div>
+
+    <div id="tax-dialog" class="inline-subpanel hidden">
+      <div class="modal-head">
+        <div>
+          <h2>International Tax, GST / VAT &amp; BAS Configuration</h2>
+          <p class="muted">
+            Configure Australian GST &amp; ATO BAS, UK VAT, New Zealand GST, EU VAT, Canada GST/HST, US Sales Tax, or custom jurisdiction tax codes.
+          </p>
+        </div>
+        <span id="tax-status-badge" class="muted">Not Registered</span>
+      </div>
+
+      <div class="period-section">
+        <h3>1. Quick Country / Jurisdiction Setup</h3>
+        <p class="muted" style="margin-bottom: 10px;">
+          Applying a preset automatically enables tax tracking, creates standard Tax Collected (<code>2200</code>) and Tax Paid (<code>2210</code>) accounts if needed, and loads jurisdiction tax codes.
+        </p>
+        <div class="form-row">
+          <div class="field field-grow">
+            <label for="tax-preset-select">Country / Jurisdiction Preset</label>
+            <select id="tax-preset-select"></select>
+          </div>
+          <div class="field">
+            <label for="tax-preset-id">Tax Registration # (ABN / VAT / EIN)</label>
+            <input id="tax-preset-id" type="text" maxlength="60" placeholder="e.g. 12 345 678 901" />
+          </div>
+          <div class="field" style="align-self: flex-end;">
+            <button type="button" class="btn btn-primary" id="tax-preset-apply-btn">
+              Apply Preset &amp; Enable
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="period-section">
+        <h3>2. Tax Registration &amp; Reporting Settings</h3>
+        <form id="tax-settings-form" novalidate>
+          <div class="form-row">
+            <label class="toggle-inline" style="height: 38px;">
+              <input type="checkbox" id="tax-is-registered" />
+              <span>Tax / GST Registered (show tax selector on transactions)</span>
+            </label>
+            <div class="field">
+              <label for="tax-label">Tax Name / Label</label>
+              <input id="tax-label" type="text" maxlength="30" placeholder="GST" />
+            </div>
+            <div class="field field-grow">
+              <label for="tax-id-number">Tax ID (ABN / VAT / EIN)</label>
+              <input id="tax-id-number" type="text" maxlength="60" placeholder="Optional" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="tax-reporting-basis">Reporting Basis</label>
+              <select id="tax-reporting-basis">
+                <option value="accrual">Accrual (Non-Cash)</option>
+                <option value="cash">Cash</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tax-reporting-frequency">Reporting Frequency</label>
+              <select id="tax-reporting-frequency">
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annual">Annual</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tax-default-price-mode">Default Price Entry Mode</label>
+              <select id="tax-default-price-mode">
+                <option value="inclusive">Tax Inclusive (AU / NZ / UK / EU)</option>
+                <option value="exclusive">Tax Exclusive (US / CA / B2B)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="tax-collected-account">Tax Collected Account (Liability)</label>
+              <select id="tax-collected-account"></select>
+            </div>
+            <div class="field field-grow">
+              <label for="tax-paid-account">Tax Paid / Input Credit Account (Clearing)</label>
+              <select id="tax-paid-account"></select>
+            </div>
+            <div class="field" style="align-self: flex-end;">
+              <button type="submit" class="btn btn-primary" id="tax-save-settings-btn">
+                Save Settings
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div class="period-section">
+        <h3>3. Tax Codes</h3>
+        <div class="table-wrap" style="margin-bottom: 14px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Name</th>
+                <th class="num">Rate</th>
+                <th>Applies To</th>
+                <th>Recoverable</th>
+                <th>Category</th>
+                <th class="num">Status</th>
+              </tr>
+            </thead>
+            <tbody id="tax-codes-tbody"></tbody>
+          </table>
+        </div>
+
+        <form id="tax-add-code-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label for="tax-new-code">Code</label>
+              <input id="tax-new-code" type="text" maxlength="20" placeholder="e.g. CA_TX" required />
+            </div>
+            <div class="field field-grow">
+              <label for="tax-new-name">Name</label>
+              <input id="tax-new-name" type="text" maxlength="80" placeholder="e.g. California Sales Tax" required />
+            </div>
+            <div class="field">
+              <label for="tax-new-rate">Rate (%)</label>
+              <input id="tax-new-rate" type="number" step="0.01" min="0" max="100" placeholder="8.25" required />
+            </div>
+            <div class="field">
+              <label for="tax-new-applies">Applies To</label>
+              <select id="tax-new-applies">
+                <option value="both">Sales &amp; Purchases</option>
+                <option value="sales">Sales Only</option>
+                <option value="purchases">Purchases Only</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tax-new-category">Report Category</label>
+              <select id="tax-new-category">
+                <option value="standard">Standard</option>
+                <option value="reduced">Reduced</option>
+                <option value="zero_rated">Zero-Rated / GST-Free</option>
+                <option value="exempt">Exempt / Input-Taxed</option>
+                <option value="capital">Capital Acquisition (G10)</option>
+                <option value="out_of_scope">Out of Scope</option>
+              </select>
+            </div>
+            <label class="toggle-inline" style="height: 38px;">
+              <input type="checkbox" id="tax-new-recoverable" checked />
+              <span>Recoverable</span>
+            </label>
+            <div class="field" style="align-self: flex-end;">
+              <button type="submit" class="btn btn-primary" id="tax-add-code-btn">+ Add Code</button>
+            </div>
+          </div>
+        </form>
       </div>
     </div>
         </div>
