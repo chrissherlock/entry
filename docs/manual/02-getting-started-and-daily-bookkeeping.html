@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>2. Getting Started &amp; Daily Bookkeeping — Entry User Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#8644;</span>
+          <div>
+            <h1>Entry Manual</h1>
+            <p class="subtitle">Practical Accountancy &amp; Software Guide</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/" class="btn btn-primary btn-sm">&larr; Back to Entry</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Chapters</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview &amp; Contents</a>
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">1. Accountancy &amp; Flows of Value</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link active" aria-current="page">2. Getting Started &amp; Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">3. Reports, Budgets &amp; Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">4. Suppliers (AP), Customers (AR) &amp; Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">5. Year-End, Teams, Inventory &amp; Payroll</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+          </nav>
+        </aside>
+
+        <article class="card">
+          <div class="manual-body">
+<h1 id="parts-ii-iii-getting-started-daily-bookkeeping">Parts II &amp; III: Getting Started &amp; Daily Bookkeeping</h1>
+
+<p><em>(Chapters 4–7 — Setting up your books in Entry and mastering everyday transactions.)</em></p>
+
+<hr />
+
+<h2 id="chapter-4-a-tour-of-entry">Chapter 4: A Tour of Entry</h2>
+
+<h3 id="4-1-signing-in-changing-your-password">4.1 Signing In &amp; Changing Your Password</h3>
+
+<ol>
+  <li>Open Entry in your browser (by default <code>http://localhost:3000</code>).</li>
+  <li>On a brand-new installation, the initial administrator account is <code>admin</code> with password <code>admin</code>.</li>
+  <li>Immediately click <strong>Change Password</strong> on the red security banner (or click your name in the top bar → <strong>My Settings</strong> → <strong>Change Password</strong>) and set a strong password (at least 8 characters).</li>
+</ol>
+
+<h3 id="4-2-navigating-the-workspace">4.2 Navigating the Workspace</h3>
+
+<p>Entry is intentionally streamlined so everyday screens stay calm and uncluttered:</p>
+
+<ul>
+  <li><strong>Top Bar:</strong><ul><li><strong>Left:</strong> The <strong>Entry</strong> brand mark.</li><li><strong>Right:</strong> Your user profile &amp; timezone, the <strong>Settings</strong> gear (<code>⚙</code>, for Admins/Controllers), <strong>Sign Out</strong>, and on the far right the <strong>System Dropdown</strong> (e.g., <code>Default (AUD)</code>) to switch between separate bookkeeping systems.</li></ul></li>
+  <li><strong>KPI Strip (4 Cards):</strong> Live totals for <strong>Assets</strong>, <strong>Liabilities</strong>, <strong>Equity</strong>, and <strong>Net Income</strong>, always showing the 3-letter currency code (<code>AUD 0.00</code>).</li>
+  <li><strong>Main Tabs:</strong></li>
+</ul>
+
+<ol>
+  <li><strong>Transactions</strong> — Everyday expenses, income, transfers, journal entries, adjusting entries, and recurring templates.</li>
+  <li><strong>Chart of Accounts</strong> — Your list of accounts, live balances, Opening Balances, and inline Bank Reconciliation.</li>
+  <li><strong>Journal Ledger</strong> — Chronological search and history of every posted entry.</li>
+  <li><strong>Reports</strong> — Financial statements, Trial Balance, and 12-Month Budgets.</li>
+  <li><strong>Payables (AP)</strong> — Suppliers, Purchase Orders, Vendor Bills, Bill Payments, and AP Aging.</li>
+  <li><strong>Receivables (AR)</strong> — Customers, Invoices, Payments, Credit Memos, AR Aging, and Statements.</li>
+  <li><strong>Operations</strong> — Monthly Fiscal Periods &amp; Close, Fixed Assets &amp; Schedules, and optional business modules (4-Eyes Controls, Inventory/COGS, Payroll).</li>
+</ol>
+
+<h3 id="4-3-creating-a-practice-business-system-admin-settings">4.3 Creating a Practice Business System (Admin Settings)</h3>
+
+<p>If you want a separate sandbox for <strong>Sam's Burger &amp; Shake Van</strong>:</p>
+
+<ol>
+  <li>Click the <strong>Settings</strong> gear (<code>⚙</code>) in the top bar → <strong>System</strong> tab.</li>
+  <li>Scroll to <strong>Bookkeeping Systems</strong> and click <strong><code>+ New System</code></strong>.</li>
+  <li>Follow the Setup Wizard:<ul><li><strong>Name:</strong> <code>Sam's Burger &amp; Shake Van</code></li><li><strong>Currency:</strong> <code>AUD</code> (default)</li><li><strong>Fiscal Year:</strong> <code>1 July – 30 June</code> (Australian default)</li><li><strong>Accounting Method:</strong> <code>Accrual</code> (recommended for learning real business accounting)</li></ul></li>
+  <li>Click <strong>Create System</strong> — it immediately appears in the top-right System Dropdown.</li>
+</ol>
+
+<blockquote><p><strong>Tip on Roles:</strong> If your dad is the <code>System Administrator</code>, he can create a user account for you with the <strong><code>Business Owner</code></strong> role (<strong>Settings → Users</strong>). That gives you full control of the business books without exposing IT user/role administration settings.</p></blockquote>
+
+<hr />
+
+<h2 id="chapter-5-chart-of-accounts-sub-accounts-tags-opening-balances">Chapter 5: Chart of Accounts, Sub-Accounts, Tags &amp; Opening Balances</h2>
+
+<p>Open the <strong>Chart of Accounts</strong> tab to see all five buckets organized by code:</p>
+
+<ul>
+  <li><strong><code>1000–1999</code></strong> Assets (e.g., <code>1000 Cash</code>, <code>1100 Checking Account</code>, <code>1150 Accounts Receivable</code>)</li>
+  <li><strong><code>2000–2999</code></strong> Liabilities (e.g., <code>2000 Credit Card</code>, <code>2100 Accounts Payable</code>)</li>
+  <li><strong><code>3000–3999</code></strong> Equity (e.g., <code>3000 Owner's Equity</code>, <code>3200 Retained Earnings</code>)</li>
+  <li><strong><code>4000–4999</code></strong> Income (e.g., <code>4000 Sales / Income</code>)</li>
+  <li><strong><code>5000–5999</code></strong> Expenses (e.g., <code>5000 General Expenses</code>)</li>
+</ul>
+
+<h3 id="5-1-adding-sub-accounts-hierarchical-categories">5.1 Adding Sub-Accounts (Hierarchical Categories)</h3>
+
+<p>Want to know whether <strong>Buns</strong>, <strong>Meat Patties</strong>, or <strong>Packaging</strong> costs the most?</p>
+
+<ol>
+  <li>Scroll to <strong>Add Account</strong> at the bottom of the Chart of Accounts tab.</li>
+  <li>Create a parent expense account like <code>5100 Food &amp; Supplies</code> (<code>Operating Expense</code> or <code>COGS</code>).</li>
+  <li>Create child accounts under it by choosing <code>5100 Food &amp; Supplies</code> as the <strong>Parent Account</strong>:<ul><li><code>5101 Buns &amp; Bakery</code></li><li><code>5102 Meat &amp; Produce</code></li><li><code>5103 Drinks &amp; Cups</code></li></ul></li>
+  <li>Entry automatically rolls child balances up into the parent without ever double-counting your totals!</li>
+</ol>
+
+<h3 id="5-2-contra-accounts-cash-flow-buckets">5.2 Contra Accounts &amp; Cash-Flow Buckets</h3>
+
+<p>When adding or editing an account, you'll see three important accounting attributes:</p>
+
+<ul>
+  <li><strong>Subtype:</strong> Tells the financial statements where the account belongs (e.g., <code>Current Asset</code>, <code>PP&amp;E</code>, <code>COGS</code>, <code>Operating Expense</code>).</li>
+  <li><strong>Contra Account:</strong> Check this for accounts that <em>reduce</em> a normal bucket — like <code>Accumulated Depreciation</code> (reduces Equipment), <code>Sales Returns</code> (reduces Sales), or <code>Owner Draws</code> (reduces Equity).</li>
+  <li><strong>Cash-Flow Bucket:</strong> <code>Cash</code>, <code>Operating</code>, <code>Investing</code>, or <code>Financing</code> — powers the automatic Cash Flow Statement in Chapter 8.</li>
+</ul>
+
+<h3 id="5-3-cost-centers-tags">5.3 Cost Centers / Tags</h3>
+
+<p>Click <strong>Manage Tags</strong> (or assign a tag on any transaction line) to slice your profit by location or channel — for example: <code>Saturday Market</code> vs. <code>School Events</code> vs. <code>Online Pre-Orders</code>. Later, you can filter your Income Statement by tag to see which event actually makes the most money!</p>
+
+<h3 id="5-4-setting-opening-balances-inline">5.4 Setting Opening Balances (Inline)</h3>
+
+<p>If your business already had cash or equipment before you started using Entry:</p>
+
+<ol>
+  <li>On <strong>Chart of Accounts</strong>, click <strong><code>Opening Balances</code></strong> in the segmented toggle at the top of the card.</li>
+  <li>Choose your start date (e.g., <code>1 July</code>) and enter your starting balances (for example, <code>AUD 500.00</code> in <code>1100 Checking Account</code>).</li>
+  <li>Watch the <strong>Auto-Offset Preview</strong>: Entry automatically balances your starting balances against <strong><code>3900 Opening Balance Equity</code></strong> so your books stay 100% balanced from second one.</li>
+  <li>Click <strong>Save Opening Balances</strong>.</li>
+</ol>
+
+<h3 id="5-5-archiving-vs-deleting-accounts">5.5 Archiving vs. Deleting Accounts</h3>
+
+<ul>
+  <li>If an account has <strong>never</strong> been used, you can delete it.</li>
+  <li>Once an account has posted transactions, Entry protects your history by letting you <strong>Archive</strong> it instead — it disappears from everyday dropdowns while keeping past financial reports intact.</li>
+</ul>
+
+<hr />
+
+<h2 id="chapter-6-recording-everyday-transactions">Chapter 6: Recording Everyday Transactions</h2>
+
+<p>Open the <strong>Transactions</strong> tab. The top segmented control gives you six clean inline modes: <code>Expense</code> · <code>Income</code> · <code>Transfer</code> · <code>Journal</code> · <code>Adjusting</code> · <code>Recurring</code></p>
+
+<h3 id="6-1-everyday-modes-expense-income-transfer">6.1 Everyday Modes (Expense, Income, Transfer)</h3>
+
+<ul>
+  <li><strong>Expense:</strong> Pick the <strong>Expense Account (Debit — Destination)</strong> and <strong>Paid From (Credit — Source)</strong>, enter the date, amount, merchant, and description.</li>
+  <li><strong>Income:</strong> Pick the <strong>Deposited Into (Debit — Destination)</strong> account and <strong>Income Account (Credit — Source)</strong>.</li>
+  <li><strong>Transfer:</strong> Move money between two accounts (e.g., <code>1000 Cash</code> → <code>1100 Checking Account</code> when you bank Saturday's till takings, or <code>1100 Checking</code> → <code>2000 Credit Card</code> when paying off a card).</li>
+</ul>
+
+<blockquote><p><strong>Always Check the Live Double-Entry Preview!</strong></p><p>At the bottom of the form, Entry previews the exact <strong>Debit</strong> and <strong>Credit</strong> lines before you click Save. Reading that 2-line preview every time is the fastest way to build rock-solid accounting instincts.</p></blockquote>
+
+<h3 id="6-2-multi-line-custom-journal-entries-journal-mode">6.2 Multi-Line Custom Journal Entries (<code>Journal</code> Mode)</h3>
+
+<p>Use <strong>Journal</strong> mode whenever a transaction splits across more than two accounts — for example, banking <code>AUD 500</code> where <code>AUD 350</code> was Burger Sales and <code>AUD 150</code> was Shake Sales (<code>Dr Checking 500 / Cr Burger Sales 350 / Cr Shake Sales 150</code>). Entry won't let you post until <code>Total Debits === Total Credits</code>.</p>
+
+<h3 id="6-3-itemized-receipts-local-receipt-ocr">6.3 Itemized Receipts &amp; Local Receipt OCR</h3>
+
+<p>Bought a mixed trolley at the supermarket (<code>AUD 40</code> buns, <code>AUD 55</code> beef mince, <code>AUD 15</code> napkins)?</p>
+
+<ol>
+  <li>Check <strong><code>Itemize receipt</code></strong> on the Expense form.</li>
+  <li>Click <strong><code>Scan Receipt (OCR)</code></strong> and select a photo (<code>.jpg</code>, <code>.png</code>, <code>.webp</code>) or <code>.pdf</code> of the receipt. Entry runs <strong>100% local OCR</strong> on your computer — extracting the merchant, date, receipt number, and line items, and even remembering which sub-account you picked last time!</li>
+  <li>Click <strong><code>+ Attach Receipt</code></strong> to store the original image/PDF safely alongside the journal entry (<code>data/attachments/</code>) for audit and tax time.</li>
+</ol>
+
+<hr />
+
+<h2 id="chapter-7-journal-ledger-account-drill-down-fixing-mistakes">Chapter 7: Journal Ledger, Account Drill-Down &amp; Fixing Mistakes</h2>
+
+<h3 id="7-1-inspecting-your-history">7.1 Inspecting Your History</h3>
+
+<ul>
+  <li><strong>Journal Ledger tab:</strong> View every entry chronologically, filter by <strong>Search text</strong>, <strong>Account</strong>, <strong>Entry Type</strong> (<code>Standard</code>, <code>Adjusting</code>, <code>Reversal</code>, <code>Opening</code>, <code>Closing</code>), <strong>Tag</strong>, or <strong>Date Range</strong>, and click the paperclip icon to view attached receipts.</li>
+  <li><strong>Account Drill-Down:</strong> On <strong>Chart of Accounts</strong>, click any account name (e.g., <code>1100 Checking Account</code>) to open its chronological register showing every debit, credit, counterparty, and running balance.</li>
+</ul>
+
+<h3 id="7-2-fixing-a-mistake-void-reverse">7.2 Fixing a Mistake (Void / Reverse)</h3>
+
+<p>Made a typo on a posted transaction?</p>
+
+<ol>
+  <li>Find the entry in <strong>Journal Ledger</strong> and click <strong>Void</strong>.</li>
+  <li>Enter a brief reason (e.g., <em>&quot;Entered $120 instead of $210&quot;</em>) and confirm.</li>
+  <li>Entry posts an equal-and-opposite <strong>Reversal</strong> entry and marks the original as <strong>Voided</strong>.</li>
+  <li>Now re-enter the corrected transaction cleanly.</li>
+</ol>
+
+<hr />
+
+<h3 id="try-it-in-entry-chapter-4-7-lab">Try It in Entry (Chapter 4–7 Lab)</h3>
+
+<ol>
+  <li>Create a new system called <code>Sam's Burger Van</code> (<code>AUD</code>, <code>1 July – 30 June</code>).</li>
+  <li>Set an Opening Balance of <strong><code>AUD 500.00</code></strong> in <code>1100 Checking Account</code> on <code>1 July</code>.</li>
+  <li>Record an <strong>Expense</strong> of <strong><code>AUD 120.00</code></strong> paid from <code>1100 Checking Account</code> to <code>5000 General Expenses</code> (<em>&quot;Market buns &amp; beef&quot;</em>).</li>
+  <li>Record <strong>Income</strong> of <strong><code>AUD 250.00</code></strong> deposited into <code>1000 Cash</code> from <code>4000 Sales / Income</code> (<em>&quot;Saturday burger sales&quot;</em>).</li>
+  <li>Check your top KPI cards:<ul><li><strong>Assets:</strong> <code>AUD 630.00</code> (<code>500 - 120 + 250</code>)</li><li><strong>Liabilities:</strong> <code>AUD 0.00</code></li><li><strong>Equity:</strong> <code>AUD 500.00</code></li><li><strong>Net Income:</strong> <code>AUD 130.00</code> (<code>250 - 120</code>)</li><li>Notice: <code>Assets (630) == Liabilities (0) + Equity (500) + Net Income (130)</code>!</li></ul></li>
+</ol>
+
+<hr />
+
+<p><strong>Previous:</strong> <a href="01-accountancy-and-flows-of-value.html">← Part I: Accountancy &amp; Flows of Value</a> | <strong>Next:</strong> <a href="03-reports-budgets-and-month-end.html">Parts IV–V: Reports, Budgets &amp; Month-End →</a></p>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="01-accountancy-and-flows-of-value.html" class="btn btn-ghost btn-sm">&larr; 1. Accountancy &amp; Flows of Value</a>
+            <a href="03-reports-budgets-and-month-end.html" class="btn btn-primary btn-sm">3. Reports, Budgets &amp; Month-End &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

@@ -38,16 +38,6 @@ import { createEnterprise } from './enterprise.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
-const MANUAL_CHAPTERS = [
-  { file: 'README.md', title: 'Overview & Contents' },
-  { file: '01-accountancy-and-flows-of-value.md', title: '1. Accountancy & Flows of Value' },
-  { file: '02-getting-started-and-daily-bookkeeping.md', title: '2. Getting Started & Daily Bookkeeping' },
-  { file: '03-reports-budgets-and-month-end.md', title: '3. Reports, Budgets & Month-End' },
-  { file: '04-ap-ar-and-fixed-assets.md', title: '4. Suppliers (AP), Customers (AR) & Assets' },
-  { file: '05-year-end-controls-inventory-and-payroll.md', title: '5. Year-End, Teams, Inventory & Payroll' },
-  { file: '06-appendices-and-practice-lab.md', title: '6. Cheat Sheet, Glossary & Practice Lab' },
-];
-const MANUAL_FILE_SET = new Set(MANUAL_CHAPTERS.map((c) => c.file));
 
 export function createApp(db) {
   const app = express();
@@ -90,28 +80,14 @@ export function createApp(db) {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });
 
-  app.get('/manual', (_req, res) => {
-    res.sendFile(path.join(PUBLIC_DIR, 'manual.html'));
-  });
-
-  app.get('/api/manual', (_req, res) => {
-    res.json({ chapters: MANUAL_CHAPTERS });
-  });
-
-  app.get('/api/manual/:file', (req, res) => {
-    const file = String(req.params.file || '').trim();
-    if (!MANUAL_FILE_SET.has(file)) {
-      res.status(404).json({ error: 'Manual chapter not found.' });
+  app.get('/manual', (req, res, next) => {
+    if (!req.originalUrl.endsWith('/')) {
+      res.redirect(301, '/manual/');
       return;
     }
-    const fullPath = path.join(MANUAL_DIR, file);
-    try {
-      const markdown = fs.readFileSync(fullPath, 'utf8');
-      res.json({ file, chapters: MANUAL_CHAPTERS, markdown });
-    } catch {
-      res.status(404).json({ error: 'Manual chapter could not be read.' });
-    }
+    next();
   });
+  app.use('/manual', express.static(MANUAL_DIR));
 
   function getSessionToken(req) {
     const cookies = parseCookies(req.headers.cookie);

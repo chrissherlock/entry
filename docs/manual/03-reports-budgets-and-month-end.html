@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3. Reports, Budgets &amp; Month-End — Entry User Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#8644;</span>
+          <div>
+            <h1>Entry Manual</h1>
+            <p class="subtitle">Practical Accountancy &amp; Software Guide</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/" class="btn btn-primary btn-sm">&larr; Back to Entry</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Chapters</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview &amp; Contents</a>
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">1. Accountancy &amp; Flows of Value</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">2. Getting Started &amp; Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link active" aria-current="page">3. Reports, Budgets &amp; Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">4. Suppliers (AP), Customers (AR) &amp; Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">5. Year-End, Teams, Inventory &amp; Payroll</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+          </nav>
+        </aside>
+
+        <article class="card">
+          <div class="manual-body">
+<h1 id="parts-iv-v-reports-budgets-month-end-discipline">Parts IV &amp; V: Reports, Budgets &amp; Month-End Discipline</h1>
+
+<p><em>(Chapters 8–12 — Turning raw transactions into business decisions and keeping your books airtight.)</em></p>
+
+<hr />
+
+<h2 id="chapter-8-reading-your-financial-statements">Chapter 8: Reading Your Financial Statements</h2>
+
+<p>Every business in the world — from a weekend burger van to McDonald's — measures itself using <strong>four standard financial statements</strong>. Open the <strong>Reports</strong> tab to generate all four (plus the Trial Balance) for any date range, compare against a prior period, export to CSV, or print to PDF.</p>
+
+<h3 id="8-1-income-statement-profit-loss">8.1 Income Statement (Profit &amp; Loss)</h3>
+
+<p><strong>Question it answers:</strong> <em>&quot;Did I make a profit over this period?&quot;</em></p>
+
+<ul>
+  <li><strong>Single-Step format:</strong> <code>Total Revenues − Total Expenses = Net Income</code>.</li>
+  <li><strong>Multi-Step format:</strong> Breaks profit into layers so you can diagnose <em>where</em> money is made or lost:</li>
+</ul>
+
+<ol>
+  <li><strong>Net Revenue</strong> (<code>Sales − Sales Returns &amp; Discounts</code>)</li>
+  <li>Minus <strong>Cost of Goods Sold (COGS)</strong> (the buns, patties, and cups that directly went into sold burgers) = <strong>Gross Profit</strong></li>
+  <li>Minus <strong>Operating Expenses</strong> (rent, electricity, wages, marketing) = <strong>Operating Income</strong></li>
+  <li>Plus/Minus <strong>Non-Operating Items</strong> (bank interest, gain/loss on selling old equipment) = <strong>Net Income</strong></li>
+</ol>
+
+<ul>
+  <li><strong>Tip:</strong> Use the <strong>Cost Center / Tag</strong> filter to run a separate Profit &amp; Loss for <code>Saturday Market</code> vs. <code>School Events</code>!</li>
+</ul>
+
+<h3 id="8-2-classified-balance-sheet">8.2 Classified Balance Sheet</h3>
+
+<p><strong>Question it answers:</strong> <em>&quot;What is my business worth on this exact date?&quot;</em></p>
+
+<p>Unlike the Income Statement (which covers a <em>time period</em>), a Balance Sheet is a <strong>snapshot on a single day</strong> (e.g., <code>30 June</code>):</p>
+
+<ul>
+  <li><strong>Assets:</strong> Grouped into Current Assets (Cash, Receivables, Inventory) and Long-Term Assets (Equipment/PP&amp;E minus Accumulated Depreciation).</li>
+  <li><strong>Liabilities:</strong> Grouped into Current Liabilities (Credit Card, Accounts Payable, Tax Payable) and Long-Term Liabilities (Loans).</li>
+  <li><strong>Equity:</strong> Owner's Equity + Retained Earnings + <strong>Current Year Net Income</strong> (automatically calculated for interim dates before Year-End Close!) − Owner Draws.</li>
+  <li><strong>Key Health Ratios</strong> shown automatically at the top:<ul><li><strong>Working Capital</strong> = <code>Current Assets − Current Liabilities</code> (your short-term safety cushion).</li><li><strong>Current Ratio</strong> = <code>Current Assets ÷ Current Liabilities</code> (above <code>1.5×</code> is healthy; below <code>1.0×</code> means bills due soon exceed cash/short-term assets!).</li></ul></li>
+</ul>
+
+<h3 id="8-3-cash-flow-statement-indirect-method">8.3 Cash Flow Statement (Indirect Method)</h3>
+
+<p><strong>Question it answers:</strong> <em>&quot;If I made <code>AUD 2,000</code> in profit, why did my bank balance only go up by <code>AUD 400</code>?&quot;</em></p>
+
+<p>Entry automatically reconciles Net Income to actual cash change across three sections:</p>
+
+<ol>
+  <li><strong>Operating Activities:</strong> Starts with Net Income, adds back non-cash expenses (like Depreciation), and adjusts for changes in Receivables, Inventory, and Payables.</li>
+  <li><strong>Investing Activities:</strong> Cash spent buying (or received from selling) long-term equipment.</li>
+  <li><strong>Financing Activities:</strong> Cash from owner investments, loans taken/repaid, and owner draws.</li>
+</ol>
+
+<ul>
+  <li><strong>Built-in Proof:</strong> <code>Operating + Investing + Financing Cash Flow === Ending Cash − Beginning Cash</code>.</li>
+</ul>
+
+<h3 id="8-4-statement-of-equity-as-of-trial-balance">8.4 Statement of Equity &amp; As-Of Trial Balance</h3>
+
+<ul>
+  <li><strong>Statement of Equity:</strong> Shows how Owner's Equity and Retained Earnings rolled forward from the start of the period to the end.</li>
+  <li><strong>As-Of Trial Balance:</strong> Lists every account's debit and credit totals on any historical date in three modes: <strong>Unadjusted</strong> (before adjusting entries), <strong>Adjusted</strong> (after adjusting entries), and <strong>Post-Closing</strong> (after Year-End Close).</li>
+</ul>
+
+<hr />
+
+<h2 id="chapter-9-budgeting-variance-analysis">Chapter 9: Budgeting &amp; Variance Analysis</h2>
+
+<p>A budget is simply your financial game plan for the year.</p>
+
+<h3 id="9-1-creating-a-12-month-budget-inline">9.1 Creating a 12-Month Budget (Inline)</h3>
+
+<ol>
+  <li>Go to <strong>Reports → Budget vs. Actual</strong> and click <strong><code>Manage Budgets</code></strong>.</li>
+  <li>The full-width <strong>12-Month Budget Editor</strong> opens inline.</li>
+  <li>Give your budget a name (e.g., <code>FY 2027 Burger Van Budget</code>), choose the year, and optionally <strong>Seed from Prior Year Actuals</strong> so you don't have to start from scratch.</li>
+  <li>Enter monthly targets for any Income or Expense account (including leaf sub-accounts like <code>Buns &amp; Bakery</code> or <code>Meat &amp; Produce</code>). Click <strong><code>Fill →</code></strong> to copy January across all 12 months in one click, then click <strong>Save Targets</strong>.</li>
+</ol>
+
+<h3 id="9-2-reading-budget-vs-actual">9.2 Reading Budget vs. Actual</h3>
+
+<p>Switch back to <strong>Budget vs. Actual</strong>:</p>
+
+<ul>
+  <li><strong>Favorable Variance (Green):</strong> Earned <em>more</em> income than budgeted, or spent <em>less</em> than budgeted.</li>
+  <li><strong>Unfavorable Variance (Red):</strong> Earned <em>less</em> income than budgeted, or spent <em>more</em> than budgeted.</li>
+  <li><strong>Utilization Bars:</strong> Show at a glance how close each expense category is to its limit (green <code>≤ 85%</code>, amber <code>85–100%</code>, red <code>&gt; 100%</code>).</li>
+</ul>
+
+<hr />
+
+<h2 id="chapter-10-bank-credit-card-reconciliation">Chapter 10: Bank &amp; Credit Card Reconciliation</h2>
+
+<p>Even careful business owners miss a <code>AUD 5</code> monthly bank fee, forget to record a tap-and-go fuel stop, or accidentally enter a receipt twice. <strong>Bank Reconciliation</strong> is the #1 real-world control to catch every single one.</p>
+
+<h3 id="why-your-books-and-bank-statement-differ-temporarily">Why Your Books and Bank Statement Differ Temporarily</h3>
+
+<ul>
+  <li><strong>Deposits in Transit:</strong> Cash/EFTPOS sales you recorded on Saturday that the bank won't clear until Monday.</li>
+  <li><strong>Outstanding Payments:</strong> A transfer or cheque you recorded that hasn't left the bank yet.</li>
+  <li><strong>Unrecorded Bank Items:</strong> Bank account fees or interest earned that only appear when you read your bank statement.</li>
+</ul>
+
+<h3 id="step-by-step-inline-reconciliation">Step-by-Step Inline Reconciliation</h3>
+
+<ol>
+  <li>Go to <strong>Chart of Accounts</strong> and click <strong><code>Reconcile</code></strong> next to any Cash, Bank, or Credit Card account.</li>
+  <li>Enter your bank statement's <strong>Statement Date</strong> and <strong>Statement Ending Balance</strong>, then click <strong>Start Reconciliation</strong>.</li>
+  <li>Check off each ledger transaction that appears on your bank statement — or click <strong>Import Statement (CSV / OFX / QFX)</strong> to upload your bank download and let Entry auto-match rows for you!</li>
+  <li>Spot a missing <code>AUD 10</code> bank fee or <code>AUD 3.50</code> interest? Use the inline <strong>Quick-Post Bank Fee / Interest</strong> form right inside the reconciliation workspace.</li>
+  <li>Watch the live summary bar: once <strong><code>Difference === AUD 0.00</code></strong>, click <strong>Finish Reconciliation</strong>. Reconciled lines are locked against accidental voiding.</li>
+</ol>
+
+<hr />
+
+<h2 id="chapter-11-recurring-templates-adjusting-entries-auto-reversing-accruals">Chapter 11: Recurring Templates, Adjusting Entries &amp; Auto-Reversing Accruals</h2>
+
+<h3 id="11-1-recurring-formula-templates-transactions-recurring">11.1 Recurring &amp; Formula Templates (<code>Transactions → Recurring</code>)</h3>
+
+<p>For bills that repeat every week or month (market stall fees, insurance, subscriptions):</p>
+
+<ul>
+  <li><strong>Fixed Template:</strong> Same accounts and dollar amount on a schedule (<code>weekly</code>, <code>fortnightly</code>, <code>monthly</code>, <code>quarterly</code>, <code>annual</code>).</li>
+  <li><strong>Formula Template:</strong> Dynamic amount calculated as a percentage of another account's activity (e.g., <code>Bad Debt Estimate = 0.2% × Monthly Sales</code>).</li>
+  <li>Click <strong>Post Due Templates</strong> — Entry tracks every run in <code>recurring_runs</code> so clicking twice will never create duplicate entries.</li>
+</ul>
+
+<h3 id="11-2-adjusting-entries-the-zero-cash-rule-transactions-adjusting">11.2 Adjusting Entries &amp; The Zero-Cash Rule (<code>Transactions → Adjusting</code>)</h3>
+
+<p>Under <strong>Accrual Accounting</strong>, you record expenses in the month you <em>used</em> them and revenue in the month you <em>earned</em> them — even if cash hasn't moved yet.</p>
+
+<p>At month-end, you post <strong>Adjusting Entries</strong> across five GAAP categories:</p>
+
+<ol>
+  <li><strong>Accrued Expense</strong> <em>(used it this month, bill arrives next month — e.g., December grill repair)</em></li>
+  <li><strong>Accrued Revenue</strong> <em>(catered an event this month, invoicing next month)</em></li>
+  <li><strong>Deferred / Prepaid Expense</strong> <em>(using up 1 month of prepaid annual insurance)</em></li>
+  <li><strong>Deferred / Unearned Revenue</strong> <em>(earning a customer deposit you collected earlier)</em></li>
+  <li><strong>Depreciation / Amortization</strong> <em>(monthly wear-and-tear on equipment)</em></li>
+</ol>
+
+<blockquote><p><strong>The Universal Zero-Cash Rule:</strong></p><p>An Adjusting Entry <strong>ALWAYS</strong> touches at least one Balance Sheet account and at least one Income Statement account, and <strong>NEVER</strong> touches Cash or Bank accounts. Entry enforces this automatically and filters Cash/Bank accounts out of the Adjusting Entry pickers!</p></blockquote>
+
+<h3 id="11-3-auto-reversing-accruals-no-double-counting">11.3 Auto-Reversing Accruals (No Double-Counting!)</h3>
+
+<p>Suppose a technician fixes your fryer on <strong>31 December</strong> for <code>AUD 600</code>, and says <em>&quot;I'll email the invoice next week.&quot;</em></p>
+
+<ol>
+  <li>On <strong>31 December</strong>, you post an Adjusting Entry (<code>Accrued Expense</code>) with <strong>&quot;Auto-reverse on 1st of next month&quot;</strong> checked:<ul><li><code>Dr Repairs Expense AUD 600 / Cr Accrued Expenses Payable AUD 600</code> (December's Profit &amp; Loss correctly includes the <code>AUD 600</code> repair!).</li></ul></li>
+  <li>On <strong>1 January</strong>, click <strong>Post Due Reversals</strong> in <code>Transactions → Recurring</code>:<ul><li>Entry automatically posts the exact opposite entry (<code>Dr Accrued Expenses Payable AUD 600 / Cr Repairs Expense AUD 600</code>).</li></ul></li>
+  <li>On <strong>5 January</strong>, the real <code>AUD 600</code> invoice arrives and you record it normally (<code>Dr Repairs Expense AUD 600 / Cr Accounts Payable AUD 600</code>).</li>
+  <li>Look at January's Repairs Expense: <code>-AUD 600 + AUD 600 = AUD 0.00</code>! Zero double-counting!</li>
+</ol>
+
+<hr />
+
+<h2 id="chapter-12-monthly-fiscal-periods-closing-checklist">Chapter 12: Monthly Fiscal Periods &amp; Closing Checklist</h2>
+
+<p>Open <strong>Operations → Fiscal Periods &amp; Close</strong>.</p>
+
+<p>Instead of leaving old months wide open to accidental backdated typos, Entry gives you a <strong>12-Month Fiscal Period Grid</strong> (<code>Jul</code> through <code>Jun</code> for Australia) with three states:</p>
+
+<div class="table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr><th>Status</th><th>Meaning</th><th>Who Can Post?</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong><code>OPEN</code></strong></td><td>Normal active month</td><td>Any user with <code>journal.create</code></td></tr>
+      <tr><td><strong><code>SOFT CLOSED</code></strong></td><td>Under month-end review</td><td>Routine entries blocked (<code>423</code>); <strong>only</strong> <code>adjusting</code> and <code>closing</code> entries by Owner / Controller / Accountant (<code>period.lock</code> / <code>period.close_year</code>)</td></tr>
+      <tr><td><strong><code>CLOSED</code></strong></td><td>Permanently locked</td><td><strong>Nobody</strong> — fully immutable (<code>423</code>)</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p>Click any month card to open its <strong>7-Step Standard Closing Checklist</strong> (<code>Close + 2</code> through <code>Close + 6</code>), complete with prerequisite dependencies (you can't check off &quot;Review Trial Balance&quot; before &quot;Adjusting Entries&quot; is done!) and one-click jump buttons to Bank Rec, Recurring, Adjusting Entries, and Trial Balance.</p>
+
+<hr />
+
+<h3 id="try-it-in-entry-chapter-8-12-lab">Try It in Entry (Chapter 8–12 Lab)</h3>
+
+<ol>
+  <li>Go to <strong>Reports → Income Statement</strong> and toggle between <strong>Single-Step</strong> and <strong>Multi-Step</strong> — confirm Net Income is identical in both.</li>
+  <li>Go to <strong>Reports → Budget vs. Actual → Manage Budgets</strong>, create a budget for the current year, set <code>5000 General Expenses</code> to <code>AUD 200</code> for the current month, save, and check your variance bar.</li>
+  <li>Go to <strong>Operations → Fiscal Periods &amp; Close</strong>, click the first month card, check off Task 1 (<em>Reconcile Bank &amp; Credit Card Accounts</em>), and notice how it unlocks Task 4!</li>
+</ol>
+
+<hr />
+
+<p><strong>Previous:</strong> <a href="02-getting-started-and-daily-bookkeeping.html">← Parts II–III: Getting Started &amp; Daily Bookkeeping</a> | <strong>Next:</strong> <a href="04-ap-ar-and-fixed-assets.html">Part VI: Suppliers (AP), Customers (AR) &amp; Fixed Assets →</a></p>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="btn btn-ghost btn-sm">&larr; 2. Getting Started &amp; Daily Bookkeeping</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="btn btn-primary btn-sm">4. Suppliers (AP), Customers (AR) &amp; Assets &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

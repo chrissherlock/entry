@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>6. Cheat Sheet, Glossary &amp; Practice Lab — Entry User Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#8644;</span>
+          <div>
+            <h1>Entry Manual</h1>
+            <p class="subtitle">Practical Accountancy &amp; Software Guide</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/" class="btn btn-primary btn-sm">&larr; Back to Entry</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Chapters</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview &amp; Contents</a>
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">1. Accountancy &amp; Flows of Value</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">2. Getting Started &amp; Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">3. Reports, Budgets &amp; Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">4. Suppliers (AP), Customers (AR) &amp; Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">5. Year-End, Teams, Inventory &amp; Payroll</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link active" aria-current="page">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+          </nav>
+        </aside>
+
+        <article class="card">
+          <div class="manual-body">
+<h1 id="appendices-cheat-sheet-glossary-practice-lab-setup-guide">Appendices: Cheat Sheet, Glossary, Practice Lab &amp; Setup Guide</h1>
+
+<hr />
+
+<h2 id="appendix-a-the-flow-of-value-cheat-sheet-20-everyday-events">Appendix A: The Flow-of-Value Cheat Sheet (20 Everyday Events)</h2>
+
+<p>Remember the rule: <strong>Credit = Source (FROM)</strong>, <strong>Debit = Destination (TO)</strong>.</p>
+
+<div class="table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr><th>#</th><th>Real-World Business Event</th><th>Source (Credit)</th><th>Destination (Debit)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>1</td><td>Owner invests starting cash</td><td><code>3000 Owner's Equity</code></td><td><code>1100 Checking Account</code></td></tr>
+      <tr><td>2</td><td>Borrow money from a bank / family</td><td><code>2200 Loan Payable</code></td><td><code>1100 Checking Account</code></td></tr>
+      <tr><td>3</td><td>Cash burger sale</td><td><code>4000 Sales / Income</code></td><td><code>1000 Cash</code></td></tr>
+      <tr><td>4</td><td>Deposit till cash into bank</td><td><code>1000 Cash</code></td><td><code>1100 Checking Account</code></td></tr>
+      <tr><td>5</td><td>Buy supplies with debit card</td><td><code>1100 Checking Account</code></td><td><code>5100 Supplies Expense</code></td></tr>
+      <tr><td>6</td><td>Buy supplies on credit card</td><td><code>2000 Credit Card</code></td><td><code>5100 Supplies Expense</code></td></tr>
+      <tr><td>7</td><td>Pay off business credit card</td><td><code>1100 Checking Account</code></td><td><code>2000 Credit Card</code></td></tr>
+      <tr><td>8</td><td>Receive supplier bill (pay later)</td><td><code>2100 Accounts Payable</code></td><td><code>5xxx Expense</code> or <code>1xxx Asset</code></td></tr>
+      <tr><td>9</td><td>Pay supplier bill</td><td><code>1100 Checking Account</code></td><td><code>2100 Accounts Payable</code></td></tr>
+      <tr><td>10</td><td>Issue customer invoice (paid later)</td><td><code>4000 Sales / Income</code></td><td><code>1150 Accounts Receivable</code></td></tr>
+      <tr><td>11</td><td>Receive customer invoice payment</td><td><code>1150 Accounts Receivable</code></td><td><code>1100 Checking Account</code></td></tr>
+      <tr><td>12</td><td>Issue customer credit memo / refund</td><td><code>1150 Accounts Receivable</code></td><td><code>4050 Sales Returns</code></td></tr>
+      <tr><td>13</td><td>Buy equipment (grill/van) in cash</td><td><code>1100 Checking Account</code></td><td><code>1500 Equipment (Asset)</code></td></tr>
+      <tr><td>14</td><td>Monthly depreciation of equipment</td><td><code>1590 Accum. Depreciation</code></td><td><code>5400 Depreciation Expense</code></td></tr>
+      <tr><td>15</td><td>Pay 12 months insurance upfront</td><td><code>1100 Checking Account</code></td><td><code>1300 Prepaid Insurance</code></td></tr>
+      <tr><td>16</td><td>Recognize 1 month of insurance</td><td><code>1300 Prepaid Insurance</code></td><td><code>5300 Insurance Expense</code></td></tr>
+      <tr><td>17</td><td>Accrue unpaid month-end repair</td><td><code>2150 Accrued Expenses</code></td><td><code>5500 Repairs Expense</code></td></tr>
+      <tr><td>18</td><td>Buy stock for resale (Inventory)</td><td><code>1100 Checking</code> or <code>2100 AP</code></td><td><code>1350 Inventory</code></td></tr>
+      <tr><td>19</td><td>Sell stock (record Cost of Goods Sold)</td><td><code>1350 Inventory</code></td><td><code>5100 Cost of Goods Sold</code></td></tr>
+      <tr><td>20</td><td>Owner takes personal cash draw</td><td><code>1100 Checking Account</code></td><td><code>3300 Owner Draws</code></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<hr />
+
+<h2 id="appendix-b-plain-english-accountancy-glossary">Appendix B: Plain-English Accountancy Glossary</h2>
+
+<ul>
+  <li><strong>Accounts Payable (AP):</strong> Money your business owes to suppliers for unpaid bills (a Current Liability).</li>
+  <li><strong>Accounts Receivable (AR):</strong> Money customers owe your business for unpaid invoices (a Current Asset).</li>
+  <li><strong>Accrual Accounting:</strong> Recording revenue when <em>earned</em> and expenses when <em>used</em>, even if cash hasn't moved yet.</li>
+  <li><strong>Adjusting Entry:</strong> A month-end entry (never touching Cash) that aligns revenues and expenses to the right period.</li>
+  <li><strong>Asset:</strong> Something of value owned by the business (cash, equipment, stock, unpaid customer invoices).</li>
+  <li><strong>Balance Sheet:</strong> A snapshot of <code>Assets = Liabilities + Equity</code> on a single date.</li>
+  <li><strong>Book Value:</strong> Original cost of a Fixed Asset minus its Accumulated Depreciation.</li>
+  <li><strong>Cash Flow Statement:</strong> Explains how Net Income + investing + financing activities changed your actual Cash balance.</li>
+  <li><strong>COGS (Cost of Goods Sold):</strong> The direct cost of the ingredients/goods that went into the items you actually sold.</li>
+  <li><strong>Contra Account:</strong> An account whose normal balance reduces its parent bucket (e.g., <code>Accumulated Depreciation</code> reduces Equipment; <code>Owner Draws</code> reduces Equity).</li>
+  <li><strong>Credit (CR):</strong> The <strong>Source</strong> of value in a double-entry transaction.</li>
+  <li><strong>Current Ratio:</strong> <code>Current Assets ÷ Current Liabilities</code> — measures whether you can easily pay short-term bills.</li>
+  <li><strong>Debit (DR):</strong> The <strong>Destination</strong> of value in a double-entry transaction.</li>
+  <li><strong>Depreciation:</strong> Spreading the cost of long-term equipment evenly over its useful life (Land is never depreciated).</li>
+  <li><strong>Equity:</strong> The owner's net claim on the business (<code>Assets − Liabilities</code>).</li>
+  <li><strong>FIFO (First-In, First-Out):</strong> Inventory costing method assuming the oldest stock purchased is sold first.</li>
+  <li><strong>Fiscal Year:</strong> A 12-month accounting year (in Australia, <strong>1 July – 30 June</strong>).</li>
+  <li><strong>Income Statement (Profit &amp; Loss / P&amp;L):</strong> Measures <code>Revenue − Expenses = Net Income</code> over a date range.</li>
+  <li><strong>Liability:</strong> Money the business owes to others (suppliers, credit cards, lenders, ATO/tax, super funds).</li>
+  <li><strong>Reconciliation:</strong> Matching your books line-by-line against an external bank or credit card statement until the difference is <code>AUD 0.00</code>.</li>
+  <li><strong>Retained Earnings:</strong> Cumulative profits kept inside the business across past financial years.</li>
+  <li><strong>Segregation of Duties (SoD):</strong> Splitting sensitive tasks (like receiving cash vs. reconciling bank statements) across different people to prevent errors and fraud.</li>
+  <li><strong>Trial Balance:</strong> A listing of every account's total debits and credits proving <code>Total Debits === Total Credits</code>.</li>
+  <li><strong>Working Capital:</strong> <code>Current Assets − Current Liabilities</code> — your business's short-term breathing room.</li>
+</ul>
+
+<hr />
+
+<h2 id="appendix-c-full-year-capstone-practice-lab-sam-s-first-financial-year">Appendix C: Full-Year Capstone Practice Lab (<em>Sam's First Financial Year</em>)</h2>
+
+<p>Create a fresh practice system in <strong>Settings → System → Bookkeeping Systems → + New System</strong> named <code>Sam's Capstone Lab</code> (<code>AUD</code>, <code>1 July 2026 – 30 June 2027</code>, <code>Accrual</code>) and walk through all 12 steps:</p>
+
+<ol>
+  <li><strong>1 Jul — Startup Capital:</strong> Record an Opening Balance of <code>AUD 2,000.00</code> in <code>1100 Checking Account</code> (<code>Chart of Accounts → Opening Balances</code>).</li>
+  <li><strong>2 Jul — Buy Equipment:</strong> Add Fixed Asset <code>Commercial Grill</code> (<code>AUD 1,200</code>, <code>0</code> salvage, <code>12</code> months useful life -&gt; <code>AUD 100/mo</code>) and record the purchase (<code>Dr 1500 Equipment AUD 1,200 / Cr 1100 Checking AUD 1,200</code>).</li>
+  <li><strong>5 Jul — Supplier Bill:</strong> In <strong>Payables (AP)</strong>, add vendor <code>Metro Bakery</code> (<code>Net 14</code>) and enter a <code>AUD 300.00</code> bill for buns.</li>
+  <li><strong>10 Jul — Cash Sales:</strong> In <strong>Transactions → Income</strong>, record <code>AUD 950.00</code> of Saturday burger sales into <code>1000 Cash</code>.</li>
+  <li><strong>11 Jul — Bank the Till:</strong> In <strong>Transactions → Transfer</strong>, move <code>AUD 950.00</code> from <code>1000 Cash</code> to <code>1100 Checking Account</code>.</li>
+  <li><strong>15 Jul — Pay Supplier:</strong> In <strong>Payables (AP) → Bills &amp; Pay Bills</strong>, pay <code>Metro Bakery</code>'s <code>AUD 300.00</code> bill from <code>1100 Checking Account</code>.</li>
+  <li><strong>20 Jul — School Catering Invoice:</strong> In <strong>Receivables (AR)</strong>, add customer <code>Oakridge High</code> (<code>Net 30</code>) and issue an invoice for <code>AUD 600.00</code>.</li>
+  <li><strong>28 Jul — Partial Customer Payment:</strong> Receive <code>AUD 400.00</code> from <code>Oakridge High</code> into <code>1100 Checking Account</code> (leaving <code>AUD 200.00</code> in AR Aging!).</li>
+  <li><strong>31 Jul — Monthly Depreciation:</strong> In <strong>Operations → Fixed Assets &amp; Schedules</strong>, post <code>2026-07</code> depreciation (<code>AUD 100.00</code>).</li>
+  <li><strong>31 Jul — Reconcile Bank:</strong> In <strong>Chart of Accounts → Reconcile</strong> on <code>1100 Checking Account</code>, reconcile against ending balance <code>AUD 1,850.00</code> (<code>2000 - 1200 + 950 - 300 + 400 = 1850</code>).</li>
+  <li><strong>Inspect Your Scoreboard:</strong> Open <strong>Reports</strong>:<ul><li><strong>Income Statement:</strong> Revenue <code>AUD 1,550</code> (<code>950 + 600</code>) − Expenses <code>AUD 400</code> (<code>300 + 100</code>) = <strong>Net Income <code>AUD 1,150.00</code></strong>.</li><li><strong>Balance Sheet:</strong> Assets <code>AUD 3,150</code> (<code>1,850</code> Cash + <code>200</code> AR + <code>1,100</code> Net Grill) = Liabilities <code>AUD 0</code> + Equity <code>AUD 3,150</code> (<code>2,000</code> Opening + <code>1,150</code> Net Income).</li><li><strong>Cash Flow Statement:</strong> Operating (<code>+AUD 1,050</code>) + Investing (<code>-AUD 1,200</code>) = <code>-AUD 150</code> change (<code>2,000 → 1,850</code>)!</li></ul></li>
+  <li><strong>30 Jun — Year-End Close:</strong> In <strong>Operations → Fiscal Periods &amp; Close</strong>, run <strong>Year-End Close</strong> — watch <code>AUD 1,150.00</code> roll cleanly into <strong><code>3200 Retained Earnings</code></strong> and all 12 periods lock for the new financial year!</li>
+</ol>
+
+<hr />
+
+<h2 id="appendix-d-running-auto-starting-backing-up-entry">Appendix D: Running, Auto-Starting &amp; Backing Up Entry</h2>
+
+<ul>
+  <li><strong>Manual Launch (macOS &amp; Linux):</strong></li>
+</ul>
+
+<pre><code>  ./scripts/start-entry.sh</code></pre>
+
+<ul>
+  <li><strong>Run Automatically at Startup:</strong></li>
+</ul>
+
+<pre><code>  ./scripts/install-service.sh</code></pre>
+
+<p>Installs a native <code>launchd</code> LaunchAgent on macOS or a <code>systemd</code> user service on Linux (configs live in <code>deploy/</code>).</p>
+
+<ul>
+  <li><strong>Backups:</strong> All of your financial data lives in just two paths inside the project folder:<ul><li><code>data/ledger.db</code> (your complete SQLite database)</li><li><code>data/attachments/</code> (all uploaded receipt images and PDFs)</li></ul></li>
+</ul>
+
+<p>Copy those two paths regularly to an external drive or encrypted cloud backup.</p>
+
+<hr />
+
+<p><strong>Back to:</strong> <a href="index.html">Table of Contents</a> | <strong>Previous:</strong> <a href="05-year-end-controls-inventory-and-payroll.html">← Part VII: Year-End Close, Teams, Inventory &amp; Payroll</a></p>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="btn btn-ghost btn-sm">&larr; 5. Year-End, Teams, Inventory &amp; Payroll</a>
+            <span></span>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
