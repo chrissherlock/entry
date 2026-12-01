@@ -33,8 +33,8 @@ export const MAZO_SETUP_STEPS = [
       'The Catalog Administrator (catalog.db) manages creating, backing up, archiving, and deleting isolated business databases without mixing credentials with individual company books.',
     actionLabel: 'Continue',
     instructions: [
-      'On the login screen, enter your Catalog Administrator username & password.',
-      'Click "System Administration Only (Manage Systems)" to enter the Catalog Admin console.',
+      'On the Sign In card, click the "Catalog Admin" tab at the top.',
+      'Enter your Catalog Admin username & password and click "Sign In to Catalog Admin".',
     ],
   },
   {

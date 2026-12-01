@@ -18,24 +18,56 @@
           </div>
         </div>
 
-        <p id="auth-hint" class="muted auth-hint">Sign in to access your bookkeeping systems.</p>
+        <div class="segmented auth-mode-switch" role="tablist" aria-label="Sign in type">
+          <button
+            type="button"
+            class="seg-btn active"
+            id="auth-mode-system-btn"
+            data-auth-mode="system"
+            role="tab"
+            aria-selected="true"
+          >
+            Bookkeeping System
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            id="auth-mode-catalog-btn"
+            data-auth-mode="catalog"
+            role="tab"
+            aria-selected="false"
+          >
+            Catalog Admin
+          </button>
+        </div>
+
+        <p id="auth-hint" class="muted auth-hint">
+          Sign in to a bookkeeping system using that system's local user account.
+        </p>
         <div id="auth-error" class="toast toast-err hidden" role="alert"></div>
 
         <form id="auth-form" novalidate>
+          <div class="field auth-field" id="auth-system-wrap">
+            <label for="auth-system">Bookkeeping System</label>
+            <select id="auth-system" name="ledgerId">
+              <option value="">Loading systems...</option>
+            </select>
+          </div>
+
           <div class="field auth-field">
-            <label for="auth-username">Username or Email</label>
+            <label for="auth-username" id="auth-username-label">System Username or Email</label>
             <input
               id="auth-username"
               name="username"
               type="text"
               autocomplete="username"
-              placeholder="e.g. admin"
+              placeholder="e.g. matthew, admin"
               required
             />
           </div>
 
           <div class="field auth-field">
-            <label for="auth-password">Password</label>
+            <label for="auth-password" id="auth-password-label">System Password</label>
             <input
               id="auth-password"
               name="password"
@@ -46,27 +78,10 @@
             />
           </div>
 
-          <div class="field auth-field" id="auth-system-wrap">
-            <label for="auth-system">Bookkeeping System</label>
-            <select id="auth-system" name="ledgerId">
-              <option value="">Auto (first available system)</option>
-            </select>
-          </div>
-
           <button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">
-            Sign In
+            Sign In to System
           </button>
         </form>
-
-        <div id="auth-admin-box" style="margin-top: 10px;">
-          <button
-            type="button"
-            class="btn btn-ghost auth-submit"
-            id="auth-admin-systems-btn"
-          >
-            System Administration Only (Manage Systems)
-          </button>
-        </div>
 
         <div id="auth-tutorial-box" class="auth-tutorial-box">
           <div class="auth-divider"><span>or learn step-by-step</span></div>

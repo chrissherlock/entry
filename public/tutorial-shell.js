@@ -383,9 +383,9 @@ function renderSignedOutSetupStage() {
       </div>
     </div>
     <ol class="tut-setup-checklist">
-      <li>In the right pane, enter your <strong>Catalog Administrator</strong> username (e.g. <code>admin</code>) and password.</li>
-      <li>Click <strong>"System Administration Only (Manage Systems)"</strong> to log into the Catalog Admin console.</li>
-      <li>This left pane will immediately let you create &amp; enter the isolated <strong>Mazo Resells</strong> database!</li>
+      <li>In the right pane, click the <strong>Catalog Admin</strong> tab at the top of the sign-in card.</li>
+      <li>Enter your <strong>Catalog Administrator</strong> username (e.g. <code>admin</code>) and password, then click <strong>Sign In to Catalog Admin</strong>.</li>
+      <li>This left pane will immediately advance to Step 0.2 and open the New System Wizard for <strong>Mazo Resells</strong>!</li>
     </ol>
     <div class="actions">
       <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
@@ -1016,8 +1016,8 @@ async function refreshAuthAndTutorial() {
         </div>
         <ol class="tut-setup-checklist">
           <li>Click <strong>Sign Out</strong> in the top-right of the Catalog Admin console (or click the button below).</li>
-          <li>On the Sign In screen, pick <strong>${escapeHtml(existingMazo.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
-          <li>Sign in with the <strong>System Admin username &amp; password</strong> you chose when creating the system!</li>
+          <li>On the Sign In card, make sure the <strong>Bookkeeping System</strong> tab is selected, then choose <strong>${escapeHtml(existingMazo.name)}</strong> from the <strong>Bookkeeping System</strong> dropdown.</li>
+          <li>Enter the <strong>local System Admin username &amp; password</strong> you chose when creating Mazo Resells, and click <strong>Sign In to System</strong>!</li>
         </ol>
         <div class="actions" style="flex-wrap: wrap;">
           <button type="button" class="btn btn-primary btn-sm" id="tut-catalog-signout-btn">
@@ -1066,7 +1066,7 @@ async function refreshAuthAndTutorial() {
         </div>
         <ol class="tut-setup-checklist">
           <li>Click <strong>Sign Out &amp; Switch</strong> below.</li>
-          <li>Sign in as <strong>Catalog Administrator</strong> via <strong>"System Administration Only (Manage Systems)"</strong> to create the Mazo Resells database (or sign directly into <strong>Tutorial: Mazo Resells (Year 1)</strong> if it already exists).</li>
+          <li>Click the <strong>Catalog Admin</strong> tab to create the Mazo Resells database (or stay on the <strong>Bookkeeping System</strong> tab and sign directly into <strong>Tutorial: Mazo Resells (Year 1)</strong> if it already exists).</li>
         </ol>
         <div class="actions">
           <button type="button" class="btn btn-primary btn-sm" id="tut-signout-switch-btn">

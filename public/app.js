@@ -90,8 +90,12 @@ const els = {
   authForm: document.getElementById('auth-form'),
   authUsername: document.getElementById('auth-username'),
   authPassword: document.getElementById('auth-password'),
+  authSystemWrap: document.getElementById('auth-system-wrap'),
   authSystem: document.getElementById('auth-system'),
-  authAdminSystemsBtn: document.getElementById('auth-admin-systems-btn'),
+  authModeBtns: document.querySelectorAll('[data-auth-mode]'),
+  authUsernameLabel: document.getElementById('auth-username-label'),
+  authPasswordLabel: document.getElementById('auth-password-label'),
+  authSubmitBtn: document.getElementById('auth-submit-btn'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
   defaultPasswordBanner: document.getElementById('default-password-banner'),
@@ -382,7 +386,39 @@ async function api(url, options = {}) {
   return data;
 }
 
-const SYSTEM_ADMIN_LOGIN_VALUE = '__admin_systems__';
+let authLoginMode = 'system'; // 'system' | 'catalog'
+
+function setAuthLoginMode(mode, { focus = false } = {}) {
+  authLoginMode = mode === 'catalog' ? 'catalog' : 'system';
+  const isCatalog = authLoginMode === 'catalog';
+  for (const btn of els.authModeBtns || []) {
+    const active = btn.dataset.authMode === authLoginMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  }
+  els.authSystemWrap?.classList.toggle('hidden', isCatalog);
+  if (els.authHint) {
+    els.authHint.textContent = isCatalog
+      ? 'Sign in with your Catalog Administrator credentials (catalog.db) to create, back up, archive, or delete bookkeeping systems.'
+      : "Sign in to a bookkeeping system using that system's local user account.";
+  }
+  if (els.authUsernameLabel) {
+    els.authUsernameLabel.textContent = isCatalog
+      ? 'Catalog Admin Username'
+      : 'System Username or Email';
+  }
+  if (els.authPasswordLabel) {
+    els.authPasswordLabel.textContent = isCatalog ? 'Catalog Admin Password' : 'System Password';
+  }
+  if (els.authUsername) {
+    els.authUsername.placeholder = isCatalog ? 'e.g. admin' : 'e.g. matthew, admin';
+  }
+  if (els.authSubmitBtn) {
+    els.authSubmitBtn.textContent = isCatalog ? 'Sign In to Catalog Admin' : 'Sign In to System';
+  }
+  els.authError?.classList.add('hidden');
+  if (focus) els.authUsername?.focus();
+}
 
 async function loadLoginSystems() {
   if (!els.authSystem) return;
@@ -392,32 +428,30 @@ async function loadLoginSystems() {
     const data = await res.json();
     const systems = Array.isArray(data.systems) ? data.systems : [];
     const params = new URLSearchParams(window.location.search);
-    const prevValue =
-      els.authSystem.value || (params.get('mode') === 'systems' ? SYSTEM_ADMIN_LOGIN_VALUE : '');
-    const options = [
-      ...systems.map(
-        (s) =>
-          `<option value="${escapeHtml(s.slug || s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
-      ),
-      `<option value="${SYSTEM_ADMIN_LOGIN_VALUE}">System Administration Only (Catalog Admin)</option>`,
-    ];
-    els.authSystem.innerHTML = options.join('');
-    if (
-      prevValue === SYSTEM_ADMIN_LOGIN_VALUE ||
-      (prevValue && systems.some((s) => String(s.slug || s.id) === String(prevValue)))
-    ) {
-      els.authSystem.value = prevValue;
-    } else if (systems.length > 0) {
-      els.authSystem.value = String(systems[0].slug || systems[0].id);
+    const prevValue = els.authSystem.value || '';
+    if (systems.length > 0) {
+      els.authSystem.innerHTML = systems
+        .map(
+          (s) =>
+            `<option value="${escapeHtml(s.slug || s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
+        )
+        .join('');
+      if (prevValue && systems.some((s) => String(s.slug || s.id) === String(prevValue))) {
+        els.authSystem.value = prevValue;
+      } else {
+        els.authSystem.value = String(systems[0].slug || systems[0].id);
+      }
     } else {
-      els.authSystem.value = SYSTEM_ADMIN_LOGIN_VALUE;
+      els.authSystem.innerHTML = '<option value="">No bookkeeping systems yet</option>';
     }
-    if (els.authSystem.value === SYSTEM_ADMIN_LOGIN_VALUE && els.authHint) {
-      els.authHint.textContent =
-        'Sign in with an Administrator account to create, archive, restore, or delete bookkeeping systems.';
+
+    if (params.get('mode') === 'systems' || systems.length === 0) {
+      setAuthLoginMode('catalog');
+    } else {
+      setAuthLoginMode(authLoginMode);
     }
   } catch {
-    // keep default Auto option if offline/unavailable
+    // keep default option if offline/unavailable
   }
 }
 
@@ -4030,6 +4064,11 @@ async function bootstrap() {
   }
 }
 
+// Auth mode tab switcher (Bookkeeping System vs Catalog Admin)
+for (const btn of els.authModeBtns || []) {
+  btn.addEventListener('click', () => setAuthLoginMode(btn.dataset.authMode, { focus: true }));
+}
+
 // Auth listeners
 els.authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -4038,10 +4077,17 @@ els.authForm.addEventListener('submit', async (e) => {
   const username = els.authUsername.value.trim();
   const password = els.authPassword.value;
   const rawSystemVal = els.authSystem?.value || '';
-  const isSystemAdminOnly = rawSystemVal === SYSTEM_ADMIN_LOGIN_VALUE;
+  const isCatalogLogin = authLoginMode === 'catalog';
+
+  if (!isCatalogLogin && !rawSystemVal) {
+    els.authError.textContent =
+      'No bookkeeping system is selected. Switch to the Catalog Admin tab to create one first.';
+    els.authError.classList.remove('hidden');
+    return;
+  }
 
   try {
-    const payload = isSystemAdminOnly
+    const payload = isCatalogLogin
       ? { mode: 'catalog', username, password }
       : { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password };
     const res = await api('/api/auth/login', {
@@ -4049,7 +4095,7 @@ els.authForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
 
-    if (isSystemAdminOnly || res.mode === 'catalog') {
+    if (isCatalogLogin || res.mode === 'catalog') {
       if (isEmbeddedInTutorial) {
         window.parent.postMessage(
           { type: 'ENTRY_AUTH_CHANGED', authenticated: true, mode: 'catalog' },
@@ -4076,39 +4122,6 @@ els.authForm.addEventListener('submit', async (e) => {
   } catch (err) {
     els.authError.textContent = err.message;
     els.authError.classList.remove('hidden');
-  }
-});
-
-els.authAdminSystemsBtn?.addEventListener('click', () => {
-  if (els.authSystem) {
-    if (![...els.authSystem.options].some((o) => o.value === SYSTEM_ADMIN_LOGIN_VALUE)) {
-      els.authSystem.insertAdjacentHTML(
-        'beforeend',
-        `<option value="${SYSTEM_ADMIN_LOGIN_VALUE}">System Administration Only (Manage Systems)</option>`
-      );
-    }
-    els.authSystem.value = SYSTEM_ADMIN_LOGIN_VALUE;
-  }
-  if (els.authHint) {
-    els.authHint.textContent =
-      'Sign in with an Administrator account to create, archive, restore, or delete bookkeeping systems.';
-  }
-  const hasUser = Boolean(els.authUsername?.value.trim());
-  const hasPass = Boolean(els.authPassword?.value);
-  if (hasUser && hasPass) {
-    els.authError?.classList.add('hidden');
-    els.authForm?.requestSubmit();
-    return;
-  }
-  if (els.authError) {
-    els.authError.textContent =
-      'Enter your Administrator username and password, then click Sign In (or click this button again).';
-    els.authError.classList.remove('hidden');
-  }
-  if (!hasUser) {
-    els.authUsername?.focus();
-  } else {
-    els.authPassword?.focus();
   }
 });
 
