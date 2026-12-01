@@ -27,6 +27,7 @@ const FISCAL_YEAR_BY_CURRENCY = {
 };
 
 let currentUser = null;
+let isCatalogMode = false;
 let defaultAccountsTemplate = [];
 let existingLedgers = [];
 let currentStep = 1;
@@ -59,6 +60,9 @@ const els = {
   fiscalHint: document.getElementById('wiz-fiscal-hint'),
   method: document.getElementById('wiz-method'),
   description: document.getElementById('wiz-description'),
+  adminUsername: document.getElementById('wiz-admin-username'),
+  adminPassword: document.getElementById('wiz-admin-password'),
+  cancelLink: document.getElementById('wiz-cancel-link'),
   // Step 2
   accountsTbody: document.getElementById('wiz-accounts-tbody'),
   addAccountBtn: document.getElementById('wiz-add-account'),
@@ -84,6 +88,7 @@ const els = {
 };
 
 function hasPerm(permission) {
+  if (isCatalogMode) return true;
   return Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(permission);
 }
 
@@ -753,7 +758,9 @@ els.createBtn.addEventListener('click', async () => {
   const openingBalances = canSetOpeningBalances()
     ? lines.map((l) => ({
         accountCode: l.accountCode,
+        code: l.accountCode,
         balanceCents: l.balanceCents,
+        balance: (l.balanceCents / 100).toFixed(2),
       }))
     : [];
 
@@ -777,10 +784,27 @@ els.createBtn.addEventListener('click', async () => {
     openingBalances,
   };
 
+  const initUser = els.adminUsername?.value.trim() || '';
+  const initPass = els.adminPassword?.value || '';
+  if (initUser || initPass) {
+    payload.initialAdmin = {
+      username: initUser || 'admin',
+      password: initPass,
+    };
+  }
+
   els.createBtn.disabled = true;
   els.createBtn.textContent = 'Creating...';
 
   try {
+    if (isCatalogMode) {
+      await api('/api/catalog/systems', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      window.location.assign('/systems');
+      return;
+    }
     const data = await api('/api/ledgers', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -820,8 +844,10 @@ els.existingList.addEventListener('click', async (e) => {
       return;
     }
     try {
-      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
-      existingLedgers = data.ledgers || [];
+      const data = isCatalogMode
+        ? await api(`/api/catalog/systems/${id}`, { method: 'DELETE' })
+        : await api(`/api/ledgers/${id}`, { method: 'DELETE' });
+      existingLedgers = data.systems || data.ledgers || [];
       renderExistingSystems();
       showFeedback(`Deleted "${label}".`, 'ok');
     } catch (err) {
@@ -842,22 +868,27 @@ async function bootstrap() {
   try {
     const me = await api('/api/auth/me');
     if (!me.authenticated) {
-      window.location.replace('/');
+      window.location.replace('/?mode=systems');
       return;
     }
     currentUser = me.user;
-    if (!hasPerm('systems.create')) {
+    isCatalogMode = me.mode === 'catalog';
+    if (!isCatalogMode && !hasPerm('systems.create')) {
       window.location.replace('/');
       return;
     }
-    const tz = userTimezone();
+    if (els.cancelLink) {
+      els.cancelLink.href = isCatalogMode ? '/systems' : '/';
+    }
+    const tz = isCatalogMode ? me.systemSettings?.timezone || 'Australia/Sydney' : userTimezone();
     els.userName.textContent = currentUser.formattedName || currentUser.displayName || currentUser.username;
-    els.userTz.textContent = tz;
+    els.userTz.textContent = isCatalogMode ? 'Catalog Admin' : tz;
     const hasSettingsArea =
-      hasPerm('settings.system') ||
-      hasPerm('users.manage') ||
-      hasPerm('roles.manage') ||
-      hasPerm('audit.view');
+      !isCatalogMode &&
+      (hasPerm('settings.system') ||
+        hasPerm('users.manage') ||
+        hasPerm('roles.manage') ||
+        hasPerm('audit.view'));
     if (els.settingsBtn) {
       els.settingsBtn.classList.toggle('hidden', !hasSettingsArea);
     }
@@ -877,35 +908,22 @@ async function bootstrap() {
     els.openingDate.value = today;
     els.obDate.value = today;
 
-    // Prefer the user's configured regional default currency, falling back to timezone hints
-    const prefCur = currentUser.defaultCurrency;
+    // Prefer configured regional default currency
+    const prefCur = isCatalogMode ? me.systemSettings?.defaultCurrency : currentUser.defaultCurrency;
     if (prefCur && [...els.currency.options].some((o) => o.value === prefCur)) {
       els.currency.value = prefCur;
-    } else if (tz.startsWith('Australia/')) {
-      els.currency.value = 'AUD';
-    } else if (tz === 'Pacific/Auckland') {
-      els.currency.value = 'NZD';
-    } else if (tz === 'Europe/London') {
-      els.currency.value = 'GBP';
-    } else if (tz === 'Asia/Tokyo') {
-      els.currency.value = 'JPY';
-    } else if (tz === 'Asia/Singapore') {
-      els.currency.value = 'SGD';
-    } else if (tz.startsWith('Europe/')) {
-      els.currency.value = 'EUR';
-    } else if (tz.startsWith('America/')) {
+    } else {
       els.currency.value = 'AUD';
     }
     applyDefaultFiscalYearForCurrency();
 
-    const [defaultsData, ledgersData] = await Promise.all([
-      api('/api/ledgers/defaults'),
-      api('/api/ledgers'),
-    ]);
+    const [defaultsData, ledgersData] = isCatalogMode
+      ? await Promise.all([api('/api/catalog/defaults'), api('/api/catalog/systems')])
+      : await Promise.all([api('/api/ledgers/defaults'), api('/api/ledgers')]);
 
     defaultAccountsTemplate = defaultsData.defaultAccounts || [];
     wizardAccounts = defaultAccountsTemplate.map((a) => ({ ...a }));
-    existingLedgers = ledgersData.ledgers || [];
+    existingLedgers = ledgersData.systems || ledgersData.ledgers || [];
 
     renderExistingSystems();
     els.pageView.classList.remove('hidden');

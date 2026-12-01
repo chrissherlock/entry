@@ -24,6 +24,8 @@ import { createReceivables } from '../src/receivables.js';
 import { createEnterprise, detectSodWarnings } from '../src/enterprise.js';
 import { createTutorial } from '../src/tutorial.js';
 import { MAZO_ACCOUNTS, MAZO_QUIZZES, MAZO_STEPS } from '../src/tutorial-mazo.js';
+import { createCatalog } from '../src/catalog.js';
+import { openOrMigrateCatalog } from '../src/migrate-to-catalog.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
 import { parseReceiptOcr } from '../src/receipt-parser.js';
 import {
@@ -5158,4 +5160,102 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.equal(zeroSummary.totals.totalDebitCents, 0);
 
   db.close();
+});
+
+test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog admin, backup, archive, delete, and lossless legacy migration', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-test-'));
+  try {
+    // 1. Test fresh Catalog with 2 separate SQLite databases
+    const cat = createCatalog(tmpDir);
+    const catLogin = cat.loginCatalogAdmin({ username: 'admin', password: 'admin' });
+    assert.equal(catLogin.user.role, 'catalog_admin');
+
+    const burgerSys = cat.createSystem(
+      {
+        name: 'Burger Van',
+        currency: 'AUD',
+        initialAdmin: { username: 'sam_admin', password: 'sampassword123', displayName: 'Sam Admin' },
+      },
+      catLogin.user.username
+    );
+    const cafeSys = cat.createSystem(
+      {
+        name: 'Corner Cafe',
+        currency: 'AUD',
+        initialAdmin: { username: 'mia_admin', password: 'miapassword123', displayName: 'Mia Admin' },
+      },
+      catLogin.user.username
+    );
+
+    // Confirm physically separate .db files exist on disk
+    assert.ok(fs.existsSync(path.join(cat.systemsDir, burgerSys.dbFilename)));
+    assert.ok(fs.existsSync(path.join(cat.systemsDir, cafeSys.dbFilename)));
+
+    // Confirm complete user isolation between the two SQLite databases
+    const burgerCtx = cat.getSystemContext(burgerSys.slug);
+    const cafeCtx = cat.getSystemContext(cafeSys.slug);
+    assert.ok(burgerCtx.auth.login({ username: 'sam_admin', password: 'sampassword123' }).user);
+    assert.throws(
+      () => cafeCtx.auth.login({ username: 'sam_admin', password: 'sampassword123' }),
+      (err) => err instanceof LedgerError && err.status === 401
+    );
+    assert.ok(cafeCtx.auth.login({ username: 'mia_admin', password: 'miapassword123' }).user);
+
+    // Backup produces a non-empty valid SQLite header
+    const backup = cat.backupSystemDatabase(burgerSys.id, catLogin.user.username);
+    assert.ok(backup.filename.startsWith('burger-van-'));
+    assert.equal(backup.buffer.subarray(0, 15).toString('utf8'), 'SQLite format 3');
+
+    // Archive hides from active list; restore brings it back
+    cat.setSystemArchived(cafeSys.id, true, catLogin.user.username);
+    assert.equal(cat.listSystems({ includeArchived: false }).some((s) => s.id === cafeSys.id), false);
+    assert.equal(cat.listSystems({ includeArchived: true }).some((s) => s.id === cafeSys.id), true);
+    cat.setSystemArchived(cafeSys.id, false, catLogin.user.username);
+    assert.equal(cat.listSystems({ includeArchived: false }).some((s) => s.id === cafeSys.id), true);
+
+    // Delete closes DB handle and removes .db file from disk
+    cat.deleteSystem(cafeSys.id, catLogin.user.username);
+    assert.equal(fs.existsSync(path.join(cat.systemsDir, cafeSys.dbFilename)), false);
+
+    cat.closeAll();
+
+    // 2. Test lossless automatic migration from a legacy single ledger.db
+    const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-test-'));
+    try {
+      const legacyPath = path.join(migDir, 'ledger.db');
+      const legacyDb = createDatabase(legacyPath);
+      const legacyAuth = createAuth(legacyDb);
+      const legacyLedger = createLedger(legacyDb);
+      const legacyAdmin = legacyAuth.listUsers()[0];
+      legacyAuth.changeMyPassword(legacyAdmin.id, {
+        currentPassword: 'admin',
+        newPassword: 'MySecretPassword1!',
+      });
+      const second = legacyLedger.createLedgerSystem({ name: 'Side Hustle', currency: 'AUD' }, legacyAdmin);
+      assert.ok(second.id);
+      legacyDb.close();
+
+      // Run migration
+      const migratedCat = openOrMigrateCatalog(migDir);
+      // Backup created
+      assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
+      // Existing admin password carried over into catalog_users
+      const migLogin = migratedCat.loginCatalogAdmin({
+        username: 'admin',
+        password: 'MySecretPassword1!',
+      });
+      assert.equal(migLogin.user.username, 'admin');
+      // Both systems exist as separate .db files
+      const migratedSystems = migratedCat.listSystems({ includeArchived: true });
+      assert.equal(migratedSystems.length, 2);
+      for (const s of migratedSystems) {
+        assert.ok(fs.existsSync(path.join(migratedCat.systemsDir, s.dbFilename)));
+      }
+      migratedCat.closeAll();
+    } finally {
+      fs.rmSync(migDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

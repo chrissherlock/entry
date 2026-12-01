@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>System Administration — Entry</title>
+    <title>Catalog &amp; System Administration — Entry</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -14,82 +14,219 @@
             <span class="brand-mark" aria-hidden="true">⇄</span>
             <div>
               <h1>Entry — System Administration</h1>
-              <p class="subtitle">Create, archive, restore, or delete bookkeeping systems</p>
+              <p class="subtitle">Catalog Administrator · Separate SQLite database per bookkeeping system</p>
             </div>
           </div>
           <div class="topbar-controls">
             <div class="user-menu">
-              <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
+              <span class="user-profile-link" style="cursor: default;">
                 <span id="sys-user-name" class="user-name"></span>
-                <span id="sys-user-role" class="tz-pill"></span>
-              </a>
-              <a href="/settings#users" class="btn btn-ghost btn-sm" id="sys-users-link">Users &amp; Permissions</a>
-              <a href="/" class="btn btn-ghost btn-sm">Open Books</a>
+                <span class="tz-pill">Catalog Admin</span>
+              </span>
               <button type="button" class="btn btn-ghost btn-sm" id="sys-logout-btn">Sign Out</button>
             </div>
           </div>
         </div>
       </header>
 
-      <main class="container" style="padding-top: 24px; padding-bottom: 48px;">
+      <main class="container" style="padding-top: 22px; padding-bottom: 48px;">
         <div id="sys-feedback" class="toast hidden" role="status" style="margin-bottom: 16px;"></div>
 
-        <section id="sys-forbidden-card" class="card hidden">
-          <h2>Administrator Permission Required</h2>
-          <p class="muted">
-            Your account does not have permission to administer bookkeeping systems. Sign in with an Administrator account or return to your books.
-          </p>
-          <div class="actions" style="margin-top: 14px;">
-            <a href="/" class="btn btn-primary btn-sm">Return to Books</a>
+        <nav class="tabs" role="tablist" aria-label="Catalog Administration Sections">
+          <button type="button" class="tab active" data-cat-tab="systems" role="tab" aria-selected="true">
+            Bookkeeping Systems
+          </button>
+          <button type="button" class="tab" data-cat-tab="admins" role="tab" aria-selected="false">
+            Catalog Administrators
+          </button>
+          <button type="button" class="tab" data-cat-tab="defaults" role="tab" aria-selected="false">
+            Global Defaults
+          </button>
+        </nav>
+
+        <!-- TAB 1: Bookkeeping Systems -->
+        <section id="panel-cat-systems" class="panel" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Bookkeeping Systems (Separate SQLite Databases)</h2>
+                <p class="muted">
+                  Each system lives in its own isolated SQLite database file with its own users, roles, Chart of Accounts, and attachments.
+                </p>
+              </div>
+              <a href="/systems/new" class="btn btn-primary btn-sm" id="sys-new-btn">
+                + New System
+              </a>
+            </div>
+
+            <div class="form-row" style="margin-bottom: 14px; align-items: center;">
+              <div class="segmented" role="group" aria-label="Filter systems">
+                <button type="button" class="seg-btn active" data-sys-filter="all">All</button>
+                <button type="button" class="seg-btn" data-sys-filter="active">Active</button>
+                <button type="button" class="seg-btn" data-sys-filter="archived">Archived</button>
+              </div>
+              <div class="field field-grow" style="margin-bottom: 0; max-width: 320px;">
+                <label for="sys-search-input" class="sr-only">Search systems</label>
+                <input
+                  id="sys-search-input"
+                  type="search"
+                  placeholder="Filter by system name, slug, or currency..."
+                />
+              </div>
+              <span id="sys-count-label" class="muted code" style="margin-left: auto;"></span>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>System Name</th>
+                    <th>Database File</th>
+                    <th>Currency &amp; Method</th>
+                    <th>Fiscal Year</th>
+                    <th>Status</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="sys-table-tbody">
+                  <tr><td colspan="6" class="empty-state">Loading bookkeeping systems...</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 
-        <section id="sys-admin-card" class="card hidden">
-          <div class="card-header">
-            <div>
-              <h2>Bookkeeping Systems</h2>
-              <p class="muted">
-                Archive older systems to hide them from the login and switcher lists while preserving their history, or permanently delete unused systems.
-              </p>
+        <!-- TAB 2: Catalog Administrators -->
+        <section id="panel-cat-admins" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Create Catalog Administrator</h2>
+                <p class="muted">
+                  Catalog Administrators manage bookkeeping system databases only — they are completely separate from individual business users.
+                </p>
+              </div>
             </div>
-            <a href="/systems/new" class="btn btn-primary btn-sm" id="sys-new-btn">
-              + New System
-            </a>
+            <form id="cat-create-admin-form" novalidate>
+              <div class="form-row" style="margin-bottom: 0;">
+                <div class="field field-grow">
+                  <label for="cat-new-username">Username</label>
+                  <input id="cat-new-username" type="text" placeholder="e.g. sysadmin" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="cat-new-display">Display Name</label>
+                  <input id="cat-new-display" type="text" placeholder="e.g. System Administrator" />
+                </div>
+                <div class="field field-grow">
+                  <label for="cat-new-password">Password (min 8 chars)</label>
+                  <input id="cat-new-password" type="password" autocomplete="new-password" required />
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary">Add Catalog Admin</button>
+                </div>
+              </div>
+            </form>
           </div>
 
-          <div class="form-row" style="margin-bottom: 14px; align-items: center;">
-            <div class="segmented" role="group" aria-label="Filter systems">
-              <button type="button" class="seg-btn active" data-sys-filter="all">All</button>
-              <button type="button" class="seg-btn" data-sys-filter="active">Active</button>
-              <button type="button" class="seg-btn" data-sys-filter="archived">Archived</button>
+          <div class="card" style="margin-top: 18px;">
+            <div class="card-header">
+              <div>
+                <h2>Catalog Administrators</h2>
+              </div>
             </div>
-            <div class="field field-grow" style="margin-bottom: 0; max-width: 320px;">
-              <label for="sys-search-input" class="sr-only">Search systems</label>
-              <input
-                id="sys-search-input"
-                type="search"
-                placeholder="Filter by system name or currency..."
-              />
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Admin</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cat-admins-tbody"></tbody>
+              </table>
             </div>
-            <span id="sys-count-label" class="muted code" style="margin-left: auto;"></span>
           </div>
 
-          <div class="table-wrap">
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>System Name</th>
-                  <th>Currency</th>
-                  <th>Method</th>
-                  <th>Fiscal Year</th>
-                  <th>Status</th>
-                  <th class="num">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="sys-table-tbody">
-                <tr><td colspan="6" class="empty-state">Loading bookkeeping systems...</td></tr>
-              </tbody>
-            </table>
+          <div class="card" style="margin-top: 18px;">
+            <div class="card-header">
+              <div>
+                <h2>Change My Catalog Admin Password</h2>
+              </div>
+            </div>
+            <form id="cat-password-form" novalidate>
+              <div class="form-row" style="margin-bottom: 0;">
+                <div class="field field-grow">
+                  <label for="cat-cur-pass">Current Password</label>
+                  <input id="cat-cur-pass" type="password" autocomplete="current-password" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="cat-new-pass">New Password (min 8 chars)</label>
+                  <input id="cat-new-pass" type="password" autocomplete="new-password" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="cat-confirm-pass">Confirm New Password</label>
+                  <input id="cat-confirm-pass" type="password" autocomplete="new-password" required />
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary">Update Password</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 3: Global Defaults -->
+        <section id="panel-cat-defaults" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Global Defaults for New Bookkeeping Systems</h2>
+                <p class="muted">
+                  Newly created SQLite bookkeeping systems inherit these regional defaults automatically.
+                </p>
+              </div>
+            </div>
+            <form id="cat-defaults-form" novalidate>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="cat-country">Default Country</label>
+                  <select id="cat-country"></select>
+                </div>
+                <div class="field">
+                  <label for="cat-timezone">Default Timezone</label>
+                  <select id="cat-timezone"></select>
+                </div>
+                <div class="field">
+                  <label for="cat-locale">Default Locale</label>
+                  <select id="cat-locale"></select>
+                </div>
+                <div class="field">
+                  <label for="cat-currency">Default Currency</label>
+                  <select id="cat-currency"></select>
+                </div>
+                <div class="field">
+                  <label for="cat-date-format">Default Date Format</label>
+                  <select id="cat-date-format">
+                    <option value="DMY">DD/MM/YYYY (Australia / UK)</option>
+                    <option value="DMY_TEXT">29 Nov 2026 (Day Mon Year)</option>
+                    <option value="MDY">MM/DD/YYYY (US)</option>
+                    <option value="YMD">YYYY-MM-DD (ISO)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cat-time-format">Default Time Format</label>
+                  <select id="cat-time-format">
+                    <option value="24h">24-hour (20:58)</option>
+                    <option value="12h">12-hour (08:58 pm)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="actions" style="margin-top: 16px;">
+                <button type="submit" class="btn btn-primary">Save Global Defaults</button>
+              </div>
+            </form>
           </div>
         </section>
       </main>

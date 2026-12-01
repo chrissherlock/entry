@@ -1,23 +1,50 @@
-import { formatDateInZone } from '/time.js';
+import {
+  COUNTRY_PRESETS,
+  getCountryPreset,
+  SUPPORTED_CURRENCIES,
+  SUPPORTED_LOCALES,
+} from '/regional.js';
+import { buildTimezoneOptionsHtml, formatDateInZone, formatDateTimeInZone } from '/time.js';
 
 const els = {
   pageView: document.getElementById('systems-page-view'),
   userName: document.getElementById('sys-user-name'),
-  userRole: document.getElementById('sys-user-role'),
-  usersLink: document.getElementById('sys-users-link'),
   logoutBtn: document.getElementById('sys-logout-btn'),
   feedback: document.getElementById('sys-feedback'),
-  forbiddenCard: document.getElementById('sys-forbidden-card'),
-  adminCard: document.getElementById('sys-admin-card'),
-  newBtn: document.getElementById('sys-new-btn'),
+  tabs: document.querySelectorAll('[data-cat-tab]'),
+  panels: {
+    systems: document.getElementById('panel-cat-systems'),
+    admins: document.getElementById('panel-cat-admins'),
+    defaults: document.getElementById('panel-cat-defaults'),
+  },
   filterBtns: document.querySelectorAll('[data-sys-filter]'),
   searchInput: document.getElementById('sys-search-input'),
   countLabel: document.getElementById('sys-count-label'),
   tbody: document.getElementById('sys-table-tbody'),
+  // Admins tab
+  createAdminForm: document.getElementById('cat-create-admin-form'),
+  newUsername: document.getElementById('cat-new-username'),
+  newDisplay: document.getElementById('cat-new-display'),
+  newPassword: document.getElementById('cat-new-password'),
+  adminsTbody: document.getElementById('cat-admins-tbody'),
+  passwordForm: document.getElementById('cat-password-form'),
+  curPass: document.getElementById('cat-cur-pass'),
+  newPass: document.getElementById('cat-new-pass'),
+  confirmPass: document.getElementById('cat-confirm-pass'),
+  // Defaults tab
+  defaultsForm: document.getElementById('cat-defaults-form'),
+  country: document.getElementById('cat-country'),
+  timezone: document.getElementById('cat-timezone'),
+  locale: document.getElementById('cat-locale'),
+  currency: document.getElementById('cat-currency'),
+  dateFormat: document.getElementById('cat-date-format'),
+  timeFormat: document.getElementById('cat-time-format'),
 };
 
-let currentUser = null;
-let allLedgers = [];
+let catalogUser = null;
+let catalogSettings = null;
+let allSystems = [];
+let allAdmins = [];
 let statusFilter = 'all';
 let searchQuery = '';
 let feedbackTimer = null;
@@ -30,8 +57,11 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function hasPerm(perm) {
-  return Array.isArray(currentUser?.permissions) && currentUser.permissions.includes(perm);
+function formatBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function showFeedback(message, type = 'ok') {
@@ -45,15 +75,16 @@ function showFeedback(message, type = 'ok') {
 }
 
 async function api(url, options = {}) {
+  const { skipAuthRedirect = false, ...fetchOptions } = options;
   const res = await fetch(url, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
+    headers: { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) },
+    ...fetchOptions,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) {
+  if (res.status === 401 && !skipAuthRedirect) {
     window.location.replace('/?mode=systems');
-    throw new Error(data.error || 'Authentication required.');
+    throw new Error(data.error || 'Catalog Administrator authentication required.');
   }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -61,16 +92,26 @@ async function api(url, options = {}) {
   return data;
 }
 
-function renderSystemsTable() {
-  const canDelete = hasPerm('systems.delete');
-  const activeCount = allLedgers.filter((l) => !l.isArchived).length;
-  const totalCount = allLedgers.length;
+function activateTab(tabName) {
+  for (const btn of els.tabs) {
+    const active = btn.dataset.catTab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  for (const [name, panel] of Object.entries(els.panels)) {
+    panel?.classList.toggle('hidden', name !== tabName);
+  }
+}
 
-  const filtered = allLedgers.filter((l) => {
-    if (statusFilter === 'active' && l.isArchived) return false;
-    if (statusFilter === 'archived' && !l.isArchived) return false;
+function renderSystemsTable() {
+  const activeCount = allSystems.filter((s) => !s.isArchived).length;
+  const totalCount = allSystems.length;
+
+  const filtered = allSystems.filter((s) => {
+    if (statusFilter === 'active' && s.isArchived) return false;
+    if (statusFilter === 'archived' && !s.isArchived) return false;
     if (searchQuery) {
-      const hay = `${l.name} ${l.currency} ${l.accountingMethod}`.toLowerCase();
+      const hay = `${s.name} ${s.slug} ${s.currency} ${s.dbFilename}`.toLowerCase();
       if (!hay.includes(searchQuery)) return false;
     }
     return true;
@@ -87,47 +128,103 @@ function renderSystemsTable() {
   }
 
   els.tbody.innerHTML = filtered
-    .map((l) => {
+    .map((s) => {
       const fy =
-        l.fiscalYearStart && l.fiscalYearEnd
-          ? `${formatDateInZone(l.fiscalYearStart, currentUser)} – ${formatDateInZone(l.fiscalYearEnd, currentUser)}`
+        s.fiscalYearStart && s.fiscalYearEnd
+          ? `${formatDateInZone(s.fiscalYearStart, catalogSettings)} – ${formatDateInZone(s.fiscalYearEnd, catalogSettings)}`
           : '—';
-      const statusBadge = l.isArchived
+      const statusBadge = s.isArchived
         ? '<span class="badge badge-liability">Archived</span>'
         : '<span class="badge badge-income">Active</span>';
-      const entryCount = Number(l.entryCount || 0);
-      const cannotArchive = !l.isArchived && activeCount <= 1;
-      const cannotDelete = totalCount <= 1 || (!l.isArchived && activeCount <= 1);
+      const tutTag = s.isTutorial
+        ? ' <span class="badge badge-system">Tutorial</span>'
+        : '';
+      const entryCount = Number(s.entryCount || 0);
+      const userCount = Number(s.userCount || 0);
+      const cannotArchive = !s.isArchived && activeCount <= 1;
+      const cannotDelete = totalCount <= 1 || (!s.isArchived && activeCount <= 1);
 
-      const openBtn = l.isArchived
-        ? ''
-        : `<a href="/?ledgerId=${l.id}" class="btn btn-ghost btn-sm">Open</a>`;
-      const archiveBtn = canDelete
-        ? l.isArchived
-          ? `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${l.id}" data-next-archived="false">Restore</button>`
-          : `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${l.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive</button>`
-        : '';
-      const deleteBtn = canDelete
-        ? `<button type="button" class="btn-danger-sm" data-delete-system="${l.id}" data-system-name="${escapeHtml(l.name)}" data-entry-count="${entryCount}" ${cannotDelete ? 'disabled title="At least one active system must remain"' : ''}>Delete</button>`
-        : '';
+      const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download standalone SQLite .db backup">Backup</a>`;
+      const archiveBtn = s.isArchived
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="false">Restore</button>`
+        : `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive</button>`;
+      const deleteBtn = `<button type="button" class="btn-danger-sm" data-delete-system="${s.id}" data-system-name="${escapeHtml(s.name)}" data-db-file="${escapeHtml(s.dbFilename)}" data-entry-count="${entryCount}" ${cannotDelete ? 'disabled title="At least one active system must remain"' : ''}>Delete</button>`;
 
       return `
-        <tr class="${l.isArchived ? 'row-disabled' : ''}">
+        <tr class="${s.isArchived ? 'row-disabled' : ''}">
           <td>
-            <strong>${escapeHtml(l.name)}</strong>
-            <div class="user-cell-username">${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'}</div>
+            <strong>${escapeHtml(s.name)}</strong>${tutTag}
+            <div class="user-cell-username">${userCount} user${userCount === 1 ? '' : 's'} · ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'}</div>
           </td>
-          <td class="code">${escapeHtml(l.currency || 'AUD')}</td>
-          <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
+          <td>
+            <div class="code">${escapeHtml(s.dbFilename)}</div>
+            <div class="user-cell-username">${escapeHtml(formatBytes(s.dbSizeBytes))}</div>
+          </td>
+          <td>
+            <span class="code">${escapeHtml(s.currency || 'AUD')}</span>
+            <span class="muted">· ${escapeHtml(s.accountingMethod || 'accrual')}</span>
+          </td>
           <td class="code">${escapeHtml(fy)}</td>
           <td>${statusBadge}</td>
           <td class="num">
-            <div class="row-actions">${openBtn}${archiveBtn}${deleteBtn}</div>
+            <div class="row-actions">${backupLink}${archiveBtn}${deleteBtn}</div>
           </td>
         </tr>
       `;
     })
     .join('');
+}
+
+function renderAdminsTable() {
+  if (!els.adminsTbody) return;
+  els.adminsTbody.innerHTML = allAdmins
+    .map((a) => {
+      const isSelf = a.id === catalogUser?.id;
+      const selfTag = isSelf ? ' <span class="badge badge-system">You</span>' : '';
+      const statusBadge = a.isDisabled
+        ? '<span class="badge badge-expense">Disabled</span>'
+        : '<span class="badge badge-income">Active</span>';
+      const toggleBtn = a.isDisabled
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-toggle-admin="${a.id}" data-next-disabled="false">Enable</button>`
+        : `<button type="button" class="btn-danger-sm" data-toggle-admin="${a.id}" data-next-disabled="true" ${isSelf ? 'disabled title="Cannot disable your own account"' : ''}>Disable</button>`;
+      return `
+        <tr class="${a.isDisabled ? 'row-disabled' : ''}">
+          <td>
+            <div class="user-cell-name">${escapeHtml(a.displayName)}${selfTag}</div>
+            <div class="user-cell-username">${escapeHtml(a.username)}</div>
+          </td>
+          <td>${statusBadge}</td>
+          <td class="code">${escapeHtml(formatDateTimeInZone(a.createdAt, catalogSettings))}</td>
+          <td class="num">${toggleBtn}</td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+function populateDefaultsForm() {
+  if (!catalogSettings) return;
+  els.country.innerHTML = Object.values(COUNTRY_PRESETS)
+    .map(
+      (c) =>
+        `<option value="${c.code}" ${c.code === catalogSettings.country ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+    )
+    .join('');
+  els.timezone.innerHTML = buildTimezoneOptionsHtml(catalogSettings.timezone || 'Australia/Sydney');
+  els.locale.innerHTML = SUPPORTED_LOCALES.map(
+    (l) =>
+      `<option value="${l.code}" ${l.code === catalogSettings.locale ? 'selected' : ''}>${escapeHtml(l.label)}</option>`
+  ).join('');
+  els.currency.innerHTML = SUPPORTED_CURRENCIES.map(
+    (c) =>
+      `<option value="${c.code}" ${c.code === catalogSettings.defaultCurrency ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+  ).join('');
+  els.dateFormat.value = catalogSettings.dateFormat || 'DMY';
+  els.timeFormat.value = catalogSettings.timeFormat || '24h';
+}
+
+for (const btn of els.tabs) {
+  btn.addEventListener('click', () => activateTab(btn.dataset.catTab));
 }
 
 for (const btn of els.filterBtns) {
@@ -151,16 +248,16 @@ els.tbody?.addEventListener('click', async (e) => {
     const id = Number(archiveBtn.dataset.archiveSystem);
     const nextArchived = archiveBtn.dataset.nextArchived === 'true';
     try {
-      const data = await api(`/api/ledgers/${id}/archive`, {
+      const data = await api(`/api/catalog/systems/${id}/archive`, {
         method: 'PATCH',
         body: JSON.stringify({ isArchived: nextArchived }),
       });
-      allLedgers = data.ledgers || allLedgers;
+      allSystems = data.systems || allSystems;
       renderSystemsTable();
       showFeedback(
         nextArchived
-          ? `Archived "${data.ledger.name}". It is now hidden from login and system switchers.`
-          : `Restored "${data.ledger.name}".`,
+          ? `Archived "${data.system.name}". It is hidden from login until restored.`
+          : `Restored "${data.system.name}".`,
         'ok'
       );
     } catch (err) {
@@ -173,20 +270,113 @@ els.tbody?.addEventListener('click', async (e) => {
   if (delBtn) {
     const id = Number(delBtn.dataset.deleteSystem);
     const name = delBtn.dataset.systemName || `System #${id}`;
+    const dbFile = delBtn.dataset.dbFile || '';
     const entryCount = Number(delBtn.dataset.entryCount || 0);
-    const msg =
-      entryCount > 0
-        ? `Permanently delete bookkeeping system "${name}" and all ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'}? This cannot be undone. (Tip: use Archive to hide it without losing history.)`
-        : `Permanently delete bookkeeping system "${name}"? This cannot be undone.`;
+    const msg = `Permanently delete bookkeeping system "${name}" and remove its SQLite database file (${dbFile}, ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'})? This cannot be undone. (Tip: click Backup or Archive first!)`;
     if (!window.confirm(msg)) return;
     try {
-      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
-      allLedgers = data.allLedgers || allLedgers.filter((l) => Number(l.id) !== id);
+      const data = await api(`/api/catalog/systems/${id}`, { method: 'DELETE' });
+      allSystems = data.systems || allSystems.filter((s) => Number(s.id) !== id);
       renderSystemsTable();
-      showFeedback(`Deleted bookkeeping system "${name}".`, 'ok');
+      showFeedback(`Deleted "${name}" and removed ${dbFile}.`, 'ok');
     } catch (err) {
       showFeedback(err.message, 'err');
     }
+  }
+});
+
+els.createAdminForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const data = await api('/api/catalog/admins', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: els.newUsername.value.trim(),
+        displayName: els.newDisplay.value.trim(),
+        password: els.newPassword.value,
+      }),
+    });
+    allAdmins = data.admins || allAdmins;
+    els.createAdminForm.reset();
+    renderAdminsTable();
+    showFeedback(`Added Catalog Administrator "${data.admin.username}".`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.adminsTbody?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-toggle-admin]');
+  if (!btn) return;
+  const id = Number(btn.dataset.toggleAdmin);
+  const nextDisabled = btn.dataset.nextDisabled === 'true';
+  try {
+    const data = await api(`/api/catalog/admins/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isDisabled: nextDisabled }),
+    });
+    allAdmins = data.admins || allAdmins;
+    renderAdminsTable();
+    showFeedback(
+      nextDisabled
+        ? `Disabled Catalog Admin "${data.admin.username}".`
+        : `Re-enabled Catalog Admin "${data.admin.username}".`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.passwordForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (els.newPass.value !== els.confirmPass.value) {
+    showFeedback('New password and confirmation do not match.', 'err');
+    return;
+  }
+  try {
+    await api('/api/catalog/me/password', {
+      method: 'POST',
+      skipAuthRedirect: true,
+      body: JSON.stringify({
+        currentPassword: els.curPass.value,
+        newPassword: els.newPass.value,
+      }),
+    });
+    els.passwordForm.reset();
+    showFeedback('Catalog Administrator password updated.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.country?.addEventListener('change', () => {
+  const preset = getCountryPreset(els.country.value);
+  els.timezone.value = preset.timezone;
+  els.locale.value = preset.locale;
+  els.currency.value = preset.defaultCurrency;
+  els.dateFormat.value = preset.dateFormat;
+  els.timeFormat.value = preset.timeFormat;
+});
+
+els.defaultsForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const data = await api('/api/catalog/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        country: els.country.value,
+        timezone: els.timezone.value,
+        locale: els.locale.value,
+        defaultCurrency: els.currency.value,
+        dateFormat: els.dateFormat.value,
+        timeFormat: els.timeFormat.value,
+      }),
+    });
+    catalogSettings = data.settings;
+    showFeedback('Global defaults saved for all newly created systems.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
   }
 });
 
@@ -201,29 +391,21 @@ els.logoutBtn?.addEventListener('click', async () => {
 async function bootstrap() {
   try {
     const me = await api('/api/auth/me');
-    if (!me.authenticated) {
+    if (!me.authenticated || me.mode !== 'catalog') {
       window.location.replace('/?mode=systems');
       return;
     }
-    currentUser = me.user;
-    els.userName.textContent = currentUser.formattedName || currentUser.displayName || currentUser.username;
-    els.userRole.textContent = currentUser.roleName || currentUser.role;
-    els.usersLink?.classList.toggle('hidden', !hasPerm('users.manage'));
-    els.newBtn?.classList.toggle('hidden', !hasPerm('systems.create'));
+    catalogUser = me.user;
+    els.userName.textContent = catalogUser.displayName || catalogUser.username;
 
-    const canAdminSystems =
-      hasPerm('settings.system') || hasPerm('systems.create') || hasPerm('systems.delete');
+    const data = await api('/api/catalog/systems');
+    allSystems = data.systems || [];
+    allAdmins = data.admins || [];
+    catalogSettings = data.settings || me.systemSettings;
 
-    if (!canAdminSystems) {
-      els.forbiddenCard.classList.remove('hidden');
-      els.adminCard.classList.add('hidden');
-    } else {
-      const data = await api('/api/ledgers?all=1');
-      allLedgers = data.ledgers || [];
-      els.adminCard.classList.remove('hidden');
-      renderSystemsTable();
-    }
-
+    renderSystemsTable();
+    renderAdminsTable();
+    populateDefaultsForm();
     els.pageView.classList.remove('hidden');
   } catch (err) {
     showFeedback(err.message, 'err');

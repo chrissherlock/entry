@@ -1,0 +1,1005 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  createDatabase,
+  DEFAULT_ACCOUNTING_METHOD,
+  DEFAULT_ADMIN_PASSWORD,
+  DEFAULT_ADMIN_USERNAME,
+  DEFAULT_CURRENCY,
+  DEFAULT_LEDGER_NAME,
+  inferDefaultAccountTaxonomy,
+  OPENING_EQUITY_CODE,
+  utcNowIso,
+} from './db.js';
+import { hashPassword, verifyPassword } from './password.js';
+import { createLedger, LedgerError } from './ledger.js';
+import {
+  createAuth,
+  hashToken,
+  SESSION_TTL_MS,
+  validateCountry,
+  validateCurrencyCode,
+  validateDateFormat,
+  validateLocale,
+  validateTimeFormat,
+  validateTimezone,
+} from './auth.js';
+import { createAuditLog } from './audit.js';
+import { createReports } from './reports.js';
+import { createReconciliation } from './reconciliation.js';
+import { createBudgets } from './budgets.js';
+import { createRecurring } from './recurring.js';
+import { createPeriods } from './periods.js';
+import { createAssets } from './assets.js';
+import { createPayables } from './payables.js';
+import { createReceivables } from './receivables.js';
+import { createEnterprise } from './enterprise.js';
+import { createTutorial } from './tutorial.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', 'data');
+
+export function slugifySystemName(name) {
+  const base = String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || 'system';
+}
+
+export function buildSystemContext(db) {
+  const ledger = createLedger(db);
+  const reports = createReports(db, ledger);
+  const reconciliation = createReconciliation(db, ledger);
+  const budgets = createBudgets(db, ledger);
+  const recurring = createRecurring(db, ledger);
+  const periods = createPeriods(db, ledger);
+  const assets = createAssets(db, ledger);
+  const payables = createPayables(db, ledger);
+  const receivables = createReceivables(db, ledger, payables);
+  const enterprise = createEnterprise(db, ledger, payables, receivables);
+  const auth = createAuth(db);
+  const audit = createAuditLog(db);
+  const tutorial = createTutorial(db, ledger, auth);
+  return {
+    db,
+    ledger,
+    reports,
+    reconciliation,
+    budgets,
+    recurring,
+    periods,
+    assets,
+    payables,
+    receivables,
+    enterprise,
+    auth,
+    audit,
+    tutorial,
+  };
+}
+
+export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
+  const resolvedDataDir = path.resolve(dataDir);
+  const systemsDir = path.join(resolvedDataDir, 'systems');
+  const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
+
+  fs.mkdirSync(systemsDir, { recursive: true });
+
+  const catalogDb = new DatabaseSync(catalogDbPath);
+  catalogDb.exec('PRAGMA foreign_keys = ON;');
+  catalogDb.exec('PRAGMA busy_timeout = 5000;');
+  catalogDb.exec('PRAGMA journal_mode = WAL;');
+
+  catalogDb.exec(`
+    CREATE TABLE IF NOT EXISTS catalog_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+      has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS catalog_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES catalog_users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS catalog_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      country TEXT NOT NULL DEFAULT 'AU',
+      timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+      locale TEXT NOT NULL DEFAULT 'en-AU',
+      date_format TEXT NOT NULL DEFAULT 'DMY',
+      time_format TEXT NOT NULL DEFAULT '24h',
+      default_currency TEXT NOT NULL DEFAULT 'AUD',
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS systems (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      db_filename TEXT NOT NULL UNIQUE,
+      attachments_dirname TEXT NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      accounting_method TEXT NOT NULL DEFAULT 'accrual' CHECK (accounting_method IN ('accrual', 'cash')),
+      fiscal_year_start TEXT NOT NULL DEFAULT '',
+      fiscal_year_end TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+      is_tutorial INTEGER NOT NULL DEFAULT 0 CHECK (is_tutorial IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS catalog_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_username TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_slug TEXT NOT NULL DEFAULT '',
+      target_label TEXT NOT NULL DEFAULT '',
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+  `);
+
+  // Ensure default catalog settings row exists
+  catalogDb
+    .prepare(
+      `INSERT OR IGNORE INTO catalog_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
+       VALUES (1, 'AU', 'Australia/Sydney', 'en-AU', 'DMY', '24h', 'AUD', ?)`
+    )
+    .run(utcNowIso());
+
+  const contextCache = new Map();
+
+  function getSystemPaths(sysRow) {
+    return {
+      dbPath: path.join(systemsDir, sysRow.dbFilename),
+      attachmentsDir: path.join(systemsDir, sysRow.attachmentsDirname),
+    };
+  }
+
+  function mapCatalogUser(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      username: row.username,
+      displayName: row.displayName || row.username,
+      formattedName: row.displayName || row.username,
+      role: 'catalog_admin',
+      roleName: 'Catalog Administrator',
+      isDisabled: Boolean(row.isDisabled),
+      hasDefaultPassword: Boolean(row.hasDefaultPassword),
+      createdAt: row.createdAt,
+    };
+  }
+
+  function mapCatalogSettings(row) {
+    return {
+      country: row?.country || 'AU',
+      timezone: row?.timezone || 'Australia/Sydney',
+      locale: row?.locale || 'en-AU',
+      dateFormat: row?.dateFormat || 'DMY',
+      timeFormat: row?.timeFormat || '24h',
+      defaultCurrency: row?.defaultCurrency || 'AUD',
+      updatedAt: row?.updatedAt || utcNowIso(),
+    };
+  }
+
+  function getCatalogSettings() {
+    const row = catalogDb
+      .prepare(
+        `SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat,
+                default_currency AS defaultCurrency, updated_at AS updatedAt
+         FROM catalog_settings WHERE id = 1`
+      )
+      .get();
+    return mapCatalogSettings(row);
+  }
+
+  function updateCatalogSettings(updates = {}, actorUsername = 'admin') {
+    const cur = getCatalogSettings();
+    const next = {
+      country: updates.country !== undefined ? validateCountry(updates.country) : cur.country,
+      timezone: updates.timezone !== undefined ? validateTimezone(updates.timezone) : cur.timezone,
+      locale: updates.locale !== undefined ? validateLocale(updates.locale) : cur.locale,
+      dateFormat:
+        updates.dateFormat !== undefined ? validateDateFormat(updates.dateFormat) : cur.dateFormat,
+      timeFormat:
+        updates.timeFormat !== undefined ? validateTimeFormat(updates.timeFormat) : cur.timeFormat,
+      defaultCurrency:
+        updates.defaultCurrency !== undefined
+          ? validateCurrencyCode(updates.defaultCurrency)
+          : cur.defaultCurrency,
+    };
+    catalogDb
+      .prepare(
+        `UPDATE catalog_settings
+         SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, updated_at = ?
+         WHERE id = 1`
+      )
+      .run(
+        next.country,
+        next.timezone,
+        next.locale,
+        next.dateFormat,
+        next.timeFormat,
+        next.defaultCurrency,
+        utcNowIso()
+      );
+    recordCatalogAudit(actorUsername, 'catalog.settings_update', '', 'Global Defaults', next);
+    return getCatalogSettings();
+  }
+
+  function recordCatalogAudit(actorUsername, action, targetSlug = '', targetLabel = '', details = {}) {
+    catalogDb
+      .prepare(
+        `INSERT INTO catalog_audit_logs (actor_username, action, target_slug, target_label, details_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        String(actorUsername || 'catalog'),
+        String(action),
+        String(targetSlug || ''),
+        String(targetLabel || ''),
+        JSON.stringify(details || {}),
+        utcNowIso()
+      );
+  }
+
+  function listCatalogAuditLogs(limit = 50) {
+    const lim = Math.max(1, Math.min(200, Number(limit) || 50));
+    return catalogDb
+      .prepare(
+        `SELECT id, actor_username AS actorUsername, action, target_slug AS targetSlug,
+                target_label AS targetLabel, details_json AS detailsJson, created_at AS createdAt
+         FROM catalog_audit_logs ORDER BY id DESC LIMIT ?`
+      )
+      .all(lim)
+      .map((r) => ({
+        ...r,
+        id: Number(r.id),
+        details: (() => {
+          try {
+            return JSON.parse(r.detailsJson || '{}');
+          } catch {
+            return {};
+          }
+        })(),
+      }));
+  }
+
+  /* ---------------- Catalog Admin Authentication ---------------- */
+
+  function ensureDefaultCatalogAdmin() {
+    const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_users').get().count);
+    if (count === 0) {
+      catalogDb
+        .prepare(
+          `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+           VALUES (?, 'Catalog Administrator', ?, 0, 1, ?)`
+        )
+        .run(DEFAULT_ADMIN_USERNAME, hashPassword(DEFAULT_ADMIN_PASSWORD), utcNowIso());
+    }
+  }
+
+  function seedCatalogAdminFromHash({ username, displayName, passwordHash, hasDefaultPassword }) {
+    const existing = catalogDb
+      .prepare('SELECT id FROM catalog_users WHERE username = ?')
+      .get(username);
+    if (existing) return;
+    catalogDb
+      .prepare(
+        `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+         VALUES (?, ?, ?, 0, ?, ?)`
+      )
+      .run(
+        username,
+        displayName || 'Catalog Administrator',
+        passwordHash,
+        hasDefaultPassword ? 1 : 0,
+        utcNowIso()
+      );
+  }
+
+  function createCatalogSession(userId) {
+    const nowIso = utcNowIso();
+    catalogDb.prepare('DELETE FROM catalog_sessions WHERE expires_at <= ?').run(nowIso);
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashToken(token);
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    catalogDb
+      .prepare(
+        'INSERT INTO catalog_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+      )
+      .run(tokenHash, Number(userId), expiresAt, nowIso);
+    return { token, expiresAt };
+  }
+
+  function loginCatalogAdmin({ username, password } = {}) {
+    const clean = typeof username === 'string' ? username.trim() : '';
+    if (!clean || typeof password !== 'string' || !password) {
+      throw new LedgerError('Enter both username and password.', 400);
+    }
+    const row = catalogDb
+      .prepare(
+        `SELECT id, username, display_name AS displayName, password_hash AS passwordHash,
+                is_disabled AS isDisabled, has_default_password AS hasDefaultPassword, created_at AS createdAt
+         FROM catalog_users WHERE username = ?`
+      )
+      .get(clean);
+    if (!row || !verifyPassword(password, row.passwordHash)) {
+      throw new LedgerError('Invalid Catalog Administrator username or password.', 401);
+    }
+    if (row.isDisabled) {
+      throw new LedgerError('This Catalog Administrator account is disabled.', 403);
+    }
+    const session = createCatalogSession(row.id);
+    return { user: mapCatalogUser(row), ...session };
+  }
+
+  function getCatalogSessionUser(rawToken) {
+    if (typeof rawToken !== 'string' || !rawToken) return null;
+    const tokenHash = hashToken(rawToken);
+    const row = catalogDb
+      .prepare(
+        `SELECT s.expires_at AS expiresAt, u.id, u.username, u.display_name AS displayName,
+                u.is_disabled AS isDisabled, u.has_default_password AS hasDefaultPassword, u.created_at AS createdAt
+         FROM catalog_sessions s
+         JOIN catalog_users u ON u.id = s.user_id
+         WHERE s.token_hash = ?`
+      )
+      .get(tokenHash);
+    if (!row) return null;
+    if (row.isDisabled || Date.parse(row.expiresAt) <= Date.now()) {
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+      return null;
+    }
+    return mapCatalogUser(row);
+  }
+
+  function logoutCatalogAdmin(rawToken) {
+    if (typeof rawToken !== 'string' || !rawToken) return;
+    catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(hashToken(rawToken));
+  }
+
+  function listCatalogAdmins() {
+    return catalogDb
+      .prepare(
+        `SELECT id, username, display_name AS displayName, is_disabled AS isDisabled,
+                has_default_password AS hasDefaultPassword, created_at AS createdAt
+         FROM catalog_users ORDER BY id ASC`
+      )
+      .all()
+      .map(mapCatalogUser);
+  }
+
+  function createCatalogAdmin({ username, displayName = '', password } = {}, actorUsername = 'admin') {
+    const cleanUsername = typeof username === 'string' ? username.trim() : '';
+    if (cleanUsername.length < 3 || cleanUsername.length > 80 || /\s/.test(cleanUsername)) {
+      throw new LedgerError('Username must be 3–80 characters with no spaces.', 400);
+    }
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      throw new LedgerError('Password must be 8–128 characters long.', 400);
+    }
+    const cleanDisplay = String(displayName || '').trim() || cleanUsername;
+    try {
+      const info = catalogDb
+        .prepare(
+          `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+           VALUES (?, ?, ?, 0, 0, ?)`
+        )
+        .run(cleanUsername, cleanDisplay, hashPassword(password), utcNowIso());
+      recordCatalogAudit(actorUsername, 'catalog.admin_create', cleanUsername, cleanDisplay);
+      return listCatalogAdmins().find((u) => u.id === Number(info.lastInsertRowid));
+    } catch (err) {
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError('That Catalog Administrator username already exists.', 409);
+      }
+      throw err;
+    }
+  }
+
+  function setCatalogAdminDisabled(targetId, isDisabled, actingUserId, actorUsername = 'admin') {
+    const id = Number(targetId);
+    const nextDisabled = Boolean(isDisabled);
+    if (id === Number(actingUserId) && nextDisabled) {
+      throw new LedgerError('You cannot disable your own Catalog Administrator account.', 400);
+    }
+    if (nextDisabled) {
+      const otherActive = Number(
+        catalogDb
+          .prepare('SELECT COUNT(*) AS count FROM catalog_users WHERE is_disabled = 0 AND id != ?')
+          .get(id).count
+      );
+      if (otherActive === 0) {
+        throw new LedgerError('At least one active Catalog Administrator is required.', 400);
+      }
+    }
+    catalogDb.prepare('UPDATE catalog_users SET is_disabled = ? WHERE id = ?').run(
+      nextDisabled ? 1 : 0,
+      id
+    );
+    if (nextDisabled) {
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE user_id = ?').run(id);
+    }
+    const target = listCatalogAdmins().find((u) => u.id === id);
+    if (!target) throw new LedgerError('Catalog Administrator not found.', 404);
+    recordCatalogAudit(
+      actorUsername,
+      nextDisabled ? 'catalog.admin_disable' : 'catalog.admin_enable',
+      target.username,
+      target.displayName
+    );
+    return target;
+  }
+
+  function changeCatalogAdminPassword(userId, { currentPassword, newPassword } = {}, currentRawToken = '') {
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      throw new LedgerError('Current password is required.', 400);
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      throw new LedgerError('New password must be 8–128 characters long.', 400);
+    }
+    const row = catalogDb
+      .prepare('SELECT id, username, password_hash AS passwordHash FROM catalog_users WHERE id = ?')
+      .get(Number(userId));
+    if (!row) throw new LedgerError('Catalog Administrator not found.', 404);
+    if (!verifyPassword(currentPassword, row.passwordHash)) {
+      throw new LedgerError('Current password is incorrect.', 401);
+    }
+    catalogDb
+      .prepare('UPDATE catalog_users SET password_hash = ?, has_default_password = 0 WHERE id = ?')
+      .run(hashPassword(newPassword), row.id);
+    if (currentRawToken) {
+      catalogDb
+        .prepare('DELETE FROM catalog_sessions WHERE user_id = ? AND token_hash != ?')
+        .run(row.id, hashToken(currentRawToken));
+    }
+    recordCatalogAudit(row.username, 'catalog.password_change', row.username, row.username);
+    return listCatalogAdmins().find((u) => u.id === Number(row.id));
+  }
+
+  /* ---------------- Systems Registry & DB Lifecycle ---------------- */
+
+  function mapSystemRow(row, { includeStats = false } = {}) {
+    if (!row) return null;
+    const base = {
+      id: Number(row.id),
+      slug: row.slug,
+      name: row.name,
+      dbFilename: row.dbFilename,
+      attachmentsDirname: row.attachmentsDirname,
+      currency: row.currency || DEFAULT_CURRENCY,
+      accountingMethod: row.accountingMethod || DEFAULT_ACCOUNTING_METHOD,
+      fiscalYearStart: row.fiscalYearStart || '',
+      fiscalYearEnd: row.fiscalYearEnd || '',
+      description: row.description || '',
+      isArchived: Boolean(row.isArchived),
+      isTutorial: Boolean(row.isTutorial),
+      createdAt: row.createdAt,
+    };
+    if (includeStats) {
+      const { dbPath } = getSystemPaths(base);
+      try {
+        const stat = fs.statSync(dbPath);
+        base.dbSizeBytes = stat.size;
+      } catch {
+        base.dbSizeBytes = 0;
+      }
+      try {
+        const ctx = getSystemContext(base.slug);
+        base.entryCount = Number(
+          ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count
+        );
+        base.userCount = Number(ctx.db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+      } catch {
+        base.entryCount = 0;
+        base.userCount = 0;
+      }
+    }
+    return base;
+  }
+
+  function listSystems({ includeArchived = false, includeStats = false } = {}) {
+    const rows = catalogDb
+      .prepare(
+        `SELECT id, slug, name, db_filename AS dbFilename, attachments_dirname AS attachmentsDirname,
+                currency, accounting_method AS accountingMethod, fiscal_year_start AS fiscalYearStart,
+                fiscal_year_end AS fiscalYearEnd, description, is_archived AS isArchived,
+                is_tutorial AS isTutorial, created_at AS createdAt
+         FROM systems
+         ORDER BY is_archived ASC, is_tutorial ASC, id ASC`
+      )
+      .all();
+    const mapped = rows.map((r) => mapSystemRow(r, { includeStats }));
+    return includeArchived ? mapped : mapped.filter((s) => !s.isArchived);
+  }
+
+  function getSystemBySlug(slug) {
+    const clean = String(slug || '').trim().toLowerCase();
+    if (!clean) return null;
+    const row = catalogDb
+      .prepare(
+        `SELECT id, slug, name, db_filename AS dbFilename, attachments_dirname AS attachmentsDirname,
+                currency, accounting_method AS accountingMethod, fiscal_year_start AS fiscalYearStart,
+                fiscal_year_end AS fiscalYearEnd, description, is_archived AS isArchived,
+                is_tutorial AS isTutorial, created_at AS createdAt
+         FROM systems WHERE slug = ?`
+      )
+      .get(clean);
+    return mapSystemRow(row);
+  }
+
+  function getSystemById(id) {
+    const num = Number(id);
+    if (!Number.isInteger(num) || num <= 0) return null;
+    const row = catalogDb
+      .prepare(
+        `SELECT id, slug, name, db_filename AS dbFilename, attachments_dirname AS attachmentsDirname,
+                currency, accounting_method AS accountingMethod, fiscal_year_start AS fiscalYearStart,
+                fiscal_year_end AS fiscalYearEnd, description, is_archived AS isArchived,
+                is_tutorial AS isTutorial, created_at AS createdAt
+         FROM systems WHERE id = ?`
+      )
+      .get(num);
+    return mapSystemRow(row);
+  }
+
+  function getSystemContext(slug) {
+    const sys = getSystemBySlug(slug);
+    if (!sys) {
+      throw new LedgerError(`Bookkeeping system "${slug}" not found.`, 404);
+    }
+    if (contextCache.has(sys.slug)) {
+      return contextCache.get(sys.slug);
+    }
+    const { dbPath, attachmentsDir } = getSystemPaths(sys);
+    const db = createDatabase(dbPath, { attachmentsDir });
+    const ctx = buildSystemContext(db);
+    ctx.system = sys;
+    contextCache.set(sys.slug, ctx);
+    return ctx;
+  }
+
+  function closeSystemContext(slug) {
+    const clean = String(slug || '').trim().toLowerCase();
+    const ctx = contextCache.get(clean);
+    if (ctx) {
+      try {
+        ctx.db.close();
+      } catch {
+        // ignore
+      }
+      contextCache.delete(clean);
+    }
+  }
+
+  function generateUniqueSlug(name) {
+    const base = slugifySystemName(name);
+    let candidate = base;
+    let i = 2;
+    while (getSystemBySlug(candidate) || fs.existsSync(path.join(systemsDir, `${candidate}.db`))) {
+      candidate = `${base}-${i}`;
+      i++;
+    }
+    return candidate;
+  }
+
+  function registerExistingSystemFile({
+    slug,
+    name,
+    dbFilename,
+    attachmentsDirname,
+    currency = DEFAULT_CURRENCY,
+    accountingMethod = DEFAULT_ACCOUNTING_METHOD,
+    fiscalYearStart = '',
+    fiscalYearEnd = '',
+    description = '',
+    isArchived = false,
+    isTutorial = false,
+  }) {
+    const info = catalogDb
+      .prepare(
+        `INSERT INTO systems (
+          slug, name, db_filename, attachments_dirname, currency, accounting_method,
+          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        slug,
+        name,
+        dbFilename,
+        attachmentsDirname,
+        currency,
+        accountingMethod,
+        fiscalYearStart,
+        fiscalYearEnd,
+        description,
+        isArchived ? 1 : 0,
+        isTutorial ? 1 : 0,
+        utcNowIso()
+      );
+    return getSystemById(Number(info.lastInsertRowid));
+  }
+
+  function createSystem(
+    {
+      name,
+      currency,
+      fiscalYearStart = '',
+      fiscalYearEnd = '',
+      fiscalYearStartMonth = null,
+      accountingMethod = DEFAULT_ACCOUNTING_METHOD,
+      description = '',
+      accounts = null,
+      openingDate = null,
+      openingDescription = 'Opening Balances',
+      openingBalances = [],
+      initialAdmin = null,
+      isTutorial = false,
+    } = {},
+    actorUsername = 'admin'
+  ) {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    if (!cleanName || cleanName.length > 80) {
+      throw new LedgerError('System name is required (1–80 characters).', 400);
+    }
+    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
+    if (dup) {
+      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+    }
+
+    const catSettings = getCatalogSettings();
+    const cleanCurrency = validateCurrencyCode(currency || catSettings.defaultCurrency);
+    const cleanMethod = accountingMethod === 'cash' ? 'cash' : 'accrual';
+    const slug = generateUniqueSlug(cleanName);
+    const dbFilename = `${slug}.db`;
+    const attachmentsDirname = path.join(slug, 'attachments');
+    const dbPath = path.join(systemsDir, dbFilename);
+    const attachmentsDir = path.join(systemsDir, attachmentsDirname);
+
+    // Validate initialAdmin before creating files on disk
+    let adminSpec = null;
+    if (initialAdmin && (initialAdmin.username || initialAdmin.password)) {
+      const u = String(initialAdmin.username || '').trim();
+      const p = String(initialAdmin.password || '');
+      if (u.length < 3 || u.length > 80 || /\s/.test(u)) {
+        throw new LedgerError('Initial admin username must be 3–80 characters with no spaces.', 400);
+      }
+      if (p.length < 8 || p.length > 128) {
+        throw new LedgerError('Initial admin password must be 8–128 characters long.', 400);
+      }
+      adminSpec = {
+        username: u,
+        password: p,
+        displayName: String(initialAdmin.displayName || '').trim() || 'Administrator',
+      };
+    }
+
+    const db = createDatabase(dbPath, { attachmentsDir });
+    try {
+      // Apply global catalog regional defaults to the new system's system_settings
+      db.prepare(
+        `UPDATE system_settings
+         SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, updated_at = ?
+         WHERE id = 1`
+      ).run(
+        catSettings.country,
+        catSettings.timezone,
+        catSettings.locale,
+        catSettings.dateFormat,
+        catSettings.timeFormat,
+        cleanCurrency,
+        utcNowIso()
+      );
+
+      // Update the single ledger row (id=1) inside the new system DB
+      const fyStart = fiscalYearStart || '';
+      const fyEnd = fiscalYearEnd || '';
+      let fyMonth = Number(fiscalYearStartMonth || 0);
+      if (!Number.isInteger(fyMonth) || fyMonth < 1 || fyMonth > 12) {
+        if (/^\d{4}-(\d{2})-\d{2}/.test(fyStart)) {
+          fyMonth = Number(fyStart.slice(5, 7));
+        } else {
+          fyMonth = 7;
+        }
+      }
+      db.prepare(
+        `UPDATE ledgers
+         SET name = ?, currency = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
+             fiscal_year_end = ?, accounting_method = ?, description = ?
+         WHERE id = 1`
+      ).run(cleanName, cleanCurrency, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
+
+      // Configure initial admin user inside the new system DB
+      if (adminSpec) {
+        db.prepare(
+          `UPDATE users
+           SET username = ?, given_name = ?, full_name = ?, display_name = ?, password_hash = ?, has_default_password = 0
+           WHERE role = 'admin'`
+        ).run(
+          adminSpec.username,
+          adminSpec.displayName,
+          adminSpec.displayName,
+          adminSpec.displayName,
+          hashPassword(adminSpec.password)
+        );
+      }
+
+      // If custom Chart of Accounts was passed from the New System wizard, replace default accounts
+      if (Array.isArray(accounts) && accounts.length > 0) {
+        db.exec('BEGIN IMMEDIATE;');
+        try {
+          db.prepare('DELETE FROM accounts WHERE ledger_id = 1').run();
+          const insertAcc = db.prepare(`
+            INSERT INTO accounts (
+              ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, is_system
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+          `);
+          let hasOpeningEquity = false;
+          for (const a of accounts) {
+            const code = String(a.code || '').trim();
+            const accName = String(a.name || '').trim();
+            const type = String(a.type || '').toLowerCase();
+            if (!code || !accName) continue;
+            if (code === OPENING_EQUITY_CODE) hasOpeningEquity = true;
+            const tax = inferDefaultAccountTaxonomy({
+              type,
+              name: accName,
+              code,
+              subtype: a.subtype || '',
+              isContra: a.isContra ?? null,
+              cashFlowBucket: a.cashFlowBucket || '',
+              isNonCash: a.isNonCash ?? null,
+            });
+            insertAcc.run(
+              code,
+              accName,
+              type,
+              tax.subtype,
+              tax.isContra ? 1 : 0,
+              tax.normalBalance,
+              tax.cashFlowBucket,
+              tax.isNonCash ? 1 : 0,
+              a.isSystem || code === OPENING_EQUITY_CODE ? 1 : 0
+            );
+          }
+          if (!hasOpeningEquity) {
+            insertAcc.run(
+              OPENING_EQUITY_CODE,
+              'Opening Balance Equity',
+              'equity',
+              'paid_in_capital',
+              0,
+              'credit',
+              'none',
+              0,
+              1
+            );
+          }
+          db.exec('COMMIT;');
+        } catch (err) {
+          db.exec('ROLLBACK;');
+          throw err;
+        }
+      }
+
+      const ctx = buildSystemContext(db);
+      // Post opening balances if provided
+      if (Array.isArray(openingBalances) && openingBalances.length > 0) {
+        const sysAccounts = ctx.ledger.listAccounts(1);
+        const byCode = new Map(sysAccounts.map((a) => [a.code, a]));
+        const resolved = openingBalances
+          .map((item) => {
+            const acc = item.accountId
+              ? sysAccounts.find((a) => a.id === Number(item.accountId))
+              : byCode.get(String(item.code || '').trim());
+            if (!acc) return null;
+            return { accountId: acc.id, balance: item.balance ?? item.amount ?? '0' };
+          })
+          .filter(Boolean);
+        if (resolved.length > 0) {
+          const adminUser = ctx.auth.listUsers()[0];
+          ctx.ledger.setOpeningBalances(
+            {
+              entryDate: openingDate || fyStart || utcNowIso().slice(0, 10),
+              description: openingDescription || 'Opening Balances',
+              balances: resolved,
+            },
+            1,
+            adminUser
+          );
+        }
+      }
+
+      const ledgerMeta = ctx.ledger.resolveLedger(1);
+      const registered = registerExistingSystemFile({
+        slug,
+        name: cleanName,
+        dbFilename,
+        attachmentsDirname,
+        currency: ledgerMeta.currency,
+        accountingMethod: ledgerMeta.accountingMethod,
+        fiscalYearStart: ledgerMeta.fiscalYearStart,
+        fiscalYearEnd: ledgerMeta.fiscalYearEnd,
+        description: ledgerMeta.description,
+        isArchived: false,
+        isTutorial,
+      });
+
+      ctx.system = registered;
+      contextCache.set(slug, ctx);
+
+      recordCatalogAudit(actorUsername, 'system.create', slug, cleanName, {
+        currency: registered.currency,
+        dbFilename,
+      });
+
+      return registered;
+    } catch (err) {
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+      fs.rmSync(dbPath, { force: true });
+      fs.rmSync(`${dbPath}-wal`, { force: true });
+      fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  function setSystemArchived(id, isArchived, actorUsername = 'admin') {
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const nextArchived = Boolean(isArchived);
+    if (nextArchived && !sys.isArchived) {
+      const activeCount = Number(
+        catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE is_archived = 0').get().count
+      );
+      if (activeCount <= 1) {
+        throw new LedgerError('At least one active bookkeeping system is required.', 400);
+      }
+    }
+    catalogDb
+      .prepare('UPDATE systems SET is_archived = ? WHERE id = ?')
+      .run(nextArchived ? 1 : 0, sys.id);
+    if (nextArchived) {
+      closeSystemContext(sys.slug);
+    }
+    const updated = getSystemById(sys.id);
+    recordCatalogAudit(
+      actorUsername,
+      nextArchived ? 'system.archive' : 'system.restore',
+      updated.slug,
+      updated.name
+    );
+    return updated;
+  }
+
+  function deleteSystem(id, actorUsername = 'admin') {
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const total = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
+    if (total <= 1) {
+      throw new LedgerError('Cannot delete the only bookkeeping system.', 400);
+    }
+    if (!sys.isArchived) {
+      const activeCount = Number(
+        catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE is_archived = 0').get().count
+      );
+      if (activeCount <= 1) {
+        throw new LedgerError(
+          'Cannot delete the only active bookkeeping system. Restore another system first.',
+          400
+        );
+      }
+    }
+
+    closeSystemContext(sys.slug);
+
+    const { dbPath } = getSystemPaths(sys);
+    fs.rmSync(dbPath, { force: true });
+    fs.rmSync(`${dbPath}-wal`, { force: true });
+    fs.rmSync(`${dbPath}-shm`, { force: true });
+    fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
+
+    catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
+    recordCatalogAudit(actorUsername, 'system.delete', sys.slug, sys.name, {
+      dbFilename: sys.dbFilename,
+    });
+    return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
+  }
+
+  function backupSystemDatabase(id, actorUsername = 'admin') {
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const ctx = getSystemContext(sys.slug);
+    const tmpFile = path.join(
+      os.tmpdir(),
+      `entry-backup-${sys.slug}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
+    );
+    try {
+      const safePath = tmpFile.replace(/'/g, "''");
+      ctx.db.exec(`VACUUM INTO '${safePath}';`);
+      const buffer = fs.readFileSync(tmpFile);
+      const dateStamp = utcNowIso().slice(0, 10);
+      recordCatalogAudit(actorUsername, 'system.backup', sys.slug, sys.name, {
+        sizeBytes: buffer.length,
+      });
+      return {
+        filename: `${sys.slug}-${dateStamp}.db`,
+        buffer,
+      };
+    } finally {
+      fs.rmSync(tmpFile, { force: true });
+    }
+  }
+
+  function ensureDefaultSystemExists() {
+    const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
+    if (count === 0 && !options.skipDefaultSystem) {
+      createSystem({ name: DEFAULT_LEDGER_NAME, currency: DEFAULT_CURRENCY }, 'system');
+    }
+  }
+
+  function closeAll() {
+    for (const slug of [...contextCache.keys()]) {
+      closeSystemContext(slug);
+    }
+    try {
+      catalogDb.close();
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!options.skipAutoSeed) {
+    ensureDefaultCatalogAdmin();
+    ensureDefaultSystemExists();
+  }
+
+  return {
+    isCatalog: true,
+    dataDir: resolvedDataDir,
+    systemsDir,
+    catalogDbPath,
+    catalogDb,
+    getCatalogSettings,
+    updateCatalogSettings,
+    listCatalogAuditLogs,
+    seedCatalogAdminFromHash,
+    ensureDefaultCatalogAdmin,
+    ensureDefaultSystemExists,
+    loginCatalogAdmin,
+    getCatalogSessionUser,
+    logoutCatalogAdmin,
+    listCatalogAdmins,
+    createCatalogAdmin,
+    setCatalogAdminDisabled,
+    changeCatalogAdminPassword,
+    listSystems,
+    getSystemBySlug,
+    getSystemById,
+    getSystemContext,
+    closeSystemContext,
+    registerExistingSystemFile,
+    createSystem,
+    setSystemArchived,
+    deleteSystem,
+    backupSystemDatabase,
+    closeAll,
+  };
+}

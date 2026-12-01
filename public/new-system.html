@@ -150,10 +150,31 @@
                 placeholder="e.g. Operating books for FY 2026–27"
               />
             </div>
+
+            <div class="field">
+              <label for="wiz-admin-username">Initial System Admin Username (optional)</label>
+              <input
+                id="wiz-admin-username"
+                type="text"
+                maxlength="80"
+                placeholder="Default: admin"
+              />
+            </div>
+
+            <div class="field">
+              <label for="wiz-admin-password">Initial System Admin Password (optional)</label>
+              <input
+                id="wiz-admin-password"
+                type="password"
+                autocomplete="new-password"
+                maxlength="128"
+                placeholder="Min 8 chars (default: admin)"
+              />
+            </div>
           </div>
 
           <div class="wizard-nav">
-            <a href="/" class="btn btn-ghost">Cancel</a>
+            <a href="/systems" class="btn btn-ghost" id="wiz-cancel-link">Cancel</a>
             <button type="button" class="btn btn-primary" data-next-step="2">
               Next: Chart of Accounts &rarr;
             </button>

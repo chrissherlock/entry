@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,52 +10,62 @@ import {
   DEFAULT_ACCOUNTS,
 } from './db.js';
 import {
-  createLedger,
   detectAttachmentMimeType,
   LedgerError,
   MAX_ATTACHMENT_BYTES,
 } from './ledger.js';
 import {
-  createAuth,
   parseCookies,
   PERMISSIONS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
 } from './auth.js';
-import { createAuditLog } from './audit.js';
 import { actorHasPermission } from './permissions.js';
 import { extractTextFromReceiptBuffer } from './ocr.js';
 import { parseReceiptOcr } from './receipt-parser.js';
-import { createReports } from './reports.js';
-import { createReconciliation } from './reconciliation.js';
-import { createBudgets } from './budgets.js';
-import { createRecurring } from './recurring.js';
-import { createPeriods } from './periods.js';
-import { createAssets } from './assets.js';
-import { createPayables } from './payables.js';
-import { createReceivables } from './receivables.js';
-import { createEnterprise } from './enterprise.js';
-import { createTutorial } from './tutorial.js';
+import { buildSystemContext } from './catalog.js';
+import { MAZO_ACCOUNTS, MAZO_FISCAL_YEAR_END, MAZO_FISCAL_YEAR_START } from './tutorial-mazo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 
-export function createApp(db) {
+export function createApp(dbOrCatalog) {
   const app = express();
-  const ledger = createLedger(db);
-  const reports = createReports(db, ledger);
-  const reconciliation = createReconciliation(db, ledger);
-  const budgets = createBudgets(db, ledger);
-  const recurring = createRecurring(db, ledger);
-  const periods = createPeriods(db, ledger);
-  const assets = createAssets(db, ledger);
-  const payables = createPayables(db, ledger);
-  const receivables = createReceivables(db, ledger, payables);
-  const enterprise = createEnterprise(db, ledger, payables, receivables);
-  const auth = createAuth(db);
-  const audit = createAuditLog(db);
-  const tutorial = createTutorial(db, ledger, auth);
+  const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
+  const catalog = isMultiDb ? dbOrCatalog : null;
+  const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
+
+  const ctxStore = new AsyncLocalStorage();
+  function makeCtxProxy(key) {
+    return new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          const store = ctxStore.getStore() || fallbackCtx;
+          if (!store || !store[key]) {
+            throw new LedgerError('Authentication to a bookkeeping system is required.', 401);
+          }
+          const val = store[key][prop];
+          return typeof val === 'function' ? val.bind(store[key]) : val;
+        },
+      }
+    );
+  }
+
+  const ledger = makeCtxProxy('ledger');
+  const reports = makeCtxProxy('reports');
+  const reconciliation = makeCtxProxy('reconciliation');
+  const budgets = makeCtxProxy('budgets');
+  const recurring = makeCtxProxy('recurring');
+  const periods = makeCtxProxy('periods');
+  const assets = makeCtxProxy('assets');
+  const payables = makeCtxProxy('payables');
+  const receivables = makeCtxProxy('receivables');
+  const enterprise = makeCtxProxy('enterprise');
+  const auth = makeCtxProxy('auth');
+  const audit = makeCtxProxy('audit');
+  const tutorial = makeCtxProxy('tutorial');
 
   const defaultJsonParser = express.json();
   app.use((req, res, next) => {
@@ -99,10 +110,74 @@ export function createApp(db) {
   });
   app.use('/manual', express.static(MANUAL_DIR));
 
-  function getSessionToken(req) {
+  function getRawCookieToken(req) {
     const cookies = parseCookies(req.headers.cookie);
     return cookies[SESSION_COOKIE_NAME] || '';
   }
+
+  function getSessionToken(req) {
+    if (req.rawSessionToken !== undefined) {
+      return req.rawSessionToken;
+    }
+    return getRawCookieToken(req);
+  }
+
+  function parseScopedCookie(raw) {
+    if (typeof raw !== 'string' || !raw) return { mode: null, slug: '', token: '' };
+    if (raw.startsWith('catalog.')) {
+      return { mode: 'catalog', slug: '', token: raw.slice(8) };
+    }
+    if (raw.startsWith('sys.')) {
+      const rest = raw.slice(4);
+      const dot = rest.indexOf('.');
+      if (dot > 0) {
+        return { mode: 'system', slug: rest.slice(0, dot), token: rest.slice(dot + 1) };
+      }
+    }
+    return { mode: 'legacy', slug: '', token: raw };
+  }
+
+  // Attach multi-DB session context (Catalog Admin OR System DB) to every API request
+  app.use((req, _res, next) => {
+    const raw = getRawCookieToken(req);
+    if (!isMultiDb) {
+      req.rawSessionToken = raw;
+      next();
+      return;
+    }
+    const parsed = parseScopedCookie(raw);
+    if (parsed.mode === 'catalog' && parsed.token) {
+      const catUser = catalog.getCatalogSessionUser(parsed.token);
+      if (catUser) {
+        req.catalogUser = catUser;
+        req.sessionMode = 'catalog';
+        req.rawSessionToken = parsed.token;
+      }
+      next();
+      return;
+    }
+    if (parsed.mode === 'system' && parsed.slug && parsed.token) {
+      const sys = catalog.getSystemBySlug(parsed.slug);
+      if (sys && !sys.isArchived) {
+        try {
+          const ctx = catalog.getSystemContext(sys.slug);
+          const user = ctx.auth.getSessionUser(parsed.token);
+          if (user) {
+            req.ctx = ctx;
+            req.system = sys;
+            req.user = user;
+            req.sessionMode = 'system';
+            req.rawSessionToken = parsed.token;
+            ctxStore.run(ctx, () => next());
+            return;
+          }
+        } catch {
+          // fall through as unauthenticated
+        }
+      }
+    }
+    next();
+  });
 
   function isHttpsRequest(req) {
     return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
@@ -137,7 +212,27 @@ export function createApp(db) {
     res.setHeader('Set-Cookie', parts.join('; '));
   }
 
+  function requireCatalogAuth(req, res, next) {
+    if (!isMultiDb) {
+      res.status(404).json({ error: 'Catalog administration is only available in multi-database mode.' });
+      return;
+    }
+    if (!req.catalogUser) {
+      res.status(401).json({ error: 'Catalog Administrator authentication required.' });
+      return;
+    }
+    next();
+  }
+
   function requireAuth(req, res, next) {
+    if (isMultiDb) {
+      if (!req.user || !req.ctx) {
+        res.status(401).json({ error: 'Authentication to a bookkeeping system is required.' });
+        return;
+      }
+      next();
+      return;
+    }
     const token = getSessionToken(req);
     const user = auth.getSessionUser(token);
     if (!user) {
@@ -235,37 +330,280 @@ export function createApp(db) {
   /* ---------------- Auth Routes (Public) ---------------- */
 
   app.get('/api/auth/systems', (_req, res) => {
+    if (isMultiDb) {
+      const systems = catalog.listSystems({ includeArchived: false }).map((s) => ({
+        id: s.id,
+        slug: s.slug,
+        name: s.name,
+        currency: s.currency || 'AUD',
+        isTutorial: Boolean(s.isTutorial),
+      }));
+      res.json({ systems, multiDb: true });
+      return;
+    }
     const systems = ledger.listLedgers().map((l) => ({
       id: l.id,
+      slug: String(l.id),
       name: l.name,
       currency: l.currency || 'AUD',
     }));
-    res.json({ systems });
+    res.json({ systems, multiDb: false });
   });
 
   app.get('/api/auth/me', (req, res) => {
+    if (isMultiDb) {
+      if (req.catalogUser) {
+        res.json({
+          authenticated: true,
+          mode: 'catalog',
+          multiDb: true,
+          user: req.catalogUser,
+          system: null,
+          systemSettings: catalog.getCatalogSettings(),
+        });
+        return;
+      }
+      if (req.user && req.system) {
+        res.json({
+          authenticated: true,
+          mode: 'system',
+          multiDb: true,
+          user: req.user,
+          system: req.system,
+          systemSettings: auth.getSystemSettings(),
+        });
+        return;
+      }
+      res.json({
+        authenticated: false,
+        mode: null,
+        multiDb: true,
+        user: null,
+        system: null,
+        systemSettings: null,
+      });
+      return;
+    }
     const token = getSessionToken(req);
     const user = auth.getSessionUser(token);
     res.json({
       authenticated: Boolean(user),
+      mode: user ? 'system' : null,
+      multiDb: false,
       user,
+      system: null,
       systemSettings: user ? auth.getSystemSettings() : null,
     });
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const { user, activeLedgerId, token } = auth.login(req.body ?? {});
+    const body = req.body ?? {};
+    if (isMultiDb) {
+      if (body.mode === 'catalog') {
+        const { user, token } = catalog.loginCatalogAdmin(body);
+        setSessionCookie(req, res, `catalog.${token}`);
+        res.json({ mode: 'catalog', user });
+        return;
+      }
+
+      // Resolve target bookkeeping system by slug or ID (or first active system)
+      let targetSys = null;
+      if (body.systemSlug) {
+        targetSys = catalog.getSystemBySlug(body.systemSlug);
+      } else if (body.ledgerId !== undefined && body.ledgerId !== null && body.ledgerId !== '') {
+        targetSys = catalog.getSystemById(body.ledgerId) || catalog.getSystemBySlug(body.ledgerId);
+      } else {
+        targetSys = catalog.listSystems({ includeArchived: false })[0] || null;
+      }
+      if (!targetSys || targetSys.isArchived) {
+        throw new LedgerError('Selected bookkeeping system is unavailable or archived.', 404);
+      }
+      const ctx = catalog.getSystemContext(targetSys.slug);
+      const { user, token } = ctx.auth.login({
+        username: body.username,
+        password: body.password,
+      });
+      const activeLedger = ctx.ledger.resolveLedger(undefined);
+      setSessionCookie(req, res, `sys.${targetSys.slug}.${token}`);
+      res.json({
+        mode: 'system',
+        user,
+        system: targetSys,
+        activeLedgerId: activeLedger.id,
+      });
+      return;
+    }
+
+    const { user, activeLedgerId, token } = auth.login(body);
     setSessionCookie(req, res, token);
-    res.json({ user, activeLedgerId });
+    res.json({ mode: 'system', user, activeLedgerId });
   });
 
   app.post('/api/auth/logout', (req, res) => {
+    if (isMultiDb) {
+      if (req.sessionMode === 'catalog' && req.rawSessionToken) {
+        catalog.logoutCatalogAdmin(req.rawSessionToken);
+      } else if (req.sessionMode === 'system' && req.ctx && req.rawSessionToken) {
+        req.ctx.auth.logout(req.rawSessionToken);
+      }
+      clearSessionCookie(req, res);
+      res.json({ ok: true });
+      return;
+    }
     const token = getSessionToken(req);
     if (token) {
       auth.logout(token);
     }
     clearSessionCookie(req, res);
     res.json({ ok: true });
+  });
+
+  /* ---------------- Catalog Administration Routes (Catalog Admins Only) ---------------- */
+
+  app.get('/api/catalog/defaults', requireCatalogAuth, (_req, res) => {
+    res.json({
+      defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        isSystem: Boolean(a.isSystem),
+      })),
+      settings: catalog.getCatalogSettings(),
+    });
+  });
+
+  app.get('/api/catalog/systems', requireCatalogAuth, (_req, res) => {
+    res.json({
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      settings: catalog.getCatalogSettings(),
+      admins: catalog.listCatalogAdmins(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.post('/api/catalog/systems', requireCatalogAuth, (req, res) => {
+    const created = catalog.createSystem(req.body ?? {}, req.catalogUser.username);
+    res.status(201).json({
+      system: created,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.patch('/api/catalog/systems/:id/archive', requireCatalogAuth, (req, res) => {
+    const updated = catalog.setSystemArchived(
+      req.params.id,
+      Boolean(req.body?.isArchived),
+      req.catalogUser.username
+    );
+    res.json({
+      system: updated,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.delete('/api/catalog/systems/:id', requireCatalogAuth, (req, res) => {
+    const deleted = catalog.deleteSystem(req.params.id, req.catalogUser.username);
+    res.json({
+      ...deleted,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/systems/:id/backup', requireCatalogAuth, (req, res) => {
+    const { filename, buffer } = catalog.backupSystemDatabase(
+      req.params.id,
+      req.catalogUser.username
+    );
+    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  });
+
+  app.get('/api/catalog/settings', requireCatalogAuth, (_req, res) => {
+    res.json({ settings: catalog.getCatalogSettings() });
+  });
+
+  app.patch('/api/catalog/settings', requireCatalogAuth, (req, res) => {
+    const settings = catalog.updateCatalogSettings(req.body ?? {}, req.catalogUser.username);
+    res.json({
+      settings,
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/admins', requireCatalogAuth, (_req, res) => {
+    res.json({ admins: catalog.listCatalogAdmins() });
+  });
+
+  app.post('/api/catalog/admins', requireCatalogAuth, (req, res) => {
+    const admin = catalog.createCatalogAdmin(req.body ?? {}, req.catalogUser.username);
+    res.status(201).json({
+      admin,
+      admins: catalog.listCatalogAdmins(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.patch('/api/catalog/admins/:id', requireCatalogAuth, (req, res) => {
+    const admin = catalog.setCatalogAdminDisabled(
+      req.params.id,
+      Boolean(req.body?.isDisabled),
+      req.catalogUser.id,
+      req.catalogUser.username
+    );
+    res.json({
+      admin,
+      admins: catalog.listCatalogAdmins(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.post('/api/catalog/me/password', requireCatalogAuth, (req, res) => {
+    const user = catalog.changeCatalogAdminPassword(
+      req.catalogUser.id,
+      req.body ?? {},
+      req.rawSessionToken
+    );
+    res.json({
+      ok: true,
+      user,
+      admins: catalog.listCatalogAdmins(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  // Catalog Admin helper to provision (or open) the dedicated Mazo Resells Tutorial DB
+  app.post('/api/catalog/tutorial/provision', requireCatalogAuth, (req, res) => {
+    let sys = catalog.getSystemBySlug('tutorial-mazo-resells');
+    if (!sys) {
+      sys = catalog.createSystem(
+        {
+          name: 'Tutorial: Mazo Resells (Year 1)',
+          currency: 'AUD',
+          fiscalYearStart: MAZO_FISCAL_YEAR_START,
+          fiscalYearEnd: MAZO_FISCAL_YEAR_END,
+          accountingMethod: 'accrual',
+          description: 'Interactive 12-Month Accounting Tutorial — Mazo Resells',
+          accounts: MAZO_ACCOUNTS,
+          isTutorial: true,
+        },
+        req.catalogUser.username
+      );
+    } else if (sys.isArchived) {
+      sys = catalog.setSystemArchived(sys.id, false, req.catalogUser.username);
+    }
+    const ctx = catalog.getSystemContext(sys.slug);
+    const adminUser = ctx.auth.listUsers().find((u) => u.role === 'admin') || ctx.auth.listUsers()[0];
+    ctx.tutorial.startOrResume(adminUser);
+    res.json({
+      ok: true,
+      system: sys,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+    });
   });
 
   app.patch('/api/auth/me/regional', requireAuth, (req, res) => {

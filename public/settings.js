@@ -1751,6 +1751,17 @@ async function bootstrap() {
       window.location.replace('/');
       return;
     }
+    if (me.mode === 'catalog') {
+      window.location.replace('/systems');
+      return;
+    }
+    if (me.multiDb) {
+      document.getElementById('admin-systems-card')?.classList.add('hidden');
+      for (const box of document.querySelectorAll('.system-access-box')) {
+        box.querySelector('.system-access-head .field')?.classList.add('hidden');
+        box.querySelector('.system-access-grid')?.classList.add('hidden');
+      }
+    }
     currentUser = me.user;
     systemSettings = me.systemSettings;
     renderHeaderAndRoleAccess();

@@ -837,6 +837,44 @@ async function refreshAuthAndTutorial() {
       renderAll();
       return;
     }
+    if (me.mode === 'catalog') {
+      currentUser = me.user;
+      tutorial = null;
+      els.controlsBar?.classList.add('hidden');
+      els.progressText.textContent = 'Catalog Admin · Provision Tutorial DB';
+      els.stageCard.innerHTML = `
+        <div class="tut-month-header">
+          <div>
+            <span class="tut-month-kicker">Catalog Admin · Separate SQLite Database</span>
+            <h3 style="margin: 4px 0 0 0;">Provision "Tutorial: Mazo Resells (Year 1)"</h3>
+          </div>
+        </div>
+        <div class="tut-story-box" style="margin-bottom: 12px;">
+          <div class="tut-box-label">Database-Per-System Isolation</div>
+          <p style="margin: 0;">
+            You are signed in as <strong>Catalog Administrator</strong>. Click below to create a dedicated, isolated SQLite database (<code>tutorial-mazo-resells.db</code>) with all 44 Australian accounts for Mazo Resells!
+          </p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary btn-sm" id="tut-provision-db-btn">
+            Create &amp; Provision Mazo Resells Database &rarr;
+          </button>
+        </div>
+      `;
+      document.getElementById('tut-provision-db-btn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/catalog/tutorial/provision', { method: 'POST' });
+          showToast(
+            'Created tutorial-mazo-resells.db! Sign out on the right and sign into "Tutorial: Mazo Resells (Year 1)" (admin / admin) to begin Month 1.',
+            'ok'
+          );
+          navigateFrame('/systems');
+        } catch (err) {
+          showToast(err.message, 'err');
+        }
+      });
+      return;
+    }
     currentUser = me.user;
     const data = await api('/api/tutorial/mazo/state');
     tutorial = data.tutorial;

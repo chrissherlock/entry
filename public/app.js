@@ -390,21 +390,22 @@ async function loadLoginSystems() {
     const prevValue =
       els.authSystem.value || (params.get('mode') === 'systems' ? SYSTEM_ADMIN_LOGIN_VALUE : '');
     const options = [
-      '<option value="">Auto (first available system)</option>',
       ...systems.map(
         (s) =>
-          `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
+          `<option value="${escapeHtml(s.slug || s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
       ),
-      `<option value="${SYSTEM_ADMIN_LOGIN_VALUE}">System Administration Only (Manage Systems)</option>`,
+      `<option value="${SYSTEM_ADMIN_LOGIN_VALUE}">System Administration Only (Catalog Admin)</option>`,
     ];
     els.authSystem.innerHTML = options.join('');
     if (
       prevValue === SYSTEM_ADMIN_LOGIN_VALUE ||
-      (prevValue && systems.some((s) => String(s.id) === String(prevValue)))
+      (prevValue && systems.some((s) => String(s.slug || s.id) === String(prevValue)))
     ) {
       els.authSystem.value = prevValue;
+    } else if (systems.length > 0) {
+      els.authSystem.value = String(systems[0].slug || systems[0].id);
     } else {
-      els.authSystem.value = '';
+      els.authSystem.value = SYSTEM_ADMIN_LOGIN_VALUE;
     }
     if (els.authSystem.value === SYSTEM_ADMIN_LOGIN_VALUE && els.authHint) {
       els.authHint.textContent =
@@ -2302,12 +2303,14 @@ function resetLocalFormsForSystemSwitch() {
 
 function renderSystemControls() {
   const activeId = activeLedgerId();
-  els.ledgerSelect.innerHTML = (state.ledgers || [])
+  const list = state.ledgers || [];
+  els.ledgerSelect.innerHTML = list
     .map(
       (l) =>
         `<option value="${l.id}" ${l.id === activeId ? 'selected' : ''}>${escapeHtml(l.name)} (${escapeHtml(l.currency || 'AUD')})</option>`
     )
     .join('');
+  els.ledgerSelect.disabled = list.length <= 1;
 }
 
 function applyTutorialReportHighlights(highlightedSet) {
@@ -3901,6 +3904,10 @@ async function bootstrap() {
       showAuthView();
       return;
     }
+    if (me.mode === 'catalog') {
+      window.location.assign('/systems');
+      return;
+    }
     state.user = me.user;
     const params = new URLSearchParams(window.location.search);
     const paramLedgerId = params.get('ledgerId');
@@ -3929,31 +3936,22 @@ els.authForm.addEventListener('submit', async (e) => {
   const password = els.authPassword.value;
   const rawSystemVal = els.authSystem?.value || '';
   const isSystemAdminOnly = rawSystemVal === SYSTEM_ADMIN_LOGIN_VALUE;
-  const selectedLedgerId =
-    !isSystemAdminOnly && rawSystemVal ? Number(rawSystemVal) : undefined;
 
   try {
-    const payload = { username, password };
-    if (selectedLedgerId) {
-      payload.ledgerId = selectedLedgerId;
-    }
+    const payload = isSystemAdminOnly
+      ? { mode: 'catalog', username, password }
+      : { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password };
     const res = await api('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
 
-    if (isSystemAdminOnly) {
-      const perms = Array.isArray(res.user?.permissions) ? res.user.permissions : [];
-      const canAdminSystems =
-        perms.includes('settings.system') ||
-        perms.includes('systems.create') ||
-        perms.includes('systems.delete');
-      if (!canAdminSystems) {
-        await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-        els.authError.textContent =
-          'Administrator permissions are required for System Administration Only.';
-        els.authError.classList.remove('hidden');
-        return;
+    if (isSystemAdminOnly || res.mode === 'catalog') {
+      if (isEmbeddedInTutorial) {
+        window.parent.postMessage(
+          { type: 'ENTRY_AUTH_CHANGED', authenticated: true, mode: 'catalog' },
+          window.location.origin
+        );
       }
       window.location.assign('/systems');
       return;
