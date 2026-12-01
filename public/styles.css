@@ -1376,6 +1376,17 @@ select:disabled {
   border-radius: 8px;
 }
 
+.journal-filter-bar .field-action {
+  display: flex;
+  align-items: flex-end;
+}
+
+.journal-filter-bar .field-action .btn {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
 .account-ledger-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
