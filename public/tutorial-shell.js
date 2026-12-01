@@ -28,6 +28,7 @@ const els = {
 
 let currentUser = null;
 let authMode = null; // null | 'catalog' | 'wrong_system' | 'tutorial'
+let existingMazoSystem = null; // cached from /api/auth/systems when signed out
 let tutorial = null;
 let ledgerAccounts = [];
 let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
@@ -363,6 +364,42 @@ function renderScorecardHtml(sc) {
 }
 
 function renderSignedOutSetupStage() {
+  if (existingMazoSystem) {
+    els.stageCard.innerHTML = `
+      <div class="tut-month-header">
+        <div>
+          <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Sign Into Mazo Resells</span>
+          <h3 style="margin: 4px 0 0 0;">Sign Into "${escapeHtml(existingMazoSystem.name)}"</h3>
+        </div>
+      </div>
+      <div class="tut-left-two-stack">
+        <div class="tut-story-box">
+          <div class="tut-box-label">Great — You're Signed Out of Catalog Admin!</div>
+          <p style="margin: 0;">
+            Your isolated <strong>${escapeHtml(existingMazoSystem.name)}</strong> database is ready. Now sign into it on the right pane using the <strong>local System Admin username &amp; password</strong> you chose in Step 0.2!
+          </p>
+        </div>
+        <div class="tut-concept-box">
+          <div class="tut-box-label">Two-Layer Security</div>
+          <p style="margin: 0;">
+            Catalog Admin creates databases; local System Users work inside them. Signing in under the <strong>Bookkeeping System</strong> tab opens Matthew's isolated books without touching any other database.
+          </p>
+        </div>
+      </div>
+      <ol class="tut-setup-checklist">
+        <li>In the right pane, make sure the <strong>Bookkeeping System</strong> tab is selected at the top of the sign-in card.</li>
+        <li>Select <strong>${escapeHtml(existingMazoSystem.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
+        <li>Enter the <strong>local System Admin username &amp; password</strong> you set when creating the system, then click <strong>Sign In to System</strong>!</li>
+      </ol>
+      <div class="actions">
+        <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
+          I've Signed In — Check Now
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   els.stageCard.innerHTML = `
     <div class="tut-month-header">
       <div>
@@ -720,7 +757,11 @@ function renderAll() {
       return;
     }
     els.progressText.textContent =
-      viewingPhase === 'background' ? 'Background · Meet Matthew' : 'Step 0.1 · Sign In';
+      viewingPhase === 'background'
+        ? 'Background · Meet Matthew'
+        : existingMazoSystem
+          ? 'Step 0.3 · Sign Into Mazo Resells'
+          : 'Step 0.1 · Sign In';
     els.progressFill.style.width = '0%';
     els.controlsBar?.classList.add('hidden');
     renderBadges();
@@ -940,6 +981,19 @@ async function refreshAuthAndTutorial() {
       currentUser = null;
       authMode = null;
       tutorial = null;
+      existingMazoSystem = null;
+      try {
+        const pubSys = await api('/api/auth/systems');
+        existingMazoSystem =
+          (pubSys.systems || []).find(
+            (s) => s.isTutorial || /mazo\s*resells/i.test(String(s.name || ''))
+          ) || null;
+      } catch {
+        // ignore
+      }
+      if (existingMazoSystem && viewingPhase === 'background') {
+        viewingPhase = 'setup';
+      }
       renderAll();
       return;
     }
