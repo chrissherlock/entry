@@ -597,8 +597,9 @@ export function createApp(dbOrCatalog) {
           accountingMethod: 'accrual',
           description: 'Interactive 12-Month Accounting Tutorial — Mazo Resells',
           accounts: MAZO_ACCOUNTS,
-          adminUsername,
-          adminPassword: adminPassword || undefined,
+          initialAdmin: adminPassword
+            ? { username: adminUsername, password: adminPassword }
+            : null,
           isTutorial: true,
         },
         req.catalogUser.username

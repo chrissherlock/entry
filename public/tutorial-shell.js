@@ -1126,8 +1126,8 @@ async function refreshAuthAndTutorial() {
             <summary class="muted" style="cursor: pointer;">Or quick-provision with a chosen System Admin password</summary>
             <div style="margin-top: 10px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
               <div class="field" style="margin: 0; flex: 1; min-width: 160px;">
-                <label for="tut-quick-admin-pw" style="font-size: 12px;">New System Admin Password (user: <code>admin</code>)</label>
-                <input id="tut-quick-admin-pw" type="password" placeholder="Choose a password (min 6 chars)" />
+                <label for="tut-quick-admin-pw" style="font-size: 12px;">New System Admin Password (user: <code>admin</code>, min 8 chars)</label>
+                <input id="tut-quick-admin-pw" type="password" placeholder="Choose a password (min 8 chars)" />
               </div>
               <button type="button" class="btn btn-ghost btn-sm" id="tut-provision-only-btn">
                 Quick-Create DB
@@ -1159,8 +1159,8 @@ async function refreshAuthAndTutorial() {
         document.getElementById('tut-open-wizard-btn')?.addEventListener('click', () => navigateFrame('/systems/new'));
         document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
           const pw = document.getElementById('tut-quick-admin-pw')?.value.trim() || '';
-          if (pw.length < 6) {
-            showToast('Enter a password of at least 6 characters for the new system\'s admin account.', 'err');
+          if (pw.length < 8) {
+            showToast('Enter a password of at least 8 characters for the new system\'s admin account.', 'err');
             return;
           }
           try {
