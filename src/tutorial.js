@@ -41,7 +41,50 @@ export function createTutorial(db, ledger, auth) {
   `);
 
   function getProgressRow(userId) {
-    const row = selectProgress.get(Number(userId), MAZO_TUTORIAL_KEY);
+    let row = selectProgress.get(Number(userId), MAZO_TUTORIAL_KEY);
+    // In Database-Per-System mode, if IT Admin ran Setup Steps 0.1–0.4 and now Matthew signs in,
+    // seamlessly inherit the existing tutorial progress row in this dedicated tutorial DB!
+    if (!row) {
+      const existingAny = db
+        .prepare(
+          `SELECT ledger_id AS ledgerId, current_step_index AS currentStepIndex,
+                  completed_steps_json AS completedStepsJson, step_entries_json AS stepEntriesJson,
+                  passed_quizzes_json AS passedQuizzesJson
+           FROM tutorial_progress
+           WHERE tutorial_key = ?
+           ORDER BY updated_at DESC
+           LIMIT 1`
+        )
+        .get(MAZO_TUTORIAL_KEY);
+      if (existingAny) {
+        const ledgerRow = db
+          .prepare('SELECT id, name FROM ledgers WHERE id = ?')
+          .get(Number(existingAny.ledgerId));
+        const totalLedgers = db.prepare('SELECT COUNT(*) AS cnt FROM ledgers').get()?.cnt || 0;
+        if (
+          ledgerRow &&
+          totalLedgers === 1 &&
+          /mazo\s*resells|^tutorial:/i.test(String(ledgerRow.name || ''))
+        ) {
+          db.prepare(
+            `INSERT INTO tutorial_progress (
+              user_id, tutorial_key, ledger_id, current_step_index,
+              completed_steps_json, step_entries_json, passed_quizzes_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            Number(userId),
+            MAZO_TUTORIAL_KEY,
+            Number(existingAny.ledgerId),
+            Number(existingAny.currentStepIndex || 0),
+            existingAny.completedStepsJson || '[]',
+            existingAny.stepEntriesJson || '{}',
+            existingAny.passedQuizzesJson || '[]',
+            utcNowIso()
+          );
+          row = selectProgress.get(Number(userId), MAZO_TUTORIAL_KEY);
+        }
+      }
+    }
     if (!row) return null;
     const ledgerExists = db.prepare('SELECT id FROM ledgers WHERE id = ?').get(Number(row.ledgerId));
     if (!ledgerExists) {

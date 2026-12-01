@@ -426,7 +426,7 @@ function renderSignedOutSetupStage() {
       <ol class="tut-setup-checklist">
         <li>In the right pane, make sure the <strong>Bookkeeping System</strong> tab is selected at the top of the sign-in card.</li>
         <li>Select <strong>${escapeHtml(existingMazoSystem.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
-        <li>Enter the <strong>local System Admin username &amp; password</strong> you set when creating the system, then click <strong>Sign In to System</strong>!</li>
+        <li>Sign in with your <strong>local System Admin</strong> credentials — or as <strong>Matthew</strong> (<code>matthew</code> / <code>mazoresells</code>) if you already created his account in Step 0.4!</li>
       </ol>
       <div class="actions">
         <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
@@ -510,9 +510,28 @@ function renderSetupStage() {
   }
 
   const isAdmin = currentUser?.role === 'admin';
+  const isMatthew = String(currentUser?.username || '').toLowerCase() === 'matthew';
   const needsAdminNote =
     activeSetup.requiresAdmin && !isAdmin
       ? `<p class="muted" style="font-size: 12.5px; margin: 8px 0 0 0;">Note: You are signed in as <strong>${escapeHtml(currentUser?.roleName || currentUser?.role)}</strong>. You can skip this admin step to continue straight to Month 1.</p>`
+      : '';
+
+  const handoverToMatthewBox =
+    activeSetup.id === '0.5' && !isMatthew
+      ? `
+      <div class="tut-concept-box" style="margin-bottom: 12px; border-left: 3px solid var(--primary);">
+        <div class="tut-box-label">Hand Over the Keys to Matthew (Business Owner)</div>
+        <p style="margin: 0 0 8px 0; font-size: 13px;">
+          You are still signed in as <strong>${escapeHtml(currentUser?.username || 'admin')}</strong>. To step into Matthew's shoes as <strong>Business Owner</strong>, sign out of Admin and sign back in under <strong>Bookkeeping System → Mazo Resells</strong> using:
+        </p>
+        <p style="margin: 0 0 10px 0; font-size: 13px;">
+          <strong>Username:</strong> <code>matthew</code> &nbsp;·&nbsp; <strong>Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose)</em>
+        </p>
+        <button type="button" class="btn btn-primary btn-sm" id="tut-switch-to-matthew-btn">
+          Sign Out of Admin &rarr; Sign In as Matthew
+        </button>
+      </div>
+    `
       : '';
 
   const setupDoneSet = new Set(steps.filter((s) => s.completed).map((s) => s.id));
@@ -524,6 +543,8 @@ function renderSetupStage() {
         <h3 style="margin: 4px 0 0 0;">${escapeHtml(activeSetup.title)}</h3>
       </div>
     </div>
+
+    ${handoverToMatthewBox}
 
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
@@ -1381,6 +1402,18 @@ els.affectedStrip?.addEventListener('click', (e) => {
 els.stageCard?.addEventListener('click', async (e) => {
   if (e.target.closest('#tut-check-login-btn')) {
     await refreshAuthAndTutorial();
+    return;
+  }
+
+  if (e.target.closest('#tut-switch-to-matthew-btn')) {
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+      navigateFrame('/');
+      await refreshAuthAndTutorial();
+      showToast('Signed out of Admin! Sign in as matthew (password: mazoresells) on the right.', 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
     return;
   }
 
