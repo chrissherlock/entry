@@ -34,6 +34,7 @@ import { createAssets } from './assets.js';
 import { createPayables } from './payables.js';
 import { createReceivables } from './receivables.js';
 import { createEnterprise } from './enterprise.js';
+import { createTutorial } from './tutorial.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -53,6 +54,7 @@ export function createApp(db) {
   const enterprise = createEnterprise(db, ledger, payables, receivables);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
+  const tutorial = createTutorial(db, ledger, auth);
 
   const defaultJsonParser = express.json();
   app.use((req, res, next) => {
@@ -2194,10 +2196,61 @@ export function createApp(db) {
     });
   });
 
+  /* ---------------- Interactive Tutorial Routes (Mazo Resells Year 1) ---------------- */
+
+  app.get('/api/tutorial/mazo/state', requireAuth, (req, res) => {
+    res.json({ tutorial: tutorial.getTutorialState(req.user) });
+  });
+
+  app.post('/api/tutorial/mazo/start', requireAuth, (req, res) => {
+    const tutState = tutorial.startOrResume(req.user);
+    const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    res.json({
+      tutorial: tutState,
+      state: buildStatePayload(tutState.ledgerId, refreshedUser),
+    });
+  });
+
+  app.post('/api/tutorial/mazo/post-step', requireAuth, (req, res) => {
+    const result = tutorial.postStep(req.user, req.body ?? {});
+    const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    res.json({
+      ...result,
+      state: buildStatePayload(result.tutorial.ledgerId, refreshedUser),
+    });
+  });
+
+  app.post('/api/tutorial/mazo/quiz', requireAuth, (req, res) => {
+    const result = tutorial.submitQuiz(req.user, req.body ?? {});
+    res.json(result);
+  });
+
+  app.post('/api/tutorial/mazo/replay-month', requireAuth, (req, res) => {
+    const tutState = tutorial.replayFromMonth(req.user, req.body?.month);
+    const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    res.json({
+      tutorial: tutState,
+      state: buildStatePayload(tutState.ledgerId, refreshedUser),
+    });
+  });
+
+  app.post('/api/tutorial/mazo/reset', requireAuth, (req, res) => {
+    const tutState = tutorial.resetTutorial(req.user);
+    const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    res.json({
+      tutorial: tutState,
+      state: buildStatePayload(tutState.ledgerId, refreshedUser),
+    });
+  });
+
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, _req, res, _next) => {
     if (err instanceof LedgerError) {
-      res.status(err.status).json({ error: err.message });
+      const payload = { error: err.message };
+      if (Array.isArray(err.validationErrors)) {
+        payload.validationErrors = err.validationErrors;
+      }
+      res.status(err.status).json(payload);
       return;
     }
     if (err?.type === 'entity.parse.failed') {

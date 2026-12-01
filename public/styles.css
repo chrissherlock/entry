@@ -2363,3 +2363,524 @@ select:disabled {
   width: 15px;
   height: 15px;
 }
+
+/* ---------------- Interactive Tutorial: Mazo Resells (Year 1) ---------------- */
+
+.tutorial-toggle-btn {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.tutorial-toggle-btn:hover,
+.tutorial-toggle-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.tutorial-dock {
+  background: var(--surface, #ffffff);
+  border: 2px solid #93c5fd;
+  border-radius: 14px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
+}
+
+.tutorial-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tutorial-dock-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tutorial-badge-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tutorial-dock-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.tutorial-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tut-badges-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tut-quarter-badge {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle, #f8fafc);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tut-quarter-badge.earned {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.tut-replay-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tut-mini-select {
+  height: 30px;
+  line-height: 28px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+}
+
+.tut-progress-bar-track {
+  height: 6px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+
+.tut-progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #10b981);
+  transition: width 0.25s ease;
+}
+
+.tut-month-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.tut-month-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 48px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle, #f8fafc);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.tut-month-pill.done {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.tut-month-pill.current {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.tut-month-pill.viewing {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+}
+
+.tut-month-pill.locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tut-month-num {
+  font-weight: 700;
+}
+
+.tut-month-cal {
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.tut-quiz-pill {
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px dashed #cbd5e1;
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tut-quiz-pill.pending {
+  border-style: solid;
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tut-quiz-pill.passed {
+  border-style: solid;
+  border-color: #10b981;
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.tut-quiz-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tut-affected-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #fefce8;
+  border: 1px solid #fde047;
+}
+
+.tut-affected-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #854d0e;
+}
+
+.tut-affected-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tut-affected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid #facc15;
+  background: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.tut-affected-chip:hover {
+  background: #fef9c3;
+}
+
+.tut-stage-card {
+  background: var(--surface-subtle, #f8fafc);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+.tut-month-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.tut-month-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tut-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.tut-story-box,
+.tut-concept-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.tut-story-box {
+  background: #ffffff;
+  border: 1px solid var(--border);
+}
+
+.tut-concept-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.tut-box-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.tut-concept-box .tut-box-label {
+  color: #1d4ed8;
+}
+
+.tut-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.tut-manual-box {
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+}
+
+.tut-hint-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.tut-validation-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.tut-validation-box ul {
+  margin: 6px 0 0 0;
+  padding-left: 18px;
+}
+
+.tut-mini-steps-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tut-mini-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.tut-mini-step.done {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.tut-mini-step.current {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1e40af;
+  font-weight: 700;
+}
+
+.tut-mini-step-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+}
+
+.tut-quiz-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+}
+
+.tut-yearend-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+}
+
+/* Highlight newly updated accounts in Chart of Accounts, Trial Balance & Financial Statements */
+tr.tutorial-highlight td {
+  background: #fef9c3 !important;
+  transition: background 0.35s ease;
+}
+
+/* Quarter Quiz Modal */
+.tutorial-quiz-modal {
+  max-width: 640px;
+  width: 92vw;
+}
+
+.tut-quiz-question {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0 0 14px 0;
+}
+
+.tut-quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tut-quiz-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 13.5px;
+  line-height: 1.45;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.tut-quiz-option:hover {
+  border-color: var(--primary);
+  background: #f8fafc;
+}
+
+.tut-quiz-option.is-correct {
+  border-color: #10b981;
+  background: #ecfdf5;
+}
+
+.tut-quiz-option.is-wrong {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+
+.tut-quiz-opt-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: var(--primary);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tut-quiz-feedback {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.tut-quiz-feedback.ok {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.tut-quiz-feedback.err {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+/* Year 1 Financial Scorecard */
+.tut-scorecard {
+  background: #ffffff;
+  border: 1px solid #bbf7d0;
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+.tut-scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.tut-score-box {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--surface-subtle, #f8fafc);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tut-score-highlight {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}

@@ -91,6 +91,14 @@
               <span id="user-name" class="user-name"></span>
               <span id="user-tz" class="tz-pill"></span>
             </a>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm tutorial-toggle-btn"
+              id="tutorial-toggle-btn"
+              title="Launch Interactive Tutorial: Mazo Resells (Year 1)"
+            >
+              Tutorial
+            </button>
             <a href="/manual" class="icon-btn" id="manual-btn" aria-label="User Manual &amp; Accountancy Guide" title="User Manual &amp; Accountancy Guide">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" />
@@ -115,6 +123,53 @@
     </header>
 
     <main class="container">
+      <!-- Interactive Tutorial Dock (Mazo Resells Year 1) -->
+      <section id="tutorial-dock" class="tutorial-dock hidden" aria-label="Interactive Tutorial: Mazo Resells (Year 1)">
+        <div class="tutorial-dock-head">
+          <div class="tutorial-dock-title-wrap">
+            <span class="tutorial-badge-tag">Interactive Tutorial</span>
+            <h2 class="tutorial-dock-title">Mazo Resells — Year 1 (AUD)</h2>
+            <span id="tut-progress-text" class="code muted">0 / 48 steps</span>
+          </div>
+          <div class="tutorial-dock-actions">
+            <div id="tut-badges-strip" class="tut-badges-strip"></div>
+            <div class="tut-replay-wrap">
+              <label for="tut-replay-month" class="sr-only">Replay from month</label>
+              <select id="tut-replay-month" class="tut-mini-select" title="Replay from selected month">
+                <option value="1">M1 (Jul)</option>
+                <option value="2">M2 (Aug)</option>
+                <option value="3">M3 (Sep)</option>
+                <option value="4">M4 (Oct)</option>
+                <option value="5">M5 (Nov)</option>
+                <option value="6">M6 (Dec)</option>
+                <option value="7">M7 (Jan)</option>
+                <option value="8">M8 (Feb)</option>
+                <option value="9">M9 (Mar)</option>
+                <option value="10">M10 (Apr)</option>
+                <option value="11">M11 (May)</option>
+                <option value="12">M12 (Jun)</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-sm" id="tut-replay-btn">Replay</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-reset-btn">Reset</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-collapse-btn">Collapse</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-exit-btn">Exit</button>
+          </div>
+        </div>
+
+        <div class="tut-progress-bar-track">
+          <div id="tut-progress-bar-fill" class="tut-progress-bar-fill" style="width: 0%;"></div>
+        </div>
+
+        <div id="tut-body-wrap">
+          <div id="tut-month-stepper" class="tut-month-stepper" role="tablist" aria-label="12-Month Curriculum"></div>
+
+          <div id="tut-affected-strip" class="tut-affected-strip hidden"></div>
+
+          <div id="tut-stage-card" class="tut-stage-card"></div>
+        </div>
+      </section>
+
       <!-- Accounting Equation Summary -->
       <section class="summary-grid" aria-label="Accounting summary">
         <article class="stat-card">
@@ -2955,6 +3010,26 @@
     </dialog>
 
 
+
+    <!-- Tutorial Quarter Quiz Checkpoint Modal -->
+    <dialog id="tutorial-quiz-dialog" class="modal tutorial-quiz-modal" aria-labelledby="tut-quiz-heading">
+      <div class="modal-head">
+        <div>
+          <span id="tut-quiz-quarter-pill" class="tutorial-badge-tag">Quarter 1 Checkpoint</span>
+          <h2 id="tut-quiz-heading" style="margin: 6px 0 0 0;">Quarter Quiz</h2>
+        </div>
+        <button type="button" class="modal-close" id="close-tut-quiz-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="tut-quiz-body">
+        <p id="tut-quiz-question" class="tut-quiz-question"></p>
+        <div id="tut-quiz-options" class="tut-quiz-options"></div>
+        <div id="tut-quiz-feedback" class="tut-quiz-feedback hidden"></div>
+        <div class="actions" style="margin-top: 16px;">
+          <button type="button" class="btn btn-primary" id="tut-quiz-submit-btn">Check Answer</button>
+          <button type="button" class="btn btn-primary hidden" id="tut-quiz-continue-btn">Continue to Next Quarter &rarr;</button>
+        </div>
+      </div>
+    </dialog>
 
     </div>
 

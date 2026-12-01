@@ -1994,6 +1994,21 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   ensurePhase9ReceivablesSchema(db);
   ensurePhase10EnterpriseModulesSchema(db);
   ensureAttachmentsTable(db, attachmentsDir);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tutorial_progress (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tutorial_key TEXT NOT NULL DEFAULT 'mazo_resells_y1',
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      current_step_index INTEGER NOT NULL DEFAULT 0,
+      completed_steps_json TEXT NOT NULL DEFAULT '[]',
+      step_entries_json TEXT NOT NULL DEFAULT '{}',
+      passed_quizzes_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (user_id, tutorial_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tutorial_progress_user ON tutorial_progress(user_id, tutorial_key);
+  `);
 
   const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
   if (Number(ledgerCount.count) === 0) {

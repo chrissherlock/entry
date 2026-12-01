@@ -15,6 +15,7 @@ import { initAssetsUI } from '/assets.js';
 import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
+import { initTutorialUI } from '/tutorial.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -289,6 +290,7 @@ let activeAccountLedgerData = null;
 let queuedReceiptFiles = [];
 let pendingAttachEntryId = null;
 let viewingAttachment = null;
+let tutorialUI = null;
 
 function userTimezone() {
   return state.user?.timezone || 'UTC';
@@ -1753,6 +1755,9 @@ function renderAccountsTable() {
     const rowClasses = [];
     if (hasChildren) rowClasses.push('acc-parent-row');
     if (isArchived) rowClasses.push('acc-archived-row');
+    if (tutorialUI?.getHighlightedAccountIds().has(acc.id)) {
+      rowClasses.push('tutorial-highlight');
+    }
 
     return `
       <tr class="${rowClasses.join(' ')}">
@@ -2278,6 +2283,16 @@ function renderSystemControls() {
     .join('');
 }
 
+function applyTutorialReportHighlights(highlightedSet) {
+  const set = highlightedSet || tutorialUI?.getHighlightedAccountIds() || new Set();
+  for (const el of document.querySelectorAll('#panel-reports [data-view-account-ledger]')) {
+    const tr = el.closest('tr');
+    if (!tr) continue;
+    const id = Number(el.dataset.viewAccountLedger);
+    tr.classList.toggle('tutorial-highlight', set.has(id));
+  }
+}
+
 function renderAll() {
   if (state.user) {
     renderUserControls();
@@ -2291,6 +2306,7 @@ function renderAll() {
   renderAccountsTable();
   renderJournalLedger();
   recurringUI?.updateDueBadge();
+  applyTutorialReportHighlights();
 }
 
 async function loadState(requestedLedgerId) {
@@ -2314,6 +2330,7 @@ async function loadState(requestedLedgerId) {
   resetLocalFormsForSystemSwitch();
   syncDraftsFromServer();
   renderAll();
+  await tutorialUI?.syncOnStateLoaded();
 }
 
 /* ---------------- Event Listeners ---------------- */
@@ -2379,6 +2396,57 @@ const recurringUI = initRecurringAndAdjustingUI({
   todayISO,
   showToast,
   buildGroupedAccountOptions,
+});
+
+tutorialUI = initTutorialUI({
+  getState: () => state,
+  setState: (next) => {
+    state = next;
+    persistActiveLedger(state.activeLedger?.id);
+    syncDraftsFromServer();
+  },
+  renderAll,
+  api,
+  formatCents,
+  escapeHtml,
+  showToast,
+  activateTab,
+  setTxMode,
+  prepareCustomJournalForm: ({ entryDate, description, lineCount }) => {
+    els.customDate.value = entryDate || todayISO();
+    els.customDescription.value = description || '';
+    const count = Math.max(2, Number(lineCount || 2));
+    customLines = Array.from({ length: count }, () => ({
+      accountId: '',
+      memo: '',
+      debit: '',
+      credit: '',
+    }));
+    renderCustomLines();
+  },
+  getCustomJournalLines: () => {
+    const out = [];
+    for (const raw of customLines) {
+      const hasAnyValue =
+        raw.accountId || raw.debit.trim() || raw.credit.trim() || raw.memo.trim();
+      if (!hasAnyValue) continue;
+      const dr = parseInputToCents(raw.debit);
+      const cr = parseInputToCents(raw.credit);
+      out.push({
+        accountId: Number(raw.accountId),
+        debitCents: dr.valid ? dr.cents : 0,
+        creditCents: cr.valid ? cr.cents : 0,
+        memo: raw.memo.trim(),
+      });
+    }
+    return out;
+  },
+  openAccountLedger,
+  loadState,
+  onHighlightedAccountsChanged: (ids) => {
+    renderAccountsTable();
+    applyTutorialReportHighlights(ids);
+  },
 });
 
 // Tab switching
@@ -2800,6 +2868,11 @@ els.customTxForm.addEventListener('submit', async (e) => {
       creditCents: cr.cents,
       memo: raw.memo.trim(),
     });
+  }
+
+  if (tutorialUI?.isTryItYourselfActive()) {
+    await tutorialUI.handleManualJournalSubmit(lines);
+    return;
   }
 
   try {
