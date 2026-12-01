@@ -802,6 +802,13 @@ els.createBtn.addEventListener('click', async () => {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage({ type: 'ENTRY_SYSTEM_CREATED' }, window.location.origin);
+        } catch {
+          // ignore
+        }
+      }
       window.location.assign('/systems');
       return;
     }

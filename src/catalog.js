@@ -956,7 +956,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         fiscalYearEnd: ledgerMeta.fiscalYearEnd,
         description: ledgerMeta.description,
         isArchived: false,
-        isTutorial,
+        isTutorial: Boolean(isTutorial) || /mazo\s*resells|^tutorial:/i.test(cleanName),
       });
 
       ctx.system = registered;

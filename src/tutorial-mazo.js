@@ -24,47 +24,47 @@ export const MAZO_BACKGROUND = {
 export const MAZO_SETUP_STEPS = [
   {
     id: '0.1',
-    title: 'Catalog Admin: Create the "Mazo Resells" System Database',
-    targetUrl: '/systems',
+    title: 'Sign In as Catalog Administrator',
+    targetUrl: '/',
     requiresAdmin: false,
     story:
-      'In Entry\'s Database-Per-System architecture, every business lives in its own isolated SQLite database. First, sign in as the Catalog Administrator ("System Administration Only") to provision a dedicated database (tutorial-mazo-resells.db) for Mazo Resells, then sign into that system.',
+      'In Entry\'s Database-Per-System architecture, every business lives in its own isolated SQLite database. First, sign in as the Catalog Administrator ("System Administration Only") to manage databases.',
     concept:
       'The Catalog Administrator (catalog.db) manages creating, backing up, archiving, and deleting isolated business databases without mixing credentials with individual company books.',
-    actionLabel: 'Continue (Signed Into Mazo Resells)',
+    actionLabel: 'Continue',
     instructions: [
-      'On the login screen, enter your Catalog Administrator credentials and click "System Administration Only (Manage Systems)".',
-      'Create and provision the isolated "Tutorial: Mazo Resells (Year 1)" database, then sign into it to continue to Step 0.2.',
+      'On the login screen, enter your Catalog Administrator username & password.',
+      'Click "System Administration Only (Manage Systems)" to enter the Catalog Admin console.',
     ],
   },
   {
     id: '0.2',
-    title: 'Configure Australian Regional Settings',
+    title: 'Create the "Mazo Resells" System Database & Configure AU Defaults',
     targetUrl: '/settings#system',
     requiresAdmin: true,
     story:
-      'Mazo Resells operates in Australia: prices are in AUD, dates are DD/MM/YYYY, and transactions are timestamped in Australian time (Australia/Sydney). Setting System Defaults ensures every user in Mazo Resells inherits Australian standards automatically.',
+      'As Catalog Admin, create a dedicated database for Mazo Resells (AUD · Accrual · FY 1 Jul 2026 – 30 Jun 2027) and set its own System Admin password — then configure Australian regional defaults (AU, AUD, en-AU, Australia/Sydney).',
     concept:
-      'Entry stores all timestamps in UTC internally and formats them using System or User regional settings. Configuring Australia (AU), AUD, en-AU, and Australia/Sydney once keeps every report, receipt, and audit log consistent.',
+      'Each bookkeeping system database has its own independent users and passwords (creating a new system never changes your Catalog Admin password!).',
     actionLabel: 'Auto-Configure Australia Defaults',
     instructions: [
-      'In the right pane (Settings → System), select Country: Australia (AU).',
-      'Confirm Timezone (Australia/Sydney), Locale (en-AU), Date Format (DD/MM/YYYY), and Default Currency (AUD), then click Save — or click Auto-Configure below.',
+      'In Settings → System on the right, confirm Country: Australia (AU), Timezone: Australia/Sydney, Locale: en-AU, Date Format: DD/MM/YYYY, and Currency: AUD.',
+      'Click Save on the right — or click Auto-Configure below.',
     ],
   },
   {
     id: '0.3',
-    title: 'Verify Isolated System & Fiscal Year (AUD · Accrual)',
+    title: 'Sign Out of Catalog Admin & Verify Mazo Resells System',
     targetUrl: '/?tab=operations',
     requiresAdmin: true,
     story:
-      'Now that Mazo Resells is running in its own isolated database (tutorial-mazo-resells.db), let\'s confirm its accounting basis (Accrual), currency (AUD), and Australian Financial Year (1 July 2026 – 30 June 2027).',
+      'Catalog Admin only manages databases — it cannot post transactions inside a business. After signing out of Catalog Admin and signing into Mazo Resells with the System Admin password you chose, let\'s verify the system is ready.',
     concept:
-      'Accrual accounting records income when earned and expenses when incurred (not just when cash moves). Keeping Mazo Resells in its own database isolates its Chart of Accounts, GST, attachments, and Financial Statements from your real books.',
+      'Database-Per-System isolation ensures Mazo Resells has its own Chart of Accounts, GST, attachments, and Financial Statements completely separate from your real books.',
     actionLabel: 'Verify Mazo Resells System Settings',
     instructions: [
-      'Check the active system badge in the top bar ("Tutorial: Mazo Resells (Year 1) (AUD)") and review Fiscal Periods in Operations.',
-      'Click "Verify Mazo Resells System Settings" below to confirm the tutorial database is ready.',
+      'Check the active system badge in the top bar (showing your Mazo Resells system & AUD).',
+      'Click "Verify Mazo Resells System Settings" below to continue to the Australian Chart of Accounts.',
     ],
   },
   {

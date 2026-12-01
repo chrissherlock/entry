@@ -918,65 +918,134 @@ async function refreshAuthAndTutorial() {
       tutorial = null;
       els.controlsBar?.classList.add('hidden');
       renderMonthStepper();
-      els.progressText.textContent = 'Setup 0.1 · Catalog Admin';
+
+      let existingMazo = null;
+      try {
+        const sysList = await api('/api/catalog/systems');
+        existingMazo = (sysList.systems || []).find(
+          (s) => !s.isArchived && (s.isTutorial || /mazo\s*resells/i.test(s.name))
+        );
+      } catch {
+        // ignore
+      }
+
+      if (!existingMazo) {
+        // Step 0.2: Walk the user through creating the isolated Mazo Resells database in /systems/new!
+        els.progressText.textContent = 'Setup 0.2 · Create Tutorial DB';
+        const framePath = els.appFrame?.contentWindow?.location?.pathname || '';
+        if (framePath !== '/systems/new') {
+          navigateFrame('/systems/new');
+        }
+        els.stageCard.innerHTML = `
+          <div class="tut-month-header">
+            <div>
+              <span class="tut-month-kicker">Setup · Step 0.2 of 5 · Catalog Administrator</span>
+              <h3 style="margin: 4px 0 0 0;">Create the "Mazo Resells" System Database</h3>
+            </div>
+          </div>
+          <div class="tut-story-box" style="margin-bottom: 12px;">
+            <div class="tut-box-label">Walk Through the New System Wizard</div>
+            <p style="margin: 0;">
+              You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Use the <strong>New Bookkeeping System Wizard</strong> in the right pane to create Matthew's isolated database:
+            </p>
+          </div>
+          <ol class="tut-setup-checklist">
+            <li><strong>Name:</strong> <code>Tutorial: Mazo Resells (Year 1)</code> (or <code>Mazo Resells</code>)</li>
+            <li><strong>Currency:</strong> <code>AUD</code> · <strong>Method:</strong> <code>Accrual</code> · <strong>Fiscal Year:</strong> <code>2026-07-01</code> to <code>2027-06-30</code></li>
+            <li><strong>System Admin Account:</strong> Choose a username (e.g. <code>admin</code>) and <strong>your own password</strong> for this new system. <em>(Each database has its own independent users — this does NOT change your Catalog Admin password!)</em></li>
+            <li>Click <strong>Create Bookkeeping System</strong> in the right pane — this tutorial will automatically advance to Step 0.3!</li>
+          </ol>
+          <div class="actions" style="flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="tut-check-created-btn">
+              I Created It — Check Now
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-open-wizard-btn">
+              Open /systems/new Wizard
+            </button>
+          </div>
+          <details style="margin-top: 12px; font-size: 13px;">
+            <summary class="muted" style="cursor: pointer;">Or quick-provision with a chosen System Admin password</summary>
+            <div style="margin-top: 10px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+              <div class="field" style="margin: 0; flex: 1; min-width: 160px;">
+                <label for="tut-quick-admin-pw" style="font-size: 12px;">New System Admin Password (user: <code>admin</code>)</label>
+                <input id="tut-quick-admin-pw" type="password" placeholder="Choose a password (min 6 chars)" />
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="tut-provision-only-btn">
+                Quick-Create DB
+              </button>
+            </div>
+          </details>
+        `;
+        document.getElementById('tut-check-created-btn')?.addEventListener('click', () => refreshAuthAndTutorial());
+        document.getElementById('tut-open-wizard-btn')?.addEventListener('click', () => navigateFrame('/systems/new'));
+        document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
+          const pw = document.getElementById('tut-quick-admin-pw')?.value.trim() || '';
+          if (pw.length < 6) {
+            showToast('Enter a password of at least 6 characters for the new system\'s admin account.', 'err');
+            return;
+          }
+          try {
+            await api('/api/catalog/tutorial/provision', {
+              method: 'POST',
+              body: JSON.stringify({ adminUsername: 'admin', adminPassword: pw }),
+            });
+            showToast('Created tutorial-mazo-resells.db! Now sign out of Catalog Admin and sign into Mazo Resells.', 'ok');
+            navigateFrame('/systems');
+            await refreshAuthAndTutorial();
+          } catch (err) {
+            showToast(err.message, 'err');
+          }
+        });
+        return;
+      }
+
+      // Step 0.3: System exists, still signed in as Catalog Admin -> explicitly instruct to SIGN OUT and log into Mazo Resells!
+      els.progressText.textContent = 'Setup 0.3 · Sign Out & Log In';
       els.stageCard.innerHTML = `
         <div class="tut-month-header">
           <div>
-            <span class="tut-month-kicker">Setup · Step 0.1 of 5 · Catalog Administrator</span>
-            <h3 style="margin: 4px 0 0 0;">Create the Isolated "Mazo Resells" System Database</h3>
+            <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Switch From Catalog Admin</span>
+            <h3 style="margin: 4px 0 0 0;">Sign Out of Catalog Admin &amp; Sign Into "${escapeHtml(existingMazo.name)}"</h3>
           </div>
         </div>
         <div class="tut-story-box" style="margin-bottom: 12px;">
-          <div class="tut-box-label">Database-Per-System Isolation</div>
+          <div class="tut-box-label">Database Ready (${escapeHtml(existingMazo.dbFilename || '')})</div>
           <p style="margin: 0;">
-            You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Click below to create a dedicated, isolated SQLite database (<code>tutorial-mazo-resells.db</code>) configured for <strong>AUD</strong>, <strong>Accrual</strong>, <strong>FY 1 Jul 2026 – 30 Jun 2027</strong>, and all 44 Australian accounts — then automatically enter Mazo Resells to continue Setup Step 0.2!
+            Great! Your isolated database <strong>${escapeHtml(existingMazo.name)}</strong> is created and listed in Catalog Admin. Because the Catalog Administrator only manages databases (and cannot post transactions inside a business), you now need to <strong>sign out of Catalog Admin</strong> and sign into <strong>${escapeHtml(existingMazo.name)}</strong>.
           </p>
         </div>
+        <ol class="tut-setup-checklist">
+          <li>Click <strong>Sign Out</strong> in the top-right of the Catalog Admin console (or click the button below).</li>
+          <li>On the Sign In screen, pick <strong>${escapeHtml(existingMazo.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
+          <li>Sign in with the <strong>System Admin username &amp; password</strong> you chose when creating the system!</li>
+        </ol>
         <div class="actions" style="flex-wrap: wrap;">
-          <button type="button" class="btn btn-primary btn-sm" id="tut-provision-enter-btn">
-            Create &amp; Enter Mazo Resells Tutorial &rarr;
+          <button type="button" class="btn btn-primary btn-sm" id="tut-catalog-signout-btn">
+            Sign Out of Catalog Admin &rarr;
           </button>
-          <button type="button" class="btn btn-ghost btn-sm" id="tut-provision-only-btn">
-            Create DB Only (Stay in /systems)
+          <button type="button" class="btn btn-ghost btn-sm" id="tut-check-signin-btn">
+            I Signed In — Check Now
           </button>
         </div>
       `;
-      document.getElementById('tut-provision-enter-btn')?.addEventListener('click', async () => {
-        const btn = document.getElementById('tut-provision-enter-btn');
-        if (btn) btn.disabled = true;
+      document.getElementById('tut-catalog-signout-btn')?.addEventListener('click', async () => {
         try {
-          await api('/api/catalog/tutorial/provision', {
-            method: 'POST',
-            body: JSON.stringify({ autoSignIn: true }),
-          });
-          showToast('Created tutorial-mazo-resells.db and signed into Mazo Resells!', 'ok');
-          navigateFrame('/settings#system');
+          await api('/api/auth/logout', { method: 'POST' });
+          navigateFrame('/');
           await refreshAuthAndTutorial();
         } catch (err) {
           showToast(err.message, 'err');
-          if (btn) btn.disabled = false;
         }
       });
-      document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
-        try {
-          await api('/api/catalog/tutorial/provision', {
-            method: 'POST',
-            body: JSON.stringify({ autoSignIn: false }),
-          });
-          showToast(
-            'Created tutorial-mazo-resells.db! You can inspect it in /systems, then sign out and sign into "Tutorial: Mazo Resells (Year 1)" (admin / admin).',
-            'ok'
-          );
-          navigateFrame('/systems');
-        } catch (err) {
-          showToast(err.message, 'err');
-        }
-      });
+      document.getElementById('tut-check-signin-btn')?.addEventListener('click', () => refreshAuthAndTutorial());
       return;
     }
 
     // In Database-Per-System mode, never pollute a user's real business DB with tutorial entries!
-    if (me.multiDb && me.mode === 'system' && me.system && !me.system.isTutorial) {
+    const isMazoSystem = Boolean(
+      me.system?.isTutorial || /mazo\s*resells/i.test(String(me.system?.name || ''))
+    );
+    if (me.multiDb && me.mode === 'system' && me.system && !isMazoSystem) {
       currentUser = me.user;
       tutorial = null;
       els.controlsBar?.classList.add('hidden');
@@ -1086,7 +1155,7 @@ window.addEventListener('mouseup', () => {
 window.addEventListener('message', (event) => {
   if (event.origin !== window.location.origin) return;
   const msg = event.data || {};
-  if (msg.type === 'ENTRY_AUTH_CHANGED') {
+  if (msg.type === 'ENTRY_AUTH_CHANGED' || msg.type === 'ENTRY_SYSTEM_CREATED') {
     refreshAuthAndTutorial();
   } else if (msg.type === 'ENTRY_MANUAL_JOURNAL_SUBMIT') {
     if (actionMode === 'manual' && viewingPhase !== 'setup') {

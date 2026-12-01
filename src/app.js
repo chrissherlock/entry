@@ -579,9 +579,14 @@ export function createApp(dbOrCatalog) {
     });
   });
 
-  // Catalog Admin helper to provision (or open) the dedicated Mazo Resells Tutorial DB
+  // Catalog Admin helper to provision (or unarchive) the dedicated Mazo Resells Tutorial DB
+  // Never silently switches the active session — the user explicitly signs out of Catalog Admin
+  // and signs into the new tutorial system with the System Admin credentials they chose.
   app.post('/api/catalog/tutorial/provision', requireCatalogAuth, (req, res) => {
+    const adminUsername = String(req.body?.adminUsername || 'admin').trim() || 'admin';
+    const adminPassword = String(req.body?.adminPassword || '').trim();
     let sys = catalog.getSystemBySlug('tutorial-mazo-resells');
+    let created = false;
     if (!sys) {
       sys = catalog.createSystem(
         {
@@ -592,28 +597,24 @@ export function createApp(dbOrCatalog) {
           accountingMethod: 'accrual',
           description: 'Interactive 12-Month Accounting Tutorial — Mazo Resells',
           accounts: MAZO_ACCOUNTS,
+          adminUsername,
+          adminPassword: adminPassword || undefined,
           isTutorial: true,
         },
         req.catalogUser.username
       );
+      created = true;
     } else if (sys.isArchived) {
       sys = catalog.setSystemArchived(sys.id, false, req.catalogUser.username);
     }
     const ctx = catalog.getSystemContext(sys.slug);
     const adminUser = ctx.auth.listUsers().find((u) => u.role === 'admin') || ctx.auth.listUsers()[0];
     ctx.tutorial.startOrResume(adminUser);
-    ctx.tutorial.completeSetupStep(adminUser, { stepId: '0.1' });
-
-    let signedIn = false;
-    if (req.body?.autoSignIn && adminUser) {
-      const session = ctx.auth.createSession(adminUser.id);
-      setSessionCookie(req, res, `sys.${sys.slug}.${session.token}`);
-      signedIn = true;
-    }
 
     res.json({
       ok: true,
-      signedIn,
+      created,
+      adminUsername: adminUser?.username || adminUsername,
       system: sys,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
     });

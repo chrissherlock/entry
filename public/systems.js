@@ -384,6 +384,13 @@ els.logoutBtn?.addEventListener('click', async () => {
   try {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } finally {
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({ type: 'ENTRY_AUTH_CHANGED' }, window.location.origin);
+      } catch {
+        // ignore
+      }
+    }
     window.location.replace('/');
   }
 });
