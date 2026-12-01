@@ -88,6 +88,7 @@ const els = {
   authForm: document.getElementById('auth-form'),
   authUsername: document.getElementById('auth-username'),
   authPassword: document.getElementById('auth-password'),
+  authSystem: document.getElementById('auth-system'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
   defaultPasswordBanner: document.getElementById('default-password-banner'),
@@ -362,6 +363,32 @@ async function api(url, options = {}) {
   return data;
 }
 
+async function loadLoginSystems() {
+  if (!els.authSystem) return;
+  try {
+    const res = await fetch('/api/auth/systems', { credentials: 'same-origin' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const systems = Array.isArray(data.systems) ? data.systems : [];
+    const prevValue = els.authSystem.value;
+    const options = [
+      '<option value="">Auto (first available system)</option>',
+      ...systems.map(
+        (s) =>
+          `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
+      ),
+    ];
+    els.authSystem.innerHTML = options.join('');
+    if (prevValue && systems.some((s) => String(s.id) === String(prevValue))) {
+      els.authSystem.value = prevValue;
+    } else {
+      els.authSystem.value = '';
+    }
+  } catch {
+    // keep default Auto option if offline/unavailable
+  }
+}
+
 function showAuthView(customHint = '') {
   if (els.openingDialog?.open) els.openingDialog.close();
   if (els.accountLedgerDialog?.open) els.accountLedgerDialog.close();
@@ -374,6 +401,7 @@ function showAuthView(customHint = '') {
   els.authHint.textContent = customHint || 'Sign in to access your bookkeeping systems.';
   els.authError.classList.add('hidden');
   els.authPassword.value = '';
+  loadLoginSystems();
   els.authUsername.focus();
 }
 
@@ -3775,15 +3803,25 @@ els.authForm.addEventListener('submit', async (e) => {
 
   const username = els.authUsername.value.trim();
   const password = els.authPassword.value;
+  const selectedLedgerId = els.authSystem?.value ? Number(els.authSystem.value) : undefined;
 
   try {
+    const payload = { username, password };
+    if (selectedLedgerId) {
+      payload.ledgerId = selectedLedgerId;
+    }
     const res = await api('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify(payload),
     });
     state.user = res.user;
+    if (res.activeLedgerId) {
+      persistActiveLedger(res.activeLedgerId);
+    } else {
+      persistActiveLedger('');
+    }
     els.authForm.reset();
-    await loadState();
+    await loadState(res.activeLedgerId || undefined);
     showAppView();
     showToast(`Signed in as ${state.user.displayName}.`, 'ok');
   } catch (err) {

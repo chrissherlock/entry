@@ -1225,6 +1225,24 @@ function ensureAuthTables(db) {
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key
   ensureUsersRoleSchema(db);
 
+  // Per-user bookkeeping system access control
+  const userColsAfterRole = db.prepare('PRAGMA table_info(users)').all();
+  const userColNamesAfterRole = new Set(userColsAfterRole.map((c) => c.name));
+  if (!userColNamesAfterRole.has('all_systems_access')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN all_systems_access INTEGER NOT NULL DEFAULT 1 CHECK (all_systems_access IN (0, 1));'
+    );
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_ledger_access (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (user_id, ledger_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_ledger_access_ledger ON user_ledger_access(ledger_id);
+  `);
+
   // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later
   const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
   const auditColNames = new Set(auditCols.map((c) => c.name));

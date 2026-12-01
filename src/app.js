@@ -178,8 +178,36 @@ export function createApp(db) {
     return actorHasPermission(user, 'audit.view') ? { auditLogs: audit.list({ limit: 100 }) } : {};
   }
 
+  function getAccessibleLedgers(user) {
+    return auth.filterLedgersForUser(user, ledger.listLedgers());
+  }
+
+  function resolveAuthorizedLedgerId(user, rawLedgerId) {
+    const accessible = getAccessibleLedgers(user);
+    if (accessible.length === 0) {
+      throw new LedgerError(
+        'You do not have access to any bookkeeping systems. Contact an administrator.',
+        403
+      );
+    }
+    if (rawLedgerId === undefined || rawLedgerId === null || rawLedgerId === '') {
+      return accessible[0].id;
+    }
+    const requestedId = Number(rawLedgerId);
+    if (!Number.isInteger(requestedId) || requestedId <= 0) {
+      throw new LedgerError('Invalid bookkeeping system ID.', 400);
+    }
+    if (!accessible.some((l) => Number(l.id) === requestedId)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
+    return requestedId;
+  }
+
   function getLedgerId(req) {
     const raw = req.query.ledgerId ?? req.body?.ledgerId;
+    if (req.user) {
+      return resolveAuthorizedLedgerId(req.user, raw);
+    }
     if (raw === undefined || raw === null || raw === '') {
       return undefined;
     }
@@ -187,7 +215,8 @@ export function createApp(db) {
   }
 
   function buildStatePayload(ledgerId, user) {
-    const summary = ledger.getSummary(ledgerId);
+    const authorizedLedgerId = resolveAuthorizedLedgerId(user, ledgerId);
+    const summary = ledger.getSummary(authorizedLedgerId);
     const activeId = summary.activeLedger.id;
     const openingBalances = ledger.getOpeningBalances(activeId);
     const journalEntries = ledger.listJournalEntries(activeId);
@@ -197,7 +226,7 @@ export function createApp(db) {
     const dueTemplatesCount = recurring.listTemplates(activeId).filter((t) => t.isDue).length;
     const dueReversalsCount = recurring.listPendingAutoReversals(activeId).filter((r) => r.isDue).length;
     const periodsSummary = periods.getPeriodsSummary(activeId);
-    const ledgers = ledger.listLedgers();
+    const ledgers = getAccessibleLedgers(user);
     return {
       user,
       ledgers,
@@ -219,6 +248,15 @@ export function createApp(db) {
 
   /* ---------------- Auth Routes (Public) ---------------- */
 
+  app.get('/api/auth/systems', (_req, res) => {
+    const systems = ledger.listLedgers().map((l) => ({
+      id: l.id,
+      name: l.name,
+      currency: l.currency || 'AUD',
+    }));
+    res.json({ systems });
+  });
+
   app.get('/api/auth/me', (req, res) => {
     const token = getSessionToken(req);
     const user = auth.getSessionUser(token);
@@ -230,9 +268,9 @@ export function createApp(db) {
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const { user, token } = auth.login(req.body ?? {});
+    const { user, activeLedgerId, token } = auth.login(req.body ?? {});
     setSessionCookie(req, res, token);
-    res.json({ user });
+    res.json({ user, activeLedgerId });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -413,6 +451,12 @@ export function createApp(db) {
 
   app.post('/api/users', requireAuth, requirePermission('users.manage'), (req, res) => {
     const user = auth.createUser(req.body ?? {});
+    const ledgerNameMap = new Map(ledger.listLedgers().map((l) => [Number(l.id), l.name]));
+    const systemAccessSummary = user.allSystemsAccess
+      ? 'All systems'
+      : user.allowedLedgerIds.length
+        ? user.allowedLedgerIds.map((id) => ledgerNameMap.get(id) || `#${id}`).join(', ')
+        : 'No systems';
     audit.record({
       actor: req.user,
       action: 'user.create',
@@ -425,6 +469,7 @@ export function createApp(db) {
         fullName: user.fullName,
         role: user.role,
         timezone: user.timezone,
+        systemAccess: systemAccessSummary,
       },
     });
     res.status(201).json({
@@ -480,8 +525,12 @@ export function createApp(db) {
 
   /* ---------------- Protected Ledger Routes (RBAC Protected) ---------------- */
 
-  app.get('/api/ledgers', requireAuth, requirePermission('ledger.view'), (_req, res) => {
-    res.json({ ledgers: ledger.listLedgers() });
+  app.get('/api/ledgers', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const includeAll =
+      req.query.all === '1' &&
+      (actorHasPermission(req.user, 'users.manage') ||
+        actorHasPermission(req.user, 'settings.system'));
+    res.json({ ledgers: includeAll ? ledger.listLedgers() : getAccessibleLedgers(req.user) });
   });
 
   app.get('/api/ledgers/defaults', requireAuth, requirePermission('ledger.view'), (_req, res) => {
@@ -507,8 +556,16 @@ export function createApp(db) {
     }
 
     const created = ledger.createLedgerSystem(body, req.user);
+    let effectiveUser = req.user;
+    if (req.user && req.user.role !== 'admin' && !req.user.allSystemsAccess) {
+      auth.grantUserLedgerAccess(req.user.id, created.id);
+      effectiveUser = auth.getSessionUser(getSessionToken(req)) || {
+        ...req.user,
+        allowedLedgerIds: [...(req.user.allowedLedgerIds || []), created.id],
+      };
+    }
     audit.record({
-      actor: req.user,
+      actor: effectiveUser,
       action: 'system.create',
       targetType: 'system',
       targetId: created.id,
@@ -523,11 +580,14 @@ export function createApp(db) {
     });
     res.status(201).json({
       ledger: created,
-      ...buildStatePayload(created.id, req.user),
+      ...buildStatePayload(created.id, effectiveUser),
     });
   });
 
   app.delete('/api/ledgers/:id', requireAuth, requirePermission('systems.delete'), (req, res) => {
+    if (!auth.userCanAccessLedger(req.user, req.params.id)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
     const result = ledger.deleteLedgerSystem(req.params.id);
     audit.record({
       actor: req.user,
@@ -795,6 +855,9 @@ export function createApp(db) {
 
   app.get('/api/attachments/:id', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const att = ledger.getEntryAttachment(req.params.id);
+    if (!auth.userCanAccessLedger(req.user, att.ledgerId)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     const safeQuoted = att.filename.replace(/["\\\r\n]/g, '_');
     const encodedName = encodeURIComponent(att.filename);
@@ -811,6 +874,10 @@ export function createApp(db) {
   });
 
   app.delete('/api/attachments/:id', requireAuth, requirePermission('journal.void'), (req, res) => {
+    const att = ledger.getEntryAttachment(req.params.id);
+    if (!auth.userCanAccessLedger(req.user, att.ledgerId)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
     const deleted = ledger.deleteEntryAttachment(req.params.id, req.user);
     audit.record({
       actor: req.user,

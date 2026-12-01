@@ -327,7 +327,7 @@
                   <span>Single name / Mononym</span>
                 </label>
               </div>
-              <div class="form-row" style="margin-bottom: 0;">
+              <div class="form-row">
                 <div class="field field-grow">
                   <label for="new-user-password">Password</label>
                   <input
@@ -350,9 +350,24 @@
                   <label for="new-user-timezone">Timezone</label>
                   <select id="new-user-timezone" name="timezone"></select>
                 </div>
-                <div class="field">
-                  <button type="submit" class="btn btn-primary">Create User</button>
+              </div>
+              <div class="system-access-box">
+                <div class="system-access-head">
+                  <div class="field" style="margin-bottom: 0; min-width: 240px;">
+                    <label for="new-user-system-mode">Bookkeeping System Access</label>
+                    <select id="new-user-system-mode" name="systemAccessMode">
+                      <option value="all">All systems (including future)</option>
+                      <option value="selected">Selected systems only</option>
+                    </select>
+                  </div>
+                  <p id="new-user-system-admin-note" class="muted hidden" style="margin: 0; font-size: 13px;">
+                    Administrators automatically have access to all bookkeeping systems.
+                  </p>
+                  <button type="submit" class="btn btn-primary" style="margin-left: auto;">
+                    Create User
+                  </button>
                 </div>
+                <div id="new-user-systems-list" class="system-access-grid hidden"></div>
               </div>
             </form>
           </div>
@@ -427,7 +442,7 @@
                   <span>Single name / Mononym</span>
                 </label>
               </div>
-              <div class="form-row" style="margin-bottom: 0;">
+              <div class="form-row">
                 <div class="field field-grow">
                   <label for="edit-user-password">New Password (leave blank to keep)</label>
                   <input
@@ -449,9 +464,24 @@
                   <label for="edit-user-timezone">Timezone</label>
                   <select id="edit-user-timezone" name="timezone"></select>
                 </div>
-                <div class="field">
-                  <button type="submit" class="btn btn-primary">Save Changes</button>
+              </div>
+              <div class="system-access-box">
+                <div class="system-access-head">
+                  <div class="field" style="margin-bottom: 0; min-width: 240px;">
+                    <label for="edit-user-system-mode">Bookkeeping System Access</label>
+                    <select id="edit-user-system-mode" name="systemAccessMode">
+                      <option value="all">All systems (including future)</option>
+                      <option value="selected">Selected systems only</option>
+                    </select>
+                  </div>
+                  <p id="edit-user-system-admin-note" class="muted hidden" style="margin: 0; font-size: 13px;">
+                    Administrators automatically have access to all bookkeeping systems.
+                  </p>
+                  <button type="submit" class="btn btn-primary" style="margin-left: auto;">
+                    Save Changes
+                  </button>
                 </div>
+                <div id="edit-user-systems-list" class="system-access-grid hidden"></div>
               </div>
             </form>
           </div>
@@ -472,6 +502,7 @@
                   <tr>
                     <th>User</th>
                     <th>Role</th>
+                    <th>Systems</th>
                     <th>Timezone</th>
                     <th>Status</th>
                     <th>Created</th>

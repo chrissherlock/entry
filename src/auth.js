@@ -185,7 +185,7 @@ function splitLegacyName(rawName) {
   };
 }
 
-function mapUser(row, sysSettings) {
+function mapUser(row, sysSettings, allowedLedgerIds = []) {
   if (!row) return null;
   const useSystemRegional = Boolean(row.useSystemRegional);
   const effective = useSystemRegional && sysSettings ? sysSettings : row;
@@ -226,6 +226,16 @@ function mapUser(row, sysSettings) {
   const permissions = row.rolePermissionsJson
     ? parseRolePermissions(row.rolePermissionsJson)
     : [];
+  const allSystemsAccess =
+    roleKey === 'admin'
+      ? true
+      : row.allSystemsAccess === undefined
+        ? true
+        : Boolean(row.allSystemsAccess);
+  const normalizedLedgerIds =
+    allSystemsAccess || !Array.isArray(allowedLedgerIds)
+      ? []
+      : allowedLedgerIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
 
   return {
     id: Number(row.id),
@@ -244,6 +254,8 @@ function mapUser(row, sysSettings) {
     roleName: row.roleName || roleKey,
     roleIsSystem: row.roleIsSystem !== undefined ? Boolean(row.roleIsSystem) : true,
     permissions,
+    allSystemsAccess,
+    allowedLedgerIds: normalizedLedgerIds,
     isDisabled: Boolean(row.isDisabled),
     hasDefaultPassword: Boolean(row.hasDefaultPassword),
     useSystemRegional,
@@ -539,9 +551,94 @@ export function createAuth(db) {
     return mapSystemSettings(selectSystemSettings.get());
   }
 
+  const selectUserLedgerIds = db.prepare(`
+    SELECT ledger_id AS ledgerId
+    FROM user_ledger_access
+    WHERE user_id = ?
+    ORDER BY ledger_id ASC
+  `);
+
+  const selectAllUserLedgerAccess = db.prepare(`
+    SELECT user_id AS userId, ledger_id AS ledgerId
+    FROM user_ledger_access
+    ORDER BY ledger_id ASC
+  `);
+
+  function getUserExplicitLedgerIds(userId) {
+    return selectUserLedgerIds.all(Number(userId)).map((r) => Number(r.ledgerId));
+  }
+
+  function getAllUserLedgerAccessMap() {
+    const map = new Map();
+    for (const r of selectAllUserLedgerAccess.all()) {
+      const uid = Number(r.userId);
+      if (!map.has(uid)) map.set(uid, []);
+      map.get(uid).push(Number(r.ledgerId));
+    }
+    return map;
+  }
+
+  function normalizeAllowedLedgerIds(ledgerIds) {
+    if (!Array.isArray(ledgerIds)) {
+      return [];
+    }
+    const unique = [
+      ...new Set(
+        ledgerIds
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id) && id > 0)
+      ),
+    ].sort((a, b) => a - b);
+
+    if (unique.length === 0) {
+      return [];
+    }
+
+    const existingRows = db.prepare('SELECT id FROM ledgers').all();
+    const validSet = new Set(existingRows.map((r) => Number(r.id)));
+    for (const id of unique) {
+      if (!validSet.has(id)) {
+        throw new LedgerError(`Bookkeeping system #${id} does not exist.`, 400);
+      }
+    }
+    return unique;
+  }
+
+  function grantUserLedgerAccess(userId, ledgerId) {
+    const uid = Number(userId);
+    const lid = Number(ledgerId);
+    if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(lid) || lid <= 0) {
+      return;
+    }
+    db.prepare(
+      'INSERT OR IGNORE INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
+    ).run(uid, lid, utcNowIso());
+  }
+
+  function userCanAccessLedger(user, ledgerId) {
+    if (!user) return false;
+    if (user.role === 'admin' || user.allSystemsAccess) return true;
+    const lid = Number(ledgerId);
+    if (!Number.isInteger(lid) || lid <= 0) return false;
+    return Array.isArray(user.allowedLedgerIds) && user.allowedLedgerIds.includes(lid);
+  }
+
+  function filterLedgersForUser(user, allLedgers = []) {
+    if (!user) return [];
+    if (user.role === 'admin' || user.allSystemsAccess) return allLedgers;
+    const allowed = new Set((user.allowedLedgerIds || []).map((id) => Number(id)));
+    return allLedgers.filter((l) => allowed.has(Number(l.id)));
+  }
+
+  function describeSystemAccess(allSystemsAccess, ledgerIds, ledgerNameMap) {
+    if (allSystemsAccess) return 'All systems';
+    if (!ledgerIds || ledgerIds.length === 0) return 'No systems';
+    return ledgerIds.map((id) => ledgerNameMap.get(id) || `#${id}`).join(', ');
+  }
+
   function resolveUserRow(row) {
     if (!row) return null;
-    return mapUser(row, getSystemSettings());
+    return mapUser(row, getSystemSettings(), getUserExplicitLedgerIds(Number(row.id)));
   }
 
   const selectUserById = db.prepare(`
@@ -561,6 +658,7 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.use_system_regional AS useSystemRegional,
@@ -594,6 +692,7 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.use_system_regional AS useSystemRegional,
@@ -626,6 +725,7 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.use_system_regional AS useSystemRegional,
@@ -660,6 +760,7 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.use_system_regional AS useSystemRegional,
@@ -702,6 +803,13 @@ export function createAuth(db) {
     validatePassword(password);
     const cleanRole = validateRole(role);
 
+    const requestedAllSystems =
+      params.allSystemsAccess === undefined ? true : Boolean(params.allSystemsAccess);
+    const effectiveAllSystems = cleanRole === 'admin' ? true : requestedAllSystems;
+    const cleanAllowedLedgerIds = effectiveAllSystems
+      ? []
+      : normalizeAllowedLedgerIds(params.allowedLedgerIds);
+
     const name = normalizeStructuredName(params);
     if (!name.givenName && !name.familyName) {
       name.givenName = cleanUsername;
@@ -726,10 +834,11 @@ export function createAuth(db) {
     const passwordHash = hashPassword(password);
     const createdAt = utcNowIso();
 
+    db.exec('BEGIN IMMEDIATE;');
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           cleanUsername,
@@ -744,6 +853,7 @@ export function createAuth(db) {
           formatted,
           passwordHash,
           cleanRole,
+          effectiveAllSystems ? 1 : 0,
           useSystemRegional,
           sys.country,
           cleanTimezone,
@@ -753,8 +863,19 @@ export function createAuth(db) {
           sys.defaultCurrency,
           createdAt
         );
-      return resolveUserRow(selectUserById.get(Number(info.lastInsertRowid)));
+      const userId = Number(info.lastInsertRowid);
+      if (!effectiveAllSystems && cleanAllowedLedgerIds.length > 0) {
+        const insertAccess = db.prepare(
+          'INSERT INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
+        );
+        for (const lid of cleanAllowedLedgerIds) {
+          insertAccess.run(userId, lid, createdAt);
+        }
+      }
+      db.exec('COMMIT;');
+      return resolveUserRow(selectUserById.get(userId));
     } catch (err) {
+      db.exec('ROLLBACK;');
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError('That username or email is already registered.', 409);
       }
@@ -769,7 +890,7 @@ export function createAuth(db) {
     return { user, ...session };
   }
 
-  function login({ username, password }) {
+  function login({ username, password, ledgerId } = {}) {
     const cleanUsername = typeof username === 'string' ? username.trim() : '';
     if (!cleanUsername || typeof password !== 'string' || !password) {
       throw new LedgerError('Enter both username/email and password.', 400);
@@ -784,9 +905,36 @@ export function createAuth(db) {
       throw new LedgerError('This account has been disabled. Contact an administrator.', 403);
     }
 
+    const user = resolveUserRow(row);
+    const allLedgers = db.prepare('SELECT id, name FROM ledgers ORDER BY id ASC').all();
+    const accessible = filterLedgersForUser(user, allLedgers);
+
+    if (allLedgers.length > 0 && accessible.length === 0) {
+      throw new LedgerError(
+        'You do not have access to any bookkeeping systems. Contact an administrator.',
+        403
+      );
+    }
+
+    let activeLedgerId = accessible[0] ? Number(accessible[0].id) : null;
+    if (ledgerId !== undefined && ledgerId !== null && ledgerId !== '') {
+      const requestedId = Number(ledgerId);
+      const match = accessible.find((l) => Number(l.id) === requestedId);
+      if (!match) {
+        const target = allLedgers.find((l) => Number(l.id) === requestedId);
+        const label = target ? `"${target.name}"` : 'the selected bookkeeping system';
+        throw new LedgerError(
+          `You do not have access to ${label}. Choose another system or contact an administrator.`,
+          403
+        );
+      }
+      activeLedgerId = Number(match.id);
+    }
+
     const session = createSession(Number(row.id));
     return {
-      user: resolveUserRow(row),
+      user,
+      activeLedgerId,
       ...session,
     };
   }
@@ -814,7 +962,8 @@ export function createAuth(db) {
 
   function listUsers() {
     const sys = getSystemSettings();
-    return selectAllUsers.all().map((row) => mapUser(row, sys));
+    const accessMap = getAllUserLedgerAccessMap();
+    return selectAllUsers.all().map((row) => mapUser(row, sys, accessMap.get(Number(row.id)) || []));
   }
 
   function createUser(params = {}) {
@@ -863,6 +1012,23 @@ export function createAuth(db) {
           ? 1
           : 0;
 
+    const hasSystemAccessUpdate =
+      updates.allSystemsAccess !== undefined || updates.allowedLedgerIds !== undefined;
+    let nextAllSystemsAccess =
+      updates.allSystemsAccess !== undefined
+        ? Boolean(updates.allSystemsAccess)
+        : existing.allSystemsAccess;
+    let nextAllowedLedgerIds =
+      updates.allowedLedgerIds !== undefined
+        ? normalizeAllowedLedgerIds(updates.allowedLedgerIds)
+        : [...(existing.allowedLedgerIds || [])];
+    if (nextRole === 'admin') {
+      nextAllSystemsAccess = true;
+      nextAllowedLedgerIds = [];
+    } else if (nextAllSystemsAccess) {
+      nextAllowedLedgerIds = [];
+    }
+
     let nextPasswordHash = null;
     if (updates.password !== undefined && updates.password !== '') {
       validatePassword(updates.password);
@@ -888,6 +1054,12 @@ export function createAuth(db) {
       }
     }
 
+    const prevLedgerIdsKey = (existing.allowedLedgerIds || []).join(',');
+    const nextLedgerIdsKey = nextAllowedLedgerIds.join(',');
+    const systemAccessChanged =
+      nextAllSystemsAccess !== existing.allSystemsAccess ||
+      (!nextAllSystemsAccess && prevLedgerIdsKey !== nextLedgerIdsKey);
+
     const changes = {};
     if (nextUsername !== existing.username) {
       changes.username = { from: existing.username, to: nextUsername };
@@ -902,6 +1074,22 @@ export function createAuth(db) {
     if (nextIsDisabled !== existing.isDisabled) {
       changes.isDisabled = { from: existing.isDisabled, to: nextIsDisabled };
     }
+    if (systemAccessChanged) {
+      const ledgerNameMap = new Map(
+        db
+          .prepare('SELECT id, name FROM ledgers')
+          .all()
+          .map((l) => [Number(l.id), l.name])
+      );
+      changes.systemAccess = {
+        from: describeSystemAccess(
+          existing.allSystemsAccess,
+          existing.allowedLedgerIds,
+          ledgerNameMap
+        ),
+        to: describeSystemAccess(nextAllSystemsAccess, nextAllowedLedgerIds, ledgerNameMap),
+      };
+    }
     if (nextPasswordHash) {
       changes.passwordChanged = true;
     }
@@ -910,7 +1098,7 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextName.title,
@@ -923,6 +1111,7 @@ export function createAuth(db) {
           nextFullName,
           nextFormattedName,
           nextRole,
+          nextAllSystemsAccess ? 1 : 0,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
           nextTimezone,
@@ -931,7 +1120,7 @@ export function createAuth(db) {
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, is_disabled = ?, use_system_regional = ?, timezone = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextName.title,
@@ -944,11 +1133,25 @@ export function createAuth(db) {
           nextFullName,
           nextFormattedName,
           nextRole,
+          nextAllSystemsAccess ? 1 : 0,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
           nextTimezone,
           id
         );
+      }
+
+      if (hasSystemAccessUpdate || nextRole === 'admin') {
+        db.prepare('DELETE FROM user_ledger_access WHERE user_id = ?').run(id);
+        if (!nextAllSystemsAccess && nextAllowedLedgerIds.length > 0) {
+          const nowIso = utcNowIso();
+          const insertAccess = db.prepare(
+            'INSERT INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
+          );
+          for (const lid of nextAllowedLedgerIds) {
+            insertAccess.run(id, lid, nowIso);
+          }
+        }
       }
 
       if (nextIsDisabled) {
@@ -1308,5 +1511,8 @@ export function createAuth(db) {
     updateMyProfile,
     updateMyProfileWithDiff,
     changeMyPassword,
+    userCanAccessLedger,
+    filterLedgersForUser,
+    grantUserLedgerAccess,
   };
 }

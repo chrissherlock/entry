@@ -13,6 +13,7 @@ import {
 
 let currentUser = null;
 let systemSettings = null;
+let allLedgers = [];
 let users = [];
 let roles = [];
 let permissionsCatalog = [];
@@ -144,6 +145,9 @@ const els = {
   newUserMononym: document.getElementById('new-user-mononym'),
   newUserRole: document.getElementById('new-user-role'),
   newUserTimezone: document.getElementById('new-user-timezone'),
+  newUserSystemMode: document.getElementById('new-user-system-mode'),
+  newUserSystemAdminNote: document.getElementById('new-user-system-admin-note'),
+  newUserSystemsList: document.getElementById('new-user-systems-list'),
   editUserCard: document.getElementById('edit-user-card'),
   editUserForm: document.getElementById('edit-user-form'),
   editUserTitle: document.getElementById('edit-user-title'),
@@ -163,6 +167,9 @@ const els = {
   editUserPassword: document.getElementById('edit-user-password'),
   editUserRole: document.getElementById('edit-user-role'),
   editUserTimezone: document.getElementById('edit-user-timezone'),
+  editUserSystemMode: document.getElementById('edit-user-system-mode'),
+  editUserSystemAdminNote: document.getElementById('edit-user-system-admin-note'),
+  editUserSystemsList: document.getElementById('edit-user-systems-list'),
   cancelEditUserBtn: document.getElementById('cancel-edit-user'),
   usersTbody: document.getElementById('users-tbody'),
   // Roles & Permissions (RBAC)
@@ -462,6 +469,80 @@ function populateUserRoleSelects() {
   }
 }
 
+function renderSystemAccessCheckboxes(containerEl, selectedIds = []) {
+  if (!containerEl) return;
+  const selected = new Set((selectedIds || []).map((id) => Number(id)));
+  if (!allLedgers.length) {
+    containerEl.innerHTML = '<p class="muted" style="margin: 0;">No bookkeeping systems available.</p>';
+    return;
+  }
+  containerEl.innerHTML = allLedgers
+    .map(
+      (l) => `
+      <label class="system-access-item">
+        <input
+          type="checkbox"
+          name="allowedLedgerIds"
+          value="${l.id}"
+          ${selected.has(Number(l.id)) ? 'checked' : ''}
+        />
+        <span>
+          <strong>${escapeHtml(l.name)}</strong>
+          <span class="code muted">(${escapeHtml(l.currency || 'AUD')})</span>
+        </span>
+      </label>
+    `
+    )
+    .join('');
+}
+
+function syncSystemAccessControl(roleEl, modeEl, adminNoteEl, listEl) {
+  if (!roleEl || !modeEl || !listEl) return;
+  const isAdmin = roleEl.value === 'admin';
+  if (isAdmin) {
+    modeEl.value = 'all';
+    modeEl.disabled = true;
+    adminNoteEl?.classList.remove('hidden');
+    listEl.classList.add('hidden');
+  } else {
+    modeEl.disabled = false;
+    adminNoteEl?.classList.add('hidden');
+    listEl.classList.toggle('hidden', modeEl.value !== 'selected');
+  }
+}
+
+function readSystemAccessPayload(roleEl, modeEl, listEl) {
+  if (roleEl?.value === 'admin' || modeEl?.value !== 'selected') {
+    return { allSystemsAccess: true, allowedLedgerIds: [] };
+  }
+  const ids = [...listEl.querySelectorAll('input[name="allowedLedgerIds"]:checked')].map((el) =>
+    Number(el.value)
+  );
+  return { allSystemsAccess: false, allowedLedgerIds: ids };
+}
+
+function renderUserSystemsCell(u) {
+  if (u.role === 'admin' || u.allSystemsAccess) {
+    return '<span class="badge badge-system">All Systems</span>';
+  }
+  const ids = Array.isArray(u.allowedLedgerIds) ? u.allowedLedgerIds : [];
+  if (ids.length === 0) {
+    return '<span class="badge badge-expense">No Systems</span>';
+  }
+  const nameMap = new Map(allLedgers.map((l) => [Number(l.id), l.name]));
+  const names = ids.map((id) => nameMap.get(Number(id)) || `System #${id}`);
+  const visible = names.slice(0, 2);
+  const extra = names.length - visible.length;
+  const pills = visible
+    .map((n) => `<span class="perm-pill">${escapeHtml(n)}</span>`)
+    .join('');
+  const extraPill =
+    extra > 0
+      ? `<span class="perm-pill" title="${escapeHtml(names.join(', '))}">+${extra} more</span>`
+      : '';
+  return `<div class="perm-pills" title="${escapeHtml(names.join(', '))}">${pills}${extraPill}</div>`;
+}
+
 function renderUsersTable() {
   if (!hasPerm('users.manage')) return;
   const selfId = currentUser?.id;
@@ -471,6 +552,7 @@ function renderUsersTable() {
       const selfTag = isSelf ? '<span class="badge badge-system">You</span>' : '';
       const roleLabel = u.roleName || u.role;
       const roleBadge = `<span class="badge badge-${roleBadgeClass(u.role)}">${escapeHtml(roleLabel)}</span>`;
+      const systemsCell = renderUserSystemsCell(u);
       const statusBadge = u.isDisabled
         ? '<span class="badge badge-expense">Disabled</span>'
         : '<span class="badge badge-income">Active</span>';
@@ -488,6 +570,7 @@ function renderUsersTable() {
             <div class="user-cell-username">${escapeHtml(u.username)}</div>
           </td>
           <td>${roleBadge}</td>
+          <td>${systemsCell}</td>
           <td class="code">${tzLabel}</td>
           <td>${statusBadge}</td>
           <td class="code" title="UTC: ${escapeHtml(u.createdAt)}">
@@ -631,6 +714,7 @@ function summarizeAuditDetails(action, details = {}) {
 
   if (action === 'user.create') {
     if (details.role) parts.push(`role: ${details.role}`);
+    if (details.systemAccess) parts.push(`systems: ${details.systemAccess}`);
     if (details.timezone) parts.push(`timezone: ${details.timezone}`);
     return parts.join('; ') || 'Account created';
   }
@@ -706,6 +790,7 @@ function summarizeAuditDetails(action, details = {}) {
     fullName: 'formatted name',
     displayName: 'name',
     role: 'role',
+    systemAccess: 'system access',
     country: 'country',
     timezone: 'timezone',
     locale: 'locale',
@@ -1138,6 +1223,42 @@ els.myForm.addEventListener('submit', async (e) => {
 });
 
 // Admin: Create User
+els.newUserRole?.addEventListener('change', () => {
+  syncSystemAccessControl(
+    els.newUserRole,
+    els.newUserSystemMode,
+    els.newUserSystemAdminNote,
+    els.newUserSystemsList
+  );
+});
+
+els.newUserSystemMode?.addEventListener('change', () => {
+  syncSystemAccessControl(
+    els.newUserRole,
+    els.newUserSystemMode,
+    els.newUserSystemAdminNote,
+    els.newUserSystemsList
+  );
+});
+
+els.editUserRole?.addEventListener('change', () => {
+  syncSystemAccessControl(
+    els.editUserRole,
+    els.editUserSystemMode,
+    els.editUserSystemAdminNote,
+    els.editUserSystemsList
+  );
+});
+
+els.editUserSystemMode?.addEventListener('change', () => {
+  syncSystemAccessControl(
+    els.editUserRole,
+    els.editUserSystemMode,
+    els.editUserSystemAdminNote,
+    els.editUserSystemsList
+  );
+});
+
 els.newUserMononym?.addEventListener('change', () => {
   toggleMononymFields(
     els.newUserMononym.checked,
@@ -1164,6 +1285,11 @@ els.createUserForm.addEventListener('submit', async (e) => {
   const fd = new FormData(els.createUserForm);
   const tzVal = String(fd.get('timezone') || '').trim();
   const isMononym = els.newUserMononym.checked;
+  const sysAccess = readSystemAccessPayload(
+    els.newUserRole,
+    els.newUserSystemMode,
+    els.newUserSystemsList
+  );
   const payload = {
     username: String(fd.get('username') || '').trim(),
     title: String(fd.get('title') || '').trim(),
@@ -1175,6 +1301,8 @@ els.createUserForm.addEventListener('submit', async (e) => {
     nameOrder: String(fd.get('nameOrder') || 'given_first'),
     password: String(fd.get('password') || ''),
     role: String(fd.get('role') || 'user'),
+    allSystemsAccess: sysAccess.allSystemsAccess,
+    allowedLedgerIds: sysAccess.allowedLedgerIds,
   };
   if (tzVal) payload.timezone = tzVal;
 
@@ -1187,6 +1315,14 @@ els.createUserForm.addEventListener('submit', async (e) => {
     if (data.auditLogs) auditLogs = data.auditLogs;
     els.createUserForm.reset();
     els.newUserTimezone.value = '';
+    if (els.newUserSystemMode) els.newUserSystemMode.value = 'all';
+    renderSystemAccessCheckboxes(els.newUserSystemsList, []);
+    syncSystemAccessControl(
+      els.newUserRole,
+      els.newUserSystemMode,
+      els.newUserSystemAdminNote,
+      els.newUserSystemsList
+    );
     toggleMononymFields(
       false,
       els.newUserGivenLabel,
@@ -1240,6 +1376,17 @@ els.usersTbody.addEventListener('click', async (e) => {
     els.editUserRole.value = target.role;
     els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
     els.editUserPassword.value = '';
+    if (els.editUserSystemMode) {
+      els.editUserSystemMode.value =
+        target.role === 'admin' || target.allSystemsAccess ? 'all' : 'selected';
+    }
+    renderSystemAccessCheckboxes(els.editUserSystemsList, target.allowedLedgerIds || []);
+    syncSystemAccessControl(
+      els.editUserRole,
+      els.editUserSystemMode,
+      els.editUserSystemAdminNote,
+      els.editUserSystemsList
+    );
     els.editUserCard.classList.remove('hidden');
     els.editUserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     els.editUserGiven.focus();
@@ -1277,6 +1424,11 @@ els.editUserForm.addEventListener('submit', async (e) => {
   hideFeedback();
   const id = Number(els.editUserId.value);
   const isMononym = els.editUserMononym.checked;
+  const sysAccess = readSystemAccessPayload(
+    els.editUserRole,
+    els.editUserSystemMode,
+    els.editUserSystemsList
+  );
   const payload = {
     username: els.editUserUsername.value.trim(),
     title: els.editUserTitleInput.value.trim(),
@@ -1288,6 +1440,8 @@ els.editUserForm.addEventListener('submit', async (e) => {
     nameOrder: els.editUserOrder.value,
     role: els.editUserRole.value,
     timezone: els.editUserTimezone.value,
+    allSystemsAccess: sysAccess.allSystemsAccess,
+    allowedLedgerIds: sysAccess.allowedLedgerIds,
   };
   if (els.editUserPassword.value) {
     payload.password = els.editUserPassword.value;
@@ -1496,6 +1650,15 @@ async function bootstrap() {
     populateUserRoleSelects();
     populateRoleCloneSelect();
 
+    if (hasPerm('settings.system') || hasPerm('users.manage')) {
+      try {
+        const ledgersData = await api('/api/ledgers?all=1');
+        allLedgers = ledgersData.ledgers || [];
+      } catch {
+        allLedgers = [];
+      }
+    }
+
     if (hasPerm('settings.system')) {
       populateRegionalSelects(sysRefs, systemSettings);
       updateSystemPreview();
@@ -1505,31 +1668,24 @@ async function bootstrap() {
       }
       const systemsTbody = document.getElementById('admin-systems-tbody');
       if (systemsTbody) {
-        try {
-          const ledgersData = await api('/api/ledgers');
-          const list = ledgersData.ledgers || [];
-          systemsTbody.innerHTML = list.length
-            ? list
-                .map((l) => {
-                  const fy =
-                    l.fiscalYearStart && l.fiscalYearEnd
-                      ? `${formatDateInZone(l.fiscalYearStart, currentUser)} – ${formatDateInZone(l.fiscalYearEnd, currentUser)}`
-                      : '—';
-                  return `
-                    <tr>
-                      <td><strong>${escapeHtml(l.name)}</strong></td>
-                      <td class="code">${escapeHtml(l.currency || 'AUD')}</td>
-                      <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
-                      <td class="code">${escapeHtml(fy)}</td>
-                    </tr>
-                  `;
-                })
-                .join('')
-            : '<tr><td colspan="4" class="empty-state">No bookkeeping systems found.</td></tr>';
-        } catch {
-          systemsTbody.innerHTML =
-            '<tr><td colspan="4" class="empty-state">Unable to load systems.</td></tr>';
-        }
+        systemsTbody.innerHTML = allLedgers.length
+          ? allLedgers
+              .map((l) => {
+                const fy =
+                  l.fiscalYearStart && l.fiscalYearEnd
+                    ? `${formatDateInZone(l.fiscalYearStart, currentUser)} – ${formatDateInZone(l.fiscalYearEnd, currentUser)}`
+                    : '—';
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(l.name)}</strong></td>
+                    <td class="code">${escapeHtml(l.currency || 'AUD')}</td>
+                    <td>${escapeHtml(l.accountingMethod || 'accrual')}</td>
+                    <td class="code">${escapeHtml(fy)}</td>
+                  </tr>
+                `;
+              })
+              .join('')
+          : '<tr><td colspan="4" class="empty-state">No bookkeeping systems found.</td></tr>';
       }
     }
 
@@ -1538,6 +1694,13 @@ async function bootstrap() {
         `<option value="">Use System Default (${escapeHtml(systemSettings.timezone)})</option>` +
         buildTimezoneOptionsHtml('');
       els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml('UTC');
+      renderSystemAccessCheckboxes(els.newUserSystemsList, []);
+      syncSystemAccessControl(
+        els.newUserRole,
+        els.newUserSystemMode,
+        els.newUserSystemAdminNote,
+        els.newUserSystemsList
+      );
       const usersData = await api('/api/users');
       users = usersData.users || [];
       renderUsersTable();
