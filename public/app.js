@@ -16,7 +16,6 @@ import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
-import { initTutorialUI } from '/tutorial.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -2474,9 +2473,8 @@ async function loadState(requestedLedgerId) {
   resetLocalFormsForSystemSwitch();
   syncDraftsFromServer();
   renderAll();
-  if (!isEmbeddedInTutorial) {
-    await tutorialUI?.syncOnStateLoaded();
-  }
+  // Legacy top tutorial dock stays hidden — interactive tutorial runs exclusively in split-screen /tutorial
+  document.getElementById('tutorial-dock')?.classList.add('hidden');
 }
 
 /* ---------------- Event Listeners ---------------- */
@@ -2546,57 +2544,6 @@ const recurringUI = initRecurringAndAdjustingUI({
   todayISO,
   showToast,
   buildGroupedAccountOptions,
-});
-
-tutorialUI = initTutorialUI({
-  getState: () => state,
-  setState: (next) => {
-    state = next;
-    persistActiveLedger(state.activeLedger?.id);
-    syncDraftsFromServer();
-  },
-  renderAll,
-  api,
-  formatCents,
-  escapeHtml,
-  showToast,
-  activateTab,
-  setTxMode,
-  prepareCustomJournalForm: ({ entryDate, description, lineCount }) => {
-    els.customDate.value = entryDate || todayISO();
-    els.customDescription.value = description || '';
-    const count = Math.max(2, Number(lineCount || 2));
-    customLines = Array.from({ length: count }, () => ({
-      accountId: '',
-      memo: '',
-      debit: '',
-      credit: '',
-    }));
-    renderCustomLines();
-  },
-  getCustomJournalLines: () => {
-    const out = [];
-    for (const raw of customLines) {
-      const hasAnyValue =
-        raw.accountId || raw.debit.trim() || raw.credit.trim() || raw.memo.trim();
-      if (!hasAnyValue) continue;
-      const dr = parseInputToCents(raw.debit);
-      const cr = parseInputToCents(raw.credit);
-      out.push({
-        accountId: Number(raw.accountId),
-        debitCents: dr.valid ? dr.cents : 0,
-        creditCents: cr.valid ? cr.cents : 0,
-        memo: raw.memo.trim(),
-      });
-    }
-    return out;
-  },
-  openAccountLedger,
-  loadState,
-  onHighlightedAccountsChanged: (ids) => {
-    renderAccountsTable();
-    applyTutorialReportHighlights(ids);
-  },
 });
 
 // Tab switching
