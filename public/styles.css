@@ -3184,6 +3184,258 @@ tr.tutorial-highlight td {
   color: var(--err-text);
 }
 
+/* Comprehensive Dark Mode font & surface overrides (WCAG 2.2 AAA >= 7:1) */
+:root[data-theme="dark"] .field label,
+:root[data-theme="dark"] .user-name,
+:root[data-theme="dark"] .sub-heading,
+:root[data-theme="dark"] .code,
+:root[data-theme="dark"] .audit-details,
+:root[data-theme="dark"] .review-section h3,
+:root[data-theme="dark"] .perm-pill,
+:root[data-theme="dark"] .step-num,
+:root[data-theme="dark"] .ocr-pill,
+:root[data-theme="dark"] .report-table tr.report-section-row td,
+:root[data-theme="dark"] .report-table tr.report-major-row td,
+:root[data-theme="dark"] .group-row td,
+:root[data-theme="dark"] .brand-mark {
+  color: var(--text);
+}
+
+:root[data-theme="dark"] select:disabled,
+:root[data-theme="dark"] input:disabled,
+:root[data-theme="dark"] textarea:disabled {
+  background-color: #162033;
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .brand-mark,
+:root[data-theme="dark"] .icon-btn.active,
+:root[data-theme="dark"] .stepper-item.active,
+:root[data-theme="dark"] .user-edit-box,
+:root[data-theme="dark"] .user-edit-card,
+:root[data-theme="dark"] .fp-card.is-selected,
+:root[data-theme="dark"] .journal-entry-closing .journal-entry-head {
+  background: #172554;
+  border-color: #3b82f6;
+  color: #dbeafe;
+}
+
+:root[data-theme="dark"] .step-num {
+  background: #1e293b;
+  border: 1px solid var(--border-strong);
+}
+
+:root[data-theme="dark"] .stepper-item.active .step-num,
+:root[data-theme="dark"] .stepper-item.done .step-num {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+:root[data-theme="dark"] .group-row td,
+:root[data-theme="dark"] .report-table tr.report-major-row td,
+:root[data-theme="dark"] .acc-parent-row td,
+:root[data-theme="dark"] .acc-archived-row td,
+:root[data-theme="dark"] .receipt-details,
+:root[data-theme="dark"] .entry-attachments-bar,
+:root[data-theme="dark"] .attachment-viewer-body,
+:root[data-theme="dark"] .ocr-banner,
+:root[data-theme="dark"] .ocr-raw-pre,
+:root[data-theme="dark"] .rec-bank-book-bar,
+:root[data-theme="dark"] .rec-adj-box,
+:root[data-theme="dark"] .journal-entry-void-note {
+  background: #0f172a;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .receipt-details summary:hover,
+:root[data-theme="dark"] .attachment-chip,
+:root[data-theme="dark"] .perm-pill,
+:root[data-theme="dark"] .ocr-pill {
+  background: #1e293b;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] .attachment-chip:hover,
+:root[data-theme="dark"] .al-receipt-list li.al-receipt-match,
+:root[data-theme="dark"] .btn-ocr {
+  background: #172554;
+  color: #bfdbfe;
+  border-color: #3b82f6;
+}
+
+:root[data-theme="dark"] .btn-ocr:hover:not(:disabled) {
+  background: #1e3a8a;
+  color: #eff6ff;
+}
+
+:root[data-theme="dark"] .attachment-chip-type {
+  background: #172554;
+  color: #bfdbfe;
+}
+
+:root[data-theme="dark"] .attachment-chip-type.is-pdf {
+  background: #450a0a;
+  color: #fecaca;
+}
+
+:root[data-theme="dark"] .attachment-chip-remove:hover {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .subaccount-bar-track,
+:root[data-theme="dark"] .budget-bar-track,
+:root[data-theme="dark"] .fp-progress-track,
+:root[data-theme="dark"] .tut-progress-bar-track {
+  background: #1e293b;
+}
+
+:root[data-theme="dark"] .acc-tree-branch,
+:root[data-theme="dark"] .tut-crumb-sep {
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .amount-input.invalid {
+  background: #450a0a;
+  color: #fecaca;
+  border-color: #f87171;
+}
+
+:root[data-theme="dark"] .journal-entry-reversal .journal-entry-head {
+  background: #422006;
+  color: #fef3c7;
+}
+
+/* Account & status badges in Dark Mode (AAA >= 10:1) */
+:root[data-theme="dark"] .badge-asset,
+:root[data-theme="dark"] .tutorial-badge-tag {
+  background: #172554;
+  color: #bfdbfe;
+  border-color: #3b82f6;
+}
+
+:root[data-theme="dark"] .badge-liability,
+:root[data-theme="dark"] .badge-contra,
+:root[data-theme="dark"] .pill-lock,
+:root[data-theme="dark"] .ocr-pill-warn,
+:root[data-theme="dark"] .fp-status-soft_closed,
+:root[data-theme="dark"] .tut-quarter-badge.earned,
+:root[data-theme="dark"] .tut-quiz-pill.pending {
+  background: #451a03;
+  color: #fde68a;
+  border-color: #d97706;
+}
+
+:root[data-theme="dark"] .badge-equity,
+:root[data-theme="dark"] .badge-dept {
+  background: #3b0764;
+  color: #e9d5ff;
+  border-color: #a855f7;
+}
+
+:root[data-theme="dark"] .badge-income,
+:root[data-theme="dark"] .tut-quiz-pill.passed {
+  background: #052e16;
+  color: #bbf7d0;
+  border-color: #22c55e;
+}
+
+:root[data-theme="dark"] .badge-expense,
+:root[data-theme="dark"] .fp-status-closed {
+  background: #450a0a;
+  color: #fecaca;
+  border-color: #f87171;
+}
+
+:root[data-theme="dark"] .badge-system,
+:root[data-theme="dark"] .badge-archived {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-color: var(--border-strong);
+}
+
+/* Report variances, negative numbers & hints in Dark Mode */
+:root[data-theme="dark"] .report-table td.neg,
+:root[data-theme="dark"] .var-unfav,
+:root[data-theme="dark"] .rec-diff-err strong {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .var-fav {
+  color: #86efac;
+}
+
+:root[data-theme="dark"] .fp-dep-hint,
+:root[data-theme="dark"] .tut-affected-label {
+  color: #fde047;
+}
+
+/* Interactive Tutorial cards, pills, quizzes & highlights in Dark Mode */
+:root[data-theme="dark"] .tut-manual-box,
+:root[data-theme="dark"] .tut-quiz-pill,
+:root[data-theme="dark"] .tut-affected-chip,
+:root[data-theme="dark"] .tut-quiz-option,
+:root[data-theme="dark"] .tut-scorecard,
+:root[data-theme="dark"] .tut-mini-select {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] .tut-quiz-option:hover,
+:root[data-theme="dark"] .tut-affected-chip:hover {
+  background: #1e293b;
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .tut-quiz-opt-key {
+  background: #172554;
+  color: #bfdbfe;
+}
+
+:root[data-theme="dark"] .tut-concept-box .tut-box-label {
+  color: #93c5fd;
+}
+
+:root[data-theme="dark"] .tut-hint-box,
+:root[data-theme="dark"] .tut-quiz-option.is-correct,
+:root[data-theme="dark"] .tut-quiz-feedback.ok,
+:root[data-theme="dark"] .tut-score-highlight,
+:root[data-theme="dark"] .tut-mini-step.done {
+  background: #052e16;
+  color: #bbf7d0;
+  border-color: #22c55e;
+}
+
+:root[data-theme="dark"] .tut-quiz-option.is-wrong,
+:root[data-theme="dark"] .tut-quiz-feedback.err {
+  background: #450a0a;
+  color: #fecaca;
+  border-color: #f87171;
+}
+
+:root[data-theme="dark"] .tut-mini-step.current,
+:root[data-theme="dark"] .tut-yearend-box,
+:root[data-theme="dark"] .tutorial-toggle-btn {
+  background: #172554;
+  color: #dbeafe;
+  border-color: #3b82f6;
+}
+
+:root[data-theme="dark"] .tut-affected-strip,
+:root[data-theme="dark"] .tut-quiz-banner {
+  background: #422006;
+  color: #fef3c7;
+  border-color: #d97706;
+}
+
+:root[data-theme="dark"] tr.tutorial-highlight td {
+  background: #422006 !important;
+  color: #fef9c3 !important;
+}
+
 /* Always force clean light mode when printing / exporting PDF */
 @media print {
   :root[data-theme="dark"] {
