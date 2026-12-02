@@ -265,7 +265,7 @@ function mapUser(row, sysSettings, allowedLedgerIds = []) {
     dateFormat: effective.dateFormat || 'YMD',
     timeFormat: effective.timeFormat || '24h',
     defaultCurrency: effective.defaultCurrency || 'AUD',
-    theme: row.theme === 'dark' ? 'dark' : 'light',
+    theme: row.theme === 'dark' || row.theme === 'auto' ? row.theme : 'light',
     createdAt: normalizeUtcTimestamp(row.createdAt),
   };
 }
@@ -835,7 +835,7 @@ export function createAuth(db) {
     const hasExplicitTz = typeof timezone === 'string' && timezone.trim() !== '';
     const cleanTimezone = hasExplicitTz ? validateTimezone(timezone) : sys.timezone;
     const useSystemRegional = hasExplicitTz && cleanTimezone !== sys.timezone ? 0 : 1;
-    const cleanTheme = params.theme === 'dark' ? 'dark' : 'light';
+    const cleanTheme = params.theme === 'dark' || params.theme === 'auto' ? params.theme : 'light';
 
     const passwordHash = hashPassword(password);
     const createdAt = utcNowIso();
@@ -1016,8 +1016,8 @@ export function createAuth(db) {
       updates.timezone !== undefined ? validateTimezone(updates.timezone) : existing.timezone;
     const nextTheme =
       updates.theme !== undefined
-        ? updates.theme === 'dark'
-          ? 'dark'
+        ? updates.theme === 'dark' || updates.theme === 'auto'
+          ? updates.theme
           : 'light'
         : existing.theme || 'light';
     const nextUseSystemRegional =
@@ -1433,8 +1433,8 @@ export function createAuth(db) {
     const changes = diffStructuredName(existing, nextName, formatted);
     const nextTheme =
       updates.theme !== undefined
-        ? updates.theme === 'dark'
-          ? 'dark'
+        ? updates.theme === 'dark' || updates.theme === 'auto'
+          ? updates.theme
           : 'light'
         : existing.theme || 'light';
     if (nextTheme !== (existing.theme || 'light')) {

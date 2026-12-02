@@ -5761,7 +5761,7 @@ QUIZ Q1 after MONTH 1 badge "Coffee Basics"
   );
 });
 
-test('User theme preference defaults to light, supports user setup creation, profile switch, and admin update', () => {
+test('User theme preference defaults to light, supports dark & auto (day/night), profile switch, and admin update', async () => {
   const db = createDatabase(':memory:');
   const auth = createAuth(db);
 
@@ -5779,6 +5779,17 @@ test('User theme preference defaults to light, supports user setup creation, pro
   });
   assert.equal(darkUser.theme, 'dark');
 
+  // Admin creates a user with auto (day/night) theme
+  const autoUser = auth.createUser({
+    username: 'sundial',
+    givenName: 'Sun',
+    familyName: 'Dial',
+    password: 'Password123!',
+    role: 'user',
+    theme: 'auto',
+  });
+  assert.equal(autoUser.theme, 'auto');
+
   // Admin creates a user without specifying theme -> defaults to light
   const defaultUser = auth.createUser({
     username: 'daybird',
@@ -5790,16 +5801,25 @@ test('User theme preference defaults to light, supports user setup creation, pro
   assert.equal(defaultUser.theme, 'light');
 
   // User switches their own theme via profile update (without wiping name fields)
-  const profUpdate = auth.updateMyProfileWithDiff(defaultUser.id, { theme: 'dark' });
-  assert.equal(profUpdate.user.theme, 'dark');
+  const profUpdate = auth.updateMyProfileWithDiff(defaultUser.id, { theme: 'auto' });
+  assert.equal(profUpdate.user.theme, 'auto');
   assert.equal(profUpdate.user.givenName, 'Day');
   assert.equal(profUpdate.user.familyName, 'Bird');
-  assert.deepEqual(profUpdate.changes.theme, { from: 'light', to: 'dark' });
+  assert.deepEqual(profUpdate.changes.theme, { from: 'light', to: 'auto' });
 
   // Admin updates user theme back to light
   const adminUpdate = auth.updateUserWithDiff(darkUser.id, { theme: 'light' }, admin.id);
   assert.equal(adminUpdate.user.theme, 'light');
   assert.deepEqual(adminUpdate.changes.theme, { from: 'dark', to: 'light' });
+
+  // Day/Night resolution helper in public/theme.js
+  const { resolveTheme } = await import('../public/theme.js');
+  assert.equal(resolveTheme('light', { now: new Date('2026-06-15T23:00:00Z'), timezone: 'UTC' }), 'light');
+  assert.equal(resolveTheme('dark', { now: new Date('2026-06-15T12:00:00Z'), timezone: 'UTC' }), 'dark');
+  assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T10:00:00Z'), timezone: 'UTC' }), 'light');
+  assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T19:00:00Z'), timezone: 'UTC' }), 'dark');
+  assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T03:00:00Z'), timezone: 'UTC' }), 'dark');
+  assert.equal(resolveTheme('auto', { now: new Date('2026-06-15T06:00:00Z'), timezone: 'UTC' }), 'light');
 
   db.close();
 });

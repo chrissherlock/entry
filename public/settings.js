@@ -980,7 +980,7 @@ function renderHeaderAndRoleAccess() {
   els.mySuffix.value = currentUser.suffix || '';
   els.myNameOrder.value = currentUser.nameOrder || 'given_first';
   if (els.myTheme) els.myTheme.value = currentUser.theme || 'light';
-  applyTheme(currentUser.theme || 'light');
+  applyTheme(currentUser.theme || 'light', { timezone: currentUser.timezone });
   els.myRoleBadge.textContent = currentUser.roleName || currentUser.role;
   els.myRoleBadge.className = `badge badge-${roleBadgeClass(currentUser.role)}`;
   updateMyProfilePreview();

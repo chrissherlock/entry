@@ -1096,7 +1096,7 @@ function ensureAuthTables(db) {
       date_format TEXT NOT NULL DEFAULT 'YMD',
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'AUD',
-      theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+      theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto')),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1195,7 +1195,44 @@ function ensureAuthTables(db) {
     db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
   }
   if (!colNames.has('theme')) {
-    db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark'));");
+    db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto'));");
+  } else {
+    const usersMeta = db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+      .get();
+    if (
+      usersMeta?.sql &&
+      /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(usersMeta.sql)
+    ) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        const upgradedSql = usersMeta.sql
+          .replace(
+            /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?users"?)/i,
+            'CREATE TABLE users_theme_upgrade'
+          )
+          .replace(
+            /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i,
+            "CHECK (theme IN ('light', 'dark', 'auto'))"
+          );
+        const allCols = db
+          .prepare('PRAGMA table_info(users)')
+          .all()
+          .map((c) => `"${c.name}"`)
+          .join(', ');
+        db.exec(upgradedSql);
+        db.exec(`INSERT INTO users_theme_upgrade (${allCols}) SELECT ${allCols} FROM users;`);
+        db.exec('DROP TABLE users;');
+        db.exec('ALTER TABLE users_theme_upgrade RENAME TO users;');
+        db.exec('COMMIT;');
+      } catch (err) {
+        db.exec('ROLLBACK;');
+        throw err;
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
   }
   if (!colNames.has('locale')) {
     db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");

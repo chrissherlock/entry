@@ -4003,7 +4003,7 @@ async function bootstrap() {
       return;
     }
     state.user = me.user;
-    applyTheme(state.user?.theme || 'light');
+    applyTheme(state.user?.theme || 'light', { timezone: state.user?.timezone });
     const params = new URLSearchParams(window.location.search);
     const paramLedgerId = params.get('ledgerId');
     await loadState(paramLedgerId ? Number(paramLedgerId) : undefined);
@@ -4065,7 +4065,7 @@ els.authForm.addEventListener('submit', async (e) => {
     }
 
     state.user = res.user;
-    applyTheme(state.user?.theme || 'light');
+    applyTheme(state.user?.theme || 'light', { timezone: state.user?.timezone });
     if (res.activeLedgerId) {
       persistActiveLedger(res.activeLedgerId);
     } else {
