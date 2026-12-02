@@ -24,7 +24,12 @@ import { actorHasPermission } from './permissions.js';
 import { extractTextFromReceiptBuffer } from './ocr.js';
 import { parseReceiptOcr } from './receipt-parser.js';
 import { buildSystemContext } from './catalog.js';
-import { MAZO_ACCOUNTS, MAZO_FISCAL_YEAR_END, MAZO_FISCAL_YEAR_START } from './tutorial-mazo.js';
+import {
+  listAvailableTutorials,
+  MAZO_ACCOUNTS,
+  MAZO_FISCAL_YEAR_END,
+  MAZO_FISCAL_YEAR_START,
+} from './tutorial-mazo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -2770,7 +2775,11 @@ export function createApp(dbOrCatalog) {
     });
   });
 
-  /* ---------------- Interactive Tutorial Routes (Mazo Resells Year 1) ---------------- */
+  /* ---------------- Interactive Tutorial Routes (DSL-Driven) ---------------- */
+
+  app.get('/api/tutorials', (_req, res) => {
+    res.json({ tutorials: listAvailableTutorials() });
+  });
 
   app.get('/api/tutorial/mazo/state', requireAuth, (req, res) => {
     res.json({ tutorial: tutorial.getTutorialState(req.user) });

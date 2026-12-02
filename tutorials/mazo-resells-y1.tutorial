@@ -1,0 +1,532 @@
+# Entry Interactive Tutorial Script (Declarative Tutorial DSL)
+# Edit this plain-text file to customize steps, accounts, hints, or quizzes — no JavaScript required.
+
+TUTORIAL "Mazo Resells — Year 1 (AUD)"
+  id: mazo_resells_y1
+  business: "Mazo Resells"
+  founder: "Matthew Sherlock"
+  location: "Australia (AUD · FY 1 Jul 2026 – 30 Jun 2027)"
+  currency: AUD
+  fiscal_year: 2026-07-01 .. 2027-06-30
+  tagline: "Sneakers, Streetwear & Vintage Clothing — Built the Right Way From Day 1"
+  founder_bio: "Matthew Sherlock is a young Australian entrepreneur full of vim and vigour. He has a great eye for rare sneakers, hype streetwear, and vintage clothing, and the drive to turn his passion into a real business. Like most first-time founders, Matthew is starting out with very little formal accounting experience — but he is determined to break into the reselling industry the right way: clean books, honest GST reporting, real profit tracking, and zero guesswork."
+  business_rundown: "Mazo Resells starts solo in Matthew's bedroom with $10,000 of personal savings, an $8,000 startup loan from his parents, an ABN with GST registration, a DSLR photography rig, UV counterfeit-detection lights, and a Shopify storefront. Over 12 action-packed months, you'll guide Mazo Resells through its first online sneaker drop, Japanese streetwear imports, surviving real operational setbacks (counterfeit traps, water-damaged boxes, a bankrupt B2B client, and a chargeback), going viral on TikTok & Instagram, running a Sneakerland convention booth with consignment sales, hiring his first employees (Chloe and Liam), and opening Mazo Resells' first physical retail boutique!"
+  highlight: "Separate personal money from business money (Owner's Capital vs. Owner's Drawings)"
+  highlight: "Master Australian GST (GST Collected, GST Paid Clearing, and quarterly BAS refunds)"
+  highlight: "Track real Inventory, Landed Import Costs, COGS, and inventory write-downs"
+  highlight: "Handle agency Consignment sales, VIP Pre-Order liabilities, and Bad Debt write-offs"
+  highlight: "Run real Australian payroll (PAYG Withholding, 11.5% Superannuation & Annual Leave)"
+  highlight: "Learn the golden rule of business finance: why Profit does NOT equal Cash"
+
+ACCOUNTS
+  1000  "Cash at Bank"  asset  cash_bank  bucket=cash
+  1010  "Cash on Hand (Float)"  asset  cash_bank  bucket=cash
+  1150  "Accounts Receivable"  asset  current_asset  bucket=operating
+  1200  "Merchandise Inventory"  asset  current_asset  bucket=operating
+  1300  "Prepaid Subscriptions"  asset  current_asset  bucket=operating
+  1400  "Rental Security Bond"  asset  other_asset  bucket=investing
+  1500  "Store & Studio Equipment"  asset  ppe  bucket=investing
+  1550  "Leasehold Improvements"  asset  ppe  bucket=investing
+  1590  "Accumulated Depreciation - Equipment"  asset  ppe  bucket=investing  contra
+  1600  "Intangible Assets - Trademarks"  asset  intangible  bucket=investing
+  2000  "Accounts Payable"  liability  current_liability  bucket=operating
+  2050  "Consignor Payable"  liability  current_liability  bucket=operating
+  2100  "Unearned Pre-Order Revenue"  liability  current_liability  bucket=operating
+  2200  "GST Collected"  liability  current_liability  bucket=operating
+  2210  "GST Paid (Clearing)"  liability  current_liability  bucket=operating  contra
+  2300  "PAYG Withholding Payable"  liability  current_liability  bucket=operating
+  2310  "Superannuation Payable"  liability  current_liability  bucket=operating
+  2320  "Provision for Annual Leave"  liability  current_liability  bucket=operating
+  2500  "Loan Payable - Startup Loan"  liability  long_term_liability  bucket=financing
+  2510  "Loan Payable - Store Fit-Out"  liability  long_term_liability  bucket=financing
+  3000  "Owner's Capital"  equity  paid_in_capital  bucket=financing
+  3100  "Owner's Drawings"  equity  dividends_draws  bucket=financing  contra
+  3200  "Retained Earnings"  equity  retained_earnings  bucket=none
+  3900  "Opening Balance Equity"  equity  paid_in_capital  bucket=none  system
+  4000  "Sales Revenue"  income  operating_revenue  bucket=none
+  4100  "Consignment Commission Revenue"  income  operating_revenue  bucket=none
+  4200  "Purchase Discounts Received"  income  non_operating_revenue  bucket=none
+  4900  "Sales Returns & Chargebacks"  income  operating_revenue  bucket=none  contra
+  5000  "Cost of Goods Sold"  expense  cogs  bucket=none
+  5050  "Inventory Loss / Fraud Expense"  expense  operating_expense  bucket=none
+  5060  "Inventory Write-Down Expense"  expense  operating_expense  bucket=none
+  5100  "Packaging & Shipping Expense"  expense  operating_expense  bucket=none
+  5150  "Merchant Fees"  expense  operating_expense  bucket=none
+  5200  "Advertising & Marketing Expense"  expense  operating_expense  bucket=none
+  5250  "Event & Booth Fees Expense"  expense  operating_expense  bucket=none
+  5300  "Software & Subscriptions Expense"  expense  operating_expense  bucket=none
+  5400  "Wages & Salaries Expense"  expense  operating_expense  bucket=none
+  5410  "Superannuation Expense"  expense  operating_expense  bucket=none
+  5420  "Annual Leave Expense"  expense  operating_expense  bucket=none
+  5430  "Workers' Comp Insurance Expense"  expense  operating_expense  bucket=none
+  5500  "Store Rent Expense"  expense  operating_expense  bucket=none
+  5600  "Depreciation Expense"  expense  operating_expense  bucket=none  non_cash
+  5700  "Bad Debt Expense"  expense  operating_expense  bucket=none
+  5800  "Interest Expense"  expense  non_operating_expense  bucket=none
+  5900  "Loss on Disposal of Asset"  expense  non_operating_expense  bucket=none
+
+SETUP 0.1 "Sign In as Catalog Administrator"
+  open /
+  requires_admin: false
+  action: "Continue"
+  story: "In Entry's Database-Per-System architecture, every business lives in its own isolated SQLite database. First, sign in as the Catalog Administrator (\"System Administration Only\") to manage databases."
+  concept: "The Catalog Administrator (catalog.db) manages creating, backing up, archiving, and deleting isolated business databases without mixing credentials with individual company books."
+  instruction: "On the Sign In card, click the \"Catalog Admin\" tab at the top."
+  instruction: "Enter your Catalog Admin username & password and click \"Sign In to Catalog Admin\"."
+
+SETUP 0.2 "Create the \"Mazo Resells\" System Database & Configure AU Defaults"
+  open /settings#system
+  requires_admin: true
+  action: "Auto-Configure Australia Defaults"
+  story: "As Catalog Admin, create a dedicated database for Mazo Resells (AUD · Accrual · FY 1 Jul 2026 – 30 Jun 2027) and set its own System Admin password — then configure Australian regional defaults (AU, AUD, en-AU, Australia/Sydney)."
+  concept: "Each bookkeeping system database has its own independent users and passwords (creating a new system never changes your Catalog Admin password!)."
+  instruction: "In Settings → System on the right, confirm Country: Australia (AU), Timezone: Australia/Sydney, Locale: en-AU, Date Format: DD/MM/YYYY, and Currency: AUD."
+  instruction: "Click Save on the right — or click Auto-Configure below."
+  expect setting country == "AU" hint "Change Country to Australia (AU) in Settings → System and click Save."
+  expect setting defaultCurrency == "AUD" hint "Set Default Currency to AUD."
+  expect setting timezone == "Australia/Sydney" hint "Set Timezone to Australia/Sydney."
+  expect setting locale == "en-AU" hint "Set Locale to en-AU."
+  expect setting dateFormat == "DMY" hint "Set Date Format to DD/MM/YYYY (DMY)."
+
+SETUP 0.3 "Verify Mazo Resells System Settings (AUD · Accrual · AU FY)"
+  open /settings#system
+  requires_admin: true
+  action: "Verify Mazo Resells System Settings"
+  story: "Catalog Admin only manages databases — it cannot post transactions inside a business. After signing out of Catalog Admin and signing into Mazo Resells with the System Admin password you chose, let's verify the system is ready."
+  concept: "Database-Per-System isolation ensures Mazo Resells has its own Chart of Accounts, GST, attachments, and Financial Statements completely separate from your real books."
+  instruction: "Check the active system badge in the top bar (showing your Mazo Resells system & AUD)."
+  instruction: "Click \"Verify Mazo Resells System Settings\" below to continue to the Australian Chart of Accounts."
+  expect ledger currency == "AUD" hint "Mazo Resells system currency should be AUD."
+  expect ledger accountingMethod == "accrual" hint "Mazo Resells uses Accrual accounting."
+  expect ledger fiscalYearStart == "2026-07-01" hint "Australian FY start should be 2026-07-01."
+  expect ledger fiscalYearEnd == "2027-06-30" hint "Australian FY end should be 2027-06-30."
+
+SETUP 0.4 "Create Matthew Sherlock's Business Owner Account"
+  open /settings#users
+  requires_admin: true
+  action: "Auto-Create Matthew (Business Owner)"
+  story: "Before setting up the books, IT Admin should hand the keys over to Matthew! Good internal controls mean Matthew shouldn't run Mazo Resells under the IT Admin login. Let's create a dedicated \"Business Owner\" account for Matthew Sherlock (username: matthew) so Matthew himself can set up his Chart of Accounts and run Year 1."
+  concept: "Separation of Roles: IT Admin handles system & user setup, while the Business Owner role gives Matthew full control over his Chart of Accounts, transactions, GST/BAS, reports, AP/AR, inventory, payroll, and year-end close."
+  instruction: "In Settings → Users on the right, create a user for Matthew Sherlock (username: matthew, role: Business Owner) — then click \"Check My Work\" (or click Auto-Create below)."
+  instruction: "Tip: After creating Matthew, you can optionally sign out of Admin and sign back in as matthew (password: mazoresells) to experience Entry as the Business Owner!"
+  expect user matthew == "owner" hint "Create an active user \"matthew\" with role \"Business Owner\" (owner) in Settings → Users."
+
+SETUP 0.5 "Set Up Matthew's Australian Chart of Accounts (44 Accounts)"
+  open /?tab=accounts
+  requires_admin: false
+  action: "Provision 44 Australian Accounts"
+  story: "Now that Matthew has his Business Owner account, it's time for Matthew to set up Mazo Resells' real Australian Chart of Accounts: GST Collected & GST Paid (Clearing), Merchandise Inventory, Consignor Payable, Unearned Pre-Order Revenue, Studio Equipment + Accumulated Depreciation, PAYG Withholding, Superannuation, Annual Leave Provision, and Owner's Drawings."
+  concept: "The Business Owner (and their accountant/bookkeeper) owns the Chart of Accounts — grouping Assets (1xxx), Liabilities (2xxx), Equity (3xxx), Revenue (4xxx), and COGS/Expenses (5xxx), with Contra-Accounts and Cash-Flow Buckets so Financial Statements generate automatically."
+  instruction: "Click \"Provision 44 Australian Accounts\" below (or add accounts in Chart of Accounts on the right and click \"Check My Work\")."
+  instruction: "Inspect the Chart of Accounts table on the right — notice the Assets, Liabilities, Equity, Income, and Expense badges and Contra tags — then begin Month 1!"
+  expect accounts all hint "Provision all 44 required Australian accounts in Chart of Accounts."
+
+MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
+  story: "Matthew registers Mazo Resells (ABN + GST), opens a business bank account, invests $10,000 of personal savings, and secures an $8,000 startup loan from his parents. He buys a DSLR camera, lighting rig, and UV counterfeit-detection lights ($2,200 inc. GST), prepays a 12-month Shopify plan ($660 inc. GST), and buys his first bulk lot of sneakers and hoodies on 30-day credit ($6,600 inc. GST)."
+
+  STEP 1.1 "Owner's Capital Injection" on 2026-07-01
+    description: "Owner's Capital Injection — Matthew invests personal savings"
+    concept: "Investing your own savings is NOT business income—you didn't sell anything to a customer. Value flows from Owner's Capital (Credit, increasing Equity) into Cash at Bank (Debit, increasing Assets)."
+    DR 1000 10000.00
+    CR 3000 10000.00
+
+  STEP 1.2 "Startup Loan" on 2026-07-03
+    description: "Startup loan received from parents"
+    concept: "Borrowed money increases Cash at Bank (Debit), but creates an obligation to pay it back—a Liability (Credit to Loan Payable - Startup Loan). Neither cash injection nor loans touch Profit & Loss."
+    DR 1000 8000.00
+    CR 2500 8000.00
+
+  STEP 1.3 "Studio & Authentication Equipment" on 2026-07-05
+    description: "DSLR camera, lighting rig, and UV authentication lights (inc. GST)"
+    concept: "Long-lived gear is capitalized as an Asset (Store & Studio Equipment, $2,000 ex-GST) rather than expensed on Day 1. The $200 GST paid is tracked in GST Paid (Clearing) so Matthew can claim it back on his BAS."
+    DR 1500 2000.00
+    DR 2210 200.00
+    CR 1000 2200.00
+
+  STEP 1.4 "Prepaid 12-Month Shopify Plan" on 2026-07-07
+    description: "Prepaid annual Shopify subscription (inc. GST)"
+    concept: "Because this payment covers 12 future months, accrual accounting records the $600 ex-GST as a Prepaid Subscriptions Asset first. Matthew will expense $50/month ($150/quarter) as he uses it."
+    DR 1300 600.00
+    DR 2210 60.00
+    CR 1000 660.00
+
+  STEP 1.5 "First Bulk Inventory Purchase (On Credit)" on 2026-07-10
+    description: "Bulk lot of sneakers & hoodies on 30-day supplier credit (inc. GST)"
+    concept: "Unsold sneakers sit on the Balance Sheet as Merchandise Inventory (Asset)—not an expense until sold. Buying on 30-day terms credits Accounts Payable (Liability) instead of Cash."
+    DR 1200 6000.00
+    DR 2210 600.00
+    CR 2000 6600.00
+
+MONTH 2 "The First Drop, Shipping Supplies & Early Payment Discount" (Aug 2026) quarter=1
+  story: "Matthew buys shipping boxes, bubble wrap, and tamper-evident tags ($330 inc. GST). His first online drop sells 12 pairs of sneakers and 6 hoodies for $5,500 gross (inc. $500 GST); Stripe deducts a 2% gateway fee ($110 inc. $10 GST) and deposits $5,390. Those items cost $2,900 from inventory. Matthew pays his wholesaler early and earns a $150 prompt-payment discount."
+
+  STEP 2.1 "Packaging & Shipping Consumables" on 2026-08-02
+    description: "Shipping boxes, bubble wrap, and tamper-evident tags (inc. GST)"
+    concept: "Low-cost consumables used up right away are expensed immediately (Debit Packaging & Shipping Expense $300 + Debit GST Paid $30, Credit Cash at Bank $330)."
+    DR 5100 300.00
+    DR 2210 30.00
+    CR 1000 330.00
+
+  STEP 2.2 "First Online Drop Sales" on 2026-08-12
+    description: "First online drop — 12 sneakers & 6 hoodies via Stripe (inc. GST)"
+    concept: "Always record GROSS revenue ($5,000) and Stripe fees ($100) separately—never net them together! GST Collected ($500) is a Liability held for the ATO, while GST on Stripe's fee ($10) is a GST Paid credit."
+    DR 1000 5390.00
+    DR 5150 100.00
+    DR 2210 10.00
+    CR 4000 5000.00
+    CR 2200 500.00
+
+  STEP 2.3 "Cost of Goods Sold (Specific ID)" on 2026-08-12
+    description: "COGS for first online drop (12 sneakers & 6 hoodies)"
+    concept: "The Matching Principle: the exact moment sneakers leave the shelf, move their cost ($2,900) out of Merchandise Inventory (Credit) and into Cost of Goods Sold (Debit) to reveal true Gross Profit."
+    DR 5000 2900.00
+    CR 1200 2900.00
+
+  STEP 2.4 "Settling Wholesaler Invoice + Discount" on 2026-08-20
+    description: "Early settlement of wholesaler bill with $150 prompt-payment discount"
+    concept: "Paying off the full $6,600 Accounts Payable (Debit) with only $6,450 Cash (Credit) leaves a $150 gain—credited to Purchase Discounts Received."
+    DR 2000 6600.00
+    CR 1000 6450.00
+    CR 4200 150.00
+
+MONTH 3 "Importing Grail Pieces & First Quarter Adjustments" (Sep 2026) quarter=1
+  story: "Matthew imports rare Japanese streetwear tees ($3,000 AUD goods + $300 international DHL freight = $3,300 capitalized Landed Cost, plus $330 Australian Import GST). At quarter-end, he records 3 months of equipment depreciation ($125), amortizes 3 months of Shopify ($150), makes his quarterly loan repayment ($600 principal + $100 interest), and lodges his Q1 BAS for a $400 GST refund."
+
+  STEP 3.1 "International Import (Landed Cost + Import GST)" on 2026-09-08
+    description: "Japanese streetwear tees ($3,000) + DHL freight ($300) + Import GST"
+    concept: "Under AASB 102 / GAAP, inbound freight required to get stock to your door is capitalized into Merchandise Inventory (\"Landed Cost\" = $3,300), not expensed immediately."
+    DR 1200 3300.00
+    DR 2210 330.00
+    CR 1000 3630.00
+
+  STEP 3.2 "Q1 Equipment Depreciation" on 2026-09-30
+    description: "Q1 depreciation on studio & authentication equipment (3 months)"
+    concept: "Depreciation spreads the cost of equipment over its useful life without touching Cash. Credit the Contra-Asset \"Accumulated Depreciation - Equipment\" so original cost ($2,000) stays visible."
+    DR 5600 125.00
+    CR 1590 125.00
+
+  STEP 3.3 "Amortize 3 Months Prepaid Shopify" on 2026-09-30
+    description: "Q1 adjusting entry — recognize 3 months of prepaid Shopify plan"
+    concept: "Three months of the 12-month Shopify plan have now been consumed. Move $150 from Prepaid Subscriptions (Credit) into Software & Subscriptions Expense (Debit)."
+    DR 5300 150.00
+    CR 1300 150.00
+
+  STEP 3.4 "Quarterly Loan Payment" on 2026-09-30
+    description: "Q1 startup loan repayment ($600 principal + $100 interest)"
+    concept: "Loan repayments always split into two parts: Principal ($600) reduces Loan Payable on the Balance Sheet, while only Interest ($100) is an expense on the Income Statement."
+    DR 2500 600.00
+    DR 5800 100.00
+    CR 1000 700.00
+
+  STEP 3.5 "Q1 BAS / GST Refund" on 2026-09-30
+    description: "Q1 BAS settlement — $400 net GST refund received from ATO"
+    concept: "At quarter-end, Matthew clears $500 of GST Collected (Debit) against $900 of GST Paid (Credit). Because he paid more GST than he collected, the ATO refunds the $400 difference straight into Cash at Bank (Debit)."
+    DR 2200 500.00
+    DR 1000 400.00
+    CR 2210 900.00
+
+MONTH 4 "Hiccup #1 — Counterfeit Trap & Box Damage" (Oct 2026) quarter=2
+  story: "Matthew buys rare sneakers off a private seller for $800 cash (no GST) only to discover under UV light that they are worthless fakes—requiring a total write-off. Days later, a garage leak damages three Nike boxes, reducing their resale value by $250 (written down under Lower of Cost or Net Realizable Value)."
+
+  STEP 4.1 "Buying Inventory from Private Seller" on 2026-10-05
+    description: "Cash purchase of rare sneakers from private seller (no GST)"
+    concept: "Private individuals are not GST-registered, so there is no GST Paid line—the full $800 goes into Merchandise Inventory (Debit) from Cash at Bank (Credit)."
+    DR 1200 800.00
+    CR 1000 800.00
+
+  STEP 4.2 "Writing Off Counterfeit Stock" on 2026-10-06
+    description: "Total write-off of counterfeit sneakers detected under UV light"
+    concept: "Fake sneakers cannot legally be sold and have $0 value. Keeping them in Inventory would overstate Assets, so Matthew writes them off immediately to Inventory Loss / Fraud Expense (Debit)."
+    DR 5050 800.00
+    CR 1200 800.00
+
+  STEP 4.3 "Box Damage Write-Down" on 2026-10-14
+    description: "LCNRV write-down for 3 water-damaged Nike sneaker boxes"
+    concept: "Under Lower of Cost or Net Realizable Value (LCNRV), if damaged packaging cuts resale value by $250, you must reduce Merchandise Inventory (Credit) and recognize Inventory Write-Down Expense (Debit) now."
+    DR 5060 250.00
+    CR 1200 250.00
+
+MONTH 5 "Paid Advertising, Viral Drop & Owner’s Drawings" (Nov 2026) quarter=2
+  story: "Matthew spends $1,100 (inc. $100 GST) on Instagram and TikTok ads. A reel goes viral, driving $9,900 gross sales (inc. $900 GST), $198 (inc. $18 GST) in Stripe fees, and $4,600 in COGS. Matthew transfers $1,500 to his personal bank account as Owner’s Drawings (reducing Equity, not Profit)."
+
+  STEP 5.1 "Instagram & TikTok Paid Ads" on 2026-11-04
+    description: "Paid social media ad campaign (inc. GST)"
+    concept: "Advertising is expensed as incurred ($1,000 ex-GST) because you cannot guarantee future sales from an ad spend, with $100 GST Paid claimable on the next BAS."
+    DR 5200 1000.00
+    DR 2210 100.00
+    CR 1000 1100.00
+
+  STEP 5.2 "Viral Drop Revenue" on 2026-11-18
+    description: "Viral drop online sales via Stripe ($9,900 gross inc. GST)"
+    concept: "Again, record gross Sales Revenue ($9,000) and GST Collected ($900) separately from Stripe's $180 fee (+ $18 GST), with $9,702 net cash hitting the bank."
+    DR 1000 9702.00
+    DR 5150 180.00
+    DR 2210 18.00
+    CR 4000 9000.00
+    CR 2200 900.00
+
+  STEP 5.3 "Viral Drop COGS" on 2026-11-18
+    description: "Cost of Goods Sold for viral drop"
+    concept: "Transferring $4,600 from Merchandise Inventory to COGS matches the stock cost directly against the $9,000 viral drop revenue ($4,400 Gross Profit on the drop!)."
+    DR 5000 4600.00
+    CR 1200 4600.00
+
+  STEP 5.4 "Owner's Drawings" on 2026-11-25
+    description: "Owner's personal cash withdrawal (Drawings)"
+    concept: "Sole traders taking money for personal spending do NOT record a wage expense. Debit Owner's Drawings (Contra-Equity)—it reduces Cash and Equity without lowering business Net Profit."
+    DR 3100 1500.00
+    CR 1000 1500.00
+
+MONTH 6 "Sneaker Convention Booth & Consignment Sales" (Dec 2026) quarter=2
+  story: "Matthew rents a booth at Sneakerland ($550 inc. $50 GST) and withdraws a $500 cash float. At the event, he sells a collector's Off-White Jordans on 20% consignment for $3,300 (keeping $600 commission + $60 GST, and recording $2,640 as Consignor Payable liability). He pays out the consignor and re-banks his $500 float."
+
+  STEP 6.1 "Convention Booth Fee" on 2026-12-03
+    description: "Sneakerland convention exhibitor booth rental (inc. GST)"
+    concept: "Event fees are operating expenses incurred in the month of the convention ($500 ex-GST + $50 GST Paid)."
+    DR 5250 500.00
+    DR 2210 50.00
+    CR 1000 550.00
+
+  STEP 6.2 "Event Cash Float" on 2026-12-05
+    description: "Withdrew $500 cash float for Sneakerland convention"
+    concept: "Moving cash from the bank to a cash box is an Asset-to-Asset transfer (Debit Cash on Hand - Float, Credit Cash at Bank). Total Cash doesn't change!"
+    DR 1010 500.00
+    CR 1000 500.00
+
+  STEP 6.3 "Consignment Sale (Agency Accounting)" on 2026-12-06
+    description: "Sold collector Off-White Jordans on 20% consignment ($3,300)"
+    concept: "Mazo Resells never owned these sneakers—Matthew is an agent! Only his $600 commission (+ $60 GST) is Revenue; the $2,640 belonging to the collector is credited to Consignor Payable (Liability)."
+    DR 1000 3300.00
+    CR 4100 600.00
+    CR 2200 60.00
+    CR 2050 2640.00
+
+  STEP 6.4 "Paying Out the Consignor" on 2026-12-08
+    description: "Transferred consignment proceeds to sneaker collector"
+    concept: "Paying the collector clears the Consignor Payable liability (Debit $2,640) and reduces Cash at Bank (Credit $2,640), with zero impact on Profit & Loss."
+    DR 2050 2640.00
+    CR 1000 2640.00
+
+  STEP 6.5 "Returning Float to Bank" on 2026-12-09
+    description: "Re-deposited $500 convention cash float into bank account"
+    concept: "Reversing the float transfer brings Cash on Hand (Float) back to $0.00 and restores $500 to Cash at Bank."
+    DR 1000 500.00
+    CR 1010 500.00
+
+MONTH 7 "Hiccup #2 — B2B Wardrobe Invoice & Bad Debt" (Jan 2027) quarter=3
+  story: "A music video production company buys $2,200 (inc. $200 GST) of vintage hoodies on a 14-day invoice (COGS: $1,050), then goes bankrupt without paying—forcing a Bad Debt write-off. Separately, an online buyer wins a $330 (inc. $30 GST) credit card chargeback because signature-on-delivery wasn't enabled."
+
+  STEP 7.1 "B2B Wardrobe Sale on Invoice" on 2027-01-05
+    description: "Vintage hoodies sold on 14-day invoice to production company (inc. GST)"
+    concept: "Under accrual accounting, revenue is earned when goods are delivered—even before cash arrives! Debit Accounts Receivable (Asset) for the $2,200 owed."
+    DR 1150 2200.00
+    CR 4000 2000.00
+    CR 2200 200.00
+
+  STEP 7.2 "B2B COGS" on 2027-01-05
+    description: "Cost of Goods Sold for B2B vintage hoodie order"
+    concept: "Just like online sales, the $1,050 cost of the delivered hoodies moves from Merchandise Inventory (Credit) to Cost of Goods Sold (Debit)."
+    DR 5000 1050.00
+    CR 1200 1050.00
+
+  STEP 7.3 "Writing Off Bankrupt Client (Bad Debt)" on 2027-01-24
+    description: "Bad debt write-off for insolvent production company invoice"
+    concept: "When a customer goes bankrupt and won't pay, remove the uncollectible $2,200 from Accounts Receivable (Credit), recognize $2,000 Bad Debt Expense (Debit), and reverse the $200 GST Collected (Debit) so Matthew doesn't owe tax on money he never received."
+    DR 5700 2000.00
+    DR 2200 200.00
+    CR 1150 2200.00
+
+  STEP 7.4 "Lost Credit Card Chargeback" on 2027-01-28
+    description: "Lost buyer chargeback dispute ($330 inc. GST)"
+    concept: "Rather than erasing the original sale, debit the Contra-Revenue account \"Sales Returns & Chargebacks\" ($300) + reverse $30 GST Collected so management can track chargeback rates."
+    DR 4900 300.00
+    DR 2200 30.00
+    CR 1000 330.00
+
+MONTH 8 "VIP Pre-Orders & Heavy Restocking" (Feb 2027) quarter=3
+  story: "Customers pay $4,400 (inc. $400 GST) upfront for a VIP sneaker pre-order—recorded as Unearned Pre-Order Revenue (Liability) until delivery. Matthew buys $7,700 (inc. $700 GST) of stock, then ships the pre-orders (COGS: $2,400), converting the liability into Sales Revenue."
+
+  STEP 8.1 "Collecting Pre-Order Deposits" on 2027-02-04
+    description: "VIP sneaker pre-order upfront deposits ($4,400 inc. GST)"
+    concept: "Cash arrived, but the sneakers haven't been delivered yet! Credit Unearned Pre-Order Revenue (Liability)—Matthew owes customers either the shoes or their money back."
+    DR 1000 4400.00
+    CR 2100 4000.00
+    CR 2200 400.00
+
+  STEP 8.2 "Cash Inventory Restock" on 2027-02-10
+    description: "Cash restock of sneakers & streetwear ($7,700 inc. GST)"
+    concept: "Buying $7,000 ex-GST of fresh stock shifts Cash (Credit) into Merchandise Inventory (Debit) + $700 GST Paid."
+    DR 1200 7000.00
+    DR 2210 700.00
+    CR 1000 7700.00
+
+  STEP 8.3 "Fulfilling Pre-Orders (Revenue Recognition)" on 2027-02-20
+    description: "Shipped VIP pre-orders — converting Unearned Revenue to Sales Revenue"
+    concept: "Once the shoes ship, the obligation is fulfilled! Debit Unearned Pre-Order Revenue (clearing the Liability) and Credit Sales Revenue ($4,000). Notice zero cash moved today."
+    DR 2100 4000.00
+    CR 4000 4000.00
+
+  STEP 8.4 "Fulfilling Pre-Orders (COGS)" on 2027-02-20
+    description: "Cost of Goods Sold for fulfilled VIP pre-orders"
+    concept: "Match the $2,400 inventory cost against the newly recognized $4,000 pre-order sales revenue."
+    DR 5000 2400.00
+    CR 1200 2400.00
+
+MONTH 9 "Growth Milestone — Hiring First Staff Member!" (Mar 2027) quarter=3
+  story: "Overwhelmed by weekly drops and filming, Matthew hires Chloe as a permanent part-time Operations & Content Assistant. He pays for mandatory Workers' Comp insurance ($660 inc. $60 GST), runs Chloe's first payroll ($1,600 gross wages, $240 PAYG tax withheld, $184 Superannuation at 11.5%), accrues $120 in Annual Leave entitlement, and remits the PAYG and Super liabilities."
+
+  STEP 9.1 "Workers' Compensation Insurance" on 2027-03-01
+    description: "Mandatory Workers' Comp insurance policy for hiring staff (inc. GST)"
+    concept: "Hiring employees in Australia requires Workers' Comp coverage ($600 ex-GST expense + $60 GST Paid)."
+    DR 5430 600.00
+    DR 2210 60.00
+    CR 1000 660.00
+
+  STEP 9.2 "First Payroll Run" on 2027-03-15
+    description: "First payroll for Chloe ($1,600 gross, $240 PAYG, $184 Super at 11.5%)"
+    concept: "Payroll splits into Gross Wages ($1,600) + Employer Super ($184) as Expenses. Chloe receives $1,360 net Cash, while $240 PAYG tax and $184 Super sit in Payable Liabilities until remitted."
+    DR 5400 1600.00
+    DR 5410 184.00
+    CR 1000 1360.00
+    CR 2300 240.00
+    CR 2310 184.00
+
+  STEP 9.3 "Accruing Employee Annual Leave" on 2027-03-31
+    description: "Monthly accrual of permanent part-time annual leave entitlement"
+    concept: "Permanent staff earn paid leave every shift they work. Accruing Annual Leave Expense ($120) and Provision for Annual Leave (Liability) prevents a surprise cash hit when Chloe takes a holiday."
+    DR 5420 120.00
+    CR 2320 120.00
+
+  STEP 9.4 "Remitting PAYG & Superannuation" on 2027-03-31
+    description: "Remitted PAYG withholding to ATO and Superannuation to super fund"
+    concept: "Paying the ATO and Chloe's super fund clears both Payable Liabilities (Debits) from Cash at Bank (Credit)—the expense was already recorded on payday!"
+    DR 2300 240.00
+    DR 2310 184.00
+    CR 1000 424.00
+
+MONTH 10 "Equipment Upgrade, Asset Disposal Loss & Trademark" (Apr 2027) quarter=4
+  story: "Matthew sells his starter camera setup (cost $1,000, accumulated depreciation $250, book value $750) for $550 (inc. $50 GST)—recording a $250 Loss on Disposal. He buys a pro 360° product spinner and lighting rig ($2,750 inc. $250 GST) and registers the \"Mazo Resells\" trademark ($1,650 inc. $150 GST) as an Intangible Asset."
+
+  STEP 10.1 "Selling Starter Camera at a Loss" on 2027-04-06
+    description: "Disposed of starter camera setup ($1,000 cost, $250 accum. depr.) for $550 inc. GST"
+    concept: "Book Value was $750 ($1,000 cost − $250 accumulated depreciation), but Matthew sold it for $500 ex-GST (+ $50 GST Collected). Removing both the Asset and its Accumulated Depreciation reveals the $250 Loss on Disposal."
+    DR 1000 550.00
+    DR 1590 250.00
+    DR 5900 250.00
+    CR 1500 1000.00
+    CR 2200 50.00
+
+  STEP 10.2 "Purchasing Pro 360° Studio Rig" on 2027-04-08
+    description: "Purchased pro 360° product spinner & studio lighting rig (inc. GST)"
+    concept: "Capitalize the new $2,500 ex-GST studio rig into Store & Studio Equipment (Asset) + $250 GST Paid."
+    DR 1500 2500.00
+    DR 2210 250.00
+    CR 1000 2750.00
+
+  STEP 10.3 "Registering Business Trademark" on 2027-04-15
+    description: "IP Australia trademark registration for \"Mazo Resells\" (inc. GST)"
+    concept: "A registered brand trademark provides multi-year legal protection, so it is recorded on the Balance Sheet as an Intangible Asset ($1,500 ex-GST) rather than an immediate expense."
+    DR 1600 1500.00
+    DR 2210 150.00
+    CR 1000 1650.00
+
+MONTH 11 "Signing the Lease for the First Retail Store!" (May 2027) quarter=4
+  story: "Bedroom shelves are bursting, so Matthew leases a retail sneaker boutique—paying a $4,500 refundable security bond (Asset, no GST) and $3,300 first month's rent (inc. $300 GST). He takes out a $15,000 fit-out loan and pays contractors $16,500 (inc. $1,500 GST) to install custom acrylic sneaker walls and glass display counters (Leasehold Improvements)."
+
+  STEP 11.1 "Retail Lease Security Bond & First Month Rent" on 2027-05-01
+    description: "Refundable $4,500 retail bond (no GST) + first month rent ($3,300 inc. GST)"
+    concept: "A refundable security bond is NOT an expense—you get it back when the lease ends, so it is an Asset (Rental Security Bond, no GST). Only the $3,000 ex-GST monthly rent hits Store Rent Expense."
+    DR 1400 4500.00
+    DR 5500 3000.00
+    DR 2210 300.00
+    CR 1000 7800.00
+
+  STEP 11.2 "Store Fit-Out Loan" on 2027-05-05
+    description: "Business loan drawn to fund retail boutique fit-out"
+    concept: "Financing the store build-out increases Cash at Bank (Debit $15,000) and creates a long-term Liability (Credit Loan Payable - Store Fit-Out $15,000)."
+    DR 1000 15000.00
+    CR 2510 15000.00
+
+  STEP 11.3 "Leasehold Improvements (Shop Fit-Out)" on 2027-05-15
+    description: "Custom acrylic sneaker walls & glass display counters (inc. GST)"
+    concept: "Permanent fixtures built into a leased store are capitalized as Leasehold Improvements ($15,000 Asset) and depreciated over the lease term—not expensed all in one month!"
+    DR 1550 15000.00
+    DR 2210 1500.00
+    CR 1000 16500.00
+
+MONTH 12 "Grand Store Opening & Year-End Closing" (Jun 2027) quarter=4
+  story: "Mazo Resells opens its flagship boutique! Matthew runs a $1,650 (inc. $150 GST) local launch campaign and puts $600 in the retail cash register float. Grand opening week brings in $13,200 gross (inc. $1,200 GST)—$3,300 cash and $9,900 EFTPOS (less $165 inc. $15 GST terminal fees), against $6,200 COGS. Matthew promotes Chloe and hires a casual retail assistant (Liam) for a $3,200 payroll run, then closes Year 1 nominal accounts into Retained Earnings."
+
+  STEP 12.1 "Grand Opening Marketing Blitz" on 2027-06-02
+    description: "Flagship boutique launch advertising campaign (inc. GST)"
+    concept: "Local launch ads are expensed immediately ($1,500 Advertising & Marketing Expense + $150 GST Paid)."
+    DR 5200 1500.00
+    DR 2210 150.00
+    CR 1000 1650.00
+
+  STEP 12.2 "Retail Register Cash Float" on 2027-06-05
+    description: "Cash register opening float for flagship store"
+    concept: "Funding the retail till moves $600 from Cash at Bank (Credit) into Cash on Hand - Float (Debit)."
+    DR 1010 600.00
+    CR 1000 600.00
+
+  STEP 12.3 "Grand Opening Week Sales (Cash + EFTPOS)" on 2027-06-14
+    description: "Grand opening week sales — $3,300 cash + $9,900 EFTPOS less terminal fees (inc. GST)"
+    concept: "A real retail week blends cash till receipts ($3,300), EFTPOS bank deposits ($9,735 net of $150 fee + $15 GST), gross Sales Revenue ($12,000), and GST Collected ($1,200)—all balanced to the cent!"
+    DR 1010 3300.00
+    DR 1000 9735.00
+    DR 5150 150.00
+    DR 2210 15.00
+    CR 4000 12000.00
+    CR 2200 1200.00
+
+  STEP 12.4 "Grand Opening COGS" on 2027-06-14
+    description: "Cost of Goods Sold for grand opening week sales"
+    concept: "Moving $6,200 out of Merchandise Inventory into Cost of Goods Sold reveals a strong $5,800 Gross Profit for opening week."
+    DR 5000 6200.00
+    CR 1200 6200.00
+
+  STEP 12.5 "Expanded Retail Payroll (Chloe + Casual Liam)" on 2027-06-28
+    description: "June retail payroll ($3,200 gross, $480 PAYG, $368 Super at 11.5%)"
+    concept: "With two staff on the books, payroll scales seamlessly: $3,200 Wages + $368 Super Expense, $2,720 net Cash paid, and $480 PAYG + $368 Super held in Liabilities."
+    DR 5400 3200.00
+    DR 5410 368.00
+    CR 1000 2720.00
+    CR 2300 480.00
+    CR 2310 368.00
+
+  STEP 12.6 "Year-End Closing Summary" on 2027-06-30 year_end_close
+    description: "FY2026–27 Year-End Closing Entry — Mazo Resells (Year 1)"
+    concept: "At 30 June, all temporary Income, Expense, and Owner's Drawings accounts reset to $0.00 and roll their net profit into Retained Earnings on the Balance Sheet—preparing Mazo Resells for Year 2!"
+
+QUIZ Q1 after MONTH 3 badge "Q1 Mastered"
+  topic: "GST & Capitalized Costs"
+  question: "Why did Mazo Resells receive a $400 GST refund from the ATO at the end of Quarter 1 even though the business made a profit on its first sneaker drop?"
+  A: "Because startup businesses are exempt from paying GST in their first 3 months."
+  B*: "Because the GST Paid on heavy startup purchases (equipment, bulk inventory, and Japanese imports = $900) exceeded the GST Collected from customer sales ($500)."
+  C: "Because international DHL shipping fees are refunded by the government."
+  explain: "GST is a pass-through tax. In Q1, Matthew collected $500 of GST from customers on behalf of the ATO, but paid $900 of GST to suppliers and customs—resulting in a net $400 tax credit refunded to his bank account."
+
+QUIZ Q2 after MONTH 6 badge "Q2 Mastered"
+  topic: "Debits, Credits & Agency Liabilities"
+  question: "When Matthew sold the collector's Off-White Jordans on consignment for $3,300, why did he credit \"Consignor Payable\" ($2,640) instead of crediting \"Sales Revenue\" for the full $3,300?"
+  A*: "Because Mazo Resells never owned the sneakers—Matthew was acting as an agent, so only his $600 commission is true revenue, while the $2,640 owed to the collector is a Liability."
+  B: "Because consignment sales are tax-free and cannot be recorded as revenue."
+  C: "Because liabilities increase with a Debit and decrease with a Credit."
+  explain: "Recording the full $3,300 as revenue would artificially inflate Mazo Resells' sales. Because the money belongs to the collector until paid out, crediting a Liability account (\"Consignor Payable\") accurately reflects what the business owes."
+
+QUIZ Q3 after MONTH 9 badge "Q3 Mastered"
+  topic: "Accrual Accounting & Payroll Liabilities"
+  question: "In Month 8, customers paid $4,400 cash upfront for VIP pre-order sneakers. Why couldn't Matthew count that $4,000 (ex-GST) as Sales Revenue on the day the cash hit his bank account?"
+  A*: "Under accrual accounting, revenue is only earned when goods are actually delivered—until then, the business owes the customer either the shoes or a refund (Unearned Revenue Liability)."
+  B: "Because cash deposits under $5,000 are recorded as Owner's Equity."
+  C: "Because Stripe holds pre-order funds in escrow until the end of the financial year."
+  explain: "Cash timing and revenue recognition are separate. Taking upfront cash creates an obligation (Liability) on the Balance Sheet, which only converts into Income Statement revenue once Matthew ships the sneakers."
+
+QUIZ Q4 after MONTH 12 badge "Q4 Mastered"
+  topic: "Profit vs. Cash Flow"
+  question: "At the end of Year 1, Mazo Resells is profitable on its Income Statement, yet Matthew's Cash at Bank balance is noticeably lower than his Net Profit. Which combination of Year 1 transactions explains why Profit does NOT equal Cash?"
+  A*: "Paying the $4,500 refundable retail lease bond, holding unsold sneaker inventory on shelves, repaying loan principal, and taking $1,500 in Owner's Drawings—none of which are expenses on the Profit & Loss."
+  B: "Because the bank automatically deducts income tax from every Stripe deposit."
+  C: "Because depreciation expense reduces cash in the bank every quarter."
+  explain: "This is the golden rule of business finance: Profit is an accounting measure; Cash is physical liquidity. Security bonds, unsold inventory, loan principal repayments, and Owner's Drawings all consume cash without reducing Net Profit, while non-cash expenses like depreciation reduce Profit without touching cash."
