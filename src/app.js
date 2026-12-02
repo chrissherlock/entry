@@ -2788,6 +2788,22 @@ export function createApp(dbOrCatalog) {
   app.post('/api/tutorial/mazo/setup-step', requireAuth, (req, res) => {
     const result = tutorial.completeSetupStep(req.user, req.body ?? {});
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    if (!req.body?.verifyOnly && !req.body?.skip && result.stepId !== '0.1') {
+      const actionMap = {
+        '0.2': 'system.regional_update',
+        '0.3': 'tutorial.setup_verify',
+        '0.4': 'user.create',
+        '0.5': 'accounts.provision',
+      };
+      audit.record({
+        actor: req.user,
+        action: actionMap[result.stepId] || 'tutorial.setup_step',
+        targetType: 'system',
+        targetId: result.tutorial.ledgerId,
+        targetLabel: `Tutorial Setup ${result.stepId}`,
+        details: { stepId: result.stepId, message: result.message },
+      });
+    }
     res.json({
       ...result,
       state: result.tutorial.ledgerId
@@ -2799,6 +2815,18 @@ export function createApp(dbOrCatalog) {
   app.post('/api/tutorial/mazo/post-step', requireAuth, (req, res) => {
     const result = tutorial.postStep(req.user, req.body ?? {});
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    audit.record({
+      actor: req.user,
+      action: result.isYearEndClose ? 'period.close_year' : 'journal.create',
+      targetType: 'journal_entry',
+      targetId: result.entry?.id ?? result.tutorial.ledgerId,
+      targetLabel: `Step ${result.stepId}: ${result.entry?.description || result.title || 'Tutorial Entry'}`,
+      details: {
+        stepId: result.stepId,
+        mode: req.body?.mode || 'auto',
+        entryId: result.entry?.id ?? null,
+      },
+    });
     res.json({
       ...result,
       state: buildStatePayload(result.tutorial.ledgerId, refreshedUser),
@@ -2813,6 +2841,14 @@ export function createApp(dbOrCatalog) {
   app.post('/api/tutorial/mazo/replay-month', requireAuth, (req, res) => {
     const tutState = tutorial.replayFromMonth(req.user, req.body?.month);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    audit.record({
+      actor: req.user,
+      action: 'tutorial.replay_month',
+      targetType: 'system',
+      targetId: tutState.ledgerId,
+      targetLabel: `Replay Tutorial from Month ${req.body?.month}`,
+      details: { month: Number(req.body?.month || 1) },
+    });
     res.json({
       tutorial: tutState,
       state: buildStatePayload(tutState.ledgerId, refreshedUser),
@@ -2822,6 +2858,14 @@ export function createApp(dbOrCatalog) {
   app.post('/api/tutorial/mazo/reset', requireAuth, (req, res) => {
     const tutState = tutorial.resetTutorial(req.user);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
+    audit.record({
+      actor: req.user,
+      action: 'tutorial.reset',
+      targetType: 'system',
+      targetId: tutState.ledgerId,
+      targetLabel: 'Reset Mazo Resells Tutorial',
+      details: {},
+    });
     res.json({
       tutorial: tutState,
       state: buildStatePayload(tutState.ledgerId, refreshedUser),
