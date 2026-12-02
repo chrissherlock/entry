@@ -126,6 +126,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
         actionLabel: 'Continue',
         instructions: [],
         expects: [],
+        autoAction: null,
       };
       curriculum.setupSteps.push(currentSetup);
       section = 'setup';
@@ -260,6 +261,33 @@ export function parseTutorialDsl(source, filename = '<inline>') {
     if (section === 'setup' && currentSetup) {
       if ((m = trimmed.match(/^open\s+(.+)$/))) {
         currentSetup.targetUrl = unquote(m[1]);
+        continue;
+      }
+      if ((m = trimmed.match(/^auto\s+([a-z_]+)(?:\s+(.*))?$/))) {
+        const kind = m[1];
+        const rest = (m[2] || '').trim();
+        if (kind === 'set_regional') {
+          currentSetup.autoAction = { kind, country: unquote(rest || 'AU').toUpperCase() };
+        } else if (kind === 'provision_accounts' || kind === 'verify_only') {
+          currentSetup.autoAction = { kind };
+        } else if (kind === 'create_user') {
+          const tokens = rest.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+          const username = unquote(tokens[0] || '');
+          const params = { kind, username, role: 'owner', password: '', givenName: '', familyName: '' };
+          for (const tok of tokens.slice(1)) {
+            const eq = tok.indexOf('=');
+            if (eq === -1) continue;
+            const k = tok.slice(0, eq);
+            const v = unquote(tok.slice(eq + 1));
+            if (k === 'role') params.role = v;
+            else if (k === 'password') params.password = v;
+            else if (k === 'given') params.givenName = v;
+            else if (k === 'family') params.familyName = v;
+          }
+          currentSetup.autoAction = params;
+        } else {
+          throw new TutorialDslError(`Unknown auto action "${kind}".`, ctx);
+        }
         continue;
       }
       if ((m = trimmed.match(/^expect\s+([a-z_]+)\s+([A-Za-z0-9_.-]+)\s*(?:==\s*(".*?"|\S+))?(?:\s+hint\s+(".*"))?$/))) {
@@ -454,6 +482,18 @@ export function serializeTutorialDsl(cur) {
       const valBit = ex.expected !== null && ex.expected !== undefined ? ` == ${quote(ex.expected)}` : '';
       const hintBit = ex.hint ? ` hint ${quote(ex.hint)}` : '';
       out.push(`  expect ${ex.kind} ${ex.target}${valBit}${hintBit}`);
+    }
+    if (s.autoAction) {
+      const a = s.autoAction;
+      if (a.kind === 'set_regional') out.push(`  auto set_regional ${a.country || 'AU'}`);
+      else if (a.kind === 'provision_accounts' || a.kind === 'verify_only') out.push(`  auto ${a.kind}`);
+      else if (a.kind === 'create_user') {
+        const parts = [`auto create_user ${a.username}`, `role=${a.role || 'owner'}`];
+        if (a.password) parts.push(`password=${quote(a.password)}`);
+        if (a.givenName) parts.push(`given=${quote(a.givenName)}`);
+        if (a.familyName) parts.push(`family=${quote(a.familyName)}`);
+        out.push(`  ${parts.join(' ')}`);
+      }
     }
     out.push('');
   }

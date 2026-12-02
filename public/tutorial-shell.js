@@ -4,6 +4,8 @@ const els = {
   splitLeft: document.getElementById('split-left'),
   resizer: document.getElementById('split-resizer'),
   appFrame: document.getElementById('tutorial-app-frame'),
+  courseTitle: document.getElementById('tut-course-title'),
+  courseSelect: document.getElementById('tut-course-select'),
   progressText: document.getElementById('tut-progress-text'),
   progressFill: document.getElementById('tut-progress-bar-fill'),
   badgesStrip: document.getElementById('tut-badges-strip'),
@@ -29,8 +31,14 @@ const els = {
 let currentUser = null;
 let authMode = null; // null | 'catalog' | 'wrong_system' | 'tutorial'
 let existingMazoSystem = null; // cached from /api/auth/systems when signed out
+let availableTutorials = [];
+let activeTutorialId = new URLSearchParams(window.location.search).get('tutorial') || 'mazo_resells_y1';
 let dslMeta = null; // live metadata loaded from GET /api/tutorials (.tutorial DSL)
 let tutorial = null;
+
+function tutApiUrl(suffix) {
+  return `/api/tutorial/${encodeURIComponent(activeTutorialId || 'mazo_resells_y1')}/${suffix}`;
+}
 let ledgerAccounts = [];
 let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
 let actionMode = 'auto'; // 'auto' | 'manual'
@@ -1021,7 +1029,7 @@ function openQuizModal(quarter) {
 async function handleRunSetupStep(stepId, { skip = false, verifyOnly = false } = {}) {
   setupValidationErrors = [];
   try {
-    const data = await api('/api/tutorial/mazo/setup-step', {
+    const data = await api(tutApiUrl('setup-step'), {
       method: 'POST',
       body: JSON.stringify({ stepId, skip, verifyOnly }),
     });
@@ -1063,11 +1071,11 @@ async function handlePostStep(mode, manualLines = null) {
 
   try {
     if (!tutorial?.started) {
-      const started = await api('/api/tutorial/mazo/start', { method: 'POST' });
+      const started = await api(tutApiUrl('start'), { method: 'POST' });
       tutorial = started.tutorial;
     }
 
-    const data = await api('/api/tutorial/mazo/post-step', {
+    const data = await api(tutApiUrl('post-step'), {
       method: 'POST',
       body: JSON.stringify({
         stepId: step.id,
@@ -1138,10 +1146,25 @@ async function refreshAuthAndTutorial() {
     if (!dslMeta) {
       try {
         const tutList = await api('/api/tutorials');
+        availableTutorials = tutList.tutorials || [];
         dslMeta =
-          (tutList.tutorials || []).find((t) => t.id === 'mazo_resells_y1') ||
-          (tutList.tutorials || [])[0] ||
+          availableTutorials.find((t) => t.id === activeTutorialId) ||
+          availableTutorials[0] ||
           null;
+        if (dslMeta) {
+          activeTutorialId = dslMeta.id;
+          if (els.courseTitle) els.courseTitle.textContent = dslMeta.title || dslMeta.businessName || 'Interactive Tutorial';
+          document.title = `Interactive Tutorial: ${dslMeta.title || dslMeta.businessName} — Entry`;
+        }
+        if (els.courseSelect && availableTutorials.length > 1) {
+          els.courseSelect.innerHTML = availableTutorials
+            .map(
+              (t) =>
+                `<option value="${escapeHtml(t.id)}"${t.id === activeTutorialId ? ' selected' : ''}>${escapeHtml(t.title)} (${escapeHtml(t.filename)})</option>`
+            )
+            .join('');
+          els.courseSelect.classList.remove('hidden');
+        }
       } catch {
         // ignore
       }
@@ -1371,14 +1394,14 @@ async function refreshAuthAndTutorial() {
     if (String(me.user?.username || '').toLowerCase() === 'matthew') {
       sessionStorage.removeItem('entry_tut_awaiting_matthew');
     }
-    const data = await api('/api/tutorial/mazo/state');
+    const data = await api(tutApiUrl('state'));
     tutorial = data.tutorial;
 
     // Auto-mark Step 0.1 done once signed into Mazo Resells, and auto-verify 0.2 & 0.3
     // if the user already created the system with Australian defaults in Catalog Admin!
     if (tutorial) {
       if (!tutorial.setupSteps?.find((s) => s.id === '0.1')?.completed) {
-        const s01 = await api('/api/tutorial/mazo/setup-step', {
+        const s01 = await api(tutApiUrl('setup-step'), {
           method: 'POST',
           body: JSON.stringify({ stepId: '0.1' }),
         });
@@ -1387,7 +1410,7 @@ async function refreshAuthAndTutorial() {
       }
       if (me.multiDb && !tutorial.setupSteps?.find((s) => s.id === '0.2')?.completed) {
         try {
-          const s02 = await api('/api/tutorial/mazo/setup-step', {
+          const s02 = await api(tutApiUrl('setup-step'), {
             method: 'POST',
             body: JSON.stringify({ stepId: '0.2', verifyOnly: true }),
           });
@@ -1403,7 +1426,7 @@ async function refreshAuthAndTutorial() {
         !tutorial.setupSteps?.find((s) => s.id === '0.3')?.completed
       ) {
         try {
-          const s03 = await api('/api/tutorial/mazo/setup-step', {
+          const s03 = await api(tutApiUrl('setup-step'), {
             method: 'POST',
             body: JSON.stringify({ stepId: '0.3', verifyOnly: true }),
           });
@@ -1683,7 +1706,7 @@ els.replayBtn?.addEventListener('click', async () => {
     return;
   }
   try {
-    const data = await api('/api/tutorial/mazo/replay-month', {
+    const data = await api(tutApiUrl('replay-month'), {
       method: 'POST',
       body: JSON.stringify({ month }),
     });
@@ -1712,7 +1735,7 @@ els.resetBtn?.addEventListener('click', async () => {
     return;
   }
   try {
-    const data = await api('/api/tutorial/mazo/reset', { method: 'POST' });
+    const data = await api(tutApiUrl('reset'), { method: 'POST' });
     tutorial = data.tutorial;
     ledgerAccounts = data.state?.accounts || [];
     viewingPhase = 'setup';
@@ -1743,7 +1766,7 @@ els.quizSubmitBtn?.addEventListener('click', async () => {
   }
   els.quizSubmitBtn.disabled = true;
   try {
-    const data = await api('/api/tutorial/mazo/quiz', {
+    const data = await api(tutApiUrl('quiz'), {
       method: 'POST',
       body: JSON.stringify({ quarter: activeQuizQuarter, selectedKey: selectedQuizOption }),
     });
@@ -1794,6 +1817,14 @@ els.quizContinueBtn?.addEventListener('click', () => {
 
 els.closeQuizDialog?.addEventListener('click', () => {
   els.quizDialog.close();
+});
+
+els.courseSelect?.addEventListener('change', () => {
+  const nextId = els.courseSelect.value;
+  if (!nextId) return;
+  const u = new URL(window.location.href);
+  u.searchParams.set('tutorial', nextId);
+  window.location.assign(u.toString());
 });
 
 refreshAuthAndTutorial();

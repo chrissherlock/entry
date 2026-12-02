@@ -336,7 +336,17 @@
   concept: &quot;Entry stores UTC internally and formats dates using **system regional settings**.&quot;
   instruction: &quot;Select Country: `Australia (AU)` and click **Save**.&quot;
   expect setting country == &quot;AU&quot; hint &quot;Change Country to Australia (AU) and click Save.&quot;
-  expect setting defaultCurrency == &quot;AUD&quot; hint &quot;Set Default Currency to AUD.&quot;</code></pre>
+  expect setting defaultCurrency == &quot;AUD&quot; hint &quot;Set Default Currency to AUD.&quot;
+  auto set_regional AU</code></pre>
+
+<p><strong>Declarative <code>auto</code> Actions (Optional):</strong> Add an <code>auto</code> line inside any <code>SETUP</code> block to wire the step's one-click auto-complete button without writing JavaScript:</p>
+
+<ul>
+  <li><code>auto set_regional &lt;COUNTRY&gt;</code> — Applies the built-in country preset (e.g. <code>AU</code>, <code>NZ</code>, <code>GB</code>, <code>US</code>, <code>CA</code>, <code>EU</code>) to System Settings.</li>
+  <li><code>auto create_user &lt;username&gt; role=&lt;role&gt; password=&quot;&lt;pass&gt;&quot; given=&quot;&lt;Given&gt;&quot; family=&quot;&lt;Family&gt;&quot;</code> — Creates a local system user (e.g. <code>role=owner</code>) and grants access to the tutorial ledger.</li>
+  <li><code>auto provision_accounts</code> — Provisions all accounts declared in the <code>ACCOUNTS</code> block.</li>
+  <li><code>auto verify_only</code> — Marks the step complete only after verifying its <code>expect</code> rules.</li>
+</ul>
 
 <div class="table-wrap">
   <table class="ledger-table">
@@ -452,7 +462,9 @@
   </table>
 </div>
 
-<h3 id="6-5-5-validating-a-custom-tutorial-locally">6.5.5 Validating Your Custom <code>.tutorial</code> File</h3>
+<h3 id="6-5-5-validating-a-custom-tutorial-locally">6.5.5 Drop-In Multi-Tutorial Discovery &amp; Local Validation</h3>
+
+<p>Every <code>.tutorial</code> file placed inside <code>tutorials/</code> is automatically discovered by <code>GET /api/tutorials</code>. When two or more <code>.tutorial</code> files exist in <code>tutorials/</code>, a <strong>Tutorial Picker</strong> dropdown appears automatically in the top-left of <code>/tutorial</code> (and any tutorial can also be linked directly via <code>/tutorial?tutorial=&lt;id&gt;</code>). The Year-End Scorecard aggregates balances generically by account <code>type</code> and <code>subtype</code>, so any custom business curriculum works out of the box with zero JavaScript edits.</p>
 
 <p>After saving a new file (e.g. <code>tutorials/my-cafe.tutorial</code>), validate its syntax and double-entry balance from Terminal in one command:</p>
 

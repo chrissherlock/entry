@@ -25,6 +25,7 @@ import { extractTextFromReceiptBuffer } from './ocr.js';
 import { parseReceiptOcr } from './receipt-parser.js';
 import { buildSystemContext } from './catalog.js';
 import {
+  getTutorialCurriculumById,
   listAvailableTutorials,
   MAZO_ACCOUNTS,
   MAZO_FISCAL_YEAR_END,
@@ -2781,11 +2782,22 @@ export function createApp(dbOrCatalog) {
     res.json({ tutorials: listAvailableTutorials() });
   });
 
-  app.get('/api/tutorial/mazo/state', requireAuth, (req, res) => {
+  // Dynamic :tutorialId alias (supports /api/tutorial/mazo/* and any tutorials/*.tutorial id)
+  app.use('/api/tutorial/:tutorialId', (req, res, next) => {
+    const cur = getTutorialCurriculumById(req.params.tutorialId);
+    if (!cur) {
+      res.status(404).json({ error: `Tutorial "${req.params.tutorialId}" not found in tutorials/.` });
+      return;
+    }
+    req.tutorialCurriculum = cur;
+    next();
+  });
+
+  app.get('/api/tutorial/:tutorialId/state', requireAuth, (req, res) => {
     res.json({ tutorial: tutorial.getTutorialState(req.user) });
   });
 
-  app.post('/api/tutorial/mazo/start', requireAuth, (req, res) => {
+  app.post('/api/tutorial/:tutorialId/start', requireAuth, (req, res) => {
     const tutState = tutorial.startOrResume(req.user);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     res.json({
@@ -2794,7 +2806,7 @@ export function createApp(dbOrCatalog) {
     });
   });
 
-  app.post('/api/tutorial/mazo/setup-step', requireAuth, (req, res) => {
+  app.post('/api/tutorial/:tutorialId/setup-step', requireAuth, (req, res) => {
     const result = tutorial.completeSetupStep(req.user, req.body ?? {});
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     if (!req.body?.verifyOnly && !req.body?.skip && result.stepId !== '0.1') {
@@ -2821,7 +2833,7 @@ export function createApp(dbOrCatalog) {
     });
   });
 
-  app.post('/api/tutorial/mazo/post-step', requireAuth, (req, res) => {
+  app.post('/api/tutorial/:tutorialId/post-step', requireAuth, (req, res) => {
     const result = tutorial.postStep(req.user, req.body ?? {});
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     audit.record({
@@ -2842,12 +2854,12 @@ export function createApp(dbOrCatalog) {
     });
   });
 
-  app.post('/api/tutorial/mazo/quiz', requireAuth, (req, res) => {
+  app.post('/api/tutorial/:tutorialId/quiz', requireAuth, (req, res) => {
     const result = tutorial.submitQuiz(req.user, req.body ?? {});
     res.json(result);
   });
 
-  app.post('/api/tutorial/mazo/replay-month', requireAuth, (req, res) => {
+  app.post('/api/tutorial/:tutorialId/replay-month', requireAuth, (req, res) => {
     const tutState = tutorial.replayFromMonth(req.user, req.body?.month);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     audit.record({
@@ -2864,7 +2876,7 @@ export function createApp(dbOrCatalog) {
     });
   });
 
-  app.post('/api/tutorial/mazo/reset', requireAuth, (req, res) => {
+  app.post('/api/tutorial/:tutorialId/reset', requireAuth, (req, res) => {
     const tutState = tutorial.resetTutorial(req.user);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     audit.record({
@@ -2872,7 +2884,7 @@ export function createApp(dbOrCatalog) {
       action: 'tutorial.reset',
       targetType: 'system',
       targetId: tutState.ledgerId,
-      targetLabel: 'Reset Mazo Resells Tutorial',
+      targetLabel: 'Reset Interactive Tutorial',
       details: {},
     });
     res.json({

@@ -90,6 +90,7 @@ SETUP 0.2 "Create the \"Mazo Resells\" System Database & Configure AU Defaults"
   expect setting timezone == "Australia/Sydney" hint "Set Timezone to Australia/Sydney."
   expect setting locale == "en-AU" hint "Set Locale to en-AU."
   expect setting dateFormat == "DMY" hint "Set Date Format to DD/MM/YYYY (DMY)."
+  auto set_regional AU
 
 SETUP 0.3 "Verify Mazo Resells System Settings (AUD · Accrual · AU FY)"
   short: "Sign Into Mazo"
@@ -115,6 +116,7 @@ SETUP 0.4 "Create Matthew Sherlock's Business Owner Account"
   instruction: "In **Settings → Users** on the right, create a user for Matthew Sherlock (username: `matthew`, role: **Business Owner**) — then click **Check My Work** (or click **Auto-Create Matthew** below)."
   instruction: "After creating Matthew, sign out of Admin and sign back in as `matthew` (password: `mazoresells` if auto-created) to experience Entry as the Business Owner!"
   expect user matthew == "owner" hint "Create an active user \"matthew\" with role \"Business Owner\" (owner) in Settings → Users."
+  auto create_user matthew role=owner password="mazoresells" given="Matthew" family="Sherlock"
 
 SETUP 0.5 "Set Up Matthew's Australian Chart of Accounts (44 Accounts)"
   short: "44 AU Accounts"
@@ -126,6 +128,7 @@ SETUP 0.5 "Set Up Matthew's Australian Chart of Accounts (44 Accounts)"
   instruction: "Click **Provision 44 Australian Accounts** below (or add accounts in **Chart of Accounts** on the right and click **Check My Work**)."
   instruction: "Inspect the Chart of Accounts table on the right — notice the Assets, Liabilities, Equity, Income, and Expense badges and Contra tags — then begin **Month 1**!"
   expect accounts all hint "Provision all 44 required Australian accounts in Chart of Accounts."
+  auto provision_accounts
 
 MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
   story: "Matthew registers Mazo Resells (ABN + GST), opens a business bank account, invests $10,000 of personal savings, and secures an $8,000 startup loan from his parents. He buys a DSLR camera, lighting rig, and UV counterfeit-detection lights ($2,200 inc. GST), prepays a 12-month Shopify plan ($660 inc. GST), and buys his first bulk lot of sneakers and hoodies on 30-day credit ($6,600 inc. GST)."

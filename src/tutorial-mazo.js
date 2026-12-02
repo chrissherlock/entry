@@ -18,6 +18,18 @@ export const MAZO_MONTHS = MAZO_CURRICULUM.months;
 export const MAZO_STEPS = MAZO_CURRICULUM.steps;
 export const MAZO_QUIZZES = MAZO_CURRICULUM.quizzes;
 
+export function getTutorialCurriculumById(tutorialId = '') {
+  const clean = String(tutorialId || '').trim().toLowerCase();
+  if (!clean || clean === 'mazo' || clean === MAZO_TUTORIAL_KEY) {
+    return loadTutorialFile(MAZO_TUTORIAL_FILE);
+  }
+  const all = loadTutorialsDirectory(TUTORIALS_DIR);
+  const found = all.find(
+    (c) => c.key.toLowerCase() === clean || c.filename.toLowerCase() === clean
+  );
+  return found || null;
+}
+
 export function listAvailableTutorials() {
   return loadTutorialsDirectory(TUTORIALS_DIR).map((cur) => ({
     id: cur.key,
@@ -40,6 +52,7 @@ export function listAvailableTutorials() {
       story: s.story,
       concept: s.concept,
       instructions: s.instructions || [],
+      autoAction: s.autoAction || null,
     })),
     setupStepCount: cur.setupSteps.length,
     monthCount: cur.months.length,

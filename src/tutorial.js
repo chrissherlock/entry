@@ -1,6 +1,8 @@
 import { defaultNormalBalanceForType, utcNowIso } from './db.js';
 import { LedgerError, parseAmountToCents } from './ledger.js';
+import { COUNTRY_PRESETS } from '../public/regional.js';
 import {
+  getTutorialCurriculumById,
   MAZO_ACCOUNTS,
   MAZO_FISCAL_YEAR_END,
   MAZO_FISCAL_YEAR_START,
@@ -205,23 +207,39 @@ export function createTutorial(db, ledger, auth) {
   function computeScorecardFromLedger(ledgerId) {
     const summary = ledger.getSummary(ledgerId);
     const byCode = new Map(summary.accounts.map((a) => [a.code, a]));
-    const bal = (code) => Number(byCode.get(code)?.categorySignedBalanceCents || 0);
     const rawBal = (code) => Number(byCode.get(code)?.balanceCents || 0);
+    const sumBy = (pred) =>
+      summary.accounts
+        .filter(pred)
+        .reduce((acc, a) => acc + Number(a.categorySignedBalanceCents || 0), 0);
+    const sumRawBy = (pred) =>
+      summary.accounts
+        .filter(pred)
+        .reduce((acc, a) => acc + Number(a.balanceCents || 0), 0);
 
-    const grossSalesCents = bal('4000');
-    const consignmentRevCents = bal('4100');
-    const discountsRevCents = bal('4200');
-    const returnsChargebacksCents = bal('4900'); // negative (contra-revenue)
-    const totalRevenueCents =
-      grossSalesCents + consignmentRevCents + discountsRevCents + returnsChargebacksCents;
-
-    const cogsCents = bal('5000');
+    const totalRevenueCents = sumBy((a) => a.type === 'income');
+    const cogsCents = sumBy((a) => a.type === 'expense' && a.subtype === 'cogs');
     const grossProfitCents = totalRevenueCents - cogsCents;
-    const totalExpensesCents = summary.accounts
-      .filter((a) => a.type === 'expense')
-      .reduce((acc, a) => acc + Number(a.categorySignedBalanceCents || 0), 0);
+    const totalExpensesCents = sumBy((a) => a.type === 'expense');
     const operatingExpensesCents = totalExpensesCents - cogsCents;
     const netProfitCents = totalRevenueCents - totalExpensesCents;
+
+    const cashAtBankCents = byCode.has('1000')
+      ? rawBal('1000')
+      : sumRawBy((a) => a.type === 'asset' && a.subtype === 'cash_bank');
+    const cashOnHandCents = byCode.has('1010') ? rawBal('1010') : 0;
+    const inventoryCents = byCode.has('1200')
+      ? rawBal('1200')
+      : sumRawBy((a) => a.type === 'asset' && /inventory|stock/i.test(a.name));
+    const securityBondCents = byCode.has('1400')
+      ? rawBal('1400')
+      : sumRawBy((a) => a.type === 'asset' && /bond|deposit/i.test(a.name));
+    const retainedEarningsCents = byCode.has('3200')
+      ? rawBal('3200')
+      : sumRawBy((a) => a.type === 'equity' && a.subtype === 'retained_earnings');
+    const drawingsCents = byCode.has('3100')
+      ? rawBal('3100')
+      : sumRawBy((a) => a.type === 'equity' && a.subtype === 'dividends_draws');
 
     return {
       totalRevenueCents,
@@ -229,15 +247,15 @@ export function createTutorial(db, ledger, auth) {
       grossProfitCents,
       operatingExpensesCents,
       netProfitCents,
-      cashAtBankCents: rawBal('1000'),
-      cashOnHandCents: rawBal('1010'),
-      inventoryCents: rawBal('1200'),
-      securityBondCents: rawBal('1400'),
+      cashAtBankCents,
+      cashOnHandCents,
+      inventoryCents,
+      securityBondCents,
       totalAssetsCents: summary.totals.assetsCents,
       totalLiabilitiesCents: summary.totals.liabilitiesCents,
       totalEquityCents: summary.totals.equityCents,
-      retainedEarningsCents: rawBal('3200'),
-      drawingsCents: rawBal('3100'),
+      retainedEarningsCents,
+      drawingsCents,
     };
   }
 
@@ -794,39 +812,38 @@ export function createTutorial(db, ledger, auth) {
       }
       message = `Verified Setup Step ${step.id}: everything is configured correctly!`;
     } else if (!skip) {
-      if (step.id === '0.2') {
+      const action = step.autoAction;
+      if (action?.kind === 'set_regional') {
         if (user.role === 'admin' || user.permissions?.includes('settings.system')) {
+          const preset = COUNTRY_PRESETS[action.country] || COUNTRY_PRESETS.AU;
           auth.updateSystemSettingsWithDiff({
-            country: 'AU',
-            timezone: 'Australia/Sydney',
-            locale: 'en-AU',
-            dateFormat: 'DMY',
-            timeFormat: '24h',
-            defaultCurrency: 'AUD',
+            country: preset.code || action.country || 'AU',
+            timezone: preset.timezone || 'Australia/Sydney',
+            locale: preset.locale || 'en-AU',
+            dateFormat: preset.dateFormat || 'DMY',
+            timeFormat: preset.timeFormat || '24h',
+            defaultCurrency: preset.defaultCurrency || 'AUD',
           });
-          message = 'Configured Australian System Settings (AU · AUD · Australia/Sydney · DD/MM/YYYY).';
+          message = `Configured ${preset.name || action.country} System Settings (${preset.code || action.country} · ${preset.defaultCurrency} · ${preset.timezone}).`;
         } else {
           message = 'Skipped system-wide regional update (requires Admin role).';
         }
-      } else if (step.id === '0.3') {
-        ensureMazoAccounts(progressRow.ledgerId);
-        message = 'Created "Tutorial: Mazo Resells (Year 1)" (AUD · Accrual · 1 Jul 2026 – 30 Jun 2027).';
-      } else if (step.id === '0.4') {
+      } else if (action?.kind === 'create_user' && action.username) {
         if (user.role === 'admin' || user.permissions?.includes('users.manage')) {
-          const existing = auth.listUsers().find((u) => u.username.toLowerCase() === 'matthew');
+          const uname = action.username;
+          const existing = auth.listUsers().find((u) => u.username.toLowerCase() === uname.toLowerCase());
           if (!existing) {
             auth.createUser({
-              username: 'matthew',
-              givenName: 'Matthew',
-              familyName: 'Sherlock',
-              password: 'mazoresells',
-              role: 'owner',
-              timezone: 'Australia/Sydney',
+              username: uname,
+              givenName: action.givenName || uname,
+              familyName: action.familyName || '',
+              password: action.password || 'tutorialpass',
+              role: action.role || 'owner',
+              timezone: auth.getSystemSettings()?.timezone || 'Australia/Sydney',
               allSystemsAccess: false,
               allowedLedgerIds: [progressRow.ledgerId],
             });
-            message =
-              'Created user "matthew" (Business Owner, password: "mazoresells") for Mazo Resells.';
+            message = `Created user "${uname}" (role: ${action.role || 'owner'}, password: "${action.password || 'tutorialpass'}").`;
           } else {
             if (!existing.allSystemsAccess && !existing.allowedLedgerIds.includes(progressRow.ledgerId)) {
               auth.updateUserWithDiff(
@@ -838,14 +855,16 @@ export function createTutorial(db, ledger, auth) {
                 user.id
               );
             }
-            message = 'Verified user "matthew" has Business Owner access to Mazo Resells.';
+            message = `Verified user "${uname}" has access to this tutorial system.`;
           }
         } else {
           message = 'Skipped user creation (requires Admin role).';
         }
-      } else if (step.id === '0.5') {
+      } else if (action?.kind === 'provision_accounts') {
         ensureMazoAccounts(progressRow.ledgerId);
-        message = `Provisioned all ${MAZO_ACCOUNTS.length} Australian Chart of Accounts entries in Mazo Resells.`;
+        message = `Provisioned all ${MAZO_ACCOUNTS.length} Chart of Accounts entries.`;
+      } else {
+        ensureMazoAccounts(progressRow.ledgerId);
       }
     }
 
