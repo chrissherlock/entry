@@ -117,6 +117,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
     if ((m = trimmed.match(/^SETUP\s+([A-Za-z0-9._-]+)\s+(".*")$/))) {
       currentSetup = {
         id: m[1],
+        short: '',
         title: unquote(m[2]),
         targetUrl: '/',
         requiresAdmin: false,
@@ -275,6 +276,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
       const [, key, rawVal] = kv;
       const val = unquote(rawVal);
       if (key === 'requires_admin') currentSetup.requiresAdmin = val === 'true';
+      else if (key === 'short') currentSetup.short = val;
       else if (key === 'story') currentSetup.story = val;
       else if (key === 'concept') currentSetup.concept = val;
       else if (key === 'action') currentSetup.actionLabel = val;
@@ -439,6 +441,7 @@ export function serializeTutorialDsl(cur) {
 
   for (const s of cur.setupSteps || []) {
     out.push(`SETUP ${s.id} ${quote(s.title)}`);
+    if (s.short) out.push(`  short: ${quote(s.short)}`);
     out.push(`  open ${s.targetUrl || '/'}`);
     out.push(`  requires_admin: ${s.requiresAdmin ? 'true' : 'false'}`);
     out.push(`  action: ${quote(s.actionLabel || 'Continue')}`);

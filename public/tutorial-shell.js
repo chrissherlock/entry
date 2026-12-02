@@ -50,6 +50,18 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Safe inline Markdown renderer for DSL text (`code`, **bold**, *italic*).
+ * Escapes all HTML first so `.tutorial` files remain 100% XSS-safe.
+ */
+function formatDslText(text) {
+  return escapeHtml(text)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/\n/g, '<br/>');
+}
+
 function formatAud(cents) {
   return formatCurrencyCents(Number(cents || 0), 'AUD', 'en-AU');
 }
@@ -202,12 +214,12 @@ function renderBackgroundStage() {
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
         <div class="tut-box-label">Meet the Owner — ${escapeHtml(founderName)}</div>
-        <p style="margin: 0;">${escapeHtml(founderBio)}</p>
+        <p style="margin: 0;">${formatDslText(founderBio)}</p>
       </div>
 
       <div class="tut-concept-box">
         <div class="tut-box-label">What ${escapeHtml(businessName)} Does</div>
-        <p style="margin: 0;">${escapeHtml(businessRundown)}</p>
+        <p style="margin: 0;">${formatDslText(businessRundown)}</p>
       </div>
     </div>
 
@@ -217,7 +229,7 @@ function renderBackgroundStage() {
       <div class="tut-story-box" style="margin-bottom: 12px;">
         <div class="tut-box-label">What You'll Master Across Year 1</div>
         <ul style="margin: 4px 0 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55;">
-          ${highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
+          ${highlights.map((h) => `<li>${formatDslText(h)}</li>`).join('')}
         </ul>
       </div>
     `
@@ -373,13 +385,19 @@ function renderScorecardHtml(sc) {
   `;
 }
 
-const SETUP_BREADCRUMB_DEFS = [
-  { id: '0.1', short: 'Catalog Admin' },
-  { id: '0.2', short: 'Create DB & AU Defaults' },
-  { id: '0.3', short: 'Sign Into Mazo' },
-  { id: '0.4', short: 'Matthew User' },
-  { id: '0.5', short: '44 AU Accounts' },
-];
+function getSetupBreadcrumbDefs() {
+  const src = tutorial?.setupSteps?.length ? tutorial.setupSteps : dslMeta?.setupSteps || [];
+  if (src.length) {
+    return src.map((s) => ({ id: s.id, short: s.short || s.title }));
+  }
+  return [
+    { id: '0.1', short: 'Catalog Admin' },
+    { id: '0.2', short: 'Create DB & AU Defaults' },
+    { id: '0.3', short: 'Sign Into Mazo' },
+    { id: '0.4', short: 'Matthew User' },
+    { id: '0.5', short: '44 AU Accounts' },
+  ];
+}
 
 function renderSubstepBreadcrumbs(items) {
   if (!items || !items.length) return '';
@@ -398,9 +416,10 @@ function renderSubstepBreadcrumbs(items) {
 }
 
 function renderSetupBreadcrumbs(activeId, doneSet = null) {
-  const activeIdx = SETUP_BREADCRUMB_DEFS.findIndex((d) => d.id === activeId);
+  const defs = getSetupBreadcrumbDefs();
+  const activeIdx = defs.findIndex((d) => d.id === activeId);
   return renderSubstepBreadcrumbs(
-    SETUP_BREADCRUMB_DEFS.map((d, idx) => ({
+    defs.map((d, idx) => ({
       label: `${d.id} ${d.short}`,
       fullTitle: `Step ${d.id}: ${d.short}`,
       done: doneSet ? doneSet.has(d.id) : activeIdx > -1 && idx < activeIdx,
@@ -489,32 +508,41 @@ function renderSignedOutSetupStage() {
     return;
   }
 
+  const step01 = (dslMeta?.setupSteps || []).find((s) => s.id === '0.1');
+  const s01Title = step01?.title || 'Sign In as Catalog Administrator';
+  const s01Story =
+    step01?.story ||
+    'Welcome to **Mazo Resells (Year 1)**! First sign in as the **Catalog Administrator** on the right pane.';
+  const s01Concept =
+    step01?.concept ||
+    'The Catalog Administrator (`catalog.db`) creates, backs up, and manages isolated bookkeeping databases.';
+  const s01Instructions = step01?.instructions?.length
+    ? step01.instructions
+    : [
+        'In the right pane, click the **Catalog Admin** tab at the top of the sign-in card.',
+        'Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**.',
+      ];
+
   els.stageCard.innerHTML = `
     ${renderSetupBreadcrumbs('0.1')}
     <div class="tut-month-header">
       <div>
-        <span class="tut-month-kicker">Setup · Step 0.1 of 5</span>
-        <h3 style="margin: 4px 0 0 0;">Sign In as Catalog Administrator</h3>
+        <span class="tut-month-kicker">Setup · Step 0.1 of ${getSetupBreadcrumbDefs().length}</span>
+        <h3 style="margin: 4px 0 0 0;">${escapeHtml(s01Title)}</h3>
       </div>
     </div>
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
         <div class="tut-box-label">The Story</div>
-        <p style="margin: 0;">
-          Welcome to <strong>Mazo Resells (Year 1)</strong>! Because Entry isolates every business in its own SQLite database, we first sign in as the <strong>Catalog Administrator</strong> on the right pane to create a dedicated <code>tutorial-mazo-resells.db</code> system for Matthew.
-        </p>
+        <p style="margin: 0;">${formatDslText(s01Story)}</p>
       </div>
       <div class="tut-concept-box">
         <div class="tut-box-label">Why Catalog Admin First?</div>
-        <p style="margin: 0;">
-          The Catalog Administrator creates, backs up, and manages isolated bookkeeping databases without touching your real business books. (If you already created <strong>Tutorial: Mazo Resells (Year 1)</strong>, you can pick it in the Bookkeeping System dropdown and sign in directly!)
-        </p>
+        <p style="margin: 0;">${formatDslText(s01Concept)}</p>
       </div>
     </div>
     <ol class="tut-setup-checklist">
-      <li>In the right pane, click the <strong>Catalog Admin</strong> tab at the top of the sign-in card.</li>
-      <li>Enter your <strong>Catalog Administrator</strong> username (e.g. <code>admin</code>) and password, then click <strong>Sign In to Catalog Admin</strong>.</li>
-      <li>This left pane will immediately advance to Step 0.2 and open the New System Wizard for <strong>Mazo Resells</strong>!</li>
+      ${s01Instructions.map((item) => `<li>${formatDslText(item)}</li>`).join('')}
     </ol>
     <div class="actions">
       <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
@@ -601,16 +629,16 @@ function renderSetupStage() {
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
         <div class="tut-box-label">Why This Matters</div>
-        <p style="margin: 0;">${escapeHtml(activeSetup.story)}</p>
+        <p style="margin: 0;">${formatDslText(activeSetup.story)}</p>
       </div>
       <div class="tut-concept-box">
         <div class="tut-box-label">Accounting &amp; Controls Concept</div>
-        <p style="margin: 0;">${escapeHtml(activeSetup.concept)}</p>
+        <p style="margin: 0;">${formatDslText(activeSetup.concept)}</p>
       </div>
     </div>
 
     <ol class="tut-setup-checklist">
-      ${(activeSetup.instructions || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+      ${(activeSetup.instructions || []).map((item) => `<li>${formatDslText(item)}</li>`).join('')}
     </ol>
 
     ${
@@ -853,11 +881,11 @@ function renderMonthStage() {
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
         <div class="tut-box-label">The Business Story</div>
-        <p style="margin: 0;">${escapeHtml(monthMeta.story)}</p>
+        <p style="margin: 0;">${formatDslText(monthMeta.story)}</p>
       </div>
       <div class="tut-concept-box">
         <div class="tut-box-label">Accounting Concept — ${escapeHtml(activeStep.title)}</div>
-        <p style="margin: 0;">${escapeHtml(activeStep.concept)}</p>
+        <p style="margin: 0;">${formatDslText(activeStep.concept)}</p>
       </div>
     </div>
 

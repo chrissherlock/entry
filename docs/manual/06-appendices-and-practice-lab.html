@@ -222,6 +222,8 @@
 
 <p>Every <code>.tutorial</code> file is organized into five top-level block types. Blank lines and lines starting with <code>#</code> are ignored as comments. Strings containing spaces or punctuation are wrapped in double quotes (<code>&quot;...&quot;</code>), with <code>\&quot;</code> and <code>\n</code> escapes supported.</p>
 
+<p><strong>Rich Inline Formatting (XSS-Safe):</strong> Any narrative field (<code>founder_bio</code>, <code>business_rundown</code>, <code>highlight</code>, <code>story</code>, <code>concept</code>, <code>instruction</code>) supports lightweight inline formatting in the side panel: <code>**bold**</code> → <strong>bold</strong>, <code>*italic*</code> → <em>italic</em>, and <code>`code`</code> → <code>code</code>. Raw HTML is always escaped.</p>
+
 <!-- Embedded SVG 2: Block Hierarchy & Split-Screen Mapping -->
 <figure style="margin: 18px 0; text-align: center;">
   <svg viewBox="0 0 820 275" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Anatomy of a .tutorial file and how blocks map to the split-screen UI" style="width: 100%; max-width: 820px; height: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: #ffffff;">
@@ -326,12 +328,13 @@
 <p>Each <code>SETUP &lt;id&gt; &quot;&lt;title&gt;&quot;</code> block defines a Month 0 setup sub-step shown in the breadcrumb bar and evaluated live when the learner clicks <strong>Check My Work</strong>.</p>
 
 <pre><code>SETUP 0.2 &quot;Configure Australian Regional Settings&quot;
+  short: &quot;Create DB &amp; AU Defaults&quot;
   open /settings#system
   requires_admin: true
   action: &quot;Auto-Configure Australia Defaults&quot;
-  story: &quot;Mazo Resells operates in Australia...&quot;
-  concept: &quot;Entry stores UTC internally...&quot;
-  instruction: &quot;Select Country: Australia (AU) and click Save.&quot;
+  story: &quot;Mazo Resells operates in Australia (`AUD`, `DD/MM/YYYY`, `Australia/Sydney`).&quot;
+  concept: &quot;Entry stores UTC internally and formats dates using **system regional settings**.&quot;
+  instruction: &quot;Select Country: `Australia (AU)` and click **Save**.&quot;
   expect setting country == &quot;AU&quot; hint &quot;Change Country to Australia (AU) and click Save.&quot;
   expect setting defaultCurrency == &quot;AUD&quot; hint &quot;Set Default Currency to AUD.&quot;</code></pre>
 
