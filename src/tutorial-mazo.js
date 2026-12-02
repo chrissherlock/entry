@@ -29,6 +29,12 @@ export function listAvailableTutorials() {
     businessName: cur.background?.businessName || '',
     founderName: cur.background?.founderName || '',
     location: cur.background?.location || '',
+    background: cur.background,
+    setupSteps: cur.setupSteps.map((s) => ({
+      id: s.id,
+      title: s.title,
+      targetUrl: s.targetUrl,
+    })),
     setupStepCount: cur.setupSteps.length,
     monthCount: cur.months.length,
     stepCount: cur.steps.length,

@@ -29,6 +29,7 @@ const els = {
 let currentUser = null;
 let authMode = null; // null | 'catalog' | 'wrong_system' | 'tutorial'
 let existingMazoSystem = null; // cached from /api/auth/systems when signed out
+let dslMeta = null; // live metadata loaded from GET /api/tutorials (.tutorial DSL)
 let tutorial = null;
 let ledgerAccounts = [];
 let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
@@ -177,42 +178,51 @@ function renderBackgroundStage() {
     : 'Start Setup: Step 0.1 (Sign In) →';
   const nextPhase = isSignedIn && isSetupComplete() ? String(getActiveStep()?.month || 1) : 'setup';
 
+  const bg = dslMeta?.background || {};
+  const businessName = bg.businessName || 'Mazo Resells';
+  const founderName = bg.founderName || 'Matthew Sherlock';
+  const tagline = bg.tagline || 'Built the Right Way From Day 1';
+  const location = bg.location || 'Australia · AUD · Financial Year 1 Jul 2026 – 30 Jun 2027';
+  const founderBio = bg.founderBio || '';
+  const businessRundown = bg.businessRundown || '';
+  const highlights = Array.isArray(bg.highlights) ? bg.highlights : [];
+  const dslBadge = dslMeta?.filename
+    ? `<span class="code muted" style="font-size: 11px; margin-left: 8px;" title="Loaded live from tutorials/${escapeHtml(dslMeta.filename)}">DSL: ${escapeHtml(dslMeta.filename)}</span>`
+    : '';
+
   els.stageCard.innerHTML = `
     <div class="tut-month-header">
       <div>
-        <span class="tut-month-kicker">Background · Meet the Founder</span>
-        <h3 style="margin: 4px 0 2px 0;">Mazo Resells — Built the Right Way From Day 1</h3>
-        <span class="muted" style="font-size: 12.5px;">Australia · AUD · Financial Year 1 Jul 2026 – 30 Jun 2027</span>
+        <span class="tut-month-kicker">Background · Meet the Founder</span>${dslBadge}
+        <h3 style="margin: 4px 0 2px 0;">${escapeHtml(businessName)} — ${escapeHtml(tagline)}</h3>
+        <span class="muted" style="font-size: 12.5px;">${escapeHtml(location)}</span>
       </div>
     </div>
 
     <div class="tut-left-two-stack">
       <div class="tut-story-box">
-        <div class="tut-box-label">Meet the Owner — Matthew Sherlock</div>
-        <p style="margin: 0;">
-          <strong>Matthew Sherlock</strong> is a young Australian entrepreneur full of vim and vigour. He has a sharp eye for rare sneakers, hype streetwear, and vintage clothing, and the drive to turn his passion into a real business. Starting out with very little formal accounting experience, Matthew is determined to make it in the reselling industry by <strong>doing things the right way from Day 1</strong> — clean books, honest GST reporting, real profit tracking, and zero guesswork.
-        </p>
+        <div class="tut-box-label">Meet the Owner — ${escapeHtml(founderName)}</div>
+        <p style="margin: 0;">${escapeHtml(founderBio)}</p>
       </div>
 
       <div class="tut-concept-box">
-        <div class="tut-box-label">What Mazo Resells Does</div>
-        <p style="margin: 0;">
-          Mazo Resells launches solo from Matthew's bedroom with <strong>$10,000</strong> of personal savings, an <strong>$8,000</strong> startup loan from his parents, an ABN + GST registration, a DSLR camera rig, UV counterfeit-detection lights, and a Shopify storefront. Over 12 months, you'll guide Mazo Resells from its first online drop and Japanese streetwear imports — through real-world setbacks like fake sneakers, water-damaged boxes, and a bankrupt client — all the way to viral social ads, a Sneakerland convention booth, hiring staff (Chloe &amp; Liam), and opening its first physical retail sneaker boutique!
-        </p>
+        <div class="tut-box-label">What ${escapeHtml(businessName)} Does</div>
+        <p style="margin: 0;">${escapeHtml(businessRundown)}</p>
       </div>
     </div>
 
-    <div class="tut-story-box" style="margin-bottom: 12px;">
-      <div class="tut-box-label">What You'll Master Across Year 1</div>
-      <ul style="margin: 4px 0 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55;">
-        <li>Separating personal &amp; business money (<code>Owner's Capital</code> vs. <code>Owner's Drawings</code>)</li>
-        <li>Australian GST (<code>GST Collected</code>, <code>GST Paid</code> clearing, and quarterly BAS refunds)</li>
-        <li>Inventory, Landed Import Costs, COGS, and inventory fraud/damage write-downs</li>
-        <li>Agency Consignment sales, VIP Pre-Order liabilities, and Bad Debt write-offs</li>
-        <li>Real Australian payroll (PAYG Withholding, 11.5% Superannuation &amp; Annual Leave)</li>
-        <li>The golden rule of business finance: <strong>why Profit does NOT equal Cash</strong></li>
-      </ul>
-    </div>
+    ${
+      highlights.length
+        ? `
+      <div class="tut-story-box" style="margin-bottom: 12px;">
+        <div class="tut-box-label">What You'll Master Across Year 1</div>
+        <ul style="margin: 4px 0 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55;">
+          ${highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
+        </ul>
+      </div>
+    `
+        : ''
+    }
 
     <div class="actions">
       <button type="button" class="btn btn-primary" data-tut-phase="${escapeHtml(nextPhase)}">
@@ -1097,6 +1107,17 @@ async function handlePostStep(mode, manualLines = null) {
 
 async function refreshAuthAndTutorial() {
   try {
+    if (!dslMeta) {
+      try {
+        const tutList = await api('/api/tutorials');
+        dslMeta =
+          (tutList.tutorials || []).find((t) => t.id === 'mazo_resells_y1') ||
+          (tutList.tutorials || [])[0] ||
+          null;
+      } catch {
+        // ignore
+      }
+    }
     const me = await api('/api/auth/me');
     if (!me.authenticated) {
       currentUser = null;
