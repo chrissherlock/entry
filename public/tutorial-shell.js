@@ -468,7 +468,7 @@ function renderSignedOutSetupStage() {
       <ol class="tut-setup-checklist">
         <li>In the right pane, make sure the <strong>Bookkeeping System</strong> tab is selected at the top of the sign-in card.</li>
         <li>Select <strong>${escapeHtml(existingMazoSystem.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
-        <li>Sign in with your <strong>local System Admin</strong> credentials — or as <strong>Matthew</strong> (<code>matthew</code> / <code>mazoresells</code>) if you already created his account in Step 0.4!</li>
+        <li>Sign in with the <strong>local System Admin username &amp; password</strong> you chose when creating the system in Step 0.2, then click <strong>Sign In to System</strong>!</li>
       </ol>
       <div class="actions">
         <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
