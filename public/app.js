@@ -16,6 +16,7 @@ import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
+import { applyTheme, initTheme } from '/theme.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -4002,6 +4003,7 @@ async function bootstrap() {
       return;
     }
     state.user = me.user;
+    applyTheme(state.user?.theme || 'light');
     const params = new URLSearchParams(window.location.search);
     const paramLedgerId = params.get('ledgerId');
     await loadState(paramLedgerId ? Number(paramLedgerId) : undefined);
@@ -4063,6 +4065,7 @@ els.authForm.addEventListener('submit', async (e) => {
     }
 
     state.user = res.user;
+    applyTheme(state.user?.theme || 'light');
     if (res.activeLedgerId) {
       persistActiveLedger(res.activeLedgerId);
     } else {
@@ -4159,5 +4162,20 @@ if (isEmbeddedInTutorial) {
     }
   });
 }
+
+initTheme({
+  onToggle: async (nextTheme) => {
+    if (!state.user) return;
+    try {
+      const data = await api('/api/auth/me/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ theme: nextTheme }),
+      });
+      if (data.user) state.user = data.user;
+    } catch {
+      // Theme already persisted in localStorage
+    }
+  },
+});
 
 bootstrap();

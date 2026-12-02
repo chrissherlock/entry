@@ -27,7 +27,7 @@
         height: 100vh;
         display: flex;
         flex-direction: column;
-        background: #ffffff;
+        background: var(--surface, #ffffff);
         border-right: 1px solid var(--border);
         flex-shrink: 0;
         z-index: 2;
@@ -35,7 +35,7 @@
       .split-resizer {
         width: 6px;
         cursor: col-resize;
-        background: #e2e8f0;
+        background: var(--border, #e2e8f0);
         flex-shrink: 0;
         transition: background 0.15s ease;
       }
@@ -59,7 +59,7 @@
       .split-left-head {
         padding: 14px 16px 12px 16px;
         border-bottom: 1px solid var(--border);
-        background: #f8fafc;
+        background: var(--surface-subtle, #f8fafc);
       }
       .split-left-top {
         display: flex;
@@ -157,7 +157,16 @@
         <div class="split-left-head">
           <div class="split-left-top">
             <span class="tutorial-badge-tag">Interactive Tutorial</span>
-            <a href="/" class="btn btn-ghost btn-sm" id="tut-exit-full-btn">Exit Tutorial</a>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <button
+                type="button"
+                class="icon-btn"
+                data-theme-toggle
+                aria-label="Switch to Dark Mode"
+                title="Switch to Dark Mode"
+              ></button>
+              <a href="/" class="btn btn-ghost btn-sm" id="tut-exit-full-btn">Exit Tutorial</a>
+            </div>
           </div>
           <h1 class="split-left-title" id="tut-course-title">Mazo Resells — Year 1 (AUD)</h1>
           <select id="tut-course-select" class="tut-mini-select hidden" aria-label="Select tutorial" style="margin-top: 6px; width: 100%;"></select>

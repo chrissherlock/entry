@@ -2973,3 +2973,211 @@ tr.tutorial-highlight td {
   height: 1px;
   background: var(--border);
 }
+
+
+/* ==========================================================================
+   Dark Mode Theme ([data-theme="dark"]) — Default remains Light Mode
+   ========================================================================== */
+:root[data-theme="dark"] {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --surface-subtle: #162033;
+  --surface-alt: #162033;
+  --border: #334155;
+  --border-strong: #475569;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --ok-bg: #064e3b;
+  --ok-text: #a7f3d0;
+  --ok-border: #059669;
+  --err-bg: #450a0a;
+  --err-text: #fecaca;
+  --err-border: #dc2626;
+}
+
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background: #0f172a;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder {
+  color: #64748b;
+}
+
+:root[data-theme="dark"] .btn-ghost,
+:root[data-theme="dark"] .icon-btn,
+:root[data-theme="dark"] .btn-danger-sm {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] .btn-ghost:hover,
+:root[data-theme="dark"] .icon-btn:hover {
+  background: #273549;
+}
+
+:root[data-theme="dark"] .btn-danger-sm {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .btn-danger-sm:hover {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+}
+
+:root[data-theme="dark"] .segmented {
+  background: #0f172a;
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .seg-btn {
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .seg-btn.active {
+  background: #273549;
+  color: #f8fafc;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .tabs {
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme="dark"] .tab-btn {
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .tab-btn.active {
+  color: #60a5fa;
+  border-bottom-color: #3b82f6;
+}
+
+:root[data-theme="dark"] .tz-pill,
+:root[data-theme="dark"] .pill,
+:root[data-theme="dark"] .badge {
+  background: #0f172a;
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] table th {
+  background: #162033;
+  color: var(--muted);
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme="dark"] table td {
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme="dark"] tbody tr:hover {
+  background: rgba(59, 130, 246, 0.06);
+}
+
+:root[data-theme="dark"] .total-row td,
+:root[data-theme="dark"] .report-total-row td {
+  background: #162033;
+}
+
+:root[data-theme="dark"] .entry-card,
+:root[data-theme="dark"] .offset-box,
+:root[data-theme="dark"] .preview-bar,
+:root[data-theme="dark"] .modal,
+:root[data-theme="dark"] dialog.modal,
+:root[data-theme="dark"] .auth-card {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] dialog::backdrop {
+  background: rgba(2, 6, 23, 0.72);
+}
+
+:root[data-theme="dark"] code {
+  background: #0f172a;
+  color: #93c5fd;
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .account-link-btn,
+:root[data-theme="dark"] a {
+  color: #60a5fa;
+}
+
+:root[data-theme="dark"] .btn-primary,
+:root[data-theme="dark"] a.btn-primary {
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .row-reversal {
+  background: rgba(234, 179, 8, 0.12);
+}
+
+/* Split-screen tutorial dark mode */
+:root[data-theme="dark"] .split-left,
+:root[data-theme="dark"] .tut-stage-card,
+:root[data-theme="dark"] .tut-story-box,
+:root[data-theme="dark"] .tut-concept-box,
+:root[data-theme="dark"] .tut-crumb,
+:root[data-theme="dark"] .tut-month-pill,
+:root[data-theme="dark"] .tut-mini-step,
+:root[data-theme="dark"] .tut-score-box {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .split-resizer {
+  background: #334155;
+}
+
+:root[data-theme="dark"] .tut-story-box,
+:root[data-theme="dark"] .tut-breadcrumbs {
+  background: #162033;
+}
+
+:root[data-theme="dark"] .tut-concept-box {
+  background: rgba(37, 99, 235, 0.14);
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+:root[data-theme="dark"] .tut-crumb.done,
+:root[data-theme="dark"] .tut-month-pill.done {
+  background: #064e3b;
+  border-color: #059669;
+  color: #a7f3d0;
+}
+
+:root[data-theme="dark"] .tut-crumb.current,
+:root[data-theme="dark"] .tut-month-pill.current {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: #60a5fa;
+  color: #dbeafe;
+}
+
+:root[data-theme="dark"] .tut-validation-box {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+  color: var(--err-text);
+}
+
+/* Always force clean light mode when printing / exporting PDF */
+@media print {
+  :root[data-theme="dark"] {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-subtle: #f9fafb;
+    --border: #d1d5db;
+    --text: #111827;
+    --muted: #4b5563;
+  }
+}

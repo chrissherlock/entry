@@ -4,6 +4,7 @@ import {
   localDateToUtcIso,
   todayInZone,
 } from '/time.js';
+import { initTheme } from '/theme.js';
 
 const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -1012,4 +1013,5 @@ async function bootstrap() {
   }
 }
 
+initTheme();
 bootstrap();

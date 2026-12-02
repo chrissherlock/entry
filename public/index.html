@@ -10,12 +10,21 @@
     <!-- Auth Screen -->
     <div id="auth-view" class="auth-shell hidden">
       <section class="auth-card" aria-labelledby="auth-heading">
-        <div class="auth-brand">
-          <span class="brand-mark" aria-hidden="true">⇄</span>
-          <div>
-            <h1 id="auth-heading">Entry</h1>
-            <p class="subtitle">Double-entry bookkeeping</p>
+        <div class="auth-brand" style="justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 12px;">
+            <span class="brand-mark" aria-hidden="true">⇄</span>
+            <div>
+              <h1 id="auth-heading">Entry</h1>
+              <p class="subtitle">Double-entry bookkeeping</p>
+            </div>
           </div>
+          <button
+            type="button"
+            class="icon-btn"
+            data-theme-toggle
+            aria-label="Switch to Dark Mode"
+            title="Switch to Dark Mode"
+          ></button>
         </div>
 
         <div class="segmented auth-mode-switch" role="tablist" aria-label="Sign in type">
@@ -139,6 +148,13 @@
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
             </a>
+            <button
+              type="button"
+              class="icon-btn"
+              data-theme-toggle
+              aria-label="Switch to Dark Mode"
+              title="Switch to Dark Mode"
+            ></button>
             <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
           </div>
           <a href="/tutorial" id="resume-tutorial-btn" class="btn btn-primary btn-sm hidden" title="Return to the split-screen Mazo Resells tutorial">Resume Tutorial &rarr;</a>

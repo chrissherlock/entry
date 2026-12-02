@@ -10,6 +10,7 @@ import {
   formatDateInZone,
   formatDateTimeInZone,
 } from '/time.js';
+import { applyTheme, initTheme } from '/theme.js';
 
 let currentUser = null;
 let systemSettings = null;
@@ -113,6 +114,7 @@ const els = {
   mySuffix: document.getElementById('my-suffix'),
   myOrderWrap: document.getElementById('my-order-wrap'),
   myNameOrder: document.getElementById('my-name-order'),
+  myTheme: document.getElementById('my-theme'),
   myNamePreview: document.getElementById('my-name-preview'),
   myRoleBadge: document.getElementById('my-role-badge'),
   saveProfileBtn: document.getElementById('save-profile-btn'),
@@ -147,6 +149,7 @@ const els = {
   newUserMononym: document.getElementById('new-user-mononym'),
   newUserRole: document.getElementById('new-user-role'),
   newUserTimezone: document.getElementById('new-user-timezone'),
+  newUserTheme: document.getElementById('new-user-theme'),
   newUserSystemMode: document.getElementById('new-user-system-mode'),
   newUserSystemAdminNote: document.getElementById('new-user-system-admin-note'),
   newUserSystemsList: document.getElementById('new-user-systems-list'),
@@ -169,6 +172,7 @@ const els = {
   editUserPassword: document.getElementById('edit-user-password'),
   editUserRole: document.getElementById('edit-user-role'),
   editUserTimezone: document.getElementById('edit-user-timezone'),
+  editUserTheme: document.getElementById('edit-user-theme'),
   editUserSystemMode: document.getElementById('edit-user-system-mode'),
   editUserSystemAdminNote: document.getElementById('edit-user-system-admin-note'),
   editUserSystemsList: document.getElementById('edit-user-systems-list'),
@@ -975,6 +979,8 @@ function renderHeaderAndRoleAccess() {
   els.myFamilyName.value = currentUser.familyName || '';
   els.mySuffix.value = currentUser.suffix || '';
   els.myNameOrder.value = currentUser.nameOrder || 'given_first';
+  if (els.myTheme) els.myTheme.value = currentUser.theme || 'light';
+  applyTheme(currentUser.theme || 'light');
   els.myRoleBadge.textContent = currentUser.roleName || currentUser.role;
   els.myRoleBadge.className = `badge badge-${roleBadgeClass(currentUser.role)}`;
   updateMyProfilePreview();
@@ -1072,6 +1078,7 @@ els.myProfileForm.addEventListener('submit', async (e) => {
     suffix: els.mySuffix.value.trim(),
     isMononym,
     nameOrder: els.myNameOrder.value,
+    theme: els.myTheme?.value || 'light',
   };
 
   if (isMononym && !payload.givenName) {
@@ -1305,6 +1312,7 @@ els.createUserForm.addEventListener('submit', async (e) => {
     nameOrder: String(fd.get('nameOrder') || 'given_first'),
     password: String(fd.get('password') || ''),
     role: String(fd.get('role') || 'user'),
+    theme: String(fd.get('theme') || 'light'),
     allSystemsAccess: sysAccess.allSystemsAccess,
     allowedLedgerIds: sysAccess.allowedLedgerIds,
   };
@@ -1379,6 +1387,7 @@ els.usersTbody.addEventListener('click', async (e) => {
     );
     els.editUserRole.value = target.role;
     els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
+    if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
     els.editUserPassword.value = '';
     if (els.editUserSystemMode) {
       els.editUserSystemMode.value =
@@ -1444,6 +1453,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
     nameOrder: els.editUserOrder.value,
     role: els.editUserRole.value,
     timezone: els.editUserTimezone.value,
+    theme: els.editUserTheme?.value || 'light',
     allSystemsAccess: sysAccess.allSystemsAccess,
     allowedLedgerIds: sysAccess.allowedLedgerIds,
   };
@@ -1831,5 +1841,21 @@ async function bootstrap() {
     showFeedback(err.message, 'err');
   }
 }
+
+initTheme({
+  onToggle: async (nextTheme) => {
+    if (els.myTheme) els.myTheme.value = nextTheme;
+    if (!currentUser) return;
+    try {
+      const data = await api('/api/auth/me/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ theme: nextTheme }),
+      });
+      if (data.user) currentUser = data.user;
+    } catch {
+      // Theme already persisted in localStorage
+    }
+  },
+});
 
 bootstrap();

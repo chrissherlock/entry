@@ -1096,6 +1096,7 @@ function ensureAuthTables(db) {
       date_format TEXT NOT NULL DEFAULT 'YMD',
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'AUD',
+      theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1192,6 +1193,9 @@ function ensureAuthTables(db) {
   }
   if (!colNames.has('country')) {
     db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
+  }
+  if (!colNames.has('theme')) {
+    db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark'));");
   }
   if (!colNames.has('locale')) {
     db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");

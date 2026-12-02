@@ -265,6 +265,7 @@ function mapUser(row, sysSettings, allowedLedgerIds = []) {
     dateFormat: effective.dateFormat || 'YMD',
     timeFormat: effective.timeFormat || '24h',
     defaultCurrency: effective.defaultCurrency || 'AUD',
+    theme: row.theme === 'dark' ? 'dark' : 'light',
     createdAt: normalizeUtcTimestamp(row.createdAt),
   };
 }
@@ -668,6 +669,7 @@ export function createAuth(db) {
       u.date_format AS dateFormat,
       u.time_format AS timeFormat,
       u.default_currency AS defaultCurrency,
+      u.theme AS theme,
       u.created_at AS createdAt
     FROM users u
     LEFT JOIN roles r ON r.key = u.role
@@ -702,6 +704,7 @@ export function createAuth(db) {
       u.date_format AS dateFormat,
       u.time_format AS timeFormat,
       u.default_currency AS defaultCurrency,
+      u.theme AS theme,
       u.created_at AS createdAt
     FROM users u
     LEFT JOIN roles r ON r.key = u.role
@@ -735,6 +738,7 @@ export function createAuth(db) {
       u.date_format AS dateFormat,
       u.time_format AS timeFormat,
       u.default_currency AS defaultCurrency,
+      u.theme AS theme,
       u.created_at AS createdAt
     FROM users u
     LEFT JOIN roles r ON r.key = u.role
@@ -770,6 +774,7 @@ export function createAuth(db) {
       u.date_format AS dateFormat,
       u.time_format AS timeFormat,
       u.default_currency AS defaultCurrency,
+      u.theme AS theme,
       u.created_at AS createdAt
     FROM sessions s
     JOIN users u ON u.id = s.user_id
@@ -830,6 +835,7 @@ export function createAuth(db) {
     const hasExplicitTz = typeof timezone === 'string' && timezone.trim() !== '';
     const cleanTimezone = hasExplicitTz ? validateTimezone(timezone) : sys.timezone;
     const useSystemRegional = hasExplicitTz && cleanTimezone !== sys.timezone ? 0 : 1;
+    const cleanTheme = params.theme === 'dark' ? 'dark' : 'light';
 
     const passwordHash = hashPassword(password);
     const createdAt = utcNowIso();
@@ -838,7 +844,7 @@ export function createAuth(db) {
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           cleanUsername,
@@ -861,6 +867,7 @@ export function createAuth(db) {
           sys.dateFormat,
           sys.timeFormat,
           sys.defaultCurrency,
+          cleanTheme,
           createdAt
         );
       const userId = Number(info.lastInsertRowid);
@@ -1007,6 +1014,12 @@ export function createAuth(db) {
       updates.isDisabled !== undefined ? Boolean(updates.isDisabled) : existing.isDisabled;
     const nextTimezone =
       updates.timezone !== undefined ? validateTimezone(updates.timezone) : existing.timezone;
+    const nextTheme =
+      updates.theme !== undefined
+        ? updates.theme === 'dark'
+          ? 'dark'
+          : 'light'
+        : existing.theme || 'light';
     const nextUseSystemRegional =
       updates.timezone !== undefined && nextTimezone !== existing.timezone
         ? 0
@@ -1073,6 +1086,9 @@ export function createAuth(db) {
     if (nextTimezone !== existing.timezone) {
       changes.timezone = { from: existing.timezone, to: nextTimezone };
     }
+    if (nextTheme !== (existing.theme || 'light')) {
+      changes.theme = { from: existing.theme || 'light', to: nextTheme };
+    }
     if (nextIsDisabled !== existing.isDisabled) {
       changes.isDisabled = { from: existing.isDisabled, to: nextIsDisabled };
     }
@@ -1100,7 +1116,7 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextName.title,
@@ -1117,12 +1133,13 @@ export function createAuth(db) {
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
           nextTimezone,
+          nextTheme,
           nextPasswordHash,
           id
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextName.title,
@@ -1139,6 +1156,7 @@ export function createAuth(db) {
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
           nextTimezone,
+          nextTheme,
           id
         );
       }
@@ -1413,10 +1431,19 @@ export function createAuth(db) {
     });
     const formatted = formatPersonalName({ ...nextName, fallbackUsername: existing.username });
     const changes = diffStructuredName(existing, nextName, formatted);
+    const nextTheme =
+      updates.theme !== undefined
+        ? updates.theme === 'dark'
+          ? 'dark'
+          : 'light'
+        : existing.theme || 'light';
+    if (nextTheme !== (existing.theme || 'light')) {
+      changes.theme = { from: existing.theme || 'light', to: nextTheme };
+    }
 
     db.prepare(`
       UPDATE users
-      SET title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?
+      SET title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, theme = ?
       WHERE id = ?
     `).run(
       nextName.title,
@@ -1428,6 +1455,7 @@ export function createAuth(db) {
       nextName.nameOrder,
       fullName,
       formatted,
+      nextTheme,
       id
     );
     return { user: resolveUserRow(selectUserById.get(id)), changes };

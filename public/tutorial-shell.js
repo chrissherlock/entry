@@ -1,4 +1,5 @@
 import { formatCurrencyCents } from '/time.js';
+import { initTheme } from '/theme.js';
 
 const els = {
   splitLeft: document.getElementById('split-left'),
@@ -1827,4 +1828,5 @@ els.courseSelect?.addEventListener('change', () => {
   window.location.assign(u.toString());
 });
 
+initTheme();
 refreshAuthAndTutorial();

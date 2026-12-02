@@ -5,6 +5,7 @@ import {
   SUPPORTED_LOCALES,
 } from '/regional.js';
 import { buildTimezoneOptionsHtml, formatDateInZone, formatDateTimeInZone } from '/time.js';
+import { initTheme } from '/theme.js';
 
 const els = {
   pageView: document.getElementById('systems-page-view'),
@@ -506,4 +507,5 @@ async function bootstrap() {
   }
 }
 
+initTheme();
 bootstrap();

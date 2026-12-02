@@ -5760,3 +5760,46 @@ QUIZ Q1 after MONTH 1 badge "Coffee Basics"
     (err) => err instanceof TutorialDslError && /no correct option/i.test(err.message)
   );
 });
+
+test('User theme preference defaults to light, supports user setup creation, profile switch, and admin update', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+
+  const admin = auth.listUsers()[0];
+  assert.equal(admin.theme, 'light');
+
+  // Admin creates a user with explicit dark theme in user setup
+  const darkUser = auth.createUser({
+    username: 'nightowl',
+    givenName: 'Night',
+    familyName: 'Owl',
+    password: 'Password123!',
+    role: 'user',
+    theme: 'dark',
+  });
+  assert.equal(darkUser.theme, 'dark');
+
+  // Admin creates a user without specifying theme -> defaults to light
+  const defaultUser = auth.createUser({
+    username: 'daybird',
+    givenName: 'Day',
+    familyName: 'Bird',
+    password: 'Password123!',
+    role: 'user',
+  });
+  assert.equal(defaultUser.theme, 'light');
+
+  // User switches their own theme via profile update (without wiping name fields)
+  const profUpdate = auth.updateMyProfileWithDiff(defaultUser.id, { theme: 'dark' });
+  assert.equal(profUpdate.user.theme, 'dark');
+  assert.equal(profUpdate.user.givenName, 'Day');
+  assert.equal(profUpdate.user.familyName, 'Bird');
+  assert.deepEqual(profUpdate.changes.theme, { from: 'light', to: 'dark' });
+
+  // Admin updates user theme back to light
+  const adminUpdate = auth.updateUserWithDiff(darkUser.id, { theme: 'light' }, admin.id);
+  assert.equal(adminUpdate.user.theme, 'light');
+  assert.deepEqual(adminUpdate.changes.theme, { from: 'dark', to: 'light' });
+
+  db.close();
+});
