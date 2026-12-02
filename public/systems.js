@@ -6,6 +6,7 @@ import {
 } from '/regional.js';
 import { buildTimezoneOptionsHtml, formatDateInZone, formatDateTimeInZone } from '/time.js';
 import { initTheme } from '/theme.js';
+import { initA11y } from '/a11y.js';
 
 const els = {
   pageView: document.getElementById('systems-page-view'),
@@ -507,5 +508,6 @@ async function bootstrap() {
   }
 }
 
+initA11y();
 initTheme();
 bootstrap();

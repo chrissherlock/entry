@@ -17,6 +17,7 @@ import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
 import { applyTheme, initTheme } from '/theme.js';
+import { initA11y } from '/a11y.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -4163,6 +4164,7 @@ if (isEmbeddedInTutorial) {
   });
 }
 
+initA11y();
 initTheme({
   onToggle: async (nextTheme) => {
     if (!state.user) return;

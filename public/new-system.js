@@ -5,6 +5,7 @@ import {
   todayInZone,
 } from '/time.js';
 import { initTheme } from '/theme.js';
+import { initA11y } from '/a11y.js';
 
 const ACTIVE_LEDGER_KEY = 'entry.activeLedgerId';
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -1013,5 +1014,6 @@ async function bootstrap() {
   }
 }
 
+initA11y();
 initTheme();
 bootstrap();

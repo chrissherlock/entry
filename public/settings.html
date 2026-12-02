@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div id="settings-page-view" class="hidden">
       <div id="default-password-banner" class="security-banner hidden" role="alert">
         <div class="container security-banner-inner">
@@ -77,7 +78,13 @@
         </div>
       </header>
 
-      <main class="container">
+      <main id="main-content" tabindex="-1" class="container">
+        <nav aria-label="Breadcrumb" class="breadcrumb">
+          <ol class="breadcrumb-list">
+            <li><a href="/">Entry Ledger</a></li>
+            <li aria-current="page">Settings &amp; Administration</li>
+          </ol>
+        </nav>
         <!-- Settings Tabs -->
         <nav class="tabs" role="tablist" aria-label="Settings sections">
           <button

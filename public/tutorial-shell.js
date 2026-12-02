@@ -1,5 +1,6 @@
 import { formatCurrencyCents } from '/time.js';
 import { initTheme } from '/theme.js';
+import { initA11y, initKeyboardSplitResizer } from '/a11y.js';
 
 const els = {
   splitLeft: document.getElementById('split-left'),
@@ -1828,5 +1829,7 @@ els.courseSelect?.addEventListener('change', () => {
   window.location.assign(u.toString());
 });
 
+initA11y();
+initKeyboardSplitResizer(els.resizer, els.splitLeft);
 initTheme();
 refreshAuthAndTutorial();

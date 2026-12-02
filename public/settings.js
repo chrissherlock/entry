@@ -11,6 +11,7 @@ import {
   formatDateTimeInZone,
 } from '/time.js';
 import { applyTheme, initTheme } from '/theme.js';
+import { initA11y } from '/a11y.js';
 
 let currentUser = null;
 let systemSettings = null;
@@ -1842,6 +1843,7 @@ async function bootstrap() {
   }
 }
 
+initA11y();
 initTheme({
   onToggle: async (nextTheme) => {
     if (els.myTheme) els.myTheme.value = nextTheme;

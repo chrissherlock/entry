@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div id="systems-page-view" class="hidden">
       <header class="topbar">
         <div class="container topbar-inner">
@@ -36,7 +37,13 @@
         </div>
       </header>
 
-      <main class="container" style="padding-top: 22px; padding-bottom: 48px;">
+      <main id="main-content" tabindex="-1" class="container" style="padding-top: 22px; padding-bottom: 48px;">
+        <nav aria-label="Breadcrumb" class="breadcrumb">
+          <ol class="breadcrumb-list">
+            <li><a href="/">Entry Sign In</a></li>
+            <li aria-current="page">Catalog &amp; System Administration</li>
+          </ol>
+        </nav>
         <div id="sys-feedback" class="toast hidden" role="status" style="margin-bottom: 16px;"></div>
 
         <nav class="tabs" role="tablist" aria-label="Catalog Administration Sections">

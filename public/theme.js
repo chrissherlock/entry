@@ -8,6 +8,8 @@
  *   Nighttime (19:00 – 05:59) -> Dark Mode
  */
 
+import { announce } from './a11y.js';
+
 export const THEME_STORAGE_KEY = 'entry.theme';
 export const AUTO_DAY_START_HOUR = 6;
 export const AUTO_NIGHT_START_HOUR = 19;
@@ -136,7 +138,14 @@ export function toggleTheme() {
     document.documentElement.dataset.themePref || getStoredTheme()
   );
   const next = current === 'light' ? 'dark' : current === 'dark' ? 'auto' : 'light';
-  return applyTheme(next);
+  const pref = applyTheme(next);
+  const resolved = resolveTheme(pref, { timezone: activeTimezone });
+  announce(
+    pref === 'auto'
+      ? `Theme set to Auto Day and Night, currently ${resolved} mode.`
+      : `Theme set to ${pref} mode.`
+  );
+  return pref;
 }
 
 export function initTheme({ onToggle, timezone } = {}) {

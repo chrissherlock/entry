@@ -1,19 +1,21 @@
 :root {
   --bg: #f6f7f9;
   --surface: #ffffff;
-  --surface-subtle: #f9fafb;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
+  --surface-subtle: #f3f4f6;
+  --border: #d1d5db;
+  --border-strong: #6b7280;
   --text: #111827;
-  --muted: #6b7280;
-  --primary: #1d4ed8;
-  --primary-hover: #1e40af;
+  --muted: #434c59;
+  --primary: #1e40af;
+  --primary-hover: #17338f;
+  --primary-text: #ffffff;
+  --focus-ring: #1e40af;
   --ok-bg: #ecfdf5;
-  --ok-text: #065f46;
-  --ok-border: #a7f3d0;
+  --ok-text: #064e3b;
+  --ok-border: #059669;
   --err-bg: #fef2f2;
-  --err-text: #991b1b;
-  --err-border: #fecaca;
+  --err-text: #7f1d1d;
+  --err-border: #dc2626;
   --radius: 10px;
 }
 
@@ -44,9 +46,9 @@ body {
 }
 
 .security-banner {
-  background: #b91c1c;
+  background: #991b1b;
   color: #ffffff;
-  border-bottom: 1px solid #991b1b;
+  border-bottom: 1px solid #7f1d1d;
   padding: 10px 0;
 }
 
@@ -2976,38 +2978,40 @@ tr.tutorial-highlight td {
 
 
 /* ==========================================================================
-   Dark Mode Theme ([data-theme="dark"]) — Default remains Light Mode
+   Dark Mode Theme ([data-theme="dark"]) — WCAG 2.2 AAA (>= 7:1 contrast)
    ========================================================================== */
 :root[data-theme="dark"] {
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --surface-subtle: #162033;
-  --surface-alt: #162033;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #0f172a;
+  --surface-alt: #0f172a;
   --border: #334155;
-  --border-strong: #475569;
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
-  --ok-bg: #064e3b;
-  --ok-text: #a7f3d0;
-  --ok-border: #059669;
+  --border-strong: #64748b;
+  --text: #f8fafc;
+  --muted: #b8c4d4;
+  --primary: #93c5fd;
+  --primary-hover: #bfdbfe;
+  --primary-text: #0b1120;
+  --focus-ring: #93c5fd;
+  --ok-bg: #052e16;
+  --ok-text: #bbf7d0;
+  --ok-border: #22c55e;
   --err-bg: #450a0a;
   --err-text: #fecaca;
-  --err-border: #dc2626;
+  --err-border: #f87171;
 }
 
 :root[data-theme="dark"] input,
 :root[data-theme="dark"] select,
 :root[data-theme="dark"] textarea {
-  background: #0f172a;
+  background: #0b1120;
   color: var(--text);
   border-color: var(--border-strong);
 }
 
 :root[data-theme="dark"] input::placeholder,
 :root[data-theme="dark"] textarea::placeholder {
-  color: #64748b;
+  color: #9ca3af;
 }
 
 :root[data-theme="dark"] .btn-ghost,
@@ -3051,13 +3055,15 @@ tr.tutorial-highlight td {
   border-bottom-color: var(--border);
 }
 
+:root[data-theme="dark"] .tab,
 :root[data-theme="dark"] .tab-btn {
   color: var(--muted);
 }
 
+:root[data-theme="dark"] .tab.active,
 :root[data-theme="dark"] .tab-btn.active {
-  color: #60a5fa;
-  border-bottom-color: #3b82f6;
+  color: #93c5fd;
+  border-bottom-color: #93c5fd;
 }
 
 :root[data-theme="dark"] .tz-pill,
@@ -3110,12 +3116,20 @@ tr.tutorial-highlight td {
 
 :root[data-theme="dark"] .account-link-btn,
 :root[data-theme="dark"] a {
-  color: #60a5fa;
+  color: #93c5fd;
 }
 
 :root[data-theme="dark"] .btn-primary,
 :root[data-theme="dark"] a.btn-primary {
-  color: #ffffff;
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+
+:root[data-theme="dark"] .btn-primary:hover,
+:root[data-theme="dark"] a.btn-primary:hover {
+  background: var(--primary-hover);
+  color: var(--primary-text);
 }
 
 :root[data-theme="dark"] .row-reversal {
@@ -3179,5 +3193,232 @@ tr.tutorial-highlight td {
     --border: #d1d5db;
     --text: #111827;
     --muted: #4b5563;
+  }
+}
+
+
+/* ==========================================================================
+   WCAG 2.2 Level AAA Accessibility Enhancements
+   - 1.4.6 Contrast (Enhanced): >= 7:1 normal text in Light & Dark modes
+   - 1.4.8 Visual Presentation: >= 1.5 line-height, readable measure, left-aligned
+   - 2.3.3 Animation from Interactions: prefers-reduced-motion
+   - 2.4.1 Bypass Blocks: visible skip-to-main-content link on focus
+   - 2.4.8 Location: breadcrumb navigation trail
+   - 2.4.12 Focus Not Obscured (Enhanced): scroll-padding-top & scroll-margin-top
+   - 2.4.13 Focus Appearance: 3px high-contrast focus ring with 2px offset
+   - 2.5.5 Target Size (Enhanced): >= 44x44 CSS px interactive targets
+   ========================================================================== */
+
+html {
+  scroll-padding-top: 96px;
+}
+
+body {
+  line-height: 1.55;
+  text-align: left;
+}
+
+/* 2.4.12 Focus Not Obscured (Enhanced — AAA) */
+a,
+button,
+input,
+select,
+textarea,
+summary,
+[tabindex] {
+  scroll-margin-top: 96px;
+}
+
+/* 2.4.13 Focus Appearance (AAA): >= 3px solid, high-contrast outline */
+:is(a, button, input, select, textarea, summary, [tabindex], [role="tab"], [role="button"], [role="separator"]):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--surface);
+}
+
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* 2.4.1 Bypass Blocks — Skip to Main Content link */
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 16px;
+  z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 700;
+  font-size: 14px;
+  text-decoration: none;
+  border: 2px solid var(--surface);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+/* 2.4.8 Location (AAA) — Breadcrumb navigation */
+.breadcrumb {
+  margin: 0 0 14px 0;
+  font-size: 13px;
+}
+
+.breadcrumb-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.breadcrumb-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.breadcrumb-list li + li::before {
+  content: "/";
+  color: var(--muted);
+  font-weight: 600;
+  aria-hidden: true;
+}
+
+.breadcrumb-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.breadcrumb-list [aria-current="page"] {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* 2.5.5 Target Size (Enhanced — AAA): >= 44x44 CSS px for interactive controls */
+.btn,
+.btn-sm,
+.btn-banner,
+.btn-danger-sm,
+.tab,
+.seg-btn,
+.stepper-btn {
+  min-height: 44px;
+}
+
+.icon-btn,
+.modal-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.user-profile-link {
+  min-height: 44px;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+select {
+  min-height: 44px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.toggle-inline {
+  min-height: 44px;
+}
+
+/* 1.4.8 Visual Presentation (AAA) — Readable line measure & spacing */
+p,
+.muted,
+.tut-story-box,
+.tut-concept-box {
+  line-height: 1.55;
+}
+
+.card-header p,
+.tut-story-box p,
+.tut-concept-box p,
+.panel > p {
+  max-width: 75ch;
+}
+
+/* Distinct underlined links inside prose (1.4.1 Use of Color) */
+.card a:not(.btn):not(.icon-btn):not(.brand-link):not(.user-profile-link),
+.tut-stage-card a:not(.btn) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Screen-reader-only live region helper */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Keyboard-operable split resizer focus indicator (2.1.3 & 2.5.7) */
+.split-resizer:focus-visible {
+  background: var(--focus-ring);
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* 2.3.3 Animation from Interactions (AAA) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* OS Forced Colors / High Contrast Mode support */
+@media (forced-colors: active) {
+  .btn,
+  .icon-btn,
+  .card,
+  .badge,
+  .pill,
+  .tab,
+  .seg-btn,
+  input,
+  select,
+  textarea {
+    border: 1px solid ButtonText;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px !important;
   }
 }

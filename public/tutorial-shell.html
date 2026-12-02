@@ -151,6 +151,7 @@
     </style>
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="split-shell">
       <!-- LEFT PANE: Interactive Tutorial -->
       <aside class="split-left" id="split-left" aria-label="Interactive Tutorial: Mazo Resells">
@@ -205,10 +206,18 @@
         </div>
       </aside>
 
-      <div class="split-resizer" id="split-resizer" title="Drag to resize tutorial pane"></div>
+      <div
+        class="split-resizer"
+        id="split-resizer"
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        aria-label="Resize tutorial pane (use Left and Right arrow keys)"
+        title="Drag or use Left/Right arrow keys to resize tutorial pane"
+      ></div>
 
       <!-- RIGHT PANE: Live Interactive Entry App -->
-      <main class="split-right">
+      <main id="main-content" tabindex="-1" class="split-right">
         <iframe
           id="tutorial-app-frame"
           src="/?tutorialEmbed=1"
