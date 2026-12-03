@@ -70,6 +70,8 @@ const els = {
   fiscalHint: document.getElementById('wiz-fiscal-hint'),
   method: document.getElementById('wiz-method'),
   description: document.getElementById('wiz-description'),
+  isTutorialWrap: document.getElementById('wiz-tutorial-flag-wrap'),
+  isTutorial: document.getElementById('wiz-is-tutorial'),
   masterAdminSection: document.getElementById('wiz-master-admin-section'),
   adminGiven: document.getElementById('wiz-admin-given'),
   adminFamily: document.getElementById('wiz-admin-family'),
@@ -828,6 +830,7 @@ els.createBtn.addEventListener('click', async () => {
     fiscalYearEnd: els.fyEnd.value,
     accountingMethod: els.method.value,
     description: els.description.value.trim(),
+    isTutorial: Boolean(els.isTutorial?.checked),
     accounts: wizardAccounts.map((a) => ({
       code: a.code.trim(),
       name: a.name.trim(),
@@ -943,6 +946,7 @@ async function bootstrap() {
     currentUser = me.user;
     isCatalogMode = me.mode === 'catalog';
     els.masterAdminSection?.classList.toggle('hidden', !isCatalogMode);
+    els.isTutorialWrap?.classList.toggle('hidden', !isCatalogMode);
     if (!isCatalogMode && !hasPerm('systems.create')) {
       window.location.replace('/');
       return;

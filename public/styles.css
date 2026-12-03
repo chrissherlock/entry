@@ -3851,3 +3851,31 @@ p,
   color: var(--muted);
   margin-left: 2px;
 }
+
+
+/* Distinct colour for Tutorial Systems in the Sign-In dropdown (WCAG AAA >= 7:1) */
+#auth-system option.opt-tutorial {
+  color: #5b21b6;
+  background-color: #f5f3ff;
+  font-weight: 600;
+}
+
+#auth-system.is-tutorial-selected {
+  color: #5b21b6;
+  background-color: #f5f3ff;
+  border-color: #7c3aed;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system option.opt-tutorial {
+  color: #e9d5ff;
+  background-color: #3b0764;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system.is-tutorial-selected {
+  color: #e9d5ff;
+  background-color: #3b0764;
+  border-color: #a855f7;
+  font-weight: 600;
+}

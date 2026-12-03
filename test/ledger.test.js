@@ -6352,6 +6352,12 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     assert.ok(catalog.getSystemById(realSys.id));
     assert.ok(catalog.getSystemById(tutSys.id));
 
+    // Toggle tutorial flag on an existing system cleanly
+    const marked = catalog.setSystemTutorial(realSys.id, true, 'admin');
+    assert.equal(marked.isTutorial, true);
+    const unmarked = catalog.setSystemTutorial(realSys.id, false, 'admin');
+    assert.equal(unmarked.isTutorial, false);
+
     const res = catalog.resetTutorialSystems('admin');
     assert.equal(res.ok, true);
     assert.equal(res.deletedCount, 1);

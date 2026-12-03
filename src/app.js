@@ -514,6 +514,19 @@ export function createApp(dbOrCatalog) {
     });
   });
 
+  app.patch('/api/catalog/systems/:id/tutorial', requireCatalogAuth, (req, res) => {
+    const updated = catalog.setSystemTutorial(
+      req.params.id,
+      Boolean(req.body?.isTutorial),
+      req.catalogUser.username
+    );
+    res.json({
+      system: updated,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
   app.delete('/api/catalog/systems/:id', requireCatalogAuth, (req, res) => {
     const deleted = catalog.deleteSystem(req.params.id, req.catalogUser.username);
     res.json({

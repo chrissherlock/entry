@@ -461,6 +461,13 @@ function setAuthLoginMode(mode, { focus = false } = {}) {
   if (focus) els.authUsername?.focus();
 }
 
+function syncAuthSystemSelectStyle() {
+  if (!els.authSystem) return;
+  const opt = els.authSystem.options[els.authSystem.selectedIndex];
+  const isTut = opt?.dataset?.isTutorial === '1';
+  els.authSystem.classList.toggle('is-tutorial-selected', isTut);
+}
+
 async function loadLoginSystems() {
   if (!els.authSystem) return;
   try {
@@ -471,19 +478,31 @@ async function loadLoginSystems() {
     const params = new URLSearchParams(window.location.search);
     const prevValue = els.authSystem.value || '';
     if (systems.length > 0) {
-      els.authSystem.innerHTML = systems
-        .map(
-          (s) =>
-            `<option value="${escapeHtml(s.slug || s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`
-        )
-        .join('');
+      const regular = systems.filter((s) => !s.isTutorial);
+      const tutorials = systems.filter((s) => s.isTutorial);
+      const renderOpt = (s) =>
+        `<option value="${escapeHtml(s.slug || s.id)}" data-is-tutorial="${s.isTutorial ? '1' : '0'}" class="${s.isTutorial ? 'opt-tutorial' : 'opt-regular'}">${s.isTutorial ? '[Tutorial] ' : ''}${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`;
+
+      if (regular.length > 0 && tutorials.length > 0) {
+        els.authSystem.innerHTML =
+          `<optgroup label="Bookkeeping Systems">${regular.map(renderOpt).join('')}</optgroup>` +
+          `<optgroup label="Tutorial Systems">${tutorials.map(renderOpt).join('')}</optgroup>`;
+      } else {
+        els.authSystem.innerHTML = systems.map(renderOpt).join('');
+      }
       if (prevValue && systems.some((s) => String(s.slug || s.id) === String(prevValue))) {
         els.authSystem.value = prevValue;
       } else {
         els.authSystem.value = String(systems[0].slug || systems[0].id);
       }
+      if (!els.authSystem.dataset.tutStyleBound) {
+        els.authSystem.dataset.tutStyleBound = '1';
+        els.authSystem.addEventListener('change', syncAuthSystemSelectStyle);
+      }
+      syncAuthSystemSelectStyle();
     } else {
       els.authSystem.innerHTML = '<option value="">No bookkeeping systems yet</option>';
+      els.authSystem.classList.remove('is-tutorial-selected');
     }
 
     if (params.get('mode') === 'systems' || systems.length === 0) {

@@ -1148,6 +1148,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return updated;
   }
 
+  function setSystemTutorial(id, isTutorial, actorUsername = 'admin') {
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const nextTutorial = Boolean(isTutorial);
+    catalogDb
+      .prepare('UPDATE systems SET is_tutorial = ? WHERE id = ?')
+      .run(nextTutorial ? 1 : 0, sys.id);
+    const updated = getSystemById(sys.id);
+    recordCatalogAudit(
+      actorUsername,
+      nextTutorial ? 'system.mark_tutorial' : 'system.unmark_tutorial',
+      updated.slug,
+      updated.name
+    );
+    return updated;
+  }
+
   function deleteSystem(id, actorUsername = 'admin') {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
@@ -1511,6 +1528,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     registerExistingSystemFile,
     createSystem,
     setSystemArchived,
+    setSystemTutorial,
     deleteSystem,
     resetTutorialSystems,
     backupSystemDatabase,

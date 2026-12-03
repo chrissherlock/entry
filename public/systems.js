@@ -146,13 +146,14 @@ function renderSystemsTable() {
         ? '<span class="badge badge-liability">Archived</span>'
         : '<span class="badge badge-income">Active</span>';
       const tutTag = s.isTutorial
-        ? ' <span class="badge badge-system">Tutorial</span>'
+        ? ' <span class="badge badge-equity">Tutorial</span>'
         : '';
       const entryCount = Number(s.entryCount || 0);
       const userCount = Number(s.userCount || 0);
       const cannotArchive = !s.isArchived && activeCount <= 1;
       const cannotDelete = totalCount <= 1 || (!s.isArchived && activeCount <= 1);
 
+      const tutToggleBtn = `<button type="button" class="btn btn-ghost btn-sm" data-toggle-tutorial="${s.id}" data-next-tutorial="${s.isTutorial ? 'false' : 'true'}" title="${s.isTutorial ? 'Unmark as Tutorial System' : 'Mark as Tutorial System'}">${s.isTutorial ? 'Unmark Tutorial' : 'Mark Tutorial'}</button>`;
       const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup (.zip)</a>`;
       const archiveBtn = s.isArchived
         ? `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="false">Restore</button>`
@@ -176,7 +177,7 @@ function renderSystemsTable() {
           <td class="code">${escapeHtml(fy)}</td>
           <td>${statusBadge}</td>
           <td class="num">
-            <div class="row-actions">${backupLink}${archiveBtn}${deleteBtn}</div>
+            <div class="row-actions">${tutToggleBtn}${backupLink}${archiveBtn}${deleteBtn}</div>
           </td>
         </tr>
       `;
@@ -269,6 +270,29 @@ els.searchInput?.addEventListener('input', () => {
 });
 
 els.tbody?.addEventListener('click', async (e) => {
+  const tutBtn = e.target.closest('button[data-toggle-tutorial]');
+  if (tutBtn) {
+    const id = Number(tutBtn.dataset.toggleTutorial);
+    const nextTutorial = tutBtn.dataset.nextTutorial === 'true';
+    try {
+      const data = await api(`/api/catalog/systems/${id}/tutorial`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isTutorial: nextTutorial }),
+      });
+      allSystems = data.systems || allSystems;
+      renderSystemsTable();
+      showFeedback(
+        nextTutorial
+          ? `Marked "${data.system.name}" as a Tutorial System.`
+          : `Unmarked "${data.system.name}" as a Tutorial System.`,
+        'ok'
+      );
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+    return;
+  }
+
   const archiveBtn = e.target.closest('button[data-archive-system]');
   if (archiveBtn) {
     const id = Number(archiveBtn.dataset.archiveSystem);
