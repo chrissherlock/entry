@@ -25,6 +25,21 @@ function unquote(raw) {
   return s;
 }
 
+function parseInstructionLine(rawVal) {
+  const trimmed = String(rawVal || '').trim();
+  const arrowMatch = trimmed.match(/^("(?:\\.|[^"\\])*")\s*->\s*(.+)$/);
+  if (arrowMatch) {
+    const text = unquote(arrowMatch[1]);
+    const rawTarget = unquote(arrowMatch[2]);
+    const lower = rawTarget.toLowerCase();
+    if (lower === 'none' || lower === 'false' || lower === 'off') {
+      return { text, target: '', spotlight: false };
+    }
+    return { text, target: rawTarget, spotlight: true };
+  }
+  return { text: unquote(trimmed), target: '', spotlight: true };
+}
+
 function quote(str) {
   const s = String(str ?? '')
     .replace(/\\/g, '\\\\')
@@ -70,6 +85,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
     currency: 'AUD',
     fiscalYearStart: '',
     fiscalYearEnd: '',
+    spotlightEnabled: true,
     background: {
       businessName: '',
       founderName: '',
@@ -125,7 +141,9 @@ export function parseTutorialDsl(source, filename = '<inline>') {
         concept: '',
         actionLabel: 'Continue',
         spotlight: '',
+        spotlightEnabled: null,
         instructions: [],
+        instructionSteps: [],
         expects: [],
         autoAction: null,
       };
@@ -171,6 +189,9 @@ export function parseTutorialDsl(source, filename = '<inline>') {
         description: unquote(m[2]),
         concept: '',
         spotlight: '',
+        spotlightEnabled: null,
+        instructions: [],
+        instructionSteps: [],
         ...(m[4] ? { isYearEndClose: true } : {}),
         lines: [],
       };
@@ -214,7 +235,9 @@ export function parseTutorialDsl(source, filename = '<inline>') {
       else if (key === 'founder_bio') curriculum.background.founderBio = val;
       else if (key === 'business_rundown') curriculum.background.businessRundown = val;
       else if (key === 'highlight') curriculum.background.highlights.push(val);
-      else if (key === 'fiscal_year') {
+      else if (key === 'spotlight') {
+        curriculum.spotlightEnabled = val.toLowerCase() !== 'false' && val.toLowerCase() !== 'off';
+      } else if (key === 'fiscal_year') {
         const fy = val.match(/^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/);
         if (!fy) {
           throw new TutorialDslError(
@@ -310,9 +333,22 @@ export function parseTutorialDsl(source, filename = '<inline>') {
       else if (key === 'story') currentSetup.story = val;
       else if (key === 'concept') currentSetup.concept = val;
       else if (key === 'action') currentSetup.actionLabel = val;
-      else if (key === 'spotlight') currentSetup.spotlight = val;
-      else if (key === 'instruction') currentSetup.instructions.push(val);
-      else throw new TutorialDslError(`Unknown SETUP property "${key}".`, ctx);
+      else if (key === 'spotlight') {
+        const lower = val.toLowerCase();
+        if (lower === 'false' || lower === 'off' || lower === 'none') {
+          currentSetup.spotlightEnabled = false;
+          currentSetup.spotlight = '';
+        } else if (lower === 'true' || lower === 'on') {
+          currentSetup.spotlightEnabled = true;
+        } else {
+          currentSetup.spotlightEnabled = true;
+          currentSetup.spotlight = val;
+        }
+      } else if (key === 'instruction') {
+        const parsed = parseInstructionLine(rawVal);
+        currentSetup.instructions.push(parsed.text);
+        currentSetup.instructionSteps.push(parsed);
+      } else throw new TutorialDslError(`Unknown SETUP property "${key}".`, ctx);
       continue;
     }
 
@@ -339,8 +375,22 @@ export function parseTutorialDsl(source, filename = '<inline>') {
       const val = unquote(rawVal);
       if (key === 'description') currentStep.description = val;
       else if (key === 'concept') currentStep.concept = val;
-      else if (key === 'spotlight') currentStep.spotlight = val;
-      else throw new TutorialDslError(`Unknown STEP property "${key}".`, ctx);
+      else if (key === 'spotlight') {
+        const lower = val.toLowerCase();
+        if (lower === 'false' || lower === 'off' || lower === 'none') {
+          currentStep.spotlightEnabled = false;
+          currentStep.spotlight = '';
+        } else if (lower === 'true' || lower === 'on') {
+          currentStep.spotlightEnabled = true;
+        } else {
+          currentStep.spotlightEnabled = true;
+          currentStep.spotlight = val;
+        }
+      } else if (key === 'instruction') {
+        const parsed = parseInstructionLine(rawVal);
+        currentStep.instructions.push(parsed.text);
+        currentStep.instructionSteps.push(parsed);
+      } else throw new TutorialDslError(`Unknown STEP property "${key}".`, ctx);
       continue;
     }
 
@@ -448,6 +498,7 @@ export function serializeTutorialDsl(cur) {
   if (cur.background?.location) out.push(`  location: ${quote(cur.background.location)}`);
   out.push(`  currency: ${cur.currency || 'AUD'}`);
   out.push(`  fiscal_year: ${cur.fiscalYearStart} .. ${cur.fiscalYearEnd}`);
+  if (cur.spotlightEnabled === false) out.push(`  spotlight: false`);
   if (cur.background?.tagline) out.push(`  tagline: ${quote(cur.background.tagline)}`);
   if (cur.background?.founderBio) out.push(`  founder_bio: ${quote(cur.background.founderBio)}`);
   if (cur.background?.businessRundown) out.push(`  business_rundown: ${quote(cur.background.businessRundown)}`);
@@ -477,11 +528,20 @@ export function serializeTutorialDsl(cur) {
     out.push(`  open ${s.targetUrl || '/'}`);
     out.push(`  requires_admin: ${s.requiresAdmin ? 'true' : 'false'}`);
     out.push(`  action: ${quote(s.actionLabel || 'Continue')}`);
-    if (s.spotlight) out.push(`  spotlight: ${quote(s.spotlight)}`);
+    if (s.spotlightEnabled === false) out.push(`  spotlight: false`);
+    else if (s.spotlight) out.push(`  spotlight: ${quote(s.spotlight)}`);
     if (s.story) out.push(`  story: ${quote(s.story)}`);
     if (s.concept) out.push(`  concept: ${quote(s.concept)}`);
-    for (const inst of s.instructions || []) {
-      out.push(`  instruction: ${quote(inst)}`);
+    if (Array.isArray(s.instructionSteps) && s.instructionSteps.length) {
+      for (const inst of s.instructionSteps) {
+        if (inst.spotlight === false) out.push(`  instruction: ${quote(inst.text)} -> none`);
+        else if (inst.target) out.push(`  instruction: ${quote(inst.text)} -> ${quote(inst.target)}`);
+        else out.push(`  instruction: ${quote(inst.text)}`);
+      }
+    } else {
+      for (const inst of s.instructions || []) {
+        out.push(`  instruction: ${quote(inst)}`);
+      }
     }
     for (const ex of s.expects || []) {
       const valBit = ex.expected !== null && ex.expected !== undefined ? ` == ${quote(ex.expected)}` : '';
@@ -516,7 +576,15 @@ export function serializeTutorialDsl(cur) {
         out.push(`    description: ${quote(st.description)}`);
       }
       if (st.concept) out.push(`    concept: ${quote(st.concept)}`);
-      if (st.spotlight) out.push(`    spotlight: ${quote(st.spotlight)}`);
+      if (st.spotlightEnabled === false) out.push(`    spotlight: false`);
+      else if (st.spotlight) out.push(`    spotlight: ${quote(st.spotlight)}`);
+      if (Array.isArray(st.instructionSteps) && st.instructionSteps.length) {
+        for (const inst of st.instructionSteps) {
+          if (inst.spotlight === false) out.push(`    instruction: ${quote(inst.text)} -> none`);
+          else if (inst.target) out.push(`    instruction: ${quote(inst.text)} -> ${quote(inst.target)}`);
+          else out.push(`    instruction: ${quote(inst.text)}`);
+        }
+      }
       for (const l of st.lines || []) {
         out.push(`    ${l.side === 'debit' ? 'DR' : 'CR'} ${l.code} ${formatCentsPlain(l.amountCents)}`);
       }

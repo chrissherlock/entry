@@ -6245,3 +6245,50 @@ test('Audit Trail permanently records actorDuty (admin vs operator) and actorRol
 
   db.close();
 });
+
+test('Tutorial DSL supports spotlight: true|false (default true) and per-instruction -> "#selector" targets with round-trip serialization', () => {
+  const mazoPath = path.join(process.cwd(), 'tutorials', 'mazo-resells-y1.tutorial');
+  const mazo = parseTutorialDsl(fs.readFileSync(mazoPath, 'utf8'), 'mazo-resells-y1.tutorial');
+  assert.equal(mazo.spotlightEnabled, true);
+  const s01 = mazo.setupSteps.find((s) => s.id === '0.1');
+  assert.equal(s01.instructionSteps.length, 3);
+  assert.equal(s01.instructionSteps[0].target, '#auth-mode-catalog-btn');
+  assert.equal(s01.instructionSteps[1].target, '#auth-submit-btn');
+  assert.equal(s01.instructionSteps[2].spotlight, false);
+
+  // Verify disabling spotlight globally and per-instruction in a custom DSL
+  const customDsl = `
+TUTORIAL "No Spotlight Demo"
+  id: no_spot
+  currency: AUD
+  fiscal_year: 2026-07-01 .. 2027-06-30
+  spotlight: false
+
+ACCOUNTS
+  1000 "Cash" asset cash bucket=cash
+  3000 "Capital" equity owner_capital bucket=financing
+
+SETUP 0.1 "Step One"
+  open /
+  spotlight: false
+  instruction: "Click the button." -> "#my-btn"
+  instruction: "Done." -> none
+
+MONTH 1 "Opening" (Jul 2026) quarter=1
+  STEP 1.1 "Inject" on 2026-07-01
+    instruction: "Open Transactions." -> "[data-tab=\\"transactions\\"]"
+    DR 1000 100.00
+    CR 3000 100.00
+`;
+  const parsed = parseTutorialDsl(customDsl, 'no-spot.tutorial');
+  assert.equal(parsed.spotlightEnabled, false);
+  assert.equal(parsed.setupSteps[0].spotlightEnabled, false);
+  assert.equal(parsed.setupSteps[0].instructionSteps[0].target, '#my-btn');
+  assert.equal(parsed.setupSteps[0].instructionSteps[1].spotlight, false);
+  assert.equal(parsed.steps[0].instructionSteps[0].target, '[data-tab="transactions"]');
+
+  const roundTripped = parseTutorialDsl(serializeTutorialDsl(parsed), 'roundtrip.tutorial');
+  assert.equal(roundTripped.spotlightEnabled, false);
+  assert.deepEqual(roundTripped.setupSteps[0].instructionSteps, parsed.setupSteps[0].instructionSteps);
+  assert.deepEqual(roundTripped.steps[0].instructionSteps, parsed.steps[0].instructionSteps);
+});

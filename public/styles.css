@@ -3749,3 +3749,84 @@ p,
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
+
+
+/* Step-by-step interactive sub-step checklist */
+.tut-substeps-list {
+  list-style: none;
+  margin: 10px 0 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tut-substep-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.tut-substep-item.is-active {
+  border-color: var(--primary);
+  border-width: 2px;
+  background: var(--surface-subtle);
+  font-weight: 500;
+}
+
+.tut-substep-item.is-done {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.tut-substep-item.is-upcoming {
+  opacity: 0.78;
+}
+
+.tut-substep-num {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.tut-substep-item.is-active .tut-substep-num {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+
+.tut-substep-item.is-done .tut-substep-num {
+  background: var(--ok-text);
+  color: var(--ok-bg);
+  border-color: var(--ok-text);
+}
+
+.tut-substep-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.75);
+  margin-left: 6px;
+  vertical-align: middle;
+}

@@ -8,6 +8,7 @@ const els = {
   appFrame: document.getElementById('tutorial-app-frame'),
   courseTitle: document.getElementById('tut-course-title'),
   courseSelect: document.getElementById('tut-course-select'),
+  spotlightToggleBtn: document.getElementById('tut-spotlight-toggle-btn'),
   progressText: document.getElementById('tut-progress-text'),
   progressFill: document.getElementById('tut-progress-bar-fill'),
   badgesStrip: document.getElementById('tut-badges-strip'),
@@ -103,7 +104,42 @@ async function api(url, options = {}) {
   return data;
 }
 
+const SPOTLIGHT_PREF_KEY = 'entry.tutSpotlight';
 let activeSpotlightSelectors = [];
+let activeSpotlightSubIndex = null;
+let activeSubStepKey = '';
+let activeSubStepIndex = 0;
+let currentSubSteps = [];
+let currentStepSpotlightAllowed = true;
+let userSpotlightOverride = (() => {
+  try {
+    const raw = localStorage.getItem(SPOTLIGHT_PREF_KEY);
+    if (raw === 'off') return false;
+    if (raw === 'on') return true;
+  } catch {
+    // ignore
+  }
+  return null;
+})();
+
+function isSpotlightGloballyEnabled() {
+  if (userSpotlightOverride !== null) return userSpotlightOverride;
+  if (tutorial && tutorial.spotlightEnabled === false) return false;
+  if (dslMeta && dslMeta.spotlightEnabled === false) return false;
+  return true;
+}
+
+function updateSpotlightToggleUi() {
+  if (!els.spotlightToggleBtn) return;
+  const on = isSpotlightGloballyEnabled();
+  els.spotlightToggleBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  els.spotlightToggleBtn.innerHTML = on
+    ? '<span class="tut-substep-dot" style="margin-left:0;margin-right:6px;"></span>Spotlight: On'
+    : 'Spotlight: Off';
+  els.spotlightToggleBtn.title = on
+    ? 'Click to disable the red spotlight circle'
+    : 'Click to enable the red spotlight circle';
+}
 
 function postToFrame(type, payload = {}) {
   try {
@@ -113,18 +149,99 @@ function postToFrame(type, payload = {}) {
   }
 }
 
-function setFrameSpotlight(selectors = []) {
+function setFrameSpotlight(selectors = [], subStepIndex = null) {
   activeSpotlightSelectors = (Array.isArray(selectors) ? selectors : [selectors]).filter(Boolean);
-  postToFrame('TUTORIAL_SPOTLIGHT', { selectors: activeSpotlightSelectors });
+  activeSpotlightSubIndex = subStepIndex;
+  postToFrame('TUTORIAL_SPOTLIGHT', {
+    selectors: activeSpotlightSelectors,
+    subStepIndex: activeSpotlightSubIndex,
+  });
 }
 
 els.appFrame?.addEventListener('load', () => {
   if (activeSpotlightSelectors.length) {
     setTimeout(() => {
-      postToFrame('TUTORIAL_SPOTLIGHT', { selectors: activeSpotlightSelectors });
+      postToFrame('TUTORIAL_SPOTLIGHT', {
+        selectors: activeSpotlightSelectors,
+        subStepIndex: activeSpotlightSubIndex,
+      });
     }, 180);
   }
 });
+
+function normalizeSubSteps(rawSteps, fallbackInstructions = []) {
+  if (Array.isArray(rawSteps) && rawSteps.length) {
+    return rawSteps.map((s) =>
+      typeof s === 'string'
+        ? { text: s, target: '', spotlight: true }
+        : {
+            text: String(s.text || ''),
+            target: String(s.target || ''),
+            spotlight: s.spotlight !== false,
+          }
+    );
+  }
+  return (fallbackInstructions || []).map((text) => ({
+    text: String(text),
+    target: '',
+    spotlight: true,
+  }));
+}
+
+function renderInteractiveSubSteps(stepKey, subSteps, { stepSpotlightAllowed = true } = {}) {
+  if (stepKey !== activeSubStepKey) {
+    activeSubStepKey = stepKey;
+    activeSubStepIndex = 0;
+  }
+  currentSubSteps = subSteps;
+  currentStepSpotlightAllowed = stepSpotlightAllowed;
+  if (activeSubStepIndex >= subSteps.length) {
+    activeSubStepIndex = Math.max(0, subSteps.length - 1);
+  }
+  if (!subSteps.length) return '';
+
+  const hasNextSub = activeSubStepIndex < subSteps.length - 1;
+  const hasPrevSub = activeSubStepIndex > 0;
+  const itemsHtml = subSteps
+    .map((sub, idx) => {
+      const isDone = idx < activeSubStepIndex;
+      const isActive = idx === activeSubStepIndex;
+      const cls = isDone ? 'is-done' : isActive ? 'is-active' : 'is-upcoming';
+      const numIcon = isDone ? '&#10003;' : String(idx + 1);
+      const redDot =
+        isActive && sub.target && sub.spotlight !== false && stepSpotlightAllowed && isSpotlightGloballyEnabled()
+          ? '<span class="tut-substep-dot" title="Red spotlight highlights this control on the right"></span>'
+          : '';
+      return `
+        <li class="tut-substep-item ${cls}" data-tut-substep-jump="${idx}" role="button" tabindex="0">
+          <span class="tut-substep-num" aria-hidden="true">${numIcon}</span>
+          <span>${formatDslText(sub.text)}${redDot}</span>
+        </li>
+      `;
+    })
+    .join('');
+
+  return `
+    <ol class="tut-substeps-list" aria-label="Step-by-step instructions">
+      ${itemsHtml}
+    </ol>
+    ${
+      subSteps.length > 1
+        ? `
+      <div class="actions" style="justify-content: space-between; margin: 0 0 12px 0;">
+        <button type="button" class="btn btn-ghost btn-sm" data-tut-substep-prev="1" ${hasPrevSub ? '' : 'disabled'}>
+          &larr; Prev Sub-Step
+        </button>
+        <span class="muted" style="font-size: 12px;">Sub-step ${activeSubStepIndex + 1} of ${subSteps.length}</span>
+        <button type="button" class="btn btn-primary btn-sm" data-tut-substep-next="1" ${hasNextSub ? '' : 'disabled'}>
+          Next Sub-Step &rarr;
+        </button>
+      </div>
+    `
+        : ''
+    }
+  `;
+}
 
 function navigateFrame(pathWithQuery) {
   if (!els.appFrame) return;
@@ -482,11 +599,20 @@ function renderSignedOutSetupStage() {
           </p>
         </div>
       </div>
-      <ol class="tut-setup-checklist">
-        <li>In the right pane, make sure the <strong>Bookkeeping System</strong> tab is selected.</li>
-        <li>Select <strong>${escapeHtml(existingMazoSystem.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
-        <li>Enter <strong>Username:</strong> <code>matthew</code> and Matthew's password, then click <strong>Sign In to System</strong>!</li>
-      </ol>
+      ${renderInteractiveSubSteps('signedout-matthew', [
+        {
+          text: 'In the right pane, click the **Bookkeeping System** tab at the top of the sign-in card.',
+          target: '#auth-mode-system-btn',
+        },
+        {
+          text: `Select **${existingMazoSystem.name}** in the **Bookkeeping System** dropdown and ensure **Operational Duty** is selected.`,
+          target: '#auth-duty-operator-btn',
+        },
+        {
+          text: 'Enter **Username:** `matthew` and Matthew\'s password, then click **Sign In as Operator**!',
+          target: '#auth-submit-btn',
+        },
+      ])}
       <div class="actions">
         <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
           I've Signed In as Matthew — Check Now
@@ -519,11 +645,20 @@ function renderSignedOutSetupStage() {
           </p>
         </div>
       </div>
-      <ol class="tut-setup-checklist">
-        <li>In the right pane, make sure the <strong>Bookkeeping System</strong> tab is selected at the top of the sign-in card.</li>
-        <li>Select <strong>${escapeHtml(existingMazoSystem.name)}</strong> in the <strong>Bookkeeping System</strong> dropdown.</li>
-        <li>Sign in with the <strong>local System Admin username &amp; password</strong> you chose when creating the system in Step 0.2, then click <strong>Sign In to System</strong>!</li>
-      </ol>
+      ${renderInteractiveSubSteps('signedout-mazo-admin', [
+        {
+          text: 'In the right pane, select the **Bookkeeping System** tab at the top of the sign-in card.',
+          target: '#auth-mode-system-btn',
+        },
+        {
+          text: `Select **${existingMazoSystem.name}** and choose **Admin Duty** for the Master System Administrator.`,
+          target: '#auth-duty-admin-btn',
+        },
+        {
+          text: 'Enter the Master System Admin username & password from Step 0.2, then click **Sign In as Admin**!',
+          target: '#auth-submit-btn',
+        },
+      ])}
       <div class="actions">
         <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
           I've Signed In — Check Now
@@ -541,12 +676,20 @@ function renderSignedOutSetupStage() {
   const s01Concept =
     step01?.concept ||
     'The Catalog Administrator (`catalog.db`) creates, backs up, and manages isolated bookkeeping databases.';
-  const s01Instructions = step01?.instructions?.length
-    ? step01.instructions
-    : [
-        'In the right pane, click the **Catalog Admin** tab at the top of the sign-in card.',
-        'Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**.',
-      ];
+  const s01SubSteps = normalizeSubSteps(step01?.instructionSteps, step01?.instructions?.length ? step01.instructions : [
+    {
+      text: 'In the right pane, click the **Catalog Admin** tab at the top of the sign-in card.',
+      target: '#auth-mode-catalog-btn',
+    },
+    {
+      text: 'Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**.',
+      target: '#auth-submit-btn',
+    },
+    {
+      text: 'This left pane will immediately advance to Step 0.2 and open the New System Wizard for **Mazo Resells**!',
+      target: '',
+    },
+  ]);
 
   els.stageCard.innerHTML = `
     ${renderSetupBreadcrumbs('0.1')}
@@ -566,9 +709,9 @@ function renderSignedOutSetupStage() {
         <p style="margin: 0;">${formatDslText(s01Concept)}</p>
       </div>
     </div>
-    <ol class="tut-setup-checklist">
-      ${s01Instructions.map((item) => `<li>${formatDslText(item)}</li>`).join('')}
-    </ol>
+    ${renderInteractiveSubSteps('signedout-0.1', s01SubSteps, {
+      stepSpotlightAllowed: step01?.spotlightEnabled !== false,
+    })}
     <div class="actions">
       <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
         I've Signed In — Check Now
@@ -671,9 +814,11 @@ function renderSetupStage() {
       </div>
     </div>
 
-    <ol class="tut-setup-checklist">
-      ${(activeSetup.instructions || []).map((item) => `<li>${formatDslText(item)}</li>`).join('')}
-    </ol>
+    ${renderInteractiveSubSteps(
+      `setup-${activeSetup.id}`,
+      normalizeSubSteps(activeSetup.instructionSteps, activeSetup.instructions),
+      { stepSpotlightAllowed: activeSetup.spotlightEnabled !== false }
+    )}
 
     ${
       setupValidationErrors.length
@@ -995,6 +1140,24 @@ function getTutorialOperatorUser() {
     }))
   );
 
+  const defaultMonthSubSteps = activeStep.isYearEndClose
+    ? [
+        { text: 'Open the **Operations** tab on the right to review Fiscal Periods.', target: '[data-tab="operations"]' },
+        { text: 'Click **Run Year-End Close →** below to close Year 1 and unlock the Scorecard.', target: '' },
+      ]
+    : actionMode === 'manual'
+      ? [
+          { text: 'Open the **Transactions** tab and switch to **General Journal** mode on the right.', target: '[data-mode="custom"]' },
+          { text: `Enter the **${activeStep.lines.length} balanced Debit/Credit lines** and click **Post Journal Entry** (or click **Validate & Post Entry** below).`, target: '#custom-form button[type="submit"]' },
+          { text: 'Verify the balances updated, then advance to the next step!', target: '' },
+        ]
+      : [
+          { text: 'Review the Debit/Credit journal lines below in the **Transactions** view on the right.', target: '[data-tab="transactions"]' },
+          { text: `Click **Auto-Post Step ${activeStep.id} →** (or **Next Step →**) to post this entry and move to the next step.`, target: '' },
+        ];
+  const monthSubSteps = normalizeSubSteps(activeStep.instructionSteps, []);
+  const effectiveMonthSubSteps = monthSubSteps.length ? monthSubSteps : defaultMonthSubSteps;
+
   els.stageCard.innerHTML = `
     ${monthBreadcrumbs}
     <div class="tut-month-header">
@@ -1014,6 +1177,10 @@ function getTutorialOperatorUser() {
         <p style="margin: 0;">${formatDslText(activeStep.concept)}</p>
       </div>
     </div>
+
+    ${renderInteractiveSubSteps(`month-${activeStep.id}-${actionMode}`, effectiveMonthSubSteps, {
+      stepSpotlightAllowed: activeStep.spotlightEnabled !== false,
+    })}
 
     ${actionHtml}
 
@@ -1037,55 +1204,35 @@ function getTutorialOperatorUser() {
 }
 
 function syncTutorialSpotlight() {
-  if (viewingPhase === 'background') {
-    setFrameSpotlight([]);
-    return;
-  }
-  if (!currentUser || !tutorial) {
-    const awaitingMatthew =
-      Boolean(existingMazoSystem) &&
-      sessionStorage.getItem('entry_tut_awaiting_matthew') === '1';
-    if (awaitingMatthew) {
-      setFrameSpotlight(['#auth-duty-operator-btn', '#auth-submit-btn']);
-    } else if (authMode === 'catalog') {
-      setFrameSpotlight(['#sys-new-btn', '#wiz-name', '#wiz-create-btn']);
-    } else {
-      setFrameSpotlight(['#auth-mode-catalog-btn', '#auth-submit-btn']);
-    }
+  updateSpotlightToggleUi();
+  if (viewingPhase === 'background' || !isSpotlightGloballyEnabled() || !currentStepSpotlightAllowed) {
+    setFrameSpotlight([], null);
     return;
   }
 
-  if (viewingPhase === 'setup') {
-    const activeSetup = getActiveSetupStep();
-    if (!activeSetup) {
-      setFrameSpotlight([]);
+  // Prefer the active sub-step's explicit click target!
+  if (currentSubSteps.length > 0) {
+    const activeSub = currentSubSteps[activeSubStepIndex];
+    if (activeSub) {
+      if (activeSub.spotlight === false || !activeSub.target) {
+        setFrameSpotlight([], activeSubStepIndex);
+        return;
+      }
+      setFrameSpotlight([activeSub.target], activeSubStepIndex);
       return;
     }
-    const candidates = [];
-    if (activeSetup.spotlight) candidates.push(activeSetup.spotlight);
-    if (activeSetup.id === '0.2') candidates.push('#save-system-btn', '#sys-country');
-    if (activeSetup.id === '0.3') candidates.push('#active-system-badge', '#save-system-btn');
-    if (activeSetup.id === '0.4') candidates.push('#create-user-form button[type="submit"]', '#new-user-role');
-    if (activeSetup.id === '0.5') candidates.push('[data-tab="accounts"]', '#add-account-btn');
-    setFrameSpotlight(candidates);
+  }
+
+  if (!currentUser || !tutorial) {
+    if (authMode === 'catalog') {
+      setFrameSpotlight(['#sys-new-btn', '#wiz-name', '#wiz-create-btn'], null);
+    } else {
+      setFrameSpotlight([], null);
+    }
     return;
   }
 
-  const activeStep = getActiveStep();
-  if (!activeStep || activeStep.month !== viewingPhase) {
-    setFrameSpotlight([]);
-    return;
-  }
-  const candidates = [];
-  if (activeStep.spotlight) candidates.push(activeStep.spotlight);
-  if (activeStep.isYearEndClose) {
-    candidates.push('[data-tab="operations"]', '#close-year-btn');
-  } else if (actionMode === 'manual') {
-    candidates.push('[data-mode="custom"]', '#custom-form button[type="submit"]', '[data-tab="transactions"]');
-  } else {
-    candidates.push('[data-tab="transactions"]', '#stat-assets');
-  }
-  setFrameSpotlight(candidates);
+  setFrameSpotlight([], null);
 }
 
 function renderAll() {
@@ -1674,6 +1821,13 @@ window.addEventListener('mouseup', () => {
 window.addEventListener('message', (event) => {
   if (event.origin !== window.location.origin) return;
   const msg = event.data || {};
+  if (msg.type === 'TUTORIAL_TARGET_CLICKED') {
+    if (currentSubSteps.length > 0 && activeSubStepIndex < currentSubSteps.length - 1) {
+      activeSubStepIndex += 1;
+      renderAll();
+    }
+    return;
+  }
   if (msg.type === 'ENTRY_AUTH_CHANGED' || msg.type === 'ENTRY_SYSTEM_CREATED') {
     refreshAuthAndTutorial();
   } else if (msg.type === 'ENTRY_MANUAL_JOURNAL_SUBMIT') {
@@ -1735,7 +1889,39 @@ els.affectedStrip?.addEventListener('click', (e) => {
   }
 });
 
+els.spotlightToggleBtn?.addEventListener('click', () => {
+  const next = !isSpotlightGloballyEnabled();
+  userSpotlightOverride = next;
+  try {
+    localStorage.setItem(SPOTLIGHT_PREF_KEY, next ? 'on' : 'off');
+  } catch {
+    // ignore
+  }
+  renderAll();
+});
+
 els.stageCard?.addEventListener('click', async (e) => {
+  const subJump = e.target.closest('[data-tut-substep-jump]');
+  if (subJump) {
+    activeSubStepIndex = Number(subJump.dataset.tutSubstepJump) || 0;
+    renderAll();
+    return;
+  }
+  if (e.target.closest('[data-tut-substep-prev]')) {
+    if (activeSubStepIndex > 0) {
+      activeSubStepIndex -= 1;
+      renderAll();
+    }
+    return;
+  }
+  if (e.target.closest('[data-tut-substep-next]')) {
+    if (activeSubStepIndex < currentSubSteps.length - 1) {
+      activeSubStepIndex += 1;
+      renderAll();
+    }
+    return;
+  }
+
   if (e.target.closest('#tut-check-login-btn')) {
     await refreshAuthAndTutorial();
     return;

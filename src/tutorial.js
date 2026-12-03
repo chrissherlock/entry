@@ -282,6 +282,9 @@ export function createTutorial(db, ledger, auth) {
       description: s.description,
       concept: s.concept,
       spotlight: s.spotlight || '',
+      spotlightEnabled: s.spotlightEnabled ?? null,
+      instructions: s.instructions || [],
+      instructionSteps: s.instructionSteps || [],
       isYearEndClose: Boolean(s.isYearEndClose),
       completed: completedSet.has(s.id),
       entryId: progressRow?.stepEntries?.[s.id] ?? null,
@@ -318,6 +321,7 @@ export function createTutorial(db, ledger, auth) {
 
     return {
       tutorialKey: MAZO_TUTORIAL_KEY,
+      spotlightEnabled: getTutorialCurriculumById(MAZO_TUTORIAL_KEY)?.spotlightEnabled !== false,
       started: Boolean(progressRow),
       ledgerId: progressRow?.ledgerId ?? null,
       totalSteps: MAZO_STEPS.length,

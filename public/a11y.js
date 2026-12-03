@@ -175,6 +175,7 @@ export function initKeyboardSplitResizer(resizerEl, leftPaneEl, { min = 340, max
 
 let spotlightEl = null;
 let spotlightTarget = null;
+let spotlightSubStepIndex = null;
 let spotlightRetryTimer = null;
 let spotlightArriveTimer = null;
 let spotlightInitializedPos = false;
@@ -324,6 +325,31 @@ function initTutorialSpotlightListener() {
   window.addEventListener('scroll', reposition, true);
   window.addEventListener('resize', reposition);
 
+  // When the user clicks the spotlighted element, dismiss the red circle and notify the tutorial shell
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!spotlightTarget) return;
+      const clickedEl = e.target instanceof Element ? e.target : null;
+      if (!clickedEl) return;
+      if (clickedEl === spotlightTarget || spotlightTarget.contains(clickedEl)) {
+        const completedSubIdx = spotlightSubStepIndex;
+        spotlightTarget = null;
+        spotlightSubStepIndex = null;
+        if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
+        try {
+          window.parent.postMessage(
+            { type: 'TUTORIAL_TARGET_CLICKED', subStepIndex: completedSubIdx },
+            window.location.origin
+          );
+        } catch {
+          // ignore
+        }
+      }
+    },
+    true
+  );
+
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const msg = event.data || {};
@@ -335,6 +361,7 @@ function initTutorialSpotlightListener() {
     }
 
     const selectors = msg.selectors || (msg.selector ? [msg.selector] : []);
+    spotlightSubStepIndex = msg.subStepIndex ?? null;
     if (!selectors.length) {
       spotlightTarget = null;
       if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');

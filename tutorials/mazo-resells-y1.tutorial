@@ -8,6 +8,7 @@ TUTORIAL "Mazo Resells — Year 1 (AUD)"
   location: "Australia (AUD · FY 1 Jul 2026 – 30 Jun 2027)"
   currency: AUD
   fiscal_year: 2026-07-01 .. 2027-06-30
+  spotlight: true
   tagline: "Sneakers, Streetwear & Vintage Clothing — Built the Right Way From Day 1"
   founder_bio: "**Matthew Sherlock** is a young Australian entrepreneur full of vim and vigour. He has a sharp eye for rare sneakers, hype streetwear, and vintage clothing, and the drive to turn his passion into a real business. Starting out with very little formal accounting experience, Matthew is determined to break into the reselling industry by **doing things the right way from Day 1** — clean books, honest GST reporting, real profit tracking, and zero guesswork."
   business_rundown: "Mazo Resells launches solo from Matthew's bedroom with **$10,000** of personal savings, an **$8,000** startup loan from his parents, an ABN + GST registration, a DSLR photography rig, UV counterfeit-detection lights, and a Shopify storefront. Over 12 action-packed months, you'll guide Mazo Resells through its first online sneaker drop, Japanese streetwear imports, surviving real operational setbacks (counterfeit traps, water-damaged boxes, a bankrupt B2B client, and a chargeback), going viral on TikTok & Instagram, running a Sneakerland convention booth with consignment sales, hiring his first employees (Chloe and Liam), and opening Mazo Resells' first physical retail boutique!"
@@ -72,9 +73,9 @@ SETUP 0.1 "Sign In as Catalog Administrator"
   action: "Continue"
   story: "Welcome to **Mazo Resells (Year 1)**! Because Entry isolates every business in its own SQLite database, we first sign in as the **Catalog Administrator** on the right pane to create a dedicated `tutorial-mazo-resells.db` system for Matthew."
   concept: "The Catalog Administrator (`catalog.db`) creates, backs up, archives, and deletes isolated bookkeeping databases without touching your real business books."
-  instruction: "In the right pane, click the **Catalog Admin** tab at the top of the sign-in card."
-  instruction: "Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**."
-  instruction: "This left pane will immediately advance to Step 0.2 and open the New System Wizard for **Mazo Resells**!"
+  instruction: "In the right pane, click the **Catalog Admin** tab at the top of the sign-in card." -> "#auth-mode-catalog-btn"
+  instruction: "Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**." -> "#auth-submit-btn"
+  instruction: "This left pane will immediately advance to Step 0.2 and open the New System Wizard for **Mazo Resells**!" -> none
 
 SETUP 0.2 "Create the \"Mazo Resells\" DB, Master System Admin & AU Defaults"
   short: "Create DB & AU Defaults"
@@ -84,8 +85,9 @@ SETUP 0.2 "Create the \"Mazo Resells\" DB, Master System Admin & AU Defaults"
   spotlight: "#save-system-btn"
   story: "As Catalog Admin, create a dedicated database for **Mazo Resells** (`AUD` · `Accrual` · FY `1 Jul 2026 – 30 Jun 2027`) and configure its **Master System Administrator (Admin Duties)** with its own Admin Duty password — then configure Australian regional defaults (`AU`, `AUD`, `en-AU`, `Australia/Sydney`)."
   concept: "Each bookkeeping system database has its own independent users and **Dual-Duty** credentials — creating a new system with a Master System Administrator *never* changes your Catalog Admin password, and keeps IT administration cleanly separated from operational bookkeeping."
-  instruction: "In **Settings → System** on the right, confirm Country: `Australia (AU)`, Timezone: `Australia/Sydney`, Locale: `en-AU`, Date Format: `DD/MM/YYYY`, and Currency: `AUD`."
-  instruction: "Click **Save** on the right — then click **Check My Work** (or click **Auto-Configure Australia Defaults** below)."
+  instruction: "In **Settings → System** on the right, choose Country: `Australia (AU)` (which auto-fills `Australia/Sydney`, `en-AU`, `DD/MM/YYYY`, and `AUD`)." -> "#sys-country"
+  instruction: "Click **Save System Settings** on the right." -> "#save-system-btn"
+  instruction: "Click **Check My Work** (or **Auto-Configure Australia Defaults**) below to advance to Step 0.3!" -> none
   expect setting country == "AU" hint "Change Country to Australia (AU) in Settings → System and click Save."
   expect setting defaultCurrency == "AUD" hint "Set Default Currency to AUD."
   expect setting timezone == "Australia/Sydney" hint "Set Timezone to Australia/Sydney."
@@ -101,8 +103,8 @@ SETUP 0.3 "Verify Mazo Resells System Settings (AUD · Accrual · AU FY)"
   spotlight: "#active-system-badge"
   story: "Catalog Admin only manages databases — it cannot post transactions inside a business. After signing out of Catalog Admin and signing into **Mazo Resells** under **Admin Duty** with the Master System Administrator credentials you set up, let's verify the system is ready."
   concept: "Database-Per-System isolation and **Admin Duty** sessions ensure every system configuration change is recorded in the Audit Trail under `Admin Duty` — completely separate from day-to-day financial entries."
-  instruction: "Check the active system badge and `Admin Duty` pill in the top bar (showing your **Mazo Resells** system & `AUD`)."
-  instruction: "Click **Check My Work** or **Verify Mazo Resells System Settings** below to continue to Step 0.4."
+  instruction: "Check the `Admin Duty` pill in the top bar confirming you are signed in under Administrative duties." -> "#user-duty-pill"
+  instruction: "Click **Check My Work** or **Verify Mazo Resells System Settings** below to continue to Step 0.4." -> none
   expect ledger currency == "AUD" hint "Mazo Resells system currency should be AUD."
   expect ledger accountingMethod == "accrual" hint "Mazo Resells uses Accrual accounting."
   expect ledger fiscalYearStart == "2026-07-01" hint "Australian FY start should be 2026-07-01."
@@ -116,8 +118,9 @@ SETUP 0.4 "Create Matthew Sherlock's Operational Account (Dual-Duty Ready)"
   spotlight: "#create-user-form button[type=\"submit\"]"
   story: "Before setting up the books, IT Admin should hand the keys over to **Matthew**! Good internal controls (**Separation of Duties**) mean Matthew should never run daily bookkeeping under an **Admin Duty** session. Let's create Matthew Sherlock's account (`matthew`) with Operational Role **Business Owner** (and optionally a separate **Admin Duty** role & password if Matthew also administers users)."
   concept: "**Dual-Duty Separation of Duties:** One person can hold both an **Operational Duty** (`Business Owner`) and an **Admin Duty** (`IT System Administrator`) on the same account with **two separate passwords** — signing in as only one duty at a time so every Audit Trail entry clearly shows whether it was an `Operator` or `Admin Duty` action."
-  instruction: "In **Settings → Users** on the right, create a user for Matthew Sherlock (username: `matthew`, Operational Role: **Business Owner**) — then click **Check My Work** (or click **Auto-Create Matthew** below)."
-  instruction: "After creating Matthew, sign out of Admin Duty and sign back in under **Operational Duty** as `matthew` (password: `mazoresells` if auto-created)!"
+  instruction: "In **Settings → Users** on the right, select Operational Role **Business Owner** and enter Matthew Sherlock (`matthew`) + an Operational Password." -> "#new-user-role"
+  instruction: "Click **Create User** on the right (or click **Auto-Create Matthew** below)." -> "#create-user-form button[type=\"submit\"]"
+  instruction: "Click **Check My Work** below, then sign out of Admin Duty and sign back in under **Operational Duty** as `matthew`!" -> none
   expect user matthew == "owner" hint "Create an active user \"matthew\" with role \"Business Owner\" (owner) in Settings → Users."
   auto create_user matthew role=owner password="mazoresells" given="Matthew" family="Sherlock"
 
@@ -129,8 +132,9 @@ SETUP 0.5 "Set Up Matthew's Australian Chart of Accounts (44 Accounts)"
   spotlight: "[data-tab=\"accounts\"]"
   story: "Now that Matthew has his **Business Owner** account, it's time for Matthew to set up Mazo Resells' real Australian Chart of Accounts: `GST Collected` & `GST Paid (Clearing)`, `Merchandise Inventory`, `Consignor Payable`, `Unearned Pre-Order Revenue`, `Store & Studio Equipment` + `Accumulated Depreciation`, `PAYG Withholding`, `Superannuation`, `Provision for Annual Leave`, and `Owner's Drawings`."
   concept: "The **Business Owner** (and their accountant/bookkeeper) owns the Chart of Accounts — grouping Assets (`1xxx`), Liabilities (`2xxx`), Equity (`3xxx`), Revenue (`4xxx`), and COGS/Expenses (`5xxx`), with Contra-Accounts and Cash-Flow Buckets so Financial Statements generate automatically."
-  instruction: "Click **Provision 44 Australian Accounts** below (or add accounts in **Chart of Accounts** on the right and click **Check My Work**)."
-  instruction: "Inspect the Chart of Accounts table on the right — notice the Assets, Liabilities, Equity, Income, and Expense badges and Contra tags — then begin **Month 1**!"
+  instruction: "Open the **Chart of Accounts** tab on the right." -> "[data-tab=\"accounts\"]"
+  instruction: "Click **Provision 44 Australian Accounts** below (or add accounts on the right and click **Check My Work**)." -> none
+  instruction: "Inspect the Assets, Liabilities, Equity, Income, and Expense badges and Contra tags — then begin **Month 1**!" -> none
   expect accounts all hint "Provision all 44 required Australian accounts in Chart of Accounts."
   auto provision_accounts
 
