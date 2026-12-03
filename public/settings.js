@@ -622,10 +622,19 @@ function renderUsersTable() {
       const selfTag = isSelf ? '<span class="badge badge-system">You</span>' : '';
       const opRoleKey = u.operationalRole || u.role;
       const roleLabel = u.operationalRoleName || u.roleName || opRoleKey;
-      const adminSubBadge = u.adminRole
-        ? ` <span class="badge badge-equity" title="Separate Admin Duty role">Admin: ${escapeHtml(u.adminRoleName || u.adminRole)}</span>`
-        : '';
-      const roleBadge = `<span class="badge badge-${roleBadgeClass(opRoleKey)}">${escapeHtml(roleLabel)}</span>${adminSubBadge}`;
+      const adminLabel = u.adminRoleName || u.adminRole;
+      let roleBadge;
+      if (u.adminRole && u.adminRole === opRoleKey) {
+        // Admin-Duty-only account (no separate operational role yet) — show a single clear badge
+        roleBadge = `<span class="badge badge-equity" title="Admin Duty role">Admin: ${escapeHtml(adminLabel)}</span>`;
+      } else if (u.adminRole) {
+        // Dual-Duty account: distinct Operational + Admin roles
+        roleBadge =
+          `<span class="badge badge-${roleBadgeClass(opRoleKey)}" title="Operational Duty role">Operator: ${escapeHtml(roleLabel)}</span> ` +
+          `<span class="badge badge-equity" title="Separate Admin Duty role">Admin: ${escapeHtml(adminLabel)}</span>`;
+      } else {
+        roleBadge = `<span class="badge badge-${roleBadgeClass(opRoleKey)}">${escapeHtml(roleLabel)}</span>`;
+      }
       const systemsCell = renderUserSystemsCell(u);
       const statusBadge = u.isDisabled
         ? '<span class="badge badge-expense">Disabled</span>'
