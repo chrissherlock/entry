@@ -4090,6 +4090,70 @@ p,
 .pipeline-stage-card.stage-test { border-left: 4px solid #d97706; }
 .pipeline-stage-card.stage-prod { border-left: 4px solid #059669; }
 
+/* Consolidated Migration Audit Trail Report */
+.audit-row-migration {
+  background: rgba(124, 58, 237, 0.04);
+}
+
+:root[data-theme="dark"] .audit-row-migration {
+  background: rgba(168, 85, 247, 0.08);
+}
+
+.audit-mig-headline {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.audit-migration-details summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary);
+  user-select: none;
+}
+
+.audit-mig-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.audit-mig-provenance {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 4px 12px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.audit-mig-section {
+  margin-top: 8px;
+}
+
+.audit-mig-section-title {
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.audit-mig-section ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.audit-mig-section li {
+  margin-bottom: 3px;
+}
+
 /* ==========================================================================
    Interactive Tutorial — Visual Auto-Fill Callout, Field Highlights & Dropdown
    ========================================================================== */

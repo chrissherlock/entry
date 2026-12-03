@@ -287,11 +287,25 @@ export function diffConfigPackage(payload, targetDb) {
   const targetLedgerId = getPrimaryLedgerId(targetDb);
   const warnings = [];
 
-  const diffByKey = (srcList = [], tgtList = [], keyFn, compareFn, labelFn) => {
+  const diffObjectFields = (srcObj, tgtObj, fields) => {
+    if (!srcObj || !tgtObj) return [];
+    const changes = [];
+    for (const [key, label] of fields) {
+      const fromVal = tgtObj[key] ?? '';
+      const toVal = srcObj[key] ?? '';
+      if (canonicalStringify(fromVal) !== canonicalStringify(toVal)) {
+        changes.push({ field: label, from: fromVal, to: toVal });
+      }
+    }
+    return changes;
+  };
+
+  const diffByKey = (srcList = [], tgtList = [], keyFn, fieldList, labelFn) => {
     const tgtMap = new Map(tgtList.map((item) => [keyFn(item), item]));
     const srcMap = new Map(srcList.map((item) => [keyFn(item), item]));
     const added = [];
     const modified = [];
+    const modifiedDetails = [];
     const archived = [];
 
     for (const srcItem of srcList) {
@@ -299,8 +313,12 @@ export function diffConfigPackage(payload, targetDb) {
       const tgtItem = tgtMap.get(k);
       if (!tgtItem) {
         added.push(labelFn(srcItem));
-      } else if (compareFn(srcItem, tgtItem)) {
-        modified.push(labelFn(srcItem));
+      } else {
+        const changes = diffObjectFields(srcItem, tgtItem, fieldList);
+        if (changes.length > 0) {
+          modified.push(labelFn(srcItem));
+          modifiedDetails.push({ item: labelFn(srcItem), changes });
+        }
       }
     }
     for (const tgtItem of tgtList) {
@@ -309,47 +327,61 @@ export function diffConfigPackage(payload, targetDb) {
         archived.push(labelFn(tgtItem));
       }
     }
-    return { added, modified, archived };
+    return { added, modified, modifiedDetails, archived };
   };
 
   // System settings diff
-  const sysSettingsChanged =
-    payload.systemSettings && targetSnap.systemSettings
-      ? canonicalStringify(payload.systemSettings) !== canonicalStringify(targetSnap.systemSettings)
-      : false;
+  const sysSettingsChanges = diffObjectFields(payload.systemSettings, targetSnap.systemSettings, [
+    ['country', 'Country'],
+    ['timezone', 'Timezone'],
+    ['locale', 'Locale'],
+    ['dateFormat', 'Date Format'],
+    ['timeFormat', 'Time Format'],
+    ['defaultCurrency', 'Default Currency'],
+  ]);
+  const sysSettingsChanged = sysSettingsChanges.length > 0;
 
   // Accounts diff
   const accountsDiff = diffByKey(
     payload.accounts || [],
     targetSnap.accounts || [],
     (a) => a.code,
-    (a, b) =>
-      a.name !== b.name ||
-      a.type !== b.type ||
-      a.parentCode !== b.parentCode ||
-      a.subtype !== b.subtype ||
-      Boolean(a.isContra) !== Boolean(b.isContra) ||
-      Boolean(a.isActive) !== Boolean(b.isActive),
+    [
+      ['name', 'Name'],
+      ['type', 'Type'],
+      ['parentCode', 'Parent Account'],
+      ['subtype', 'Subtype'],
+      ['isContra', 'Contra Account'],
+      ['isActive', 'Active'],
+    ],
     (a) => `${a.code} ${a.name}`
   );
 
   // Tax settings diff
-  const taxSettingsChanged =
-    payload.taxSettings && targetSnap.taxSettings
-      ? canonicalStringify(payload.taxSettings) !== canonicalStringify(targetSnap.taxSettings)
-      : Boolean(payload.taxSettings);
+  const taxSettingsChanges = diffObjectFields(payload.taxSettings, targetSnap.taxSettings, [
+    ['isTaxRegistered', 'Tax Registered'],
+    ['jurisdiction', 'Jurisdiction'],
+    ['taxLabel', 'Tax Label'],
+    ['reportingBasis', 'Reporting Basis'],
+    ['reportingFrequency', 'Reporting Frequency'],
+    ['defaultPriceMode', 'Price Mode'],
+    ['collectedAccountCode', 'Tax Collected Account'],
+    ['paidAccountCode', 'Tax Paid Account'],
+  ]);
+  const taxSettingsChanged = taxSettingsChanges.length > 0;
 
   // Tax codes diff
   const taxCodesDiff = diffByKey(
     payload.taxCodes || [],
     targetSnap.taxCodes || [],
     (t) => t.code,
-    (a, b) =>
-      a.name !== b.name ||
-      Number(a.rateBps) !== Number(b.rateBps) ||
-      a.appliesTo !== b.appliesTo ||
-      Boolean(a.isRecoverable) !== Boolean(b.isRecoverable) ||
-      Boolean(a.isActive) !== Boolean(b.isActive),
+    [
+      ['name', 'Name'],
+      ['rateBps', 'Rate (bps)'],
+      ['appliesTo', 'Applies To'],
+      ['isRecoverable', 'Recoverable'],
+      ['isActive', 'Active'],
+    ],
     (t) => `${t.code} (${(Number(t.rateBps || 0) / 100).toFixed(2)}%)`
   );
 
@@ -358,10 +390,11 @@ export function diffConfigPackage(payload, targetDb) {
     payload.roles || [],
     targetSnap.roles || [],
     (r) => r.key,
-    (a, b) =>
-      a.name !== b.name ||
-      a.description !== b.description ||
-      canonicalStringify(a.permissions || []) !== canonicalStringify(b.permissions || []),
+    [
+      ['name', 'Name'],
+      ['description', 'Description'],
+      ['permissions', 'Permissions'],
+    ],
     (r) => `${r.key} (${r.name})`
   );
 
@@ -370,7 +403,11 @@ export function diffConfigPackage(payload, targetDb) {
     payload.departments || [],
     targetSnap.departments || [],
     (d) => d.code,
-    (a, b) => a.name !== b.name || a.description !== b.description || Boolean(a.isActive) !== Boolean(b.isActive),
+    [
+      ['name', 'Name'],
+      ['description', 'Description'],
+      ['isActive', 'Active'],
+    ],
     (d) => `${d.code} ${d.name}`
   );
 
@@ -379,11 +416,12 @@ export function diffConfigPackage(payload, targetDb) {
     payload.recurringTemplates || [],
     targetSnap.recurringTemplates || [],
     (r) => r.code || r.name,
-    (a, b) =>
-      a.name !== b.name ||
-      a.frequency !== b.frequency ||
-      Boolean(a.isActive) !== Boolean(b.isActive) ||
-      canonicalStringify(a.lines || []) !== canonicalStringify(b.lines || []),
+    [
+      ['name', 'Name'],
+      ['frequency', 'Frequency'],
+      ['isActive', 'Active'],
+      ['lines', 'Journal Lines'],
+    ],
     (r) => r.name
   );
 
@@ -445,14 +483,18 @@ export function diffConfigPackage(payload, targetDb) {
     },
     warnings,
     sections: {
-      systemSettings: { changed: sysSettingsChanged },
+      systemSettings: { changed: sysSettingsChanged, changes: sysSettingsChanges },
       accounts: accountsDiff,
-      taxSettings: { changed: taxSettingsChanged },
+      taxSettings: { changed: taxSettingsChanged, changes: taxSettingsChanges },
       taxCodes: taxCodesDiff,
       roles: rolesDiff,
       departments: departmentsDiff,
       recurringTemplates: recurringDiff,
-      openingBalances: { status: openingBalancesStatus },
+      openingBalances: {
+        status: openingBalancesStatus,
+        entryDate: payload.openingBalances?.entryDate || null,
+        lineCount: Array.isArray(payload.openingBalances?.lines) ? payload.openingBalances.lines.length : 0,
+      },
     },
   };
 }
@@ -461,7 +503,11 @@ export function diffConfigPackage(payload, targetDb) {
  * Atomically applies a Change Package payload to a target system database.
  * NEVER overwrites posted transactions; archives removed non-system accounts instead of deleting.
  */
-export function applyConfigPackage(payload, targetDb, { actorUsername = 'admin', packageVersion = '' } = {}) {
+export function applyConfigPackage(
+  payload,
+  targetDb,
+  { actorUsername = 'admin', packageVersion = '', migrationMeta = null } = {}
+) {
   const diff = diffConfigPackage(payload, targetDb);
   const ledgerId = getPrimaryLedgerId(targetDb);
   const nowIso = utcNowIso();
@@ -801,17 +847,52 @@ export function applyConfigPackage(payload, targetDb, { actorUsername = 'admin',
       }
     }
 
-    // 8. Audit record inside target system DB
+    // 8. Consolidated, auditor-grade migration audit record inside target system DB
+    const meta = migrationMeta || {};
+    const isPromotion = Boolean(meta.packageId || meta.stageTransition);
+    const auditAction = isPromotion ? 'migration.promote' : 'config.package_apply';
+    const auditTargetType = isPromotion ? 'migration' : 'system';
+    const auditTargetId = String(meta.version || packageVersion || ledgerId);
+    const stagePrefix = meta.stageTransition ? `${meta.stageTransition} · ` : '';
+    const titlePart = meta.title ? `: ${meta.title}` : '';
+    const auditTargetLabel = isPromotion
+      ? `${stagePrefix}${meta.version || packageVersion || 'Package'}${titlePart}`
+      : `Applied Configuration Snapshot ${packageVersion || ''}`.trim();
+
+    const consolidatedDetails = {
+      migration: {
+        packageId: meta.packageId ?? null,
+        version: meta.version || packageVersion || '',
+        title: meta.title || '',
+        notes: meta.notes || '',
+        pipelineName: meta.pipelineName || '',
+        sourceSystem: meta.sourceSystem || '',
+        sourceEnvironment: meta.sourceEnvironment || '',
+        targetSystem: meta.targetSystem || '',
+        targetEnvironment: meta.targetEnvironment || '',
+        stageTransition: meta.stageTransition || '',
+        sha256Checksum: meta.sha256Checksum || '',
+        testVerifiedBy: meta.testVerifiedBy || null,
+        testVerifiedAt: meta.testVerifiedAt || null,
+        backupFilename: meta.backupFilename || '',
+      },
+      summary: diff.summary,
+      warnings: diff.warnings,
+      changes: diff.sections,
+    };
+
     targetDb
       .prepare(
         `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
-         VALUES (NULL, ?, 'system', 'catalog_admin', 'config.package_apply', 'system', ?, ?, ?, ?)`
+         VALUES (NULL, ?, 'admin', 'catalog_admin', ?, ?, ?, ?, ?, ?)`
       )
       .run(
         actorUsername,
-        String(ledgerId),
-        `Applied Change Package ${packageVersion || ''}`.trim(),
-        JSON.stringify(diff.summary),
+        auditAction,
+        auditTargetType,
+        auditTargetId,
+        auditTargetLabel,
+        JSON.stringify(consolidatedDetails),
         nowIso
       );
 

@@ -308,6 +308,7 @@ AUD 57.50</div>
       <li><strong>Promote to <code>PROD</code>:</strong> Once verified, run the Dry-Run Diff against <code>PROD</code> and click <strong><code>Auto-Backup &amp; Promote</code></strong>. Entry creates a pre-promotion <code>.zip</code> backup of Production, applies the configuration atomically, and logs the event permanently in <strong>Promotion History</strong> and the Catalog Audit Trail.</li>
     </ol>
   </li>
+  <li><strong>Consolidated Migration Audit Trail Entry:</strong> Rather than scattering individual field edits across dozens of audit rows, every staged promotion writes <strong>one consolidated <code>Migration Promotion</code> entry</strong> in the target system's <strong>Settings &rarr; Audit Trail</strong> (filterable via the dedicated <strong><code>Migrations</code></strong> pill so auditors can separate governed releases from ad-hoc edits). Expanding <strong>View Full Migration Report</strong> shows full provenance (pipeline, stage transition <code>DEV &rarr; TEST</code> or <code>TEST &rarr; PROD</code>, source system, SHA-256 fingerprint, TEST verification sign-off, and pre-promotion <code>.zip</code> backup filename) alongside every single added, modified (<code>before &rarr; after</code>), and archived item grouped by category.</li>
 </ul>
 
           </div>

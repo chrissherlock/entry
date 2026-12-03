@@ -41,6 +41,9 @@ const ACTION_META = {
   'opening_balances.update': { label: 'Opening Balances', badge: 'equity' },
   'period.lock': { label: 'Period Locked', badge: 'liability' },
   'period.unlock': { label: 'Period Unlocked', badge: 'asset' },
+  'migration.promote': { label: 'Migration Promotion', badge: 'equity' },
+  'config.package_apply': { label: 'Config Applied', badge: 'asset' },
+  'system.deidentify_clone': { label: 'De-Identified Clone', badge: 'system' },
   'period.status_change': { label: 'Period Status Changed', badge: 'liability' },
   'period.year_end_close': { label: 'Year-End Close', badge: 'equity' },
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
@@ -919,6 +922,122 @@ function summarizeAuditDetails(action, details = {}) {
   return parts.length ? parts.join('; ') : '—';
 }
 
+function formatDiffValue(val) {
+  if (Array.isArray(val)) return `[${val.length} item${val.length === 1 ? '' : 's'}]`;
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (val === null || val === undefined || val === '') return '—';
+  return String(val);
+}
+
+function renderMigrationAuditDetailsHtml(details = {}) {
+  const m = details.migration || {};
+  const s = details.summary || {};
+  const c = details.changes || {};
+  const warnings = Array.isArray(details.warnings) ? details.warnings : [];
+
+  const headline = `${m.stageTransition ? `${escapeHtml(m.stageTransition)} · ` : ''}+${Number(s.added || 0)} added · ~${Number(s.modified || 0)} modified · ${Number(s.archived || 0)} archived`;
+
+  const provenanceRows = [
+    m.pipelineName ? `<div><strong>Pipeline:</strong> ${escapeHtml(m.pipelineName)}</div>` : '',
+    m.sourceSystem ? `<div><strong>Source:</strong> ${escapeHtml(m.sourceSystem)} (${escapeHtml(String(m.sourceEnvironment || 'dev').toUpperCase())})</div>` : '',
+    m.sha256Checksum ? `<div><strong>SHA-256:</strong> <code>${escapeHtml(m.sha256Checksum.slice(0, 16))}&hellip;</code></div>` : '',
+    m.testVerifiedBy
+      ? `<div><strong>TEST Sign-Off:</strong> ${escapeHtml(m.testVerifiedBy)} (${escapeHtml(formatDateTimeInZone(m.testVerifiedAt, currentUser))})</div>`
+      : '',
+    m.backupFilename ? `<div><strong>Pre-Promotion Backup:</strong> <code>${escapeHtml(m.backupFilename)}</code></div>` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+
+  const sectionBlocks = [];
+
+  const renderFieldChanges = (title, fieldChanges) => {
+    if (!Array.isArray(fieldChanges) || !fieldChanges.length) return;
+    sectionBlocks.push(`
+      <div class="audit-mig-section">
+        <div class="audit-mig-section-title">${escapeHtml(title)}</div>
+        <ul>
+          ${fieldChanges
+            .map(
+              (ch) =>
+                `<li><strong>${escapeHtml(ch.field)}:</strong> <code>${escapeHtml(formatDiffValue(ch.from))}</code> &rarr; <code>${escapeHtml(formatDiffValue(ch.to))}</code></li>`
+            )
+            .join('')}
+        </ul>
+      </div>
+    `);
+  };
+
+  const renderEntitySection = (title, sec) => {
+    if (!sec) return;
+    const items = [];
+    for (const a of sec.added || []) {
+      items.push(`<li><span class="badge badge-income">Added</span> ${escapeHtml(a)}</li>`);
+    }
+    for (const mod of sec.modifiedDetails || []) {
+      const diffs = (mod.changes || [])
+        .map(
+          (ch) =>
+            `${escapeHtml(ch.field)}: <code>${escapeHtml(formatDiffValue(ch.from))}</code> &rarr; <code>${escapeHtml(formatDiffValue(ch.to))}</code>`
+        )
+        .join('; ');
+      items.push(`<li><span class="badge badge-asset">Modified</span> <strong>${escapeHtml(mod.item)}</strong>${diffs ? ` — ${diffs}` : ''}</li>`);
+    }
+    if (!(sec.modifiedDetails || []).length && (sec.modified || []).length) {
+      for (const mItem of sec.modified) {
+        items.push(`<li><span class="badge badge-asset">Modified</span> ${escapeHtml(mItem)}</li>`);
+      }
+    }
+    for (const ar of sec.archived || []) {
+      items.push(`<li><span class="badge badge-liability">Archived</span> ${escapeHtml(ar)}</li>`);
+    }
+    if (!items.length) return;
+    sectionBlocks.push(`
+      <div class="audit-mig-section">
+        <div class="audit-mig-section-title">${escapeHtml(title)}</div>
+        <ul>${items.join('')}</ul>
+      </div>
+    `);
+  };
+
+  renderFieldChanges('System Regional Settings', c.systemSettings?.changes);
+  renderEntitySection('Chart of Accounts', c.accounts);
+  renderFieldChanges('Tax Settings', c.taxSettings?.changes);
+  renderEntitySection('Tax Codes', c.taxCodes);
+  renderEntitySection('Roles & Permissions', c.roles);
+  renderEntitySection('Departments', c.departments);
+  renderEntitySection('Recurring Templates', c.recurringTemplates);
+
+  if (c.openingBalances?.status === 'will_apply') {
+    sectionBlocks.push(`
+      <div class="audit-mig-section">
+        <div class="audit-mig-section-title">Opening Balances</div>
+        <ul><li><span class="badge badge-income">Applied</span> First go-live opening balances (${Number(c.openingBalances.lineCount || 0)} lines, dated ${escapeHtml(c.openingBalances.entryDate || '')})</li></ul>
+      </div>
+    `);
+  }
+
+  const warnHtml = warnings.length
+    ? `<div class="audit-mig-section"><div class="audit-mig-section-title">Warnings</div><ul>${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>`
+    : '';
+
+  const bodyHtml = sectionBlocks.length
+    ? sectionBlocks.join('')
+    : '<p class="muted" style="margin: 6px 0 0 0;">No configuration differences were required (target already matched package).</p>';
+
+  return `
+    <div class="audit-mig-headline">${headline}</div>
+    <details class="audit-migration-details">
+      <summary>View Full Migration Report</summary>
+      <div class="audit-mig-body">
+        ${provenanceRows ? `<div class="audit-mig-provenance">${provenanceRows}</div>` : ''}
+        ${bodyHtml}
+        ${warnHtml}
+      </div>
+    </details>
+  `;
+}
+
 function renderAuditTrail() {
   if (!hasPerm('audit.view')) return;
   const visible = auditFilter
@@ -937,7 +1056,13 @@ function renderAuditTrail() {
   els.auditTbody.innerHTML = visible
     .map((log) => {
       const meta = ACTION_META[log.action] || { label: log.action, badge: 'system' };
-      const summary = summarizeAuditDetails(log.action, log.details);
+      const isConsolidatedMigration =
+        (log.action === 'migration.promote' || log.action === 'config.package_apply') &&
+        log.details &&
+        (log.details.changes || log.details.migration);
+      const detailsCellHtml = isConsolidatedMigration
+        ? renderMigrationAuditDetailsHtml(log.details)
+        : escapeHtml(summarizeAuditDetails(log.action, log.details));
       const actorTz = log.actorTimezone || 'UTC';
       const actorTzName = log.actorTzName ? ` · ${log.actorTzName}` : '';
       const actorLocal = (log.createdAtLocal || log.createdAt).replace('T', ' ');
@@ -955,7 +1080,7 @@ function renderAuditTrail() {
         : '';
 
       return `
-        <tr>
+        <tr class="${isConsolidatedMigration ? 'audit-row-migration' : ''}">
           <td title="${escapeHtml(tooltip)}">
             <div class="code">${escapeHtml(formatDateTimeInZone(log.createdAt, currentUser))}</div>
             <div class="user-cell-username">
@@ -971,7 +1096,7 @@ function renderAuditTrail() {
           </td>
           <td><span class="badge badge-${meta.badge}">${escapeHtml(meta.label)}</span></td>
           <td>${escapeHtml(log.targetLabel || log.targetId || '—')}</td>
-          <td class="audit-details">${escapeHtml(summary)}</td>
+          <td class="audit-details">${detailsCellHtml}</td>
         </tr>
       `;
     })

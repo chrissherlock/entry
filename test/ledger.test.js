@@ -6518,9 +6518,10 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       prodAdmin
     );
 
-    // Make a configuration change in DEV: add a new account 6120 Cloud Hosting
+    // Make configuration changes in DEV: add a new account 6120 Cloud Hosting AND rename an existing account
     const devCtx = catalog.getSystemContext(devSys.slug);
     devCtx.ledger.createAccount({ code: '6120', name: 'Cloud Hosting', type: 'expense' }, 1);
+    devCtx.db.prepare("UPDATE accounts SET name = 'Business Operating Bank' WHERE code = '1000'").run();
 
     // 1. Create Signed Change Package from DEV
     const pkg = catalog.createChangePackage({
@@ -6579,6 +6580,24 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     // Verify PROD's live journal entry was 100% preserved!
     const prodEntries = prodCtx.db.prepare('SELECT description FROM journal_entries').all();
     assert.ok(prodEntries.some((e) => e.description === 'Live Production Capital Injection'));
+
+    // Verify a SINGLE consolidated, comprehensive migration audit entry was written in PROD
+    const migLogs = prodCtx.db
+      .prepare("SELECT action, target_type AS targetType, target_label AS targetLabel, details_json AS detailsJson FROM audit_logs WHERE target_type = 'migration'")
+      .all();
+    assert.equal(migLogs.length, 1);
+    assert.equal(migLogs[0].action, 'migration.promote');
+    assert.ok(migLogs[0].targetLabel.includes('TEST → PROD'));
+    const migDetails = JSON.parse(migLogs[0].detailsJson);
+    assert.equal(migDetails.migration.stageTransition, 'TEST → PROD');
+    assert.equal(migDetails.migration.testVerifiedBy, 'admin');
+    assert.equal(migDetails.migration.backupFilename, prodPromo.backupFilename);
+    assert.ok(migDetails.changes.accounts.added.some((a) => a.includes('6120')));
+    assert.ok(
+      migDetails.changes.accounts.modifiedDetails.some(
+        (m) => m.item.includes('1000') && m.changes.some((c) => c.field === 'Name' && c.to === 'Business Operating Bank')
+      )
+    );
   } finally {
     catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -1860,11 +1860,42 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const backupPath = path.join(backupsDir, backupFilename);
     fs.writeFileSync(backupPath, backup.buffer);
 
-    // 4. Atomically apply configuration package
+    // 4. Atomically apply configuration package with full consolidated migration audit metadata
+    const sourceSys = pkg.sourceSystemId ? getSystemById(pkg.sourceSystemId) : null;
+    const pipelineRow = (pkg.pipelineId || target.pipelineId)
+      ? catalogDb
+          .prepare('SELECT name FROM system_pipelines WHERE id = ?')
+          .get(Number(pkg.pipelineId || target.pipelineId))
+      : null;
+    const srcEnvLabel = sourceSys ? sourceSys.environment.toUpperCase() : 'PKG';
+    const tgtEnvLabel = target.environment.toUpperCase();
+    const stageTransition =
+      target.environment === 'prod' && pkg.testVerifiedAt
+        ? 'TEST → PROD'
+        : `${srcEnvLabel} → ${tgtEnvLabel}`;
+
+    const migrationMeta = {
+      packageId: pkg.id,
+      version: pkg.version,
+      title: pkg.title,
+      notes: pkg.notes || '',
+      pipelineName: pipelineRow?.name || target.pipelineName || '',
+      sourceSystem: sourceSys?.name || pkg.sourceSystemName || 'Imported Package',
+      sourceEnvironment: sourceSys?.environment || 'dev',
+      targetSystem: target.name,
+      targetEnvironment: target.environment,
+      stageTransition,
+      sha256Checksum: pkg.sha256Checksum,
+      testVerifiedBy: pkg.testVerifiedBy || null,
+      testVerifiedAt: pkg.testVerifiedAt || null,
+      backupFilename,
+    };
+
     const tgtCtx = getSystemContext(target.slug);
     const diff = applyConfigPackage(pkg.payload, tgtCtx.db, {
       actorUsername,
       packageVersion: pkg.version,
+      migrationMeta,
     });
 
     // 5. Update Change Package lifecycle status & record promotion history
@@ -1909,8 +1940,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     recordCatalogAudit(actorUsername, `package.promote_${target.environment}`, target.slug, pkg.title, {
       packageId: pkg.id,
       version: pkg.version,
+      stageTransition,
       backupFilename,
       summary: diff.summary,
+      changes: diff.sections,
     });
 
     return {
