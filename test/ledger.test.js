@@ -6189,3 +6189,59 @@ test('Catalog createSystem configures a Master System Administrator with explici
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Audit Trail permanently records actorDuty (admin vs operator) and actorRole for dual-duty users', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+  const audit = createAuditLog(db);
+
+  auth.createUser({
+    username: 'matthew',
+    givenName: 'Matthew',
+    familyName: 'Sherlock',
+    role: 'owner',
+    password: 'OpsPassword123!',
+    adminRole: 'it_admin',
+    adminPassword: 'AdminPassword456!',
+  });
+
+  const adminSession = auth.login({
+    username: 'matthew',
+    password: 'AdminPassword456!',
+    duty: 'admin',
+  });
+  const opSession = auth.login({
+    username: 'matthew',
+    password: 'OpsPassword123!',
+    duty: 'operator',
+  });
+
+  audit.record({
+    actor: adminSession.user,
+    action: 'user.create',
+    targetType: 'user',
+    targetId: '99',
+    targetLabel: 'bookkeeper1',
+  });
+  audit.record({
+    actor: opSession.user,
+    action: 'journal.void',
+    targetType: 'journal',
+    targetId: '42',
+    targetLabel: 'Entry #42',
+  });
+
+  const logs = audit.list({ limit: 10 });
+  const adminEvent = logs.find((l) => l.action === 'user.create');
+  const opEvent = logs.find((l) => l.action === 'journal.void');
+
+  assert.equal(adminEvent.actorUsername, 'matthew');
+  assert.equal(adminEvent.actorDuty, 'admin');
+  assert.equal(adminEvent.actorRole, 'it_admin');
+
+  assert.equal(opEvent.actorUsername, 'matthew');
+  assert.equal(opEvent.actorDuty, 'operator');
+  assert.equal(opEvent.actorRole, 'owner');
+
+  db.close();
+});

@@ -94,33 +94,67 @@
 
 <hr />
 
-<h2 id="5-2-working-with-a-team-roles-segregation-of-duties-4-eyes-approvals">5.2 Working With a Team — Roles, Segregation of Duties &amp; 4-Eyes Approvals</h2>
+<h2 id="5-2-working-with-a-team-roles-segregation-of-duties-4-eyes-approvals">5.2 Working With a Team — Roles, Separation of Duties &amp; Dual-Duty Sign-In</h2>
 
-<p>When a business grows from one person to a team, <strong>trust is good — internal controls are better.</strong></p>
+<p>When a business grows from one person to a team — or even when a solo founder wants audit-grade books — <strong>trust is good, but internal controls are better.</strong></p>
 
-<h3 id="5-2-1-the-8-built-in-roles-settings-roles">5.2.1 The 8 Built-In Roles (<code>Settings → Roles</code>)</h3>
+<h3 id="5-2-1-why-separation-of-duties-matters">5.2.1 Why Separation of Duties (SoD) Matters</h3>
+
+<p><strong>Separation of Duties (SoD)</strong> is the cornerstone of modern accounting internal controls (COSO / SOX). Its core principle is simple: <em>no single session or role should combine incompatible powers</em> — specifically:</p>
+
+<ul>
+  <li><strong>IT / User Administration vs. Operational Bookkeeping:</strong> If an account that can post or approve financial transactions can also create users, rewrite roles, or alter global system settings, an accidental click (or a compromised session) can change both the books <em>and</em> the controls protecting them.</li>
+  <li><strong>Custody of Cash vs. Record-Keeping &amp; Verification:</strong> The person who receives customer cash (<code>cash.receive</code>) should not also reconcile the bank statement (<code>bank.reconcile</code>) — otherwise a missing deposit could be hidden during reconciliation.</li>
+  <li><strong>Initiation vs. Approval (4-Eyes):</strong> The person who enters a high-value journal entry or vendor bill should not be able to approve their own submission.</li>
+  <li><strong>Indisputable Auditability:</strong> When administrative actions and accounting actions happen in separate duty-scoped sessions, an external accountant or auditor can immediately distinguish system maintenance from real financial activity.</li>
+</ul>
+
+<h3 id="5-2-2-dual-duty-accounts-and-master-system-admin">5.2.2 Dual-Duty Accounts (One Account, Two Duties &amp; Two Passwords)</h3>
+
+<p>In small and growing businesses, the same person (such as a founder like Matthew) often wears two hats: running daily bookkeeping <em>and</em> administering user accounts. Instead of forcing you to juggle messy duplicate usernames — or worse, giving your daily login unrestricted admin rights — Entry implements <strong>Dual-Duty Authentication</strong>:</p>
+
+<ul>
+  <li><strong>One Account, Up to Two Duties:</strong> Under <strong>Settings → Users</strong>, each user can hold an <strong>Operational Role</strong> (e.g., <code>Business Owner</code>), an <strong>Administrative Duty Role</strong> (e.g., <code>IT System Administrator (No Posting)</code>), or <strong>both</strong>.</li>
+  <li><strong>Two Separate Passwords:</strong> Whenever Administrative Duty is enabled alongside an Operational Role, Entry requires a <strong>separate Admin Password</strong> that must differ from the Operational Password.</li>
+  <li><strong>Duty-Scoped Sign-In:</strong> On the Sign-In screen, you choose either <strong>Operational Duty</strong> or <strong>Admin Duty</strong> and enter that duty's password. For the entire session, you are strictly restricted to that duty's permissions:
+    <ul>
+      <li>Signing in as <strong>Operational Duty</strong> lets you view books and post transactions, with <em>zero</em> access to user/role/system administration.</li>
+      <li>Signing in as <strong>Admin Duty</strong> (with a segregated role like <code>it_admin</code> or <code>security_admin</code>) routes you directly to <strong>Settings &amp; Administration</strong>, with <em>zero</em> access to view or post financial entries.</li>
+    </ul>
+  </li>
+  <li><strong>Master System Administrator Setup:</strong> When creating a new bookkeeping system database in the <strong>Catalog → New Bookkeeping System</strong> wizard, Step 1 asks you to configure the database's <strong>Master System Administrator (Admin Duties)</strong> — setting its name, username, Admin Duty role (<code>Super Administrator</code>, <code>IT System Administrator</code>, or <code>User &amp; Access Administrator</code>), and a dedicated Admin Duty password before the database is created.</li>
+</ul>
+
+<h3 id="5-2-3-the-15-built-in-roles-settings-roles">5.2.3 The 15 Built-In Specialized Roles (<code>Settings → Roles</code>)</h3>
 
 <div class="table-wrap">
   <table class="ledger-table">
     <thead>
-      <tr><th>Role</th><th>Best For</th><th>Key Capabilities</th></tr>
+      <tr><th>Category &amp; Role</th><th>Best For</th><th>Key Capabilities &amp; SoD Boundaries</th></tr>
     </thead>
     <tbody>
-      <tr><td><strong>System Administrator</strong> (<code>admin</code>)</td><td>IT / Parent / Owner-Admin</td><td>Unrestricted access including users, roles, and global system settings</td></tr>
-      <tr><td><strong>Business Owner</strong> (<code>owner</code>)</td><td>Founder / Teen running the business</td><td>Full end-to-end control of the books (transactions, cash, AP/AR, bank rec, budgets, assets, inventory, payroll, year-end close) without IT admin clutter</td></tr>
-      <tr><td><strong>Financial Controller</strong> (<code>controller</code>)</td><td>Senior finance lead</td><td>Full accounting oversight, approvals (<code>journal.approve</code>, <code>ap.approve</code>), bank rec, payroll (<code>payroll.manage</code>), period close, audit trail (segregated from <code>cash.receive</code>)</td></tr>
-      <tr><td><strong>Senior Accountant</strong> (<code>accountant</code>)</td><td>External CPA / bookkeeper lead</td><td>Posting, voiding, Chart of Accounts, period locks, bank rec, <code>journal.approve</code> (no year-end close or payroll)</td></tr>
-      <tr><td><strong>Bookkeeper</strong> (<code>bookkeeper</code>)</td><td>Day-to-day ops</td><td>Post &amp; void entries, receive customer cash (<code>cash.receive</code>), post AR invoices (segregated from bank rec, payroll, and approvals)</td></tr>
-      <tr><td><strong>Accounting Clerk</strong> (<code>clerk</code>)</td><td>Junior data entry</td><td>Post transactions and receive cash; cannot void, reconcile, view payroll, or approve</td></tr>
-      <tr><td><strong>Auditor</strong> (<code>auditor</code>)</td><td>Accountant / Tax Agent</td><td>Read-only access to all books + full Audit Trail</td></tr>
-      <tr><td><strong>Executive Viewer</strong> (<code>viewer</code>)</td><td>Silent partner / Investor</td><td>Read-only financial visibility</td></tr>
+      <tr><td><strong>Admin · Super Administrator</strong> (<code>admin</code>)</td><td>Bootstrap / Break-Glass</td><td>Unrestricted master access across all accounting, period, user, role, and system administration. Reserve for initial setup and emergency recovery.</td></tr>
+      <tr><td><strong>Admin · IT System Administrator (No Posting)</strong> (<code>it_admin</code>)</td><td>IT Admin / Owner's Admin Duty</td><td>Manage users (<code>users.manage</code>), regional system settings (<code>settings.system</code>), systems, and Audit Trail — <strong>zero access to view or post financial entries</strong>.</td></tr>
+      <tr><td><strong>Admin · User &amp; Access Administrator (IAM / RBAC)</strong> (<code>security_admin</code>)</td><td>Dedicated Security / IAM</td><td>Provision/disable users, manage custom roles (<code>roles.manage</code>), and inspect Audit Trail — isolated from both ledgers and system settings.</td></tr>
+      <tr><td><strong>Admin · Compliance &amp; Internal Controls Officer</strong> (<code>compliance_officer</code>)</td><td>Risk / Governance Lead</td><td>View books, inspect Audit Trail, approve 4-eyes journals &amp; AP runs, and lock/unlock periods — cannot originate/void entries or manage users.</td></tr>
+      <tr><td><strong>Ops · Business Owner (Operational)</strong> (<code>owner</code>)</td><td>Founder running daily books</td><td>Full end-to-end operational control (transactions, cash, AP/AR, bank rec, budgets, assets, inventory, payroll, year-end close) without IT user/role/system admin.</td></tr>
+      <tr><td><strong>Ops · Financial Controller</strong> (<code>controller</code>)</td><td>Senior finance lead</td><td>Full accounting oversight, approvals (<code>journal.approve</code>, <code>ap.approve</code>), bank rec, payroll (<code>payroll.manage</code>), period close, audit trail (segregated from <code>cash.receive</code>).</td></tr>
+      <tr><td><strong>Ops · Senior Accountant (CPA / CA)</strong> (<code>accountant</code>)</td><td>External CPA / lead accountant</td><td>Posting, voiding, Chart of Accounts, period locks, bank rec, <code>journal.approve</code> (no year-end close, payroll, or system deletion).</td></tr>
+      <tr><td><strong>Ops · Cash &amp; Treasury Manager</strong> (<code>treasurer</code>)</td><td>Treasury / Bank verification</td><td>Reconcile bank accounts (<code>bank.reconcile</code>) and approve AP payment runs (<code>ap.approve</code>) — cannot receive customer cash or create/void journals.</td></tr>
+      <tr><td><strong>Ops · Accounts Payable (AP) Specialist</strong> (<code>ap_specialist</code>)</td><td>Vendor bills &amp; purchasing</td><td>View books and enter vendor bills/expenses — segregated from AP payment approval, bank reconciliation, and voiding.</td></tr>
+      <tr><td><strong>Ops · Accounts Receivable (AR) Specialist</strong> (<code>ar_specialist</code>)</td><td>Customer billing &amp; collections</td><td>Issue customer invoices/credits (<code>ar.post</code>) and record customer cash receipts (<code>cash.receive</code>) — segregated from bank reconciliation and voiding.</td></tr>
+      <tr><td><strong>Ops · Payroll Administrator</strong> (<code>payroll_admin</code>)</td><td>Dedicated payroll staff</td><td>View books and import/post payroll runs (<code>payroll.manage</code>) — strictly isolated from general journals, AP/AR, bank rec, and user administration.</td></tr>
+      <tr><td><strong>Ops · Bookkeeper</strong> (<code>bookkeeper</code>)</td><td>Day-to-day ops</td><td>Post &amp; void entries, receive customer cash (<code>cash.receive</code>), post AR invoices (segregated from bank rec, payroll, and approvals).</td></tr>
+      <tr><td><strong>Ops · Accounting Clerk</strong> (<code>clerk</code>)</td><td>Junior data entry</td><td>Post transactions and receive cash; cannot void, reconcile, view payroll, or approve.</td></tr>
+      <tr><td><strong>Oversight · Auditor (Read-Only)</strong> (<code>auditor</code>)</td><td>External Accountant / Tax Agent</td><td>Read-only access to all books + full Audit Trail with zero write permissions.</td></tr>
+      <tr><td><strong>Oversight · Executive Viewer (Read-Only)</strong> (<code>viewer</code>)</td><td>Silent partner / Investor</td><td>Read-only financial visibility without access to write operations or internal Audit Trail.</td></tr>
     </tbody>
   </table>
 </div>
 
-<h3 id="5-2-2-segregation-of-duties-sod-4-eyes-approvals">5.2.2 Segregation of Duties (SoD) &amp; 4-Eyes Approvals</h3>
+<h3 id="5-2-4-duty-tagged-audit-trail-and-4-eyes-approvals">5.2.4 Duty-Tagged Audit Trail &amp; 4-Eyes Approvals</h3>
 
-<p>Why shouldn't the same employee both <strong>take cash from customers</strong> (<code>cash.receive</code>) and <strong>reconcile the bank statement</strong> (<code>bank.reconcile</code>)? Because if one person controls both, they could pocket cash and hide the missing deposit during reconciliation!</p>
+<p>Every action recorded in <strong>Settings → Audit Trail</strong> permanently captures not only <em>who</em> performed the action and <em>when</em> (in both UTC and the actor's local timezone), but also <strong>which duty was active</strong> — clearly badged as <strong><code>Admin Duty</code></strong> or <strong><code>Operator</code></strong> alongside the exact role key (e.g., <code>it_admin</code> vs. <code>owner</code>). Even when one person holds both duties, an auditor can instantly verify that administrative changes were made exclusively under Admin Duty and financial postings exclusively under Operational Duty.</p>
 
 <p>In <strong>Operations → Controls, Inventory &amp; Payroll → 4-Eyes Approvals &amp; Controls</strong>:</p>
 

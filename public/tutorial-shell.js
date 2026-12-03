@@ -612,7 +612,7 @@ function renderSetupStage() {
       <div class="tut-concept-box" style="margin-bottom: 12px; border-left: 3px solid var(--primary);">
         <div class="tut-box-label">Hand Over the Keys to Matthew (Business Owner)</div>
         <p style="margin: 0 0 8px 0; font-size: 13px;">
-          You are still signed in as <strong>${escapeHtml(currentUser?.username || 'admin')}</strong>. To step into Matthew's shoes as <strong>Business Owner</strong>, sign out of Admin and sign back in under <strong>Bookkeeping System → Mazo Resells</strong> using:
+          You are still signed in as <strong>${escapeHtml(currentUser?.username || 'admin')}</strong>. To step into Matthew's shoes as <strong>Business Owner</strong>, sign out of Admin and sign back in under <strong>Bookkeeping System → Mazo Resells → Operational Duty</strong> using:
         </p>
         <p style="margin: 0 0 10px 0; font-size: 13px;">
           <strong>Username:</strong> <code>matthew</code> &nbsp;·&nbsp; <strong>Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose)</em>
@@ -809,7 +809,7 @@ function getTutorialOperatorUser() {
       <div class="tut-concept-box" style="margin-bottom: 12px;">
         <div class="tut-box-label">How to Switch to ${escapeHtml(operator.displayName)}</div>
         <p style="margin: 0 0 8px 0; font-size: 13px;">
-          Click the button below to sign out of <code>${escapeHtml(currentUser?.username || 'admin')}</code>, then sign back in under <strong>Bookkeeping System</strong> using:
+          Click the button below to sign out of <code>${escapeHtml(currentUser?.username || 'admin')}</code>, then sign back in under <strong>Bookkeeping System → Operational Duty</strong> using:
         </p>
         <p style="margin: 0; font-size: 13px;">
           <strong>Username:</strong> <code>${escapeHtml(operator.username)}</code>${pwHint}

@@ -1125,6 +1125,8 @@ function ensureAuthTables(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       actor_username TEXT NOT NULL,
+      actor_duty TEXT NOT NULL DEFAULT 'operator',
+      actor_role TEXT NOT NULL DEFAULT '',
       actor_timezone TEXT NOT NULL DEFAULT 'UTC',
       actor_tz_name TEXT NOT NULL DEFAULT '',
       action TEXT NOT NULL,
@@ -1306,9 +1308,15 @@ function ensureAuthTables(db) {
     CREATE INDEX IF NOT EXISTS idx_user_ledger_access_ledger ON user_ledger_access(ledger_id);
   `);
 
-  // Migrate existing audit_logs table if actor timezone / local timestamp columns were added later
+  // Migrate existing audit_logs table if actor duty / role / timezone / local timestamp columns were added later
   const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
   const auditColNames = new Set(auditCols.map((c) => c.name));
+  if (!auditColNames.has('actor_duty')) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_duty TEXT NOT NULL DEFAULT 'operator';");
+  }
+  if (!auditColNames.has('actor_role')) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN actor_role TEXT NOT NULL DEFAULT '';");
+  }
   if (!auditColNames.has('actor_timezone')) {
     db.exec("ALTER TABLE audit_logs ADD COLUMN actor_timezone TEXT NOT NULL DEFAULT 'UTC';");
   }

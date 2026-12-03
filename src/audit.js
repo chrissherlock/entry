@@ -5,6 +5,8 @@ import {
   utcNowIso,
 } from './db.js';
 
+const ADMIN_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);
+
 export function createAuditLog(db) {
   const selectUserTimezone = db.prepare('SELECT timezone FROM users WHERE id = ?');
 
@@ -12,6 +14,8 @@ export function createAuditLog(db) {
     INSERT INTO audit_logs (
       actor_user_id,
       actor_username,
+      actor_duty,
+      actor_role,
       actor_timezone,
       actor_tz_name,
       action,
@@ -21,7 +25,7 @@ export function createAuditLog(db) {
       details_json,
       created_at_local,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   function resolveActorTimezone(actor) {
@@ -31,6 +35,14 @@ export function createAuditLog(db) {
       if (row?.timezone) return row.timezone;
     }
     return DEFAULT_TIMEZONE;
+  }
+
+  function resolveActorDuty(actor) {
+    if (!actor) return 'system';
+    if (actor.activeDuty === 'admin' || actor.activeDuty === 'operator') {
+      return actor.activeDuty;
+    }
+    return ADMIN_ROLE_KEYS.has(actor.role) ? 'admin' : 'operator';
   }
 
   function record({
@@ -43,12 +55,16 @@ export function createAuditLog(db) {
   }) {
     const actorUserId = actor?.id ?? null;
     const actorUsername = actor?.username || 'system';
+    const actorDuty = resolveActorDuty(actor);
+    const actorRole = actor?.role ? String(actor.role) : '';
     const createdAt = utcNowIso();
     const localStamp = formatLocalTimestampWithOffset(createdAt, resolveActorTimezone(actor));
 
     const info = insertStmt.run(
       actorUserId,
       actorUsername,
+      actorDuty,
+      actorRole,
       localStamp.timezone,
       localStamp.tzName,
       String(action),
@@ -64,6 +80,8 @@ export function createAuditLog(db) {
       id: Number(info.lastInsertRowid),
       actorUserId,
       actorUsername,
+      actorDuty,
+      actorRole,
       actorTimezone: localStamp.timezone,
       actorTzName: localStamp.tzName,
       action: String(action),
@@ -87,6 +105,8 @@ export function createAuditLog(db) {
               id,
               actor_user_id AS actorUserId,
               actor_username AS actorUsername,
+              actor_duty AS actorDuty,
+              actor_role AS actorRole,
               actor_timezone AS actorTimezone,
               actor_tz_name AS actorTzName,
               action,
@@ -108,6 +128,8 @@ export function createAuditLog(db) {
               id,
               actor_user_id AS actorUserId,
               actor_username AS actorUsername,
+              actor_duty AS actorDuty,
+              actor_role AS actorRole,
               actor_timezone AS actorTimezone,
               actor_tz_name AS actorTzName,
               action,
@@ -141,6 +163,8 @@ export function createAuditLog(db) {
         id: Number(row.id),
         actorUserId: row.actorUserId !== null ? Number(row.actorUserId) : null,
         actorUsername: row.actorUsername,
+        actorDuty: row.actorDuty || 'operator',
+        actorRole: row.actorRole || '',
         actorTimezone,
         actorTzName: row.actorTzName || fallback.tzName,
         action: row.action,

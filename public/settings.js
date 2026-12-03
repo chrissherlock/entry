@@ -941,6 +941,17 @@ function renderAuditTrail() {
       const actorLocal = (log.createdAtLocal || log.createdAt).replace('T', ' ');
       const tooltip = `UTC: ${log.createdAt}\nActor local: ${log.createdAtLocal || log.createdAt} (${actorTz}${actorTzName})`;
 
+      const duty = log.actorDuty || 'operator';
+      const dutyBadge =
+        duty === 'admin'
+          ? '<span class="badge badge-equity">Admin Duty</span>'
+          : duty === 'system'
+            ? '<span class="badge badge-system">System</span>'
+            : '<span class="badge badge-asset">Operator</span>';
+      const roleNote = log.actorRole
+        ? `<div class="user-cell-username">Role: <code>${escapeHtml(log.actorRole)}</code></div>`
+        : '';
+
       return `
         <tr>
           <td title="${escapeHtml(tooltip)}">
@@ -949,7 +960,13 @@ function renderAuditTrail() {
               Actor: ${escapeHtml(actorLocal)} (${escapeHtml(actorTz)}${escapeHtml(actorTzName)})
             </div>
           </td>
-          <td><strong>${escapeHtml(log.actorUsername)}</strong></td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <strong>${escapeHtml(log.actorUsername)}</strong>
+              ${dutyBadge}
+            </div>
+            ${roleNote}
+          </td>
           <td><span class="badge badge-${meta.badge}">${escapeHtml(meta.label)}</span></td>
           <td>${escapeHtml(log.targetLabel || log.targetId || '—')}</td>
           <td class="audit-details">${escapeHtml(summary)}</td>
