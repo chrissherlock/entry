@@ -17,7 +17,7 @@ import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
 import { applyTheme, initTheme } from '/theme.js';
-import { initA11y } from '/a11y.js';
+import { initA11y, runTutorialDemoPlayback } from '/a11y.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -4193,14 +4193,12 @@ if (isEmbeddedInTutorial) {
       renderAccountsTable();
       applyTutorialReportHighlights(embeddedHighlightedAccountIds);
     } else if (msg.type === 'TUTORIAL_PREPARE_JOURNAL') {
-      embeddedManualTutorialMode = true;
+      embeddedManualTutorialMode = !msg.empty;
       if (msg.ledgerId && activeLedgerId() !== Number(msg.ledgerId)) {
         await loadState(Number(msg.ledgerId));
       }
       activateTab('transactions');
       setTxMode('custom');
-      els.customDate.value = msg.entryDate || todayISO();
-      els.customDescription.value = msg.description || '';
       const count = Math.max(2, Number(msg.lineCount || 2));
       customLines = Array.from({ length: count }, () => ({
         accountId: '',
@@ -4210,6 +4208,33 @@ if (isEmbeddedInTutorial) {
       }));
       renderCustomLines();
       els.customTxForm?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      if (msg.empty) {
+        els.customDate.value = '';
+        els.customDescription.value = '';
+        window.parent.postMessage(
+          { type: 'TUTORIAL_JOURNAL_READY', requestId: msg.requestId || null },
+          window.location.origin
+        );
+      } else {
+        const demoSteps = [
+          {
+            selector: '#custom-date',
+            action: 'date',
+            label: 'Entry Date',
+            value: msg.entryDate || todayISO(),
+          },
+          {
+            selector: '#custom-description',
+            action: 'type',
+            label: 'Description',
+            value: msg.description || '',
+          },
+        ];
+        await runTutorialDemoPlayback(demoSteps, {
+          endSelector: '#custom-lines-tbody tr[data-line-index="0"] select[data-field="accountId"]',
+        });
+      }
     } else if (msg.type === 'TUTORIAL_SET_MANUAL_MODE') {
       embeddedManualTutorialMode = Boolean(msg.active);
     } else if (msg.type === 'TUTORIAL_REQUEST_CUSTOM_LINES') {

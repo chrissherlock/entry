@@ -142,11 +142,181 @@ function updateSpotlightToggleUi() {
     : 'Click to enable the red spotlight circle';
 }
 
+let frameReplySeq = 0;
+const pendingFrameReplies = new Map();
+
 function postToFrame(type, payload = {}) {
   try {
     els.appFrame?.contentWindow?.postMessage({ type, ...payload }, window.location.origin);
   } catch {
     // ignore cross-origin or unloading errors
+  }
+}
+
+function resolveFrameReply(requestId, payload) {
+  if (!requestId || !pendingFrameReplies.has(requestId)) return;
+  const entry = pendingFrameReplies.get(requestId);
+  pendingFrameReplies.delete(requestId);
+  clearTimeout(entry.timer);
+  entry.resolve(payload);
+}
+
+function waitForFrameReply(requestId, timeoutMs = 20000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingFrameReplies.delete(requestId);
+      resolve({ timedOut: true });
+    }, timeoutMs);
+    pendingFrameReplies.set(requestId, { resolve, timer });
+  });
+}
+
+function ensureFrameLoadedAt(targetUrl) {
+  return new Promise((resolve) => {
+    let currentPath = '/';
+    let currentHash = '';
+    try {
+      currentPath = els.appFrame?.contentWindow?.location?.pathname || '/';
+      currentHash = els.appFrame?.contentWindow?.location?.hash || '';
+    } catch {
+      // ignore
+    }
+    const [targetPath, targetHashRaw] = String(targetUrl || '/').split('#');
+    const targetHash = targetHashRaw ? `#${targetHashRaw}` : '';
+    const samePath = currentPath === (targetPath || '/');
+    if (samePath && (!targetHash || currentHash === targetHash)) {
+      resolve();
+      return;
+    }
+    const onLoad = () => {
+      setTimeout(resolve, 260);
+    };
+    els.appFrame.addEventListener('load', onLoad, { once: true });
+    navigateFrame(targetUrl);
+    if (samePath && targetHash) {
+      // Hash-only change does not always fire iframe 'load'; trigger hash & resolve shortly
+      try {
+        els.appFrame.contentWindow.location.hash = targetHash;
+      } catch {
+        // ignore
+      }
+      els.appFrame.removeEventListener('load', onLoad);
+      setTimeout(resolve, 260);
+    }
+  });
+}
+
+async function playDemoInFrame(steps, { endSelector = '', timeoutMs = 35000 } = {}) {
+  if (!Array.isArray(steps) || !steps.length) return;
+  const requestId = `demo-${++frameReplySeq}`;
+  const promise = waitForFrameReply(requestId, timeoutMs);
+  postToFrame('TUTORIAL_DEMO_PLAYBACK', { requestId, steps, endSelector });
+  await promise;
+}
+
+async function prepareEmptyJournalInFrame(ledgerId, lineCount) {
+  await ensureFrameLoadedAt('/');
+  const requestId = `jprep-${++frameReplySeq}`;
+  const promise = waitForFrameReply(requestId, 6000);
+  postToFrame('TUTORIAL_PREPARE_JOURNAL', {
+    requestId,
+    ledgerId,
+    lineCount,
+    empty: true,
+  });
+  await promise;
+}
+
+function formatCentsPlain(cents) {
+  return (Number(cents || 0) / 100).toFixed(2);
+}
+
+async function demonstrateMonthStepInFrame(step) {
+  if (!step || step.isYearEndClose || !tutorial?.ledgerId) return;
+  const lines = Array.isArray(step.lines) ? step.lines : [];
+  if (!lines.length) return;
+
+  await prepareEmptyJournalInFrame(tutorial.ledgerId, lines.length);
+
+  const demoSteps = [
+    {
+      selector: '#custom-date',
+      action: 'date',
+      label: 'Entry Date',
+      value: step.entryDate,
+    },
+    {
+      selector: '#custom-description',
+      action: 'type',
+      label: 'Description',
+      value: `[Mazo ${step.id}] ${step.description}`,
+    },
+  ];
+
+  lines.forEach((line, idx) => {
+    const rowSel = `#custom-lines-tbody tr[data-line-index="${idx}"]`;
+    demoSteps.push({
+      selector: `${rowSel} select[data-field="accountId"]`,
+      action: 'select',
+      label: `Line ${idx + 1} Account`,
+      matchCode: line.code,
+      matchText: line.accountName,
+    });
+    if (line.memo) {
+      demoSteps.push({
+        selector: `${rowSel} input[data-field="memo"]`,
+        action: 'type',
+        label: `Line ${idx + 1} Memo`,
+        value: line.memo,
+      });
+    }
+    const amt = formatCentsPlain(line.amountCents);
+    if (line.side === 'debit') {
+      demoSteps.push({
+        selector: `${rowSel} input[data-field="debit"]`,
+        action: 'type',
+        label: `Line ${idx + 1} Debit`,
+        value: amt,
+      });
+    } else {
+      demoSteps.push({
+        selector: `${rowSel} input[data-field="credit"]`,
+        action: 'type',
+        label: `Line ${idx + 1} Credit`,
+        value: amt,
+      });
+    }
+  });
+
+  demoSteps.push({
+    selector: '#custom-tx-submit',
+    action: 'click',
+    label: 'Post Journal Entry',
+    performClick: false,
+  });
+
+  await playDemoInFrame(demoSteps);
+}
+
+async function demonstrateSetupStepInFrame(stepId) {
+  if (stepId === '0.1') {
+    await ensureFrameLoadedAt('/settings#system');
+    await playDemoInFrame([
+      { selector: '#sys-country', action: 'select', label: 'Country', value: 'AU', matchText: 'Australia' },
+      { selector: '#sys-timezone', action: 'select', label: 'Timezone', value: 'Australia/Sydney', matchText: 'Sydney' },
+      { selector: '#sys-date-format', action: 'select', label: 'Date Format', value: 'DD/MM/YYYY' },
+      { selector: '#sys-currency', action: 'select', label: 'Currency', value: 'AUD', matchText: 'AUD' },
+      { selector: '#save-system-btn', action: 'click', label: 'Save System Settings', performClick: false },
+    ]);
+  } else if (stepId === '0.4') {
+    await ensureFrameLoadedAt('/settings#users');
+    await playDemoInFrame([
+      { selector: '#new-user-username', action: 'type', label: 'Username', value: 'matthew' },
+      { selector: '#new-user-given', action: 'type', label: 'First Name', value: 'Matthew' },
+      { selector: '#new-user-role', action: 'select', label: 'Operational Role', value: 'owner', matchText: 'Business Owner' },
+      { selector: '#new-user-password', action: 'type', label: 'Operational Password', value: 'mazoresells', maskDisplay: true },
+      { selector: '#create-user-form button[type="submit"]', action: 'click', label: 'Create User', performClick: false },
+    ]);
   }
 }
 
@@ -1889,6 +2059,10 @@ window.addEventListener('mouseup', () => {
 window.addEventListener('message', (event) => {
   if (event.origin !== window.location.origin) return;
   const msg = event.data || {};
+  if (msg.type === 'TUTORIAL_DEMO_DONE' || msg.type === 'TUTORIAL_JOURNAL_READY') {
+    resolveFrameReply(msg.requestId, msg);
+    return;
+  }
   if (msg.type === 'TUTORIAL_TARGET_CLICKED') {
     if (currentSubSteps.length > 0 && activeSubStepIndex < currentSubSteps.length - 1) {
       activeSubStepIndex += 1;
@@ -2053,9 +2227,17 @@ els.stageCard?.addEventListener('click', async (e) => {
 
   const runSetup = e.target.closest('[data-tut-run-setup]');
   if (runSetup) {
+    const stepId = runSetup.dataset.tutRunSetup;
+    const origText = runSetup.textContent;
     runSetup.disabled = true;
-    await handleRunSetupStep(runSetup.dataset.tutRunSetup, { skip: false });
-    runSetup.disabled = false;
+    runSetup.textContent = 'Filling fields…';
+    try {
+      await demonstrateSetupStepInFrame(stepId);
+      await handleRunSetupStep(stepId, { skip: false });
+    } finally {
+      runSetup.disabled = false;
+      runSetup.textContent = origText;
+    }
     return;
   }
 
@@ -2104,9 +2286,17 @@ els.stageCard?.addEventListener('click', async (e) => {
 
   if (e.target.closest('#tut-autopost-btn')) {
     const btn = e.target.closest('#tut-autopost-btn');
+    const step = getActiveStep();
+    const origText = btn.textContent;
     btn.disabled = true;
+    if (step && !step.isYearEndClose) {
+      btn.textContent = 'Demonstrating data entry…';
+      await demonstrateMonthStepInFrame(step);
+    }
+    btn.textContent = 'Posting…';
     await handlePostStep('auto');
     btn.disabled = false;
+    btn.textContent = origText;
     return;
   }
 

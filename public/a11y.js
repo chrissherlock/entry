@@ -181,6 +181,10 @@ let spotlightSeqIdx = 0;
 let spotlightRetryTimer = null;
 let spotlightArriveTimer = null;
 let spotlightInitializedPos = false;
+let isDemoPlaybackRunning = false;
+let demoPlaybackRunId = 0;
+let demoCalloutEl = null;
+let demoSelectPopoverEl = null;
 
 const SPOTLIGHT_POS_KEY = 'entry.tutSpotlightPos';
 
@@ -386,12 +390,352 @@ function advanceSpotlightSequence() {
   }
 }
 
+function prefersReducedMotion() {
+  try {
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function demoWait(ms, runId) {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(runId === demoPlaybackRunId), ms);
+  });
+}
+
+function ensureDemoCalloutEl() {
+  if (demoCalloutEl || typeof document === 'undefined' || !document.body) return demoCalloutEl;
+  demoCalloutEl = document.createElement('div');
+  demoCalloutEl.id = 'tutorial-demo-callout';
+  demoCalloutEl.className = 'tutorial-demo-callout';
+  demoCalloutEl.setAttribute('role', 'status');
+  demoCalloutEl.setAttribute('aria-live', 'polite');
+  demoCalloutEl.innerHTML =
+    '<span class="tutorial-demo-dot" aria-hidden="true"></span>' +
+    '<span class="tutorial-demo-label"></span>' +
+    '<span class="tutorial-demo-arrow" aria-hidden="true">&rarr;</span>' +
+    '<span class="tutorial-demo-value"></span>';
+  document.body.appendChild(demoCalloutEl);
+  return demoCalloutEl;
+}
+
+function hideDemoCallout() {
+  if (demoCalloutEl) {
+    demoCalloutEl.classList.remove('is-visible');
+  }
+}
+
+function showDemoCallout(el, label, valueText) {
+  const pill = ensureDemoCalloutEl();
+  if (!pill || !el || !document.body.contains(el)) return;
+  const labelSpan = pill.querySelector('.tutorial-demo-label');
+  const arrowSpan = pill.querySelector('.tutorial-demo-arrow');
+  const valSpan = pill.querySelector('.tutorial-demo-value');
+  if (labelSpan) labelSpan.textContent = label || 'Updating';
+  if (valueText) {
+    if (arrowSpan) arrowSpan.style.display = '';
+    if (valSpan) {
+      valSpan.style.display = '';
+      valSpan.textContent = valueText;
+    }
+  } else {
+    if (arrowSpan) arrowSpan.style.display = 'none';
+    if (valSpan) {
+      valSpan.style.display = 'none';
+      valSpan.textContent = '';
+    }
+  }
+  pill.classList.add('is-visible');
+
+  const rect = el.getBoundingClientRect();
+  const pw = pill.offsetWidth || 220;
+  const ph = pill.offsetHeight || 34;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+
+  let left = Math.round(rect.left + rect.width / 2 - pw / 2);
+  left = Math.max(12, Math.min(left, vw - pw - 12));
+
+  // Prefer above the field; if too close to top, place below
+  let top = Math.round(rect.top - ph - 12);
+  if (top < 12) {
+    top = Math.min(vh - ph - 12, Math.round(rect.bottom + 12));
+  }
+  pill.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+}
+
+function ensureDemoSelectPopoverEl() {
+  if (demoSelectPopoverEl || typeof document === 'undefined' || !document.body) {
+    return demoSelectPopoverEl;
+  }
+  demoSelectPopoverEl = document.createElement('div');
+  demoSelectPopoverEl.id = 'tutorial-select-preview';
+  demoSelectPopoverEl.className = 'tutorial-select-preview';
+  demoSelectPopoverEl.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(demoSelectPopoverEl);
+  return demoSelectPopoverEl;
+}
+
+function hideDemoSelectPopover() {
+  if (demoSelectPopoverEl) {
+    demoSelectPopoverEl.classList.remove('is-visible');
+  }
+}
+
+function positionDemoSelectPopover(selectEl) {
+  if (!demoSelectPopoverEl || !selectEl || !document.body.contains(selectEl)) return;
+  const rect = selectEl.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+  const width = Math.max(220, Math.min(Math.round(rect.width), 360));
+  demoSelectPopoverEl.style.width = `${width}px`;
+  const ph = demoSelectPopoverEl.offsetHeight || 180;
+
+  let left = Math.round(rect.left);
+  left = Math.max(12, Math.min(left, vw - width - 12));
+
+  let top = Math.round(rect.bottom + 6);
+  if (top + ph > vh - 12 && rect.top - ph - 6 > 12) {
+    top = Math.round(rect.top - ph - 6);
+  }
+  demoSelectPopoverEl.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+}
+
+function findMatchingSelectOption(selectEl, step) {
+  const opts = Array.from(selectEl.options || []);
+  if (step.value !== undefined && step.value !== null && String(step.value) !== '') {
+    const byVal = opts.find((o) => String(o.value) === String(step.value));
+    if (byVal) return byVal;
+  }
+  if (step.matchCode) {
+    const code = String(step.matchCode).trim();
+    const byCode = opts.find((o) => {
+      const t = String(o.textContent || '').trim();
+      return t.startsWith(`${code} `) || t.startsWith(`${code}—`) || t.startsWith(`${code} -`);
+    });
+    if (byCode) return byCode;
+  }
+  if (step.matchText) {
+    const needle = String(step.matchText).trim().toLowerCase();
+    const byText = opts.find((o) => String(o.textContent || '').toLowerCase().includes(needle));
+    if (byText) return byText;
+  }
+  return null;
+}
+
+function renderDemoSelectPreview(selectEl, targetOption, highlightTarget) {
+  const pop = ensureDemoSelectPopoverEl();
+  if (!pop || !selectEl) return;
+  const opts = Array.from(selectEl.options || []).filter((o) => !o.disabled);
+  const targetIdx = opts.indexOf(targetOption);
+  const start = Math.max(0, targetIdx - 2);
+  const end = Math.min(opts.length, start + 5);
+  const slice = opts.slice(Math.max(0, end - 5), end);
+
+  const optgroupLabel =
+    targetOption?.parentElement?.tagName === 'OPTGROUP'
+      ? targetOption.parentElement.getAttribute('label') || ''
+      : '';
+
+  pop.innerHTML = '';
+  const header = document.createElement('div');
+  header.className = 'tutorial-select-preview-header';
+  header.textContent = optgroupLabel ? `Dropdown · ${optgroupLabel}` : 'Selecting from dropdown…';
+  pop.appendChild(header);
+
+  const list = document.createElement('div');
+  list.className = 'tutorial-select-preview-list';
+  for (const opt of slice) {
+    const row = document.createElement('div');
+    const isTarget = opt === targetOption;
+    const isCurrent = opt.value === selectEl.value;
+    row.className =
+      'tutorial-select-preview-item' +
+      (highlightTarget && isTarget ? ' is-selected' : !highlightTarget && isCurrent ? ' is-current' : '');
+
+    const check = document.createElement('span');
+    check.className = 'tutorial-select-preview-check';
+    check.textContent = highlightTarget && isTarget ? '✓' : '';
+
+    const label = document.createElement('span');
+    label.className = 'tutorial-select-preview-text';
+    label.textContent = String(opt.textContent || '').trim();
+
+    row.appendChild(check);
+    row.appendChild(label);
+    list.appendChild(row);
+  }
+  pop.appendChild(list);
+  pop.classList.add('is-visible');
+  positionDemoSelectPopover(selectEl);
+}
+
+function flashAutofillChanged(el) {
+  if (!el) return;
+  el.classList.remove('tutorial-autofill-active');
+  el.classList.add('tutorial-autofill-changed');
+  setTimeout(() => {
+    el.classList.remove('tutorial-autofill-changed');
+  }, 900);
+}
+
+async function waitForSelectorVisible(selector, runId, maxAttempts = 12) {
+  for (let i = 0; i < maxAttempts; i += 1) {
+    if (runId !== demoPlaybackRunId) return null;
+    const el = findVisibleSelector([selector]);
+    if (el) return el;
+    const ok = await demoWait(150, runId);
+    if (!ok) return null;
+  }
+  return null;
+}
+
+export function cancelTutorialDemoPlayback() {
+  demoPlaybackRunId += 1;
+  isDemoPlaybackRunning = false;
+  hideDemoCallout();
+  hideDemoSelectPopover();
+  document
+    .querySelectorAll('.tutorial-autofill-active, .tutorial-autofill-clicking')
+    .forEach((n) => n.classList.remove('tutorial-autofill-active', 'tutorial-autofill-clicking'));
+}
+
+export async function runTutorialDemoPlayback(steps, { endSelector = '' } = {}) {
+  cancelTutorialDemoPlayback();
+  if (!Array.isArray(steps) || !steps.length) return true;
+
+  const runId = ++demoPlaybackRunId;
+  const reduced = prefersReducedMotion();
+  isDemoPlaybackRunning = true;
+
+  try {
+    for (const step of steps) {
+      if (runId !== demoPlaybackRunId) return false;
+      const el = await waitForSelectorVisible(step.selector, runId);
+      if (!el || runId !== demoPlaybackRunId) continue;
+
+      spotlightTarget = el;
+      positionSpotlightOnTarget(el, { scroll: true, glide: true });
+      if (!(await demoWait(reduced ? 70 : 320, runId))) return false;
+
+      // Re-anchor after smooth scroll finishes
+      positionSpotlightOnTarget(el, { scroll: false, glide: false });
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        // ignore focus errors
+      }
+      el.classList.add('tutorial-autofill-active');
+
+      const action = step.action || 'type';
+      const label = step.label || 'Field';
+
+      if (action === 'select' && el.tagName === 'SELECT') {
+        const targetOpt = findMatchingSelectOption(el, step);
+        if (targetOpt) {
+          const optText = String(targetOpt.textContent || '').trim();
+          showDemoCallout(el, label, optText);
+          // Show visual dropdown opening first, then highlight & select target option
+          renderDemoSelectPreview(el, targetOpt, false);
+          if (!(await demoWait(reduced ? 80 : 280, runId))) return false;
+
+          el.value = targetOpt.value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          renderDemoSelectPreview(el, targetOpt, true);
+          if (!(await demoWait(reduced ? 120 : 520, runId))) return false;
+          hideDemoSelectPopover();
+        }
+        flashAutofillChanged(el);
+      } else if (action === 'date') {
+        const val = String(step.value ?? '');
+        showDemoCallout(el, label, val);
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        if (!(await demoWait(reduced ? 90 : 360, runId))) return false;
+        flashAutofillChanged(el);
+      } else if (action === 'type') {
+        const val = String(step.value ?? '');
+        const displayVal = step.maskDisplay ? '••••••••••' : val;
+        showDemoCallout(el, label, displayVal);
+        if (reduced || val.length <= 1) {
+          el.value = val;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          el.value = '';
+          const perChar = Math.max(12, Math.min(28, Math.floor(480 / Math.max(1, val.length))));
+          const chunk = val.length > 36 ? 2 : 1;
+          for (let i = 0; i < val.length; i += chunk) {
+            if (runId !== demoPlaybackRunId) return false;
+            el.value = val.slice(0, i + chunk);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            if (!(await demoWait(perChar, runId))) return false;
+          }
+          el.value = val;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        if (!(await demoWait(reduced ? 70 : 200, runId))) return false;
+        flashAutofillChanged(el);
+      } else if (action === 'check') {
+        const nextChecked = step.checked !== false;
+        showDemoCallout(el, label, nextChecked ? 'Checked' : 'Unchecked');
+        el.checked = nextChecked;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        if (!(await demoWait(reduced ? 80 : 300, runId))) return false;
+        flashAutofillChanged(el);
+      } else if (action === 'click') {
+        showDemoCallout(el, 'Click', step.label || String(el.textContent || '').trim());
+        el.classList.add('tutorial-autofill-clicking');
+        if (!(await demoWait(reduced ? 100 : 420, runId))) return false;
+        if (step.performClick) {
+          el.click();
+        }
+        el.classList.remove('tutorial-autofill-clicking');
+        flashAutofillChanged(el);
+        if (!(await demoWait(reduced ? 60 : 180, runId))) return false;
+      }
+
+      if (!(await demoWait(reduced ? 40 : 140, runId))) return false;
+    }
+
+    if (runId !== demoPlaybackRunId) return false;
+    hideDemoCallout();
+    hideDemoSelectPopover();
+
+    if (endSelector) {
+      const endEl = findVisibleSelector([endSelector]);
+      if (endEl) {
+        spotlightTarget = endEl;
+        spotlightSequence = [endSelector];
+        spotlightSeqIdx = 0;
+        positionSpotlightOnTarget(endEl, { scroll: true, glide: true });
+      }
+    } else {
+      spotlightTarget = null;
+      if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
+    }
+    return true;
+  } finally {
+    if (runId === demoPlaybackRunId) {
+      isDemoPlaybackRunning = false;
+      hideDemoCallout();
+      hideDemoSelectPopover();
+    }
+  }
+}
+
 function initTutorialSpotlightListener() {
   if (typeof window === 'undefined' || window.parent === window) return;
 
   const reposition = () => {
     if (spotlightTarget) {
       positionSpotlightOnTarget(spotlightTarget, { scroll: false, glide: false });
+      if (demoSelectPopoverEl?.classList.contains('is-visible') && spotlightTarget.tagName === 'SELECT') {
+        positionDemoSelectPopover(spotlightTarget);
+      }
     }
   };
   window.addEventListener('scroll', reposition, true);
@@ -401,6 +745,7 @@ function initTutorialSpotlightListener() {
   document.addEventListener(
     'click',
     (e) => {
+      if (isDemoPlaybackRunning) return;
       if (!spotlightTarget || isTextOrSelectControl(spotlightTarget)) return;
       const clickedEl = e.target instanceof Element ? e.target : null;
       if (!clickedEl) return;
@@ -415,6 +760,7 @@ function initTutorialSpotlightListener() {
   document.addEventListener(
     'change',
     (e) => {
+      if (isDemoPlaybackRunning) return;
       if (!spotlightTarget || !isTextOrSelectControl(spotlightTarget)) return;
       if (e.target === spotlightTarget) {
         advanceSpotlightSequence();
@@ -426,6 +772,7 @@ function initTutorialSpotlightListener() {
   document.addEventListener(
     'blur',
     (e) => {
+      if (isDemoPlaybackRunning) return;
       if (!spotlightTarget || !isTextOrSelectControl(spotlightTarget)) return;
       if (e.target === spotlightTarget && String(e.target.value || '').trim() !== '') {
         advanceSpotlightSequence();
@@ -437,6 +784,7 @@ function initTutorialSpotlightListener() {
   document.addEventListener(
     'keydown',
     (e) => {
+      if (isDemoPlaybackRunning) return;
       if (!spotlightTarget || !isTextOrSelectControl(spotlightTarget)) return;
       if (
         e.target === spotlightTarget &&
@@ -449,10 +797,32 @@ function initTutorialSpotlightListener() {
     true
   );
 
-  window.addEventListener('message', (event) => {
+  window.addEventListener('message', async (event) => {
     if (event.origin !== window.location.origin) return;
     const msg = event.data || {};
+
+    if (msg.type === 'TUTORIAL_DEMO_CANCEL') {
+      cancelTutorialDemoPlayback();
+      return;
+    }
+
+    if (msg.type === 'TUTORIAL_DEMO_PLAYBACK') {
+      const completed = await runTutorialDemoPlayback(msg.steps || [], {
+        endSelector: msg.endSelector || '',
+      });
+      try {
+        window.parent.postMessage(
+          { type: 'TUTORIAL_DEMO_DONE', requestId: msg.requestId || null, completed },
+          window.location.origin
+        );
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     if (msg.type !== 'TUTORIAL_SPOTLIGHT') return;
+    if (isDemoPlaybackRunning) return;
 
     if (spotlightRetryTimer) {
       clearTimeout(spotlightRetryTimer);
