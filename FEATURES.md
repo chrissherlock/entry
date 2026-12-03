@@ -1,0 +1,139 @@
+# Entry — Complete Feature Guide
+
+**Entry** is a self-hosted, local-first double-entry bookkeeping application built with Node.js, Express 5, and built-in SQLite (`node:sqlite`). It combines approachable everyday bookkeeping and interactive split-screen accountancy courses with enterprise-grade internal controls, international tax compliance, and ERP-style **DEV → TEST → PROD** change management.
+
+---
+
+## Table of Contents
+
+1. [Operational Duty Workspace & Daily Bookkeeping](#1-operational-duty-workspace--daily-bookkeeping)
+2. [Sign-In, Dual-Duty Security & 15 Specialized RBAC Roles](#2-sign-in-dual-duty-security--15-specialized-rbac-roles)
+3. [GAAP Financial Statements, Tax / BAS & Budgeting](#3-gaap-financial-statements-tax--bas--budgeting)
+4. [Database-Per-System Catalog & Backup / Restore](#4-database-per-system-catalog--backup--restore)
+5. [DEV → TEST → PROD Pipelines, Signed Releases & De-Identified Cloning](#5-dev--test--prod-pipelines-signed-releases--de-identified-cloning)
+6. [Sub-Ledgers, Month-End, Fixed Assets & Enterprise Controls](#6-sub-ledgers-month-end-fixed-assets--enterprise-controls)
+7. [Interactive Tutorials Hub & Declarative Tutorial DSL](#7-interactive-tutorials-hub--declarative-tutorial-dsl)
+8. [Accessibility (WCAG 2.2 Level AAA), Themes & Regionalization](#8-accessibility-wcag-22-level-aaa-themes--regionalization)
+
+---
+
+## 1. Operational Duty Workspace & Daily Bookkeeping
+
+![Entry Operational Duty Dashboard](docs/screenshots/02-operational-dashboard.png)
+
+- **Real-Time Balance Header:** Live **Assets**, **Liabilities**, **Equity**, and **Net Income** KPI cards stay synchronized with the General Ledger after every posting.
+- **Six Transaction Entry Modes:**
+  - **Expense**, **Income**, and **Transfer** quick forms with live debit/credit flow preview.
+  - **General Journal** multi-line split entries with real-time balance verification and integer-cent math (zero floating-point drift).
+  - **Adjusting Entries** with zero-cash guardrails and **Auto-Reversing Accruals** for period-end accruals.
+  - **Recurring & Formula Templates** for automated rent, depreciation, subscriptions, and percentage-based allocations.
+- **Itemized Receipts & Offline OCR:** Attach receipt images or PDFs (magic-byte validated, SHA-256 hashed, stored in each system's isolated `attachments/` folder) and run local offline OCR to extract merchant, date, receipt number, and itemized line items.
+- **Hierarchical Chart of Accounts:** Group accounts across `Assets`, `Liabilities`, `Equity`, `Income`, and `Expenses` with parent/sub-account roll-ups, contra-account flags, cash-flow buckets, non-cash flags, archiving, and Cost Center / Department tags.
+- **Immutable Auditability:** Posted journal entries are never silently deleted — mistakes are corrected with **Void / Reversing Entries** linked directly in the Journal Ledger and Account Registers.
+
+---
+
+## 2. Sign-In, Dual-Duty Security & 15 Specialized RBAC Roles
+
+![Entry Sign-In Screen](docs/screenshots/01-signin.png)
+
+- **Two-Layer Architecture:**
+  - **Catalog Administrators** (`data/catalog.db`) manage databases, environments, backups, clones, and promotions — completely separate from individual business users.
+  - **System Users** (`data/systems/<slug>.db`) work exclusively inside their assigned bookkeeping system.
+- **Dual-Duty Authentication & Strict Separation of Duties:**
+  - A single user account can hold an **Operational Duty** role (e.g., `Business Owner`, `Controller`, `Bookkeeper`) and an **Admin Duty** role (e.g., `System Administrator`, `IT Administrator`, `Security Administrator`) with **two distinct passwords**.
+  - Signing in under **Admin Duty** strips all operational permissions and routes strictly to `/settings`; signing in under **Operational Duty** strips all administrative permissions (`users.manage`, `roles.manage`, `settings.system`, etc.).
+- **15 Predefined Accounting-Industry Roles + Custom Roles:**
+  - *Administration:* `admin` (Super Administrator), `it_admin`, `security_admin`, `compliance_officer`.
+  - *Operations:* `owner` (Business Owner), `controller`, `accountant`, `treasurer`, `ap_specialist`, `ar_specialist`, `payroll_admin`, `bookkeeper`, `clerk`.
+  - *Oversight:* `auditor`, `viewer` (Executive Read-Only).
+- **Duty-Tagged Audit Trail:** Every audit log entry permanently records UTC + actor-local timestamps, timezone/DST state, actor role, and active duty (`Admin Duty`, `Operator`, or `System`).
+- **Colour-Coded Sign-In Dropdown & Default System:** Groups systems into **Production**, **Testing (UAT)**, **Development**, and **Tutorial** optgroups with distinct WCAG AAA colours and automatically pre-selects the Catalog Admin's pinned **★ Default** system.
+
+---
+
+## 3. GAAP Financial Statements, Tax / BAS & Budgeting
+
+![Entry Financial Statements & Reports](docs/screenshots/03-financial-reports.png)
+
+- **Complete Financial Reporting Suite:**
+  - **Income Statement (P&L)**, classified **Balance Sheet**, **Indirect Cash Flow Statement**, **Statement of Changes in Equity**, **As-Of Trial Balance**, and **Tax / BAS Return**.
+  - Click any account line to drill down into its chronological **Account Ledger Register** with running balances, counterparties, carry-forward totals, and void links.
+  - Export any report to **CSV** or **Print / Save as PDF**.
+- **International Indirect Tax Engine:**
+  - Built-in presets for **Australia (10% GST + ATO BAS boxes `G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`)**, **New Zealand (15% GST)**, **United Kingdom (VAT + HMRC Boxes 1–7)**, **European Union (VAT)**, **Canada (GST/HST)**, **United States (Sales Tax)**, and **Custom** tax codes.
+  - Supports Tax-Inclusive and Tax-Exclusive entry with exact integer-cent math and one-click **Tax / BAS Settlement** postings.
+- **12-Month Budgets & Variance Analysis:** Hierarchical sub-account roll-ups, actual vs. budget variance tracking, and copy-from-prior-year initialization.
+
+---
+
+## 4. Database-Per-System Catalog & Backup / Restore
+
+![Catalog Admin Systems Table](docs/screenshots/04-catalog-systems.png)
+
+- **Isolated SQLite Databases:** Every bookkeeping system lives in its own SQLite WAL-mode database (`data/systems/<slug>.db`) with its own `attachments/` folder.
+- **Streamlined Catalog Admin (`/systems`):** Clean 4-column table with environment pills (`PROD` / `TEST` / `DEV` / `TUTORIAL`), `★ Default` badge, Pipeline tags, compact fiscal year display, one-click **Backup (`.zip`)**, and an accessible **`Manage ▾`** menu.
+- **One-Click `.zip` Backup & Restore:** Zero-dependency PKZIP 2.0 archive bundling the SQLite database, all receipt/PDF attachments, and a verified `manifest.json` — restorable as a brand-new system or over an existing database.
+- **Guided New System Wizard (`/systems/new`):** Configure system metadata, environment tier, Master System Administrator (Admin Duties), custom Chart of Accounts, and Opening Balances atomically.
+
+---
+
+## 5. DEV → TEST → PROD Pipelines, Signed Releases & De-Identified Cloning
+
+![DEV to TEST to PROD Pipelines & Signed Releases](docs/screenshots/05-pipelines-and-releases.png)
+
+- **One-Click Pipeline Provisioning (`+ Set Up Pipeline`):**
+  - **From Existing PROD:** Automatically creates linked **DEV** and **TEST** sandboxes from Production (De-Identified or Structure-Only) with a shared sandbox password.
+  - **New from Scratch:** Spins up fresh **DEV**, **TEST**, and **PROD** databases linked into a single governed pipeline.
+  - **Link Existing:** Connects standalone databases into a pipeline.
+- **PII De-Identified Cloning (`src/deidentify.js`):**
+  - Deterministically pseudonymises Contacts (`Vendor 001` / `Customer 001`), Payroll Employees (`Employee 001`), and Users (`Sandbox User 001`), wipes active sessions, resets credentials to a sandbox password, redacts emails/phones/names in free text, and strips all binary receipt/PDF attachments — while preserving **100% of double-entry balance invariants**.
+  - Also supports **Structure-Only Cloning** (configuration only, zero transactions).
+- **Signed Change Packages & Staged Governance (`src/change-packages.js`):**
+  - Snapshots portable configuration only (Chart of Accounts, Tax Settings & Codes, Roles, Regional Settings, Departments, Recurring Templates) — **never overwrites Production transactions**.
+  - Fingerprinted with canonical **SHA-256** and **HMAC-SHA256** signatures; exportable/importable as `.entrypkg.json` with tamper rejection.
+  - **3-Step Progress Tracker (`1. DEV ✓ → 2. Verified in TEST ✓ → 3. Live in PROD ✓`):** Enforces **Dry-Run Diff Preview**, **automatic pre-promotion `.zip` backups**, and mandatory **TEST Verification Sign-Off** before Production promotion unlocks.
+- **Consolidated Migration Audit Trail:** Every promotion writes **one unified `Migration Promotion` audit entry** (filterable via the **`Migrations`** pill in Settings → Audit Trail) with an expandable full report showing provenance, TEST sign-off, backup filename, and every exact `before → after` field change.
+- **Unmistakable In-App Environment Banners:** Persistent WCAG AAA top ribbons on **DEV** (Blue/Cyan), **TEST** (Amber/Gold), and **Tutorial** (Purple), while keeping **PROD** clean with a subtle emerald `PROD` pill.
+
+---
+
+## 6. Sub-Ledgers, Month-End, Fixed Assets & Enterprise Controls
+
+- **Accounts Payable (AP):** Vendors, Purchase Orders, Vendor Bills, partial/multi-bill payments, and AP Aging reconciled to the General Ledger.
+- **Accounts Receivable (AR):** Customers, Invoices, Payments, Credit Memos, AR Aging reconciled to GL, Bad Debt Allowance, and Customer Statements.
+- **Bank & Credit Card Reconciliation:** Statement matching with **CSV / OFX import**, bank-fee adjustments, void protection, and reopen support.
+- **Monthly Fiscal Periods & Year-End Close:** `OPEN` / `SOFT_CLOSED` / `CLOSED` period states, closing checklists, global period locking, and automated Year-End Close rolling Net Income into Retained Earnings.
+- **Fixed Assets & Schedules:** Straight-line depreciation (Land is never depreciated), gain/loss asset disposals, and prepaid/deferred amortization schedules.
+- **Enterprise Controls, Inventory & Payroll:**
+  - **4-Eyes Approvals:** Database-enforced `created_by_user_id != approved_by_user_id` approval queue above configurable dollar thresholds.
+  - **Perpetual Inventory & COGS:** FIFO and Weighted-Average costing plus physical count shrinkage adjustments.
+  - **Payroll Register & CSV Import:** Gross wages, PAYG tax withholding, employer superannuation, and one-click balanced multi-line payroll postings.
+
+---
+
+## 7. Interactive Tutorials Hub & Declarative Tutorial DSL
+
+![Interactive Tutorials Hub](docs/screenshots/06-tutorials-hub.png)
+
+- **Dedicated Tutorials Library (`/tutorials`):** Browse and launch multiple hands-on accounting courses in isolated tutorial databases:
+  - **Mazo Resells — Year 1 (AUD):** 12-month Australian small-business journey (44 accounts, GST/BAS, inventory, consignment, payroll, boutique expansion, Year-End Close, and 4 quizzes).
+  - **Personal Finances — Year 1 (AUD):** 12-month personal double-entry mastery (21 accounts, Net Worth, credit cards without double-counting, savings transfers, car loan principal vs. interest, ETF investing, emergency fund, and Year-End Net Worth Close).
+
+![Split-Screen Interactive Tutorial with Gliding Spotlight](docs/screenshots/07-tutorial-splitscreen.png)
+
+- **Split-Screen Guided Experience (`/tutorial`):**
+  - **Gliding & Pulsating Red Spotlight Circle:** Smoothly guides you across tabs, dropdowns, inputs, and buttons (including multi-target sub-steps) with a runtime `Spotlight: On / Off` toggle.
+  - **Visual Auto-Fill Demonstration Playback:** Every automated step visually demonstrates typing, opens a visual `<select>` dropdown preview popover, displays floating `Field → Value` callout pills, and tracks every field with the spotlight circle so learners can see exactly how to do it themselves.
+  - **Try It Yourself Validation & Quizzes:** Enter journal lines manually in Entry's live form and get instant, line-by-line accounting feedback plus quarterly mastery badges.
+  - **Safe Isolation & Factory Reset:** Tutorial databases are colour-coded purple and can be factory-reset to Step 0.1 without ever touching real books.
+- **Declarative `.tutorial` DSL:** Drop any plain-text `.tutorial` file into `tutorials/` for zero-code custom courses with compile-time balance validation (documented in the User Manual's Appendix A).
+
+---
+
+## 8. Accessibility (WCAG 2.2 Level AAA), Themes & Regionalization
+
+- **Light, Dark & Auto (Day / Night) Themes:** Defaults to Light Mode, supports Dark Mode and timezone-aware Auto Day/Night switching (`06:00–18:59` Light, `19:00–05:59` Dark) persisted per user.
+- **WCAG 2.2 Level AAA Compliance:** Automated contrast verification (≥ 7:1 in both Light and Dark modes), 44×44px target sizes, 3px high-visibility focus rings, skip-to-main-content links, ARIA live regions, roving tablist keyboard navigation, keyboard-operable split-pane resizer, `prefers-reduced-motion`, and `forced-colors` support.
+- **UTC Storage & Per-User Timezones:** All timestamps are stored strictly in UTC alongside immutable actor-local snapshots; every user can inherit system regional defaults or configure personal country, timezone, locale, date/time format, and currency overrides.
+- **Built-In Offline User Manual (`/manual`):** Full 6-chapter + Appendix A accountancy & software guide accessible offline from Entry's `?` help button.

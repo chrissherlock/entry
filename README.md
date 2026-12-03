@@ -1,34 +1,23 @@
 # Entry — Local Double-Entry Bookkeeping
 
-**Entry** is a calm, self-hosted, double-entry bookkeeping web application built with Node.js, Express, and built-in SQLite (`node:sqlite`). It is designed to be approachable enough for a first-time entrepreneur learning accountancy from scratch while providing real, GAAP-compliant bookkeeping controls for running a growing Australian or international business.
+**Entry** is a calm, self-hosted, double-entry bookkeeping web application built with Node.js, Express 5, and built-in SQLite (`node:sqlite`). It is approachable enough for someone learning personal or small-business accountancy from scratch while providing GAAP-compliant reporting, Dual-Duty internal controls, and ERP-style **DEV → TEST → PROD** change management.
+
+![Entry Operational Duty Dashboard](docs/screenshots/02-operational-dashboard.png)
+
+> For a full walkthrough of every module with screenshots, see **[FEATURES.md](FEATURES.md)**.
 
 ---
 
-## Key Features
+## Highlights
 
-- **Database-Per-System Isolation (`data/systems/<slug>.db`):** Every bookkeeping system lives in its own standalone SQLite database with its own users, roles, audit trail, Chart of Accounts, and isolated `attachments/` folder.
-- **Dedicated Catalog Administrator (`/systems`):** A separate Catalog Administrator (`data/catalog.db`) creates, archives, restores, backs up (one-click `.zip` bundling `.db` + `attachments/` + `manifest.json`), and deletes bookkeeping systems without mixing credentials with individual business users.
-- **Full Double-Entry Accounting Engine:**
-  - Quick everyday modes (**Expense**, **Income**, **Transfer**) and multi-line **General Journal** entries with integer-cent math and immutable void/reversing entries.
-  - Hierarchical **Chart of Accounts** with sub-account roll-ups, contra-accounts, cash-flow buckets, archiving, and Cost Center / Project tags.
-  - Local **Receipt Attachments & Offline OCR** (images and PDFs).
-- **GAAP Financial Statements, Tax Returns & Budgeting:**
-  - Classified **Balance Sheet**, **Income Statement (P&L)**, **Indirect Cash Flow Statement**, **Statement of Equity**, **As-Of Trial Balance**, and **Tax / BAS Return** with account drill-down registers, CSV export, and Print/PDF.
-  - **12-Month Budgets** with Variance Analysis and copy-from-prior-year.
-- **International Indirect Tax Engine (Australian GST / ATO BAS & Multi-Jurisdiction):**
-  - Built-in country presets for **Australia (10% GST + ATO BAS boxes `G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`)**, **New Zealand (15% GST)**, **United Kingdom (20%/5%/0% VAT + HMRC Boxes 1–7)**, **European Union (VAT)**, **Canada (GST/HST)**, **United States (non-recoverable Sales Tax)**, and **Custom** tax codes.
-  - Auto-provisions `2200 Tax Collected` and `2210 Tax Paid (Clearing)` accounts, supports Tax-Inclusive & Tax-Exclusive entry with exact integer-cent math, and posts one-click **Tax / BAS Settlement** entries.
-- **Month-End, Sub-Ledgers & Operations:**
-  - **Bank & Credit Card Reconciliation** with CSV/OFX import.
-  - **Recurring & Formula Templates**, **Adjusting Entries** (zero-cash guardrail), and **Auto-Reversing Accruals**.
-  - **Monthly Fiscal Periods** (`OPEN` / `SOFT_CLOSED` / `CLOSED`) with closing checklist and automated **Year-End Close**.
-  - **Accounts Payable (AP):** Vendors, Purchase Orders, Vendor Bills, Bill Payments, AP Aging.
-  - **Accounts Receivable (AR):** Customers, Invoices, Payments, Credit Memos, AR Aging, Bad Debt Allowance, Customer Statements.
-  - **Fixed Assets & Schedules:** Straight-line depreciation (Land never depreciated), Disposals, Prepaid & Deferred schedules.
-  - **Optional Enterprise Modules:** 4-Eyes Approvals, Perpetual Inventory & COGS (FIFO / Weighted-Average), Payroll Register & CSV import, and Role-Based Access Control (including `Business Owner` role).
-- **Built-In Learning Tools:**
-  - **Offline HTML User Manual (`/manual`):** Accessible via the `?` button in Entry, teaching accountancy from scratch as *flows of value* (`Source [Credit] → Destination [Debit]`).
-  - **Split-Screen Interactive Tutorial (`/tutorial`):** Accessible from the login screen — walks through Australian business setup and 12 chronological months of **Mazo Resells (Year 1)** with **Auto-Post**, **Try It Yourself** validation, account highlighting, and **End-of-Quarter Quiz Checkpoints**.
+- **Operational Duty Workspace:** Quick **Expense**, **Income**, and **Transfer** entry plus multi-line **General Journal**, **Adjusting Entries**, **Auto-Reversing Accruals**, **Recurring Templates**, **Receipt Attachments + Offline OCR**, and hierarchical **Chart of Accounts** with integer-cent precision.
+- **GAAP Financial Statements, Tax / BAS & Budgeting:** Classified **Balance Sheet**, **Income Statement (P&L)**, **Indirect Cash Flow**, **Statement of Equity**, **Trial Balance**, **12-Month Budgets**, and **International Tax Engine** (Australian 10% GST & ATO BAS boxes, NZ GST, UK VAT, EU VAT, Canada GST/HST, US Sales Tax, and Custom codes).
+- **Database-Per-System Isolation & Catalog Admin (`/systems`):** Each bookkeeping system lives in its own isolated SQLite database (`data/systems/<slug>.db`) with its own users, roles, audit trail, and attachments, plus one-click `.zip` Backup & Restore and configurable Default Sign-In system.
+- **DEV → TEST → PROD Lifecycle & De-Identified Cloning:** One-click pipeline provisioning (**From Existing PROD** or **New from Scratch**), PII-scrubbed **De-Identified Cloning**, **SHA-256 + HMAC Signed Releases** (`.entrypkg.json`), **Dry-Run Diff Previews**, **TEST Sign-Off Gate**, automatic pre-promotion `.zip` backups, colour-coded environment banners, and **Consolidated Migration Audit Trail** entries.
+- **Dual-Duty Security & 15 Specialized Roles:** Separate **Admin Duty** vs. **Operational Duty** passwords and session scopes on a single account, 15 accounting-industry RBAC roles + custom roles, duty-tagged Audit Trail, and database-enforced **4-Eyes Approvals**.
+- **Month-End, Sub-Ledgers & Operations:** Bank/Credit Card Reconciliation (CSV/OFX), Monthly Fiscal Periods & Year-End Close, Accounts Payable (AP), Accounts Receivable (AR), Fixed Assets & Depreciation, Perpetual Inventory & COGS (FIFO / Weighted-Average), and Payroll Register & CSV import.
+- **Interactive Tutorials Hub (`/tutorials`) & Offline Manual (`/manual`):** Split-screen guided courses — including **Mazo Resells (Small Business)** and **Personal Finances (Year 1)** — with a gliding red spotlight guide, visual auto-fill demonstrations, Try-It-Yourself validation, quarterly quizzes, and a declarative `.tutorial` DSL.
+- **WCAG 2.2 Level AAA & Themes:** Light, Dark, and timezone-aware Auto (Day / Night) themes with ≥ 7:1 contrast ratios and full keyboard navigation.
 
 ---
 
@@ -40,9 +29,18 @@ Install and start Entry as a local background service on macOS or Linux in one c
 curl -fsSL https://raw.githubusercontent.com/chrissherlock/entry/main/scripts/install-entry.sh | bash
 ```
 
-Then open **`http://localhost:3000`** in your browser.
+Then open **`http://localhost:3000`** in your browser (or **`http://localhost:3000/tutorials`** to jump straight into an interactive tutorial).
 
 For manual installation, LAN configuration, custom data directories, service management, and backups, see **[INSTALL.md](INSTALL.md)**.
+
+---
+
+## Documentation
+
+- **[FEATURES.md](FEATURES.md)** — Complete feature tour with screenshots
+- **[INSTALL.md](INSTALL.md)** — Installation, service management, and configuration
+- **[User Manual (`docs/manual/`)](docs/manual/index.html)** — Offline accountancy training guide & Tutorial DSL reference (also served live at `/manual`)
+- **[Architecture Docs (`dev-docs/`)](dev-docs/environment-lifecycle-and-promotion.md)** — DEV → TEST → PROD lifecycle & promotion design
 
 ---
 
@@ -50,7 +48,7 @@ For manual installation, LAN configuration, custom data directories, service man
 
 - **Runtime:** Node.js ≥ 22.5 (built-in `node:sqlite`, zero native compilation)
 - **Server:** Express 5
-- **Frontend:** Vanilla HTML, CSS, and ES Modules (100% offline-capable, zero frontend build step)
+- **Frontend:** Vanilla HTML5, CSS3, and ES Modules (100% offline-capable, zero frontend build step)
 - **Storage:** SQLite in WAL mode (`data/catalog.db` + `data/systems/<slug>.db`)
 
 ---
