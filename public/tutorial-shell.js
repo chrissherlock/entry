@@ -321,6 +321,17 @@ async function demonstrateSetupStepInFrame(stepId) {
       { selector: '#new-user-password', action: 'type', label: 'Operational Password', value: 'mazoresells', maskDisplay: true },
       { selector: '#create-user-form button[type="submit"]', action: 'click', label: 'Create User', performClick: false },
     ]);
+  } else if (stepId === '0.5') {
+    await ensureFrameLoadedAt('/');
+    postToFrame('TUTORIAL_ACTIVATE_TAB', { tab: 'accounts' });
+    await playDemoInFrame([
+      { selector: '[data-tab="accounts"]', action: 'click', label: 'Chart of Accounts', performClick: true },
+      { selector: '#acc-code', action: 'type', label: 'Account Code (Sample)', value: '1200' },
+      { selector: '#acc-name', action: 'type', label: 'Account Name (Sample)', value: 'Merchandise Inventory' },
+      { selector: '#acc-type', action: 'select', label: 'Account Type', value: 'asset', matchText: 'Asset' },
+      { selector: '#acc-subtype', action: 'select', label: 'Account Subtype', value: 'current_asset', matchText: 'Current Asset' },
+      { selector: '#account-form button[type="submit"]', action: 'click', label: 'Add Account (+ 43 more AU accounts)', performClick: false },
+    ]);
   }
 }
 
@@ -1584,7 +1595,11 @@ async function handleRunSetupStep(stepId, { skip = false, verifyOnly = false } =
       }
     } else {
       viewingPhase = getActiveStep()?.month || 1;
-      navigateFrame(`/?ledgerId=${tutorial.ledgerId}`);
+      navigateFrame(
+        stepId === '0.5'
+          ? `/?ledgerId=${tutorial.ledgerId}&tab=accounts`
+          : `/?ledgerId=${tutorial.ledgerId}`
+      );
     }
     renderAll();
   } catch (err) {
