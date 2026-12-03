@@ -757,6 +757,77 @@ function renderMonthStage() {
     return;
   }
 
+function getTutorialOperatorUser() {
+  const setupSteps = tutorial?.setupSteps || [];
+  for (const s of setupSteps) {
+    if (s.auto?.action === 'create_user' && s.auto.username) {
+      const fullName = [s.auto.givenName, s.auto.familyName].filter(Boolean).join(' ').trim();
+      return {
+        username: String(s.auto.username),
+        displayName: fullName || String(s.auto.username),
+        defaultPassword: s.auto.password ? String(s.auto.password) : '',
+        role: s.auto.role || 'owner',
+      };
+    }
+    const userExpect = (s.expects || []).find((ex) => ex.kind === 'user' && ex.username);
+    if (userExpect) {
+      return {
+        username: String(userExpect.username),
+        displayName: String(userExpect.username),
+        defaultPassword: '',
+        role: userExpect.role || 'owner',
+      };
+    }
+  }
+  return null;
+}
+
+  const operator = getTutorialOperatorUser();
+  if (
+    operator &&
+    String(currentUser?.username || '').toLowerCase() !== operator.username.toLowerCase()
+  ) {
+    const pwHint = operator.defaultPassword
+      ? ` &nbsp;·&nbsp; <strong>Password:</strong> <code>${escapeHtml(operator.defaultPassword)}</code> <em>(if auto-created, or the password you chose)</em>`
+      : '';
+    els.stageCard.innerHTML = `
+      <div class="tut-month-header">
+        <div>
+          <span class="tut-month-kicker">Month ${monthMeta.month} · ${escapeHtml(monthMeta.calendarLabel)} · Role Handover Required</span>
+          <h3 style="margin: 4px 0 0 0;">Sign In as ${escapeHtml(operator.displayName)} (<code>${escapeHtml(operator.username)}</code>)</h3>
+        </div>
+      </div>
+
+      <div class="tut-validation-box" style="margin-bottom: 12px;">
+        <strong>Wrong account signed in:</strong> You are currently signed in as
+        <code>${escapeHtml(currentUser?.username || 'admin')}</code>
+        (${escapeHtml(currentUser?.roleName || currentUser?.role || 'Admin')}).
+        Month ${monthMeta.month} bookkeeping must be posted as <strong>${escapeHtml(operator.displayName)}</strong>
+        (<code>${escapeHtml(operator.username)}</code>) to practice real-world separation of duties.
+      </div>
+
+      <div class="tut-concept-box" style="margin-bottom: 12px;">
+        <div class="tut-box-label">How to Switch to ${escapeHtml(operator.displayName)}</div>
+        <p style="margin: 0 0 8px 0; font-size: 13px;">
+          Click the button below to sign out of <code>${escapeHtml(currentUser?.username || 'admin')}</code>, then sign back in under <strong>Bookkeeping System</strong> using:
+        </p>
+        <p style="margin: 0; font-size: 13px;">
+          <strong>Username:</strong> <code>${escapeHtml(operator.username)}</code>${pwHint}
+        </p>
+      </div>
+
+      <div class="actions" style="flex-wrap: wrap;">
+        <button type="button" class="btn btn-primary" id="tut-switch-to-matthew-btn">
+          Sign Out of ${escapeHtml(currentUser?.username || 'Admin')} &rarr; Sign In as ${escapeHtml(operator.displayName)}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="tut-check-login-btn">
+          I've Signed In — Refresh
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   const stepPos = monthSteps.findIndex((s) => s.id === activeStep.id) + 1;
   const linesTableHtml = activeStep.isYearEndClose
     ? `
