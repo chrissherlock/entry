@@ -34,9 +34,10 @@
           <div class="topbar-controls">
             <a href="/" class="btn btn-ghost btn-sm">&larr; Back to Ledger</a>
             <div class="user-menu">
-              <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
+              <a href="/settings#my-settings" class="user-profile-link" title="Open My Settings">
                 <span id="user-name" class="user-name"></span>
                 <span id="user-tz" class="tz-pill"></span>
+                <span class="user-profile-chevron" aria-hidden="true">&#9662;</span>
               </a>
               <button
                 type="button"
@@ -45,6 +46,7 @@
                 aria-label="Switch to Dark Mode"
                 title="Switch to Dark Mode"
               ></button>
+              <a href="/settings#my-settings" class="btn btn-ghost btn-sm" id="my-settings-btn">My Settings</a>
               <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
             </div>
           </div>

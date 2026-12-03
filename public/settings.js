@@ -122,6 +122,8 @@ const els = {
   myRoleBadge: document.getElementById('my-role-badge'),
   saveProfileBtn: document.getElementById('save-profile-btn'),
   myPasswordCard: document.getElementById('my-password-card'),
+  myPasswordHeading: document.getElementById('my-password-heading'),
+  myPasswordHint: document.getElementById('my-password-hint'),
   myPasswordForm: document.getElementById('my-password-form'),
   myCurrentPassword: document.getElementById('my-current-password'),
   myNewPassword: document.getElementById('my-new-password'),
@@ -1043,6 +1045,24 @@ function renderHeaderAndRoleAccess() {
     els.userDutyPill.title = isAdminDuty
       ? `Signed in under Admin Duty (${currentUser.roleName || currentUser.role})`
       : `Signed in under Operational Duty (${currentUser.roleName || currentUser.role})`;
+  }
+  if (els.myPasswordHeading) {
+    els.myPasswordHeading.textContent =
+      currentUser.activeDuty === 'admin'
+        ? 'Change Admin Duty Password'
+        : 'Change Operational Password';
+  }
+  if (els.myPasswordHint) {
+    els.myPasswordHint.textContent =
+      currentUser.activeDuty === 'admin'
+        ? 'You are signed in under Admin Duty — this updates your Admin Password only. Other active sessions will be signed out automatically.'
+        : 'You are signed in under Operational Duty — this updates your Operational Password only. To change your Admin Password, sign in under Admin Duty.';
+  }
+  if (els.savePasswordBtn) {
+    els.savePasswordBtn.textContent =
+      currentUser.activeDuty === 'admin'
+        ? 'Update Admin Password'
+        : 'Update Operational Password';
   }
   els.userTz.textContent = tz;
   els.auditTzLabel.textContent = tz;

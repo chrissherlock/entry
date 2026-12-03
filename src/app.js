@@ -704,7 +704,7 @@ export function createApp(dbOrCatalog) {
   app.post('/api/auth/me/password', requireAuth, (req, res) => {
     const result = auth.changeMyPassword(
       req.user.id,
-      { ...(req.body ?? {}), duty: req.body?.duty || req.user.activeDuty },
+      { ...(req.body ?? {}), duty: req.user.activeDuty },
       getSessionToken(req)
     );
 
