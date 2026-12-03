@@ -240,6 +240,9 @@ function renderSystemsTable() {
           `
           : '';
       const tutItem = `<button type="button" class="sys-menu-item" data-toggle-tutorial="${s.id}" data-next-tutorial="${s.isTutorial ? 'false' : 'true'}">${s.isTutorial ? 'Unmark as Tutorial System' : 'Mark as Tutorial System'}</button>`;
+      const resetTutItem = s.isTutorial
+        ? `<button type="button" class="sys-menu-item" data-reset-tutorial-system="${s.id}" data-system-name="${escapeHtml(s.name)}">Reset Tutorial System</button>`
+        : '';
       const archiveItem = s.isArchived
         ? `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="false">Restore System</button>`
         : `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive System</button>`;
@@ -272,6 +275,7 @@ function renderSystemsTable() {
                   ${defaultItem || cloneItem ? '<div class="sys-menu-divider"></div>' : ''}
                   ${envRow}
                   ${tutItem}
+                  ${resetTutItem}
                   <div class="sys-menu-divider"></div>
                   ${archiveItem}
                   ${deleteItem}
@@ -453,6 +457,34 @@ els.tbody?.addEventListener('click', async (e) => {
       els.cloneMode.value = 'deidentified';
       els.cloneName.value = `${sys.name} (DEV)`;
       els.cloneDialog.showModal();
+    }
+    return;
+  }
+
+  const resetTutBtn = e.target.closest('button[data-reset-tutorial-system]');
+  if (resetTutBtn) {
+    const id = Number(resetTutBtn.dataset.resetTutorialSystem);
+    const name = resetTutBtn.dataset.systemName || 'this tutorial system';
+    if (
+      !window.confirm(
+        `Reset "${name}" back to its initial state? This deletes the tutorial database so you can restart cleanly from Step 0.1. Your other systems will NOT be touched.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await api('/api/catalog/tutorial/reset', {
+        method: 'POST',
+        body: JSON.stringify({ systemId: id }),
+      });
+      const data = await api('/api/catalog/systems');
+      allSystems = data.systems || allSystems;
+      allPipelines = data.pipelines || allPipelines;
+      renderSystemsTable();
+      renderPipelinesPanel();
+      showFeedback(`Reset tutorial system "${name}" back to initial state.`, 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
     }
     return;
   }

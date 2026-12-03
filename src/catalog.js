@@ -2031,11 +2031,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
-  function resetTutorialSystems(actorUsername = 'admin') {
+  function resetTutorialSystems(actorUsername = 'admin', { systemId = null } = {}) {
     const all = listSystems({ includeArchived: true });
-    const tutorials = all.filter(
+    let tutorials = all.filter(
       (s) => s.isTutorial || s.slug === 'tutorial-mazo-resells' || /mazo\s*resells/i.test(s.name)
     );
+    if (systemId !== null && systemId !== undefined && systemId !== '') {
+      const targetId = Number(systemId);
+      tutorials = tutorials.filter((s) => Number(s.id) === targetId);
+      if (!tutorials.length) {
+        throw new LedgerError('Selected system is not a Tutorial System.', 400);
+      }
+    }
     const deletedNames = [];
     for (const sys of tutorials) {
       closeSystemContext(sys.slug);

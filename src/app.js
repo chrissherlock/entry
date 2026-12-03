@@ -855,7 +855,9 @@ export function createApp(dbOrCatalog) {
       );
     }
     const actorName = isCatAdmin ? req.catalogUser.username : req.user.username;
-    const result = catalog.resetTutorialSystems(actorName);
+    const result = catalog.resetTutorialSystems(actorName, {
+      systemId: req.body?.systemId ?? null,
+    });
     if (isTutUser) {
       clearSessionCookie(req, res);
     }
