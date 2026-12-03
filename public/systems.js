@@ -412,7 +412,10 @@ els.resetTutorialsBtn?.addEventListener('click', async () => {
   }
   els.resetTutorialsBtn.disabled = true;
   try {
-    const res = await api('/api/catalog/tutorial/reset', { method: 'POST' });
+    const res = await api('/api/catalog/tutorial/reset', {
+      method: 'POST',
+      body: JSON.stringify({ signOut: false }),
+    });
     const data = await api('/api/catalog/systems');
     allSystems = data.systems || allSystems;
     allPipelines = data.pipelines || allPipelines;

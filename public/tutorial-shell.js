@@ -82,10 +82,14 @@ function showToast(msg, type = 'ok') {
   if (!els.toast) return;
   els.toast.textContent = msg;
   els.toast.className = `tut-toast ${type}`;
+  const scrollWrap = els.toast.closest('.split-left-scroll');
+  if (scrollWrap) {
+    scrollWrap.scrollTo({ top: 0, behavior: 'smooth' });
+  }
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     els.toast.classList.add('hidden');
-  }, 5500);
+  }, 6500);
 }
 
 async function api(url, options = {}) {
@@ -2404,14 +2408,24 @@ els.replayBtn?.addEventListener('click', async () => {
 async function handleFactoryResetTutorialDb() {
   if (
     !window.confirm(
-      'Factory-reset the tutorial system to its initial state? This permanently deletes the tutorial database (Tutorial: Mazo Resells) and restarts from Step 0.1. Your real bookkeeping systems will NOT be touched.'
+      'Factory-reset the tutorial system to its initial state? This permanently deletes the tutorial database (Tutorial: Mazo Resells) and takes you back to Step 0.1. Your real bookkeeping systems will NOT be touched.'
     )
   ) {
     return;
   }
+  const origLabel = els.factoryResetBtn?.textContent || 'Factory Reset DB';
+  if (els.factoryResetBtn) {
+    els.factoryResetBtn.disabled = true;
+    els.factoryResetBtn.textContent = 'Resetting…';
+  }
   try {
-    const res = await api('/api/catalog/tutorial/reset', { method: 'POST' });
+    const res = await api('/api/catalog/tutorial/reset', {
+      method: 'POST',
+      body: JSON.stringify({ signOut: true }),
+    });
     sessionStorage.removeItem('entry_tut_awaiting_matthew');
+    currentUser = null;
+    authMode = null;
     activeSubStepKey = '';
     activeSubStepIndex = 0;
     tutorial = null;
@@ -2421,16 +2435,20 @@ async function handleFactoryResetTutorialDb() {
     highlightedAccountIds = [];
     manualValidationErrors = [];
     setupValidationErrors = [];
-    navigateFrame(res.signedOut ? '/' : '/systems/new');
+    navigateFrame('/');
     await refreshAuthAndTutorial();
-    showToast(
-      res.signedOut
-        ? 'Tutorial database deleted and reset to Step 0.1! Sign in as Catalog Admin to start fresh.'
-        : 'Tutorial database deleted and reset to initial state! Create a fresh Mazo Resells database in Step 0.2.',
-      'ok'
-    );
+    const deletedInfo =
+      res.deletedCount > 0
+        ? `Deleted ${res.deletedCount} tutorial database${res.deletedCount === 1 ? '' : 's'} (${(res.deletedNames || []).join(', ')}) and reset to Step 0.1!`
+        : 'Tutorial reset to Step 0.1! Sign in as Catalog Admin on the right to begin.';
+    showToast(deletedInfo, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
+  } finally {
+    if (els.factoryResetBtn) {
+      els.factoryResetBtn.disabled = false;
+      els.factoryResetBtn.textContent = origLabel;
+    }
   }
 }
 

@@ -850,13 +850,14 @@ export function createApp(dbOrCatalog) {
       throw new LedgerError('Tutorial database factory reset requires Database-Per-System mode.', 400);
     }
     const isCatAdmin = req.sessionMode === 'catalog' && Boolean(req.catalogUser);
+    const activeSys = req.system || req.activeSystem || null;
     const isTutUser =
       req.sessionMode === 'system' &&
       Boolean(req.user) &&
       Boolean(
-        req.activeSystem?.isTutorial ||
-          req.activeSystem?.slug === 'tutorial-mazo-resells' ||
-          /mazo\s*resells/i.test(String(req.activeSystem?.name || ''))
+        activeSys?.isTutorial ||
+          activeSys?.slug === 'tutorial-mazo-resells' ||
+          /mazo\s*resells/i.test(String(activeSys?.name || ''))
       );
     if (!isCatAdmin && !isTutUser) {
       throw new LedgerError(
@@ -868,12 +869,16 @@ export function createApp(dbOrCatalog) {
     const result = catalog.resetTutorialSystems(actorName, {
       systemId: req.body?.systemId ?? null,
     });
-    if (isTutUser) {
+    const shouldSignOut = isTutUser || req.body?.signOut === true;
+    if (shouldSignOut) {
+      if (isCatAdmin && req.rawSessionToken) {
+        catalog.logoutCatalogAdmin(req.rawSessionToken);
+      }
       clearSessionCookie(req, res);
     }
     res.json({
       ...result,
-      signedOut: isTutUser,
+      signedOut: shouldSignOut,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
     });
   });
