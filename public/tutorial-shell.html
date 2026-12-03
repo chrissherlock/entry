@@ -157,25 +157,8 @@
       <aside class="split-left" id="split-left" aria-label="Interactive Tutorial: Mazo Resells">
         <div class="split-left-head">
           <div class="split-left-top">
-            <span class="tutorial-badge-tag">Interactive Tutorial</span>
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
-              <button
-                type="button"
-                class="btn-danger-sm"
-                id="tut-factory-reset-btn"
-                title="Delete the tutorial database and restart from Step 0.1"
-              >
-                Factory Reset DB
-              </button>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                id="tut-spotlight-toggle-btn"
-                aria-pressed="true"
-                title="Toggle red spotlight circle guide"
-              >
-                Spotlight: On
-              </button>
+            <span class="tutorial-badge-tag" style="white-space: nowrap;">Tutorial</span>
+            <div style="display: flex; align-items: center; gap: 6px;">
               <button
                 type="button"
                 class="icon-btn"
@@ -183,35 +166,63 @@
                 aria-label="Switch to Dark Mode"
                 title="Switch to Dark Mode"
               ></button>
-              <a href="/" class="btn btn-ghost btn-sm" id="tut-exit-full-btn">Exit Tutorial</a>
+              <details class="sys-manage-menu" id="tut-options-menu">
+                <summary class="btn btn-ghost btn-sm" aria-label="Tutorial options">Options &#9662;</summary>
+                <div class="sys-manage-panel" role="menu" style="min-width: 245px;">
+                  <button
+                    type="button"
+                    class="sys-menu-item"
+                    id="tut-spotlight-toggle-btn"
+                    aria-pressed="true"
+                    title="Toggle red spotlight circle guide"
+                  >
+                    Spotlight: On
+                  </button>
+                  <div id="tut-controls-bar">
+                    <div class="sys-menu-divider"></div>
+                    <div class="sys-menu-env-row" style="padding: 6px 10px;">
+                      <select id="tut-replay-month" class="tut-mini-select" aria-label="Replay from month" style="flex: 1;">
+                        <option value="1">M1 (Jul)</option>
+                        <option value="2">M2 (Aug)</option>
+                        <option value="3">M3 (Sep)</option>
+                        <option value="4">M4 (Oct)</option>
+                        <option value="5">M5 (Nov)</option>
+                        <option value="6">M6 (Dec)</option>
+                        <option value="7">M7 (Jan)</option>
+                        <option value="8">M8 (Feb)</option>
+                        <option value="9">M9 (Mar)</option>
+                        <option value="10">M10 (Apr)</option>
+                        <option value="11">M11 (May)</option>
+                        <option value="12">M12 (Jun)</option>
+                      </select>
+                      <button type="button" class="btn btn-ghost btn-sm" id="tut-replay-btn" style="min-height: 34px; padding: 4px 10px;">Replay</button>
+                    </div>
+                    <button type="button" class="sys-menu-item" id="tut-reset-btn" title="Reset transactions &amp; progress inside this tutorial database">
+                      Reset Progress (Keep DB)
+                    </button>
+                  </div>
+                  <div class="sys-menu-divider"></div>
+                  <button
+                    type="button"
+                    class="sys-menu-item sys-menu-item-danger"
+                    id="tut-factory-reset-btn"
+                    title="Delete the tutorial database, sign out, and restart from Step 0.1"
+                  >
+                    Factory Reset DB (Step 0.1)
+                  </button>
+                </div>
+              </details>
+              <a href="/" class="btn btn-ghost btn-sm" id="tut-exit-full-btn">Exit</a>
             </div>
           </div>
-          <h1 class="split-left-title" id="tut-course-title">Mazo Resells — Year 1 (AUD)</h1>
+          <h1 class="split-left-title" id="tut-course-title" style="margin-top: 6px;">Mazo Resells — Year 1 (AUD)</h1>
           <select id="tut-course-select" class="tut-mini-select hidden" aria-label="Select tutorial" style="margin-top: 6px; width: 100%;"></select>
-          <div class="split-left-meta">
+          <div class="split-left-meta" style="margin-top: 4px;">
             <span id="tut-progress-text" class="code muted">Setup · 0 / 50 steps</span>
             <div id="tut-badges-strip" class="tut-badges-strip"></div>
           </div>
-          <div class="tut-progress-bar-track" style="margin: 8px 0 0 0;">
+          <div class="tut-progress-bar-track" style="margin: 6px 0 0 0;">
             <div id="tut-progress-bar-fill" class="tut-progress-bar-fill" style="width: 0%;"></div>
-          </div>
-          <div class="split-left-controls" id="tut-controls-bar">
-            <select id="tut-replay-month" class="tut-mini-select" aria-label="Replay from month">
-              <option value="1">M1 (Jul)</option>
-              <option value="2">M2 (Aug)</option>
-              <option value="3">M3 (Sep)</option>
-              <option value="4">M4 (Oct)</option>
-              <option value="5">M5 (Nov)</option>
-              <option value="6">M6 (Dec)</option>
-              <option value="7">M7 (Jan)</option>
-              <option value="8">M8 (Feb)</option>
-              <option value="9">M9 (Mar)</option>
-              <option value="10">M10 (Apr)</option>
-              <option value="11">M11 (May)</option>
-              <option value="12">M12 (Jun)</option>
-            </select>
-            <button type="button" class="btn btn-ghost btn-sm" id="tut-replay-btn">Replay</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="tut-reset-btn" title="Reset transactions & progress inside this tutorial database">Reset Progress</button>
           </div>
         </div>
 

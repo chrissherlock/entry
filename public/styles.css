@@ -4384,6 +4384,29 @@ p,
   color: var(--muted);
 }
 
+/* Compact, non-crowded Tutorial Left Pane Header & Single-Row Month Stepper */
+.split-left-head {
+  padding: 10px 14px !important;
+}
+
+.split-left-title {
+  font-size: 16px !important;
+  line-height: 1.25 !important;
+}
+
+.tut-month-stepper {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  gap: 5px !important;
+  padding: 4px 2px 8px 2px !important;
+  scrollbar-width: thin;
+}
+
+.tut-month-stepper > * {
+  flex: 0 0 auto;
+}
+
 /* ==========================================================================
    Interactive Tutorial — Visual Auto-Fill Callout, Field Highlights & Dropdown
    ========================================================================== */

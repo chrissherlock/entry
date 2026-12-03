@@ -2459,7 +2459,23 @@ async function handleFactoryResetTutorialDb() {
   }
 }
 
-els.factoryResetBtn?.addEventListener('click', handleFactoryResetTutorialDb);
+els.factoryResetBtn?.addEventListener('click', () => {
+  document.getElementById('tut-options-menu')?.removeAttribute('open');
+  handleFactoryResetTutorialDb();
+});
+
+// Close Options ▾ menu when clicking outside or pressing Escape
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('tut-options-menu');
+  if (menu?.open && !menu.contains(e.target)) {
+    menu.removeAttribute('open');
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    document.getElementById('tut-options-menu')?.removeAttribute('open');
+  }
+});
 
 els.resetBtn?.addEventListener('click', async () => {
   if (
