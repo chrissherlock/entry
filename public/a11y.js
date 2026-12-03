@@ -176,6 +176,10 @@ export function initKeyboardSplitResizer(resizerEl, leftPaneEl, { min = 340, max
 let spotlightEl = null;
 let spotlightTarget = null;
 let spotlightRetryTimer = null;
+let spotlightArriveTimer = null;
+let spotlightInitializedPos = false;
+
+const SPOTLIGHT_POS_KEY = 'entry.tutSpotlightPos';
 
 function ensureSpotlightEl() {
   if (spotlightEl || typeof document === 'undefined' || !document.body) return spotlightEl;
@@ -183,19 +187,43 @@ function ensureSpotlightEl() {
   spotlightEl.id = 'tutorial-spotlight-ring';
   spotlightEl.className = 'tutorial-spotlight-ring';
   spotlightEl.setAttribute('aria-hidden', 'true');
+  const glow = document.createElement('div');
+  glow.className = 'tutorial-spotlight-glow';
+  spotlightEl.appendChild(glow);
   document.body.appendChild(spotlightEl);
+
+  // Start from last saved coordinates so the circle glides smoothly even across page navigations
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SPOTLIGHT_POS_KEY) || 'null');
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      spotlightEl.style.transition = 'none';
+      spotlightEl.style.transform = `translate3d(${Math.round(saved.x)}px, ${Math.round(saved.y)}px, 0)`;
+      if (Number.isFinite(saved.d)) {
+        spotlightEl.style.width = `${Math.round(saved.d)}px`;
+        spotlightEl.style.height = `${Math.round(saved.d)}px`;
+      }
+      void spotlightEl.offsetWidth;
+      spotlightEl.style.transition = '';
+      spotlightInitializedPos = true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   return spotlightEl;
 }
 
-function positionSpotlightOnTarget(el, { scroll = false } = {}) {
+function positionSpotlightOnTarget(el, { scroll = false, glide = true } = {}) {
   const ring = ensureSpotlightEl();
   if (!ring || !el || !document.body.contains(el)) {
-    if (ring) ring.classList.remove('is-visible');
+    if (ring) {
+      ring.classList.remove('is-visible', 'is-pulsing');
+    }
     return false;
   }
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) {
-    ring.classList.remove('is-visible');
+    ring.classList.remove('is-visible', 'is-pulsing');
     return false;
   }
   if (scroll) {
@@ -206,14 +234,65 @@ function positionSpotlightOnTarget(el, { scroll = false } = {}) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }
+
   const r = el.getBoundingClientRect();
   const diameter = Math.round(Math.max(58, Math.min(Math.max(r.width, r.height) + 18, 132)));
-  const cx = r.left + r.width / 2 - diameter / 2;
-  const cy = r.top + r.height / 2 - diameter / 2;
+  const cx = Math.round(r.left + r.width / 2 - diameter / 2);
+  const cy = Math.round(r.top + r.height / 2 - diameter / 2);
+
+  if (!spotlightInitializedPos) {
+    // Seed initial glide origin near top-left of viewport so first appearance glides visibly
+    ring.style.transition = 'none';
+    ring.style.transform = `translate3d(24px, 24px, 0)`;
+    void ring.offsetWidth;
+    ring.style.transition = '';
+    spotlightInitializedPos = true;
+  }
+
+  if (spotlightArriveTimer) {
+    clearTimeout(spotlightArriveTimer);
+    spotlightArriveTimer = null;
+  }
+
+  if (glide) {
+    // Pause pulsing while gliding across the screen; start pulsing once it arrives
+    ring.classList.remove('is-pulsing');
+    const onArrive = () => {
+      ring.removeEventListener('transitionend', onTransitionEnd);
+      if (spotlightArriveTimer) {
+        clearTimeout(spotlightArriveTimer);
+        spotlightArriveTimer = null;
+      }
+      if (ring.classList.contains('is-visible')) {
+        ring.classList.add('is-pulsing');
+      }
+    };
+    const onTransitionEnd = (ev) => {
+      if (ev.target === ring && ev.propertyName === 'transform') {
+        onArrive();
+      }
+    };
+    ring.addEventListener('transitionend', onTransitionEnd);
+    spotlightArriveTimer = setTimeout(onArrive, 700);
+  } else {
+    ring.style.transition = 'none';
+  }
+
   ring.style.width = `${diameter}px`;
   ring.style.height = `${diameter}px`;
-  ring.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0)`;
+  ring.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
   ring.classList.add('is-visible');
+
+  if (!glide) {
+    void ring.offsetWidth;
+    ring.style.transition = '';
+  }
+
+  try {
+    sessionStorage.setItem(SPOTLIGHT_POS_KEY, JSON.stringify({ x: cx, y: cy, d: diameter }));
+  } catch {
+    // ignore storage errors
+  }
   return true;
 }
 
@@ -239,7 +318,7 @@ function initTutorialSpotlightListener() {
 
   const reposition = () => {
     if (spotlightTarget) {
-      positionSpotlightOnTarget(spotlightTarget, { scroll: false });
+      positionSpotlightOnTarget(spotlightTarget, { scroll: false, glide: false });
     }
   };
   window.addEventListener('scroll', reposition, true);
@@ -258,7 +337,7 @@ function initTutorialSpotlightListener() {
     const selectors = msg.selectors || (msg.selector ? [msg.selector] : []);
     if (!selectors.length) {
       spotlightTarget = null;
-      if (spotlightEl) spotlightEl.classList.remove('is-visible');
+      if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
       return;
     }
 
@@ -267,7 +346,7 @@ function initTutorialSpotlightListener() {
       const el = findVisibleSelector(selectors);
       if (el) {
         spotlightTarget = el;
-        positionSpotlightOnTarget(el, { scroll: true });
+        positionSpotlightOnTarget(el, { scroll: true, glide: true });
         return;
       }
       attempts += 1;
@@ -275,7 +354,7 @@ function initTutorialSpotlightListener() {
         spotlightRetryTimer = setTimeout(tryAttach, 250);
       } else {
         spotlightTarget = null;
-        if (spotlightEl) spotlightEl.classList.remove('is-visible');
+        if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
       }
     };
     tryAttach();
