@@ -174,16 +174,28 @@ function renderSystemsTable() {
 
   if (!filtered.length) {
     els.tbody.innerHTML =
-      '<tr><td colspan="6" class="empty-state">No matching bookkeeping systems found.</td></tr>';
+      '<tr><td colspan="4" class="empty-state">No matching bookkeeping systems found.</td></tr>';
     return;
   }
+
+  const formatShortFyDate = (iso) => {
+    if (!iso) return '';
+    const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return formatDateInZone(iso, catalogSettings);
+    return new Intl.DateTimeFormat('en-AU', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(d);
+  };
 
   els.tbody.innerHTML = filtered
     .map((s) => {
       const fy =
         s.fiscalYearStart && s.fiscalYearEnd
-          ? `${formatDateInZone(s.fiscalYearStart, catalogSettings)} – ${formatDateInZone(s.fiscalYearEnd, catalogSettings)}`
-          : '—';
+          ? `${formatShortFyDate(s.fiscalYearStart)} – ${formatShortFyDate(s.fiscalYearEnd)}`
+          : 'No fiscal year set';
       const statusBadge = s.isArchived
         ? '<span class="badge badge-liability">Archived</span>'
         : '<span class="badge badge-income">Active</span>';
@@ -201,45 +213,71 @@ function renderSystemsTable() {
       const userCount = Number(s.userCount || 0);
       const cannotArchive = !s.isArchived && activeCount <= 1;
       const cannotDelete = totalCount <= 1 || (!s.isArchived && activeCount <= 1);
+      const methodLabel =
+        (s.accountingMethod || 'accrual').charAt(0).toUpperCase() +
+        (s.accountingMethod || 'accrual').slice(1);
 
-      const envSelect = !s.isArchived && !s.isTutorial
-        ? `<select class="btn btn-ghost btn-sm" data-env-select="${s.id}" aria-label="Environment for ${escapeHtml(s.name)}" style="padding: 4px 6px; min-height: 32px;">
-            <option value="prod" ${s.environment === 'prod' ? 'selected' : ''}>PROD</option>
-            <option value="test" ${s.environment === 'test' ? 'selected' : ''}>TEST</option>
-            <option value="dev" ${s.environment === 'dev' ? 'selected' : ''}>DEV</option>
-          </select>`
+      const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup</a>`;
+
+      const defaultItem =
+        !s.isArchived && !s.isDefault
+          ? `<button type="button" class="sys-menu-item" data-set-default="${s.id}">&#9733; Set as Default System</button>`
+          : '';
+      const cloneItem = !s.isArchived
+        ? `<button type="button" class="sys-menu-item" data-open-clone="${s.id}">Clone for DEV / TEST&hellip;</button>`
         : '';
-      const defaultBtn = !s.isArchived && !s.isDefault
-        ? `<button type="button" class="btn btn-ghost btn-sm" data-set-default="${s.id}" title="Set as default system in Sign-In dropdown">Set Default</button>`
-        : '';
-      const cloneBtn = !s.isArchived
-        ? `<button type="button" class="btn btn-ghost btn-sm" data-open-clone="${s.id}" title="Clone this system for DEV or TEST (with PII de-identification)">Clone&hellip;</button>`
-        : '';
-      const tutToggleBtn = `<button type="button" class="btn btn-ghost btn-sm" data-toggle-tutorial="${s.id}" data-next-tutorial="${s.isTutorial ? 'false' : 'true'}" title="${s.isTutorial ? 'Unmark as Tutorial System' : 'Mark as Tutorial System'}">${s.isTutorial ? 'Unmark Tutorial' : 'Mark Tutorial'}</button>`;
-      const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup (.zip)</a>`;
-      const archiveBtn = s.isArchived
-        ? `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="false">Restore</button>`
-        : `<button type="button" class="btn btn-ghost btn-sm" data-archive-system="${s.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive</button>`;
-      const deleteBtn = `<button type="button" class="btn-danger-sm" data-delete-system="${s.id}" data-system-name="${escapeHtml(s.name)}" data-db-file="${escapeHtml(s.dbFilename)}" data-entry-count="${entryCount}" ${cannotDelete ? 'disabled title="At least one active system must remain"' : ''}>Delete</button>`;
+      const envRow =
+        !s.isArchived && !s.isTutorial
+          ? `
+            <div class="sys-menu-env-row">
+              <label for="env-sel-${s.id}">Environment</label>
+              <select id="env-sel-${s.id}" data-env-select="${s.id}" aria-label="Environment for ${escapeHtml(s.name)}">
+                <option value="prod" ${s.environment === 'prod' ? 'selected' : ''}>PROD (Live)</option>
+                <option value="test" ${s.environment === 'test' ? 'selected' : ''}>TEST (UAT)</option>
+                <option value="dev" ${s.environment === 'dev' ? 'selected' : ''}>DEV (Sandbox)</option>
+              </select>
+            </div>
+          `
+          : '';
+      const tutItem = `<button type="button" class="sys-menu-item" data-toggle-tutorial="${s.id}" data-next-tutorial="${s.isTutorial ? 'false' : 'true'}">${s.isTutorial ? 'Unmark as Tutorial System' : 'Mark as Tutorial System'}</button>`;
+      const archiveItem = s.isArchived
+        ? `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="false">Restore System</button>`
+        : `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive System</button>`;
+      const deleteItem = `<button type="button" class="sys-menu-item sys-menu-item-danger" data-delete-system="${s.id}" data-system-name="${escapeHtml(s.name)}" data-db-file="${escapeHtml(s.dbFilename)}" data-entry-count="${entryCount}" ${cannotDelete ? 'disabled title="At least one active system must remain"' : ''}>Delete System&hellip;</button>`;
 
       return `
         <tr class="${s.isArchived ? 'row-disabled' : ''}">
           <td>
-            <strong>${escapeHtml(s.name)}</strong> ${envPill}${defaultTag}${pipeTag}
-            <div class="user-cell-username">${userCount} user${userCount === 1 ? '' : 's'} · ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'}</div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <strong>${escapeHtml(s.name)}</strong>
+              ${envPill}${defaultTag}${pipeTag}
+            </div>
+            <div class="user-cell-username">
+              <span class="code">${escapeHtml(s.dbFilename)}</span> (${escapeHtml(formatBytes(s.dbSizeBytes))}) &middot; ${userCount} user${userCount === 1 ? '' : 's'} &middot; ${entryCount} ${entryCount === 1 ? 'entry' : 'entries'}
+            </div>
           </td>
-          <td>
-            <div class="code">${escapeHtml(s.dbFilename)}</div>
-            <div class="user-cell-username">${escapeHtml(formatBytes(s.dbSizeBytes))}</div>
+          <td style="white-space: nowrap;">
+            <div><span class="code">${escapeHtml(s.currency || 'AUD')}</span> <span class="muted">&middot; ${escapeHtml(methodLabel)}</span></div>
+            <div class="user-cell-username code">${escapeHtml(fy)}</div>
           </td>
-          <td>
-            <span class="code">${escapeHtml(s.currency || 'AUD')}</span>
-            <span class="muted">· ${escapeHtml(s.accountingMethod || 'accrual')}</span>
-          </td>
-          <td class="code">${escapeHtml(fy)}</td>
           <td>${statusBadge}</td>
-          <td class="num">
-            <div class="row-actions">${envSelect}${defaultBtn}${cloneBtn}${tutToggleBtn}${backupLink}${archiveBtn}${deleteBtn}</div>
+          <td class="num" style="white-space: nowrap;">
+            <div class="row-actions" style="justify-content: flex-end;">
+              ${backupLink}
+              <details class="sys-manage-menu">
+                <summary class="btn btn-ghost btn-sm">Manage &#9662;</summary>
+                <div class="sys-manage-panel" role="menu">
+                  ${defaultItem}
+                  ${cloneItem}
+                  ${defaultItem || cloneItem ? '<div class="sys-menu-divider"></div>' : ''}
+                  ${envRow}
+                  ${tutItem}
+                  <div class="sys-menu-divider"></div>
+                  ${archiveItem}
+                  ${deleteItem}
+                </div>
+              </details>
+            </div>
           </td>
         </tr>
       `;
@@ -382,6 +420,11 @@ els.tbody?.addEventListener('change', async (e) => {
 });
 
 els.tbody?.addEventListener('click', async (e) => {
+  const clickedMenuBtn = e.target.closest('.sys-menu-item');
+  if (clickedMenuBtn) {
+    clickedMenuBtn.closest('details.sys-manage-menu')?.removeAttribute('open');
+  }
+
   const defBtn = e.target.closest('button[data-set-default]');
   if (defBtn) {
     const id = Number(defBtn.dataset.setDefault);
@@ -1048,6 +1091,22 @@ async function bootstrap() {
     showFeedback(err.message, 'err');
   }
 }
+
+// Close Manage ▾ menus when clicking outside or pressing Escape (and keep only one open at a time)
+document.addEventListener('click', (e) => {
+  const insideMenu = e.target.closest('details.sys-manage-menu');
+  for (const menu of document.querySelectorAll('details.sys-manage-menu[open]')) {
+    if (menu !== insideMenu) menu.removeAttribute('open');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    for (const menu of document.querySelectorAll('details.sys-manage-menu[open]')) {
+      menu.removeAttribute('open');
+    }
+  }
+});
 
 initA11y();
 initTheme();
