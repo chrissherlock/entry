@@ -1182,6 +1182,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
+  function resetTutorialSystems(actorUsername = 'admin') {
+    const all = listSystems({ includeArchived: true });
+    const tutorials = all.filter(
+      (s) => s.isTutorial || s.slug === 'tutorial-mazo-resells' || /mazo\s*resells/i.test(s.name)
+    );
+    const deletedNames = [];
+    for (const sys of tutorials) {
+      closeSystemContext(sys.slug);
+      const { dbPath } = getSystemPaths(sys);
+      fs.rmSync(dbPath, { force: true });
+      fs.rmSync(`${dbPath}-wal`, { force: true });
+      fs.rmSync(`${dbPath}-shm`, { force: true });
+      fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
+      catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
+      recordCatalogAudit(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
+        dbFilename: sys.dbFilename,
+      });
+      deletedNames.push(sys.name);
+    }
+    return { ok: true, deletedCount: deletedNames.length, deletedNames };
+  }
+
   function backupSystemDatabase(id, actorUsername = 'admin') {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
@@ -1490,6 +1512,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     createSystem,
     setSystemArchived,
     deleteSystem,
+    resetTutorialSystems,
     backupSystemDatabase,
     restoreSystemFromZip,
     closeAll,

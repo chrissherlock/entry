@@ -660,6 +660,37 @@ export function createApp(dbOrCatalog) {
     });
   });
 
+  app.post('/api/catalog/tutorial/reset', (req, res) => {
+    if (!isMultiDb) {
+      throw new LedgerError('Tutorial database factory reset requires Database-Per-System mode.', 400);
+    }
+    const isCatAdmin = req.sessionMode === 'catalog' && Boolean(req.catalogUser);
+    const isTutUser =
+      req.sessionMode === 'system' &&
+      Boolean(req.user) &&
+      Boolean(
+        req.activeSystem?.isTutorial ||
+          req.activeSystem?.slug === 'tutorial-mazo-resells' ||
+          /mazo\s*resells/i.test(String(req.activeSystem?.name || ''))
+      );
+    if (!isCatAdmin && !isTutUser) {
+      throw new LedgerError(
+        'Sign in as Catalog Administrator or inside the Tutorial database to reset the tutorial system.',
+        403
+      );
+    }
+    const actorName = isCatAdmin ? req.catalogUser.username : req.user.username;
+    const result = catalog.resetTutorialSystems(actorName);
+    if (isTutUser) {
+      clearSessionCookie(req, res);
+    }
+    res.json({
+      ...result,
+      signedOut: isTutUser,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+    });
+  });
+
   app.patch('/api/auth/me/regional', requireAuth, (req, res) => {
     const { user, changes } = auth.updateUserRegionalSettingsWithDiff(req.user.id, req.body ?? {});
 

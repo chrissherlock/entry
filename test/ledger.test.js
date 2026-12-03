@@ -6333,3 +6333,35 @@ MONTH 1 "Opening" (Jul 2026) quarter=1
   assert.deepEqual(roundTripped.setupSteps[0].instructionSteps, parsed.setupSteps[0].instructionSteps);
   assert.deepEqual(roundTripped.steps[0].instructionSteps, parsed.steps[0].instructionSteps);
 });
+
+test('Catalog resetTutorialSystems deletes only tutorial databases and preserves real business systems', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-'));
+  const catalog = createCatalog(tmpDir);
+  try {
+    const realSys = catalog.createSystem({
+      name: 'My Real Business',
+      currency: 'AUD',
+      accountingMethod: 'accrual',
+    });
+    const tutSys = catalog.createSystem({
+      name: 'Tutorial: Mazo Resells (Year 1)',
+      currency: 'AUD',
+      accountingMethod: 'accrual',
+      isTutorial: true,
+    });
+    assert.ok(catalog.getSystemById(realSys.id));
+    assert.ok(catalog.getSystemById(tutSys.id));
+
+    const res = catalog.resetTutorialSystems('admin');
+    assert.equal(res.ok, true);
+    assert.equal(res.deletedCount, 1);
+    assert.deepEqual(res.deletedNames, ['Tutorial: Mazo Resells (Year 1)']);
+
+    // Tutorial DB is completely gone; real business DB is untouched
+    assert.equal(catalog.getSystemById(tutSys.id), null);
+    assert.ok(catalog.getSystemById(realSys.id));
+  } finally {
+    catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

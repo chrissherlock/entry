@@ -16,6 +16,7 @@ const els = {
   replayMonth: document.getElementById('tut-replay-month'),
   replayBtn: document.getElementById('tut-replay-btn'),
   resetBtn: document.getElementById('tut-reset-btn'),
+  factoryResetBtn: document.getElementById('tut-factory-reset-btn'),
   toast: document.getElementById('tut-toast'),
   monthStepper: document.getElementById('tut-month-stepper'),
   affectedStrip: document.getElementById('tut-affected-strip'),
@@ -1709,6 +1710,9 @@ async function refreshAuthAndTutorial() {
           <button type="button" class="btn btn-ghost btn-sm" id="tut-check-signin-btn">
             I Signed In — Check Now
           </button>
+          <button type="button" class="btn-danger-sm" id="tut-catalog-factory-reset-btn">
+            Reset Tutorial DB to Initial State
+          </button>
         </div>
       `;
       document.getElementById('tut-catalog-signout-btn')?.addEventListener('click', async () => {
@@ -1721,6 +1725,9 @@ async function refreshAuthAndTutorial() {
         }
       });
       document.getElementById('tut-check-signin-btn')?.addEventListener('click', () => refreshAuthAndTutorial());
+      document.getElementById('tut-catalog-factory-reset-btn')?.addEventListener('click', () =>
+        handleFactoryResetTutorialDb()
+      );
       syncTutorialSpotlight();
       return;
     }
@@ -2188,6 +2195,41 @@ els.replayBtn?.addEventListener('click', async () => {
     showToast(err.message, 'err');
   }
 });
+
+async function handleFactoryResetTutorialDb() {
+  if (
+    !window.confirm(
+      'Factory-reset the tutorial system to its initial state? This permanently deletes the tutorial database (Tutorial: Mazo Resells) and restarts from Step 0.1. Your real bookkeeping systems will NOT be touched.'
+    )
+  ) {
+    return;
+  }
+  try {
+    const res = await api('/api/catalog/tutorial/reset', { method: 'POST' });
+    sessionStorage.removeItem('entry_tut_awaiting_matthew');
+    activeSubStepKey = '';
+    activeSubStepIndex = 0;
+    tutorial = null;
+    existingMazoSystem = null;
+    viewingPhase = 'setup';
+    actionMode = 'auto';
+    highlightedAccountIds = [];
+    manualValidationErrors = [];
+    setupValidationErrors = [];
+    navigateFrame(res.signedOut ? '/' : '/systems/new');
+    await refreshAuthAndTutorial();
+    showToast(
+      res.signedOut
+        ? 'Tutorial database deleted and reset to Step 0.1! Sign in as Catalog Admin to start fresh.'
+        : 'Tutorial database deleted and reset to initial state! Create a fresh Mazo Resells database in Step 0.2.',
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+els.factoryResetBtn?.addEventListener('click', handleFactoryResetTutorialDb);
 
 els.resetBtn?.addEventListener('click', async () => {
   if (
