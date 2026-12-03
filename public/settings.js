@@ -1051,7 +1051,7 @@ function renderHeaderAndRoleAccess() {
   const canUsers = hasPerm('users.manage');
   const canRoles = hasPerm('roles.manage');
   const canAudit = hasPerm('audit.view');
-  els.adminCogIndicator.classList.toggle('hidden', !hasAnySettingsAreaAccess());
+  els.adminCogIndicator?.classList.toggle('hidden', !hasAnySettingsAreaAccess());
   els.backToLedgerBtn?.classList.toggle('hidden', !hasPerm('ledger.view'));
   els.tabBtnSystem.classList.toggle('hidden', !canSystem);
   els.tabBtnUsers.classList.toggle('hidden', !canUsers);
