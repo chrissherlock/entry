@@ -22,6 +22,15 @@ const PREDEFINED_ROLE_CATEGORY = new Map(PREDEFINED_ROLES.map((r) => [r.key, r.c
 const ADMIN_ROLE_KEYS = new Set(
   PREDEFINED_ROLES.filter((r) => r.category === 'administration').map((r) => r.key)
 );
+const ADMIN_DUTY_PERMISSIONS = new Set([
+  'users.manage',
+  'roles.manage',
+  'settings.system',
+  'systems.create',
+  'systems.delete',
+  'audit.view',
+]);
+const ADMIN_ONLY_PERMISSIONS = new Set(['users.manage', 'roles.manage', 'settings.system']);
 
 function parseRolePermissions(jsonStr) {
   try {
@@ -233,7 +242,10 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
   const effectiveAdminRole =
     explicitAdminRole || (ADMIN_ROLE_KEYS.has(operationalRole) ? operationalRole : null);
   const hasAdminDuty = Boolean(effectiveAdminRole);
-  const hasOperationalDuty = !ADMIN_ROLE_KEYS.has(operationalRole) || operationalRole === 'admin';
+  const isDedicatedMasterAdmin =
+    ADMIN_ROLE_KEYS.has(operationalRole) && Boolean(explicitAdminRole) && Boolean(row.hasSeparateAdminPassword);
+  const hasOperationalDuty =
+    !isDedicatedMasterAdmin && (!ADMIN_ROLE_KEYS.has(operationalRole) || operationalRole === 'admin');
 
   const rawDuty = activeDutyOverride || row.activeDuty || null;
   const activeDuty =
@@ -258,7 +270,18 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
       ? Boolean(row.roleIsSystem)
       : true;
   const permsJson = usingExplicitAdmin ? row.adminRolePermissionsJson : row.rolePermissionsJson;
-  const permissions = permsJson ? parseRolePermissions(permsJson) : [];
+  let permissions = permsJson ? parseRolePermissions(permsJson) : [];
+
+  // Strict Separation of Duties enforcement per active duty session:
+  // - Admin Duty sessions can NEVER perform operational bookkeeping tasks (posting, voiding, cash, AP/AR, payroll, etc.)
+  // - Operational Duty sessions (non-break-glass) can NEVER manage users, roles, or system settings
+  if (rawDuty === 'admin' || (activeDuty === 'admin' && isDedicatedMasterAdmin)) {
+    if (roleKey !== 'compliance_officer') {
+      permissions = permissions.filter((p) => ADMIN_DUTY_PERMISSIONS.has(p));
+    }
+  } else if (rawDuty === 'operator' && operationalRole !== 'admin') {
+    permissions = permissions.filter((p) => !ADMIN_ONLY_PERMISSIONS.has(p));
+  }
   const allSystemsAccess =
     roleKey === 'admin' || activeDuty === 'admin'
       ? true
@@ -1002,7 +1025,10 @@ export function createAuth(db) {
     }
 
     const hasAdminDuty = Boolean(row.adminRole) || ADMIN_ROLE_KEYS.has(row.role);
-    const hasOperationalDuty = !ADMIN_ROLE_KEYS.has(row.role) || row.role === 'admin';
+    const isDedicatedMasterAdmin =
+      ADMIN_ROLE_KEYS.has(row.role) && Boolean(row.adminRole) && Boolean(row.adminPasswordHash);
+    const hasOperationalDuty =
+      !isDedicatedMasterAdmin && (!ADMIN_ROLE_KEYS.has(row.role) || row.role === 'admin');
     const rawDuty = typeof duty === 'string' ? duty.trim().toLowerCase() : '';
     let activeDuty;
     if (rawDuty === 'admin') {

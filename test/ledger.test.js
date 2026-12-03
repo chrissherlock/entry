@@ -6184,6 +6184,44 @@ test('Catalog createSystem configures a Master System Administrator with explici
         }),
       (err) => err instanceof LedgerError && err.status === 403
     );
+
+    // Master Super Admin (role: 'admin') under Admin Duty also has ZERO operational bookkeeping permissions
+    const sys2 = catalog.createSystem({
+      name: 'Sherlock Super Admin Test',
+      currency: 'AUD',
+      accountingMethod: 'accrual',
+      initialAdmin: {
+        username: 'matthew',
+        givenName: 'Matthew',
+        familyName: 'Sherlock',
+        password: 'SuperAdminPass99!',
+        adminRole: 'admin',
+      },
+    });
+    const ctx2 = catalog.getSystemContext(sys2.slug);
+    const superAdminLogin = ctx2.auth.login({
+      username: 'matthew',
+      password: 'SuperAdminPass99!',
+      duty: 'admin',
+    });
+    assert.equal(superAdminLogin.user.activeDuty, 'admin');
+    assert.equal(superAdminLogin.user.permissions.includes('users.manage'), true);
+    assert.equal(superAdminLogin.user.permissions.includes('roles.manage'), true);
+    assert.equal(superAdminLogin.user.permissions.includes('settings.system'), true);
+    assert.equal(superAdminLogin.user.permissions.includes('audit.view'), true);
+    assert.equal(superAdminLogin.user.permissions.includes('ledger.view'), false);
+    assert.equal(superAdminLogin.user.permissions.includes('journal.create'), false);
+    assert.equal(superAdminLogin.user.permissions.includes('journal.void'), false);
+    assert.equal(superAdminLogin.user.permissions.includes('accounts.manage'), false);
+    assert.throws(
+      () =>
+        ctx2.auth.login({
+          username: 'matthew',
+          password: 'SuperAdminPass99!',
+          duty: 'operator',
+        }),
+      (err) => err instanceof LedgerError && err.status === 403
+    );
   } finally {
     catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
