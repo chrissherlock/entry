@@ -54,10 +54,16 @@
 <p>Tutorial databases are kept cleanly isolated from your real business books:</p>
 
 <ul>
-  <li><strong>Marking a System as a Tutorial System:</strong> When creating a new database in the <strong>New System Wizard</strong> (<code>/systems/new</code>), check <strong>Mark as a Tutorial System</strong>. You can also toggle any existing system on or off at any time in <strong>Catalog Admin (<code>/systems</code>)</strong> using the <strong>Mark Tutorial</strong> / <strong>Unmark Tutorial</strong> action button.</li>
+  <li><strong>Marking a System as a Tutorial System:</strong> When creating a new database in the <strong>New System Wizard</strong> (<code>/systems/new</code>), check <strong>Mark as a Tutorial System</strong>. You can also toggle any existing system on or off at any time in <strong>Catalog Admin (<code>/systems</code>)</strong> via <strong><code>Manage &#9662;</code> &rarr; Mark / Unmark as Tutorial System</strong>.</li>
   <li><strong>Distinct Sign-In Dropdown Colour &amp; Grouping:</strong> On the Sign-In screen, tutorial databases appear in their own <strong>Tutorial Systems</strong> group (<code>&lt;optgroup&gt;</code>) with a <code>[Tutorial]</code> prefix and high-contrast <strong>Purple</strong> WCAG 2.2 AAA styling in both Light and Dark modes.</li>
   <li><strong>In-App Tutorial Banner:</strong> While signed into a tutorial database, a persistent Purple <code>TUTORIAL SANDBOX</code> ribbon and header pill confirm you are in a learning environment rather than live books.</li>
-  <li><strong>One-Click Factory Reset:</strong> Inside <code>/tutorial</code>, clicking <strong>Reset Tutorial DB</strong> wipes <em>only</em> databases marked as Tutorial Systems (returning you cleanly to Step 0.1) without ever touching your real Production, Testing, or Development bookkeeping databases.</li>
+  <li><strong>One-Click Factory Reset (3 Convenient Places):</strong> Resetting wipes <em>only</em> Tutorial System databases (returning you cleanly to Step 0.1) without ever touching your real Production, Testing, or Development books:
+    <ul>
+      <li><strong>Always visible in <code>/tutorial</code>:</strong> Click the red <strong><code>Factory Reset DB</code></strong> button in the top header bar of the left-hand tutorial pane (available even while signed out or signed in as Catalog Admin).</li>
+      <li><strong>In Catalog Admin (<code>/systems</code>):</strong> Click <strong><code>Reset Tutorial DBs</code></strong> next to <code>+ New System</code> to reset all tutorial databases, or open <strong><code>Manage &#9662;</code> &rarr; <code>Reset Tutorial System</code></strong> (directly under <em>Unmark as Tutorial System</em>) to reset one specific tutorial database.</li>
+    </ul>
+  </li>
+  <li><strong>Clear Separation of Manual vs. Automated Setup Actions:</strong> Every tutorial setup step clearly separates <strong>Do It Yourself</strong> (primary blue <strong><code>Check My Work &#10003;</code></strong> + <strong><code>Open Screen on Right</code></strong>) from the dashed purple <strong><code>&#9889; Automated Shortcut</code></strong> card (<strong><code>&#9889; Auto-Run: …</code></strong>), with <strong><code>Skip Step</code></strong> tucked cleanly into the bottom navigation bar.</li>
 </ul>
 
 <h3 id="a-1-2-gliding-spotlight-and-visual-autofill">A.1.2 Gliding Red Spotlight &amp; Visual Auto-Fill Playback</h3>
