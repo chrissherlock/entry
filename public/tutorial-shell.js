@@ -103,6 +103,8 @@ async function api(url, options = {}) {
   return data;
 }
 
+let activeSpotlightSelectors = [];
+
 function postToFrame(type, payload = {}) {
   try {
     els.appFrame?.contentWindow?.postMessage({ type, ...payload }, window.location.origin);
@@ -110,6 +112,19 @@ function postToFrame(type, payload = {}) {
     // ignore cross-origin or unloading errors
   }
 }
+
+function setFrameSpotlight(selectors = []) {
+  activeSpotlightSelectors = (Array.isArray(selectors) ? selectors : [selectors]).filter(Boolean);
+  postToFrame('TUTORIAL_SPOTLIGHT', { selectors: activeSpotlightSelectors });
+}
+
+els.appFrame?.addEventListener('load', () => {
+  if (activeSpotlightSelectors.length) {
+    setTimeout(() => {
+      postToFrame('TUTORIAL_SPOTLIGHT', { selectors: activeSpotlightSelectors });
+    }, 180);
+  }
+});
 
 function navigateFrame(pathWithQuery) {
   if (!els.appFrame) return;
@@ -594,6 +609,15 @@ function renderSetupStage() {
           Start Month 1: Bedroom Setup &rarr;
         </button>
       </div>
+      <div class="tut-step-nav-bar">
+        <button type="button" class="btn btn-ghost btn-sm" data-tut-phase="background">
+          &larr; Previous
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" data-tut-phase="1">
+          Next: Month 1 &rarr;
+        </button>
+      </div>
+
       <div class="tut-mini-steps-list" style="margin-top: 14px;">${miniList}</div>
     `;
     return;
@@ -680,6 +704,15 @@ function renderSetupStage() {
     </div>
     ${needsAdminNote}
 
+    <div class="tut-step-nav-bar">
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-phase="background">
+        &larr; Previous
+      </button>
+      <button type="button" class="btn btn-primary btn-sm" data-tut-next-setup="${escapeHtml(activeSetup.id)}">
+        Next Step &rarr;
+      </button>
+    </div>
+
     <div class="tut-mini-steps-list" style="margin-top: 14px;">${miniList}</div>
   `;
 }
@@ -751,6 +784,18 @@ function renderMonthStage() {
       <div class="actions" style="margin-bottom: 12px;">
         ${activeStep ? `<button type="button" class="btn btn-primary btn-sm" data-tut-jump-active="1">Back to Step ${escapeHtml(activeStep.id)}</button>` : ''}
         ${allDone ? `<button type="button" class="btn btn-ghost btn-sm" data-tut-replay-this="${monthMeta.month}">Replay Month ${monthMeta.month}</button>` : ''}
+      </div>
+      <div class="tut-step-nav-bar">
+        <button type="button" class="btn btn-ghost btn-sm" data-tut-phase="${monthMeta.month > 1 ? monthMeta.month - 1 : 'setup'}">
+          &larr; Previous
+        </button>
+        ${
+          monthMeta.month < 12
+            ? `<button type="button" class="btn btn-primary btn-sm" data-tut-phase="${monthMeta.month + 1}">Next Month &rarr;</button>`
+            : activeStep
+              ? `<button type="button" class="btn btn-primary btn-sm" data-tut-jump-active="1">Next: Step ${escapeHtml(activeStep.id)} &rarr;</button>`
+              : ''
+        }
       </div>
       <div class="tut-mini-steps-list">${stepListHtml}</div>
     `;
@@ -978,8 +1023,69 @@ function getTutorialOperatorUser() {
       <button type="button" class="btn btn-ghost btn-sm" data-tut-frame-tab="reports">Reports</button>
     </div>
 
+    <div class="tut-step-nav-bar">
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-phase="${monthMeta.month > 1 ? monthMeta.month - 1 : 'setup'}">
+        &larr; Previous
+      </button>
+      <button type="button" class="btn btn-primary btn-sm" data-tut-next-month-step="1">
+        Next Step &rarr;
+      </button>
+    </div>
+
     <div class="tut-mini-steps-list" style="margin-top: 12px;">${stepListHtml}</div>
   `;
+}
+
+function syncTutorialSpotlight() {
+  if (viewingPhase === 'background') {
+    setFrameSpotlight([]);
+    return;
+  }
+  if (!currentUser || !tutorial) {
+    const awaitingMatthew =
+      Boolean(existingMazoSystem) &&
+      sessionStorage.getItem('entry_tut_awaiting_matthew') === '1';
+    if (awaitingMatthew) {
+      setFrameSpotlight(['#auth-duty-operator-btn', '#auth-submit-btn']);
+    } else if (authMode === 'catalog') {
+      setFrameSpotlight(['#sys-new-btn', '#wiz-name', '#wiz-create-btn']);
+    } else {
+      setFrameSpotlight(['#auth-mode-catalog-btn', '#auth-submit-btn']);
+    }
+    return;
+  }
+
+  if (viewingPhase === 'setup') {
+    const activeSetup = getActiveSetupStep();
+    if (!activeSetup) {
+      setFrameSpotlight([]);
+      return;
+    }
+    const candidates = [];
+    if (activeSetup.spotlight) candidates.push(activeSetup.spotlight);
+    if (activeSetup.id === '0.2') candidates.push('#save-system-btn', '#sys-country');
+    if (activeSetup.id === '0.3') candidates.push('#active-system-badge', '#save-system-btn');
+    if (activeSetup.id === '0.4') candidates.push('#create-user-form button[type="submit"]', '#new-user-role');
+    if (activeSetup.id === '0.5') candidates.push('[data-tab="accounts"]', '#add-account-btn');
+    setFrameSpotlight(candidates);
+    return;
+  }
+
+  const activeStep = getActiveStep();
+  if (!activeStep || activeStep.month !== viewingPhase) {
+    setFrameSpotlight([]);
+    return;
+  }
+  const candidates = [];
+  if (activeStep.spotlight) candidates.push(activeStep.spotlight);
+  if (activeStep.isYearEndClose) {
+    candidates.push('[data-tab="operations"]', '#close-year-btn');
+  } else if (actionMode === 'manual') {
+    candidates.push('[data-mode="custom"]', '#custom-form button[type="submit"]', '[data-tab="transactions"]');
+  } else {
+    candidates.push('[data-tab="transactions"]', '#stat-assets');
+  }
+  setFrameSpotlight(candidates);
 }
 
 function renderAll() {
@@ -1009,6 +1115,7 @@ function renderAll() {
     } else {
       renderSignedOutSetupStage();
     }
+    syncTutorialSpotlight();
     return;
   }
 
@@ -1034,6 +1141,7 @@ function renderAll() {
   } else {
     renderMonthStage();
   }
+  syncTutorialSpotlight();
 }
 
 function syncManualJournalInFrame() {
@@ -1651,6 +1759,25 @@ els.stageCard?.addEventListener('click', async (e) => {
     verifySetup.disabled = true;
     await handleRunSetupStep(verifySetup.dataset.tutVerifySetup, { verifyOnly: true });
     verifySetup.disabled = false;
+    return;
+  }
+
+  const nextSetup = e.target.closest('[data-tut-next-setup]');
+  if (nextSetup) {
+    nextSetup.disabled = true;
+    await handleRunSetupStep(nextSetup.dataset.tutNextSetup, { verifyOnly: true });
+    nextSetup.disabled = false;
+    return;
+  }
+
+  if (e.target.closest('[data-tut-next-month-step]')) {
+    const autoBtn = els.stageCard.querySelector('#tut-autopost-btn');
+    const manualBtn = els.stageCard.querySelector('#tut-validate-manual-btn');
+    if (autoBtn) {
+      autoBtn.click();
+    } else if (manualBtn) {
+      manualBtn.click();
+    }
     return;
   }
 

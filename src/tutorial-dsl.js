@@ -124,6 +124,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
         story: '',
         concept: '',
         actionLabel: 'Continue',
+        spotlight: '',
         instructions: [],
         expects: [],
         autoAction: null,
@@ -169,6 +170,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
         title: unquote(m[2]),
         description: unquote(m[2]),
         concept: '',
+        spotlight: '',
         ...(m[4] ? { isYearEndClose: true } : {}),
         lines: [],
       };
@@ -308,6 +310,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
       else if (key === 'story') currentSetup.story = val;
       else if (key === 'concept') currentSetup.concept = val;
       else if (key === 'action') currentSetup.actionLabel = val;
+      else if (key === 'spotlight') currentSetup.spotlight = val;
       else if (key === 'instruction') currentSetup.instructions.push(val);
       else throw new TutorialDslError(`Unknown SETUP property "${key}".`, ctx);
       continue;
@@ -336,6 +339,7 @@ export function parseTutorialDsl(source, filename = '<inline>') {
       const val = unquote(rawVal);
       if (key === 'description') currentStep.description = val;
       else if (key === 'concept') currentStep.concept = val;
+      else if (key === 'spotlight') currentStep.spotlight = val;
       else throw new TutorialDslError(`Unknown STEP property "${key}".`, ctx);
       continue;
     }
@@ -473,6 +477,7 @@ export function serializeTutorialDsl(cur) {
     out.push(`  open ${s.targetUrl || '/'}`);
     out.push(`  requires_admin: ${s.requiresAdmin ? 'true' : 'false'}`);
     out.push(`  action: ${quote(s.actionLabel || 'Continue')}`);
+    if (s.spotlight) out.push(`  spotlight: ${quote(s.spotlight)}`);
     if (s.story) out.push(`  story: ${quote(s.story)}`);
     if (s.concept) out.push(`  concept: ${quote(s.concept)}`);
     for (const inst of s.instructions || []) {
@@ -511,6 +516,7 @@ export function serializeTutorialDsl(cur) {
         out.push(`    description: ${quote(st.description)}`);
       }
       if (st.concept) out.push(`    concept: ${quote(st.concept)}`);
+      if (st.spotlight) out.push(`    spotlight: ${quote(st.spotlight)}`);
       for (const l of st.lines || []) {
         out.push(`    ${l.side === 'debit' ? 'DR' : 'CR'} ${l.code} ${formatCentsPlain(l.amountCents)}`);
       }

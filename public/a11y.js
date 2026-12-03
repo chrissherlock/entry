@@ -173,10 +173,120 @@ export function initKeyboardSplitResizer(resizerEl, leftPaneEl, { min = 340, max
   });
 }
 
+let spotlightEl = null;
+let spotlightTarget = null;
+let spotlightRetryTimer = null;
+
+function ensureSpotlightEl() {
+  if (spotlightEl || typeof document === 'undefined' || !document.body) return spotlightEl;
+  spotlightEl = document.createElement('div');
+  spotlightEl.id = 'tutorial-spotlight-ring';
+  spotlightEl.className = 'tutorial-spotlight-ring';
+  spotlightEl.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(spotlightEl);
+  return spotlightEl;
+}
+
+function positionSpotlightOnTarget(el, { scroll = false } = {}) {
+  const ring = ensureSpotlightEl();
+  if (!ring || !el || !document.body.contains(el)) {
+    if (ring) ring.classList.remove('is-visible');
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) {
+    ring.classList.remove('is-visible');
+    return false;
+  }
+  if (scroll) {
+    const inView =
+      rect.top >= 64 &&
+      rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) - 32;
+    if (!inView) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+  const r = el.getBoundingClientRect();
+  const diameter = Math.round(Math.max(58, Math.min(Math.max(r.width, r.height) + 18, 132)));
+  const cx = r.left + r.width / 2 - diameter / 2;
+  const cy = r.top + r.height / 2 - diameter / 2;
+  ring.style.width = `${diameter}px`;
+  ring.style.height = `${diameter}px`;
+  ring.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0)`;
+  ring.classList.add('is-visible');
+  return true;
+}
+
+function findVisibleSelector(selectors) {
+  const list = Array.isArray(selectors) ? selectors : [selectors];
+  for (const sel of list) {
+    if (!sel || typeof sel !== 'string') continue;
+    try {
+      const el = document.querySelector(sel);
+      if (el && el.offsetParent !== null) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) return el;
+      }
+    } catch {
+      // ignore invalid selector
+    }
+  }
+  return null;
+}
+
+function initTutorialSpotlightListener() {
+  if (typeof window === 'undefined' || window.parent === window) return;
+
+  const reposition = () => {
+    if (spotlightTarget) {
+      positionSpotlightOnTarget(spotlightTarget, { scroll: false });
+    }
+  };
+  window.addEventListener('scroll', reposition, true);
+  window.addEventListener('resize', reposition);
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const msg = event.data || {};
+    if (msg.type !== 'TUTORIAL_SPOTLIGHT') return;
+
+    if (spotlightRetryTimer) {
+      clearTimeout(spotlightRetryTimer);
+      spotlightRetryTimer = null;
+    }
+
+    const selectors = msg.selectors || (msg.selector ? [msg.selector] : []);
+    if (!selectors.length) {
+      spotlightTarget = null;
+      if (spotlightEl) spotlightEl.classList.remove('is-visible');
+      return;
+    }
+
+    let attempts = 0;
+    const tryAttach = () => {
+      const el = findVisibleSelector(selectors);
+      if (el) {
+        spotlightTarget = el;
+        positionSpotlightOnTarget(el, { scroll: true });
+        return;
+      }
+      attempts += 1;
+      if (attempts < 10) {
+        spotlightRetryTimer = setTimeout(tryAttach, 250);
+      } else {
+        spotlightTarget = null;
+        if (spotlightEl) spotlightEl.classList.remove('is-visible');
+      }
+    };
+    tryAttach();
+  });
+}
+
 export function initA11y() {
   if (typeof document === 'undefined') return;
   ensureLiveRegions();
   initTablistKeyboard();
   initFormAccessibility();
   initSkipLinks();
+  initTutorialSpotlightListener();
 }

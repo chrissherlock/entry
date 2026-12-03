@@ -281,6 +281,7 @@ export function createTutorial(db, ledger, auth) {
       title: s.title,
       description: s.description,
       concept: s.concept,
+      spotlight: s.spotlight || '',
       isYearEndClose: Boolean(s.isYearEndClose),
       completed: completedSet.has(s.id),
       entryId: progressRow?.stepEntries?.[s.id] ?? null,
