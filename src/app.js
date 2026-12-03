@@ -35,6 +35,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
+const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
 export function createApp(dbOrCatalog) {
   const app = express();
@@ -121,6 +122,7 @@ export function createApp(dbOrCatalog) {
     next();
   });
   app.use('/manual', express.static(MANUAL_DIR));
+  app.use('/screenshots', express.static(SCREENSHOTS_DIR));
 
   function getRawCookieToken(req) {
     const cookies = parseCookies(req.headers.cookie);
