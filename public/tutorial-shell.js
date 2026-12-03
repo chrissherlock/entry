@@ -1914,31 +1914,27 @@ async function refreshAuthAndTutorial() {
             target: '',
           },
         ])}
-        <div class="actions" style="flex-wrap: wrap;">
-          <button type="button" class="btn btn-primary btn-sm" id="tut-catalog-signout-btn">
-            Sign Out of Catalog Admin &rarr;
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" id="tut-check-signin-btn">
-            I Signed In — Check Now
-          </button>
-          <button type="button" class="btn-danger-sm" id="tut-catalog-factory-reset-btn">
-            Reset Tutorial DB to Initial State
-          </button>
+        <div class="tut-action-group">
+          <div class="actions" style="flex-wrap: wrap; gap: 10px;">
+            <button type="button" class="btn btn-primary btn-sm" id="tut-catalog-signout-btn">
+              Sign Out &rarr;
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tut-check-signin-btn">
+              Check Sign-In
+            </button>
+          </div>
         </div>
       `;
       document.getElementById('tut-catalog-signout-btn')?.addEventListener('click', async () => {
         try {
           await api('/api/auth/logout', { method: 'POST' });
-          navigateFrame('/');
+          navigateFrame(`/?reset=${Date.now()}`);
           await refreshAuthAndTutorial();
         } catch (err) {
           showToast(err.message, 'err');
         }
       });
       document.getElementById('tut-check-signin-btn')?.addEventListener('click', () => refreshAuthAndTutorial());
-      document.getElementById('tut-catalog-factory-reset-btn')?.addEventListener('click', () =>
-        handleFactoryResetTutorialDb()
-      );
       syncTutorialSpotlight();
       return;
     }
