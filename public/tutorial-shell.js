@@ -303,12 +303,12 @@ async function demonstrateMonthStepInFrame(step) {
 }
 
 async function demonstrateSetupStepInFrame(stepId) {
-  if (stepId === '0.1') {
+  if (stepId === '0.1' || stepId === '0.2') {
     await ensureFrameLoadedAt('/settings#system');
     await playDemoInFrame([
       { selector: '#sys-country', action: 'select', label: 'Country', value: 'AU', matchText: 'Australia' },
       { selector: '#sys-timezone', action: 'select', label: 'Timezone', value: 'Australia/Sydney', matchText: 'Sydney' },
-      { selector: '#sys-date-format', action: 'select', label: 'Date Format', value: 'DD/MM/YYYY' },
+      { selector: '#sys-date-format', action: 'select', label: 'Date Format', value: 'DMY', matchText: 'DD/MM/YYYY' },
       { selector: '#sys-currency', action: 'select', label: 'Currency', value: 'AUD', matchText: 'AUD' },
       { selector: '#save-system-btn', action: 'click', label: 'Save System Settings', performClick: false },
     ]);
@@ -1833,14 +1833,33 @@ async function refreshAuthAndTutorial() {
           }
         });
         document.getElementById('tut-open-wizard-btn')?.addEventListener('click', () => navigateFrame('/systems/new'));
-        document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
+        document.getElementById('tut-provision-only-btn')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
           const uname = (document.getElementById('tut-quick-admin-user')?.value || 'matthew').trim() || 'matthew';
           const pw = document.getElementById('tut-quick-admin-pw')?.value.trim() || '';
           if (pw.length < 8) {
             showToast('Enter an Admin Duty password of at least 8 characters.', 'err');
             return;
           }
+          const origLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = 'Filling wizard fields…';
           try {
+            await ensureFrameLoadedAt('/systems/new');
+            await playDemoInFrame([
+              { selector: '#wiz-name', action: 'type', label: 'System Name', value: 'Tutorial: Mazo Resells (Year 1)' },
+              { selector: '#wiz-currency', action: 'select', label: 'Currency', value: 'AUD', matchText: 'AUD' },
+              { selector: '#wiz-fy-start', action: 'date', label: 'Fiscal Year Start', value: '2026-07-01' },
+              { selector: '#wiz-fy-end', action: 'date', label: 'Fiscal Year End', value: '2027-06-30' },
+              { selector: '#wiz-method', action: 'select', label: 'Accounting Method', value: 'accrual', matchText: 'Accrual' },
+              { selector: '#wiz-is-tutorial', action: 'check', label: 'Tutorial System', checked: true },
+              { selector: '#wiz-admin-given', action: 'type', label: 'Master Admin First Name', value: 'Matthew' },
+              { selector: '#wiz-admin-family', action: 'type', label: 'Master Admin Surname', value: 'Sherlock' },
+              { selector: '#wiz-admin-username', action: 'type', label: 'Master Admin Username', value: uname },
+              { selector: '#wiz-admin-role', action: 'select', label: 'Admin Role', value: 'admin', matchText: 'System Administrator' },
+              { selector: '#wiz-admin-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true },
+            ]);
+            btn.textContent = 'Creating DB…';
             await api('/api/catalog/tutorial/provision', {
               method: 'POST',
               body: JSON.stringify({
@@ -1856,6 +1875,9 @@ async function refreshAuthAndTutorial() {
             await refreshAuthAndTutorial();
           } catch (err) {
             showToast(err.message, 'err');
+          } finally {
+            btn.disabled = false;
+            btn.textContent = origLabel;
           }
         });
         syncTutorialSpotlight();
