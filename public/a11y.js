@@ -851,6 +851,65 @@ function initTutorialSpotlightListener() {
   });
 }
 
+export function renderEnvironmentBanner(system) {
+  if (typeof document === 'undefined' || !document.body) return;
+  const existing = document.getElementById('entry-env-banner');
+  const existingPill = document.getElementById('entry-env-pill');
+
+  if (!system) {
+    existing?.remove();
+    existingPill?.remove();
+    return;
+  }
+
+  const isTut = Boolean(system.isTutorial);
+  const env = isTut ? 'tutorial' : String(system.environment || 'prod').toLowerCase();
+
+  // Header pill (always shown — subtle emerald PROD pill for Production, coloured for DEV/TEST/Tutorial)
+  const pillLabel =
+    env === 'tutorial'
+      ? 'TUTORIAL'
+      : env === 'dev'
+        ? 'DEV'
+        : env === 'test'
+          ? 'TEST'
+          : 'PROD';
+  const dutyPill = document.getElementById('user-duty-pill');
+  if (dutyPill && dutyPill.parentElement) {
+    let pill = existingPill;
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.id = 'entry-env-pill';
+      dutyPill.parentElement.insertBefore(pill, dutyPill);
+    }
+    pill.className = `env-pill env-${env}`;
+    pill.textContent = pillLabel;
+    pill.title = `Environment: ${pillLabel}${system.pipelineName ? ` · Pipeline: ${system.pipelineName}` : ''}`;
+  }
+
+  // Persistent top ribbon banner ONLY on DEV, TEST, and Tutorial (keep PROD uncluttered!)
+  if (env === 'prod') {
+    existing?.remove();
+    return;
+  }
+
+  let banner = existing;
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'entry-env-banner';
+    banner.setAttribute('role', 'status');
+    document.body.insertBefore(banner, document.body.firstChild);
+  }
+  banner.className = `env-banner env-${env}`;
+  const msg =
+    env === 'dev'
+      ? `DEVELOPMENT ENVIRONMENT — ${system.name} (Non-production sandbox · Changes promote DEV → TEST → PROD)`
+      : env === 'test'
+        ? `TEST / UAT ENVIRONMENT — ${system.name} (Verification stage before Production)`
+        : `TUTORIAL SANDBOX — ${system.name}`;
+  banner.textContent = msg;
+}
+
 export function initA11y() {
   if (typeof document === 'undefined') return;
   ensureLiveRegions();

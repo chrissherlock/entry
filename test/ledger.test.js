@@ -6371,3 +6371,216 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-clone-'));
+  const catalog = createCatalog(tmpDir);
+  try {
+    const prod = catalog.createSystem({
+      name: 'Acme Pty Ltd',
+      currency: 'AUD',
+      environment: 'prod',
+      initialAdmin: {
+        username: 'alice',
+        givenName: 'Alice',
+        familyName: 'Realname',
+        password: 'RealProdPassword123',
+        adminRole: 'admin',
+      },
+    });
+    assert.equal(prod.environment, 'prod');
+
+    // Seed PROD with an operational user, sensitive contact PII, a balanced journal entry, and an attachment metadata row
+    const prodCtx = catalog.getSystemContext(prod.slug);
+    const prodOp = prodCtx.auth.createUser({
+      username: 'bob',
+      givenName: 'Bob',
+      familyName: 'Operator',
+      password: 'OperatorPassword123',
+      role: 'owner',
+    });
+    prodCtx.db
+      .prepare(
+        `INSERT INTO contacts (ledger_id, contact_type, name, email, phone, tax_id, address, notes, created_at)
+         VALUES (1, 'vendor', 'Secret Supplier Pty Ltd', 'billing@secretsupplier.com.au', '+61 412 345 678', '51 824 753 556', '123 Real St Sydney', 'VIP', '2026-02-01T00:00:00Z')`
+      )
+      .run();
+    const cash = prodCtx.ledger.listAccounts(1).find((a) => a.code === '1000');
+    const equity = prodCtx.ledger.listAccounts(1).find((a) => a.type === 'equity');
+    const je = prodCtx.ledger.createJournalEntry(
+      {
+        entryDate: '2026-02-01',
+        description: 'Payment to Secret Supplier Pty Ltd (billing@secretsupplier.com.au)',
+        lines: [
+          { accountId: cash.id, debit: '2500.00', memo: 'Call +61 412 345 678' },
+          { accountId: equity.id, credit: '2500.00' },
+        ],
+      },
+      1,
+      prodOp
+    );
+    prodCtx.db
+      .prepare(
+        `INSERT INTO entry_attachments (ledger_id, entry_id, filename, mime_type, size_bytes, sha256, storage_key, uploaded_by_username)
+         VALUES (1, ?, 'secret-receipt.pdf', 'application/pdf', 1024, 'deadbeef', 'secret.pdf', 'alice')`
+      )
+      .run(je.id);
+
+    // 1. De-Identified Data Clone into DEV
+    const devClone = catalog.cloneSystem(prod.id, {
+      name: 'Acme Pty Ltd (DEV)',
+      environment: 'dev',
+      cloneMode: 'deidentified',
+      devPassword: 'SandboxDevPassword1',
+    });
+    assert.equal(devClone.system.environment, 'dev');
+    assert.equal(devClone.deidentifySummary.contactsScrubbed, 1);
+    assert.equal(devClone.deidentifySummary.attachmentsStripped, 1);
+
+    const devCtx = catalog.getSystemContext(devClone.system.slug);
+    const devContacts = devCtx.db.prepare('SELECT name, email, phone, tax_id FROM contacts').all();
+    assert.equal(devContacts[0].name, 'Vendor 001');
+    assert.match(devContacts[0].email, /@redacted\.invalid$/);
+    assert.equal(devContacts[0].phone, '');
+    assert.equal(devContacts[0].tax_id, '');
+
+    // Attachments stripped, sessions wiped, and PII scrubbed from journal entry text
+    assert.equal(devCtx.db.prepare('SELECT COUNT(*) AS c FROM entry_attachments').get().c, 0);
+    const devJe = devCtx.db.prepare('SELECT description FROM journal_entries WHERE id = ?').get(je.id);
+    assert.ok(!devJe.description.includes('Secret Supplier'));
+    assert.ok(!devJe.description.includes('billing@secretsupplier.com.au'));
+    assert.ok(devJe.description.includes('Vendor 001'));
+
+    // Trial Balance remains 100% balanced in the de-identified clone!
+    const devLines = devCtx.db
+      .prepare('SELECT SUM(debit_cents) AS dr, SUM(credit_cents) AS cr FROM journal_lines')
+      .get();
+    assert.equal(devLines.dr, 250000);
+    assert.equal(devLines.cr, 250000);
+
+    // 2. Structure-Only Clone into TEST (zero transactions, full CoA)
+    const testClone = catalog.cloneSystem(prod.id, {
+      name: 'Acme Pty Ltd (TEST)',
+      environment: 'test',
+      cloneMode: 'structure_only',
+      devPassword: 'SandboxTestPassword1',
+    });
+    assert.equal(testClone.system.environment, 'test');
+    const testCtx = catalog.getSystemContext(testClone.system.slug);
+    assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c, 0);
+    assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c, 0);
+    assert.ok(testCtx.ledger.listAccounts(1).length >= prodCtx.ledger.listAccounts(1).length);
+
+    // 3. Default System selection
+    catalog.setDefaultSystem(prod.id, 'admin');
+    assert.equal(catalog.getDefaultSystemId(), prod.id);
+    assert.equal(catalog.getSystemById(prod.id).isDefault, true);
+    assert.equal(catalog.getSystemById(devClone.system.id).isDefault, false);
+  } finally {
+    catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-'));
+  const catalog = createCatalog(tmpDir);
+  try {
+    const prod = catalog.createSystem({ name: 'Books PROD', currency: 'AUD', environment: 'prod' });
+    const testSys = catalog.createSystem({ name: 'Books TEST', currency: 'AUD', environment: 'test' });
+    const devSys = catalog.createSystem({ name: 'Books DEV', currency: 'AUD', environment: 'dev' });
+
+    const pipeline = catalog.createPipeline({
+      name: 'Books Pipeline',
+      devSystemId: devSys.id,
+      testSystemId: testSys.id,
+      prodSystemId: prod.id,
+    });
+    assert.equal(pipeline.stages.dev.id, devSys.id);
+    assert.equal(pipeline.stages.test.id, testSys.id);
+    assert.equal(pipeline.stages.prod.id, prod.id);
+
+    // Post a real transaction in PROD that must NEVER be touched by promotions
+    const prodCtx = catalog.getSystemContext(prod.slug);
+    const prodAdmin = prodCtx.auth.listUsers()[0];
+    const prodCash = prodCtx.ledger.listAccounts(1).find((a) => a.code === '1000');
+    const prodEq = prodCtx.ledger.listAccounts(1).find((a) => a.type === 'equity');
+    prodCtx.ledger.createJournalEntry(
+      {
+        entryDate: '2026-03-01',
+        description: 'Live Production Capital Injection',
+        lines: [
+          { accountId: prodCash.id, debit: '9999.00' },
+          { accountId: prodEq.id, credit: '9999.00' },
+        ],
+      },
+      1,
+      prodAdmin
+    );
+
+    // Make a configuration change in DEV: add a new account 6120 Cloud Hosting
+    const devCtx = catalog.getSystemContext(devSys.slug);
+    devCtx.ledger.createAccount({ code: '6120', name: 'Cloud Hosting', type: 'expense' }, 1);
+
+    // 1. Create Signed Change Package from DEV
+    const pkg = catalog.createChangePackage({
+      pipelineId: pipeline.id,
+      sourceSystemId: devSys.id,
+      version: 'v1.1.0',
+      title: 'Add Cloud Hosting expense account',
+    });
+    assert.equal(pkg.status, 'draft');
+    assert.ok(pkg.sha256Checksum.length === 64);
+    assert.ok(pkg.signatureHmac.length === 64);
+
+    // 2. Export & Tamper Detection on Import
+    const exported = catalog.exportChangePackage(pkg.id);
+    const tampered = structuredClone(exported);
+    tampered.payload.accounts[0].name = 'HACKED ACCOUNT';
+    assert.throws(
+      () => catalog.importChangePackage(tampered, { pipelineId: pipeline.id }),
+      /checksum mismatch/i
+    );
+    const imported = catalog.importChangePackage(exported, { pipelineId: pipeline.id });
+    assert.equal(imported.version, 'v1.1.0');
+
+    // 3. Dry-Run Diff Preview against TEST
+    const preview = catalog.previewChangePackageDiff(pkg.id, testSys.id);
+    assert.ok(preview.diff.sections.accounts.added.some((a) => a.includes('6120')));
+
+    // 4. Governance Gate: direct DEV -> PROD must be BLOCKED before TEST verification!
+    assert.throws(
+      () => catalog.applyChangePackageToStage(pkg.id, prod.id, 'admin'),
+      /must first be applied to TEST and signed off/i
+    );
+
+    // 5. Promote DEV -> TEST (auto-backup + apply)
+    const testPromo = catalog.applyChangePackageToStage(pkg.id, testSys.id, 'admin');
+    assert.equal(testPromo.package.status, 'applied_test');
+    assert.ok(fs.existsSync(testPromo.backupPath));
+    const testCtx = catalog.getSystemContext(testSys.slug);
+    assert.ok(testCtx.ledger.listAccounts(1).some((a) => a.code === '6120'));
+
+    // Still blocked from PROD until explicitly verified in TEST
+    assert.throws(
+      () => catalog.applyChangePackageToStage(pkg.id, prod.id, 'admin'),
+      /signed off as Verified in TEST/i
+    );
+
+    // 6. Verify & Sign Off in TEST -> Promote to PROD!
+    const verified = catalog.verifyChangePackageInTest(pkg.id, 'admin');
+    assert.equal(verified.status, 'verified_test');
+
+    const prodPromo = catalog.applyChangePackageToStage(pkg.id, prod.id, 'admin');
+    assert.equal(prodPromo.package.status, 'applied_prod');
+    assert.ok(fs.existsSync(prodPromo.backupPath));
+    assert.ok(prodCtx.ledger.listAccounts(1).some((a) => a.code === '6120'));
+
+    // Verify PROD's live journal entry was 100% preserved!
+    const prodEntries = prodCtx.db.prepare('SELECT description FROM journal_entries').all();
+    assert.ok(prodEntries.some((e) => e.description === 'Live Production Capital Injection'));
+  } finally {
+    catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

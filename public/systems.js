@@ -16,9 +16,46 @@ const els = {
   tabs: document.querySelectorAll('[data-cat-tab]'),
   panels: {
     systems: document.getElementById('panel-cat-systems'),
+    pipelines: document.getElementById('panel-cat-pipelines'),
     admins: document.getElementById('panel-cat-admins'),
     defaults: document.getElementById('panel-cat-defaults'),
   },
+  // Pipelines & Promotions tab
+  pipelineForm: document.getElementById('pipeline-create-form'),
+  pipeName: document.getElementById('pipe-name'),
+  pipeDev: document.getElementById('pipe-dev'),
+  pipeTest: document.getElementById('pipe-test'),
+  pipeProd: document.getElementById('pipe-prod'),
+  pipelinesList: document.getElementById('pipelines-list'),
+  pkgForm: document.getElementById('pkg-create-form'),
+  pkgSourceSystem: document.getElementById('pkg-source-system'),
+  pkgVersion: document.getElementById('pkg-version'),
+  pkgTitle: document.getElementById('pkg-title'),
+  pkgIncludeOb: document.getElementById('pkg-include-ob'),
+  pkgImportFile: document.getElementById('pkg-import-file'),
+  pkgTbody: document.getElementById('pkg-table-tbody'),
+  promoTbody: document.getElementById('promo-history-tbody'),
+  // Clone modal
+  cloneDialog: document.getElementById('sys-clone-dialog'),
+  cloneForm: document.getElementById('sys-clone-form'),
+  cloneSourceId: document.getElementById('sys-clone-source-id'),
+  cloneSourceInfo: document.getElementById('sys-clone-source-info'),
+  cloneName: document.getElementById('sys-clone-name'),
+  cloneEnv: document.getElementById('sys-clone-env'),
+  cloneMode: document.getElementById('sys-clone-mode'),
+  clonePassword: document.getElementById('sys-clone-password'),
+  cloneSubmit: document.getElementById('sys-clone-submit'),
+  cloneCancel: document.getElementById('sys-clone-cancel'),
+  cloneCancelX: document.getElementById('sys-clone-cancel-x'),
+  // Diff & Promote modal
+  diffDialog: document.getElementById('sys-diff-dialog'),
+  diffHeading: document.getElementById('sys-diff-heading'),
+  diffTarget: document.getElementById('sys-diff-target'),
+  diffRefreshBtn: document.getElementById('sys-diff-refresh-btn'),
+  diffOutput: document.getElementById('sys-diff-output'),
+  diffClose: document.getElementById('sys-diff-close'),
+  diffCloseX: document.getElementById('sys-diff-close-x'),
+  diffPromoteBtn: document.getElementById('sys-diff-promote-btn'),
   filterBtns: document.querySelectorAll('[data-sys-filter]'),
   searchInput: document.getElementById('sys-search-input'),
   countLabel: document.getElementById('sys-count-label'),
@@ -54,6 +91,10 @@ let catalogUser = null;
 let catalogSettings = null;
 let allSystems = [];
 let allAdmins = [];
+let allPipelines = [];
+let allPackages = [];
+let allPromotions = [];
+let activeDiffPkgId = null;
 let statusFilter = 'all';
 let searchQuery = '';
 let feedbackTimer = null;
@@ -145,14 +186,34 @@ function renderSystemsTable() {
       const statusBadge = s.isArchived
         ? '<span class="badge badge-liability">Archived</span>'
         : '<span class="badge badge-income">Active</span>';
-      const tutTag = s.isTutorial
-        ? ' <span class="badge badge-equity">Tutorial</span>'
+      const env = s.isTutorial ? 'tutorial' : String(s.environment || 'prod').toLowerCase();
+      const envLabel =
+        env === 'tutorial' ? 'TUTORIAL' : env === 'dev' ? 'DEV' : env === 'test' ? 'TEST' : 'PROD';
+      const envPill = `<span class="env-pill env-${env}">${envLabel}</span>`;
+      const defaultTag = s.isDefault
+        ? ' <span class="badge badge-income" title="Pre-selected in Sign-In dropdown">★ Default</span>'
+        : '';
+      const pipeTag = s.pipelineName
+        ? ` <span class="badge badge-system" title="Linked Pipeline">${escapeHtml(s.pipelineName)}</span>`
         : '';
       const entryCount = Number(s.entryCount || 0);
       const userCount = Number(s.userCount || 0);
       const cannotArchive = !s.isArchived && activeCount <= 1;
       const cannotDelete = totalCount <= 1 || (!s.isArchived && activeCount <= 1);
 
+      const envSelect = !s.isArchived && !s.isTutorial
+        ? `<select class="btn btn-ghost btn-sm" data-env-select="${s.id}" aria-label="Environment for ${escapeHtml(s.name)}" style="padding: 4px 6px; min-height: 32px;">
+            <option value="prod" ${s.environment === 'prod' ? 'selected' : ''}>PROD</option>
+            <option value="test" ${s.environment === 'test' ? 'selected' : ''}>TEST</option>
+            <option value="dev" ${s.environment === 'dev' ? 'selected' : ''}>DEV</option>
+          </select>`
+        : '';
+      const defaultBtn = !s.isArchived && !s.isDefault
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-set-default="${s.id}" title="Set as default system in Sign-In dropdown">Set Default</button>`
+        : '';
+      const cloneBtn = !s.isArchived
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-open-clone="${s.id}" title="Clone this system for DEV or TEST (with PII de-identification)">Clone&hellip;</button>`
+        : '';
       const tutToggleBtn = `<button type="button" class="btn btn-ghost btn-sm" data-toggle-tutorial="${s.id}" data-next-tutorial="${s.isTutorial ? 'false' : 'true'}" title="${s.isTutorial ? 'Unmark as Tutorial System' : 'Mark as Tutorial System'}">${s.isTutorial ? 'Unmark Tutorial' : 'Mark Tutorial'}</button>`;
       const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup (.zip)</a>`;
       const archiveBtn = s.isArchived
@@ -163,7 +224,7 @@ function renderSystemsTable() {
       return `
         <tr class="${s.isArchived ? 'row-disabled' : ''}">
           <td>
-            <strong>${escapeHtml(s.name)}</strong>${tutTag}
+            <strong>${escapeHtml(s.name)}</strong> ${envPill}${defaultTag}${pipeTag}
             <div class="user-cell-username">${userCount} user${userCount === 1 ? '' : 's'} · ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'}</div>
           </td>
           <td>
@@ -177,7 +238,7 @@ function renderSystemsTable() {
           <td class="code">${escapeHtml(fy)}</td>
           <td>${statusBadge}</td>
           <td class="num">
-            <div class="row-actions">${tutToggleBtn}${backupLink}${archiveBtn}${deleteBtn}</div>
+            <div class="row-actions">${envSelect}${defaultBtn}${cloneBtn}${tutToggleBtn}${backupLink}${archiveBtn}${deleteBtn}</div>
           </td>
         </tr>
       `;
@@ -269,7 +330,60 @@ els.searchInput?.addEventListener('input', () => {
   renderSystemsTable();
 });
 
+els.tbody?.addEventListener('change', async (e) => {
+  const envSel = e.target.closest('select[data-env-select]');
+  if (!envSel) return;
+  const id = Number(envSel.dataset.envSelect);
+  const environment = envSel.value;
+  try {
+    const data = await api(`/api/catalog/systems/${id}/environment`, {
+      method: 'PATCH',
+      body: JSON.stringify({ environment }),
+    });
+    allSystems = data.systems || allSystems;
+    allPipelines = data.pipelines || allPipelines;
+    renderSystemsTable();
+    renderPipelinesPanel();
+    showFeedback(`Set "${data.system.name}" environment to ${environment.toUpperCase()}.`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+    renderSystemsTable();
+  }
+});
+
 els.tbody?.addEventListener('click', async (e) => {
+  const defBtn = e.target.closest('button[data-set-default]');
+  if (defBtn) {
+    const id = Number(defBtn.dataset.setDefault);
+    try {
+      const data = await api('/api/catalog/default-system', {
+        method: 'PATCH',
+        body: JSON.stringify({ systemId: id }),
+      });
+      allSystems = data.systems || allSystems;
+      renderSystemsTable();
+      showFeedback('Updated default Sign-In bookkeeping system.', 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+    return;
+  }
+
+  const cloneBtn = e.target.closest('button[data-open-clone]');
+  if (cloneBtn) {
+    const id = Number(cloneBtn.dataset.openClone);
+    const sys = allSystems.find((s) => Number(s.id) === id);
+    if (sys && els.cloneDialog) {
+      els.cloneSourceId.value = String(sys.id);
+      els.cloneSourceInfo.textContent = `Source: ${sys.name} (${(sys.environment || 'prod').toUpperCase()} · ${sys.dbFilename})`;
+      els.cloneEnv.value = 'dev';
+      els.cloneMode.value = 'deidentified';
+      els.cloneName.value = `${sys.name} (DEV)`;
+      els.cloneDialog.showModal();
+    }
+    return;
+  }
+
   const tutBtn = e.target.closest('button[data-toggle-tutorial]');
   if (tutBtn) {
     const id = Number(tutBtn.dataset.toggleTutorial);
@@ -508,6 +622,375 @@ els.logoutBtn?.addEventListener('click', async () => {
   }
 });
 
+function renderPipelinesPanel() {
+  const activeSystems = allSystems.filter((s) => !s.isArchived && !s.isTutorial);
+  const buildOpts = (selectedEnv) => [
+    '<option value="">— None —</option>',
+    ...activeSystems.map(
+      (s) =>
+        `<option value="${s.id}">[${(s.environment || 'prod').toUpperCase()}] ${escapeHtml(s.name)}</option>`
+    ),
+  ].join('');
+
+  if (els.pipeDev) els.pipeDev.innerHTML = buildOpts('dev');
+  if (els.pipeTest) els.pipeTest.innerHTML = buildOpts('test');
+  if (els.pipeProd) els.pipeProd.innerHTML = buildOpts('prod');
+  if (els.pkgSourceSystem) {
+    els.pkgSourceSystem.innerHTML = activeSystems.length
+      ? activeSystems
+          .map(
+            (s) =>
+              `<option value="${s.id}">[${(s.environment || 'prod').toUpperCase()}] ${escapeHtml(s.name)}</option>`
+          )
+          .join('')
+      : '<option value="">No active systems available</option>';
+  }
+
+  if (els.pipelinesList) {
+    if (!allPipelines.length) {
+      els.pipelinesList.innerHTML =
+        '<p class="muted" style="margin: 0;">No pipelines linked yet. Create one above to connect your DEV, TEST, and PROD databases.</p>';
+    } else {
+      els.pipelinesList.innerHTML = allPipelines
+        .map((p) => {
+          const renderStage = (label, key, sys) => `
+            <div class="pipeline-stage-card stage-${key}">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="env-pill env-${key}">${label}</span>
+              </div>
+              <div style="margin-top:8px; font-weight:600;">${sys ? escapeHtml(sys.name) : '<span class="muted">Unassigned</span>'}</div>
+              <div class="user-cell-username">${sys ? escapeHtml(sys.dbFilename) : 'Link a system from the Systems tab'}</div>
+            </div>
+          `;
+          return `
+            <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong>${escapeHtml(p.name)}</strong>
+                <button type="button" class="btn-danger-sm" data-delete-pipeline="${p.id}">Remove Pipeline</button>
+              </div>
+              <div class="pipeline-stage-grid">
+                ${renderStage('DEV', 'dev', p.stages?.dev)}
+                ${renderStage('TEST / UAT', 'test', p.stages?.test)}
+                ${renderStage('PROD', 'prod', p.stages?.prod)}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  if (els.pkgTbody) {
+    if (!allPackages.length) {
+      els.pkgTbody.innerHTML =
+        '<tr><td colspan="5" class="empty-state">No change packages created yet.</td></tr>';
+    } else {
+      els.pkgTbody.innerHTML = allPackages
+        .map((pkg) => {
+          const statusLabel =
+            pkg.status === 'applied_prod'
+              ? '<span class="env-pill env-prod">Promoted to PROD</span>'
+              : pkg.status === 'verified_test'
+                ? '<span class="env-pill env-test">Verified in TEST ✓</span>'
+                : pkg.status === 'applied_test'
+                  ? '<span class="env-pill env-test">Applied to TEST</span>'
+                  : '<span class="env-pill env-dev">Draft</span>';
+          const verifyBtn =
+            pkg.status === 'applied_test'
+              ? `<button type="button" class="btn btn-primary btn-sm" data-pkg-verify="${pkg.id}">Verify in TEST ✓</button>`
+              : '';
+          return `
+            <tr>
+              <td>
+                <strong>${escapeHtml(pkg.version)}</strong> — ${escapeHtml(pkg.title)}
+                <div class="user-cell-username">Created by ${escapeHtml(pkg.createdBy)} · ${escapeHtml(formatDateTimeInZone(pkg.createdAt, catalogSettings))}</div>
+              </td>
+              <td>${escapeHtml(pkg.sourceSystemName || 'Imported')}</td>
+              <td class="code" title="SHA-256: ${escapeHtml(pkg.sha256Checksum)}">${escapeHtml((pkg.sha256Checksum || '').slice(0, 14))}&hellip;</td>
+              <td>${statusLabel}</td>
+              <td class="num">
+                <div class="row-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}">Diff &amp; Promote&hellip;</button>
+                  ${verifyBtn}
+                  <a href="/api/catalog/packages/${pkg.id}/export" class="btn btn-ghost btn-sm">Export JSON</a>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  if (els.promoTbody) {
+    if (!allPromotions.length) {
+      els.promoTbody.innerHTML =
+        '<tr><td colspan="5" class="empty-state">No promotions recorded yet.</td></tr>';
+    } else {
+      els.promoTbody.innerHTML = allPromotions
+        .map((h) => {
+          const s = h.diffSummary || {};
+          const env = String(h.targetEnvironment || 'test').toLowerCase();
+          const bName = String(h.backupPath || '').split('/').pop() || '—';
+          return `
+            <tr>
+              <td class="code">${escapeHtml(formatDateTimeInZone(h.appliedAt, catalogSettings))}</td>
+              <td><strong>${escapeHtml(h.packageVersion || `#${h.packageId}`)}</strong> ${escapeHtml(h.packageTitle || '')}</td>
+              <td>${escapeHtml(h.targetSystemName)} <span class="env-pill env-${env}">${env.toUpperCase()}</span></td>
+              <td class="code">+${Number(s.added || 0)} added · ~${Number(s.modified || 0)} modified · ${Number(s.archived || 0)} archived</td>
+              <td class="code">${escapeHtml(bName)}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+  }
+}
+
+els.cloneEnv?.addEventListener('change', () => {
+  const id = Number(els.cloneSourceId?.value);
+  const sys = allSystems.find((s) => Number(s.id) === id);
+  if (sys && els.cloneName) {
+    els.cloneName.value = `${sys.name} (${els.cloneEnv.value.toUpperCase()})`;
+  }
+});
+
+els.cloneCancel?.addEventListener('click', () => els.cloneDialog?.close());
+els.cloneCancelX?.addEventListener('click', () => els.cloneDialog?.close());
+
+els.cloneForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const sourceId = Number(els.cloneSourceId.value);
+  if (!sourceId) return;
+  els.cloneSubmit.disabled = true;
+  els.cloneSubmit.textContent = 'Cloning…';
+  try {
+    const data = await api(`/api/catalog/systems/${sourceId}/clone`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: els.cloneName.value.trim(),
+        environment: els.cloneEnv.value,
+        cloneMode: els.cloneMode.value,
+        devPassword: els.clonePassword.value,
+      }),
+    });
+    allSystems = data.systems || allSystems;
+    allPipelines = data.pipelines || allPipelines;
+    renderSystemsTable();
+    renderPipelinesPanel();
+    els.cloneDialog.close();
+    const s = data.deidentifySummary;
+    const detail = s
+      ? ` Scrubbed ${s.contactsScrubbed} contacts, ${s.usersScrubbed} users, stripped ${s.attachmentsStripped} attachments.`
+      : ' Structure-only clone ready.';
+    showFeedback(`Created "${data.system.name}" (${data.system.environment.toUpperCase()}).${detail}`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.cloneSubmit.disabled = false;
+    els.cloneSubmit.textContent = 'Create Clone';
+  }
+});
+
+els.pipelineForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const data = await api('/api/catalog/pipelines', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: els.pipeName.value.trim(),
+        devSystemId: els.pipeDev.value ? Number(els.pipeDev.value) : null,
+        testSystemId: els.pipeTest.value ? Number(els.pipeTest.value) : null,
+        prodSystemId: els.pipeProd.value ? Number(els.pipeProd.value) : null,
+      }),
+    });
+    allPipelines = data.pipelines || allPipelines;
+    allSystems = data.systems || allSystems;
+    els.pipelineForm.reset();
+    renderSystemsTable();
+    renderPipelinesPanel();
+    showFeedback(`Created pipeline "${data.pipeline.name}".`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.pipelinesList?.addEventListener('click', async (e) => {
+  const delBtn = e.target.closest('button[data-delete-pipeline]');
+  if (!delBtn) return;
+  try {
+    const data = await api(`/api/catalog/pipelines/${delBtn.dataset.deletePipeline}`, {
+      method: 'DELETE',
+    });
+    allPipelines = data.pipelines || allPipelines;
+    allSystems = data.systems || allSystems;
+    renderSystemsTable();
+    renderPipelinesPanel();
+    showFeedback('Pipeline removed (databases were not deleted).', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.pkgForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const data = await api('/api/catalog/packages', {
+      method: 'POST',
+      body: JSON.stringify({
+        sourceSystemId: Number(els.pkgSourceSystem.value),
+        version: els.pkgVersion.value.trim(),
+        title: els.pkgTitle.value.trim(),
+        includeOpeningBalances: Boolean(els.pkgIncludeOb?.checked),
+      }),
+    });
+    allPackages = data.changePackages || allPackages;
+    els.pkgForm.reset();
+    renderPipelinesPanel();
+    showFeedback(`Created signed Change Package ${data.package.version}.`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+els.pkgImportFile?.addEventListener('change', async () => {
+  const file = els.pkgImportFile.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const data = await api('/api/catalog/packages/import', {
+      method: 'POST',
+      body: JSON.stringify({ package: parsed }),
+    });
+    allPackages = data.changePackages || allPackages;
+    renderPipelinesPanel();
+    showFeedback(`Imported & verified Change Package ${data.package.version}.`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.pkgImportFile.value = '';
+  }
+});
+
+async function loadDiffPreview(pkgId, targetSystemId) {
+  if (!els.diffOutput || !pkgId || !targetSystemId) return;
+  els.diffOutput.innerHTML = '<p class="muted">Computing dry-run diff…</p>';
+  try {
+    const data = await api(`/api/catalog/packages/${pkgId}/diff?targetSystemId=${encodeURIComponent(targetSystemId)}`);
+    const d = data.diff;
+    const s = d.summary || {};
+    const warnHtml = (d.warnings || []).length
+      ? `<div class="tut-validation-box" style="margin: 10px 0;"><strong>Warnings:</strong><ul>${d.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>`
+      : '';
+    const renderList = (title, items) =>
+      items && items.length
+        ? `<div style="margin-top:8px;"><strong>${title} (${items.length}):</strong> <span class="code">${items.slice(0, 12).map(escapeHtml).join(', ')}${items.length > 12 ? ` +${items.length - 12} more` : ''}</span></div>`
+        : '';
+    els.diffOutput.innerHTML = `
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <span class="badge badge-income">+${s.added || 0} Added</span>
+        <span class="badge badge-asset">~${s.modified || 0} Modified</span>
+        <span class="badge badge-liability">${s.archived || 0} Archived</span>
+      </div>
+      ${warnHtml}
+      ${renderList('Accounts Added', d.sections?.accounts?.added)}
+      ${renderList('Accounts Modified', d.sections?.accounts?.modified)}
+      ${renderList('Accounts Archived', d.sections?.accounts?.archived)}
+      ${renderList('Tax Codes Added', d.sections?.taxCodes?.added)}
+      ${renderList('Tax Codes Modified', d.sections?.taxCodes?.modified)}
+      ${renderList('Roles Added', d.sections?.roles?.added)}
+      ${renderList('Roles Modified', d.sections?.roles?.modified)}
+      ${renderList('Departments Added', d.sections?.departments?.added)}
+      ${renderList('Recurring Templates Added', d.sections?.recurringTemplates?.added)}
+      <p class="muted" style="margin-top: 12px; font-size: 12.5px;">
+        Promoting will automatically write a <code>.zip</code> backup of <strong>${escapeHtml(data.targetSystem.name)}</strong> before applying changes. Production transactions are never overwritten.
+      </p>
+    `;
+  } catch (err) {
+    els.diffOutput.innerHTML = `<p class="err">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+els.pkgTbody?.addEventListener('click', async (e) => {
+  const verifyBtn = e.target.closest('button[data-pkg-verify]');
+  if (verifyBtn) {
+    try {
+      const data = await api(`/api/catalog/packages/${verifyBtn.dataset.pkgVerify}/verify-test`, {
+        method: 'POST',
+      });
+      allPackages = data.changePackages || allPackages;
+      renderPipelinesPanel();
+      showFeedback(`Verified Change Package ${data.package.version} in TEST — ready for PROD promotion!`, 'ok');
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+    return;
+  }
+
+  const diffBtn = e.target.closest('button[data-pkg-diff]');
+  if (diffBtn && els.diffDialog) {
+    activeDiffPkgId = Number(diffBtn.dataset.pkgDiff);
+    const pkg = allPackages.find((p) => Number(p.id) === activeDiffPkgId);
+    els.diffHeading.textContent = `Dry-Run Diff & Promote — ${pkg?.version || ''}`;
+    const targets = allSystems.filter((s) => !s.isArchived && !s.isTutorial);
+    els.diffTarget.innerHTML = targets
+      .map(
+        (s) =>
+          `<option value="${s.id}">[${(s.environment || 'prod').toUpperCase()}] ${escapeHtml(s.name)}</option>`
+      )
+      .join('');
+    // Smart default target: TEST if draft, PROD if verified_test
+    const preferredEnv = pkg?.status === 'verified_test' ? 'prod' : 'test';
+    const prefSys = targets.find((s) => s.environment === preferredEnv) || targets[0];
+    if (prefSys) els.diffTarget.value = String(prefSys.id);
+    els.diffDialog.showModal();
+    if (els.diffTarget.value) {
+      loadDiffPreview(activeDiffPkgId, Number(els.diffTarget.value));
+    }
+  }
+});
+
+els.diffTarget?.addEventListener('change', () => {
+  if (activeDiffPkgId && els.diffTarget.value) {
+    loadDiffPreview(activeDiffPkgId, Number(els.diffTarget.value));
+  }
+});
+els.diffRefreshBtn?.addEventListener('click', () => {
+  if (activeDiffPkgId && els.diffTarget.value) {
+    loadDiffPreview(activeDiffPkgId, Number(els.diffTarget.value));
+  }
+});
+els.diffClose?.addEventListener('click', () => els.diffDialog?.close());
+els.diffCloseX?.addEventListener('click', () => els.diffDialog?.close());
+
+els.diffPromoteBtn?.addEventListener('click', async () => {
+  if (!activeDiffPkgId || !els.diffTarget?.value) return;
+  els.diffPromoteBtn.disabled = true;
+  els.diffPromoteBtn.textContent = 'Backing up & Promoting…';
+  try {
+    const data = await api(`/api/catalog/packages/${activeDiffPkgId}/promote`, {
+      method: 'POST',
+      body: JSON.stringify({ targetSystemId: Number(els.diffTarget.value) }),
+    });
+    allPackages = data.changePackages || allPackages;
+    allPromotions = data.promotionHistory || allPromotions;
+    allSystems = data.systems || allSystems;
+    renderSystemsTable();
+    renderPipelinesPanel();
+    els.diffDialog.close();
+    showFeedback(
+      `Promoted ${data.package.version} to "${data.targetSystem.name}" (${data.targetSystem.environment.toUpperCase()}). Auto-backup saved: ${data.backupFilename}`,
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.diffPromoteBtn.disabled = false;
+    els.diffPromoteBtn.textContent = 'Auto-Backup & Promote';
+  }
+});
+
 async function bootstrap() {
   try {
     const me = await api('/api/auth/me');
@@ -520,10 +1003,14 @@ async function bootstrap() {
 
     const data = await api('/api/catalog/systems');
     allSystems = data.systems || [];
+    allPipelines = data.pipelines || [];
+    allPackages = data.changePackages || [];
+    allPromotions = data.promotionHistory || [];
     allAdmins = data.admins || [];
     catalogSettings = data.settings || me.systemSettings;
 
     renderSystemsTable();
+    renderPipelinesPanel();
     renderAdminsTable();
     populateDefaultsForm();
     els.pageView.classList.remove('hidden');

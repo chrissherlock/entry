@@ -1,0 +1,237 @@
+import { hashPassword } from './password.js';
+import { utcNowIso } from './db.js';
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function pad3(n) {
+  return String(n).padStart(3, '0');
+}
+
+/**
+ * Scrubs emails, phone numbers, tax IDs / ABNs, and known PII names from free-text fields.
+ */
+export function scrubPiiText(text, replacements = []) {
+  if (typeof text !== 'string' || !text) return text || '';
+  let out = text;
+
+  // Replace known real names (longest first to avoid partial collisions)
+  for (const [pattern, replacement] of replacements) {
+    out = out.replace(pattern, replacement);
+  }
+
+  // Redact email addresses
+  out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[redacted-email]');
+
+  // Redact phone numbers (international or local >= 8 digits)
+  out = out.replace(/(?:\+?\d[\d\s\-()]{7,}\d)/g, (match) => {
+    const digits = match.replace(/\D/g, '');
+    // Preserve ISO dates like 2025-07-01 (8 digits with YYYY-MM-DD)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(match.trim())) return match;
+    if (digits.length >= 8 && digits.length <= 15) return '[redacted-number]';
+    return match;
+  });
+
+  return out;
+}
+
+/**
+ * Deterministically de-identifies PII, credentials, sessions, and attachments inside
+ * a cloned SQLite system database while preserving 100% of double-entry balance invariants.
+ */
+export function deidentifySystemDatabase(
+  db,
+  {
+    sourceName = 'Production',
+    devPassword = 'dev-sandbox-password',
+    actorUsername = 'admin',
+  } = {}
+) {
+  const nowIso = utcNowIso();
+  const devPasswordHash = hashPassword(devPassword);
+
+  const summary = {
+    contactsScrubbed: 0,
+    employeesScrubbed: 0,
+    usersScrubbed: 0,
+    attachmentsStripped: 0,
+    sessionsWiped: 0,
+    textRecordsScrubbed: 0,
+  };
+
+  const replacementPairs = [];
+  const addReplacement = (realValue, pseudo) => {
+    const clean = String(realValue || '').trim();
+    if (clean.length >= 3) {
+      replacementPairs.push([clean, pseudo]);
+    }
+  };
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // 1. Wipe all active sessions
+    const sessInfo = db.prepare('DELETE FROM sessions').run();
+    summary.sessionsWiped = Number(sessInfo.changes || 0);
+
+    // 2. Strip all receipt / PDF attachment metadata (binary directory is never copied)
+    const attInfo = db.prepare('DELETE FROM entry_attachments').run();
+    summary.attachmentsStripped = Number(attInfo.changes || 0);
+
+    // 3. Pseudonymise Contacts (Vendors / Customers)
+    const contacts = db
+      .prepare('SELECT id, contact_type AS contactType, name FROM contacts ORDER BY id ASC')
+      .all();
+    let vendorIdx = 0;
+    let customerIdx = 0;
+    let otherIdx = 0;
+    const updateContact = db.prepare(
+      `UPDATE contacts
+       SET name = ?, email = ?, phone = '', tax_id = '', address = 'Redacted Address', notes = ''
+       WHERE id = ?`
+    );
+    for (const c of contacts) {
+      let pseudo;
+      if (c.contactType === 'vendor') {
+        vendorIdx += 1;
+        pseudo = `Vendor ${pad3(vendorIdx)}`;
+      } else if (c.contactType === 'customer') {
+        customerIdx += 1;
+        pseudo = `Customer ${pad3(customerIdx)}`;
+      } else {
+        otherIdx += 1;
+        pseudo = `Contact ${pad3(otherIdx)}`;
+      }
+      addReplacement(c.name, pseudo);
+      const pseudoEmail = `contact${pad3(c.id)}@redacted.invalid`;
+      updateContact.run(pseudo, pseudoEmail, c.id);
+      summary.contactsScrubbed += 1;
+    }
+
+    // 4. Pseudonymise Payroll Employee Names (deterministic per distinct employee name)
+    const payrollRows = db
+      .prepare('SELECT id, employee_name AS employeeName FROM payroll_lines ORDER BY id ASC')
+      .all();
+    const employeeMap = new Map();
+    const updatePayrollLine = db.prepare('UPDATE payroll_lines SET employee_name = ? WHERE id = ?');
+    for (const row of payrollRows) {
+      const key = String(row.employeeName || '').trim().toLowerCase();
+      if (!employeeMap.has(key)) {
+        const pseudo = `Employee ${pad3(employeeMap.size + 1)}`;
+        employeeMap.set(key, pseudo);
+        addReplacement(row.employeeName, pseudo);
+      }
+      updatePayrollLine.run(employeeMap.get(key), row.id);
+      summary.employeesScrubbed += 1;
+    }
+
+    // 5. Pseudonymise Users & reset all credentials to the chosen sandbox password
+    const users = db
+      .prepare(
+        `SELECT id, username, given_name AS givenName, family_name AS familyName,
+                full_name AS fullName, display_name AS displayName,
+                admin_role AS adminRole
+         FROM users ORDER BY id ASC`
+      )
+      .all();
+    const updateUser = db.prepare(
+      `UPDATE users
+       SET title = '',
+           given_name = ?,
+           middle_names = '',
+           family_name = ?,
+           suffix = '',
+           full_name = ?,
+           display_name = ?,
+           password_hash = ?,
+           admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN ? ELSE admin_password_hash END,
+           has_default_password = 0
+       WHERE id = ?`
+    );
+    users.forEach((u, idx) => {
+      const num = pad3(idx + 1);
+      const pseudoGiven = 'Sandbox';
+      const pseudoFamily = `User ${num}`;
+      const pseudoFull = `Sandbox User ${num}`;
+      addReplacement(u.fullName, pseudoFull);
+      addReplacement(u.displayName, pseudoFull);
+      updateUser.run(
+        pseudoGiven,
+        pseudoFamily,
+        pseudoFull,
+        pseudoFull,
+        devPasswordHash,
+        devPasswordHash,
+        u.id
+      );
+      summary.usersScrubbed += 1;
+    });
+
+    // 6. Redact Tax ID / ABN in tax_settings
+    db.prepare(
+      `UPDATE tax_settings
+       SET tax_id_number = CASE WHEN tax_id_number != '' THEN '00 000 000 000' ELSE '' END,
+           updated_at = ?`
+    ).run(nowIso);
+
+    // Compile regex replacements (longest strings first)
+    replacementPairs.sort((a, b) => b[0].length - a[0].length);
+    const compiledReplacements = replacementPairs.map(([real, pseudo]) => [
+      new RegExp(escapeRegExp(real), 'gi'),
+      pseudo,
+    ]);
+
+    // 7. Scrub free-text fields across transactional tables while preserving all amounts & dates
+    const scrubTableFields = (table, idCol, cols) => {
+      const rows = db.prepare(`SELECT ${idCol} AS id, ${cols.join(', ')} FROM ${table}`).all();
+      if (!rows.length) return;
+      const setClause = cols.map((c) => `${c} = ?`).join(', ');
+      const stmt = db.prepare(`UPDATE ${table} SET ${setClause} WHERE ${idCol} = ?`);
+      for (const row of rows) {
+        let changed = false;
+        const vals = cols.map((c) => {
+          const orig = row[c];
+          if (typeof orig !== 'string' || !orig) return orig ?? '';
+          const scrubbed = scrubPiiText(orig, compiledReplacements);
+          if (scrubbed !== orig) changed = true;
+          return scrubbed;
+        });
+        if (changed) {
+          stmt.run(...vals, row.id);
+          summary.textRecordsScrubbed += 1;
+        }
+      }
+    };
+
+    scrubTableFields('journal_entries', 'id', ['description', 'merchant', 'void_reason']);
+    scrubTableFields('journal_lines', 'id', ['memo']);
+    scrubTableFields('bills', 'id', ['description']);
+    scrubTableFields('invoices', 'id', ['description']);
+    scrubTableFields('purchase_orders', 'id', ['description']);
+    scrubTableFields('credit_memos', 'id', ['reason']);
+    scrubTableFields('receipt_items', 'id', ['item_name', 'notes']);
+
+    // 8. Replace production audit logs with a single de-identified genesis audit record
+    db.prepare('DELETE FROM audit_logs').run();
+    db.prepare(
+      `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
+       VALUES (NULL, ?, 'system', 'catalog_admin', 'system.deidentify_clone', 'system', '', ?, ?, ?)`
+    ).run(
+      actorUsername,
+      `De-identified sandbox clone created from "${sourceName}"`,
+      JSON.stringify(summary),
+      nowIso
+    );
+
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+
+  return summary;
+}

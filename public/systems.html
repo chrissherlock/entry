@@ -50,6 +50,9 @@
           <button type="button" class="tab active" data-cat-tab="systems" role="tab" aria-selected="true">
             Bookkeeping Systems
           </button>
+          <button type="button" class="tab" data-cat-tab="pipelines" role="tab" aria-selected="false">
+            Pipelines &amp; Promotions
+          </button>
           <button type="button" class="tab" data-cat-tab="admins" role="tab" aria-selected="false">
             Catalog Administrators
           </button>
@@ -144,7 +147,129 @@
           </div>
         </section>
 
-        <!-- TAB 2: Catalog Administrators -->
+        <!-- TAB 2: Pipelines & Staged Promotions (DEV → TEST → PROD) -->
+        <section id="panel-cat-pipelines" class="panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Linked DEV &rarr; TEST &rarr; PROD Pipelines</h2>
+                <p class="muted">
+                  Group your Development, Testing (UAT), and Production databases into a governed pipeline. Production promotions require TEST verification sign-off and automatically create a pre-promotion <code>.zip</code> backup.
+                </p>
+              </div>
+            </div>
+            <form id="pipeline-create-form" novalidate style="margin-bottom: 16px;">
+              <div class="form-row" style="align-items: flex-end; flex-wrap: wrap;">
+                <div class="field field-grow">
+                  <label for="pipe-name">Pipeline Name</label>
+                  <input id="pipe-name" type="text" maxlength="80" placeholder="e.g. Mazo Resells Books" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="pipe-dev">Development (DEV)</label>
+                  <select id="pipe-dev"><option value="">— None —</option></select>
+                </div>
+                <div class="field field-grow">
+                  <label for="pipe-test">Testing / UAT (TEST)</label>
+                  <select id="pipe-test"><option value="">— None —</option></select>
+                </div>
+                <div class="field field-grow">
+                  <label for="pipe-prod">Production (PROD)</label>
+                  <select id="pipe-prod"><option value="">— None —</option></select>
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary">Create Pipeline</button>
+                </div>
+              </div>
+            </form>
+            <div id="pipelines-list"></div>
+          </div>
+
+          <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+              <div>
+                <h2>Signed Change Packages (Configuration Promotion)</h2>
+                <p class="muted">
+                  Snapshots Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, and Recurring Templates with SHA-256 + HMAC signatures. Never overwrites Production transactions.
+                </p>
+              </div>
+              <div class="actions">
+                <label class="btn btn-ghost btn-sm" style="cursor: pointer;">
+                  Import <code>.entrypkg.json</code>
+                  <input id="pkg-import-file" type="file" accept=".json,application/json" class="sr-only" />
+                </label>
+              </div>
+            </div>
+            <form id="pkg-create-form" novalidate style="margin-bottom: 16px;">
+              <div class="form-row" style="align-items: flex-end; flex-wrap: wrap;">
+                <div class="field field-grow">
+                  <label for="pkg-source-system">Source System (DEV)</label>
+                  <select id="pkg-source-system" required></select>
+                </div>
+                <div class="field">
+                  <label for="pkg-version">Version</label>
+                  <input id="pkg-version" type="text" maxlength="40" placeholder="e.g. v1.1.0" />
+                </div>
+                <div class="field field-grow">
+                  <label for="pkg-title">Release Title</label>
+                  <input id="pkg-title" type="text" maxlength="100" placeholder="e.g. Add AU GST codes &amp; CoA updates" required />
+                </div>
+                <div class="field">
+                  <label class="toggle-inline" style="margin-bottom: 8px;">
+                    <input type="checkbox" id="pkg-include-ob" />
+                    <span>Include Opening Balances (first go-live only)</span>
+                  </label>
+                </div>
+                <div class="field">
+                  <button type="submit" class="btn btn-primary">Create Signed Package</button>
+                </div>
+              </div>
+            </form>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Version &amp; Title</th>
+                    <th>Source</th>
+                    <th>Integrity (SHA-256)</th>
+                    <th>Stage Status</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="pkg-table-tbody">
+                  <tr><td colspan="5" class="empty-state">No change packages created yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+              <div>
+                <h2>Promotion History &amp; Pre-Promotion Backups</h2>
+                <p class="muted">Every promotion automatically writes a timestamped <code>.zip</code> backup of the target database before applying changes.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Applied At</th>
+                    <th>Package</th>
+                    <th>Target System</th>
+                    <th>Diff Summary</th>
+                    <th>Auto-Backup File</th>
+                  </tr>
+                </thead>
+                <tbody id="promo-history-tbody">
+                  <tr><td colspan="5" class="empty-state">No promotions recorded yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Catalog Administrators -->
         <section id="panel-cat-admins" class="panel hidden" role="tabpanel">
           <div class="card">
             <div class="card-header">
@@ -279,6 +404,70 @@
         </section>
       </main>
     </div>
+
+    <!-- Clone System for Development / Testing Modal -->
+    <dialog id="sys-clone-dialog" class="modal">
+      <form id="sys-clone-form" method="dialog" novalidate>
+        <div class="modal-header">
+          <h2 id="sys-clone-heading">Clone System for Development / Testing</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="sys-clone-cancel-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="sys-clone-source-id" />
+          <p class="muted" id="sys-clone-source-info" style="margin-top: 0;"></p>
+          <div class="field">
+            <label for="sys-clone-name">New Cloned System Name</label>
+            <input id="sys-clone-name" type="text" maxlength="80" required />
+          </div>
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="sys-clone-env">Target Environment</label>
+              <select id="sys-clone-env">
+                <option value="dev">Development (DEV)</option>
+                <option value="test">Testing / UAT (TEST)</option>
+              </select>
+            </div>
+            <div class="field field-grow">
+              <label for="sys-clone-mode">Clone &amp; De-Identification Mode</label>
+              <select id="sys-clone-mode">
+                <option value="deidentified">De-Identified Data Clone (pseudonymise PII, strip receipts, keep balanced entries)</option>
+                <option value="structure_only">Structure-Only Clone (config only, zero transactions)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sys-clone-password">Sandbox Password (min 8 chars — replaces all cloned user passwords)</label>
+            <input id="sys-clone-password" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="sys-clone-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="sys-clone-submit">Create Clone</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Dry-Run Diff Preview & Promotion Modal -->
+    <dialog id="sys-diff-dialog" class="modal" style="max-width: 720px; width: 92vw;">
+      <div class="modal-header">
+        <h2 id="sys-diff-heading">Dry-Run Diff Preview</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="sys-diff-close-x" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row" style="align-items: flex-end; margin-bottom: 12px;">
+          <div class="field field-grow" style="margin-bottom: 0;">
+            <label for="sys-diff-target">Target Bookkeeping System</label>
+            <select id="sys-diff-target"></select>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="sys-diff-refresh-btn">Refresh Diff</button>
+        </div>
+        <div id="sys-diff-output" class="muted">Select a target system to preview changes.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="sys-diff-close">Close</button>
+        <button type="button" class="btn btn-primary" id="sys-diff-promote-btn">Auto-Backup &amp; Promote</button>
+      </div>
+    </dialog>
 
     <script type="module" src="/systems.js"></script>
   </body>

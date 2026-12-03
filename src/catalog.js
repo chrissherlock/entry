@@ -41,6 +41,24 @@ import { createReceivables } from './receivables.js';
 import { createEnterprise } from './enterprise.js';
 import { createTaxEngine } from './tax.js';
 import { createTutorial } from './tutorial.js';
+import { deidentifySystemDatabase } from './deidentify.js';
+import {
+  applyConfigPackage,
+  computePackageIntegrity,
+  diffConfigPackage,
+  extractConfigSnapshot,
+  verifyPackageIntegrity,
+} from './change-packages.js';
+
+export const VALID_ENVIRONMENTS = new Set(['prod', 'test', 'dev']);
+
+export function normalizeEnvironment(env) {
+  const clean = String(env || 'prod').trim().toLowerCase();
+  if (!VALID_ENVIRONMENTS.has(clean)) {
+    throw new LedgerError('Environment must be "prod", "test", or "dev".', 400);
+  }
+  return clean;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -377,7 +395,74 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       details_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+
+    CREATE TABLE IF NOT EXISTS system_pipelines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      description TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT 'admin',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS change_packages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pipeline_id INTEGER REFERENCES system_pipelines(id) ON DELETE SET NULL,
+      version TEXT NOT NULL,
+      title TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      source_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+      source_system_name TEXT NOT NULL DEFAULT '',
+      include_opening_balances INTEGER NOT NULL DEFAULT 0 CHECK (include_opening_balances IN (0, 1)),
+      payload_json TEXT NOT NULL,
+      sha256_checksum TEXT NOT NULL,
+      signature_hmac TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'applied_test', 'verified_test', 'applied_prod')),
+      test_applied_at TEXT,
+      test_applied_by TEXT,
+      test_verified_at TEXT,
+      test_verified_by TEXT,
+      prod_applied_at TEXT,
+      prod_applied_by TEXT,
+      created_by TEXT NOT NULL DEFAULT 'admin',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS promotion_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_id INTEGER NOT NULL REFERENCES change_packages(id) ON DELETE CASCADE,
+      pipeline_id INTEGER REFERENCES system_pipelines(id) ON DELETE SET NULL,
+      target_system_id INTEGER REFERENCES systems(id) ON DELETE SET NULL,
+      target_system_name TEXT NOT NULL DEFAULT '',
+      target_environment TEXT NOT NULL DEFAULT 'test',
+      backup_path TEXT NOT NULL DEFAULT '',
+      diff_summary_json TEXT NOT NULL DEFAULT '{}',
+      actor_username TEXT NOT NULL DEFAULT 'admin',
+      applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
   `);
+
+  // Additive migrations for existing catalog databases
+  const sysCols = new Set(
+    catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
+  );
+  if (!sysCols.has('environment')) {
+    catalogDb.exec(
+      "ALTER TABLE systems ADD COLUMN environment TEXT NOT NULL DEFAULT 'prod'"
+    );
+  }
+  if (!sysCols.has('pipeline_id')) {
+    catalogDb.exec('ALTER TABLE systems ADD COLUMN pipeline_id INTEGER DEFAULT NULL');
+  }
+
+  const catSetCols = new Set(
+    catalogDb.prepare('PRAGMA table_info(catalog_settings)').all().map((c) => c.name)
+  );
+  if (!catSetCols.has('default_system_id')) {
+    catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN default_system_id INTEGER DEFAULT NULL');
+  }
+  if (!catSetCols.has('package_signing_secret')) {
+    catalogDb.exec("ALTER TABLE catalog_settings ADD COLUMN package_signing_secret TEXT NOT NULL DEFAULT ''");
+  }
 
   // Ensure default catalog settings row exists
   catalogDb
@@ -386,6 +471,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
        VALUES (1, 'AU', 'Australia/Sydney', 'en-AU', 'DMY', '24h', 'AUD', ?)`
     )
     .run(utcNowIso());
+
+  // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
+  const existingSecret = catalogDb
+    .prepare('SELECT package_signing_secret AS secret FROM catalog_settings WHERE id = 1')
+    .get()?.secret;
+  if (!existingSecret) {
+    const newSecret = crypto.randomBytes(32).toString('hex');
+    catalogDb
+      .prepare('UPDATE catalog_settings SET package_signing_secret = ? WHERE id = 1')
+      .run(newSecret);
+  }
+
+  const backupsDir = path.join(resolvedDataDir, 'backups');
+  fs.mkdirSync(backupsDir, { recursive: true });
 
   const contextCache = new Map();
 
@@ -699,8 +798,63 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /* ---------------- Systems Registry & DB Lifecycle ---------------- */
 
-  function mapSystemRow(row, { includeStats = false } = {}) {
+  function getPackageSigningSecret() {
+    return (
+      catalogDb
+        .prepare('SELECT package_signing_secret AS secret FROM catalog_settings WHERE id = 1')
+        .get()?.secret || ''
+    );
+  }
+
+  function getDefaultSystemId() {
+    const row = catalogDb
+      .prepare('SELECT default_system_id AS defaultSystemId FROM catalog_settings WHERE id = 1')
+      .get();
+    const configuredId = row?.defaultSystemId ? Number(row.defaultSystemId) : null;
+    if (configuredId) {
+      const exists = catalogDb
+        .prepare('SELECT id FROM systems WHERE id = ? AND is_archived = 0')
+        .get(configuredId);
+      if (exists) return configuredId;
+    }
+    // Fallback: first non-archived, non-tutorial PROD system, else first non-archived system
+    const prod = catalogDb
+      .prepare(
+        `SELECT id FROM systems
+         WHERE is_archived = 0 AND is_tutorial = 0 AND environment = 'prod'
+         ORDER BY id ASC LIMIT 1`
+      )
+      .get();
+    if (prod) return Number(prod.id);
+    const anyActive = catalogDb
+      .prepare('SELECT id FROM systems WHERE is_archived = 0 ORDER BY is_tutorial ASC, id ASC LIMIT 1')
+      .get();
+    return anyActive ? Number(anyActive.id) : null;
+  }
+
+  function setDefaultSystem(id, actorUsername = 'admin') {
+    if (id === null || id === undefined || id === '') {
+      catalogDb.prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1').run(utcNowIso());
+      recordCatalogAudit(actorUsername, 'system.clear_default', '', 'Cleared default system');
+      return getDefaultSystemId();
+    }
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    if (sys.isArchived) {
+      throw new LedgerError('Cannot set an archived system as the default Sign-In system.', 400);
+    }
+    catalogDb
+      .prepare('UPDATE catalog_settings SET default_system_id = ?, updated_at = ? WHERE id = 1')
+      .run(sys.id, utcNowIso());
+    recordCatalogAudit(actorUsername, 'system.set_default', sys.slug, sys.name, {
+      environment: sys.environment,
+    });
+    return sys.id;
+  }
+
+  function mapSystemRow(row, { includeStats = false, defaultSystemId = undefined } = {}) {
     if (!row) return null;
+    const defId = defaultSystemId !== undefined ? defaultSystemId : getDefaultSystemId();
     const base = {
       id: Number(row.id),
       slug: row.slug,
@@ -714,6 +868,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       description: row.description || '',
       isArchived: Boolean(row.isArchived),
       isTutorial: Boolean(row.isTutorial),
+      environment: VALID_ENVIRONMENTS.has(String(row.environment || '').toLowerCase())
+        ? String(row.environment).toLowerCase()
+        : 'prod',
+      pipelineId: row.pipelineId ? Number(row.pipelineId) : null,
+      pipelineName: row.pipelineName || '',
+      isDefault: defId !== null && Number(row.id) === Number(defId),
       createdAt: row.createdAt,
     };
     if (includeStats) {
@@ -738,48 +898,41 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return base;
   }
 
+  const SYSTEM_SELECT_SQL = `
+    SELECT s.id, s.slug, s.name, s.db_filename AS dbFilename, s.attachments_dirname AS attachmentsDirname,
+           s.currency, s.accounting_method AS accountingMethod, s.fiscal_year_start AS fiscalYearStart,
+           s.fiscal_year_end AS fiscalYearEnd, s.description, s.is_archived AS isArchived,
+           s.is_tutorial AS isTutorial, s.environment, s.pipeline_id AS pipelineId,
+           COALESCE(p.name, '') AS pipelineName, s.created_at AS createdAt
+    FROM systems s
+    LEFT JOIN system_pipelines p ON p.id = s.pipeline_id
+  `;
+
   function listSystems({ includeArchived = false, includeStats = false } = {}) {
+    const defId = getDefaultSystemId();
     const rows = catalogDb
       .prepare(
-        `SELECT id, slug, name, db_filename AS dbFilename, attachments_dirname AS attachmentsDirname,
-                currency, accounting_method AS accountingMethod, fiscal_year_start AS fiscalYearStart,
-                fiscal_year_end AS fiscalYearEnd, description, is_archived AS isArchived,
-                is_tutorial AS isTutorial, created_at AS createdAt
-         FROM systems
-         ORDER BY is_archived ASC, is_tutorial ASC, id ASC`
+        `${SYSTEM_SELECT_SQL}
+         ORDER BY s.is_archived ASC, s.is_tutorial ASC,
+                  CASE s.environment WHEN 'prod' THEN 0 WHEN 'test' THEN 1 WHEN 'dev' THEN 2 ELSE 3 END ASC,
+                  s.id ASC`
       )
       .all();
-    const mapped = rows.map((r) => mapSystemRow(r, { includeStats }));
+    const mapped = rows.map((r) => mapSystemRow(r, { includeStats, defaultSystemId: defId }));
     return includeArchived ? mapped : mapped.filter((s) => !s.isArchived);
   }
 
   function getSystemBySlug(slug) {
     const clean = String(slug || '').trim().toLowerCase();
     if (!clean) return null;
-    const row = catalogDb
-      .prepare(
-        `SELECT id, slug, name, db_filename AS dbFilename, attachments_dirname AS attachmentsDirname,
-                currency, accounting_method AS accountingMethod, fiscal_year_start AS fiscalYearStart,
-                fiscal_year_end AS fiscalYearEnd, description, is_archived AS isArchived,
-                is_tutorial AS isTutorial, created_at AS createdAt
-         FROM systems WHERE slug = ?`
-      )
-      .get(clean);
+    const row = catalogDb.prepare(`${SYSTEM_SELECT_SQL} WHERE s.slug = ?`).get(clean);
     return mapSystemRow(row);
   }
 
   function getSystemById(id) {
     const num = Number(id);
     if (!Number.isInteger(num) || num <= 0) return null;
-    const row = catalogDb
-      .prepare(
-        `SELECT id, slug, name, db_filename AS dbFilename, attachments_dirname AS attachmentsDirname,
-                currency, accounting_method AS accountingMethod, fiscal_year_start AS fiscalYearStart,
-                fiscal_year_end AS fiscalYearEnd, description, is_archived AS isArchived,
-                is_tutorial AS isTutorial, created_at AS createdAt
-         FROM systems WHERE id = ?`
-      )
-      .get(num);
+    const row = catalogDb.prepare(`${SYSTEM_SELECT_SQL} WHERE s.id = ?`).get(num);
     return mapSystemRow(row);
   }
 
@@ -835,13 +988,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     description = '',
     isArchived = false,
     isTutorial = false,
+    environment = 'prod',
+    pipelineId = null,
   }) {
+    const cleanEnv = normalizeEnvironment(environment);
+    const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
     const info = catalogDb
       .prepare(
         `INSERT INTO systems (
           slug, name, db_filename, attachments_dirname, currency, accounting_method,
-          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
+          environment, pipeline_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         slug,
@@ -855,6 +1013,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         description,
         isArchived ? 1 : 0,
         isTutorial ? 1 : 0,
+        cleanEnv,
+        cleanPipelineId,
         utcNowIso()
       );
     return getSystemById(Number(info.lastInsertRowid));
@@ -875,6 +1035,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       openingBalances = [],
       initialAdmin = null,
       isTutorial = false,
+      environment = 'prod',
+      pipelineId = null,
     } = {},
     actorUsername = 'admin'
   ) {
@@ -1095,6 +1257,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         description: ledgerMeta.description,
         isArchived: false,
         isTutorial: Boolean(isTutorial) || /mazo\s*resells|^tutorial:/i.test(cleanName),
+        environment: normalizeEnvironment(environment),
+        pipelineId: pipelineId ? Number(pipelineId) : null,
       });
 
       ctx.system = registered;
@@ -1163,6 +1327,641 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       updated.name
     );
     return updated;
+  }
+
+  function setSystemEnvironment(id, environment, actorUsername = 'admin') {
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const cleanEnv = normalizeEnvironment(environment);
+    catalogDb
+      .prepare('UPDATE systems SET environment = ? WHERE id = ?')
+      .run(cleanEnv, sys.id);
+    const updated = getSystemById(sys.id);
+    const cached = contextCache.get(updated.slug);
+    if (cached) cached.system = updated;
+    recordCatalogAudit(actorUsername, 'system.set_environment', updated.slug, updated.name, {
+      from: sys.environment,
+      to: cleanEnv,
+    });
+    return updated;
+  }
+
+  function setSystemPipeline(id, pipelineId, actorUsername = 'admin') {
+    const sys = getSystemById(id);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    let cleanPipelineId = null;
+    if (pipelineId !== null && pipelineId !== undefined && pipelineId !== '') {
+      const pid = Number(pipelineId);
+      const exists = catalogDb.prepare('SELECT id, name FROM system_pipelines WHERE id = ?').get(pid);
+      if (!exists) throw new LedgerError('Pipeline not found.', 404);
+      cleanPipelineId = pid;
+    }
+    catalogDb
+      .prepare('UPDATE systems SET pipeline_id = ? WHERE id = ?')
+      .run(cleanPipelineId, sys.id);
+    const updated = getSystemById(sys.id);
+    const cached = contextCache.get(updated.slug);
+    if (cached) cached.system = updated;
+    recordCatalogAudit(actorUsername, 'system.set_pipeline', updated.slug, updated.name, {
+      pipelineId: cleanPipelineId,
+    });
+    return updated;
+  }
+
+  /* ---------------- Linked DEV → TEST → PROD Pipelines ---------------- */
+
+  function listPipelines() {
+    const pipelines = catalogDb
+      .prepare(
+        `SELECT id, name, description, created_by AS createdBy, created_at AS createdAt
+         FROM system_pipelines ORDER BY id ASC`
+      )
+      .all();
+    const allSystems = listSystems({ includeArchived: false });
+    return pipelines.map((p) => {
+      const members = allSystems.filter((s) => s.pipelineId === Number(p.id));
+      return {
+        id: Number(p.id),
+        name: p.name,
+        description: p.description || '',
+        createdBy: p.createdBy,
+        createdAt: p.createdAt,
+        stages: {
+          dev: members.find((s) => s.environment === 'dev') || null,
+          test: members.find((s) => s.environment === 'test') || null,
+          prod: members.find((s) => s.environment === 'prod') || null,
+        },
+        systems: members,
+      };
+    });
+  }
+
+  function createPipeline({ name, description = '', devSystemId = null, testSystemId = null, prodSystemId = null } = {}, actorUsername = 'admin') {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    if (!cleanName || cleanName.length > 80) {
+      throw new LedgerError('Pipeline name is required (1–80 characters).', 400);
+    }
+    const dup = catalogDb.prepare('SELECT id FROM system_pipelines WHERE name = ?').get(cleanName);
+    if (dup) {
+      throw new LedgerError(`A pipeline named "${cleanName}" already exists.`, 409);
+    }
+    const info = catalogDb
+      .prepare(
+        `INSERT INTO system_pipelines (name, description, created_by, created_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(cleanName, String(description || '').trim(), actorUsername, utcNowIso());
+    const pipelineId = Number(info.lastInsertRowid);
+
+    if (devSystemId) {
+      setSystemEnvironment(devSystemId, 'dev', actorUsername);
+      setSystemPipeline(devSystemId, pipelineId, actorUsername);
+    }
+    if (testSystemId) {
+      setSystemEnvironment(testSystemId, 'test', actorUsername);
+      setSystemPipeline(testSystemId, pipelineId, actorUsername);
+    }
+    if (prodSystemId) {
+      setSystemEnvironment(prodSystemId, 'prod', actorUsername);
+      setSystemPipeline(prodSystemId, pipelineId, actorUsername);
+    }
+
+    recordCatalogAudit(actorUsername, 'pipeline.create', String(pipelineId), cleanName);
+    return listPipelines().find((p) => p.id === pipelineId);
+  }
+
+  function deletePipeline(id, actorUsername = 'admin') {
+    const pid = Number(id);
+    const row = catalogDb.prepare('SELECT id, name FROM system_pipelines WHERE id = ?').get(pid);
+    if (!row) throw new LedgerError('Pipeline not found.', 404);
+    catalogDb.prepare('UPDATE systems SET pipeline_id = NULL WHERE pipeline_id = ?').run(pid);
+    catalogDb.prepare('DELETE FROM system_pipelines WHERE id = ?').run(pid);
+    recordCatalogAudit(actorUsername, 'pipeline.delete', String(pid), row.name);
+    return { deleted: true, id: pid };
+  }
+
+  /* ---------------- Cloning with De-Identification ---------------- */
+
+  function cloneSystem(
+    sourceId,
+    {
+      name,
+      environment = 'dev',
+      cloneMode = 'deidentified',
+      pipelineId = undefined,
+      devPassword = 'dev-sandbox-password',
+      devAdminUsername = 'admin',
+    } = {},
+    actorUsername = 'admin'
+  ) {
+    const source = getSystemById(sourceId);
+    if (!source) throw new LedgerError('Source bookkeeping system not found.', 404);
+
+    const cleanEnv = normalizeEnvironment(environment);
+    const cleanMode = cloneMode === 'structure_only' ? 'structure_only' : 'deidentified';
+    const cleanName =
+      typeof name === 'string' && name.trim()
+        ? name.trim()
+        : `${source.name} (${cleanEnv.toUpperCase()})`;
+
+    if (cleanName.length > 80) {
+      throw new LedgerError('Cloned system name must be 1–80 characters.', 400);
+    }
+    const dup = catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(cleanName);
+    if (dup) {
+      throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
+    }
+    if (typeof devPassword !== 'string' || devPassword.length < 8 || devPassword.length > 128) {
+      throw new LedgerError('Sandbox password must be 8–128 characters long.', 400);
+    }
+
+    const effectivePipelineId =
+      pipelineId !== undefined ? (pipelineId ? Number(pipelineId) : null) : source.pipelineId;
+
+    if (cleanMode === 'structure_only') {
+      // Extract clean configuration snapshot and apply to a brand-new empty DB
+      const srcCtx = getSystemContext(source.slug);
+      const snapshot = extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false });
+      const created = createSystem(
+        {
+          name: cleanName,
+          currency: source.currency,
+          accountingMethod: source.accountingMethod,
+          fiscalYearStart: source.fiscalYearStart,
+          fiscalYearEnd: source.fiscalYearEnd,
+          description: `Structure-only ${cleanEnv.toUpperCase()} clone of ${source.name}`,
+          environment: cleanEnv,
+          pipelineId: effectivePipelineId,
+          initialAdmin: {
+            username: String(devAdminUsername || 'admin').trim() || 'admin',
+            givenName: 'Sandbox',
+            familyName: 'Admin',
+            adminRole: 'admin',
+            password: devPassword,
+          },
+        },
+        actorUsername
+      );
+      const tgtCtx = getSystemContext(created.slug);
+      applyConfigPackage(snapshot, tgtCtx.db, {
+        actorUsername,
+        packageVersion: 'structure-clone',
+      });
+      recordCatalogAudit(actorUsername, 'system.clone', created.slug, created.name, {
+        sourceSlug: source.slug,
+        cloneMode: 'structure_only',
+        environment: cleanEnv,
+      });
+      return {
+        system: getSystemById(created.id),
+        cloneMode: 'structure_only',
+        deidentifySummary: null,
+      };
+    }
+
+    // De-identified data clone: flush WAL via checkpoint, copy DB file (NEVER copy attachments!), then scrub PII
+    const srcCtx = getSystemContext(source.slug);
+    try {
+      srcCtx.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch {
+      // ignore checkpoint error
+    }
+    const { dbPath: srcDbPath } = getSystemPaths(source);
+    const slug = generateUniqueSlug(cleanName);
+    const dbFilename = `${slug}.db`;
+    const attachmentsDirname = path.join(slug, 'attachments');
+    const tgtDbPath = path.join(systemsDir, dbFilename);
+    const tgtAttachmentsDir = path.join(systemsDir, attachmentsDirname);
+    fs.mkdirSync(tgtAttachmentsDir, { recursive: true });
+
+    let tgtDb = null;
+    try {
+      fs.copyFileSync(srcDbPath, tgtDbPath);
+      tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
+      // Update primary ledger name inside the cloned DB
+      tgtDb
+        .prepare('UPDATE ledgers SET name = ?, description = ? WHERE id = (SELECT id FROM ledgers ORDER BY id ASC LIMIT 1)')
+        .run(cleanName, `De-identified ${cleanEnv.toUpperCase()} clone of ${source.name}`);
+
+      const deidentifySummary = deidentifySystemDatabase(tgtDb, {
+        sourceName: source.name,
+        devPassword,
+        actorUsername,
+      });
+
+      const registered = registerExistingSystemFile({
+        slug,
+        name: cleanName,
+        dbFilename,
+        attachmentsDirname,
+        currency: source.currency,
+        accountingMethod: source.accountingMethod,
+        fiscalYearStart: source.fiscalYearStart,
+        fiscalYearEnd: source.fiscalYearEnd,
+        description: `De-identified ${cleanEnv.toUpperCase()} clone of ${source.name}`,
+        isArchived: false,
+        isTutorial: false,
+        environment: cleanEnv,
+        pipelineId: effectivePipelineId,
+      });
+
+      const ctx = buildSystemContext(tgtDb);
+      ctx.system = registered;
+      contextCache.set(slug, ctx);
+
+      recordCatalogAudit(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
+        sourceSlug: source.slug,
+        environment: cleanEnv,
+        ...deidentifySummary,
+      });
+
+      return {
+        system: registered,
+        cloneMode: 'deidentified',
+        deidentifySummary,
+      };
+    } catch (err) {
+      if (tgtDb) {
+        try {
+          tgtDb.close();
+        } catch {
+          // ignore
+        }
+      }
+      fs.rmSync(tgtDbPath, { force: true });
+      fs.rmSync(`${tgtDbPath}-wal`, { force: true });
+      fs.rmSync(`${tgtDbPath}-shm`, { force: true });
+      fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  /* ---------------- Signed Change Packages & Staged Promotions ---------------- */
+
+  function mapChangePackageRow(row, { includePayload = false } = {}) {
+    if (!row) return null;
+    const base = {
+      id: Number(row.id),
+      pipelineId: row.pipelineId ? Number(row.pipelineId) : null,
+      version: row.version,
+      title: row.title,
+      notes: row.notes || '',
+      sourceSystemId: row.sourceSystemId ? Number(row.sourceSystemId) : null,
+      sourceSystemName: row.sourceSystemName || '',
+      includeOpeningBalances: Boolean(row.includeOpeningBalances),
+      sha256Checksum: row.sha256Checksum,
+      signatureHmac: row.signatureHmac,
+      status: row.status,
+      testAppliedAt: row.testAppliedAt || null,
+      testAppliedBy: row.testAppliedBy || null,
+      testVerifiedAt: row.testVerifiedAt || null,
+      testVerifiedBy: row.testVerifiedBy || null,
+      prodAppliedAt: row.prodAppliedAt || null,
+      prodAppliedBy: row.prodAppliedBy || null,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt,
+    };
+    if (includePayload) {
+      try {
+        base.payload = JSON.parse(row.payloadJson || '{}');
+      } catch {
+        base.payload = {};
+      }
+    }
+    return base;
+  }
+
+  const PKG_SELECT_SQL = `
+    SELECT id, pipeline_id AS pipelineId, version, title, notes,
+           source_system_id AS sourceSystemId, source_system_name AS sourceSystemName,
+           include_opening_balances AS includeOpeningBalances, payload_json AS payloadJson,
+           sha256_checksum AS sha256Checksum, signature_hmac AS signatureHmac, status,
+           test_applied_at AS testAppliedAt, test_applied_by AS testAppliedBy,
+           test_verified_at AS testVerifiedAt, test_verified_by AS testVerifiedBy,
+           prod_applied_at AS prodAppliedAt, prod_applied_by AS prodAppliedBy,
+           created_by AS createdBy, created_at AS createdAt
+    FROM change_packages
+  `;
+
+  function listChangePackages({ pipelineId = null } = {}) {
+    const rows = pipelineId
+      ? catalogDb
+          .prepare(`${PKG_SELECT_SQL} WHERE pipeline_id = ? ORDER BY id DESC`)
+          .all(Number(pipelineId))
+      : catalogDb.prepare(`${PKG_SELECT_SQL} ORDER BY id DESC`).all();
+    return rows.map((r) => mapChangePackageRow(r, { includePayload: false }));
+  }
+
+  function getChangePackage(id, { includePayload = true } = {}) {
+    const row = catalogDb.prepare(`${PKG_SELECT_SQL} WHERE id = ?`).get(Number(id));
+    return mapChangePackageRow(row, { includePayload });
+  }
+
+  function createChangePackage(
+    {
+      pipelineId = null,
+      sourceSystemId,
+      version = '',
+      title = '',
+      notes = '',
+      includeOpeningBalances = false,
+    } = {},
+    actorUsername = 'admin'
+  ) {
+    const source = getSystemById(sourceSystemId);
+    if (!source) throw new LedgerError('Source bookkeeping system not found.', 404);
+    const effectivePipelineId = pipelineId ? Number(pipelineId) : source.pipelineId;
+
+    const cleanTitle = String(title || '').trim() || `Config Release from ${source.name}`;
+    const existingCount = Number(
+      catalogDb
+        .prepare('SELECT COUNT(*) AS count FROM change_packages WHERE pipeline_id IS ?')
+        .get(effectivePipelineId).count
+    );
+    const cleanVersion = String(version || '').trim() || `v1.${existingCount + 1}.0`;
+
+    const srcCtx = getSystemContext(source.slug);
+    const payload = extractConfigSnapshot(srcCtx.db, {
+      includeOpeningBalances: Boolean(includeOpeningBalances),
+    });
+    const secret = getPackageSigningSecret();
+    const { sha256Checksum, signatureHmac } = computePackageIntegrity(payload, secret);
+
+    const info = catalogDb
+      .prepare(
+        `INSERT INTO change_packages (
+          pipeline_id, version, title, notes, source_system_id, source_system_name,
+          include_opening_balances, payload_json, sha256_checksum, signature_hmac,
+          status, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`
+      )
+      .run(
+        effectivePipelineId,
+        cleanVersion,
+        cleanTitle,
+        String(notes || '').trim(),
+        source.id,
+        source.name,
+        includeOpeningBalances ? 1 : 0,
+        JSON.stringify(payload),
+        sha256Checksum,
+        signatureHmac,
+        actorUsername,
+        utcNowIso()
+      );
+
+    const pkg = getChangePackage(Number(info.lastInsertRowid), { includePayload: true });
+    recordCatalogAudit(actorUsername, 'package.create', cleanVersion, cleanTitle, {
+      packageId: pkg.id,
+      sourceSystem: source.slug,
+      sha256: sha256Checksum.slice(0, 16),
+    });
+    return pkg;
+  }
+
+  function exportChangePackage(id) {
+    const pkg = getChangePackage(id, { includePayload: true });
+    if (!pkg) throw new LedgerError('Change package not found.', 404);
+    return {
+      format: 'entry-change-package/v1',
+      exportedAt: utcNowIso(),
+      version: pkg.version,
+      title: pkg.title,
+      notes: pkg.notes,
+      sourceSystemName: pkg.sourceSystemName,
+      includeOpeningBalances: pkg.includeOpeningBalances,
+      sha256Checksum: pkg.sha256Checksum,
+      signatureHmac: pkg.signatureHmac,
+      payload: pkg.payload,
+    };
+  }
+
+  function importChangePackage(pkgObj, { pipelineId = null, verifySignature = true } = {}, actorUsername = 'admin') {
+    if (!pkgObj || typeof pkgObj !== 'object' || !pkgObj.payload) {
+      throw new LedgerError('Invalid Change Package JSON file.', 400);
+    }
+    const secret = getPackageSigningSecret();
+    const verification = verifyPackageIntegrity(
+      {
+        payload: pkgObj.payload,
+        sha256Checksum: pkgObj.sha256Checksum,
+        signatureHmac: verifySignature ? pkgObj.signatureHmac : null,
+      },
+      secret
+    );
+    if (!verification.valid) {
+      throw new LedgerError(verification.reason, 400);
+    }
+
+    const cleanVersion = String(pkgObj.version || 'v1.0.0-imported').trim();
+    const cleanTitle = String(pkgObj.title || 'Imported Change Package').trim();
+    const { sha256Checksum, signatureHmac } = computePackageIntegrity(pkgObj.payload, secret);
+
+    const info = catalogDb
+      .prepare(
+        `INSERT INTO change_packages (
+          pipeline_id, version, title, notes, source_system_id, source_system_name,
+          include_opening_balances, payload_json, sha256_checksum, signature_hmac,
+          status, created_by, created_at
+        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'draft', ?, ?)`
+      )
+      .run(
+        pipelineId ? Number(pipelineId) : null,
+        cleanVersion,
+        cleanTitle,
+        String(pkgObj.notes || '').trim(),
+        String(pkgObj.sourceSystemName || 'Imported'),
+        pkgObj.includeOpeningBalances ? 1 : 0,
+        JSON.stringify(pkgObj.payload),
+        sha256Checksum,
+        signatureHmac,
+        actorUsername,
+        utcNowIso()
+      );
+    const pkg = getChangePackage(Number(info.lastInsertRowid), { includePayload: true });
+    recordCatalogAudit(actorUsername, 'package.import', cleanVersion, cleanTitle, {
+      packageId: pkg.id,
+      sha256: sha256Checksum.slice(0, 16),
+    });
+    return pkg;
+  }
+
+  function previewChangePackageDiff(packageId, targetSystemId) {
+    const pkg = getChangePackage(packageId, { includePayload: true });
+    if (!pkg) throw new LedgerError('Change package not found.', 404);
+    const target = getSystemById(targetSystemId);
+    if (!target) throw new LedgerError('Target bookkeeping system not found.', 404);
+
+    const verification = verifyPackageIntegrity(pkg, getPackageSigningSecret());
+    if (!verification.valid) {
+      throw new LedgerError(verification.reason, 400);
+    }
+
+    const tgtCtx = getSystemContext(target.slug);
+    const diff = diffConfigPackage(pkg.payload, tgtCtx.db);
+    return {
+      package: mapChangePackageRow(
+        catalogDb.prepare(`${PKG_SELECT_SQL} WHERE id = ?`).get(pkg.id),
+        { includePayload: false }
+      ),
+      targetSystem: target,
+      diff,
+    };
+  }
+
+  function verifyChangePackageInTest(packageId, actorUsername = 'admin') {
+    const pkg = getChangePackage(packageId, { includePayload: false });
+    if (!pkg) throw new LedgerError('Change package not found.', 404);
+    if (pkg.status !== 'applied_test' && pkg.status !== 'verified_test') {
+      throw new LedgerError(
+        'Change package must be applied to a TEST system before it can be verified for Production.',
+        409
+      );
+    }
+    const nowIso = utcNowIso();
+    catalogDb
+      .prepare(
+        `UPDATE change_packages
+         SET status = 'verified_test', test_verified_at = ?, test_verified_by = ?
+         WHERE id = ?`
+      )
+      .run(nowIso, actorUsername, pkg.id);
+    recordCatalogAudit(actorUsername, 'package.verify_test', pkg.version, pkg.title, {
+      packageId: pkg.id,
+    });
+    return getChangePackage(pkg.id, { includePayload: false });
+  }
+
+  function applyChangePackageToStage(packageId, targetSystemId, actorUsername = 'admin') {
+    const pkg = getChangePackage(packageId, { includePayload: true });
+    if (!pkg) throw new LedgerError('Change package not found.', 404);
+    const target = getSystemById(targetSystemId);
+    if (!target) throw new LedgerError('Target bookkeeping system not found.', 404);
+
+    // 1. Verify cryptographic integrity before touching any DB
+    const verification = verifyPackageIntegrity(pkg, getPackageSigningSecret());
+    if (!verification.valid) {
+      throw new LedgerError(verification.reason, 400);
+    }
+
+    // 2. Enforce DEV → TEST → PROD governance gate
+    if (target.environment === 'prod' && pkg.status !== 'verified_test' && pkg.status !== 'applied_prod') {
+      throw new LedgerError(
+        'Production promotion blocked: this Change Package must first be applied to TEST and signed off as Verified in TEST.',
+        409
+      );
+    }
+
+    // 3. Automatic pre-promotion .zip backup snapshot of target system
+    const backup = backupSystemDatabase(target.id);
+    const stamp = utcNowIso().replace(/[:.]/g, '-');
+    const safeVer = String(pkg.version || 'pkg').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const backupFilename = `pre-promote-${target.slug}-${safeVer}-${stamp}.zip`;
+    const backupPath = path.join(backupsDir, backupFilename);
+    fs.writeFileSync(backupPath, backup.buffer);
+
+    // 4. Atomically apply configuration package
+    const tgtCtx = getSystemContext(target.slug);
+    const diff = applyConfigPackage(pkg.payload, tgtCtx.db, {
+      actorUsername,
+      packageVersion: pkg.version,
+    });
+
+    // 5. Update Change Package lifecycle status & record promotion history
+    const nowIso = utcNowIso();
+    if (target.environment === 'test') {
+      catalogDb
+        .prepare(
+          `UPDATE change_packages
+           SET status = 'applied_test', test_applied_at = ?, test_applied_by = ?
+           WHERE id = ?`
+        )
+        .run(nowIso, actorUsername, pkg.id);
+    } else if (target.environment === 'prod') {
+      catalogDb
+        .prepare(
+          `UPDATE change_packages
+           SET status = 'applied_prod', prod_applied_at = ?, prod_applied_by = ?
+           WHERE id = ?`
+        )
+        .run(nowIso, actorUsername, pkg.id);
+    }
+
+    catalogDb
+      .prepare(
+        `INSERT INTO promotion_history (
+          package_id, pipeline_id, target_system_id, target_system_name, target_environment,
+          backup_path, diff_summary_json, actor_username, applied_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        pkg.id,
+        pkg.pipelineId || target.pipelineId,
+        target.id,
+        target.name,
+        target.environment,
+        backupPath,
+        JSON.stringify(diff.summary),
+        actorUsername,
+        nowIso
+      );
+
+    recordCatalogAudit(actorUsername, `package.promote_${target.environment}`, target.slug, pkg.title, {
+      packageId: pkg.id,
+      version: pkg.version,
+      backupFilename,
+      summary: diff.summary,
+    });
+
+    return {
+      package: getChangePackage(pkg.id, { includePayload: false }),
+      targetSystem: target,
+      backupFilename,
+      backupPath,
+      diff,
+    };
+  }
+
+  function listPromotionHistory({ pipelineId = null, limit = 50 } = {}) {
+    const lim = Math.min(Math.max(1, Number(limit) || 50), 200);
+    const rows = pipelineId
+      ? catalogDb
+          .prepare(
+            `SELECT h.id, h.package_id AS packageId, p.version AS packageVersion, p.title AS packageTitle,
+                    h.pipeline_id AS pipelineId, h.target_system_id AS targetSystemId,
+                    h.target_system_name AS targetSystemName, h.target_environment AS targetEnvironment,
+                    h.backup_path AS backupPath, h.diff_summary_json AS diffSummaryJson,
+                    h.actor_username AS actorUsername, h.applied_at AS appliedAt
+             FROM promotion_history h
+             LEFT JOIN change_packages p ON p.id = h.package_id
+             WHERE h.pipeline_id = ?
+             ORDER BY h.id DESC LIMIT ?`
+          )
+          .all(Number(pipelineId), lim)
+      : catalogDb
+          .prepare(
+            `SELECT h.id, h.package_id AS packageId, p.version AS packageVersion, p.title AS packageTitle,
+                    h.pipeline_id AS pipelineId, h.target_system_id AS targetSystemId,
+                    h.target_system_name AS targetSystemName, h.target_environment AS targetEnvironment,
+                    h.backup_path AS backupPath, h.diff_summary_json AS diffSummaryJson,
+                    h.actor_username AS actorUsername, h.applied_at AS appliedAt
+             FROM promotion_history h
+             LEFT JOIN change_packages p ON p.id = h.package_id
+             ORDER BY h.id DESC LIMIT ?`
+          )
+          .all(lim);
+    return rows.map((r) => ({
+      ...r,
+      id: Number(r.id),
+      packageId: Number(r.packageId),
+      diffSummary: (() => {
+        try {
+          return JSON.parse(r.diffSummaryJson || '{}');
+        } catch {
+          return {};
+        }
+      })(),
+    }));
   }
 
   function deleteSystem(id, actorUsername = 'admin') {
@@ -1529,6 +2328,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     createSystem,
     setSystemArchived,
     setSystemTutorial,
+    setSystemEnvironment,
+    setSystemPipeline,
+    getDefaultSystemId,
+    setDefaultSystem,
+    listPipelines,
+    createPipeline,
+    deletePipeline,
+    cloneSystem,
+    listChangePackages,
+    getChangePackage,
+    createChangePackage,
+    exportChangePackage,
+    importChangePackage,
+    previewChangePackageDiff,
+    verifyChangePackageInTest,
+    applyChangePackageToStage,
+    listPromotionHistory,
     deleteSystem,
     resetTutorialSystems,
     backupSystemDatabase,

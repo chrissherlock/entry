@@ -17,7 +17,7 @@ import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
 import { applyTheme, initTheme } from '/theme.js';
-import { initA11y, runTutorialDemoPlayback } from '/a11y.js';
+import { initA11y, renderEnvironmentBanner, runTutorialDemoPlayback } from '/a11y.js';
 
 const GROUP_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 const BALANCE_SHEET_TYPES = new Set(['asset', 'liability', 'equity']);
@@ -464,8 +464,17 @@ function setAuthLoginMode(mode, { focus = false } = {}) {
 function syncAuthSystemSelectStyle() {
   if (!els.authSystem) return;
   const opt = els.authSystem.options[els.authSystem.selectedIndex];
-  const isTut = opt?.dataset?.isTutorial === '1';
-  els.authSystem.classList.toggle('is-tutorial-selected', isTut);
+  const env = opt?.dataset?.env || '';
+  els.authSystem.classList.remove(
+    'is-prod-selected',
+    'is-test-selected',
+    'is-dev-selected',
+    'is-tutorial-selected'
+  );
+  if (env === 'tutorial') els.authSystem.classList.add('is-tutorial-selected');
+  else if (env === 'dev') els.authSystem.classList.add('is-dev-selected');
+  else if (env === 'test') els.authSystem.classList.add('is-test-selected');
+  else if (env === 'prod') els.authSystem.classList.add('is-prod-selected');
 }
 
 async function loadLoginSystems() {
@@ -475,26 +484,56 @@ async function loadLoginSystems() {
     if (!res.ok) return;
     const data = await res.json();
     const systems = Array.isArray(data.systems) ? data.systems : [];
+    const defaultSystemId = data.defaultSystemId ? Number(data.defaultSystemId) : null;
     const params = new URLSearchParams(window.location.search);
     const prevValue = els.authSystem.value || '';
     if (systems.length > 0) {
-      const regular = systems.filter((s) => !s.isTutorial);
-      const tutorials = systems.filter((s) => s.isTutorial);
-      const renderOpt = (s) =>
-        `<option value="${escapeHtml(s.slug || s.id)}" data-is-tutorial="${s.isTutorial ? '1' : '0'}" class="${s.isTutorial ? 'opt-tutorial' : 'opt-regular'}">${s.isTutorial ? '[Tutorial] ' : ''}${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})</option>`;
+      const prodList = systems.filter((s) => !s.isTutorial && (s.environment || 'prod') === 'prod');
+      const testList = systems.filter((s) => !s.isTutorial && s.environment === 'test');
+      const devList = systems.filter((s) => !s.isTutorial && s.environment === 'dev');
+      const tutList = systems.filter((s) => s.isTutorial);
 
-      if (regular.length > 0 && tutorials.length > 0) {
-        els.authSystem.innerHTML =
-          `<optgroup label="Bookkeeping Systems">${regular.map(renderOpt).join('')}</optgroup>` +
-          `<optgroup label="Tutorial Systems">${tutorials.map(renderOpt).join('')}</optgroup>`;
+      const renderOpt = (s) => {
+        const envKey = s.isTutorial ? 'tutorial' : s.environment || 'prod';
+        const prefix =
+          envKey === 'tutorial'
+            ? '[Tutorial] '
+            : envKey === 'dev'
+              ? '[DEV] '
+              : envKey === 'test'
+                ? '[TEST] '
+                : '';
+        const star = s.isDefault || (defaultSystemId && Number(s.id) === defaultSystemId) ? ' ★' : '';
+        return `<option value="${escapeHtml(s.slug || s.id)}" data-id="${escapeHtml(s.id)}" data-env="${escapeHtml(envKey)}" data-is-tutorial="${s.isTutorial ? '1' : '0'}" class="opt-${escapeHtml(envKey)}">${prefix}${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')})${star}</option>`;
+      };
+
+      const groups = [
+        { label: 'Production Systems', items: prodList },
+        { label: 'Testing Systems (UAT)', items: testList },
+        { label: 'Development Systems', items: devList },
+        { label: 'Tutorial Systems', items: tutList },
+      ].filter((g) => g.items.length > 0);
+
+      if (groups.length > 1) {
+        els.authSystem.innerHTML = groups
+          .map((g) => `<optgroup label="${escapeHtml(g.label)}">${g.items.map(renderOpt).join('')}</optgroup>`)
+          .join('');
       } else {
         els.authSystem.innerHTML = systems.map(renderOpt).join('');
       }
+
+      const defaultSys = defaultSystemId
+        ? systems.find((s) => Number(s.id) === defaultSystemId)
+        : systems.find((s) => s.isDefault) || prodList[0] || systems[0];
+
       if (prevValue && systems.some((s) => String(s.slug || s.id) === String(prevValue))) {
         els.authSystem.value = prevValue;
+      } else if (defaultSys) {
+        els.authSystem.value = String(defaultSys.slug || defaultSys.id);
       } else {
         els.authSystem.value = String(systems[0].slug || systems[0].id);
       }
+
       if (!els.authSystem.dataset.tutStyleBound) {
         els.authSystem.dataset.tutStyleBound = '1';
         els.authSystem.addEventListener('change', syncAuthSystemSelectStyle);
@@ -502,7 +541,12 @@ async function loadLoginSystems() {
       syncAuthSystemSelectStyle();
     } else {
       els.authSystem.innerHTML = '<option value="">No bookkeeping systems yet</option>';
-      els.authSystem.classList.remove('is-tutorial-selected');
+      els.authSystem.classList.remove(
+        'is-prod-selected',
+        'is-test-selected',
+        'is-dev-selected',
+        'is-tutorial-selected'
+      );
     }
 
     if (params.get('mode') === 'systems' || systems.length === 0) {
@@ -516,6 +560,7 @@ async function loadLoginSystems() {
 }
 
 function showAuthView(customHint = '') {
+  renderEnvironmentBanner(null);
   if (els.openingDialog?.open) els.openingDialog.close();
   if (els.accountLedgerDialog?.open) els.accountLedgerDialog.close();
   if (els.editAccountDialog?.open) els.editAccountDialog.close();
@@ -4070,6 +4115,8 @@ async function bootstrap() {
       return;
     }
     state.user = me.user;
+    state.activeSystem = me.system || null;
+    renderEnvironmentBanner(state.activeSystem);
     applyTheme(state.user?.theme || 'light', { timezone: state.user?.timezone });
     if (
       Array.isArray(state.user?.permissions) &&
@@ -4142,6 +4189,8 @@ els.authForm.addEventListener('submit', async (e) => {
     }
 
     state.user = res.user;
+    state.activeSystem = res.system || null;
+    renderEnvironmentBanner(state.activeSystem);
     applyTheme(state.user?.theme || 'light', { timezone: state.user?.timezone });
     if (
       Array.isArray(state.user?.permissions) &&

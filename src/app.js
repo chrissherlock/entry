@@ -341,14 +341,19 @@ export function createApp(dbOrCatalog) {
 
   app.get('/api/auth/systems', (_req, res) => {
     if (isMultiDb) {
+      const defaultSystemId = catalog.getDefaultSystemId();
       const systems = catalog.listSystems({ includeArchived: false }).map((s) => ({
         id: s.id,
         slug: s.slug,
         name: s.name,
         currency: s.currency || 'AUD',
         isTutorial: Boolean(s.isTutorial),
+        environment: s.environment || 'prod',
+        pipelineId: s.pipelineId || null,
+        pipelineName: s.pipelineName || '',
+        isDefault: Boolean(s.isDefault),
       }));
-      res.json({ systems, multiDb: true });
+      res.json({ systems, defaultSystemId, multiDb: true });
       return;
     }
     const systems = ledger.listLedgers().map((l) => ({
@@ -486,6 +491,10 @@ export function createApp(dbOrCatalog) {
   app.get('/api/catalog/systems', requireCatalogAuth, (_req, res) => {
     res.json({
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      defaultSystemId: catalog.getDefaultSystemId(),
+      pipelines: catalog.listPipelines(),
+      changePackages: catalog.listChangePackages(),
+      promotionHistory: catalog.listPromotionHistory({ limit: 50 }),
       settings: catalog.getCatalogSettings(),
       admins: catalog.listCatalogAdmins(),
       auditLogs: catalog.listCatalogAuditLogs(50),
@@ -524,6 +533,159 @@ export function createApp(dbOrCatalog) {
       system: updated,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.patch('/api/catalog/systems/:id/environment', requireCatalogAuth, (req, res) => {
+    const updated = catalog.setSystemEnvironment(
+      req.params.id,
+      req.body?.environment,
+      req.catalogUser.username
+    );
+    res.json({
+      system: updated,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      pipelines: catalog.listPipelines(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.patch('/api/catalog/systems/:id/pipeline', requireCatalogAuth, (req, res) => {
+    const updated = catalog.setSystemPipeline(
+      req.params.id,
+      req.body?.pipelineId ?? null,
+      req.catalogUser.username
+    );
+    res.json({
+      system: updated,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      pipelines: catalog.listPipelines(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.patch('/api/catalog/default-system', requireCatalogAuth, (req, res) => {
+    const defaultSystemId = catalog.setDefaultSystem(
+      req.body?.systemId ?? null,
+      req.catalogUser.username
+    );
+    res.json({
+      defaultSystemId,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.post('/api/catalog/systems/:id/clone', requireCatalogAuth, (req, res) => {
+    const result = catalog.cloneSystem(req.params.id, req.body ?? {}, req.catalogUser.username);
+    res.status(201).json({
+      ...result,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      pipelines: catalog.listPipelines(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/pipelines', requireCatalogAuth, (_req, res) => {
+    res.json({ pipelines: catalog.listPipelines() });
+  });
+
+  app.post('/api/catalog/pipelines', requireCatalogAuth, (req, res) => {
+    const pipeline = catalog.createPipeline(req.body ?? {}, req.catalogUser.username);
+    res.status(201).json({
+      pipeline,
+      pipelines: catalog.listPipelines(),
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.delete('/api/catalog/pipelines/:id', requireCatalogAuth, (req, res) => {
+    const result = catalog.deletePipeline(req.params.id, req.catalogUser.username);
+    res.json({
+      ...result,
+      pipelines: catalog.listPipelines(),
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/packages', requireCatalogAuth, (req, res) => {
+    res.json({
+      changePackages: catalog.listChangePackages({
+        pipelineId: req.query.pipelineId ? Number(req.query.pipelineId) : null,
+      }),
+    });
+  });
+
+  app.post('/api/catalog/packages', requireCatalogAuth, (req, res) => {
+    const pkg = catalog.createChangePackage(req.body ?? {}, req.catalogUser.username);
+    res.status(201).json({
+      package: pkg,
+      changePackages: catalog.listChangePackages(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/packages/:id/export', requireCatalogAuth, (req, res) => {
+    const exported = catalog.exportChangePackage(req.params.id);
+    const safeVer = String(exported.version || 'pkg').replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="entry-package-${safeVer}.entrypkg.json"`);
+    res.send(JSON.stringify(exported, null, 2));
+  });
+
+  app.post('/api/catalog/packages/import', requireCatalogAuth, (req, res) => {
+    const pkg = catalog.importChangePackage(
+      req.body?.package || req.body,
+      {
+        pipelineId: req.body?.pipelineId ?? null,
+        verifySignature: req.body?.verifySignature !== false,
+      },
+      req.catalogUser.username
+    );
+    res.status(201).json({
+      package: pkg,
+      changePackages: catalog.listChangePackages(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/packages/:id/diff', requireCatalogAuth, (req, res) => {
+    const preview = catalog.previewChangePackageDiff(req.params.id, req.query.targetSystemId);
+    res.json(preview);
+  });
+
+  app.post('/api/catalog/packages/:id/verify-test', requireCatalogAuth, (req, res) => {
+    const pkg = catalog.verifyChangePackageInTest(req.params.id, req.catalogUser.username);
+    res.json({
+      package: pkg,
+      changePackages: catalog.listChangePackages(),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.post('/api/catalog/packages/:id/promote', requireCatalogAuth, (req, res) => {
+    const result = catalog.applyChangePackageToStage(
+      req.params.id,
+      req.body?.targetSystemId,
+      req.catalogUser.username
+    );
+    res.json({
+      ...result,
+      changePackages: catalog.listChangePackages(),
+      promotionHistory: catalog.listPromotionHistory({ limit: 50 }),
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  app.get('/api/catalog/promotions', requireCatalogAuth, (req, res) => {
+    res.json({
+      promotionHistory: catalog.listPromotionHistory({
+        pipelineId: req.query.pipelineId ? Number(req.query.pipelineId) : null,
+        limit: Number(req.query.limit || 50),
+      }),
     });
   });
 

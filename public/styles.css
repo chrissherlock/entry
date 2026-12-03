@@ -3853,7 +3853,46 @@ p,
 }
 
 
-/* Distinct colour for Tutorial Systems in the Sign-In dropdown (WCAG AAA >= 7:1) */
+/* Distinct colours for Environment & Tutorial Systems in Sign-In dropdown (WCAG AAA >= 7:1) */
+#auth-system option.opt-prod {
+  color: #065f46;
+  background-color: #ecfdf5;
+  font-weight: 600;
+}
+
+#auth-system.is-prod-selected {
+  color: #065f46;
+  background-color: #ecfdf5;
+  border-color: #059669;
+  font-weight: 600;
+}
+
+#auth-system option.opt-test {
+  color: #92400e;
+  background-color: #fffbeb;
+  font-weight: 600;
+}
+
+#auth-system.is-test-selected {
+  color: #92400e;
+  background-color: #fffbeb;
+  border-color: #d97706;
+  font-weight: 600;
+}
+
+#auth-system option.opt-dev {
+  color: #075985;
+  background-color: #f0f9ff;
+  font-weight: 600;
+}
+
+#auth-system.is-dev-selected {
+  color: #075985;
+  background-color: #f0f9ff;
+  border-color: #0284c7;
+  font-weight: 600;
+}
+
 #auth-system option.opt-tutorial {
   color: #5b21b6;
   background-color: #f5f3ff;
@@ -3864,6 +3903,45 @@ p,
   color: #5b21b6;
   background-color: #f5f3ff;
   border-color: #7c3aed;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system option.opt-prod {
+  color: #a7f3d0;
+  background-color: #022c22;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system.is-prod-selected {
+  color: #a7f3d0;
+  background-color: #022c22;
+  border-color: #10b981;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system option.opt-test {
+  color: #fde68a;
+  background-color: #451a03;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system.is-test-selected {
+  color: #fde68a;
+  background-color: #451a03;
+  border-color: #f59e0b;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system option.opt-dev {
+  color: #bae6fd;
+  background-color: #082f49;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] #auth-system.is-dev-selected {
+  color: #bae6fd;
+  background-color: #082f49;
+  border-color: #38bdf8;
   font-weight: 600;
 }
 
@@ -3879,6 +3957,138 @@ p,
   border-color: #a855f7;
   font-weight: 600;
 }
+
+/* ==========================================================================
+   Environment Ribbons & Badges (PROD / TEST / DEV / TUTORIAL — WCAG AAA >= 7:1)
+   ========================================================================== */
+.env-banner {
+  width: 100%;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  border-bottom: 2px solid transparent;
+}
+
+.env-banner.env-dev {
+  background: #e0f2fe;
+  color: #0c4a6e;
+  border-bottom-color: #0284c7;
+}
+
+.env-banner.env-test {
+  background: #fef3c7;
+  color: #78350f;
+  border-bottom-color: #d97706;
+}
+
+.env-banner.env-tutorial {
+  background: #ede9fe;
+  color: #4c1d95;
+  border-bottom-color: #7c3aed;
+}
+
+:root[data-theme="dark"] .env-banner.env-dev {
+  background: #082f49;
+  color: #e0f2fe;
+  border-bottom-color: #38bdf8;
+}
+
+:root[data-theme="dark"] .env-banner.env-test {
+  background: #451a03;
+  color: #fef3c7;
+  border-bottom-color: #f59e0b;
+}
+
+:root[data-theme="dark"] .env-banner.env-tutorial {
+  background: #3b0764;
+  color: #f3e8ff;
+  border-bottom-color: #a855f7;
+}
+
+.env-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.env-pill.env-prod {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #6ee7b7;
+}
+
+.env-pill.env-test {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.env-pill.env-dev {
+  background: #f0f9ff;
+  color: #075985;
+  border-color: #7dd3fc;
+}
+
+.env-pill.env-tutorial {
+  background: #f5f3ff;
+  color: #5b21b6;
+  border-color: #c4b5fd;
+}
+
+:root[data-theme="dark"] .env-pill.env-prod {
+  background: #022c22;
+  color: #a7f3d0;
+  border-color: #059669;
+}
+
+:root[data-theme="dark"] .env-pill.env-test {
+  background: #451a03;
+  color: #fde68a;
+  border-color: #d97706;
+}
+
+:root[data-theme="dark"] .env-pill.env-dev {
+  background: #082f49;
+  color: #bae6fd;
+  border-color: #0284c7;
+}
+
+:root[data-theme="dark"] .env-pill.env-tutorial {
+  background: #3b0764;
+  color: #e9d5ff;
+  border-color: #7c3aed;
+}
+
+.pipeline-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.pipeline-stage-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface-subtle);
+}
+
+.pipeline-stage-card.stage-dev { border-left: 4px solid #0284c7; }
+.pipeline-stage-card.stage-test { border-left: 4px solid #d97706; }
+.pipeline-stage-card.stage-prod { border-left: 4px solid #059669; }
 
 /* ==========================================================================
    Interactive Tutorial — Visual Auto-Fill Callout, Field Highlights & Dropdown

@@ -70,6 +70,8 @@ const els = {
   fiscalHint: document.getElementById('wiz-fiscal-hint'),
   method: document.getElementById('wiz-method'),
   description: document.getElementById('wiz-description'),
+  envWrap: document.getElementById('wiz-env-wrap'),
+  environment: document.getElementById('wiz-environment'),
   isTutorialWrap: document.getElementById('wiz-tutorial-flag-wrap'),
   isTutorial: document.getElementById('wiz-is-tutorial'),
   masterAdminSection: document.getElementById('wiz-master-admin-section'),
@@ -840,6 +842,7 @@ els.createBtn.addEventListener('click', async () => {
     openingDate: localDateToUtcIso(chosenDate, userTimezone()),
     openingDescription: els.obDesc.value.trim() || 'Opening Balances',
     openingBalances,
+    environment: els.environment?.value || 'prod',
   };
 
   const initUser = els.adminUsername?.value.trim() || '';
