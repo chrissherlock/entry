@@ -2423,6 +2423,12 @@ async function handleFactoryResetTutorialDb() {
       method: 'POST',
       body: JSON.stringify({ signOut: true }),
     });
+    // Belt-and-suspenders: explicitly call /api/auth/logout so session state is guaranteed cleared
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {
+      // ignore if already logged out
+    }
     sessionStorage.removeItem('entry_tut_awaiting_matthew');
     currentUser = null;
     authMode = null;
@@ -2435,7 +2441,8 @@ async function handleFactoryResetTutorialDb() {
     highlightedAccountIds = [];
     manualValidationErrors = [];
     setupValidationErrors = [];
-    navigateFrame('/');
+    // Cache-bust query forces the iframe to reload even if already on /?tutorialEmbed=1
+    navigateFrame(`/?reset=${Date.now()}`);
     await refreshAuthAndTutorial();
     const deletedInfo =
       res.deletedCount > 0
