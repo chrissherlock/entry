@@ -170,57 +170,34 @@
           <div class="card" style="margin-top: 16px;">
             <div class="card-header">
               <div>
-                <h2>Signed Change Packages (Configuration Promotion)</h2>
+                <h2>Signed Releases (DEV &rarr; TEST &rarr; PROD)</h2>
                 <p class="muted">
-                  Snapshots Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, and Recurring Templates with SHA-256 + HMAC signatures. Never overwrites Production transactions.
+                  Each release snapshots configuration from a <strong>DEV</strong> system (Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, Recurring Templates) with a SHA-256 + HMAC signature. Production transactions are never overwritten.
                 </p>
               </div>
               <div class="actions">
-                <label class="btn btn-ghost btn-sm" style="cursor: pointer;">
-                  Import <code>.entrypkg.json</code>
+                <label class="btn btn-ghost btn-sm" style="cursor: pointer; gap: 6px;">
+                  <span>Import</span><code>.entrypkg.json</code>
                   <input id="pkg-import-file" type="file" accept=".json,application/json" class="sr-only" />
                 </label>
+                <button type="button" class="btn btn-primary btn-sm" id="pkg-open-create-btn">
+                  + Package Changes from DEV&hellip;
+                </button>
               </div>
             </div>
-            <form id="pkg-create-form" novalidate style="margin-bottom: 16px;">
-              <div class="form-row" style="align-items: flex-end; flex-wrap: wrap;">
-                <div class="field field-grow">
-                  <label for="pkg-source-system">Source System (DEV)</label>
-                  <select id="pkg-source-system" required></select>
-                </div>
-                <div class="field">
-                  <label for="pkg-version">Version</label>
-                  <input id="pkg-version" type="text" maxlength="40" placeholder="e.g. v1.1.0" />
-                </div>
-                <div class="field field-grow">
-                  <label for="pkg-title">Release Title</label>
-                  <input id="pkg-title" type="text" maxlength="100" placeholder="e.g. Add AU GST codes &amp; CoA updates" required />
-                </div>
-                <div class="field">
-                  <label class="toggle-inline" style="margin-bottom: 8px;">
-                    <input type="checkbox" id="pkg-include-ob" />
-                    <span>Include Opening Balances (first go-live only)</span>
-                  </label>
-                </div>
-                <div class="field">
-                  <button type="submit" class="btn btn-primary">Create Signed Package</button>
-                </div>
-              </div>
-            </form>
 
             <div class="table-wrap">
               <table class="ledger-table">
                 <thead>
                   <tr>
-                    <th>Version &amp; Title</th>
-                    <th>Source</th>
+                    <th>Release</th>
                     <th>Integrity (SHA-256)</th>
-                    <th>Stage Status</th>
-                    <th class="num">Actions</th>
+                    <th>Promotion Progress</th>
+                    <th class="num">Next Step</th>
                   </tr>
                 </thead>
                 <tbody id="pkg-table-tbody">
-                  <tr><td colspan="5" class="empty-state">No change packages created yet.</td></tr>
+                  <tr><td colspan="4" class="empty-state">No signed releases packaged yet. Click <strong>Package Changes from DEV&hellip;</strong> on a pipeline above to create your first release.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -499,6 +476,45 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" id="pipe-wiz-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary" id="pipe-wiz-submit">Create DEV &amp; TEST &amp; Link Pipeline</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Package Changes from DEV Modal -->
+    <dialog id="sys-pkg-create-dialog" class="modal" style="max-width: 560px; width: 92vw;">
+      <form id="pkg-create-form" method="dialog" novalidate>
+        <div class="modal-header">
+          <h2>Package Configuration Changes from DEV</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="pkg-create-close-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted" style="margin-top: 0;">
+            Creates a cryptographically signed snapshot (SHA-256 + HMAC) of your <strong>DEV</strong> system's Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, and Recurring Templates — ready to promote to <strong>TEST</strong> and then <strong>PROD</strong>.
+          </p>
+          <div class="field">
+            <label for="pkg-source-system">Source Development System (DEV only)</label>
+            <select id="pkg-source-system" required></select>
+          </div>
+          <div class="form-row">
+            <div class="field" style="width: 140px;">
+              <label for="pkg-version">Version</label>
+              <input id="pkg-version" type="text" maxlength="40" placeholder="v1.1.0" required />
+            </div>
+            <div class="field field-grow">
+              <label for="pkg-title">Release Title</label>
+              <input id="pkg-title" type="text" maxlength="100" placeholder="e.g. Add AU GST codes &amp; CoA updates" required />
+            </div>
+          </div>
+          <div class="field">
+            <label class="toggle-inline">
+              <input type="checkbox" id="pkg-include-ob" />
+              <span>Include Opening Balances <em>(first go-live only — automatically skipped if target has posted transactions)</em></span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="pkg-create-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="pkg-create-submit">Create Signed Release</button>
         </div>
       </form>
     </dialog>

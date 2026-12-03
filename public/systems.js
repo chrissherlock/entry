@@ -46,6 +46,11 @@ const els = {
   pipeTest: document.getElementById('pipe-test'),
   pipeProd: document.getElementById('pipe-prod'),
   pipelinesList: document.getElementById('pipelines-list'),
+  pkgOpenCreateBtn: document.getElementById('pkg-open-create-btn'),
+  pkgCreateDialog: document.getElementById('sys-pkg-create-dialog'),
+  pkgCreateCloseX: document.getElementById('pkg-create-close-x'),
+  pkgCreateCancel: document.getElementById('pkg-create-cancel'),
+  pkgCreateSubmit: document.getElementById('pkg-create-submit'),
   pkgForm: document.getElementById('pkg-create-form'),
   pkgSourceSystem: document.getElementById('pkg-source-system'),
   pkgVersion: document.getElementById('pkg-version'),
@@ -770,15 +775,19 @@ function renderPipelinesPanel() {
   if (els.pipeDev) els.pipeDev.innerHTML = buildOpts('dev');
   if (els.pipeTest) els.pipeTest.innerHTML = buildOpts('test');
   if (els.pipeProd) els.pipeProd.innerHTML = buildOpts('prod');
+  const devSystems = activeSystems.filter((s) => s.environment === 'dev');
   if (els.pkgSourceSystem) {
-    els.pkgSourceSystem.innerHTML = activeSystems.length
-      ? activeSystems
+    els.pkgSourceSystem.innerHTML = devSystems.length
+      ? devSystems
           .map(
             (s) =>
-              `<option value="${s.id}">[${(s.environment || 'prod').toUpperCase()}] ${escapeHtml(s.name)}</option>`
+              `<option value="${s.id}">[DEV] ${escapeHtml(s.name)}${s.pipelineName ? ` · Pipeline: ${escapeHtml(s.pipelineName)}` : ''}</option>`
           )
           .join('')
-      : '<option value="">No active systems available</option>';
+      : '<option value="">No DEV systems yet — set up a pipeline above first</option>';
+  }
+  if (els.pkgCreateSubmit) {
+    els.pkgCreateSubmit.disabled = devSystems.length === 0;
   }
 
   if (els.pipelinesList) {
@@ -806,11 +815,17 @@ function renderPipelinesPanel() {
               <div class="user-cell-username">${sys ? escapeHtml(sys.dbFilename) : 'Link a system from the Systems tab'}</div>
             </div>
           `;
+          const packageBtn = p.stages?.dev
+            ? `<button type="button" class="btn btn-primary btn-sm" data-pipe-package-dev="${p.stages.dev.id}" data-pipe-id="${p.id}">Package Changes from DEV&hellip;</button>`
+            : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Assign a DEV system to this pipeline first">No DEV System</button>`;
           return `
             <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <strong>${escapeHtml(p.name)}</strong>
-                <button type="button" class="btn-danger-sm" data-delete-pipeline="${p.id}">Remove Pipeline</button>
+                <div class="row-actions">
+                  ${packageBtn}
+                  <button type="button" class="btn-danger-sm" data-delete-pipeline="${p.id}">Remove Pipeline</button>
+                </div>
               </div>
               <div class="pipeline-stage-grid">
                 ${renderStage('DEV', 'dev', p.stages?.dev)}
@@ -827,35 +842,67 @@ function renderPipelinesPanel() {
   if (els.pkgTbody) {
     if (!allPackages.length) {
       els.pkgTbody.innerHTML =
-        '<tr><td colspan="5" class="empty-state">No change packages created yet.</td></tr>';
+        '<tr><td colspan="4" class="empty-state">No signed releases packaged yet. Click <strong>Package Changes from DEV&hellip;</strong> on a pipeline above to create your first release.</td></tr>';
     } else {
       els.pkgTbody.innerHTML = allPackages
         .map((pkg) => {
-          const statusLabel =
-            pkg.status === 'applied_prod'
-              ? '<span class="env-pill env-prod">Promoted to PROD</span>'
-              : pkg.status === 'verified_test'
-                ? '<span class="env-pill env-test">Verified in TEST ✓</span>'
-                : pkg.status === 'applied_test'
-                  ? '<span class="env-pill env-test">Applied to TEST</span>'
-                  : '<span class="env-pill env-dev">Draft</span>';
-          const verifyBtn =
-            pkg.status === 'applied_test'
-              ? `<button type="button" class="btn btn-primary btn-sm" data-pkg-verify="${pkg.id}">Verify in TEST ✓</button>`
-              : '';
+          const pipe = pkg.pipelineId
+            ? allPipelines.find((p) => Number(p.id) === Number(pkg.pipelineId))
+            : null;
+          const pipeLabel = pipe ? ` · Pipeline: ${escapeHtml(pipe.name)}` : '';
+
+          const step1Cls = 'is-done';
+          const step2Cls =
+            pkg.status === 'verified_test' || pkg.status === 'applied_prod'
+              ? 'is-done'
+              : pkg.status === 'applied_test'
+                ? 'is-current'
+                : '';
+          const step3Cls = pkg.status === 'applied_prod' ? 'is-done' : '';
+
+          const step2Text =
+            pkg.status === 'verified_test' || pkg.status === 'applied_prod'
+              ? '2. Verified in TEST ✓'
+              : pkg.status === 'applied_test'
+                ? '2. In TEST (Verify)'
+                : '2. TEST';
+          const step3Text = pkg.status === 'applied_prod' ? '3. Live in PROD ✓' : '3. PROD';
+
+          const stepperHtml = `
+            <div class="release-stepper" aria-label="Promotion progress">
+              <span class="release-step ${step1Cls}">1. DEV ✓</span>
+              <span class="release-arrow" aria-hidden="true">&rarr;</span>
+              <span class="release-step ${step2Cls}">${step2Text}</span>
+              <span class="release-arrow" aria-hidden="true">&rarr;</span>
+              <span class="release-step ${step3Cls}">${step3Text}</span>
+            </div>
+          `;
+
+          let nextActionHtml = '';
+          if (pkg.status === 'draft') {
+            nextActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="test">Promote to TEST &rarr;</button>`;
+          } else if (pkg.status === 'applied_test') {
+            nextActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-pkg-verify="${pkg.id}">Verify in TEST &#10003;</button>`;
+          } else if (pkg.status === 'verified_test') {
+            nextActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="prod">Promote to PROD &rarr;</button>`;
+          } else {
+            nextActionHtml = `<button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="prod">Inspect Diff</button>`;
+          }
+
           return `
             <tr>
               <td>
                 <strong>${escapeHtml(pkg.version)}</strong> — ${escapeHtml(pkg.title)}
-                <div class="user-cell-username">Created by ${escapeHtml(pkg.createdBy)} · ${escapeHtml(formatDateTimeInZone(pkg.createdAt, catalogSettings))}</div>
+                <div class="user-cell-username">From ${escapeHtml(pkg.sourceSystemName || 'Imported')}${pipeLabel} · ${escapeHtml(formatDateTimeInZone(pkg.createdAt, catalogSettings))}</div>
               </td>
-              <td>${escapeHtml(pkg.sourceSystemName || 'Imported')}</td>
-              <td class="code" title="SHA-256: ${escapeHtml(pkg.sha256Checksum)}">${escapeHtml((pkg.sha256Checksum || '').slice(0, 14))}&hellip;</td>
-              <td>${statusLabel}</td>
-              <td class="num">
-                <div class="row-actions">
-                  <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}">Diff &amp; Promote&hellip;</button>
-                  ${verifyBtn}
+              <td>
+                <span class="badge badge-income" title="Verified SHA-256 + HMAC signature">Signed &#10003;</span>
+                <div class="user-cell-username code" title="Full SHA-256: ${escapeHtml(pkg.sha256Checksum)}">${escapeHtml((pkg.sha256Checksum || '').slice(0, 14))}&hellip;</div>
+              </td>
+              <td>${stepperHtml}</td>
+              <td class="num" style="white-space: nowrap;">
+                <div class="row-actions" style="justify-content: flex-end;">
+                  ${nextActionHtml}
                   <a href="/api/catalog/packages/${pkg.id}/export" class="btn btn-ghost btn-sm">Export JSON</a>
                 </div>
               </td>
@@ -1063,9 +1110,38 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
   }
 });
 
+function openPackageCreateModal(devSystemId = null) {
+  if (!els.pkgCreateDialog) return;
+  const devSystems = allSystems.filter((s) => !s.isArchived && !s.isTutorial && s.environment === 'dev');
+  if (!devSystems.length) {
+    showFeedback('Create a DEV system first using "+ Set Up Pipeline (DEV → TEST → PROD)".', 'err');
+    return;
+  }
+  renderPipelinesPanel();
+  if (devSystemId && els.pkgSourceSystem) {
+    els.pkgSourceSystem.value = String(devSystemId);
+  }
+  if (els.pkgVersion) {
+    els.pkgVersion.value = `v1.${allPackages.length + 1}.0`;
+  }
+  if (els.pkgTitle) els.pkgTitle.value = '';
+  if (els.pkgIncludeOb) els.pkgIncludeOb.checked = false;
+  els.pkgCreateDialog.showModal();
+  els.pkgTitle?.focus();
+}
+
+els.pkgOpenCreateBtn?.addEventListener('click', () => openPackageCreateModal());
+els.pkgCreateCancel?.addEventListener('click', () => els.pkgCreateDialog?.close());
+els.pkgCreateCloseX?.addEventListener('click', () => els.pkgCreateDialog?.close());
+
 els.pipelinesList?.addEventListener('click', async (e) => {
   if (e.target.closest('button[data-open-pipe-wizard]')) {
     openPipelineWizard({ mode: 'from_prod' });
+    return;
+  }
+  const pkgDevBtn = e.target.closest('button[data-pipe-package-dev]');
+  if (pkgDevBtn) {
+    openPackageCreateModal(Number(pkgDevBtn.dataset.pipePackageDev));
     return;
   }
   const delBtn = e.target.closest('button[data-delete-pipeline]');
@@ -1098,8 +1174,9 @@ els.pkgForm?.addEventListener('submit', async (e) => {
     });
     allPackages = data.changePackages || allPackages;
     els.pkgForm.reset();
+    els.pkgCreateDialog?.close();
     renderPipelinesPanel();
-    showFeedback(`Created signed Change Package ${data.package.version}.`, 'ok');
+    showFeedback(`Created signed release ${data.package.version} — ready to Promote to TEST!`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
   }
