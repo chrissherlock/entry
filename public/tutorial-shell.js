@@ -1557,8 +1557,8 @@ async function refreshAuthAndTutorial() {
             </p>
           </div>
           <ol class="tut-setup-checklist">
-            <li><strong>Step 1 (System Details):</strong> Enter <strong>Name:</strong> <code>Tutorial: Mazo Resells (Year 1)</code> (or <code>Mazo Resells</code>), <strong>Currency:</strong> <code>AUD</code>, <strong>Method:</strong> <code>Accrual</code>, <strong>Fiscal Year:</strong> <code>2026-07-01</code> to <code>2027-06-30</code>, and choose a <strong>System Admin username &amp; password</strong> for this new system <em>(this does NOT change your Catalog Admin password)</em>. Then click <strong>Next: Chart of Accounts &rarr;</strong>.</li>
-            <li><strong>Step 2 (Chart of Accounts):</strong> Leave the starter accounts as-is (we'll load all 44 Australian accounts in Step 0.4) and click <strong>Next: Opening Balances &rarr;</strong>.</li>
+            <li><strong>Step 1 (System Details &amp; Master Admin):</strong> Enter <strong>Name:</strong> <code>Tutorial: Mazo Resells (Year 1)</code> (or <code>Mazo Resells</code>), <strong>Currency:</strong> <code>AUD</code>, <strong>Method:</strong> <code>Accrual</code>, <strong>Fiscal Year:</strong> <code>2026-07-01</code> to <code>2027-06-30</code>, and set up <strong>Matthew Sherlock</strong> (<code>matthew</code>) as the <strong>Master System Administrator (Admin Duties)</strong> with an Admin Duty password <em>(this does NOT change your Catalog Admin password)</em>. Then click <strong>Next: Chart of Accounts &rarr;</strong>.</li>
+            <li><strong>Step 2 (Chart of Accounts):</strong> Leave the starter accounts as-is (we'll load all 44 Australian accounts in Step 0.5) and click <strong>Next: Opening Balances &rarr;</strong>.</li>
             <li><strong>Step 3 (Opening Balances):</strong> Leave all opening balances at <code>$0.00</code> (Matthew starts fresh on 1 July!) and click <strong>Next: Review &amp; Create &rarr;</strong>.</li>
             <li><strong>Step 4 (Review &amp; Create):</strong> Click <strong>Create Bookkeeping System</strong> in the right pane — this tutorial will automatically advance to Step 0.3!</li>
           </ol>
@@ -1572,11 +1572,15 @@ async function refreshAuthAndTutorial() {
             </button>
           </div>
           <details style="margin-top: 12px; font-size: 13px;">
-            <summary class="muted" style="cursor: pointer;">Or quick-provision with a chosen System Admin password</summary>
+            <summary class="muted" style="cursor: pointer;">Or quick-provision Mazo Resells with Matthew as Master System Admin</summary>
             <div style="margin-top: 10px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
-              <div class="field" style="margin: 0; flex: 1; min-width: 160px;">
-                <label for="tut-quick-admin-pw" style="font-size: 12px;">New System Admin Password (user: <code>admin</code>, min 8 chars)</label>
-                <input id="tut-quick-admin-pw" type="password" placeholder="Choose a password (min 8 chars)" />
+              <div class="field" style="margin: 0; min-width: 130px;">
+                <label for="tut-quick-admin-user" style="font-size: 12px;">Master Admin Username</label>
+                <input id="tut-quick-admin-user" type="text" value="matthew" placeholder="matthew" />
+              </div>
+              <div class="field" style="margin: 0; flex: 1; min-width: 170px;">
+                <label for="tut-quick-admin-pw" style="font-size: 12px;">Admin Duty Password (min 8 chars)</label>
+                <input id="tut-quick-admin-pw" type="password" placeholder="Choose Admin Duty password" />
               </div>
               <button type="button" class="btn btn-ghost btn-sm" id="tut-provision-only-btn">
                 Quick-Create DB
@@ -1607,17 +1611,24 @@ async function refreshAuthAndTutorial() {
         });
         document.getElementById('tut-open-wizard-btn')?.addEventListener('click', () => navigateFrame('/systems/new'));
         document.getElementById('tut-provision-only-btn')?.addEventListener('click', async () => {
+          const uname = (document.getElementById('tut-quick-admin-user')?.value || 'matthew').trim() || 'matthew';
           const pw = document.getElementById('tut-quick-admin-pw')?.value.trim() || '';
           if (pw.length < 8) {
-            showToast('Enter a password of at least 8 characters for the new system\'s admin account.', 'err');
+            showToast('Enter an Admin Duty password of at least 8 characters.', 'err');
             return;
           }
           try {
             await api('/api/catalog/tutorial/provision', {
               method: 'POST',
-              body: JSON.stringify({ adminUsername: 'admin', adminPassword: pw }),
+              body: JSON.stringify({
+                adminUsername: uname,
+                givenName: 'Matthew',
+                familyName: 'Sherlock',
+                adminRole: 'admin',
+                adminPassword: pw,
+              }),
             });
-            showToast('Created tutorial-mazo-resells.db! Now sign out of Catalog Admin and sign into Mazo Resells.', 'ok');
+            showToast(`Created tutorial-mazo-resells.db with Master System Admin "${uname}"! Sign out of Catalog Admin and sign into Mazo Resells under Admin Duty.`, 'ok');
             navigateFrame('/systems');
             await refreshAuthAndTutorial();
           } catch (err) {

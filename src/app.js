@@ -617,8 +617,11 @@ export function createApp(dbOrCatalog) {
   // Never silently switches the active session — the user explicitly signs out of Catalog Admin
   // and signs into the new tutorial system with the System Admin credentials they chose.
   app.post('/api/catalog/tutorial/provision', requireCatalogAuth, (req, res) => {
-    const adminUsername = String(req.body?.adminUsername || 'admin').trim() || 'admin';
+    const adminUsername = String(req.body?.adminUsername || 'matthew').trim() || 'matthew';
     const adminPassword = String(req.body?.adminPassword || '').trim();
+    const givenName = String(req.body?.givenName || 'Matthew').trim() || 'Matthew';
+    const familyName = String(req.body?.familyName || 'Sherlock').trim();
+    const adminRole = String(req.body?.adminRole || 'admin').trim() || 'admin';
     let sys = catalog.getSystemBySlug('tutorial-mazo-resells');
     let created = false;
     if (!sys) {
@@ -632,7 +635,7 @@ export function createApp(dbOrCatalog) {
           description: 'Interactive 12-Month Accounting Tutorial — Mazo Resells',
           accounts: MAZO_ACCOUNTS,
           initialAdmin: adminPassword
-            ? { username: adminUsername, password: adminPassword }
+            ? { username: adminUsername, password: adminPassword, givenName, familyName, adminRole }
             : null,
           isTutorial: true,
         },
@@ -643,7 +646,9 @@ export function createApp(dbOrCatalog) {
       sys = catalog.setSystemArchived(sys.id, false, req.catalogUser.username);
     }
     const ctx = catalog.getSystemContext(sys.slug);
-    const adminUser = ctx.auth.listUsers().find((u) => u.role === 'admin') || ctx.auth.listUsers()[0];
+    const adminUser =
+      ctx.auth.listUsers().find((u) => u.hasAdminDuty || u.role === 'admin') ||
+      ctx.auth.listUsers()[0];
     ctx.tutorial.startOrResume(adminUser);
 
     res.json({

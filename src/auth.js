@@ -1213,13 +1213,14 @@ export function createAuth(db) {
       throw new LedgerError('You cannot disable your own account.', 400);
     }
 
-    const wasActiveAdmin = existing.role === 'admin' && !existing.isDisabled;
-    const willBeActiveAdmin = nextRole === 'admin' && !nextIsDisabled;
+    const wasActiveAdmin =
+      (existing.operationalRole === 'admin' || existing.adminRole === 'admin') && !existing.isDisabled;
+    const willBeActiveAdmin = (nextRole === 'admin' || nextAdminRole === 'admin') && !nextIsDisabled;
     if (wasActiveAdmin && !willBeActiveAdmin) {
       const otherActiveAdmins = Number(
         db
           .prepare(
-            "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND is_disabled = 0 AND id != ?"
+            "SELECT COUNT(*) AS count FROM users WHERE (role = 'admin' OR admin_role = 'admin') AND is_disabled = 0 AND id != ?"
           )
           .get(id).count
       );

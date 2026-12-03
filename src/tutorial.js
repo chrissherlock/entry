@@ -850,17 +850,34 @@ export function createTutorial(db, ledger, auth) {
             });
             message = `Created user "${uname}" (role: ${action.role || 'owner'}, password: "${action.password || 'tutorialpass'}").`;
           } else {
-            if (!existing.allSystemsAccess && !existing.allowedLedgerIds.includes(progressRow.ledgerId)) {
+            const targetRole = action.role || 'owner';
+            const needsRoleUpdate = (existing.operationalRole || existing.role) !== targetRole;
+            const needsLedgerAccess =
+              !existing.allSystemsAccess && !existing.allowedLedgerIds.includes(progressRow.ledgerId);
+            if (needsRoleUpdate || needsLedgerAccess) {
               auth.updateUserWithDiff(
                 existing.id,
                 {
-                  allSystemsAccess: false,
-                  allowedLedgerIds: [...existing.allowedLedgerIds, progressRow.ledgerId],
+                  ...(needsRoleUpdate
+                    ? {
+                        role: targetRole,
+                        password: action.password || 'mazoresells',
+                        adminRole: existing.adminRole || (existing.role === 'admin' ? 'admin' : undefined),
+                      }
+                    : {}),
+                  ...(needsLedgerAccess
+                    ? {
+                        allSystemsAccess: false,
+                        allowedLedgerIds: [...existing.allowedLedgerIds, progressRow.ledgerId],
+                      }
+                    : {}),
                 },
                 user.id
               );
             }
-            message = `Verified user "${uname}" has access to this tutorial system.`;
+            message = needsRoleUpdate
+              ? `Enabled Operational Duty (${targetRole}, password: "${action.password || 'mazoresells'}") on "${uname}" while preserving Admin Duty!`
+              : `Verified user "${uname}" has Operational Duty (${targetRole}) access to this tutorial system.`;
           }
         } else {
           message = 'Skipped user creation (requires Admin role).';
