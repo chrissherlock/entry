@@ -18,6 +18,7 @@ export const USER_ROLES = PREDEFINED_ROLES.map((r) => r.key);
 export const NAME_ORDERS = ['given_first', 'family_first'];
 
 const PREDEFINED_ROLE_ORDER = new Map(PREDEFINED_ROLES.map((r, i) => [r.key, i]));
+const PREDEFINED_ROLE_CATEGORY = new Map(PREDEFINED_ROLES.map((r) => [r.key, r.category || 'operations']));
 
 function parseRolePermissions(jsonStr) {
   try {
@@ -30,11 +31,13 @@ function parseRolePermissions(jsonStr) {
 
 function mapRoleRow(row) {
   if (!row) return null;
+  const isSystem = Boolean(row.isSystem);
   return {
     key: row.key,
     name: row.name,
+    category: PREDEFINED_ROLE_CATEGORY.get(row.key) || (isSystem ? 'operations' : 'custom'),
     description: row.description || '',
-    isSystem: Boolean(row.isSystem),
+    isSystem,
     permissions: parseRolePermissions(row.permissionsJson),
     userCount: row.userCount !== undefined ? Number(row.userCount) : undefined,
     createdAt: normalizeUtcTimestamp(row.createdAt),

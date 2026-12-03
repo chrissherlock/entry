@@ -34,7 +34,7 @@
             </div>
           </a>
           <div class="topbar-controls">
-            <a href="/" class="btn btn-ghost btn-sm">&larr; Back to Ledger</a>
+            <a href="/" class="btn btn-ghost btn-sm" id="back-to-ledger-btn">&larr; Back to Ledger</a>
             <div class="user-menu">
               <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
                 <span id="user-name" class="user-name"></span>
@@ -552,6 +552,20 @@
 
         <!-- TAB 3: Roles & Permissions (RBAC) -->
         <section id="panel-roles" class="panel hidden" role="tabpanel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header" style="margin-bottom: 6px;">
+              <div>
+                <h2>Separation of Duties (Dual-Account Best Practice)</h2>
+                <p class="muted" style="margin-top: 4px;">
+                  For strong internal controls and a clean Audit Trail, keep <strong>IT &amp; User Administration</strong>
+                  strictly separate from <strong>Operational Accounting</strong>. For example, a Business Owner can use an
+                  operational account (<code>Business Owner</code>) for daily bookkeeping and a separate administrative account
+                  (<code>IT System Administrator</code> or <code>User &amp; Access Administrator</code>) for managing users, roles, and settings.
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div class="card">
             <div class="card-header">
               <div>

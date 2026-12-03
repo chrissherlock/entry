@@ -125,20 +125,59 @@ export const PERMISSIONS = [
 export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
 export const PERMISSION_SET = new Set(ALL_PERMISSION_KEYS);
 
+export const ROLE_CATEGORIES = {
+  administration: 'Administration & IT (Segregated)',
+  operations: 'Accounting Operations',
+  oversight: 'Oversight & Read-Only',
+  custom: 'Custom Roles',
+};
+
 export const PREDEFINED_ROLES = [
+  /* -------- Administration & IT (Segregated from Financial Posting) -------- */
   {
     key: 'admin',
-    name: 'System Administrator',
+    name: 'Super Administrator (Break-Glass)',
+    category: 'administration',
     description:
-      'Unrestricted access to all accounting, period control, audit, user, role, and system administration capabilities.',
+      'Unrestricted bootstrap and emergency break-glass access across all accounting, period control, audit, user, role, and system administration capabilities. For strict auditing and Separation of Duties, assign separate IT Admin and Operational accounts for daily work.',
     isSystem: true,
     permissions: [...ALL_PERMISSION_KEYS],
   },
   {
-    key: 'owner',
-    name: 'Business Owner',
+    key: 'it_admin',
+    name: 'IT System Administrator (No Posting)',
+    category: 'administration',
     description:
-      'Full end-to-end control of the business books — transactions, cash receipts, AP/AR, bank reconciliation, budgets, assets, inventory, payroll, and period close — without IT user/role/system administration.',
+      'Dedicated system & user administration for Separation of Duties: configure regional system defaults, manage users, create/delete systems, and review the Audit Trail — with zero ability to view or post financial transactions. Ideal as a separate admin account for a Business Owner.',
+    isSystem: true,
+    permissions: ['users.manage', 'settings.system', 'systems.create', 'systems.delete', 'audit.view'],
+  },
+  {
+    key: 'security_admin',
+    name: 'User & Access Administrator (IAM / RBAC)',
+    category: 'administration',
+    description:
+      'Pure Identity & Access Management (IAM) role: provision/disable users, design custom RBAC roles, and monitor the Audit Trail. Completely isolated from financial ledgers, transactions, and system settings.',
+    isSystem: true,
+    permissions: ['users.manage', 'roles.manage', 'audit.view'],
+  },
+  {
+    key: 'compliance_officer',
+    name: 'Compliance & Internal Controls Officer',
+    category: 'administration',
+    description:
+      'Independent governance and 4-eyes oversight: view books, inspect the Audit Trail, approve/reject pending journal entries and AP payment runs, and lock/unlock fiscal periods. Cannot originate transactions, void entries, or manage users/roles.',
+    isSystem: true,
+    permissions: ['ledger.view', 'audit.view', 'journal.approve', 'ap.approve', 'period.lock'],
+  },
+
+  /* -------- Accounting Operations (Sub-Ledger & Operational SoD) -------- */
+  {
+    key: 'owner',
+    name: 'Business Owner (Operational)',
+    category: 'operations',
+    description:
+      'Full day-to-day operational control of the business books — transactions, cash receipts, AP/AR, bank reconciliation, budgets, assets, inventory, payroll, and period close — strictly separated from IT user/role/system administration. Pair with a separate IT System Administrator account when administering users.',
     isSystem: true,
     permissions: [
       'ledger.view',
@@ -162,8 +201,9 @@ export const PREDEFINED_ROLES = [
   {
     key: 'controller',
     name: 'Financial Controller',
+    category: 'operations',
     description:
-      'Full accounting oversight including Chart of Accounts, opening balances, period locking, year-end close, payroll, system management, and audit review—separated from IT user/role administration.',
+      'Full accounting oversight including Chart of Accounts, opening balances, period locking, year-end close, payroll, system management, and audit review — separated from IT user/role administration and direct customer cash custody.',
     isSystem: true,
     permissions: [
       'ledger.view',
@@ -186,8 +226,9 @@ export const PREDEFINED_ROLES = [
   {
     key: 'accountant',
     name: 'Senior Accountant (CPA / CA)',
+    category: 'operations',
     description:
-      'Full day-to-day and period accounting: post/void entries, manage Chart of Accounts, set opening balances, lock periods, reconcile banks, and review the Audit Trail. Cannot execute year-end close or delete systems.',
+      'Full day-to-day and period accounting: post/void entries, manage Chart of Accounts, set opening balances, lock periods, reconcile banks, and review the Audit Trail. Cannot execute year-end close, run payroll, or delete systems.',
     isSystem: true,
     permissions: [
       'ledger.view',
@@ -203,8 +244,45 @@ export const PREDEFINED_ROLES = [
     ],
   },
   {
+    key: 'treasurer',
+    name: 'Cash & Treasury Manager',
+    category: 'operations',
+    description:
+      'Segregated treasury & cash verification role: reconcile bank and credit card accounts and approve AP payment runs. Cannot record customer cash receipts, post AR invoices, or create/void journal entries.',
+    isSystem: true,
+    permissions: ['ledger.view', 'bank.reconcile', 'ap.approve'],
+  },
+  {
+    key: 'ap_specialist',
+    name: 'Accounts Payable (AP) Specialist',
+    category: 'operations',
+    description:
+      'Vendor bills & purchasing clerk: view books and enter vendor bills/expenses. Segregated from AP payment approval (4-eyes), bank reconciliation, and voiding posted entries.',
+    isSystem: true,
+    permissions: ['ledger.view', 'journal.create'],
+  },
+  {
+    key: 'ar_specialist',
+    name: 'Accounts Receivable (AR) Specialist',
+    category: 'operations',
+    description:
+      'Customer billing & collections specialist: issue customer invoices/credit memos and record customer cash receipts. Strictly segregated from bank reconciliation and voiding posted entries.',
+    isSystem: true,
+    permissions: ['ledger.view', 'ar.post', 'cash.receive'],
+  },
+  {
+    key: 'payroll_admin',
+    name: 'Payroll Administrator',
+    category: 'operations',
+    description:
+      'Dedicated payroll specialist: view books and import/post payroll runs. Strictly segregated from general journal creation, AP/AR sub-ledgers, bank reconciliation, and user administration.',
+    isSystem: true,
+    permissions: ['ledger.view', 'payroll.manage'],
+  },
+  {
     key: 'bookkeeper',
     name: 'Bookkeeper',
+    category: 'operations',
     description:
       'Operational bookkeeping: view books, post transactions, receive customer cash, post AR invoices, and void erroneous entries via reversing entries. Segregated from bank reconciliation and 4-eyes approvals.',
     isSystem: true,
@@ -213,14 +291,18 @@ export const PREDEFINED_ROLES = [
   {
     key: 'clerk',
     name: 'Accounting Clerk',
+    category: 'operations',
     description:
       'Maker-checker data entry role: view books, record new transactions, and receive customer cash, but cannot void posted entries, reconcile banks, or approve entries.',
     isSystem: true,
     permissions: ['ledger.view', 'journal.create', 'cash.receive'],
   },
+
+  /* -------- Oversight & Read-Only -------- */
   {
     key: 'auditor',
     name: 'Auditor (Read-Only)',
+    category: 'oversight',
     description:
       'Independent internal/external audit role: read-only access to all books, accounts, journal entries, and the complete Audit Trail with zero write permissions.',
     isSystem: true,
@@ -229,6 +311,7 @@ export const PREDEFINED_ROLES = [
   {
     key: 'viewer',
     name: 'Executive Viewer (Read-Only)',
+    category: 'oversight',
     description:
       'Read-only financial visibility for executives, board members, or stakeholders without access to write operations or the internal Audit Trail.',
     isSystem: true,

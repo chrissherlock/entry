@@ -68,6 +68,7 @@ const ACTION_META = {
 
 const els = {
   pageView: document.getElementById('settings-page-view'),
+  backToLedgerBtn: document.getElementById('back-to-ledger-btn'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
   defaultPasswordBanner: document.getElementById('default-password-banner'),
@@ -446,21 +447,51 @@ function closeEditForm() {
   els.editUserCard.classList.add('hidden');
 }
 
+const ROLE_CATEGORY_ORDER = [
+  { key: 'administration', label: 'Administration & IT (Segregated)' },
+  { key: 'operations', label: 'Accounting Operations' },
+  { key: 'oversight', label: 'Oversight & Read-Only' },
+  { key: 'custom', label: 'Custom Roles' },
+];
+
+const ROLE_CATEGORY_LABELS = Object.fromEntries(ROLE_CATEGORY_ORDER.map((c) => [c.key, c.label]));
+
 function roleBadgeClass(roleKey) {
-  if (roleKey === 'admin') return 'equity';
-  if (roleKey === 'controller' || roleKey === 'accountant') return 'income';
+  if (
+    roleKey === 'admin' ||
+    roleKey === 'it_admin' ||
+    roleKey === 'security_admin' ||
+    roleKey === 'compliance_officer'
+  ) {
+    return 'equity';
+  }
+  if (roleKey === 'owner' || roleKey === 'controller' || roleKey === 'accountant' || roleKey === 'treasurer') {
+    return 'income';
+  }
   if (roleKey === 'auditor' || roleKey === 'viewer') return 'liability';
   return 'asset';
 }
 
 function populateUserRoleSelects() {
   if (!roles.length) return;
-  const optionsHtml = roles
-    .map(
-      (r) =>
-        `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)}${r.isSystem ? '' : ' (Custom)'}</option>`
-    )
-    .join('');
+  const groups = new Map(ROLE_CATEGORY_ORDER.map((c) => [c.key, []]));
+  for (const r of roles) {
+    const cat = r.isSystem ? r.category || 'operations' : 'custom';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(r);
+  }
+
+  const optionsHtml = ROLE_CATEGORY_ORDER.map(({ key, label }) => {
+    const items = groups.get(key) || [];
+    if (!items.length) return '';
+    const opts = items
+      .map(
+        (r) =>
+          `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)}${r.isSystem ? '' : ' (Custom)'}</option>`
+      )
+      .join('');
+    return `<optgroup label="${escapeHtml(label)}">${opts}</optgroup>`;
+  }).join('');
 
   if (els.newUserRole) {
     const prev = els.newUserRole.value || 'bookkeeper';
@@ -672,8 +703,10 @@ function renderRolesDirectory() {
 
   els.rolesList.innerHTML = roles
     .map((role) => {
+      const catKey = role.isSystem ? role.category || 'operations' : 'custom';
+      const catLabel = ROLE_CATEGORY_LABELS[catKey] || 'Operations';
       const kindBadge = role.isSystem
-        ? '<span class="badge badge-system">System Role</span>'
+        ? `<span class="badge badge-${roleBadgeClass(role.key)}">${escapeHtml(catLabel)}</span>`
         : '<span class="badge badge-income">Custom Role</span>';
       const userCountText = `${role.userCount ?? 0} user${role.userCount === 1 ? '' : 's'}`;
       const pills = role.permissions
@@ -963,6 +996,7 @@ function renderHeaderAndRoleAccess() {
   const canRoles = hasPerm('roles.manage');
   const canAudit = hasPerm('audit.view');
   els.adminCogIndicator.classList.toggle('hidden', !hasAnySettingsAreaAccess());
+  els.backToLedgerBtn?.classList.toggle('hidden', !hasPerm('ledger.view'));
   els.tabBtnSystem.classList.toggle('hidden', !canSystem);
   els.tabBtnUsers.classList.toggle('hidden', !canUsers);
   els.tabBtnRoles?.classList.toggle('hidden', !canRoles);

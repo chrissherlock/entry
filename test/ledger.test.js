@@ -1862,11 +1862,27 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
-  // 1. All 8 predefined accounting-industry roles are seeded automatically
+  // 1. All 15 predefined accounting-industry & segregated admin roles are seeded automatically
   const allRoles = auth.listRoles();
   assert.deepEqual(
     allRoles.map((r) => r.key),
-    ['admin', 'owner', 'controller', 'accountant', 'bookkeeper', 'clerk', 'auditor', 'viewer']
+    [
+      'admin',
+      'it_admin',
+      'security_admin',
+      'compliance_officer',
+      'owner',
+      'controller',
+      'accountant',
+      'treasurer',
+      'ap_specialist',
+      'ar_specialist',
+      'payroll_admin',
+      'bookkeeper',
+      'clerk',
+      'auditor',
+      'viewer',
+    ]
   );
   assert.ok(allRoles.every((r) => r.isSystem === true));
 
@@ -2015,7 +2031,7 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
 
   // 6. Custom role CRUD, immutability of system roles, and delete guard while assigned
   const custom = auth.createRole({
-    key: 'treasurer',
+    key: 'treasury_analyst',
     name: 'Treasury Analyst',
     description: 'Views books, posts entries, and locks periods',
     permissions: ['ledger.view', 'journal.create', 'period.lock'],
@@ -2028,7 +2044,7 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
     givenName: 'Taylor',
     familyName: 'Ng',
     password: 'password123',
-    role: 'treasurer',
+    role: 'treasury_analyst',
   });
   assert.equal(treasurerUser.roleName, 'Treasury Analyst');
   assert.deepEqual(treasurerUser.permissions, ['ledger.view', 'journal.create', 'period.lock']);
@@ -2044,7 +2060,7 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
   );
 
   // Update custom role permissions with accurate diff
-  const { role: updatedCustom, changes: roleChanges } = auth.updateRoleWithDiff('treasurer', {
+  const { role: updatedCustom, changes: roleChanges } = auth.updateRoleWithDiff('treasury_analyst', {
     permissions: ['ledger.view', 'journal.create', 'journal.void'],
   });
   assert.deepEqual(roleChanges.permissionsAdded, ['journal.void']);
@@ -2053,13 +2069,13 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
 
   // Cannot delete custom role while a user is assigned (409)
   assert.throws(
-    () => auth.deleteRole('treasurer'),
+    () => auth.deleteRole('treasury_analyst'),
     (err) => err instanceof LedgerError && err.status === 409
   );
 
   // Reassign user, then custom role deletes cleanly
   auth.updateUserWithDiff(treasurerUser.id, { role: 'bookkeeper' }, 1);
-  assert.equal(auth.deleteRole('treasurer').deletedKey, 'treasurer');
+  assert.equal(auth.deleteRole('treasury_analyst').deletedKey, 'treasury_analyst');
 
   db.close();
 });
@@ -5908,4 +5924,97 @@ test('WCAG 2.2 Level AAA compliance: >= 7:1 contrast in Light & Dark modes, 44px
 
   const tutHtml = fs.readFileSync(path.join(process.cwd(), 'public', 'tutorial-shell.html'), 'utf8');
   assert.match(tutHtml, /id="split-resizer"[\s\S]*role="separator"[\s\S]*tabindex="0"/);
+});
+
+test('Specialized Admin & Operational SoD roles enforce strict Separation of Duties (dual-account auditing)', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+
+  const roles = auth.listRoles();
+  const byKey = new Map(roles.map((r) => [r.key, r]));
+
+  // Verify specialized Admin & Governance roles exist with proper categories
+  for (const key of ['admin', 'it_admin', 'security_admin', 'compliance_officer']) {
+    assert.ok(byKey.has(key), `Missing admin/governance role: ${key}`);
+    assert.equal(byKey.get(key).category, 'administration');
+  }
+  for (const key of ['owner', 'controller', 'accountant', 'treasurer', 'ap_specialist', 'ar_specialist', 'payroll_admin', 'bookkeeper', 'clerk']) {
+    assert.ok(byKey.has(key), `Missing operational role: ${key}`);
+    assert.equal(byKey.get(key).category, 'operations');
+  }
+  for (const key of ['auditor', 'viewer']) {
+    assert.ok(byKey.has(key), `Missing oversight role: ${key}`);
+    assert.equal(byKey.get(key).category, 'oversight');
+  }
+
+  // Dual-account pattern: Matthew has an operational account (owner) AND a separate IT admin account (it_admin)
+  const matthewOps = auth.createUser({
+    username: 'matthew',
+    givenName: 'Matthew',
+    familyName: 'Sherlock',
+    password: 'Password123!',
+    role: 'owner',
+  });
+  const matthewAdmin = auth.createUser({
+    username: 'matthew-admin',
+    givenName: 'Matthew',
+    familyName: 'Sherlock (IT Admin)',
+    password: 'Password123!',
+    role: 'it_admin',
+  });
+
+  // Operational account can post & close books, but CANNOT manage users/roles/system settings
+  assert.equal(matthewOps.permissions.includes('journal.create'), true);
+  assert.equal(matthewOps.permissions.includes('period.close_year'), true);
+  assert.equal(matthewOps.permissions.includes('users.manage'), false);
+  assert.equal(matthewOps.permissions.includes('roles.manage'), false);
+  assert.equal(matthewOps.permissions.includes('settings.system'), false);
+
+  // IT Admin account can manage users & system settings + view audit logs, but CANNOT view or post financial entries
+  assert.equal(matthewAdmin.permissions.includes('users.manage'), true);
+  assert.equal(matthewAdmin.permissions.includes('settings.system'), true);
+  assert.equal(matthewAdmin.permissions.includes('audit.view'), true);
+  assert.equal(matthewAdmin.permissions.includes('ledger.view'), false);
+  assert.equal(matthewAdmin.permissions.includes('journal.create'), false);
+  assert.equal(matthewAdmin.permissions.includes('journal.void'), false);
+  assert.equal(matthewAdmin.permissions.includes('journal.approve'), false);
+
+  // Security / IAM Admin is isolated from both financial ledgers and system regional settings
+  const secAdmin = byKey.get('security_admin');
+  assert.equal(secAdmin.permissions.includes('users.manage'), true);
+  assert.equal(secAdmin.permissions.includes('roles.manage'), true);
+  assert.equal(secAdmin.permissions.includes('ledger.view'), false);
+  assert.equal(secAdmin.permissions.includes('settings.system'), false);
+
+  // Compliance Officer can approve & lock periods, but cannot originate or void transactions
+  const compliance = byKey.get('compliance_officer');
+  assert.equal(compliance.permissions.includes('journal.approve'), true);
+  assert.equal(compliance.permissions.includes('ap.approve'), true);
+  assert.equal(compliance.permissions.includes('period.lock'), true);
+  assert.equal(compliance.permissions.includes('journal.create'), false);
+  assert.equal(compliance.permissions.includes('journal.void'), false);
+  assert.equal(compliance.permissions.includes('users.manage'), false);
+
+  // Specialized sub-ledger SoD: Treasurer vs AR Specialist vs AP Specialist vs Payroll Admin
+  const treasurer = byKey.get('treasurer');
+  assert.equal(treasurer.permissions.includes('bank.reconcile'), true);
+  assert.equal(treasurer.permissions.includes('ap.approve'), true);
+  assert.equal(treasurer.permissions.includes('cash.receive'), false);
+  assert.equal(treasurer.permissions.includes('journal.create'), false);
+
+  const arSpec = byKey.get('ar_specialist');
+  assert.equal(arSpec.permissions.includes('ar.post'), true);
+  assert.equal(arSpec.permissions.includes('cash.receive'), true);
+  assert.equal(arSpec.permissions.includes('bank.reconcile'), false);
+
+  const apSpec = byKey.get('ap_specialist');
+  assert.equal(apSpec.permissions.includes('journal.create'), true);
+  assert.equal(apSpec.permissions.includes('ap.approve'), false);
+
+  const payroll = byKey.get('payroll_admin');
+  assert.equal(payroll.permissions.includes('payroll.manage'), true);
+  assert.equal(payroll.permissions.includes('journal.create'), false);
+  assert.equal(payroll.permissions.includes('users.manage'), false);
+
+  db.close();
 });

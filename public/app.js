@@ -4005,6 +4005,13 @@ async function bootstrap() {
     }
     state.user = me.user;
     applyTheme(state.user?.theme || 'light', { timezone: state.user?.timezone });
+    if (
+      Array.isArray(state.user?.permissions) &&
+      !state.user.permissions.includes('ledger.view')
+    ) {
+      window.location.replace('/settings');
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const paramLedgerId = params.get('ledgerId');
     await loadState(paramLedgerId ? Number(paramLedgerId) : undefined);
@@ -4067,6 +4074,13 @@ els.authForm.addEventListener('submit', async (e) => {
 
     state.user = res.user;
     applyTheme(state.user?.theme || 'light', { timezone: state.user?.timezone });
+    if (
+      Array.isArray(state.user?.permissions) &&
+      !state.user.permissions.includes('ledger.view')
+    ) {
+      window.location.assign('/settings');
+      return;
+    }
     if (res.activeLedgerId) {
       persistActiveLedger(res.activeLedgerId);
     } else {
