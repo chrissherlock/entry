@@ -71,9 +71,14 @@
                   Each system lives in its own isolated SQLite database file with its own users, roles, Chart of Accounts, and attachments.
                 </p>
               </div>
-              <a href="/systems/new" class="btn btn-primary btn-sm" id="sys-new-btn">
-                + New System
-              </a>
+              <div class="actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="sys-reset-tutorials-btn" title="Delete all databases marked as Tutorial Systems without touching real bookkeeping systems">
+                  Reset Tutorial DBs
+                </button>
+                <a href="/systems/new" class="btn btn-primary btn-sm" id="sys-new-btn">
+                  + New System
+                </a>
+              </div>
             </div>
 
             <div class="form-row" style="margin-bottom: 14px; align-items: center;">

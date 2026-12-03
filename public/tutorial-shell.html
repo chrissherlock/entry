@@ -158,7 +158,15 @@
         <div class="split-left-head">
           <div class="split-left-top">
             <span class="tutorial-badge-tag">Interactive Tutorial</span>
-            <div style="display: flex; align-items: center; gap: 6px;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+              <button
+                type="button"
+                class="btn-danger-sm"
+                id="tut-factory-reset-btn"
+                title="Delete the tutorial database and restart from Step 0.1"
+              >
+                Factory Reset DB
+              </button>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -204,7 +212,6 @@
             </select>
             <button type="button" class="btn btn-ghost btn-sm" id="tut-replay-btn">Replay</button>
             <button type="button" class="btn btn-ghost btn-sm" id="tut-reset-btn" title="Reset transactions & progress inside this tutorial database">Reset Progress</button>
-            <button type="button" class="btn-danger-sm" id="tut-factory-reset-btn" title="Delete the tutorial database and restart from Step 0.1">Factory Reset DB</button>
           </div>
         </div>
 

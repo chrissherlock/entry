@@ -59,6 +59,7 @@ const els = {
   filterBtns: document.querySelectorAll('[data-sys-filter]'),
   searchInput: document.getElementById('sys-search-input'),
   countLabel: document.getElementById('sys-count-label'),
+  resetTutorialsBtn: document.getElementById('sys-reset-tutorials-btn'),
   tbody: document.getElementById('sys-table-tbody'),
   // Restore from .zip
   restoreForm: document.getElementById('sys-restore-form'),
@@ -328,6 +329,35 @@ for (const btn of els.filterBtns) {
 els.searchInput?.addEventListener('input', () => {
   searchQuery = els.searchInput.value.trim().toLowerCase();
   renderSystemsTable();
+});
+
+els.resetTutorialsBtn?.addEventListener('click', async () => {
+  if (
+    !window.confirm(
+      'Delete all databases marked as Tutorial Systems so you can restart the tutorial from Step 0.1? Your real Production, Testing, and Development bookkeeping systems will NOT be touched.'
+    )
+  ) {
+    return;
+  }
+  els.resetTutorialsBtn.disabled = true;
+  try {
+    const res = await api('/api/catalog/tutorial/reset', { method: 'POST' });
+    const data = await api('/api/catalog/systems');
+    allSystems = data.systems || allSystems;
+    allPipelines = data.pipelines || allPipelines;
+    renderSystemsTable();
+    renderPipelinesPanel();
+    showFeedback(
+      res.deletedCount > 0
+        ? `Reset ${res.deletedCount} tutorial database${res.deletedCount === 1 ? '' : 's'} (${(res.deletedNames || []).join(', ')}).`
+        : 'No tutorial databases were found to reset.',
+      'ok'
+    );
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.resetTutorialsBtn.disabled = false;
+  }
 });
 
 els.tbody?.addEventListener('change', async (e) => {
