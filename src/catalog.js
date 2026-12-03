@@ -896,21 +896,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const dbPath = path.join(systemsDir, dbFilename);
     const attachmentsDir = path.join(systemsDir, attachmentsDirname);
 
-    // Validate initialAdmin before creating files on disk
+    // Validate initialAdmin (Master System Administrator with Admin Duties) before creating files on disk
+    const ALLOWED_MASTER_ADMIN_ROLES = new Set(['admin', 'it_admin', 'security_admin']);
     let adminSpec = null;
     if (initialAdmin && (initialAdmin.username || initialAdmin.password)) {
       const u = String(initialAdmin.username || '').trim();
       const p = String(initialAdmin.password || '');
       if (u.length < 3 || u.length > 80 || /\s/.test(u)) {
-        throw new LedgerError('Initial admin username must be 3–80 characters with no spaces.', 400);
+        throw new LedgerError('Master system admin username must be 3–80 characters with no spaces.', 400);
       }
       if (p.length < 8 || p.length > 128) {
-        throw new LedgerError('Initial admin password must be 8–128 characters long.', 400);
+        throw new LedgerError('Master system admin password must be 8–128 characters long.', 400);
       }
+      const rawRole = String(initialAdmin.adminRole || 'admin').trim().toLowerCase();
+      if (!ALLOWED_MASTER_ADMIN_ROLES.has(rawRole)) {
+        throw new LedgerError(
+          'Master system admin role must be admin, it_admin, or security_admin.',
+          400
+        );
+      }
+      const givenName = String(initialAdmin.givenName || '').trim();
+      const familyName = String(initialAdmin.familyName || '').trim();
+      const computedFull = [givenName, familyName].filter(Boolean).join(' ').trim();
+      const displayName = String(initialAdmin.displayName || '').trim() || computedFull || 'Administrator';
       adminSpec = {
         username: u,
         password: p,
-        displayName: String(initialAdmin.displayName || '').trim() || 'Administrator',
+        givenName: givenName || displayName,
+        familyName,
+        isMononym: !familyName,
+        displayName,
+        adminRole: rawRole,
       };
     }
 
@@ -949,18 +965,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
          WHERE id = 1`
       ).run(cleanName, cleanCurrency, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
 
-      // Configure initial admin user inside the new system DB
+      // Configure Master System Administrator (with Admin Duties enabled) inside the new system DB
       if (adminSpec) {
+        const pwHash = hashPassword(adminSpec.password);
         db.prepare(
           `UPDATE users
-           SET username = ?, given_name = ?, full_name = ?, display_name = ?, password_hash = ?, has_default_password = 0
+           SET username = ?,
+               given_name = ?,
+               family_name = ?,
+               is_mononym = ?,
+               full_name = ?,
+               display_name = ?,
+               role = ?,
+               admin_role = ?,
+               password_hash = ?,
+               admin_password_hash = ?,
+               has_default_password = 0
            WHERE role = 'admin'`
         ).run(
           adminSpec.username,
+          adminSpec.givenName,
+          adminSpec.familyName,
+          adminSpec.isMononym ? 1 : 0,
           adminSpec.displayName,
           adminSpec.displayName,
-          adminSpec.displayName,
-          hashPassword(adminSpec.password)
+          adminSpec.adminRole,
+          adminSpec.adminRole,
+          pwHash,
+          pwHash
         );
       }
 

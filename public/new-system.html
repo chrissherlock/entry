@@ -220,26 +220,78 @@
                 placeholder="e.g. Operating books for FY 2026–27"
               />
             </div>
+          </div>
 
-            <div class="field">
-              <label for="wiz-admin-username">Initial System Admin Username (optional)</label>
-              <input
-                id="wiz-admin-username"
-                type="text"
-                maxlength="80"
-                placeholder="Default: admin"
-              />
-            </div>
+          <div id="wiz-master-admin-section" class="offset-box" style="margin-top: 18px;">
+            <h3 style="margin: 0 0 4px 0; font-size: 15px;">Master System Administrator (Admin Duties)</h3>
+            <p class="muted" style="margin: 0 0 14px 0; font-size: 13px;">
+              Set up the master administrator account inside this new database. Sign in under <strong>Admin Duty</strong>
+              with these credentials to create operational users, assign dual-duty roles, and configure system settings.
+            </p>
+            <div class="wizard-grid">
+              <div class="field">
+                <label for="wiz-admin-given">First / Given Name</label>
+                <input
+                  id="wiz-admin-given"
+                  type="text"
+                  maxlength="80"
+                  placeholder="e.g. Matthew"
+                />
+              </div>
 
-            <div class="field">
-              <label for="wiz-admin-password">Initial System Admin Password (optional)</label>
-              <input
-                id="wiz-admin-password"
-                type="password"
-                autocomplete="new-password"
-                maxlength="128"
-                placeholder="Min 8 chars (default: admin)"
-              />
+              <div class="field">
+                <label for="wiz-admin-family">Surname / Family Name (optional)</label>
+                <input
+                  id="wiz-admin-family"
+                  type="text"
+                  maxlength="80"
+                  placeholder="e.g. Sherlock"
+                />
+              </div>
+
+              <div class="field">
+                <label for="wiz-admin-username">Master Admin Username or Email</label>
+                <input
+                  id="wiz-admin-username"
+                  type="text"
+                  maxlength="80"
+                  placeholder="e.g. admin or sysadmin"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <label for="wiz-admin-role">Admin Duty Role</label>
+                <select id="wiz-admin-role">
+                  <option value="admin">Super Administrator (Break-Glass / Master)</option>
+                  <option value="it_admin">IT System Administrator (No Posting)</option>
+                  <option value="security_admin">User &amp; Access Administrator (IAM / RBAC)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="wiz-admin-password">Admin Duty Password</label>
+                <input
+                  id="wiz-admin-password"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="At least 8 characters"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <label for="wiz-admin-password-confirm">Confirm Admin Duty Password</label>
+                <input
+                  id="wiz-admin-password-confirm"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="Re-enter Admin Duty password"
+                  required
+                />
+              </div>
             </div>
           </div>
 

@@ -70,8 +70,13 @@ const els = {
   fiscalHint: document.getElementById('wiz-fiscal-hint'),
   method: document.getElementById('wiz-method'),
   description: document.getElementById('wiz-description'),
+  masterAdminSection: document.getElementById('wiz-master-admin-section'),
+  adminGiven: document.getElementById('wiz-admin-given'),
+  adminFamily: document.getElementById('wiz-admin-family'),
   adminUsername: document.getElementById('wiz-admin-username'),
+  adminRole: document.getElementById('wiz-admin-role'),
   adminPassword: document.getElementById('wiz-admin-password'),
+  adminPasswordConfirm: document.getElementById('wiz-admin-password-confirm'),
   cancelLink: document.getElementById('wiz-cancel-link'),
   // Step 2
   accountsTbody: document.getElementById('wiz-accounts-tbody'),
@@ -241,6 +246,26 @@ function validateStep1() {
     showFeedback('Fiscal year end date must be after the fiscal year start date.');
     els.fyEnd.focus();
     return false;
+  }
+  if (isCatalogMode) {
+    const adminUser = (els.adminUsername?.value || '').trim();
+    const adminPass = els.adminPassword?.value || '';
+    const adminPassConfirm = els.adminPasswordConfirm?.value || '';
+    if (adminUser.length < 3 || adminUser.length > 80 || /\s/.test(adminUser)) {
+      showFeedback('Master System Admin username must be 3–80 characters with no spaces.');
+      els.adminUsername?.focus();
+      return false;
+    }
+    if (adminPass.length < 8 || adminPass.length > 128) {
+      showFeedback('Master System Admin password must be at least 8 characters.');
+      els.adminPassword?.focus();
+      return false;
+    }
+    if (adminPass !== adminPassConfirm) {
+      showFeedback('Master System Admin passwords do not match.');
+      els.adminPasswordConfirm?.focus();
+      return false;
+    }
   }
   return true;
 }
@@ -511,6 +536,26 @@ function renderStep4Review() {
       <span class="stat-label">Notes</span>
       <span>${desc ? escapeHtml(desc) : '<span class="muted">None</span>'}</span>
     </div>
+    ${
+      isCatalogMode
+        ? `
+      <div class="review-item">
+        <span class="stat-label">Master System Admin</span>
+        <strong>${escapeHtml(
+          [els.adminGiven?.value.trim(), els.adminFamily?.value.trim()].filter(Boolean).join(' ') ||
+            els.adminUsername?.value.trim() ||
+            'Administrator'
+        )} (<code>${escapeHtml(els.adminUsername?.value.trim() || 'admin')}</code>)</strong>
+      </div>
+      <div class="review-item">
+        <span class="stat-label">Admin Duty Role</span>
+        <strong>${escapeHtml(
+          els.adminRole?.options[els.adminRole.selectedIndex]?.text || 'Super Administrator'
+        )}</strong>
+      </div>
+    `
+        : ''
+    }
   `;
 
   els.reviewAccCount.textContent = String(wizardAccounts.length);
@@ -797,9 +842,16 @@ els.createBtn.addEventListener('click', async () => {
   const initUser = els.adminUsername?.value.trim() || '';
   const initPass = els.adminPassword?.value || '';
   if (initUser || initPass) {
+    const givenName = els.adminGiven?.value.trim() || '';
+    const familyName = els.adminFamily?.value.trim() || '';
+    const displayName = [givenName, familyName].filter(Boolean).join(' ').trim();
     payload.initialAdmin = {
       username: initUser || 'admin',
       password: initPass,
+      givenName,
+      familyName,
+      displayName,
+      adminRole: els.adminRole?.value || 'admin',
     };
   }
 
@@ -890,6 +942,7 @@ async function bootstrap() {
     }
     currentUser = me.user;
     isCatalogMode = me.mode === 'catalog';
+    els.masterAdminSection?.classList.toggle('hidden', !isCatalogMode);
     if (!isCatalogMode && !hasPerm('systems.create')) {
       window.location.replace('/');
       return;

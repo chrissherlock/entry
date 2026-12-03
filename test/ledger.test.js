@@ -6140,3 +6140,52 @@ test('Dual-duty authentication: one account can hold Operational + Admin duties 
 
   db.close();
 });
+
+test('Catalog createSystem configures a Master System Administrator with explicit Admin Duties', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-admin-'));
+  const catalog = createCatalog(tmpDir);
+  try {
+    const sys = catalog.createSystem({
+      name: 'Sherlock Holdings',
+      currency: 'AUD',
+      accountingMethod: 'accrual',
+      initialAdmin: {
+        username: 'msherlock_admin',
+        givenName: 'Matthew',
+        familyName: 'Sherlock',
+        password: 'MasterAdminPass99!',
+        adminRole: 'it_admin',
+      },
+    });
+
+    const ctx = catalog.getSystemContext(sys.slug);
+    const adminLogin = ctx.auth.login({
+      username: 'msherlock_admin',
+      password: 'MasterAdminPass99!',
+      duty: 'admin',
+    });
+    assert.equal(adminLogin.user.activeDuty, 'admin');
+    assert.equal(adminLogin.user.role, 'it_admin');
+    assert.equal(adminLogin.user.adminRole, 'it_admin');
+    assert.equal(adminLogin.user.givenName, 'Matthew');
+    assert.equal(adminLogin.user.familyName, 'Sherlock');
+    assert.equal(adminLogin.user.hasDefaultPassword, false);
+    assert.equal(adminLogin.user.permissions.includes('users.manage'), true);
+    assert.equal(adminLogin.user.permissions.includes('settings.system'), true);
+    assert.equal(adminLogin.user.permissions.includes('ledger.view'), false);
+
+    // Strictly segregated IT admin cannot sign in under Operational Duty
+    assert.throws(
+      () =>
+        ctx.auth.login({
+          username: 'msherlock_admin',
+          password: 'MasterAdminPass99!',
+          duty: 'operator',
+        }),
+      (err) => err instanceof LedgerError && err.status === 403
+    );
+  } finally {
+    catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
