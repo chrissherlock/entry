@@ -4154,6 +4154,75 @@ p,
   margin-bottom: 3px;
 }
 
+/* Tutorial Setup Action Separation (Manual vs Automated Shortcut — WCAG AAA) */
+.tut-action-group {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tut-auto-action-box {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1.5px dashed #7c3aed;
+  background: #f5f3ff;
+}
+
+:root[data-theme="dark"] .tut-auto-action-box {
+  border-color: #a855f7;
+  background: #2e1065;
+}
+
+.tut-action-group-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tut-action-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--primary);
+}
+
+.tut-auto-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #5b21b6;
+}
+
+:root[data-theme="dark"] .tut-auto-kicker {
+  color: #e9d5ff;
+}
+
+.btn-auto-action {
+  background: #5b21b6;
+  color: #ffffff;
+  border: 1px solid #4c1d95;
+  font-weight: 600;
+}
+
+.btn-auto-action:hover:not(:disabled) {
+  background: #4c1d95;
+}
+
+:root[data-theme="dark"] .btn-auto-action {
+  background: #e9d5ff;
+  color: #2e1065;
+  border-color: #c4b5fd;
+}
+
+:root[data-theme="dark"] .btn-auto-action:hover:not(:disabled) {
+  background: #f3e8ff;
+}
+
 /* ==========================================================================
    Interactive Tutorial — Visual Auto-Fill Callout, Field Highlights & Dropdown
    ========================================================================== */

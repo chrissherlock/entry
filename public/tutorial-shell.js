@@ -411,7 +411,7 @@ function renderInteractiveSubSteps(stepKey, subSteps, { stepSpotlightAllowed = t
           &larr; Prev Sub-Step
         </button>
         <span class="muted" style="font-size: 12px;">Sub-step ${activeSubStepIndex + 1} of ${subSteps.length}</span>
-        <button type="button" class="btn btn-primary btn-sm" data-tut-substep-next="1" ${hasNextSub ? '' : 'disabled'}>
+        <button type="button" class="btn btn-ghost btn-sm" data-tut-substep-next="1" ${hasNextSub ? '' : 'disabled'}>
           Next Sub-Step &rarr;
         </button>
       </div>
@@ -1013,19 +1013,31 @@ function renderSetupStage() {
         : ''
     }
 
-    <div class="actions" style="flex-wrap: wrap;">
-      <button type="button" class="btn btn-primary btn-sm" data-tut-verify-setup="${escapeHtml(activeSetup.id)}">
-        Check My Work &rarr;
-      </button>
-      <button type="button" class="btn btn-ghost btn-sm" data-tut-run-setup="${escapeHtml(activeSetup.id)}">
-        ${escapeHtml(activeSetup.actionLabel)}
-      </button>
-      <button type="button" class="btn btn-ghost btn-sm" data-tut-open-frame="${escapeHtml(activeSetup.targetUrl)}">
-        Open Screen on Right
-      </button>
-      <button type="button" class="btn btn-ghost btn-sm" data-tut-skip-setup="${escapeHtml(activeSetup.id)}">
-        Skip Step
-      </button>
+    <div class="tut-action-group">
+      <div class="tut-action-group-head">
+        <span class="tut-action-kicker">Do It Yourself</span>
+        <span class="muted" style="font-size: 12px;">Complete the steps on the right, then verify.</span>
+      </div>
+      <div class="actions" style="flex-wrap: wrap; margin-top: 8px;">
+        <button type="button" class="btn btn-primary btn-sm" data-tut-verify-setup="${escapeHtml(activeSetup.id)}">
+          Check My Work &#10003;
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" data-tut-open-frame="${escapeHtml(activeSetup.targetUrl)}">
+          Open Screen on Right
+        </button>
+      </div>
+    </div>
+
+    <div class="tut-auto-action-box">
+      <div class="tut-action-group-head">
+        <span class="tut-auto-kicker">&#9889; Automated Shortcut</span>
+        <span class="muted" style="font-size: 12px;">Let Entry perform this setup step for you automatically.</span>
+      </div>
+      <div class="actions" style="margin-top: 8px;">
+        <button type="button" class="btn btn-auto-action btn-sm" data-tut-run-setup="${escapeHtml(activeSetup.id)}">
+          &#9889; Auto-Run: ${escapeHtml(activeSetup.actionLabel)}
+        </button>
+      </div>
     </div>
     ${needsAdminNote}
 
@@ -1033,7 +1045,10 @@ function renderSetupStage() {
       <button type="button" class="btn btn-ghost btn-sm" data-tut-phase="background">
         &larr; Previous
       </button>
-      <button type="button" class="btn btn-primary btn-sm" data-tut-next-setup="${escapeHtml(activeSetup.id)}">
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-skip-setup="${escapeHtml(activeSetup.id)}" title="Skip this setup step without checking">
+        Skip Step
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" data-tut-next-setup="${escapeHtml(activeSetup.id)}">
         Next Step &rarr;
       </button>
     </div>
