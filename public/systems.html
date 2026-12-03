@@ -125,12 +125,12 @@
               </div>
             </div>
             <form id="sys-restore-form" novalidate>
-              <div class="form-row" style="margin-bottom: 0; align-items: flex-end;">
-                <div class="field field-grow">
+              <div class="form-row" style="margin-bottom: 0; align-items: flex-end; flex-wrap: wrap;">
+                <div class="field field-grow" style="min-width: 220px;">
                   <label for="sys-restore-file">Backup Archive (<code>.zip</code>)</label>
                   <input id="sys-restore-file" type="file" accept=".zip,application/zip" required />
                 </div>
-                <div class="field field-grow">
+                <div class="field field-grow" style="min-width: 280px;">
                   <label for="sys-restore-target">Restore Destination</label>
                   <select id="sys-restore-target">
                     <option value="">Restore as a new system (recommended)</option>

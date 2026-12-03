@@ -351,6 +351,10 @@ select {
   line-height: 36px;
   vertical-align: middle;
   cursor: pointer;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 input:focus,
