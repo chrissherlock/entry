@@ -96,6 +96,9 @@ const els = {
   authModeBtns: document.querySelectorAll('[data-auth-mode]'),
   authUsernameLabel: document.getElementById('auth-username-label'),
   authPasswordLabel: document.getElementById('auth-password-label'),
+  authDutyWrap: document.getElementById('auth-duty-wrap'),
+  authDutyBtns: document.querySelectorAll('[data-auth-duty]'),
+  userDutyPill: document.getElementById('user-duty-pill'),
   authSubmitBtn: document.getElementById('auth-submit-btn'),
   userName: document.getElementById('user-name'),
   userTz: document.getElementById('user-tz'),
@@ -389,6 +392,31 @@ async function api(url, options = {}) {
 }
 
 let authLoginMode = 'system'; // 'system' | 'catalog'
+let authDuty = 'operator'; // 'operator' | 'admin'
+
+function setAuthDuty(duty) {
+  authDuty = duty === 'admin' ? 'admin' : 'operator';
+  const isAdminDuty = authDuty === 'admin';
+  for (const btn of els.authDutyBtns || []) {
+    const active = btn.dataset.authDuty === authDuty;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+  }
+  if (authLoginMode === 'system') {
+    if (els.authPasswordLabel) {
+      els.authPasswordLabel.textContent = isAdminDuty ? 'Admin Password' : 'Operator Password';
+    }
+    if (els.authSubmitBtn) {
+      els.authSubmitBtn.textContent = isAdminDuty ? 'Sign In as Admin' : 'Sign In as Operator';
+    }
+    if (els.authHint) {
+      els.authHint.textContent = isAdminDuty
+        ? 'Admin Duty: manage users, roles, and system settings using your Administrative password.'
+        : 'Operational Duty: view books and post transactions using your Operational password.';
+    }
+  }
+  els.authError?.classList.add('hidden');
+}
 
 function setAuthLoginMode(mode, { focus = false } = {}) {
   authLoginMode = mode === 'catalog' ? 'catalog' : 'system';
@@ -399,10 +427,13 @@ function setAuthLoginMode(mode, { focus = false } = {}) {
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
   els.authSystemWrap?.classList.toggle('hidden', isCatalog);
+  els.authDutyWrap?.classList.toggle('hidden', isCatalog);
   if (els.authHint) {
     els.authHint.textContent = isCatalog
       ? 'Sign in with your Catalog Administrator credentials (catalog.db) to create, back up, archive, or delete bookkeeping systems.'
-      : "Sign in to a bookkeeping system using that system's local user account.";
+      : authDuty === 'admin'
+        ? 'Admin Duty: manage users, roles, and system settings using your Administrative password.'
+        : 'Operational Duty: view books and post transactions using your Operational password.';
   }
   if (els.authUsernameLabel) {
     els.authUsernameLabel.textContent = isCatalog
@@ -410,13 +441,21 @@ function setAuthLoginMode(mode, { focus = false } = {}) {
       : 'System Username or Email';
   }
   if (els.authPasswordLabel) {
-    els.authPasswordLabel.textContent = isCatalog ? 'Catalog Admin Password' : 'System Password';
+    els.authPasswordLabel.textContent = isCatalog
+      ? 'Catalog Admin Password'
+      : authDuty === 'admin'
+        ? 'Admin Password'
+        : 'Operator Password';
   }
   if (els.authUsername) {
     els.authUsername.placeholder = isCatalog ? 'e.g. admin' : 'e.g. matthew, admin';
   }
   if (els.authSubmitBtn) {
-    els.authSubmitBtn.textContent = isCatalog ? 'Sign In to Catalog Admin' : 'Sign In to System';
+    els.authSubmitBtn.textContent = isCatalog
+      ? 'Sign In to Catalog Admin'
+      : authDuty === 'admin'
+        ? 'Sign In as Admin'
+        : 'Sign In as Operator';
   }
   els.authError?.classList.add('hidden');
   if (focus) els.authUsername?.focus();
@@ -486,6 +525,14 @@ function hasPerm(permission) {
 function renderUserControls() {
   const tz = userTimezone();
   els.userName.textContent = state.user?.formattedName || state.user?.displayName || state.user?.username || '';
+  if (els.userDutyPill) {
+    const isAdminDuty = state.user?.activeDuty === 'admin';
+    els.userDutyPill.textContent = isAdminDuty ? 'Admin Duty' : 'Operator';
+    els.userDutyPill.className = `badge ${isAdminDuty ? 'badge-equity' : 'badge-asset'}`;
+    els.userDutyPill.title = isAdminDuty
+      ? `Signed in under Admin Duty (${state.user?.roleName || state.user?.role})`
+      : `Signed in under Operational Duty (${state.user?.roleName || state.user?.role})`;
+  }
   if (els.userTz) {
     els.userTz.textContent = tz;
   }
@@ -4034,6 +4081,9 @@ async function bootstrap() {
 for (const btn of els.authModeBtns || []) {
   btn.addEventListener('click', () => setAuthLoginMode(btn.dataset.authMode, { focus: true }));
 }
+for (const btn of els.authDutyBtns || []) {
+  btn.addEventListener('click', () => setAuthDuty(btn.dataset.authDuty));
+}
 
 // Auth listeners
 els.authForm.addEventListener('submit', async (e) => {
@@ -4055,7 +4105,7 @@ els.authForm.addEventListener('submit', async (e) => {
   try {
     const payload = isCatalogLogin
       ? { mode: 'catalog', username, password }
-      : { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password };
+      : { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password, duty: authDuty };
     const res = await api('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),

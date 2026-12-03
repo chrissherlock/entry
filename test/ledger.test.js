@@ -6018,3 +6018,125 @@ test('Specialized Admin & Operational SoD roles enforce strict Separation of Dut
 
   db.close();
 });
+
+test('Dual-duty authentication: one account can hold Operational + Admin duties with two separate passwords and duty-scoped sessions', () => {
+  const db = createDatabase(':memory:');
+  const auth = createAuth(db);
+
+  // 1. Reject identical operational and admin passwords
+  assert.throws(
+    () =>
+      auth.createUser({
+        username: 'matthew',
+        givenName: 'Matthew',
+        familyName: 'Sherlock',
+        role: 'owner',
+        password: 'SamePassword1!',
+        adminRole: 'it_admin',
+        adminPassword: 'SamePassword1!',
+      }),
+    (err) => err instanceof LedgerError && /different/i.test(err.message)
+  );
+
+  // 2. Create Matthew with ONE account holding BOTH Operational (owner) and Admin (it_admin) duties
+  const matthew = auth.createUser({
+    username: 'matthew',
+    givenName: 'Matthew',
+    familyName: 'Sherlock',
+    role: 'owner',
+    password: 'OpsPassword123!',
+    adminRole: 'it_admin',
+    adminPassword: 'AdminPassword456!',
+  });
+  assert.equal(matthew.hasOperationalDuty, true);
+  assert.equal(matthew.hasAdminDuty, true);
+  assert.equal(matthew.operationalRole, 'owner');
+  assert.equal(matthew.adminRole, 'it_admin');
+
+  // 3. Sign in under Operational Duty -> only owner permissions, NO IT admin permissions
+  const opLogin = auth.login({
+    username: 'matthew',
+    password: 'OpsPassword123!',
+    duty: 'operator',
+  });
+  assert.equal(opLogin.user.activeDuty, 'operator');
+  assert.equal(opLogin.user.role, 'owner');
+  assert.equal(opLogin.user.permissions.includes('journal.create'), true);
+  assert.equal(opLogin.user.permissions.includes('users.manage'), false);
+  assert.equal(opLogin.user.permissions.includes('settings.system'), false);
+
+  const opSessionUser = auth.getSessionUser(opLogin.token);
+  assert.equal(opSessionUser.activeDuty, 'operator');
+  assert.equal(opSessionUser.role, 'owner');
+
+  // Cross-password rejection: Admin password cannot unlock Operational Duty
+  assert.throws(
+    () => auth.login({ username: 'matthew', password: 'AdminPassword456!', duty: 'operator' }),
+    (err) => err instanceof LedgerError && err.status === 401
+  );
+
+  // 4. Sign in under Admin Duty -> only it_admin permissions, NO ledger/posting permissions
+  const adminLogin = auth.login({
+    username: 'matthew',
+    password: 'AdminPassword456!',
+    duty: 'admin',
+  });
+  assert.equal(adminLogin.user.activeDuty, 'admin');
+  assert.equal(adminLogin.user.role, 'it_admin');
+  assert.equal(adminLogin.user.permissions.includes('users.manage'), true);
+  assert.equal(adminLogin.user.permissions.includes('settings.system'), true);
+  assert.equal(adminLogin.user.permissions.includes('ledger.view'), false);
+  assert.equal(adminLogin.user.permissions.includes('journal.create'), false);
+
+  const adminSessionUser = auth.getSessionUser(adminLogin.token);
+  assert.equal(adminSessionUser.activeDuty, 'admin');
+  assert.equal(adminSessionUser.role, 'it_admin');
+
+  // Cross-password rejection: Operational password cannot unlock Admin Duty
+  assert.throws(
+    () => auth.login({ username: 'matthew', password: 'OpsPassword123!', duty: 'admin' }),
+    (err) => err instanceof LedgerError && err.status === 401
+  );
+
+  // 5. Single-duty enforcement: operational-only user blocked from Admin Duty; admin-only user blocked from Operational Duty
+  auth.createUser({
+    username: 'ops_only',
+    givenName: 'Ops',
+    familyName: 'Only',
+    role: 'bookkeeper',
+    password: 'OpsOnlyPass123!',
+  });
+  assert.throws(
+    () => auth.login({ username: 'ops_only', password: 'OpsOnlyPass123!', duty: 'admin' }),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  auth.createUser({
+    username: 'iam_only',
+    givenName: 'IAM',
+    familyName: 'Only',
+    role: 'security_admin',
+    password: 'IamOnlyPass123!',
+  });
+  assert.throws(
+    () => auth.login({ username: 'iam_only', password: 'IamOnlyPass123!', duty: 'operator' }),
+    (err) => err instanceof LedgerError && err.status === 403
+  );
+
+  // 6. Changing Admin Password leaves Operational Password intact
+  auth.changeMyPassword(
+    matthew.id,
+    { currentPassword: 'AdminPassword456!', newPassword: 'NewAdminPass789!', duty: 'admin' },
+    adminLogin.token
+  );
+  assert.equal(
+    auth.login({ username: 'matthew', password: 'NewAdminPass789!', duty: 'admin' }).user.activeDuty,
+    'admin'
+  );
+  assert.equal(
+    auth.login({ username: 'matthew', password: 'OpsPassword123!', duty: 'operator' }).user.activeDuty,
+    'operator'
+  );
+
+  db.close();
+});

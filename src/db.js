@@ -1097,6 +1097,8 @@ function ensureAuthTables(db) {
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'AUD',
       theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto')),
+      admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT,
+      admin_password_hash TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1114,6 +1116,7 @@ function ensureAuthTables(db) {
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin')),
       expires_at TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
@@ -1266,6 +1269,20 @@ function ensureAuthTables(db) {
     if (existingAdmin && verifyPassword(DEFAULT_ADMIN_PASSWORD, existingAdmin.passwordHash)) {
       db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
     }
+  }
+  if (!colNames.has('admin_role')) {
+    db.exec('ALTER TABLE users ADD COLUMN admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT;');
+  }
+  if (!colNames.has('admin_password_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN admin_password_hash TEXT;');
+  }
+
+  const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
+  const sessionColNames = new Set(sessionCols.map((c) => c.name));
+  if (!sessionColNames.has('active_duty')) {
+    db.exec(
+      "ALTER TABLE sessions ADD COLUMN active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin'));"
+    );
   }
 
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key

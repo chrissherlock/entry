@@ -70,6 +70,7 @@ const els = {
   pageView: document.getElementById('settings-page-view'),
   backToLedgerBtn: document.getElementById('back-to-ledger-btn'),
   userName: document.getElementById('user-name'),
+  userDutyPill: document.getElementById('user-duty-pill'),
   userTz: document.getElementById('user-tz'),
   defaultPasswordBanner: document.getElementById('default-password-banner'),
   bannerChangePasswordBtn: document.getElementById('banner-change-password-btn'),
@@ -150,6 +151,8 @@ const els = {
   newUserOrderWrap: document.getElementById('new-user-order-wrap'),
   newUserMononym: document.getElementById('new-user-mononym'),
   newUserRole: document.getElementById('new-user-role'),
+  newUserAdminRole: document.getElementById('new-user-admin-role'),
+  newUserAdminPassword: document.getElementById('new-user-admin-password'),
   newUserTimezone: document.getElementById('new-user-timezone'),
   newUserTheme: document.getElementById('new-user-theme'),
   newUserSystemMode: document.getElementById('new-user-system-mode'),
@@ -173,6 +176,8 @@ const els = {
   editUserMononym: document.getElementById('edit-user-mononym'),
   editUserPassword: document.getElementById('edit-user-password'),
   editUserRole: document.getElementById('edit-user-role'),
+  editUserAdminRole: document.getElementById('edit-user-admin-role'),
+  editUserAdminPassword: document.getElementById('edit-user-admin-password'),
   editUserTimezone: document.getElementById('edit-user-timezone'),
   editUserTheme: document.getElementById('edit-user-theme'),
   editUserSystemMode: document.getElementById('edit-user-system-mode'),
@@ -505,6 +510,28 @@ function populateUserRoleSelects() {
       els.editUserRole.value = prev;
     }
   }
+
+  const adminRoles = roles.filter(
+    (r) => r.category === 'administration' || (!r.isSystem && (r.permissions || []).some((p) => ['users.manage', 'roles.manage', 'settings.system'].includes(p)))
+  );
+  const adminOptionsHtml =
+    '<option value="">None (Operational Only)</option>' +
+    adminRoles
+      .map(
+        (r) =>
+          `<option value="${escapeHtml(r.key)}">${escapeHtml(r.name)}${r.isSystem ? '' : ' (Custom)'}</option>`
+      )
+      .join('');
+  if (els.newUserAdminRole) {
+    const prev = els.newUserAdminRole.value || '';
+    els.newUserAdminRole.innerHTML = adminOptionsHtml;
+    els.newUserAdminRole.value = adminRoles.some((r) => r.key === prev) ? prev : '';
+  }
+  if (els.editUserAdminRole) {
+    const prev = els.editUserAdminRole.value || '';
+    els.editUserAdminRole.innerHTML = adminOptionsHtml;
+    els.editUserAdminRole.value = adminRoles.some((r) => r.key === prev) ? prev : '';
+  }
 }
 
 function renderSystemAccessCheckboxes(containerEl, selectedIds = []) {
@@ -588,8 +615,12 @@ function renderUsersTable() {
     .map((u) => {
       const isSelf = u.id === selfId;
       const selfTag = isSelf ? '<span class="badge badge-system">You</span>' : '';
-      const roleLabel = u.roleName || u.role;
-      const roleBadge = `<span class="badge badge-${roleBadgeClass(u.role)}">${escapeHtml(roleLabel)}</span>`;
+      const opRoleKey = u.operationalRole || u.role;
+      const roleLabel = u.operationalRoleName || u.roleName || opRoleKey;
+      const adminSubBadge = u.adminRole
+        ? ` <span class="badge badge-equity" title="Separate Admin Duty role">Admin: ${escapeHtml(u.adminRoleName || u.adminRole)}</span>`
+        : '';
+      const roleBadge = `<span class="badge badge-${roleBadgeClass(opRoleKey)}">${escapeHtml(roleLabel)}</span>${adminSubBadge}`;
       const systemsCell = renderUserSystemsCell(u);
       const statusBadge = u.isDisabled
         ? '<span class="badge badge-expense">Disabled</span>'
@@ -988,6 +1019,14 @@ function updateMyProfilePreview() {
 function renderHeaderAndRoleAccess() {
   const tz = currentUser.timezone || 'UTC';
   els.userName.textContent = currentUser.formattedName || currentUser.displayName || currentUser.username;
+  if (els.userDutyPill) {
+    const isAdminDuty = currentUser.activeDuty === 'admin';
+    els.userDutyPill.textContent = isAdminDuty ? 'Admin Duty' : 'Operator';
+    els.userDutyPill.className = `badge ${isAdminDuty ? 'badge-equity' : 'badge-asset'}`;
+    els.userDutyPill.title = isAdminDuty
+      ? `Signed in under Admin Duty (${currentUser.roleName || currentUser.role})`
+      : `Signed in under Operational Duty (${currentUser.roleName || currentUser.role})`;
+  }
   els.userTz.textContent = tz;
   els.auditTzLabel.textContent = tz;
 
@@ -1347,6 +1386,8 @@ els.createUserForm.addEventListener('submit', async (e) => {
     nameOrder: String(fd.get('nameOrder') || 'given_first'),
     password: String(fd.get('password') || ''),
     role: String(fd.get('role') || 'user'),
+    adminRole: String(fd.get('adminRole') || '').trim(),
+    adminPassword: String(fd.get('adminPassword') || ''),
     theme: String(fd.get('theme') || 'light'),
     allSystemsAccess: sysAccess.allSystemsAccess,
     allowedLedgerIds: sysAccess.allowedLedgerIds,
@@ -1420,7 +1461,9 @@ els.usersTbody.addEventListener('click', async (e) => {
       els.editUserFamilyWrap,
       els.editUserOrderWrap
     );
-    els.editUserRole.value = target.role;
+    els.editUserRole.value = target.operationalRole || target.role;
+    if (els.editUserAdminRole) els.editUserAdminRole.value = target.adminRole || '';
+    if (els.editUserAdminPassword) els.editUserAdminPassword.value = '';
     els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
     if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
     els.editUserPassword.value = '';
@@ -1487,6 +1530,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
     isMononym,
     nameOrder: els.editUserOrder.value,
     role: els.editUserRole.value,
+    adminRole: els.editUserAdminRole ? els.editUserAdminRole.value : undefined,
     timezone: els.editUserTimezone.value,
     theme: els.editUserTheme?.value || 'light',
     allSystemsAccess: sysAccess.allSystemsAccess,
@@ -1494,6 +1538,9 @@ els.editUserForm.addEventListener('submit', async (e) => {
   };
   if (els.editUserPassword.value) {
     payload.password = els.editUserPassword.value;
+  }
+  if (els.editUserAdminPassword?.value) {
+    payload.adminPassword = els.editUserAdminPassword.value;
   }
 
   try {

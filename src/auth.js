@@ -19,6 +19,9 @@ export const NAME_ORDERS = ['given_first', 'family_first'];
 
 const PREDEFINED_ROLE_ORDER = new Map(PREDEFINED_ROLES.map((r, i) => [r.key, i]));
 const PREDEFINED_ROLE_CATEGORY = new Map(PREDEFINED_ROLES.map((r) => [r.key, r.category || 'operations']));
+const ADMIN_ROLE_KEYS = new Set(
+  PREDEFINED_ROLES.filter((r) => r.category === 'administration').map((r) => r.key)
+);
 
 function parseRolePermissions(jsonStr) {
   try {
@@ -188,7 +191,7 @@ function splitLegacyName(rawName) {
   };
 }
 
-function mapUser(row, sysSettings, allowedLedgerIds = []) {
+function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = null) {
   if (!row) return null;
   const useSystemRegional = Boolean(row.useSystemRegional);
   const effective = useSystemRegional && sysSettings ? sysSettings : row;
@@ -225,12 +228,39 @@ function mapUser(row, sysSettings, allowedLedgerIds = []) {
       fallbackUsername: row.fullName || row.username,
     });
 
-  const roleKey = row.role || DEFAULT_USER_ROLE;
-  const permissions = row.rolePermissionsJson
-    ? parseRolePermissions(row.rolePermissionsJson)
-    : [];
+  const operationalRole = row.role || DEFAULT_USER_ROLE;
+  const explicitAdminRole = row.adminRole || null;
+  const effectiveAdminRole =
+    explicitAdminRole || (ADMIN_ROLE_KEYS.has(operationalRole) ? operationalRole : null);
+  const hasAdminDuty = Boolean(effectiveAdminRole);
+  const hasOperationalDuty = !ADMIN_ROLE_KEYS.has(operationalRole) || operationalRole === 'admin';
+
+  const rawDuty = activeDutyOverride || row.activeDuty || null;
+  const activeDuty =
+    rawDuty === 'admin' && hasAdminDuty
+      ? 'admin'
+      : rawDuty === 'operator' && hasOperationalDuty
+        ? 'operator'
+        : hasOperationalDuty
+          ? 'operator'
+          : 'admin';
+
+  const usingExplicitAdmin = activeDuty === 'admin' && Boolean(explicitAdminRole);
+  const roleKey = usingExplicitAdmin ? explicitAdminRole : operationalRole;
+  const roleName = usingExplicitAdmin
+    ? row.adminRoleName || explicitAdminRole
+    : row.roleName || operationalRole;
+  const roleIsSystem = usingExplicitAdmin
+    ? row.adminRoleIsSystem !== undefined
+      ? Boolean(row.adminRoleIsSystem)
+      : true
+    : row.roleIsSystem !== undefined
+      ? Boolean(row.roleIsSystem)
+      : true;
+  const permsJson = usingExplicitAdmin ? row.adminRolePermissionsJson : row.rolePermissionsJson;
+  const permissions = permsJson ? parseRolePermissions(permsJson) : [];
   const allSystemsAccess =
-    roleKey === 'admin'
+    roleKey === 'admin' || activeDuty === 'admin'
       ? true
       : row.allSystemsAccess === undefined
         ? true
@@ -253,9 +283,17 @@ function mapUser(row, sysSettings, allowedLedgerIds = []) {
     fullName: fullNameWithoutTitle,
     formattedName,
     displayName: formattedName,
+    activeDuty,
     role: roleKey,
-    roleName: row.roleName || roleKey,
-    roleIsSystem: row.roleIsSystem !== undefined ? Boolean(row.roleIsSystem) : true,
+    roleName,
+    roleIsSystem,
+    operationalRole,
+    operationalRoleName: row.roleName || operationalRole,
+    adminRole: explicitAdminRole,
+    adminRoleName: explicitAdminRole ? row.adminRoleName || explicitAdminRole : null,
+    hasAdminDuty,
+    hasOperationalDuty,
+    hasSeparateAdminPassword: Boolean(row.hasSeparateAdminPassword),
     permissions,
     allSystemsAccess,
     allowedLedgerIds: normalizedLedgerIds,
@@ -640,9 +678,9 @@ export function createAuth(db) {
     return ledgerIds.map((id) => ledgerNameMap.get(id) || `#${id}`).join(', ');
   }
 
-  function resolveUserRow(row) {
+  function resolveUserRow(row, activeDutyOverride = null) {
     if (!row) return null;
-    return mapUser(row, getSystemSettings(), getUserExplicitLedgerIds(Number(row.id)));
+    return mapUser(row, getSystemSettings(), getUserExplicitLedgerIds(Number(row.id)), activeDutyOverride);
   }
 
   const selectUserById = db.prepare(`
@@ -662,6 +700,11 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.admin_role AS adminRole,
+      ar.name AS adminRoleName,
+      ar.is_system AS adminRoleIsSystem,
+      ar.permissions_json AS adminRolePermissionsJson,
+      (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
@@ -676,6 +719,7 @@ export function createAuth(db) {
       u.created_at AS createdAt
     FROM users u
     LEFT JOIN roles r ON r.key = u.role
+    LEFT JOIN roles ar ON ar.key = u.admin_role
     WHERE u.id = ?
   `);
 
@@ -693,10 +737,16 @@ export function createAuth(db) {
       u.full_name AS fullName,
       u.display_name AS displayName,
       u.password_hash AS passwordHash,
+      u.admin_password_hash AS adminPasswordHash,
       u.role,
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.admin_role AS adminRole,
+      ar.name AS adminRoleName,
+      ar.is_system AS adminRoleIsSystem,
+      ar.permissions_json AS adminRolePermissionsJson,
+      (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
@@ -711,6 +761,7 @@ export function createAuth(db) {
       u.created_at AS createdAt
     FROM users u
     LEFT JOIN roles r ON r.key = u.role
+    LEFT JOIN roles ar ON ar.key = u.admin_role
     WHERE u.username = ?
   `);
 
@@ -731,6 +782,11 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.admin_role AS adminRole,
+      ar.name AS adminRoleName,
+      ar.is_system AS adminRoleIsSystem,
+      ar.permissions_json AS adminRolePermissionsJson,
+      (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
@@ -745,12 +801,14 @@ export function createAuth(db) {
       u.created_at AS createdAt
     FROM users u
     LEFT JOIN roles r ON r.key = u.role
+    LEFT JOIN roles ar ON ar.key = u.admin_role
     ORDER BY u.id ASC
   `);
 
   const selectSessionWithUser = db.prepare(`
     SELECT
       s.token_hash AS tokenHash,
+      s.active_duty AS activeDuty,
       s.expires_at AS expiresAt,
       u.id,
       u.username,
@@ -767,6 +825,11 @@ export function createAuth(db) {
       r.name AS roleName,
       r.is_system AS roleIsSystem,
       r.permissions_json AS rolePermissionsJson,
+      u.admin_role AS adminRole,
+      ar.name AS adminRoleName,
+      ar.is_system AS adminRoleIsSystem,
+      ar.permissions_json AS adminRolePermissionsJson,
+      (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
@@ -782,6 +845,7 @@ export function createAuth(db) {
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN roles r ON r.key = u.role
+    LEFT JOIN roles ar ON ar.key = u.admin_role
     WHERE s.token_hash = ?
   `);
 
@@ -790,19 +854,20 @@ export function createAuth(db) {
     return Number(row.count) > 0;
   }
 
-  function createSession(userId) {
+  function createSession(userId, activeDuty = 'operator') {
     const nowIso = utcNowIso();
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
 
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashToken(token);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    const cleanDuty = activeDuty === 'admin' ? 'admin' : 'operator';
 
     db.prepare(
-      'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
-    ).run(tokenHash, userId, expiresAt, nowIso);
+      'INSERT INTO sessions (token_hash, user_id, active_duty, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(tokenHash, userId, cleanDuty, expiresAt, nowIso);
 
-    return { token, expiresAt };
+    return { token, expiresAt, activeDuty: cleanDuty };
   }
 
   function insertUserRecord(params) {
@@ -810,6 +875,29 @@ export function createAuth(db) {
     const cleanUsername = validateUsername(username);
     validatePassword(password);
     const cleanRole = validateRole(role);
+
+    let cleanAdminRole = null;
+    if (params.adminRole !== undefined && params.adminRole !== null && String(params.adminRole).trim() !== '') {
+      cleanAdminRole = validateRole(params.adminRole);
+    }
+    let adminPasswordHash = null;
+    if (cleanAdminRole) {
+      const rawAdminPw = typeof params.adminPassword === 'string' ? params.adminPassword : '';
+      if (!rawAdminPw) {
+        throw new LedgerError(
+          'A separate Admin Password (min 8 characters) is required when enabling Administrative duties.'
+        );
+      }
+      validatePassword(rawAdminPw);
+      if (rawAdminPw === password) {
+        throw new LedgerError(
+          'Admin Password must be different from the Operational Password for Separation of Duties.'
+        );
+      }
+      adminPasswordHash = hashPassword(rawAdminPw);
+    } else if (typeof params.adminPassword === 'string' && params.adminPassword.length > 0) {
+      throw new LedgerError('Select an Administrative Role before setting an Admin Password.');
+    }
 
     const requestedAllSystems =
       params.allSystemsAccess === undefined ? true : Boolean(params.allSystemsAccess);
@@ -847,7 +935,7 @@ export function createAuth(db) {
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           cleanUsername,
@@ -862,6 +950,8 @@ export function createAuth(db) {
           formatted,
           passwordHash,
           cleanRole,
+          cleanAdminRole,
+          adminPasswordHash,
           effectiveAllSystems ? 1 : 0,
           useSystemRegional,
           sys.country,
@@ -900,22 +990,61 @@ export function createAuth(db) {
     return { user, ...session };
   }
 
-  function login({ username, password, ledgerId } = {}) {
+  function login({ username, password, ledgerId, duty } = {}) {
     const cleanUsername = typeof username === 'string' ? username.trim() : '';
     if (!cleanUsername || typeof password !== 'string' || !password) {
       throw new LedgerError('Enter both username/email and password.', 400);
     }
 
     const row = selectUserByUsername.get(cleanUsername);
-    if (!row || !verifyPassword(password, row.passwordHash)) {
+    if (!row) {
       throw new LedgerError('Invalid username or password.', 401);
+    }
+
+    const hasAdminDuty = Boolean(row.adminRole) || ADMIN_ROLE_KEYS.has(row.role);
+    const hasOperationalDuty = !ADMIN_ROLE_KEYS.has(row.role) || row.role === 'admin';
+    const rawDuty = typeof duty === 'string' ? duty.trim().toLowerCase() : '';
+    let activeDuty;
+    if (rawDuty === 'admin') {
+      if (!hasAdminDuty) {
+        throw new LedgerError(
+          'This account does not have Administrative duties enabled. Select Operational Duty to sign in.',
+          403
+        );
+      }
+      activeDuty = 'admin';
+    } else if (rawDuty === 'operator') {
+      if (!hasOperationalDuty) {
+        throw new LedgerError(
+          'This account only has Administrative duties. Select Admin Duty to sign in.',
+          403
+        );
+      }
+      activeDuty = 'operator';
+    } else {
+      // Default when duty is omitted (backwards-compatible for CLI/legacy callers)
+      activeDuty = !hasOperationalDuty || (row.role === 'admin' && !row.adminPasswordHash) ? 'admin' : 'operator';
+    }
+
+    const expectedHash =
+      activeDuty === 'admin'
+        ? row.adminPasswordHash || (ADMIN_ROLE_KEYS.has(row.role) ? row.passwordHash : null)
+        : row.passwordHash;
+
+    if (!expectedHash || !verifyPassword(password, expectedHash)) {
+      throw new LedgerError(
+        activeDuty === 'admin'
+          ? 'Invalid username or Admin password.'
+          : 'Invalid username or password.',
+        401
+      );
     }
 
     if (row.isDisabled) {
       throw new LedgerError('This account has been disabled. Contact an administrator.', 403);
     }
 
-    const user = resolveUserRow(row);
+    const user = resolveUserRow(row, activeDuty);
     const allLedgers = db
       .prepare('SELECT id, name FROM ledgers WHERE is_archived = 0 ORDER BY id ASC')
       .all();
@@ -943,7 +1072,7 @@ export function createAuth(db) {
       activeLedgerId = Number(match.id);
     }
 
-    const session = createSession(Number(row.id));
+    const session = createSession(Number(row.id), activeDuty);
     return {
       user,
       activeLedgerId,
@@ -1053,6 +1182,33 @@ export function createAuth(db) {
       nextPasswordHash = hashPassword(updates.password);
     }
 
+    let nextAdminRole = existing.adminRole || null;
+    const hasAdminRoleUpdate = updates.adminRole !== undefined;
+    if (hasAdminRoleUpdate) {
+      const rawAr = updates.adminRole === null ? '' : String(updates.adminRole).trim();
+      nextAdminRole = rawAr ? validateRole(rawAr) : null;
+    }
+
+    let nextAdminPasswordHash = undefined; // undefined = keep existing, null = clear, string = set
+    if (!nextAdminRole && hasAdminRoleUpdate) {
+      nextAdminPasswordHash = null;
+    } else if (updates.adminPassword !== undefined && updates.adminPassword !== '') {
+      if (!nextAdminRole) {
+        throw new LedgerError('Select an Administrative Role before setting an Admin Password.');
+      }
+      validatePassword(updates.adminPassword);
+      if (updates.password && updates.adminPassword === updates.password) {
+        throw new LedgerError(
+          'Admin Password must be different from the Operational Password for Separation of Duties.'
+        );
+      }
+      nextAdminPasswordHash = hashPassword(updates.adminPassword);
+    } else if (nextAdminRole && !existing.hasSeparateAdminPassword && !ADMIN_ROLE_KEYS.has(nextRole)) {
+      throw new LedgerError(
+        'A separate Admin Password (min 8 characters) is required when enabling Administrative duties.'
+      );
+    }
+
     if (actingUserId !== null && Number(actingUserId) === id && nextIsDisabled) {
       throw new LedgerError('You cannot disable your own account.', 400);
     }
@@ -1114,12 +1270,18 @@ export function createAuth(db) {
     if (nextPasswordHash) {
       changes.passwordChanged = true;
     }
+    if (nextAdminRole !== (existing.adminRole || null)) {
+      changes.adminRole = { from: existing.adminRole || null, to: nextAdminRole };
+    }
+    if (typeof nextAdminPasswordHash === 'string') {
+      changes.adminPasswordChanged = true;
+    }
 
     db.exec('BEGIN IMMEDIATE;');
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextName.title,
@@ -1132,6 +1294,7 @@ export function createAuth(db) {
           nextFullName,
           nextFormattedName,
           nextRole,
+          nextAdminRole,
           nextAllSystemsAccess ? 1 : 0,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
@@ -1142,7 +1305,7 @@ export function createAuth(db) {
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
+          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextName.title,
@@ -1155,6 +1318,7 @@ export function createAuth(db) {
           nextFullName,
           nextFormattedName,
           nextRole,
+          nextAdminRole,
           nextAllSystemsAccess ? 1 : 0,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
@@ -1162,6 +1326,16 @@ export function createAuth(db) {
           nextTheme,
           id
         );
+      }
+
+      if (nextAdminPasswordHash !== undefined) {
+        db.prepare('UPDATE users SET admin_password_hash = ? WHERE id = ?').run(
+          nextAdminPasswordHash,
+          id
+        );
+      }
+      if (!nextAdminRole && existing.adminRole) {
+        db.prepare("DELETE FROM sessions WHERE user_id = ? AND active_duty = 'admin'").run(id);
       }
 
       if (hasSystemAccessUpdate || nextRole === 'admin') {
@@ -1468,7 +1642,7 @@ export function createAuth(db) {
     return updateMyProfileWithDiff(userId, updates).user;
   }
 
-  function changeMyPassword(userId, { currentPassword, newPassword } = {}, currentRawToken = '') {
+  function changeMyPassword(userId, { currentPassword, newPassword, duty } = {}, currentRawToken = '') {
     const id = Number(userId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError('Invalid user ID.');
@@ -1481,27 +1655,34 @@ export function createAuth(db) {
 
     const row = db
       .prepare(
-        'SELECT id, password_hash AS passwordHash, has_default_password AS hasDefaultPassword FROM users WHERE id = ?'
+        'SELECT id, role, admin_role AS adminRole, password_hash AS passwordHash, admin_password_hash AS adminPasswordHash, has_default_password AS hasDefaultPassword FROM users WHERE id = ?'
       )
       .get(id);
     if (!row) {
       throw new LedgerError('User not found.', 404);
     }
 
-    if (!verifyPassword(currentPassword, row.passwordHash)) {
+    const changingAdminPw = duty === 'admin' && Boolean(row.adminPasswordHash);
+    const activeHash = changingAdminPw ? row.adminPasswordHash : row.passwordHash;
+
+    if (!verifyPassword(currentPassword, activeHash)) {
       throw new LedgerError('Current password is incorrect.', 401);
     }
 
-    const clearedDefaultPassword = Boolean(row.hasDefaultPassword);
+    const clearedDefaultPassword = !changingAdminPw && Boolean(row.hasDefaultPassword);
     let otherSessionsRevoked = 0;
 
     const nextHash = hashPassword(newPassword);
     db.exec('BEGIN IMMEDIATE;');
     try {
-      db.prepare('UPDATE users SET password_hash = ?, has_default_password = 0 WHERE id = ?').run(
-        nextHash,
-        id
-      );
+      if (changingAdminPw) {
+        db.prepare('UPDATE users SET admin_password_hash = ? WHERE id = ?').run(nextHash, id);
+      } else {
+        db.prepare('UPDATE users SET password_hash = ?, has_default_password = 0 WHERE id = ?').run(
+          nextHash,
+          id
+        );
+      }
       if (currentRawToken) {
         const delInfo = db
           .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?')
@@ -1516,7 +1697,8 @@ export function createAuth(db) {
 
     return {
       ok: true,
-      user: resolveUserRow(selectUserById.get(id)),
+      duty: changingAdminPw ? 'admin' : 'operator',
+      user: resolveUserRow(selectUserById.get(id), duty === 'admin' ? 'admin' : null),
       clearedDefaultPassword,
       otherSessionsRevoked,
     };

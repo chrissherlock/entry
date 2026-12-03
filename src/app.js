@@ -432,6 +432,7 @@ export function createApp(dbOrCatalog) {
       const { user, token } = ctx.auth.login({
         username: body.username,
         password: body.password,
+        duty: body.duty,
       });
       const activeLedger = ctx.ledger.resolveLedger(undefined);
       setSessionCookie(req, res, `sys.${targetSys.slug}.${token}`);
@@ -696,7 +697,11 @@ export function createApp(dbOrCatalog) {
   });
 
   app.post('/api/auth/me/password', requireAuth, (req, res) => {
-    const result = auth.changeMyPassword(req.user.id, req.body ?? {}, getSessionToken(req));
+    const result = auth.changeMyPassword(
+      req.user.id,
+      { ...(req.body ?? {}), duty: req.body?.duty || req.user.activeDuty },
+      getSessionToken(req)
+    );
 
     audit.record({
       actor: req.user,

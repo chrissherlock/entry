@@ -64,6 +64,32 @@
             </select>
           </div>
 
+          <div class="field auth-field" id="auth-duty-wrap">
+            <label id="auth-duty-label">Sign In Duty</label>
+            <div class="segmented" role="radiogroup" aria-labelledby="auth-duty-label">
+              <button
+                type="button"
+                class="seg-btn active"
+                id="auth-duty-operator-btn"
+                data-auth-duty="operator"
+                role="radio"
+                aria-checked="true"
+              >
+                Operational Duty
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                id="auth-duty-admin-btn"
+                data-auth-duty="admin"
+                role="radio"
+                aria-checked="false"
+              >
+                Admin Duty
+              </button>
+            </div>
+          </div>
+
           <div class="field auth-field">
             <label for="auth-username" id="auth-username-label">System Username or Email</label>
             <input
@@ -134,6 +160,7 @@
           <div class="user-menu">
             <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
               <span id="user-name" class="user-name"></span>
+              <span id="user-duty-pill" class="badge badge-asset"></span>
               <span id="user-tz" class="tz-pill"></span>
             </a>
             <a href="/manual" class="icon-btn" id="manual-btn" aria-label="User Manual &amp; Accountancy Guide" title="User Manual &amp; Accountancy Guide">

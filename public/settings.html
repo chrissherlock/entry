@@ -38,6 +38,7 @@
             <div class="user-menu">
               <a href="/settings#my-settings" class="user-profile-link" title="My Settings">
                 <span id="user-name" class="user-name"></span>
+                <span id="user-duty-pill" class="badge badge-asset"></span>
                 <span id="user-tz" class="tz-pill"></span>
               </a>
               <a
@@ -348,7 +349,7 @@
               </div>
               <div class="form-row">
                 <div class="field field-grow">
-                  <label for="new-user-password">Password</label>
+                  <label for="new-user-password">Operational Password</label>
                   <input
                     id="new-user-password"
                     name="password"
@@ -359,7 +360,7 @@
                   />
                 </div>
                 <div class="field">
-                  <label for="new-user-role">Role</label>
+                  <label for="new-user-role">Operational Role</label>
                   <select id="new-user-role" name="role">
                     <option value="user">User</option>
                     <option value="admin">Admin</option>
@@ -376,6 +377,24 @@
                     <option value="dark">Dark</option>
                     <option value="auto">Auto (Day / Night)</option>
                   </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field">
+                  <label for="new-user-admin-role">Administrative Duty Role (optional)</label>
+                  <select id="new-user-admin-role" name="adminRole">
+                    <option value="">None (Operational Only)</option>
+                  </select>
+                </div>
+                <div class="field field-grow">
+                  <label for="new-user-admin-password">Admin Password (separate, required if Admin Duty enabled)</label>
+                  <input
+                    id="new-user-admin-password"
+                    name="adminPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="Separate 8+ char password for Admin Duty sign-in"
+                  />
                 </div>
               </div>
               <div class="system-access-box">
@@ -471,7 +490,7 @@
               </div>
               <div class="form-row">
                 <div class="field field-grow">
-                  <label for="edit-user-password">New Password (leave blank to keep)</label>
+                  <label for="edit-user-password">New Operational Password (leave blank to keep)</label>
                   <input
                     id="edit-user-password"
                     name="password"
@@ -481,7 +500,7 @@
                   />
                 </div>
                 <div class="field">
-                  <label for="edit-user-role">Role</label>
+                  <label for="edit-user-role">Operational Role</label>
                   <select id="edit-user-role" name="role">
                     <option value="user">User</option>
                     <option value="admin">Admin</option>
@@ -498,6 +517,24 @@
                     <option value="dark">Dark</option>
                     <option value="auto">Auto (Day / Night)</option>
                   </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field">
+                  <label for="edit-user-admin-role">Administrative Duty Role (optional)</label>
+                  <select id="edit-user-admin-role" name="adminRole">
+                    <option value="">None (Operational Only)</option>
+                  </select>
+                </div>
+                <div class="field field-grow">
+                  <label for="edit-user-admin-password">New Admin Password (leave blank to keep)</label>
+                  <input
+                    id="edit-user-admin-password"
+                    name="adminPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="Separate 8+ char password for Admin Duty"
+                  />
                 </div>
               </div>
               <div class="system-access-box">
@@ -555,12 +592,12 @@
           <div class="card" style="margin-bottom: 16px;">
             <div class="card-header" style="margin-bottom: 6px;">
               <div>
-                <h2>Separation of Duties (Dual-Account Best Practice)</h2>
+                <h2>Separation of Duties (Dual-Duty Sign-In)</h2>
                 <p class="muted" style="margin-top: 4px;">
-                  For strong internal controls and a clean Audit Trail, keep <strong>IT &amp; User Administration</strong>
-                  strictly separate from <strong>Operational Accounting</strong>. For example, a Business Owner can use an
-                  operational account (<code>Business Owner</code>) for daily bookkeeping and a separate administrative account
-                  (<code>IT System Administrator</code> or <code>User &amp; Access Administrator</code>) for managing users, roles, and settings.
+                  Each user has <strong>one account</strong> that can hold an <strong>Operational Role</strong>, an
+                  <strong>Administrative Duty Role</strong>, or both — each protected by its own <strong>separate password</strong>.
+                  At sign-in, the user chooses <strong>Operational Duty</strong> or <strong>Admin Duty</strong> and is strictly limited
+                  to that duty's permissions for the entire session, guaranteeing a clean Audit Trail.
                 </p>
               </div>
             </div>
