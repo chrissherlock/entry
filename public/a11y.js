@@ -910,6 +910,43 @@ export function renderEnvironmentBanner(system) {
   banner.textContent = msg;
 }
 
+export function renderOrganizationLogo(logoSrc, orgName = '', scope = null) {
+  if (typeof document === 'undefined') return;
+  const root = scope || document;
+  const marks = root.querySelectorAll('.brand-mark');
+  const cleanSrc = typeof logoSrc === 'string' ? logoSrc.trim() : '';
+  const altText = orgName ? `${orgName} logo` : 'Organisation logo';
+
+  for (const mark of marks) {
+    if (!cleanSrc) {
+      mark.classList.remove('has-custom-logo');
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = '⇄';
+      continue;
+    }
+
+    mark.classList.add('has-custom-logo');
+    mark.removeAttribute('aria-hidden');
+    let img = mark.querySelector('img.brand-logo-img');
+    if (!img) {
+      mark.textContent = '';
+      img = document.createElement('img');
+      img.className = 'brand-logo-img';
+      img.decoding = 'async';
+      img.addEventListener('error', () => {
+        mark.classList.remove('has-custom-logo');
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = '⇄';
+      });
+      mark.appendChild(img);
+    }
+    if (img.getAttribute('src') !== cleanSrc) {
+      img.setAttribute('src', cleanSrc);
+    }
+    img.setAttribute('alt', altText);
+  }
+}
+
 export function initA11y() {
   if (typeof document === 'undefined') return;
   ensureLiveRegions();

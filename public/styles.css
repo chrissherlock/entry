@@ -161,6 +161,73 @@ body {
   font-size: 18px;
   font-weight: 700;
   border: 1px solid #bfdbfe;
+  flex-shrink: 0;
+}
+
+.brand-mark.has-custom-logo {
+  width: auto;
+  min-width: 38px;
+  max-width: 140px;
+  padding: 3px;
+  background: #ffffff;
+  border-color: var(--border);
+  overflow: hidden;
+}
+
+.brand-logo-img {
+  display: block;
+  max-height: 30px;
+  max-width: 132px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 5px;
+}
+
+.org-logo-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.org-logo-preview-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  max-width: 220px;
+  height: 72px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--primary);
+  font-size: 28px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.org-logo-preview-box.has-logo {
+  border-style: solid;
+  background: #ffffff;
+}
+
+.org-logo-preview-box img {
+  display: block;
+  max-width: 200px;
+  max-height: 54px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.org-logo-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 260px;
 }
 
 .brand h1 {
@@ -3223,6 +3290,12 @@ tr.tutorial-highlight td {
   background: #172554;
   border-color: #3b82f6;
   color: #dbeafe;
+}
+
+:root[data-theme="dark"] .brand-mark.has-custom-logo,
+:root[data-theme="dark"] .org-logo-preview-box.has-logo {
+  background: #ffffff;
+  border-color: var(--border-strong);
 }
 
 :root[data-theme="dark"] .step-num {

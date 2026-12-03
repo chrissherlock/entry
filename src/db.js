@@ -1110,6 +1110,7 @@ function ensureAuthTables(db) {
       date_format TEXT NOT NULL DEFAULT 'YMD',
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'AUD',
+      logo_data_url TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1285,6 +1286,12 @@ function ensureAuthTables(db) {
     db.exec(
       "ALTER TABLE sessions ADD COLUMN active_duty TEXT NOT NULL DEFAULT 'operator' CHECK (active_duty IN ('operator', 'admin'));"
     );
+  }
+
+  const sysSettingsCols = db.prepare('PRAGMA table_info(system_settings)').all();
+  const sysSettingsColNames = new Set(sysSettingsCols.map((c) => c.name));
+  if (!sysSettingsColNames.has('logo_data_url')) {
+    db.exec("ALTER TABLE system_settings ADD COLUMN logo_data_url TEXT NOT NULL DEFAULT '';");
   }
 
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key

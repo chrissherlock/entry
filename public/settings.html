@@ -207,6 +207,45 @@
             </form>
           </div>
 
+          <div class="card" id="org-logo-card" style="margin-top: 18px;">
+            <div class="card-header">
+              <div>
+                <h2>Organisation Logo</h2>
+                <p class="muted">
+                  Replace the default Entry mark (<code>⇄</code>) in the top header and Sign-In screen
+                  with this system's own organisation logo. Stored locally inside this system's database.
+                </p>
+              </div>
+            </div>
+
+            <div class="org-logo-settings-row">
+              <div id="org-logo-preview" class="org-logo-preview-box" aria-live="polite">
+                <span aria-hidden="true">⇄</span>
+              </div>
+              <div class="org-logo-controls">
+                <div class="field" style="margin: 0;">
+                  <label for="org-logo-file">Logo Image (PNG, JPEG, WebP, or GIF — max 512 KB)</label>
+                  <input
+                    type="file"
+                    id="org-logo-file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                  />
+                  <span id="org-logo-status" class="field-hint">
+                    Using the default Entry logo (⇄).
+                  </span>
+                </div>
+                <div class="actions" style="margin-top: 0;">
+                  <button type="button" class="btn btn-primary" id="org-logo-upload-btn" disabled>
+                    Upload Logo
+                  </button>
+                  <button type="button" class="btn btn-ghost hidden" id="org-logo-remove-btn">
+                    Remove Logo
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="card" id="admin-systems-card" style="margin-top: 18px;">
             <div class="card-header">
               <div>

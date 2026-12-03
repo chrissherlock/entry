@@ -15,6 +15,7 @@ import {
   MAX_ATTACHMENT_BYTES,
 } from './ledger.js';
 import {
+  parseAndValidateLogoDataUrl,
   parseCookies,
   PERMISSIONS,
   SESSION_COOKIE_NAME,
@@ -76,11 +77,13 @@ export function createApp(dbOrCatalog) {
   const tutorial = makeCtxProxy('tutorial');
 
   const defaultJsonParser = express.json();
+  const logoJsonParser = express.json({ limit: '1mb' });
   app.use((req, res, next) => {
     if (
       /^\/api\/journal-entries\/\d+\/attachments(?:\/|$)/.test(req.path) ||
       req.path === '/api/ocr/receipt' ||
       req.path === '/api/catalog/systems/restore' ||
+      req.path === '/api/system-settings/logo' ||
       /^\/api\/reconciliations\/\d+\/import(?:\/|$)/.test(req.path)
     ) {
       next();
@@ -348,27 +351,85 @@ export function createApp(dbOrCatalog) {
   app.get('/api/auth/systems', (_req, res) => {
     if (isMultiDb) {
       const defaultSystemId = catalog.getDefaultSystemId();
-      const systems = catalog.listSystems({ includeArchived: false }).map((s) => ({
-        id: s.id,
-        slug: s.slug,
-        name: s.name,
-        currency: s.currency || 'AUD',
-        isTutorial: Boolean(s.isTutorial),
-        environment: s.environment || 'prod',
-        pipelineId: s.pipelineId || null,
-        pipelineName: s.pipelineName || '',
-        isDefault: Boolean(s.isDefault),
-      }));
+      const systems = catalog.listSystems({ includeArchived: false }).map((s) => {
+        let hasLogo = false;
+        try {
+          const ctx = catalog.getSystemContext(s.slug);
+          hasLogo = Boolean(ctx?.auth?.getSystemSettings()?.logoDataUrl);
+        } catch {
+          hasLogo = false;
+        }
+        return {
+          id: s.id,
+          slug: s.slug,
+          name: s.name,
+          currency: s.currency || 'AUD',
+          isTutorial: Boolean(s.isTutorial),
+          environment: s.environment || 'prod',
+          pipelineId: s.pipelineId || null,
+          pipelineName: s.pipelineName || '',
+          isDefault: Boolean(s.isDefault),
+          hasLogo,
+        };
+      });
       res.json({ systems, defaultSystemId, multiDb: true });
       return;
+    }
+    let hasLogo = false;
+    try {
+      hasLogo = Boolean(auth.getSystemSettings()?.logoDataUrl);
+    } catch {
+      hasLogo = false;
     }
     const systems = ledger.listLedgers().map((l) => ({
       id: l.id,
       slug: String(l.id),
       name: l.name,
       currency: l.currency || 'AUD',
+      hasLogo,
     }));
     res.json({ systems, multiDb: false });
+  });
+
+  app.get('/api/auth/systems/:slug/logo', (req, res) => {
+    let logoDataUrl = '';
+    if (isMultiDb) {
+      const sys = catalog.getSystemBySlug(req.params.slug);
+      if (!sys || sys.isArchived) {
+        res.status(404).end();
+        return;
+      }
+      try {
+        const ctx = catalog.getSystemContext(sys.slug);
+        logoDataUrl = ctx?.auth?.getSystemSettings()?.logoDataUrl || '';
+      } catch {
+        logoDataUrl = '';
+      }
+    } else {
+      try {
+        logoDataUrl = auth.getSystemSettings()?.logoDataUrl || '';
+      } catch {
+        logoDataUrl = '';
+      }
+    }
+
+    if (!logoDataUrl) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const parsed = parseAndValidateLogoDataUrl(logoDataUrl);
+      if (!parsed.buffer || !parsed.mimeType) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Content-Type', parsed.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(parsed.buffer);
+    } catch {
+      res.status(404).end();
+    }
   });
 
   app.get('/api/auth/me', (req, res) => {
@@ -451,6 +512,7 @@ export function createApp(dbOrCatalog) {
         mode: 'system',
         user,
         system: targetSys,
+        systemSettings: ctx.auth.getSystemSettings(),
         activeLedgerId: activeLedger.id,
       });
       return;
@@ -458,7 +520,7 @@ export function createApp(dbOrCatalog) {
 
     const { user, activeLedgerId, token } = auth.login(body);
     setSessionCookie(req, res, token);
-    res.json({ mode: 'system', user, activeLedgerId });
+    res.json({ mode: 'system', user, systemSettings: auth.getSystemSettings(), activeLedgerId });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -987,6 +1049,59 @@ export function createApp(dbOrCatalog) {
         systemSettings,
         user: updatedUser,
         ...(actorHasPermission(req.user, 'users.manage') ? { users: auth.listUsers() } : {}),
+        ...auditListIfAllowed(req.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/system-settings/logo',
+    logoJsonParser,
+    requireAuth,
+    requirePermission('settings.system'),
+    (req, res) => {
+      const rawLogo = req.body?.logoDataUrl;
+      if (typeof rawLogo !== 'string' || !rawLogo.trim()) {
+        throw new LedgerError('Please select a PNG, JPEG, WebP, or GIF image to upload.', 400);
+      }
+      const { systemSettings, hadLogo, mimeType, byteLength } = auth.updateSystemLogo(rawLogo);
+      audit.record({
+        actor: req.user,
+        action: 'system_settings.logo_update',
+        targetType: 'system',
+        targetId: '1',
+        targetLabel: 'Organisation Logo',
+        details: {
+          mimeType,
+          byteLength,
+          replacedExisting: hadLogo,
+        },
+      });
+      res.json({
+        systemSettings,
+        ...auditListIfAllowed(req.user),
+      });
+    }
+  );
+
+  app.delete(
+    '/api/system-settings/logo',
+    requireAuth,
+    requirePermission('settings.system'),
+    (req, res) => {
+      const { systemSettings, hadLogo } = auth.updateSystemLogo('');
+      if (hadLogo) {
+        audit.record({
+          actor: req.user,
+          action: 'system_settings.logo_remove',
+          targetType: 'system',
+          targetId: '1',
+          targetLabel: 'Organisation Logo',
+          details: { removed: true },
+        });
+      }
+      res.json({
+        systemSettings,
         ...auditListIfAllowed(req.user),
       });
     }

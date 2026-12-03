@@ -147,6 +147,99 @@ export function validateCurrencyCode(currency) {
   }
 }
 
+export const MAX_SYSTEM_LOGO_BYTES = 512 * 1024;
+
+function detectLogoMimeFromMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // GIF: GIF87a or GIF89a
+  if (
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return '';
+}
+
+export function parseAndValidateLogoDataUrl(raw) {
+  if (raw === null || raw === undefined || raw === '') {
+    return { dataUrl: '', mimeType: '', buffer: null, byteLength: 0 };
+  }
+  if (typeof raw !== 'string') {
+    throw new LedgerError('Logo must be a PNG, JPEG, WebP, or GIF image.', 400);
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { dataUrl: '', mimeType: '', buffer: null, byteLength: 0 };
+  }
+  const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (!match) {
+    throw new LedgerError(
+      'Unsupported logo format. Please upload a PNG, JPEG, WebP, or GIF image (SVG is not allowed).',
+      400
+    );
+  }
+  const declaredMime = match[1].toLowerCase();
+  const base64Clean = match[2].replace(/\s+/g, '');
+  const buffer = Buffer.from(base64Clean, 'base64');
+  if (!buffer.length) {
+    throw new LedgerError('Logo image is empty.', 400);
+  }
+  if (buffer.length > MAX_SYSTEM_LOGO_BYTES) {
+    throw new LedgerError(
+      `Logo image is too large (${Math.ceil(buffer.length / 1024)} KB). Maximum allowed size is 512 KB.`,
+      400
+    );
+  }
+  const detectedMime = detectLogoMimeFromMagic(buffer);
+  if (!detectedMime || detectedMime !== declaredMime) {
+    throw new LedgerError(
+      'Logo file content does not match a valid PNG, JPEG, WebP, or GIF image.',
+      400
+    );
+  }
+  return {
+    dataUrl: `data:${detectedMime};base64,${buffer.toString('base64')}`,
+    mimeType: detectedMime,
+    buffer,
+    byteLength: buffer.length,
+  };
+}
+
 function mapSystemSettings(row) {
   return {
     country: row?.country || 'INTL',
@@ -155,6 +248,7 @@ function mapSystemSettings(row) {
     dateFormat: row?.dateFormat || 'YMD',
     timeFormat: row?.timeFormat || '24h',
     defaultCurrency: row?.defaultCurrency || 'AUD',
+    logoDataUrl: row?.logoDataUrl || '',
     updatedAt: normalizeUtcTimestamp(row?.updatedAt),
   };
 }
@@ -613,6 +707,7 @@ export function createAuth(db) {
       date_format AS dateFormat,
       time_format AS timeFormat,
       default_currency AS defaultCurrency,
+      logo_data_url AS logoDataUrl,
       updated_at AS updatedAt
     FROM system_settings
     WHERE id = 1
@@ -1487,6 +1582,26 @@ export function createAuth(db) {
     };
   }
 
+  function updateSystemLogo(rawLogoDataUrl) {
+    const existing = getSystemSettings();
+    const hadLogo = Boolean(existing.logoDataUrl);
+    const parsed = parseAndValidateLogoDataUrl(rawLogoDataUrl);
+
+    db.prepare(`
+      UPDATE system_settings
+      SET logo_data_url = ?, updated_at = ?
+      WHERE id = 1
+    `).run(parsed.dataUrl, utcNowIso());
+
+    return {
+      systemSettings: getSystemSettings(),
+      hadLogo,
+      hasLogo: Boolean(parsed.dataUrl),
+      mimeType: parsed.mimeType,
+      byteLength: parsed.byteLength,
+    };
+  }
+
   function diffStructuredName(existing, nextName, nextFormattedName) {
     const changes = {};
     if (nextName.title !== existing.title) {
@@ -1755,6 +1870,7 @@ export function createAuth(db) {
     deleteRole,
     getSystemSettings,
     updateSystemSettingsWithDiff,
+    updateSystemLogo,
     updateUserRegionalSettings,
     updateUserRegionalSettingsWithDiff,
     updateMyProfile,
