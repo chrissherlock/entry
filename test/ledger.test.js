@@ -6641,3 +6641,18 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Multi-tutorial discovery includes both Mazo Resells and Personal Finances (Year 1) with valid balanced entries', async () => {
+  const { listAvailableTutorials } = await import('../src/tutorial-mazo.js');
+  const tutorials = listAvailableTutorials();
+  const ids = tutorials.map((t) => t.id);
+  assert.ok(ids.includes('mazo_resells_y1'));
+  assert.ok(ids.includes('personal_finances_y1'));
+
+  const pf = tutorials.find((t) => t.id === 'personal_finances_y1');
+  assert.equal(pf.currency, 'AUD');
+  assert.equal(pf.monthCount, 12);
+  assert.equal(pf.quizCount, 4);
+  assert.ok(pf.stepCount >= 20);
+  assert.ok(Array.isArray(pf.setupSteps[0].instructionSteps) && pf.setupSteps[0].instructionSteps.length > 0);
+});

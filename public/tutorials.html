@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Interactive Tutorials — Entry Double-Entry Bookkeeping</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('entry.theme') || 'light';
+          var eff = t === 'dark' ? 'dark' : t === 'auto' ? (new Date().getHours() >= 19 || new Date().getHours() < 6 ? 'dark' : 'light') : 'light';
+          document.documentElement.setAttribute('data-theme', eff);
+          document.documentElement.setAttribute('data-theme-pref', t);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <div id="tutorials-page-view">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">&#8644;</span>
+            <div>
+              <h1>Entry</h1>
+              <p class="subtitle">Interactive Accountancy Tutorials</p>
+            </div>
+          </div>
+          <div class="topbar-controls">
+            <a href="/manual/" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">User Manual</a>
+            <button
+              type="button"
+              class="icon-btn"
+              data-theme-toggle
+              aria-label="Switch to Dark Mode"
+              title="Switch to Dark Mode"
+            ></button>
+            <a href="/" class="btn btn-primary btn-sm">&larr; Back to Entry</a>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" tabindex="-1" class="container" style="padding-top: 22px; padding-bottom: 56px;">
+        <nav aria-label="Breadcrumb" class="breadcrumb">
+          <ol class="breadcrumb-list">
+            <li><a href="/">Entry</a></li>
+            <li aria-current="page">Interactive Tutorials</li>
+          </ol>
+        </nav>
+
+        <section class="card" style="margin-bottom: 20px;">
+          <div class="card-header" style="margin-bottom: 0;">
+            <div>
+              <span class="tutorial-badge-tag">Hands-On Split-Screen Courses</span>
+              <h2 style="margin: 8px 0 6px 0; font-size: 22px;">Choose an Interactive Tutorial</h2>
+              <p class="muted" style="margin: 0; max-width: 760px;">
+                Every tutorial runs in its own isolated sandbox database alongside Entry's live interface — complete with a gliding red spotlight guide, visual auto-fill demonstrations, Try-It-Yourself journal checks, and quarterly mastery quizzes. Your real bookkeeping systems are never touched.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div id="tutorials-grid" class="tutorials-hub-grid" aria-live="polite">
+          <div class="card">
+            <p class="muted" style="margin: 0;">Loading available tutorials&hellip;</p>
+          </div>
+        </div>
+
+        <section class="card" style="margin-top: 22px;">
+          <div class="card-header" style="margin-bottom: 0;">
+            <div>
+              <h3 style="margin: 0 0 4px 0;">Want to Author Your Own Tutorial?</h3>
+              <p class="muted" style="margin: 0; font-size: 13.5px;">
+                Drop any plain-text <code>.tutorial</code> file into the <code>tutorials/</code> folder and it will appear automatically on this page — zero JavaScript required.
+              </p>
+            </div>
+            <a href="/manual/appendix-tutorial-guide.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">
+              Read Tutorial DSL Guide &rarr;
+            </a>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/tutorials.js"></script>
+  </body>
+</html>

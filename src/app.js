@@ -105,6 +105,10 @@ export function createApp(dbOrCatalog) {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });
 
+  app.get('/tutorials', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'tutorials.html'));
+  });
+
   app.get('/tutorial', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'tutorial-shell.html'));
   });

@@ -1,0 +1,335 @@
+# Entry Interactive Tutorial Script (Declarative Tutorial DSL)
+# Personal Finances — Year 1 (AUD): Master personal double-entry budgeting, credit cards, savings, ETFs & net worth.
+
+TUTORIAL "Personal Finances — Year 1 (AUD)"
+  id: personal_finances_y1
+  business: "Alex's Personal Finances"
+  founder: "Alex Chen"
+  location: "Australia (AUD · FY 1 Jul 2026 – 30 Jun 2027)"
+  currency: AUD
+  fiscal_year: 2026-07-01 .. 2027-06-30
+  spotlight: true
+  tagline: "Track Real Net Worth, Credit Cards, Savings & Investments Without Double-Counting"
+  founder_bio: "**Alex Chen** is a 26-year-old software support specialist living in Melbourne. Alex earns a steady salary, shares a two-bedroom apartment, uses a rewards credit card for everyday spending, and wants to build a **$10,000 Emergency Fund**, pay down a car loan, and start investing in low-cost **Australian ETFs**."
+  business_rundown: "Most budgeting apps only track bank spending and get confused by credit card repayments, savings transfers, and investments. Over 12 realistic months, you'll run Alex's personal finances with **true double-entry bookkeeping** — tracking Everyday Cash, High-Interest Savings, Emergency Fund, ETF Investments, a Credit Card, and a Car Loan so you always know Alex's exact **Net Worth** and **Savings Rate**."
+  highlight: "See why **transferring money to Savings** is an Asset-to-Asset move (not an expense)"
+  highlight: "Master **Credit Cards** properly: record the expense when you swipe, and reduce the Liability when you pay the bill"
+  highlight: "Split **Car Loan repayments** cleanly between Principal (Liability reduction) and Interest (Expense)"
+  highlight: "Track **ETF Investments**, dividends, bank interest, and prepaid annual insurance"
+  highlight: "Handle an unexpected **Emergency Fund** expense and rebuild your safety net"
+  highlight: "Close the financial year to measure true **Annual Savings & Net Worth Growth**"
+
+ACCOUNTS
+  1000  "Everyday Bank Account"  asset  cash_bank  bucket=cash
+  1020  "High-Interest Savings"  asset  cash_bank  bucket=cash
+  1030  "Emergency Fund"  asset  cash_bank  bucket=cash
+  1200  "Prepaid Annual Insurance"  asset  current_asset  bucket=operating
+  1500  "ETF Share Portfolio"  asset  other_asset  bucket=investing
+  1600  "Personal Vehicle"  asset  ppe  bucket=investing
+  2000  "Credit Card Payable"  liability  current_liability  bucket=operating
+  2100  "Personal Car Loan"  liability  long_term_liability  bucket=financing
+  3000  "Personal Net Worth"  equity  paid_in_capital  bucket=financing
+  3200  "Retained Net Worth"  equity  retained_earnings  bucket=none
+  3900  "Opening Balance Equity"  equity  paid_in_capital  bucket=none  system
+  4000  "Salary & Wages Income"  income  operating_revenue  bucket=none
+  4100  "Bank Interest & Dividends"  income  non_operating_revenue  bucket=none
+  4200  "Tax Refund & Reimbursements"  income  non_operating_revenue  bucket=none
+  5000  "Rent & Housing"  expense  operating_expense  bucket=none
+  5100  "Groceries & Household"  expense  operating_expense  bucket=none
+  5200  "Utilities & Internet"  expense  operating_expense  bucket=none
+  5300  "Transport & Fuel"  expense  operating_expense  bucket=none
+  5400  "Health & Insurance"  expense  operating_expense  bucket=none
+  5500  "Dining & Entertainment"  expense  operating_expense  bucket=none
+  5600  "Loan Interest Expense"  expense  non_operating_expense  bucket=none
+
+SETUP 0.1 "Sign In as Catalog Administrator"
+  short: "Catalog Admin"
+  open /
+  requires_admin: false
+  action: "Continue"
+  story: "Welcome to **Personal Finances (Year 1)**! First sign in as the **Catalog Administrator** on the right pane so you can create an isolated personal finance tutorial database."
+  concept: "Entry isolates every ledger in its own SQLite database, keeping personal finances completely separate from any business books."
+  instruction: "In the right pane, click the **Catalog Admin** tab at the top of the sign-in card." -> "#auth-mode-catalog-btn"
+  instruction: "Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**." -> "#auth-username" -> "#auth-password" -> "#auth-submit-btn"
+  instruction: "Once signed in, create a new Tutorial database for Alex's Personal Finances!" -> none
+
+SETUP 0.2 "Configure Australian Regional Defaults (AUD)"
+  short: "AU Defaults"
+  open /settings#system
+  requires_admin: true
+  action: "Auto-Configure Australia Defaults"
+  spotlight: "#save-system-btn"
+  story: "Alex lives in Australia and tracks personal finances in **Australian Dollars (`AUD`)** with `DD/MM/YYYY` dates."
+  concept: "System regional settings format dates and currency across every report and transaction automatically."
+  instruction: "In **Settings → System** on the right, choose Country: `Australia (AU)`." -> "#sys-country"
+  instruction: "Click **Save System Settings** on the right." -> "#save-system-btn"
+  instruction: "Click **Check My Work** (or use **Automated Shortcut**) below to continue!" -> none
+  expect setting country == "AU" hint "Change Country to Australia (AU) in Settings → System and click Save."
+  expect setting defaultCurrency == "AUD" hint "Set Default Currency to AUD."
+  auto set_regional AU
+
+SETUP 0.3 "Provision Alex's Personal Chart of Accounts (21 Accounts)"
+  short: "21 Personal Accounts"
+  open /?tab=accounts
+  requires_admin: false
+  action: "Provision 21 Personal Finance Accounts"
+  spotlight: "[data-tab=\"accounts\"]"
+  story: "Now let's set up Alex's clean personal Chart of Accounts: Everyday Bank, High-Interest Savings, Emergency Fund, ETF Portfolio, Credit Card, Car Loan, Salary Income, and everyday spending categories."
+  concept: "Personal double-entry accounting uses the exact same 5 buckets as a company: **Assets** (what you own), **Liabilities** (what you owe), **Equity** (your Net Worth), **Income**, and **Expenses**."
+  instruction: "Open the **Chart of Accounts** tab on the right." -> "[data-tab=\"accounts\"]"
+  instruction: "Click **Auto-Run: Provision 21 Personal Finance Accounts** below to install all 21 accounts!" -> none
+  expect accounts all hint "Provision all 21 required Personal Finance accounts."
+  auto provision_accounts
+
+MONTH 1 "Starting Net Worth & First Payday" (Jul 2026) quarter=1
+  story: "Alex starts the financial year with $3,500 in the Everyday Bank Account, $6,000 in the Emergency Fund, a car worth $12,000, and a $6,500 Personal Car Loan (Opening Net Worth = $15,000). Alex receives July's take-home salary ($5,400) and pays July rent ($1,800)."
+
+  STEP 1.1 "Record Opening Personal Net Worth" on 2026-07-01
+    description: "Opening Personal Net Worth — Bank, Emergency Fund, Car & Car Loan"
+    concept: "**Net Worth = Assets − Liabilities.** Adding your starting cash ($9,500) + car ($12,000) minus your car loan ($6,500) gives Alex an Opening Personal Net Worth of **$15,000**."
+    instruction: "Review how Assets are Debited, Liabilities are Credited, and the difference is your **Personal Net Worth** (`3000`)." -> "[data-tab=\"transactions\"]"
+    DR 1000 3500.00
+    DR 1030 6000.00
+    DR 1600 12000.00
+    CR 2100 6500.00
+    CR 3000 15000.00
+
+  STEP 1.2 "July Take-Home Salary & Rent" on 2026-07-15
+    description: "July net salary deposit ($5,400) and apartment rent ($1,800)"
+    concept: "Income increases your Cash (Debit) and Income (Credit). Rent flows out of Cash (Credit) into Rent & Housing Expense (Debit)."
+    instruction: "Post July's salary and rent, and watch **Net Income** update immediately." -> "[data-tab=\"transactions\"]"
+    DR 1000 3600.00
+    DR 5000 1800.00
+    CR 4000 5400.00
+
+MONTH 2 "Credit Cards Done Right & Automated Savings" (Aug 2026) quarter=1
+  story: "Alex buys groceries ($620), utilities ($180), and fuel ($140) on a rewards Credit Card, then pays off the full $940 Credit Card balance from the Everyday Bank Account. Alex also transfers $1,000 into High-Interest Savings."
+
+  STEP 2.1 "Everyday Spending on Credit Card" on 2026-08-12
+    description: "August groceries, utilities & fuel charged to rewards Credit Card"
+    concept: "**Golden Rule of Credit Cards:** Record the *expense* on the day you swipe the card (Credit `Credit Card Payable`, Debit each expense category) — NOT when you pay the bill later!"
+    instruction: "Notice Cash (`1000`) didn't move yet — `2000 Credit Card Payable` increased by $940." -> "[data-tab=\"transactions\"]"
+    DR 5100 620.00
+    DR 5200 180.00
+    DR 5300 140.00
+    CR 2000 940.00
+
+  STEP 2.2 "Pay Off Credit Card & Transfer to Savings" on 2026-08-25
+    description: "Pay Credit Card statement in full ($940) and transfer $1,000 to High-Interest Savings"
+    concept: "**Zero Double-Counting:** Paying off your credit card reduces a Liability (Debit `2000`) and Cash (Credit `1000`) — it is **NOT** a second expense! Likewise, moving $1,000 to Savings is an Asset-to-Asset transfer, leaving Net Worth untouched."
+    instruction: "Post this entry and check that Expenses did NOT increase at all!" -> "[data-tab=\"transactions\"]"
+    DR 2000 940.00
+    DR 1020 1000.00
+    CR 1000 1940.00
+
+MONTH 3 "Car Loan Split & Prepaying Annual Insurance" (Sep 2026) quarter=1
+  story: "Alex receives September salary ($5,400), pays rent ($1,800), makes a $450 Car Loan repayment ($390 principal + $60 interest), and prepays a 12-month comprehensive car insurance policy ($1,200)."
+
+  STEP 3.1 "September Salary, Rent & Car Loan Repayment" on 2026-09-15
+    description: "September salary ($5,400), rent ($1,800), and Car Loan repayment ($390 principal + $60 interest)"
+    concept: "Only the **$60 interest** is a true expense (`5600`). The **$390 principal** reduces your `2100 Personal Car Loan` liability — directly growing your Net Worth!"
+    instruction: "Inspect how the $450 loan repayment splits into `2100` (Liability) and `5600` (Expense)." -> "[data-tab=\"transactions\"]"
+    DR 1000 3150.00
+    DR 5000 1800.00
+    DR 2100 390.00
+    DR 5600 60.00
+    CR 4000 5400.00
+
+  STEP 3.2 "Prepay 12-Month Car Insurance Policy" on 2026-09-28
+    description: "Prepay annual comprehensive car insurance ($1,200 for 12 months)"
+    concept: "Prepaying a full year of insurance creates a **Prepaid Asset (`1200`)** so September's budget isn't unfairly distorted — we'll expense $100/month as the coverage is used."
+    instruction: "Post the prepaid insurance asset purchase." -> "[data-tab=\"transactions\"]"
+    DR 1200 1200.00
+    CR 1000 1200.00
+
+QUIZ Q1 after MONTH 3 badge "Q1 Personal Foundations"
+  topic: "Credit Cards, Savings Transfers & Loan Principal"
+  question: "When you transfer $1,000 from your Everyday Bank Account into your High-Interest Savings Account, what happens to your Net Worth?"
+  A: "It decreases by $1,000 because you spent cash."
+  B*: "It stays exactly the same — you moved value from one Asset to another Asset."
+  C: "It increases by $1,000 because savings count as income."
+  explain: "Moving cash between your own bank accounts is a pure Asset-to-Asset transfer (Dr Savings / Cr Everyday Bank). Your total Assets and Net Worth remain unchanged."
+
+MONTH 4 "First ETF Investment & Insurance Amortisation" (Oct 2026) quarter=2
+  story: "Alex receives October salary ($5,400), pays rent ($1,800) and groceries/dining ($780), invests $1,500 into an Australian Index ETF (`1500`), and expenses 1 month of prepaid car insurance ($100)."
+
+  STEP 4.1 "October Salary, Rent & Everyday Living" on 2026-10-15
+    description: "October salary ($5,400), rent ($1,800), groceries ($580) and dining ($200)"
+    concept: "Consistent monthly tracking shows Alex's real surplus: $5,400 income minus $2,580 living costs = **$2,820** saved this month."
+    instruction: "Post October's income and living expenses." -> "[data-tab=\"transactions\"]"
+    DR 1000 2820.00
+    DR 5000 1800.00
+    DR 5100 580.00
+    DR 5500 200.00
+    CR 4000 5400.00
+
+  STEP 4.2 "Buy First Index ETF & Monthly Insurance Expense" on 2026-10-28
+    description: "Invest $1,500 into ASX Index ETF and recognise 1 month of car insurance ($100)"
+    concept: "Buying ETF shares swaps Cash (`1000`) for an Investment Asset (`1500`) — not an expense! Meanwhile, $100 of Prepaid Insurance (`1200`) flows into Health & Insurance Expense (`5400`)."
+    instruction: "Post the ETF investment and monthly insurance adjustment." -> "[data-tab=\"transactions\"]"
+    DR 1500 1500.00
+    DR 5400 100.00
+    CR 1000 1500.00
+    CR 1200 100.00
+
+MONTH 5 "ATO Tax Refund & Emergency Fund Milestone" (Nov 2026) quarter=2
+  story: "Alex lodges an Australian tax return and receives a $1,150 ATO Tax Refund, routing it straight into the Emergency Fund alongside $850 from Everyday Cash to push the Emergency Fund to $8,000!"
+
+  STEP 5.1 "Receive ATO Tax Refund" on 2026-11-10
+    description: "ATO personal income tax refund deposited to Everyday Bank"
+    concept: "A tax refund increases Cash (Debit `1000`) and non-operating Income (`4200 Tax Refund & Reimbursements`)."
+    instruction: "Record Alex's $1,150 ATO tax refund." -> "[data-tab=\"transactions\"]"
+    DR 1000 1150.00
+    CR 4200 1150.00
+
+  STEP 5.2 "Boost Emergency Fund to $8,000" on 2026-11-12
+    description: "Transfer $2,000 to Emergency Fund ($1,150 refund + $850 savings)"
+    concept: "Ring-fencing an Emergency Fund in its own Asset account makes it crystal clear how many months of living expenses you have protected."
+    instruction: "Transfer $2,000 from Everyday Bank (`1000`) into Emergency Fund (`1030`)." -> "[data-tab=\"transactions\"]"
+    DR 1030 2000.00
+    CR 1000 2000.00
+
+MONTH 6 "Holiday Spending & Bank Interest" (Dec 2026) quarter=2
+  story: "December brings holiday gifts and dinners ($650 on Credit Card), salary ($5,400), rent ($1,800), a $450 Car Loan repayment ($395 principal + $55 interest), and $145 of High-Interest Savings interest."
+
+  STEP 6.1 "December Salary, Rent & Car Loan" on 2026-12-15
+    description: "December salary ($5,400), rent ($1,800), and Car Loan repayment ($395 principal + $55 interest)"
+    concept: "Notice that as your Car Loan principal drops, the interest portion shrinks ($60 → $55) and more of every payment builds your Net Worth!"
+    instruction: "Post December's salary, rent, and car loan repayment." -> "[data-tab=\"transactions\"]"
+    DR 1000 3150.00
+    DR 5000 1800.00
+    DR 2100 395.00
+    DR 5600 55.00
+    CR 4000 5400.00
+
+  STEP 6.2 "Holiday Credit Card Spend & Savings Interest" on 2026-12-30
+    description: "Holiday dining & gifts ($650 on Credit Card) and $145 High-Interest Savings interest"
+    concept: "Passive income like bank interest (`4100`) grows your Savings Asset (`1020`) directly without extra hours worked."
+    instruction: "Post December's holiday spend and passive interest earned." -> "[data-tab=\"transactions\"]"
+    DR 5500 650.00
+    DR 1020 145.00
+    CR 2000 650.00
+    CR 4100 145.00
+
+QUIZ Q2 after MONTH 6 badge "Q2 Smart Saver"
+  topic: "Investments & Loan Amortisation"
+  question: "When Alex invests $1,500 of cash into an ASX Index ETF, how does it affect the Income Statement?"
+  A: "It appears as a $1,500 Investment Expense, lowering Net Income."
+  B*: "It does NOT appear on the Income Statement — it is an Asset-to-Asset swap on the Balance Sheet."
+  C: "It increases Revenue by $1,500 immediately."
+  explain: "Buying an investment trades Cash (Asset) for Shares/ETFs (Asset). Only dividends, interest, or realised gains/losses hit your Income Statement."
+
+MONTH 7 "Unexpected Dental Bill (Emergency Fund in Action!)" (Jan 2027) quarter=3
+  story: "In January, Alex needs an unexpected $1,100 emergency dental procedure. Thanks to the Emergency Fund, Alex pays it cash without going into credit card debt, and also pays off December's $650 Credit Card bill."
+
+  STEP 7.1 "Pay Unexpected Dental Bill from Emergency Fund" on 2027-01-14
+    description: "Emergency dental procedure paid from Emergency Fund ($1,100)"
+    concept: "An Emergency Fund absorbs real-life shocks without high-interest debt. Value flows from `1030 Emergency Fund` (Credit) into `5400 Health & Insurance` (Debit)."
+    instruction: "Post the $1,100 emergency dental expense." -> "[data-tab=\"transactions\"]"
+    DR 5400 1100.00
+    CR 1030 1100.00
+
+  STEP 7.2 "Pay Off December Credit Card Statement" on 2027-01-20
+    description: "Pay off December holiday Credit Card balance ($650) in full"
+    concept: "Paying the statement in full avoids 20%+ credit card interest and brings `2000 Credit Card Payable` right back to $0.00."
+    instruction: "Clear the $650 Credit Card balance." -> "[data-tab=\"transactions\"]"
+    DR 2000 650.00
+    CR 1000 650.00
+
+MONTH 8 "Rebuilding the Emergency Fund" (Feb 2027) quarter=3
+  story: "Alex receives February salary ($5,400), pays rent ($1,800) and groceries/utilities ($740), and tops the Emergency Fund back up by $1,100!"
+
+  STEP 8.1 "February Salary & Essential Living Costs" on 2027-02-15
+    description: "February salary ($5,400), rent ($1,800), groceries ($560) and utilities ($180)"
+    concept: "Keeping essential living costs lean lets Alex recover from January's unexpected bill within a single month."
+    instruction: "Post February's salary and essential expenses." -> "[data-tab=\"transactions\"]"
+    DR 1000 2860.00
+    DR 5000 1800.00
+    DR 5100 560.00
+    DR 5200 180.00
+    CR 4000 5400.00
+
+  STEP 8.2 "Replenish Emergency Fund Back to $8,000" on 2027-02-20
+    description: "Transfer $1,100 from Everyday Bank to replenish Emergency Fund"
+    concept: "Alex's Emergency Fund is right back at $8,000, ready for whatever comes next."
+    instruction: "Transfer $1,100 back into `1030 Emergency Fund`." -> "[data-tab=\"transactions\"]"
+    DR 1030 1100.00
+    CR 1000 1100.00
+
+MONTH 9 "Quarterly ETF Dividend & Second ETF Purchase" (Mar 2027) quarter=3
+  story: "Alex's ETF pays its first $85 cash dividend! Encouraged, Alex invests another $2,000 into the ETF Share Portfolio and records 3 months of prepaid car insurance ($300)."
+
+  STEP 9.1 "Receive ETF Dividend & Invest $2,000" on 2027-03-20
+    description: "Receive $85 ETF dividend and invest $2,000 into ETF Share Portfolio"
+    concept: "Dividends are passive investment income (`4100`), while the $2,000 purchase grows Alex's long-term `1500 ETF Share Portfolio` to $3,500!"
+    instruction: "Post the dividend and second ETF purchase." -> "[data-tab=\"transactions\"]"
+    DR 1500 2000.00
+    CR 1000 1915.00
+    CR 4100 85.00
+
+  STEP 9.2 "Quarterly Prepaid Car Insurance Expense" on 2027-03-31
+    description: "Recognise 3 months of prepaid car insurance ($300)"
+    concept: "Expensing prepaid insurance evenly across the year keeps your monthly spending reports honest."
+    instruction: "Move $300 from `1200 Prepaid Annual Insurance` to `5400 Health & Insurance`." -> "[data-tab=\"transactions\"]"
+    DR 5400 300.00
+    CR 1200 300.00
+
+QUIZ Q3 after MONTH 9 badge "Q3 Resilient Planner"
+  topic: "Emergency Funds & Passive Income"
+  question: "Why did paying a $1,100 dental bill from the Emergency Fund reduce Alex's Net Worth, whereas transferring $1,100 back into the Emergency Fund did not?"
+  A: "Because Emergency Funds are Liabilities."
+  B*: "Paying the dentist was a real Expense (value left Alex's books); replenishing the fund was just moving Cash between two of Alex's own Assets."
+  C: "Because medical expenses are tax-deductible."
+  explain: "An Expense permanently reduces Equity (Net Worth). Moving Cash from Everyday Bank back into Emergency Fund only rearranges Assets you already own."
+
+MONTH 10 "Extra Car Loan Principal Payment" (Apr 2027) quarter=4
+  story: "Alex receives April salary ($5,400), pays rent ($1,800), and makes a $1,200 extra Car Loan repayment ($1,150 principal + $50 interest) to smash down debt faster."
+
+  STEP 10.1 "April Salary, Rent & Extra Car Loan Payment" on 2027-04-15
+    description: "April salary ($5,400), rent ($1,800), and $1,200 Car Loan payment ($1,150 principal + $50 interest)"
+    concept: "Every extra dollar put toward loan principal permanently lowers future interest charges and boosts Net Worth dollar-for-dollar."
+    instruction: "Post April's salary, rent, and accelerated car loan repayment." -> "[data-tab=\"transactions\"]"
+    DR 1000 2400.00
+    DR 5000 1800.00
+    DR 2100 1150.00
+    DR 5600 50.00
+    CR 4000 5400.00
+
+MONTH 11 "High-Interest Savings Milestone" (May 2027) quarter=4
+  story: "Alex receives May salary ($5,400), pays rent ($1,800) and groceries/transport ($720), and transfers $2,000 into High-Interest Savings."
+
+  STEP 11.1 "May Salary, Living Costs & Savings Transfer" on 2027-05-15
+    description: "May salary ($5,400), rent ($1,800), groceries ($580), fuel ($140) and $2,000 transfer to Savings"
+    concept: "Combining income, expenses, and a savings transfer in one clean entry shows exactly where every dollar of payday went."
+    instruction: "Post May's payday and $2,000 savings transfer." -> "[data-tab=\"transactions\"]"
+    DR 1000 880.00
+    DR 1020 2000.00
+    DR 5000 1800.00
+    DR 5100 580.00
+    DR 5300 140.00
+    CR 4000 5400.00
+
+MONTH 12 "Year-End Review & Net Worth Close" (Jun 2027) quarter=4
+  story: "It's 30 June — the end of the Australian Financial Year! Alex records June bank interest ($190) and final quarterly prepaid insurance ($300), then runs Year-End Close to roll the entire year's Net Savings into Retained Net Worth!"
+
+  STEP 12.1 "June Savings Interest & Insurance Adjustment" on 2027-06-28
+    description: "June High-Interest Savings interest ($190) and 3 months prepaid car insurance ($300)"
+    concept: "Finishing all year-end accruals before closing ensures your annual Savings Rate and Net Worth are 100% accurate."
+    instruction: "Post June's bank interest and final insurance adjustment." -> "[data-tab=\"transactions\"]"
+    DR 1020 190.00
+    DR 5400 300.00
+    CR 4100 190.00
+    CR 1200 300.00
+
+  STEP 12.2 "Year-End Personal Net Worth Close" on 2027-06-30 year_end_close
+    description: "FY2026–27 Personal Finances Year-End Close"
+    concept: "Running **Year-End Close** resets Income & Expense accounts to $0 for the new financial year and rolls your total annual Net Savings permanently into **`3200 Retained Net Worth`**!"
+    instruction: "Click **Run Year-End Close →** below to close FY2026–27 and inspect Alex's Year-End Net Worth Scorecard!" -> "[data-tab=\"operations\"]"
+
+QUIZ Q4 after MONTH 12 badge "Personal Finance Master"
+  topic: "Annual Net Worth & Year-End Close"
+  question: "After running Year-End Close on 30 June, which accounts reset to $0.00 for the new financial year and which carry forward?"
+  A: "Bank accounts reset to $0.00; Expenses carry forward."
+  B*: "Income & Expense accounts reset to $0.00 (rolling Net Savings into Retained Net Worth), while Assets, Liabilities & Equity carry forward."
+  C: "All accounts reset to $0.00."
+  explain: "Temporary accounts (Income & Expenses) measure one year's performance and reset to $0 at Year-End Close. Permanent accounts (Bank, Savings, ETFs, Credit Card, Car Loan, and Net Worth) carry their exact balances into next year!"
