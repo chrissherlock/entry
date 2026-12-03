@@ -30,7 +30,13 @@ const ADMIN_DUTY_PERMISSIONS = new Set([
   'systems.delete',
   'audit.view',
 ]);
-const ADMIN_ONLY_PERMISSIONS = new Set(['users.manage', 'roles.manage', 'settings.system']);
+const ADMIN_ONLY_PERMISSIONS = new Set([
+  'users.manage',
+  'roles.manage',
+  'settings.system',
+  'systems.create',
+  'systems.delete',
+]);
 
 function parseRolePermissions(jsonStr) {
   try {
@@ -274,12 +280,12 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
 
   // Strict Separation of Duties enforcement per active duty session:
   // - Admin Duty sessions can NEVER perform operational bookkeeping tasks (posting, voiding, cash, AP/AR, payroll, etc.)
-  // - Operational Duty sessions (non-break-glass) can NEVER manage users, roles, or system settings
+  // - Operational Duty sessions can NEVER perform administrative tasks (users, roles, system settings, creating/deleting systems)
   if (rawDuty === 'admin' || (activeDuty === 'admin' && isDedicatedMasterAdmin)) {
     if (roleKey !== 'compliance_officer') {
       permissions = permissions.filter((p) => ADMIN_DUTY_PERMISSIONS.has(p));
     }
-  } else if (rawDuty === 'operator' && operationalRole !== 'admin') {
+  } else if (rawDuty === 'operator') {
     permissions = permissions.filter((p) => !ADMIN_ONLY_PERMISSIONS.has(p));
   }
   const allSystemsAccess =

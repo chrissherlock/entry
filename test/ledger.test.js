@@ -6063,7 +6063,10 @@ test('Dual-duty authentication: one account can hold Operational + Admin duties 
   assert.equal(opLogin.user.role, 'owner');
   assert.equal(opLogin.user.permissions.includes('journal.create'), true);
   assert.equal(opLogin.user.permissions.includes('users.manage'), false);
+  assert.equal(opLogin.user.permissions.includes('roles.manage'), false);
   assert.equal(opLogin.user.permissions.includes('settings.system'), false);
+  assert.equal(opLogin.user.permissions.includes('systems.create'), false);
+  assert.equal(opLogin.user.permissions.includes('systems.delete'), false);
 
   const opSessionUser = auth.getSessionUser(opLogin.token);
   assert.equal(opSessionUser.activeDuty, 'operator');
