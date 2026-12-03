@@ -144,18 +144,27 @@ MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
   STEP 1.1 "Owner's Capital Injection" on 2026-07-01
     description: "Owner's Capital Injection — Matthew invests personal savings"
     concept: "Investing your own savings is NOT business income—you didn't sell anything to a customer. Value flows from Owner's Capital (Credit, increasing Equity) into Cash at Bank (Debit, increasing Assets)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Owner's Capital Injection** (2026-07-01)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1000 Cash at Bank` / **CR** `3000 Owner's Capital` — then click **Post Journal Entry** (or click **Auto-Post Step 1.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 10000.00
     CR 3000 10000.00
 
   STEP 1.2 "Startup Loan" on 2026-07-03
     description: "Startup loan received from parents"
     concept: "Borrowed money increases Cash at Bank (Debit), but creates an obligation to pay it back—a Liability (Credit to Loan Payable - Startup Loan). Neither cash injection nor loans touch Profit & Loss."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Startup Loan** (2026-07-03)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1000 Cash at Bank` / **CR** `2500 Loan Payable - Startup Loan` — then click **Post Journal Entry** (or click **Auto-Post Step 1.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 8000.00
     CR 2500 8000.00
 
   STEP 1.3 "Studio & Authentication Equipment" on 2026-07-05
     description: "DSLR camera, lighting rig, and UV authentication lights (inc. GST)"
     concept: "Long-lived gear is capitalized as an Asset (Store & Studio Equipment, $2,000 ex-GST) rather than expensed on Day 1. The $200 GST paid is tracked in GST Paid (Clearing) so Matthew can claim it back on his BAS."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Studio & Authentication Equipment** (2026-07-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1500 Store & Studio Equipment` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 1.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1500 2000.00
     DR 2210 200.00
     CR 1000 2200.00
@@ -163,6 +172,9 @@ MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
   STEP 1.4 "Prepaid 12-Month Shopify Plan" on 2026-07-07
     description: "Prepaid annual Shopify subscription (inc. GST)"
     concept: "Because this payment covers 12 future months, accrual accounting records the $600 ex-GST as a Prepaid Subscriptions Asset first. Matthew will expense $50/month ($150/quarter) as he uses it."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Prepaid 12-Month Shopify Plan** (2026-07-07)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1300 Prepaid Subscriptions` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 1.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1300 600.00
     DR 2210 60.00
     CR 1000 660.00
@@ -170,6 +182,9 @@ MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
   STEP 1.5 "First Bulk Inventory Purchase (On Credit)" on 2026-07-10
     description: "Bulk lot of sneakers & hoodies on 30-day supplier credit (inc. GST)"
     concept: "Unsold sneakers sit on the Balance Sheet as Merchandise Inventory (Asset)—not an expense until sold. Buying on 30-day terms credits Accounts Payable (Liability) instead of Cash."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **First Bulk Inventory Purchase (On Credit)** (2026-07-10)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1200 Merchandise Inventory` + `2210 GST Paid (Clearing)` / **CR** `2000 Accounts Payable` — then click **Post Journal Entry** (or click **Auto-Post Step 1.5 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1200 6000.00
     DR 2210 600.00
     CR 2000 6600.00
@@ -180,6 +195,9 @@ MONTH 2 "The First Drop, Shipping Supplies & Early Payment Discount" (Aug 2026) 
   STEP 2.1 "Packaging & Shipping Consumables" on 2026-08-02
     description: "Shipping boxes, bubble wrap, and tamper-evident tags (inc. GST)"
     concept: "Low-cost consumables used up right away are expensed immediately (Debit Packaging & Shipping Expense $300 + Debit GST Paid $30, Credit Cash at Bank $330)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Packaging & Shipping Consumables** (2026-08-02)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `5100 Packaging & Shipping Expense` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 2.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5100 300.00
     DR 2210 30.00
     CR 1000 330.00
@@ -187,6 +205,9 @@ MONTH 2 "The First Drop, Shipping Supplies & Early Payment Discount" (Aug 2026) 
   STEP 2.2 "First Online Drop Sales" on 2026-08-12
     description: "First online drop — 12 sneakers & 6 hoodies via Stripe (inc. GST)"
     concept: "Always record GROSS revenue ($5,000) and Stripe fees ($100) separately—never net them together! GST Collected ($500) is a Liability held for the ATO, while GST on Stripe's fee ($10) is a GST Paid credit."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **First Online Drop Sales** (2026-08-12)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 5 balanced lines — **DR** `1000 Cash at Bank` + `5150 Merchant Fees` + `2210 GST Paid (Clearing)` / **CR** `4000 Sales Revenue` + `2200 GST Collected` — then click **Post Journal Entry** (or click **Auto-Post Step 2.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 5390.00
     DR 5150 100.00
     DR 2210 10.00
@@ -196,12 +217,18 @@ MONTH 2 "The First Drop, Shipping Supplies & Early Payment Discount" (Aug 2026) 
   STEP 2.3 "Cost of Goods Sold (Specific ID)" on 2026-08-12
     description: "COGS for first online drop (12 sneakers & 6 hoodies)"
     concept: "The Matching Principle: the exact moment sneakers leave the shelf, move their cost ($2,900) out of Merchandise Inventory (Credit) and into Cost of Goods Sold (Debit) to reveal true Gross Profit."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Cost of Goods Sold (Specific ID)** (2026-08-12)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5000 Cost of Goods Sold` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 2.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5000 2900.00
     CR 1200 2900.00
 
   STEP 2.4 "Settling Wholesaler Invoice + Discount" on 2026-08-20
     description: "Early settlement of wholesaler bill with $150 prompt-payment discount"
     concept: "Paying off the full $6,600 Accounts Payable (Debit) with only $6,450 Cash (Credit) leaves a $150 gain—credited to Purchase Discounts Received."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Settling Wholesaler Invoice + Discount** (2026-08-20)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `2000 Accounts Payable` / **CR** `1000 Cash at Bank` + `4200 Purchase Discounts Received` — then click **Post Journal Entry** (or click **Auto-Post Step 2.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 2000 6600.00
     CR 1000 6450.00
     CR 4200 150.00
@@ -212,6 +239,9 @@ MONTH 3 "Importing Grail Pieces & First Quarter Adjustments" (Sep 2026) quarter=
   STEP 3.1 "International Import (Landed Cost + Import GST)" on 2026-09-08
     description: "Japanese streetwear tees ($3,000) + DHL freight ($300) + Import GST"
     concept: "Under AASB 102 / GAAP, inbound freight required to get stock to your door is capitalized into Merchandise Inventory (\"Landed Cost\" = $3,300), not expensed immediately."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **International Import (Landed Cost + Import GST)** (2026-09-08)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1200 Merchandise Inventory` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 3.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1200 3300.00
     DR 2210 330.00
     CR 1000 3630.00
@@ -219,18 +249,27 @@ MONTH 3 "Importing Grail Pieces & First Quarter Adjustments" (Sep 2026) quarter=
   STEP 3.2 "Q1 Equipment Depreciation" on 2026-09-30
     description: "Q1 depreciation on studio & authentication equipment (3 months)"
     concept: "Depreciation spreads the cost of equipment over its useful life without touching Cash. Credit the Contra-Asset \"Accumulated Depreciation - Equipment\" so original cost ($2,000) stays visible."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Q1 Equipment Depreciation** (2026-09-30)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5600 Depreciation Expense` / **CR** `1590 Accumulated Depreciation - Equipment` — then click **Post Journal Entry** (or click **Auto-Post Step 3.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5600 125.00
     CR 1590 125.00
 
   STEP 3.3 "Amortize 3 Months Prepaid Shopify" on 2026-09-30
     description: "Q1 adjusting entry — recognize 3 months of prepaid Shopify plan"
     concept: "Three months of the 12-month Shopify plan have now been consumed. Move $150 from Prepaid Subscriptions (Credit) into Software & Subscriptions Expense (Debit)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Amortize 3 Months Prepaid Shopify** (2026-09-30)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5300 Software & Subscriptions Expense` / **CR** `1300 Prepaid Subscriptions` — then click **Post Journal Entry** (or click **Auto-Post Step 3.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5300 150.00
     CR 1300 150.00
 
   STEP 3.4 "Quarterly Loan Payment" on 2026-09-30
     description: "Q1 startup loan repayment ($600 principal + $100 interest)"
     concept: "Loan repayments always split into two parts: Principal ($600) reduces Loan Payable on the Balance Sheet, while only Interest ($100) is an expense on the Income Statement."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Quarterly Loan Payment** (2026-09-30)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `2500 Loan Payable - Startup Loan` + `5800 Interest Expense` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 3.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 2500 600.00
     DR 5800 100.00
     CR 1000 700.00
@@ -238,6 +277,9 @@ MONTH 3 "Importing Grail Pieces & First Quarter Adjustments" (Sep 2026) quarter=
   STEP 3.5 "Q1 BAS / GST Refund" on 2026-09-30
     description: "Q1 BAS settlement — $400 net GST refund received from ATO"
     concept: "At quarter-end, Matthew clears $500 of GST Collected (Debit) against $900 of GST Paid (Credit). Because he paid more GST than he collected, the ATO refunds the $400 difference straight into Cash at Bank (Debit)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Q1 BAS / GST Refund** (2026-09-30)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `2200 GST Collected` + `1000 Cash at Bank` / **CR** `2210 GST Paid (Clearing)` — then click **Post Journal Entry** (or click **Auto-Post Step 3.5 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 2200 500.00
     DR 1000 400.00
     CR 2210 900.00
@@ -248,18 +290,27 @@ MONTH 4 "Hiccup #1 — Counterfeit Trap & Box Damage" (Oct 2026) quarter=2
   STEP 4.1 "Buying Inventory from Private Seller" on 2026-10-05
     description: "Cash purchase of rare sneakers from private seller (no GST)"
     concept: "Private individuals are not GST-registered, so there is no GST Paid line—the full $800 goes into Merchandise Inventory (Debit) from Cash at Bank (Credit)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Buying Inventory from Private Seller** (2026-10-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1200 Merchandise Inventory` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 4.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1200 800.00
     CR 1000 800.00
 
   STEP 4.2 "Writing Off Counterfeit Stock" on 2026-10-06
     description: "Total write-off of counterfeit sneakers detected under UV light"
     concept: "Fake sneakers cannot legally be sold and have $0 value. Keeping them in Inventory would overstate Assets, so Matthew writes them off immediately to Inventory Loss / Fraud Expense (Debit)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Writing Off Counterfeit Stock** (2026-10-06)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5050 Inventory Loss / Fraud Expense` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 4.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5050 800.00
     CR 1200 800.00
 
   STEP 4.3 "Box Damage Write-Down" on 2026-10-14
     description: "LCNRV write-down for 3 water-damaged Nike sneaker boxes"
     concept: "Under Lower of Cost or Net Realizable Value (LCNRV), if damaged packaging cuts resale value by $250, you must reduce Merchandise Inventory (Credit) and recognize Inventory Write-Down Expense (Debit) now."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Box Damage Write-Down** (2026-10-14)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5060 Inventory Write-Down Expense` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 4.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5060 250.00
     CR 1200 250.00
 
@@ -269,6 +320,9 @@ MONTH 5 "Paid Advertising, Viral Drop & Owner’s Drawings" (Nov 2026) quarter=2
   STEP 5.1 "Instagram & TikTok Paid Ads" on 2026-11-04
     description: "Paid social media ad campaign (inc. GST)"
     concept: "Advertising is expensed as incurred ($1,000 ex-GST) because you cannot guarantee future sales from an ad spend, with $100 GST Paid claimable on the next BAS."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Instagram & TikTok Paid Ads** (2026-11-04)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `5200 Advertising & Marketing Expense` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 5.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5200 1000.00
     DR 2210 100.00
     CR 1000 1100.00
@@ -276,6 +330,9 @@ MONTH 5 "Paid Advertising, Viral Drop & Owner’s Drawings" (Nov 2026) quarter=2
   STEP 5.2 "Viral Drop Revenue" on 2026-11-18
     description: "Viral drop online sales via Stripe ($9,900 gross inc. GST)"
     concept: "Again, record gross Sales Revenue ($9,000) and GST Collected ($900) separately from Stripe's $180 fee (+ $18 GST), with $9,702 net cash hitting the bank."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Viral Drop Revenue** (2026-11-18)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 5 balanced lines — **DR** `1000 Cash at Bank` + `5150 Merchant Fees` + `2210 GST Paid (Clearing)` / **CR** `4000 Sales Revenue` + `2200 GST Collected` — then click **Post Journal Entry** (or click **Auto-Post Step 5.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 9702.00
     DR 5150 180.00
     DR 2210 18.00
@@ -285,12 +342,18 @@ MONTH 5 "Paid Advertising, Viral Drop & Owner’s Drawings" (Nov 2026) quarter=2
   STEP 5.3 "Viral Drop COGS" on 2026-11-18
     description: "Cost of Goods Sold for viral drop"
     concept: "Transferring $4,600 from Merchandise Inventory to COGS matches the stock cost directly against the $9,000 viral drop revenue ($4,400 Gross Profit on the drop!)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Viral Drop COGS** (2026-11-18)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5000 Cost of Goods Sold` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 5.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5000 4600.00
     CR 1200 4600.00
 
   STEP 5.4 "Owner's Drawings" on 2026-11-25
     description: "Owner's personal cash withdrawal (Drawings)"
     concept: "Sole traders taking money for personal spending do NOT record a wage expense. Debit Owner's Drawings (Contra-Equity)—it reduces Cash and Equity without lowering business Net Profit."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Owner's Drawings** (2026-11-25)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `3100 Owner's Drawings` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 5.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 3100 1500.00
     CR 1000 1500.00
 
@@ -300,6 +363,9 @@ MONTH 6 "Sneaker Convention Booth & Consignment Sales" (Dec 2026) quarter=2
   STEP 6.1 "Convention Booth Fee" on 2026-12-03
     description: "Sneakerland convention exhibitor booth rental (inc. GST)"
     concept: "Event fees are operating expenses incurred in the month of the convention ($500 ex-GST + $50 GST Paid)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Convention Booth Fee** (2026-12-03)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `5250 Event & Booth Fees Expense` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 6.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5250 500.00
     DR 2210 50.00
     CR 1000 550.00
@@ -307,12 +373,18 @@ MONTH 6 "Sneaker Convention Booth & Consignment Sales" (Dec 2026) quarter=2
   STEP 6.2 "Event Cash Float" on 2026-12-05
     description: "Withdrew $500 cash float for Sneakerland convention"
     concept: "Moving cash from the bank to a cash box is an Asset-to-Asset transfer (Debit Cash on Hand - Float, Credit Cash at Bank). Total Cash doesn't change!"
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Event Cash Float** (2026-12-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1010 Cash on Hand (Float)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 6.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1010 500.00
     CR 1000 500.00
 
   STEP 6.3 "Consignment Sale (Agency Accounting)" on 2026-12-06
     description: "Sold collector Off-White Jordans on 20% consignment ($3,300)"
     concept: "Mazo Resells never owned these sneakers—Matthew is an agent! Only his $600 commission (+ $60 GST) is Revenue; the $2,640 belonging to the collector is credited to Consignor Payable (Liability)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Consignment Sale (Agency Accounting)** (2026-12-06)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 4 balanced lines — **DR** `1000 Cash at Bank` / **CR** `4100 Consignment Commission Revenue` + `2200 GST Collected` + `2050 Consignor Payable` — then click **Post Journal Entry** (or click **Auto-Post Step 6.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 3300.00
     CR 4100 600.00
     CR 2200 60.00
@@ -321,12 +393,18 @@ MONTH 6 "Sneaker Convention Booth & Consignment Sales" (Dec 2026) quarter=2
   STEP 6.4 "Paying Out the Consignor" on 2026-12-08
     description: "Transferred consignment proceeds to sneaker collector"
     concept: "Paying the collector clears the Consignor Payable liability (Debit $2,640) and reduces Cash at Bank (Credit $2,640), with zero impact on Profit & Loss."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Paying Out the Consignor** (2026-12-08)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `2050 Consignor Payable` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 6.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 2050 2640.00
     CR 1000 2640.00
 
   STEP 6.5 "Returning Float to Bank" on 2026-12-09
     description: "Re-deposited $500 convention cash float into bank account"
     concept: "Reversing the float transfer brings Cash on Hand (Float) back to $0.00 and restores $500 to Cash at Bank."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Returning Float to Bank** (2026-12-09)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1000 Cash at Bank` / **CR** `1010 Cash on Hand (Float)` — then click **Post Journal Entry** (or click **Auto-Post Step 6.5 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 500.00
     CR 1010 500.00
 
@@ -336,6 +414,9 @@ MONTH 7 "Hiccup #2 — B2B Wardrobe Invoice & Bad Debt" (Jan 2027) quarter=3
   STEP 7.1 "B2B Wardrobe Sale on Invoice" on 2027-01-05
     description: "Vintage hoodies sold on 14-day invoice to production company (inc. GST)"
     concept: "Under accrual accounting, revenue is earned when goods are delivered—even before cash arrives! Debit Accounts Receivable (Asset) for the $2,200 owed."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **B2B Wardrobe Sale on Invoice** (2027-01-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1150 Accounts Receivable` / **CR** `4000 Sales Revenue` + `2200 GST Collected` — then click **Post Journal Entry** (or click **Auto-Post Step 7.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1150 2200.00
     CR 4000 2000.00
     CR 2200 200.00
@@ -343,12 +424,18 @@ MONTH 7 "Hiccup #2 — B2B Wardrobe Invoice & Bad Debt" (Jan 2027) quarter=3
   STEP 7.2 "B2B COGS" on 2027-01-05
     description: "Cost of Goods Sold for B2B vintage hoodie order"
     concept: "Just like online sales, the $1,050 cost of the delivered hoodies moves from Merchandise Inventory (Credit) to Cost of Goods Sold (Debit)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **B2B COGS** (2027-01-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5000 Cost of Goods Sold` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 7.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5000 1050.00
     CR 1200 1050.00
 
   STEP 7.3 "Writing Off Bankrupt Client (Bad Debt)" on 2027-01-24
     description: "Bad debt write-off for insolvent production company invoice"
     concept: "When a customer goes bankrupt and won't pay, remove the uncollectible $2,200 from Accounts Receivable (Credit), recognize $2,000 Bad Debt Expense (Debit), and reverse the $200 GST Collected (Debit) so Matthew doesn't owe tax on money he never received."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Writing Off Bankrupt Client (Bad Debt)** (2027-01-24)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `5700 Bad Debt Expense` + `2200 GST Collected` / **CR** `1150 Accounts Receivable` — then click **Post Journal Entry** (or click **Auto-Post Step 7.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5700 2000.00
     DR 2200 200.00
     CR 1150 2200.00
@@ -356,6 +443,9 @@ MONTH 7 "Hiccup #2 — B2B Wardrobe Invoice & Bad Debt" (Jan 2027) quarter=3
   STEP 7.4 "Lost Credit Card Chargeback" on 2027-01-28
     description: "Lost buyer chargeback dispute ($330 inc. GST)"
     concept: "Rather than erasing the original sale, debit the Contra-Revenue account \"Sales Returns & Chargebacks\" ($300) + reverse $30 GST Collected so management can track chargeback rates."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Lost Credit Card Chargeback** (2027-01-28)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `4900 Sales Returns & Chargebacks` + `2200 GST Collected` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 7.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 4900 300.00
     DR 2200 30.00
     CR 1000 330.00
@@ -366,6 +456,9 @@ MONTH 8 "VIP Pre-Orders & Heavy Restocking" (Feb 2027) quarter=3
   STEP 8.1 "Collecting Pre-Order Deposits" on 2027-02-04
     description: "VIP sneaker pre-order upfront deposits ($4,400 inc. GST)"
     concept: "Cash arrived, but the sneakers haven't been delivered yet! Credit Unearned Pre-Order Revenue (Liability)—Matthew owes customers either the shoes or their money back."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Collecting Pre-Order Deposits** (2027-02-04)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1000 Cash at Bank` / **CR** `2100 Unearned Pre-Order Revenue` + `2200 GST Collected` — then click **Post Journal Entry** (or click **Auto-Post Step 8.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 4400.00
     CR 2100 4000.00
     CR 2200 400.00
@@ -373,6 +466,9 @@ MONTH 8 "VIP Pre-Orders & Heavy Restocking" (Feb 2027) quarter=3
   STEP 8.2 "Cash Inventory Restock" on 2027-02-10
     description: "Cash restock of sneakers & streetwear ($7,700 inc. GST)"
     concept: "Buying $7,000 ex-GST of fresh stock shifts Cash (Credit) into Merchandise Inventory (Debit) + $700 GST Paid."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Cash Inventory Restock** (2027-02-10)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1200 Merchandise Inventory` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 8.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1200 7000.00
     DR 2210 700.00
     CR 1000 7700.00
@@ -380,12 +476,18 @@ MONTH 8 "VIP Pre-Orders & Heavy Restocking" (Feb 2027) quarter=3
   STEP 8.3 "Fulfilling Pre-Orders (Revenue Recognition)" on 2027-02-20
     description: "Shipped VIP pre-orders — converting Unearned Revenue to Sales Revenue"
     concept: "Once the shoes ship, the obligation is fulfilled! Debit Unearned Pre-Order Revenue (clearing the Liability) and Credit Sales Revenue ($4,000). Notice zero cash moved today."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Fulfilling Pre-Orders (Revenue Recognition)** (2027-02-20)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `2100 Unearned Pre-Order Revenue` / **CR** `4000 Sales Revenue` — then click **Post Journal Entry** (or click **Auto-Post Step 8.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 2100 4000.00
     CR 4000 4000.00
 
   STEP 8.4 "Fulfilling Pre-Orders (COGS)" on 2027-02-20
     description: "Cost of Goods Sold for fulfilled VIP pre-orders"
     concept: "Match the $2,400 inventory cost against the newly recognized $4,000 pre-order sales revenue."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Fulfilling Pre-Orders (COGS)** (2027-02-20)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5000 Cost of Goods Sold` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 8.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5000 2400.00
     CR 1200 2400.00
 
@@ -395,6 +497,9 @@ MONTH 9 "Growth Milestone — Hiring First Staff Member!" (Mar 2027) quarter=3
   STEP 9.1 "Workers' Compensation Insurance" on 2027-03-01
     description: "Mandatory Workers' Comp insurance policy for hiring staff (inc. GST)"
     concept: "Hiring employees in Australia requires Workers' Comp coverage ($600 ex-GST expense + $60 GST Paid)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Workers' Compensation Insurance** (2027-03-01)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `5430 Workers' Comp Insurance Expense` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 9.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5430 600.00
     DR 2210 60.00
     CR 1000 660.00
@@ -402,6 +507,9 @@ MONTH 9 "Growth Milestone — Hiring First Staff Member!" (Mar 2027) quarter=3
   STEP 9.2 "First Payroll Run" on 2027-03-15
     description: "First payroll for Chloe ($1,600 gross, $240 PAYG, $184 Super at 11.5%)"
     concept: "Payroll splits into Gross Wages ($1,600) + Employer Super ($184) as Expenses. Chloe receives $1,360 net Cash, while $240 PAYG tax and $184 Super sit in Payable Liabilities until remitted."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **First Payroll Run** (2027-03-15)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 5 balanced lines — **DR** `5400 Wages & Salaries Expense` + `5410 Superannuation Expense` / **CR** `1000 Cash at Bank` + `2300 PAYG Withholding Payable` + `2310 Superannuation Payable` — then click **Post Journal Entry** (or click **Auto-Post Step 9.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5400 1600.00
     DR 5410 184.00
     CR 1000 1360.00
@@ -411,12 +519,18 @@ MONTH 9 "Growth Milestone — Hiring First Staff Member!" (Mar 2027) quarter=3
   STEP 9.3 "Accruing Employee Annual Leave" on 2027-03-31
     description: "Monthly accrual of permanent part-time annual leave entitlement"
     concept: "Permanent staff earn paid leave every shift they work. Accruing Annual Leave Expense ($120) and Provision for Annual Leave (Liability) prevents a surprise cash hit when Chloe takes a holiday."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Accruing Employee Annual Leave** (2027-03-31)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5420 Annual Leave Expense` / **CR** `2320 Provision for Annual Leave` — then click **Post Journal Entry** (or click **Auto-Post Step 9.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5420 120.00
     CR 2320 120.00
 
   STEP 9.4 "Remitting PAYG & Superannuation" on 2027-03-31
     description: "Remitted PAYG withholding to ATO and Superannuation to super fund"
     concept: "Paying the ATO and Chloe's super fund clears both Payable Liabilities (Debits) from Cash at Bank (Credit)—the expense was already recorded on payday!"
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Remitting PAYG & Superannuation** (2027-03-31)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `2300 PAYG Withholding Payable` + `2310 Superannuation Payable` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 9.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 2300 240.00
     DR 2310 184.00
     CR 1000 424.00
@@ -427,6 +541,9 @@ MONTH 10 "Equipment Upgrade, Asset Disposal Loss & Trademark" (Apr 2027) quarter
   STEP 10.1 "Selling Starter Camera at a Loss" on 2027-04-06
     description: "Disposed of starter camera setup ($1,000 cost, $250 accum. depr.) for $550 inc. GST"
     concept: "Book Value was $750 ($1,000 cost − $250 accumulated depreciation), but Matthew sold it for $500 ex-GST (+ $50 GST Collected). Removing both the Asset and its Accumulated Depreciation reveals the $250 Loss on Disposal."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Selling Starter Camera at a Loss** (2027-04-06)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 5 balanced lines — **DR** `1000 Cash at Bank` + `1590 Accumulated Depreciation - Equipment` + `5900 Loss on Disposal of Asset` / **CR** `1500 Store & Studio Equipment` + `2200 GST Collected` — then click **Post Journal Entry** (or click **Auto-Post Step 10.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 550.00
     DR 1590 250.00
     DR 5900 250.00
@@ -436,6 +553,9 @@ MONTH 10 "Equipment Upgrade, Asset Disposal Loss & Trademark" (Apr 2027) quarter
   STEP 10.2 "Purchasing Pro 360° Studio Rig" on 2027-04-08
     description: "Purchased pro 360° product spinner & studio lighting rig (inc. GST)"
     concept: "Capitalize the new $2,500 ex-GST studio rig into Store & Studio Equipment (Asset) + $250 GST Paid."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Purchasing Pro 360° Studio Rig** (2027-04-08)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1500 Store & Studio Equipment` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 10.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1500 2500.00
     DR 2210 250.00
     CR 1000 2750.00
@@ -443,6 +563,9 @@ MONTH 10 "Equipment Upgrade, Asset Disposal Loss & Trademark" (Apr 2027) quarter
   STEP 10.3 "Registering Business Trademark" on 2027-04-15
     description: "IP Australia trademark registration for \"Mazo Resells\" (inc. GST)"
     concept: "A registered brand trademark provides multi-year legal protection, so it is recorded on the Balance Sheet as an Intangible Asset ($1,500 ex-GST) rather than an immediate expense."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Registering Business Trademark** (2027-04-15)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1600 Intangible Assets - Trademarks` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 10.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1600 1500.00
     DR 2210 150.00
     CR 1000 1650.00
@@ -453,6 +576,9 @@ MONTH 11 "Signing the Lease for the First Retail Store!" (May 2027) quarter=4
   STEP 11.1 "Retail Lease Security Bond & First Month Rent" on 2027-05-01
     description: "Refundable $4,500 retail bond (no GST) + first month rent ($3,300 inc. GST)"
     concept: "A refundable security bond is NOT an expense—you get it back when the lease ends, so it is an Asset (Rental Security Bond, no GST). Only the $3,000 ex-GST monthly rent hits Store Rent Expense."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Retail Lease Security Bond & First Month Rent** (2027-05-01)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 4 balanced lines — **DR** `1400 Rental Security Bond` + `5500 Store Rent Expense` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 11.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1400 4500.00
     DR 5500 3000.00
     DR 2210 300.00
@@ -461,12 +587,18 @@ MONTH 11 "Signing the Lease for the First Retail Store!" (May 2027) quarter=4
   STEP 11.2 "Store Fit-Out Loan" on 2027-05-05
     description: "Business loan drawn to fund retail boutique fit-out"
     concept: "Financing the store build-out increases Cash at Bank (Debit $15,000) and creates a long-term Liability (Credit Loan Payable - Store Fit-Out $15,000)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Store Fit-Out Loan** (2027-05-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1000 Cash at Bank` / **CR** `2510 Loan Payable - Store Fit-Out` — then click **Post Journal Entry** (or click **Auto-Post Step 11.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1000 15000.00
     CR 2510 15000.00
 
   STEP 11.3 "Leasehold Improvements (Shop Fit-Out)" on 2027-05-15
     description: "Custom acrylic sneaker walls & glass display counters (inc. GST)"
     concept: "Permanent fixtures built into a leased store are capitalized as Leasehold Improvements ($15,000 Asset) and depreciated over the lease term—not expensed all in one month!"
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Leasehold Improvements (Shop Fit-Out)** (2027-05-15)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `1550 Leasehold Improvements` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 11.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1550 15000.00
     DR 2210 1500.00
     CR 1000 16500.00
@@ -477,6 +609,9 @@ MONTH 12 "Grand Store Opening & Year-End Closing" (Jun 2027) quarter=4
   STEP 12.1 "Grand Opening Marketing Blitz" on 2027-06-02
     description: "Flagship boutique launch advertising campaign (inc. GST)"
     concept: "Local launch ads are expensed immediately ($1,500 Advertising & Marketing Expense + $150 GST Paid)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Grand Opening Marketing Blitz** (2027-06-02)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 3 balanced lines — **DR** `5200 Advertising & Marketing Expense` + `2210 GST Paid (Clearing)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 12.1 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5200 1500.00
     DR 2210 150.00
     CR 1000 1650.00
@@ -484,12 +619,18 @@ MONTH 12 "Grand Store Opening & Year-End Closing" (Jun 2027) quarter=4
   STEP 12.2 "Retail Register Cash Float" on 2027-06-05
     description: "Cash register opening float for flagship store"
     concept: "Funding the retail till moves $600 from Cash at Bank (Credit) into Cash on Hand - Float (Debit)."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Retail Register Cash Float** (2027-06-05)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `1010 Cash on Hand (Float)` / **CR** `1000 Cash at Bank` — then click **Post Journal Entry** (or click **Auto-Post Step 12.2 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1010 600.00
     CR 1000 600.00
 
   STEP 12.3 "Grand Opening Week Sales (Cash + EFTPOS)" on 2027-06-14
     description: "Grand opening week sales — $3,300 cash + $9,900 EFTPOS less terminal fees (inc. GST)"
     concept: "A real retail week blends cash till receipts ($3,300), EFTPOS bank deposits ($9,735 net of $150 fee + $15 GST), gross Sales Revenue ($12,000), and GST Collected ($1,200)—all balanced to the cent!"
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Grand Opening Week Sales (Cash + EFTPOS)** (2027-06-14)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 6 balanced lines — **DR** `1010 Cash on Hand (Float)` + `1000 Cash at Bank` + `5150 Merchant Fees` + `2210 GST Paid (Clearing)` / **CR** `4000 Sales Revenue` + `2200 GST Collected` — then click **Post Journal Entry** (or click **Auto-Post Step 12.3 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 1010 3300.00
     DR 1000 9735.00
     DR 5150 150.00
@@ -500,12 +641,18 @@ MONTH 12 "Grand Store Opening & Year-End Closing" (Jun 2027) quarter=4
   STEP 12.4 "Grand Opening COGS" on 2027-06-14
     description: "Cost of Goods Sold for grand opening week sales"
     concept: "Moving $6,200 out of Merchandise Inventory into Cost of Goods Sold reveals a strong $5,800 Gross Profit for opening week."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Grand Opening COGS** (2027-06-14)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 2 balanced lines — **DR** `5000 Cost of Goods Sold` / **CR** `1200 Merchandise Inventory` — then click **Post Journal Entry** (or click **Auto-Post Step 12.4 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5000 6200.00
     CR 1200 6200.00
 
   STEP 12.5 "Expanded Retail Payroll (Chloe + Casual Liam)" on 2027-06-28
     description: "June retail payroll ($3,200 gross, $480 PAYG, $368 Super at 11.5%)"
     concept: "With two staff on the books, payroll scales seamlessly: $3,200 Wages + $368 Super Expense, $2,720 net Cash paid, and $480 PAYG + $368 Super held in Liabilities."
+    instruction: "Open the **Transactions** tab and select **General Journal** mode on the right for **Expanded Retail Payroll (Chloe + Casual Liam)** (2027-06-28)." -> "[data-mode=\"custom\"]"
+    instruction: "Record the 5 balanced lines — **DR** `5400 Wages & Salaries Expense` + `5410 Superannuation Expense` / **CR** `1000 Cash at Bank` + `2300 PAYG Withholding Payable` + `2310 Superannuation Payable` — then click **Post Journal Entry** (or click **Auto-Post Step 12.5 →** below)." -> "#custom-form button[type=\"submit\"]"
+    instruction: "Confirm the accounting equation & affected balances updated, then continue to the next step!" -> none
     DR 5400 3200.00
     DR 5410 368.00
     CR 1000 2720.00
@@ -515,6 +662,9 @@ MONTH 12 "Grand Store Opening & Year-End Closing" (Jun 2027) quarter=4
   STEP 12.6 "Year-End Closing Summary" on 2027-06-30 year_end_close
     description: "FY2026–27 Year-End Closing Entry — Mazo Resells (Year 1)"
     concept: "At 30 June, all temporary Income, Expense, and Owner's Drawings accounts reset to $0.00 and roll their net profit into Retained Earnings on the Balance Sheet—preparing Mazo Resells for Year 2!"
+    instruction: "Click the **Operations** tab on the right to review Fiscal Periods and Year-End Close." -> "[data-tab=\"operations\"]"
+    instruction: "Click **Run Year-End Close →** below to transfer Year 1 Revenue, Expenses, and Drawings into Retained Earnings." -> none
+    instruction: "Open **Reports** on the right to inspect Matthew's closed Balance Sheet and Profit & Loss!" -> "[data-tab=\"reports\"]"
 
 QUIZ Q1 after MONTH 3 badge "Q1 Mastered"
   topic: "GST & Capitalized Costs"

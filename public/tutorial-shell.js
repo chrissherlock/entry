@@ -1556,12 +1556,28 @@ async function refreshAuthAndTutorial() {
               You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Use the <strong>New Bookkeeping System Wizard</strong> in the right pane to create Matthew's isolated database:
             </p>
           </div>
-          <ol class="tut-setup-checklist">
-            <li><strong>Step 1 (System Details &amp; Master Admin):</strong> Enter <strong>Name:</strong> <code>Tutorial: Mazo Resells (Year 1)</code> (or <code>Mazo Resells</code>), <strong>Currency:</strong> <code>AUD</code>, <strong>Method:</strong> <code>Accrual</code>, <strong>Fiscal Year:</strong> <code>2026-07-01</code> to <code>2027-06-30</code>, and set up <strong>Matthew Sherlock</strong> (<code>matthew</code>) as the <strong>Master System Administrator (Admin Duties)</strong> with an Admin Duty password <em>(this does NOT change your Catalog Admin password)</em>. Then click <strong>Next: Chart of Accounts &rarr;</strong>.</li>
-            <li><strong>Step 2 (Chart of Accounts):</strong> Leave the starter accounts as-is (we'll load all 44 Australian accounts in Step 0.5) and click <strong>Next: Opening Balances &rarr;</strong>.</li>
-            <li><strong>Step 3 (Opening Balances):</strong> Leave all opening balances at <code>$0.00</code> (Matthew starts fresh on 1 July!) and click <strong>Next: Review &amp; Create &rarr;</strong>.</li>
-            <li><strong>Step 4 (Review &amp; Create):</strong> Click <strong>Create Bookkeeping System</strong> in the right pane — this tutorial will automatically advance to Step 0.3!</li>
-          </ol>
+          ${renderInteractiveSubSteps('catalog-0.2', [
+            {
+              text: '**Step 1 (System Details):** Enter **Name:** `Tutorial: Mazo Resells (Year 1)`, **Currency:** `AUD`, **Method:** `Accrual`, **Fiscal Year:** `2026-07-01` to `2027-06-30`.',
+              target: '#wiz-name',
+            },
+            {
+              text: '**Step 1 (Master System Admin):** Set up **Matthew Sherlock** (`matthew`) under **Master System Administrator (Admin Duties)** with an 8+ char Admin Duty password, then click **Next: Chart of Accounts →**.',
+              target: '[data-next-step="2"]',
+            },
+            {
+              text: '**Step 2 (Chart of Accounts):** Leave the starter accounts as-is (we load all 44 AU accounts in Step 0.5) and click **Next: Opening Balances →**.',
+              target: '[data-next-step="3"]',
+            },
+            {
+              text: '**Step 3 (Opening Balances):** Leave all opening balances at `$0.00` (Matthew starts fresh on 1 July!) and click **Next: Review & Create →**.',
+              target: '[data-next-step="4"]',
+            },
+            {
+              text: '**Step 4 (Review & Create):** Click **Create Bookkeeping System** in the right pane — this tutorial will automatically advance to Step 0.3!',
+              target: '#wiz-create-btn',
+            },
+          ])}
           <div id="tut-catalog-check-err" class="tut-validation-box hidden" role="alert" style="margin-bottom: 12px;"></div>
           <div class="actions" style="flex-wrap: wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="tut-check-created-btn">
@@ -1635,6 +1651,7 @@ async function refreshAuthAndTutorial() {
             showToast(err.message, 'err');
           }
         });
+        syncTutorialSpotlight();
         return;
       }
 
@@ -1654,11 +1671,20 @@ async function refreshAuthAndTutorial() {
             Great! Your isolated database <strong>${escapeHtml(existingMazo.name)}</strong> is created and listed in Catalog Admin. Because the Catalog Administrator only manages databases (and cannot post transactions inside a business), you now need to <strong>sign out of Catalog Admin</strong> and sign into <strong>${escapeHtml(existingMazo.name)}</strong>.
           </p>
         </div>
-        <ol class="tut-setup-checklist">
-          <li>Click <strong>Sign Out</strong> in the top-right of the Catalog Admin console (or click the button below).</li>
-          <li>On the Sign In card, make sure the <strong>Bookkeeping System</strong> tab is selected, then choose <strong>${escapeHtml(existingMazo.name)}</strong> from the <strong>Bookkeeping System</strong> dropdown.</li>
-          <li>Enter the <strong>local System Admin username &amp; password</strong> you chose when creating Mazo Resells, and click <strong>Sign In to System</strong>!</li>
-        </ol>
+        ${renderInteractiveSubSteps('catalog-0.3', [
+          {
+            text: 'Click **Sign Out** in the top-right of the Catalog Admin console (or click **Sign Out of Catalog Admin →** below).',
+            target: '#sys-logout-btn',
+          },
+          {
+            text: `On the Sign In card, select the **Bookkeeping System** tab, choose **${existingMazo.name}**, and select **Admin Duty**.`,
+            target: '',
+          },
+          {
+            text: 'Enter the Master System Admin username (`matthew`) & Admin Duty password from Step 0.2, then click **Sign In as Admin**!',
+            target: '',
+          },
+        ])}
         <div class="actions" style="flex-wrap: wrap;">
           <button type="button" class="btn btn-primary btn-sm" id="tut-catalog-signout-btn">
             Sign Out of Catalog Admin &rarr;
@@ -1678,6 +1704,7 @@ async function refreshAuthAndTutorial() {
         }
       });
       document.getElementById('tut-check-signin-btn')?.addEventListener('click', () => refreshAuthAndTutorial());
+      syncTutorialSpotlight();
       return;
     }
 
@@ -1706,10 +1733,16 @@ async function refreshAuthAndTutorial() {
             You are currently signed into <strong>${escapeHtml(me.system.name)}</strong> (<code>${escapeHtml(me.system.dbFilename || '')}</code>). To keep your real books untouched, the Mazo Resells tutorial runs in its own separate SQLite database (<code>tutorial-mazo-resells.db</code>).
           </p>
         </div>
-        <ol class="tut-setup-checklist">
-          <li>Click <strong>Sign Out &amp; Switch</strong> below.</li>
-          <li>Click the <strong>Catalog Admin</strong> tab to create the Mazo Resells database (or stay on the <strong>Bookkeeping System</strong> tab and sign directly into <strong>Tutorial: Mazo Resells (Year 1)</strong> if it already exists).</li>
-        </ol>
+        ${renderInteractiveSubSteps('wrong-system', [
+          {
+            text: 'Click **Sign Out** in the top-right (or click **Sign Out & Switch to Catalog Admin →** below).',
+            target: '#logout-btn',
+          },
+          {
+            text: 'Sign into **Catalog Admin** to create the Mazo Resells database — or sign directly into **Tutorial: Mazo Resells (Year 1)** if it already exists.',
+            target: '',
+          },
+        ])}
         <div class="actions">
           <button type="button" class="btn btn-primary btn-sm" id="tut-signout-switch-btn">
             Sign Out &amp; Switch to Catalog Admin &rarr;
@@ -1725,6 +1758,7 @@ async function refreshAuthAndTutorial() {
           showToast(err.message, 'err');
         }
       });
+      syncTutorialSpotlight();
       return;
     }
     currentUser = me.user;
@@ -1834,7 +1868,11 @@ window.addEventListener('message', (event) => {
   if (msg.type === 'TUTORIAL_TARGET_CLICKED') {
     if (currentSubSteps.length > 0 && activeSubStepIndex < currentSubSteps.length - 1) {
       activeSubStepIndex += 1;
-      renderAll();
+      if (authMode === 'catalog' || authMode === 'wrong_system') {
+        refreshAuthAndTutorial();
+      } else {
+        renderAll();
+      }
     }
     return;
   }
@@ -1914,20 +1952,32 @@ els.stageCard?.addEventListener('click', async (e) => {
   const subJump = e.target.closest('[data-tut-substep-jump]');
   if (subJump) {
     activeSubStepIndex = Number(subJump.dataset.tutSubstepJump) || 0;
-    renderAll();
+    if (authMode === 'catalog' || authMode === 'wrong_system') {
+      await refreshAuthAndTutorial();
+    } else {
+      renderAll();
+    }
     return;
   }
   if (e.target.closest('[data-tut-substep-prev]')) {
     if (activeSubStepIndex > 0) {
       activeSubStepIndex -= 1;
-      renderAll();
+      if (authMode === 'catalog' || authMode === 'wrong_system') {
+        await refreshAuthAndTutorial();
+      } else {
+        renderAll();
+      }
     }
     return;
   }
   if (e.target.closest('[data-tut-substep-next]')) {
     if (activeSubStepIndex < currentSubSteps.length - 1) {
       activeSubStepIndex += 1;
-      renderAll();
+      if (authMode === 'catalog' || authMode === 'wrong_system') {
+        await refreshAuthAndTutorial();
+      } else {
+        renderAll();
+      }
     }
     return;
   }
