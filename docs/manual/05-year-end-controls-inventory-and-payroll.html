@@ -35,6 +35,7 @@
             <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">4. Suppliers (AP), Customers (AR) &amp; Assets</a>
             <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link active" aria-current="page">5. Year-End, Teams, Inventory &amp; Payroll</a>
             <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Interactive Tutorials &amp; DSL</a>
           </nav>
         </aside>
 
@@ -225,6 +226,89 @@ AUD 57.50</div>
         </div>
 
 <p>Paste a CSV from Xero, MYOB, Employment Hero, or a spreadsheet (<code>Employee, Gross, Employer Tax, Tax Withheld, Super</code>) and click <strong><code>+ Post Payroll Run</code></strong> — Entry posts the entire balanced multi-line payroll entry in one click!</p>
+
+<hr />
+
+<h2 id="5-4-environments-staged-promotions-and-cloning">5.4 System Environments (DEV &rarr; TEST &rarr; PROD), Staged Promotions &amp; De-Identified Cloning</h2>
+
+<p>When designing a Chart of Accounts, configuring new GST/VAT tax codes, tuning custom RBAC roles, or testing recurring journal templates, you should never experiment directly inside your live Production books. Because Entry isolates every bookkeeping system in its own SQLite database (<code>data/systems/&lt;slug&gt;.db</code>), it provides a full ERP-style <strong>Development &rarr; Testing (UAT) &rarr; Production</strong> change-management lifecycle inside <strong>Catalog Admin (<code>/systems</code>)</strong>.</p>
+
+<div class="flow-diagram" aria-label="DEV to TEST to PROD lifecycle flow">
+  <div class="flow-row">
+    <div class="flow-node">Production (PROD)<br />Live Books · Emerald Badge</div>
+    <span class="flow-arrow">&rarr;</span>
+    <div class="flow-node">Clone &amp; De-Identify<br />(or Structure-Only)</div>
+    <span class="flow-arrow">&rarr;</span>
+    <div class="flow-node">Development (DEV)<br />Blue/Cyan Sandbox</div>
+  </div>
+  <div class="flow-row">
+    <div class="flow-node">Development (DEV)<br />Package &amp; Sign (SHA-256 + HMAC)</div>
+    <span class="flow-arrow">&rarr;</span>
+    <div class="flow-node">Testing / UAT (TEST)<br />Dry-Run Diff · Auto-Backup · Verify ✓</div>
+    <span class="flow-arrow">&rarr;</span>
+    <div class="flow-node">Production (PROD)<br />Auto-Backup · Atomic Config Apply</div>
+  </div>
+</div>
+
+<h3 id="5-4-1-visual-environment-distinction">5.4.1 Visual Distinction &amp; Default Sign-In System</h3>
+
+<p>To prevent accidentally posting real accounting entries in a sandbox or running experiments in live books, Entry makes every environment tier visually unmistakable in both Light and Dark modes (WCAG 2.2 Level AAA &ge; 7:1 contrast):</p>
+
+<div class="table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr><th>Environment Tier</th><th>In-App Chrome</th><th>Sign-In Dropdown Group &amp; Colour</th><th>Intended Purpose</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Production (<code>PROD</code>)</strong></td><td>Clean, uncluttered interface with a subtle <strong>Emerald <code>PROD</code></strong> pill in the header.</td><td><strong>Production Systems</strong> (Emerald / neutral)</td><td>Live business books &amp; official financial reporting.</td></tr>
+      <tr><td><strong>Testing / UAT (<code>TEST</code>)</strong></td><td>Persistent <strong>Amber / Gold</strong> top banner (<code>TEST / UAT ENVIRONMENT</code>) + header pill.</td><td><strong>Testing Systems (UAT)</strong> (<code>[TEST]</code> prefix, Amber / Gold)</td><td>User Acceptance Testing &amp; verification sign-off before Production.</td></tr>
+      <tr><td><strong>Development (<code>DEV</code>)</strong></td><td>Persistent <strong>Blue / Cyan</strong> top banner (<code>DEVELOPMENT ENVIRONMENT</code>) + header pill.</td><td><strong>Development Systems</strong> (<code>[DEV]</code> prefix, Blue / Cyan)</td><td>Safe configuration work, CoA design, and testing with scrubbed data.</td></tr>
+      <tr><td><strong>Tutorial</strong></td><td>Persistent <strong>Purple</strong> top banner (<code>TUTORIAL SANDBOX</code>) + header pill.</td><td><strong>Tutorial Systems</strong> (<code>[Tutorial]</code> prefix, Purple)</td><td>Guided learning &amp; interactive tutorials (see <a href="appendix-tutorial-guide.html">Appendix A</a>).</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<ul>
+  <li><strong>Setting the Default Sign-In System:</strong> In <strong>Catalog Admin (<code>/systems</code>)</strong>, click <strong>Set Default</strong> on any active bookkeeping system. That system displays a <strong><code>★ Default</code></strong> badge and is automatically pre-selected in the Sign-In <strong>Bookkeeping System</strong> dropdown (if none is pinned, Entry falls back to the first active Production system).</li>
+  <li><strong>Choosing Environment on Creation:</strong> You can assign <code>PROD</code>, <code>TEST</code>, or <code>DEV</code> when creating a database in <strong>New System Wizard (<code>/systems/new</code>)</strong>, or change an existing system's environment at any time via the inline tier selector in <code>/systems</code>.</li>
+</ul>
+
+<h3 id="5-4-2-cloning-with-de-identification">5.4.2 Cloning Production for Development &amp; Testing (PII De-Identification)</h3>
+
+<p>In <strong>Catalog Admin (<code>/systems</code>)</strong>, click <strong><code>Clone…</code></strong> on any system (typically Production) to spin up a fresh <code>DEV</code> or <code>TEST</code> copy in one of two selectable modes:</p>
+
+<ol>
+  <li><strong>De-Identified Data Clone (Recommended for realistic testing):</strong> Copies the database and deterministically scrubs personally identifiable information (PII) and credentials while preserving <strong>100% of double-entry balance invariants</strong> so your Trial Balance, Financial Statements, GST/BAS, and reconciliations behave realistically:
+    <ul>
+      <li><strong>Contacts (Vendors &amp; Customers):</strong> Replaced with deterministic pseudonyms (<code>Vendor 001</code>, <code>Customer 001</code>), emails rewritten to <code>contact001@redacted.invalid</code>, and phone numbers, addresses, tax IDs, and notes cleared.</li>
+      <li><strong>Payroll Employees:</strong> Employee names in <code>payroll_lines</code> pseudonymised to <code>Employee 001</code>, <code>Employee 002</code>, etc.</li>
+      <li><strong>Users, Passwords &amp; Sessions:</strong> User names pseudonymised (<code>Sandbox User 001</code>), all active <code>sessions</code> wiped, and all user passwords replaced with the single sandbox password you specify in the Clone modal.</li>
+      <li><strong>Free-Text Scrubbing:</strong> Known contact/user names in journal descriptions, line memos, bills, invoices, purchase orders, credit memos, and receipt items are replaced with their pseudonyms, and email addresses / phone numbers are redacted.</li>
+      <li><strong>Binary Receipt &amp; PDF Attachments Stripped:</strong> Attachment records are deleted and the binary <code>attachments/</code> directory is <strong>never copied</strong> into DEV/TEST.</li>
+      <li><strong>Audit Trail Reset:</strong> Production audit logs are replaced with a single genesis record documenting the de-identified clone source and timestamp.</li>
+    </ul>
+  </li>
+  <li><strong>Structure-Only Clone:</strong> Copies only portable configuration (Chart of Accounts, Tax Settings &amp; Codes, Roles, Regional Settings, Departments, and Recurring Templates) into a clean, empty ledger with zero transactions, zero contacts, and zero attachments.</li>
+</ol>
+
+<h3 id="5-4-3-linked-pipelines-and-signed-change-packages">5.4.3 Linked Pipelines &amp; Signed Change Packages (<code>DEV &rarr; TEST &rarr; PROD</code>)</h3>
+
+<p>Open the <strong>Pipelines &amp; Promotions</strong> tab in <strong>Catalog Admin (<code>/systems</code>)</strong> to link a business's <code>DEV</code>, <code>TEST</code>, and <code>PROD</code> databases into a governed pipeline and promote configuration changes safely:</p>
+
+<ul>
+  <li><strong>Configuration-Only Portability:</strong> A <strong>Change Package</strong> snapshots <em>configuration only</em> — System Regional Settings, Chart of Accounts (matched by account <code>code</code>), Tax Settings &amp; Tax Codes, Custom Roles &amp; Permissions, Departments, and Recurring Templates. <strong>It never overwrites Production transactions or posted balances.</strong> Any target account removed from a newer package is safely <em>archived</em> rather than hard-deleted so historical ledger entries remain intact.</li>
+  <li><strong>Optional First Go-Live Opening Balances:</strong> When creating a Change Package, you may optionally tick <em>Include Opening Balances</em>. Entry enforces a strict guard: opening balances will only apply if the target ledger has <strong>zero non-opening posted transactions</strong>; otherwise they are automatically skipped with a warning.</li>
+  <li><strong>SHA-256 &amp; HMAC-SHA256 Signing + Portable JSON Export/Import:</strong> Every Change Package is fingerprinted with a canonical <code>SHA-256</code> checksum and signed with a catalog <code>HMAC-SHA256</code> key. You can export any package as a <code>.entrypkg.json</code> file and import it later — any tampering with the JSON payload is rejected immediately.</li>
+  <li><strong>Mandatory Staged Governance &amp; Automatic Backups:</strong>
+    <ol>
+      <li><strong>Create Signed Package</strong> from your <code>DEV</code> system (status: <code>Draft</code>).</li>
+      <li><strong>Dry-Run Diff Preview:</strong> Click <strong><code>Diff &amp; Promote…</code></strong> to inspect exact counts and lists of <em>Added</em>, <em>Modified</em>, and <em>Archived</em> items plus any warnings before touching the target database.</li>
+      <li><strong>Promote to <code>TEST</code>:</strong> Entry automatically writes a timestamped pre-promotion <code>.zip</code> backup snapshot into <code>data/backups/</code>, then applies the package atomically inside a SQLite transaction (status: <code>Applied to TEST</code>).</li>
+      <li><strong>Verify &amp; Sign Off in <code>TEST</code>:</strong> After confirming reports, tax codes, and workflows in <code>TEST</code>, click <strong><code>Verify in TEST ✓</code></strong> (status: <code>Verified in TEST ✓</code>). Attempting to promote to <code>PROD</code> before this sign-off is strictly blocked.</li>
+      <li><strong>Promote to <code>PROD</code>:</strong> Once verified, run the Dry-Run Diff against <code>PROD</code> and click <strong><code>Auto-Backup &amp; Promote</code></strong>. Entry creates a pre-promotion <code>.zip</code> backup of Production, applies the configuration atomically, and logs the event permanently in <strong>Promotion History</strong> and the Catalog Audit Trail.</li>
+    </ol>
+  </li>
+</ul>
 
           </div>
           <footer class="manual-chapter-footer">
