@@ -600,6 +600,16 @@ export function createApp(dbOrCatalog) {
     });
   });
 
+  app.post('/api/catalog/pipelines/provision', requireCatalogAuth, (req, res) => {
+    const result = catalog.provisionPipeline(req.body ?? {}, req.catalogUser.username);
+    res.status(201).json({
+      ...result,
+      pipelines: catalog.listPipelines(),
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
   app.delete('/api/catalog/pipelines/:id', requireCatalogAuth, (req, res) => {
     const result = catalog.deletePipeline(req.params.id, req.catalogUser.username);
     res.json({

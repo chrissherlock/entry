@@ -1440,6 +1440,168 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return { deleted: true, id: pid };
   }
 
+  /**
+   * One-click guided provisioning of a full DEV → TEST → PROD pipeline:
+   * - mode = 'from_prod': clones an existing PROD system into DEV & TEST (de-identified or structure-only) and links all 3.
+   * - mode = 'from_scratch': creates brand-new DEV, TEST, and PROD databases and links them into a pipeline.
+   */
+  function provisionPipeline(
+    {
+      mode = 'from_prod',
+      name = '',
+      description = '',
+      prodSystemId = null,
+      cloneMode = 'deidentified',
+      sandboxPassword = '',
+      currency = DEFAULT_CURRENCY,
+      accountingMethod = DEFAULT_ACCOUNTING_METHOD,
+      prodAdminUsername = 'admin',
+      prodAdminPassword = '',
+    } = {},
+    actorUsername = 'admin'
+  ) {
+    if (typeof sandboxPassword !== 'string' || sandboxPassword.length < 8 || sandboxPassword.length > 128) {
+      throw new LedgerError('Sandbox password for DEV & TEST must be 8–128 characters long.', 400);
+    }
+
+    if (mode === 'from_scratch') {
+      const cleanName = typeof name === 'string' ? name.trim() : '';
+      if (!cleanName || cleanName.length > 68) {
+        throw new LedgerError('Business / Pipeline name is required (1–68 characters).', 400);
+      }
+      if (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < 8 || prodAdminPassword.length > 128) {
+        throw new LedgerError('Production Master Admin password must be 8–128 characters long.', 400);
+      }
+      const pipeline = createPipeline({ name: cleanName, description }, actorUsername);
+      try {
+        const prodSys = createSystem(
+          {
+            name: cleanName,
+            currency,
+            accountingMethod,
+            description: `${cleanName} — Production live books`,
+            environment: 'prod',
+            pipelineId: pipeline.id,
+            initialAdmin: {
+              username: String(prodAdminUsername || 'admin').trim() || 'admin',
+              givenName: 'System',
+              familyName: 'Administrator',
+              adminRole: 'admin',
+              password: prodAdminPassword,
+            },
+          },
+          actorUsername
+        );
+        const testSys = createSystem(
+          {
+            name: `${cleanName} (TEST)`,
+            currency,
+            accountingMethod,
+            description: `${cleanName} — Testing / UAT verification stage`,
+            environment: 'test',
+            pipelineId: pipeline.id,
+            initialAdmin: {
+              username: String(prodAdminUsername || 'admin').trim() || 'admin',
+              givenName: 'Sandbox',
+              familyName: 'Admin',
+              adminRole: 'admin',
+              password: sandboxPassword,
+            },
+          },
+          actorUsername
+        );
+        const devSys = createSystem(
+          {
+            name: `${cleanName} (DEV)`,
+            currency,
+            accountingMethod,
+            description: `${cleanName} — Development sandbox`,
+            environment: 'dev',
+            pipelineId: pipeline.id,
+            initialAdmin: {
+              username: String(prodAdminUsername || 'admin').trim() || 'admin',
+              givenName: 'Sandbox',
+              familyName: 'Admin',
+              adminRole: 'admin',
+              password: sandboxPassword,
+            },
+          },
+          actorUsername
+        );
+        recordCatalogAudit(actorUsername, 'pipeline.provision_scratch', String(pipeline.id), cleanName, {
+          devSlug: devSys.slug,
+          testSlug: testSys.slug,
+          prodSlug: prodSys.slug,
+        });
+        return {
+          pipeline: listPipelines().find((p) => p.id === pipeline.id),
+          createdSystems: [devSys, testSys, prodSys],
+        };
+      } catch (err) {
+        try {
+          deletePipeline(pipeline.id, actorUsername);
+        } catch {
+          // ignore cleanup error
+        }
+        throw err;
+      }
+    }
+
+    // Default: mode === 'from_prod'
+    const prod = getSystemById(prodSystemId);
+    if (!prod || prod.isArchived) {
+      throw new LedgerError('Select an active Production bookkeeping system to provision DEV & TEST from.', 400);
+    }
+    const baseName = (typeof name === 'string' && name.trim()) || prod.name;
+    const pipeline = createPipeline(
+      { name: baseName, description, prodSystemId: prod.id },
+      actorUsername
+    );
+    try {
+      const devResult = cloneSystem(
+        prod.id,
+        {
+          name: `${baseName} (DEV)`,
+          environment: 'dev',
+          cloneMode,
+          pipelineId: pipeline.id,
+          devPassword: sandboxPassword,
+        },
+        actorUsername
+      );
+      const testResult = cloneSystem(
+        prod.id,
+        {
+          name: `${baseName} (TEST)`,
+          environment: 'test',
+          cloneMode,
+          pipelineId: pipeline.id,
+          devPassword: sandboxPassword,
+        },
+        actorUsername
+      );
+      recordCatalogAudit(actorUsername, 'pipeline.provision_from_prod', String(pipeline.id), baseName, {
+        prodSlug: prod.slug,
+        devSlug: devResult.system.slug,
+        testSlug: testResult.system.slug,
+        cloneMode,
+      });
+      return {
+        pipeline: listPipelines().find((p) => p.id === pipeline.id),
+        createdSystems: [devResult.system, testResult.system],
+        devDeidentifySummary: devResult.deidentifySummary,
+        testDeidentifySummary: testResult.deidentifySummary,
+      };
+    } catch (err) {
+      try {
+        deletePipeline(pipeline.id, actorUsername);
+      } catch {
+        // ignore cleanup error
+      }
+      throw err;
+    }
+  }
+
   /* ---------------- Cloning with De-Identification ---------------- */
 
   function cloneSystem(
@@ -2374,6 +2536,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     setDefaultSystem,
     listPipelines,
     createPipeline,
+    provisionPipeline,
     deletePipeline,
     cloneSystem,
     listChangePackages,

@@ -21,7 +21,26 @@ const els = {
     defaults: document.getElementById('panel-cat-defaults'),
   },
   // Pipelines & Promotions tab
-  pipelineForm: document.getElementById('pipeline-create-form'),
+  pipeOpenWizardBtn: document.getElementById('pipe-open-wizard-btn'),
+  pipeWizDialog: document.getElementById('sys-pipeline-wizard-dialog'),
+  pipeWizForm: document.getElementById('sys-pipeline-wizard-form'),
+  pipeWizModeBtns: document.querySelectorAll('[data-pipe-wiz-mode]'),
+  pipeWizFromProd: document.getElementById('pipe-wiz-from-prod'),
+  pipeWizFromScratch: document.getElementById('pipe-wiz-from-scratch'),
+  pipeWizLinkExisting: document.getElementById('pipe-wiz-link-existing'),
+  pwProdSource: document.getElementById('pw-prod-source'),
+  pwFromProdName: document.getElementById('pw-from-prod-name'),
+  pwCloneMode: document.getElementById('pw-clone-mode'),
+  pwSandboxPass: document.getElementById('pw-sandbox-pass'),
+  pwScratchName: document.getElementById('pw-scratch-name'),
+  pwScratchCurrency: document.getElementById('pw-scratch-currency'),
+  pwScratchMethod: document.getElementById('pw-scratch-method'),
+  pwScratchAdminUser: document.getElementById('pw-scratch-admin-user'),
+  pwScratchProdPass: document.getElementById('pw-scratch-prod-pass'),
+  pwScratchSandboxPass: document.getElementById('pw-scratch-sandbox-pass'),
+  pipeWizCloseX: document.getElementById('pipe-wiz-close-x'),
+  pipeWizCancel: document.getElementById('pipe-wiz-cancel'),
+  pipeWizSubmit: document.getElementById('pipe-wiz-submit'),
   pipeName: document.getElementById('pipe-name'),
   pipeDev: document.getElementById('pipe-dev'),
   pipeTest: document.getElementById('pipe-test'),
@@ -219,6 +238,10 @@ function renderSystemsTable() {
 
       const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup</a>`;
 
+      const setupPipelineItem =
+        !s.isArchived && !s.isTutorial && s.environment === 'prod' && !s.pipelineId
+          ? `<button type="button" class="sys-menu-item" data-setup-dev-test="${s.id}">&#9889; Set Up DEV &amp; TEST&hellip;</button>`
+          : '';
       const defaultItem =
         !s.isArchived && !s.isDefault
           ? `<button type="button" class="sys-menu-item" data-set-default="${s.id}">&#9733; Set as Default System</button>`
@@ -270,9 +293,10 @@ function renderSystemsTable() {
               <details class="sys-manage-menu">
                 <summary class="btn btn-ghost btn-sm">Manage &#9662;</summary>
                 <div class="sys-manage-panel" role="menu">
+                  ${setupPipelineItem}
                   ${defaultItem}
                   ${cloneItem}
-                  ${defaultItem || cloneItem ? '<div class="sys-menu-divider"></div>' : ''}
+                  ${setupPipelineItem || defaultItem || cloneItem ? '<div class="sys-menu-divider"></div>' : ''}
                   ${envRow}
                   ${tutItem}
                   ${resetTutItem}
@@ -427,6 +451,12 @@ els.tbody?.addEventListener('click', async (e) => {
   const clickedMenuBtn = e.target.closest('.sys-menu-item');
   if (clickedMenuBtn) {
     clickedMenuBtn.closest('details.sys-manage-menu')?.removeAttribute('open');
+  }
+
+  const setupDevTestBtn = e.target.closest('button[data-setup-dev-test]');
+  if (setupDevTestBtn) {
+    openPipelineWizard({ mode: 'from_prod', prodSystemId: Number(setupDevTestBtn.dataset.setupDevTest) });
+    return;
   }
 
   const defBtn = e.target.closest('button[data-set-default]');
@@ -753,8 +783,17 @@ function renderPipelinesPanel() {
 
   if (els.pipelinesList) {
     if (!allPipelines.length) {
-      els.pipelinesList.innerHTML =
-        '<p class="muted" style="margin: 0;">No pipelines linked yet. Create one above to connect your DEV, TEST, and PROD databases.</p>';
+      els.pipelinesList.innerHTML = `
+        <div class="empty-state" style="padding: 24px 16px; border: 1.5px dashed var(--border); border-radius: 10px;">
+          <p style="margin: 0 0 10px 0;"><strong>No DEV &rarr; TEST &rarr; PROD pipelines yet.</strong></p>
+          <p class="muted" style="margin: 0 0 14px 0; font-size: 13px;">
+            Automatically spin up de-identified <strong>DEV</strong> and <strong>TEST</strong> sandboxes from your Production books, or create a brand-new 3-stage pipeline from scratch in one click.
+          </p>
+          <button type="button" class="btn btn-primary btn-sm" data-open-pipe-wizard="1">
+            + Set Up Pipeline (DEV &rarr; TEST &rarr; PROD)
+          </button>
+        </div>
+      `;
     } else {
       els.pipelinesList.innerHTML = allPipelines
         .map((p) => {
@@ -897,30 +936,138 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   }
 });
 
-els.pipelineForm?.addEventListener('submit', async (e) => {
+let activePipeWizMode = 'from_prod';
+
+function setPipelineWizardMode(mode) {
+  activePipeWizMode = mode || 'from_prod';
+  for (const btn of els.pipeWizModeBtns || []) {
+    btn.classList.toggle('active', btn.dataset.pipeWizMode === activePipeWizMode);
+  }
+  els.pipeWizFromProd?.classList.toggle('hidden', activePipeWizMode !== 'from_prod');
+  els.pipeWizFromScratch?.classList.toggle('hidden', activePipeWizMode !== 'from_scratch');
+  els.pipeWizLinkExisting?.classList.toggle('hidden', activePipeWizMode !== 'link_existing');
+  if (els.pipeWizSubmit) {
+    els.pipeWizSubmit.textContent =
+      activePipeWizMode === 'from_prod'
+        ? 'Create DEV & TEST & Link Pipeline'
+        : activePipeWizMode === 'from_scratch'
+          ? 'Create DEV, TEST & PROD Pipeline'
+          : 'Link Selected Systems';
+  }
+}
+
+function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
+  if (!els.pipeWizDialog) return;
+  const activeSystems = allSystems.filter((s) => !s.isArchived && !s.isTutorial);
+  const prodCandidates = activeSystems.filter((s) => (s.environment || 'prod') === 'prod');
+  const sourceList = prodCandidates.length ? prodCandidates : activeSystems;
+
+  if (els.pwProdSource) {
+    els.pwProdSource.innerHTML = sourceList.length
+      ? sourceList
+          .map(
+            (s) =>
+              `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')} · ${(s.environment || 'prod').toUpperCase()})</option>`
+          )
+          .join('')
+      : '<option value="">No active Production systems yet</option>';
+    if (prodSystemId && sourceList.some((s) => Number(s.id) === Number(prodSystemId))) {
+      els.pwProdSource.value = String(prodSystemId);
+    }
+    const chosen = sourceList.find((s) => String(s.id) === String(els.pwProdSource.value));
+    if (els.pwFromProdName) {
+      els.pwFromProdName.value = chosen ? chosen.name : '';
+    }
+  }
+
+  const effectiveMode = mode === 'from_prod' && !sourceList.length ? 'from_scratch' : mode;
+  setPipelineWizardMode(effectiveMode);
+  els.pipeWizDialog.showModal();
+}
+
+els.pwProdSource?.addEventListener('change', () => {
+  const chosen = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
+  if (chosen && els.pwFromProdName) {
+    els.pwFromProdName.value = chosen.name;
+  }
+});
+
+for (const btn of els.pipeWizModeBtns || []) {
+  btn.addEventListener('click', () => setPipelineWizardMode(btn.dataset.pipeWizMode));
+}
+
+els.pipeOpenWizardBtn?.addEventListener('click', () => openPipelineWizard({ mode: 'from_prod' }));
+els.pipeWizCancel?.addEventListener('click', () => els.pipeWizDialog?.close());
+els.pipeWizCloseX?.addEventListener('click', () => els.pipeWizDialog?.close());
+
+els.pipeWizForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!els.pipeWizSubmit) return;
+  const origLabel = els.pipeWizSubmit.textContent;
+  els.pipeWizSubmit.disabled = true;
+  els.pipeWizSubmit.textContent = 'Setting up pipeline…';
   try {
-    const data = await api('/api/catalog/pipelines', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: els.pipeName.value.trim(),
-        devSystemId: els.pipeDev.value ? Number(els.pipeDev.value) : null,
-        testSystemId: els.pipeTest.value ? Number(els.pipeTest.value) : null,
-        prodSystemId: els.pipeProd.value ? Number(els.pipeProd.value) : null,
-      }),
-    });
+    let data;
+    if (activePipeWizMode === 'link_existing') {
+      data = await api('/api/catalog/pipelines', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: els.pipeName.value.trim(),
+          devSystemId: els.pipeDev.value ? Number(els.pipeDev.value) : null,
+          testSystemId: els.pipeTest.value ? Number(els.pipeTest.value) : null,
+          prodSystemId: els.pipeProd.value ? Number(els.pipeProd.value) : null,
+        }),
+      });
+    } else if (activePipeWizMode === 'from_scratch') {
+      data = await api('/api/catalog/pipelines/provision', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'from_scratch',
+          name: els.pwScratchName.value.trim(),
+          currency: els.pwScratchCurrency.value,
+          accountingMethod: els.pwScratchMethod.value,
+          prodAdminUsername: els.pwScratchAdminUser.value.trim() || 'admin',
+          prodAdminPassword: els.pwScratchProdPass.value,
+          sandboxPassword: els.pwScratchSandboxPass.value,
+        }),
+      });
+    } else {
+      data = await api('/api/catalog/pipelines/provision', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'from_prod',
+          prodSystemId: Number(els.pwProdSource.value),
+          name: els.pwFromProdName.value.trim(),
+          cloneMode: els.pwCloneMode.value,
+          sandboxPassword: els.pwSandboxPass.value,
+        }),
+      });
+    }
     allPipelines = data.pipelines || allPipelines;
     allSystems = data.systems || allSystems;
-    els.pipelineForm.reset();
+    els.pipeWizDialog.close();
     renderSystemsTable();
     renderPipelinesPanel();
-    showFeedback(`Created pipeline "${data.pipeline.name}".`, 'ok');
+    activateTab('pipelines');
+    showFeedback(
+      activePipeWizMode === 'link_existing'
+        ? `Linked pipeline "${data.pipeline.name}".`
+        : `Set up DEV → TEST → PROD pipeline "${data.pipeline.name}"!`,
+      'ok'
+    );
   } catch (err) {
     showFeedback(err.message, 'err');
+  } finally {
+    els.pipeWizSubmit.disabled = false;
+    els.pipeWizSubmit.textContent = origLabel;
   }
 });
 
 els.pipelinesList?.addEventListener('click', async (e) => {
+  if (e.target.closest('button[data-open-pipe-wizard]')) {
+    openPipelineWizard({ mode: 'from_prod' });
+    return;
+  }
   const delBtn = e.target.closest('button[data-delete-pipeline]');
   if (!delBtn) return;
   try {

@@ -160,30 +160,10 @@
                   Group your Development, Testing (UAT), and Production databases into a governed pipeline. Production promotions require TEST verification sign-off and automatically create a pre-promotion <code>.zip</code> backup.
                 </p>
               </div>
+              <button type="button" class="btn btn-primary btn-sm" id="pipe-open-wizard-btn">
+                + Set Up Pipeline (DEV &rarr; TEST &rarr; PROD)
+              </button>
             </div>
-            <form id="pipeline-create-form" novalidate style="margin-bottom: 16px;">
-              <div class="form-row" style="align-items: flex-end; flex-wrap: wrap;">
-                <div class="field field-grow">
-                  <label for="pipe-name">Pipeline Name</label>
-                  <input id="pipe-name" type="text" maxlength="80" placeholder="e.g. Mazo Resells Books" required />
-                </div>
-                <div class="field field-grow">
-                  <label for="pipe-dev">Development (DEV)</label>
-                  <select id="pipe-dev"><option value="">— None —</option></select>
-                </div>
-                <div class="field field-grow">
-                  <label for="pipe-test">Testing / UAT (TEST)</label>
-                  <select id="pipe-test"><option value="">— None —</option></select>
-                </div>
-                <div class="field field-grow">
-                  <label for="pipe-prod">Production (PROD)</label>
-                  <select id="pipe-prod"><option value="">— None —</option></select>
-                </div>
-                <div class="field">
-                  <button type="submit" class="btn btn-primary">Create Pipeline</button>
-                </div>
-              </div>
-            </form>
             <div id="pipelines-list"></div>
           </div>
 
@@ -407,6 +387,121 @@
         </section>
       </main>
     </div>
+
+    <!-- Guided Set Up DEV → TEST → PROD Pipeline Modal -->
+    <dialog id="sys-pipeline-wizard-dialog" class="modal" style="max-width: 640px; width: 92vw;">
+      <form id="sys-pipeline-wizard-form" method="dialog" novalidate>
+        <div class="modal-header">
+          <h2>Set Up DEV &rarr; TEST &rarr; PROD Pipeline</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="pipe-wiz-close-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="segmented" role="group" aria-label="Pipeline setup mode" style="margin-bottom: 16px; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr);">
+            <button type="button" class="seg-btn active" data-pipe-wiz-mode="from_prod">From Existing PROD</button>
+            <button type="button" class="seg-btn" data-pipe-wiz-mode="from_scratch">New from Scratch</button>
+            <button type="button" class="seg-btn" data-pipe-wiz-mode="link_existing">Link Existing</button>
+          </div>
+
+          <!-- Mode 1: Auto-create DEV & TEST from existing PROD -->
+          <div id="pipe-wiz-from-prod">
+            <p class="muted" style="margin-top: 0;">
+              Pick your Production system — Entry will automatically create linked <strong>DEV</strong> and <strong>TEST</strong> copies and wire all three into one governed pipeline.
+            </p>
+            <div class="field">
+              <label for="pw-prod-source">Production System</label>
+              <select id="pw-prod-source"></select>
+            </div>
+            <div class="field">
+              <label for="pw-from-prod-name">Pipeline Name</label>
+              <input id="pw-from-prod-name" type="text" maxlength="68" placeholder="e.g. Acme Pty Ltd" />
+            </div>
+            <div class="field">
+              <label for="pw-clone-mode">How should DEV &amp; TEST data be seeded?</label>
+              <select id="pw-clone-mode">
+                <option value="deidentified">De-Identified Data Clones (Recommended — scrubs PII &amp; strips receipts, keeps balanced entries)</option>
+                <option value="structure_only">Structure-Only Clones (Config, CoA &amp; Tax only — zero transactions)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pw-sandbox-pass">Shared Sandbox Password for DEV &amp; TEST (min 8 chars)</label>
+              <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+            </div>
+          </div>
+
+          <!-- Mode 2: Brand-new DEV + TEST + PROD from scratch -->
+          <div id="pipe-wiz-from-scratch" class="hidden">
+            <p class="muted" style="margin-top: 0;">
+              Create brand-new <strong>DEV</strong>, <strong>TEST</strong>, and <strong>PROD</strong> databases for a new business and link them into a pipeline in one click.
+            </p>
+            <div class="field">
+              <label for="pw-scratch-name">Business / Pipeline Name</label>
+              <input id="pw-scratch-name" type="text" maxlength="68" placeholder="e.g. Acme Pty Ltd" />
+            </div>
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="pw-scratch-currency">Currency</label>
+                <select id="pw-scratch-currency">
+                  <option value="AUD">AUD — Australian Dollar ($)</option>
+                  <option value="USD">USD — US Dollar ($)</option>
+                  <option value="GBP">GBP — British Pound (£)</option>
+                  <option value="EUR">EUR — Euro (€)</option>
+                  <option value="NZD">NZD — New Zealand Dollar ($)</option>
+                  <option value="CAD">CAD — Canadian Dollar ($)</option>
+                </select>
+              </div>
+              <div class="field field-grow">
+                <label for="pw-scratch-method">Accounting Method</label>
+                <select id="pw-scratch-method">
+                  <option value="accrual">Accrual</option>
+                  <option value="cash">Cash</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="pw-scratch-admin-user">Master Admin Username</label>
+                <input id="pw-scratch-admin-user" type="text" maxlength="80" value="admin" />
+              </div>
+              <div class="field field-grow">
+                <label for="pw-scratch-prod-pass">Production Admin Password (min 8 chars)</label>
+                <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Strong live password" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="pw-scratch-sandbox-pass">Shared Sandbox Password for DEV &amp; TEST (min 8 chars)</label>
+              <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+            </div>
+          </div>
+
+          <!-- Mode 3: Link existing standalone systems -->
+          <div id="pipe-wiz-link-existing" class="hidden">
+            <p class="muted" style="margin-top: 0;">
+              Already created your DEV, TEST, and PROD databases separately? Link them into a pipeline here.
+            </p>
+            <div class="field">
+              <label for="pipe-name">Pipeline Name</label>
+              <input id="pipe-name" type="text" maxlength="80" placeholder="e.g. Acme Pty Ltd" />
+            </div>
+            <div class="field">
+              <label for="pipe-dev">Development (DEV)</label>
+              <select id="pipe-dev"><option value="">— None —</option></select>
+            </div>
+            <div class="field">
+              <label for="pipe-test">Testing / UAT (TEST)</label>
+              <select id="pipe-test"><option value="">— None —</option></select>
+            </div>
+            <div class="field">
+              <label for="pipe-prod">Production (PROD)</label>
+              <select id="pipe-prod"><option value="">— None —</option></select>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="pipe-wiz-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="pipe-wiz-submit">Create DEV &amp; TEST &amp; Link Pipeline</button>
+        </div>
+      </form>
+    </dialog>
 
     <!-- Clone System for Development / Testing Modal -->
     <dialog id="sys-clone-dialog" class="modal">
