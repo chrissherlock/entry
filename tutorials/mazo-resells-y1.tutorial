@@ -74,7 +74,7 @@ SETUP 0.1 "Sign In as Catalog Administrator"
   story: "Welcome to **Mazo Resells (Year 1)**! Because Entry isolates every business in its own SQLite database, we first sign in as the **Catalog Administrator** on the right pane to create a dedicated `tutorial-mazo-resells.db` system for Matthew."
   concept: "The Catalog Administrator (`catalog.db`) creates, backs up, archives, and deletes isolated bookkeeping databases without touching your real business books."
   instruction: "In the right pane, click the **Catalog Admin** tab at the top of the sign-in card." -> "#auth-mode-catalog-btn"
-  instruction: "Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**." -> "#auth-submit-btn"
+  instruction: "Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**." -> "#auth-username" -> "#auth-password" -> "#auth-submit-btn"
   instruction: "This left pane will immediately advance to Step 0.2 and open the New System Wizard for **Mazo Resells**!" -> none
 
 SETUP 0.2 "Create the \"Mazo Resells\" DB, Master System Admin & AU Defaults"
@@ -118,7 +118,7 @@ SETUP 0.4 "Enable Matthew Sherlock's Operational Duty (Business Owner)"
   spotlight: "#create-user-form button[type=\"submit\"]"
   story: "**Matthew (`matthew`)** is already the Master System Administrator (Admin Duty) for Mazo Resells — now let's enable his **Operational Duty (`Business Owner`)** with a separate Operational Password! Good internal controls (**Separation of Duties**) mean Matthew should never post daily transactions under **Admin Duty**."
   concept: "**Dual-Duty Separation of Duties:** Matthew uses **one account** (`matthew`) with **two separate duties & passwords** — **Admin Duty** for user/system administration and **Operational Duty (`Business Owner`)** for daily bookkeeping — so every Audit Trail entry clearly records `Admin Duty` vs `Operator`."
-  instruction: "In **Settings → Users** on the right, click **Edit** on `matthew` (or click **Auto-Enable Matthew's Operational Duty** below) and set Operational Role to **Business Owner** with a separate Operational Password." -> "#users-tbody button[data-edit-user]"
+  instruction: "In **Settings → Users** on the right, click **Edit** on `matthew` (or click **Auto-Enable Matthew's Operational Duty** below) and set Operational Role to **Business Owner** with a separate Operational Password." -> "#users-tbody button[data-edit-user]" -> "#edit-user-role" -> "#edit-user-password"
   instruction: "Save the update (keeping Matthew's Admin Duty role intact) so `matthew` holds both duties with two distinct passwords." -> "#edit-user-form button[type=\"submit\"]"
   instruction: "Click **Check My Work** below, then sign out of Admin Duty and sign back in as `matthew` under **Operational Duty**!" -> none
   expect user matthew == "owner" hint "Set user \"matthew\" Operational Role to \"Business Owner\" (owner) in Settings → Users."

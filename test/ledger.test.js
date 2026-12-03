@@ -6293,8 +6293,8 @@ test('Tutorial DSL supports spotlight: true|false (default true) and per-instruc
   assert.equal(mazo.spotlightEnabled, true);
   const s01 = mazo.setupSteps.find((s) => s.id === '0.1');
   assert.equal(s01.instructionSteps.length, 3);
-  assert.equal(s01.instructionSteps[0].target, '#auth-mode-catalog-btn');
-  assert.equal(s01.instructionSteps[1].target, '#auth-submit-btn');
+  assert.deepEqual(s01.instructionSteps[0].targets, ['#auth-mode-catalog-btn']);
+  assert.deepEqual(s01.instructionSteps[1].targets, ['#auth-username', '#auth-password', '#auth-submit-btn']);
   assert.equal(s01.instructionSteps[2].spotlight, false);
 
   // Verify disabling spotlight globally and per-instruction in a custom DSL

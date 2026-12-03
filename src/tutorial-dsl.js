@@ -27,17 +27,24 @@ function unquote(raw) {
 
 function parseInstructionLine(rawVal) {
   const trimmed = String(rawVal || '').trim();
+  // Match: "Text..." -> "#sel1" [-> "#sel2" ...]  (or -> none / -> false)
   const arrowMatch = trimmed.match(/^("(?:\\.|[^"\\])*")\s*->\s*(.+)$/);
   if (arrowMatch) {
     const text = unquote(arrowMatch[1]);
-    const rawTarget = unquote(arrowMatch[2]);
-    const lower = rawTarget.toLowerCase();
-    if (lower === 'none' || lower === 'false' || lower === 'off') {
-      return { text, target: '', spotlight: false };
+    const rhs = arrowMatch[2].trim();
+    const parts = rhs
+      .split(/\s*->\s*/)
+      .map((p) => unquote(p))
+      .filter(Boolean);
+    if (
+      parts.length === 0 ||
+      (parts.length === 1 && ['none', 'false', 'off'].includes(parts[0].toLowerCase()))
+    ) {
+      return { text, target: '', targets: [], spotlight: false };
     }
-    return { text, target: rawTarget, spotlight: true };
+    return { text, target: parts[0], targets: parts, spotlight: true };
   }
-  return { text: unquote(trimmed), target: '', spotlight: true };
+  return { text: unquote(trimmed), target: '', targets: [], spotlight: true };
 }
 
 function quote(str) {
@@ -534,8 +541,13 @@ export function serializeTutorialDsl(cur) {
     if (s.concept) out.push(`  concept: ${quote(s.concept)}`);
     if (Array.isArray(s.instructionSteps) && s.instructionSteps.length) {
       for (const inst of s.instructionSteps) {
+        const tgts = Array.isArray(inst.targets) && inst.targets.length
+          ? inst.targets
+          : inst.target
+            ? [inst.target]
+            : [];
         if (inst.spotlight === false) out.push(`  instruction: ${quote(inst.text)} -> none`);
-        else if (inst.target) out.push(`  instruction: ${quote(inst.text)} -> ${quote(inst.target)}`);
+        else if (tgts.length) out.push(`  instruction: ${quote(inst.text)} -> ${tgts.map(quote).join(' -> ')}`);
         else out.push(`  instruction: ${quote(inst.text)}`);
       }
     } else {
@@ -580,8 +592,13 @@ export function serializeTutorialDsl(cur) {
       else if (st.spotlight) out.push(`    spotlight: ${quote(st.spotlight)}`);
       if (Array.isArray(st.instructionSteps) && st.instructionSteps.length) {
         for (const inst of st.instructionSteps) {
+          const tgts = Array.isArray(inst.targets) && inst.targets.length
+            ? inst.targets
+            : inst.target
+              ? [inst.target]
+              : [];
           if (inst.spotlight === false) out.push(`    instruction: ${quote(inst.text)} -> none`);
-          else if (inst.target) out.push(`    instruction: ${quote(inst.text)} -> ${quote(inst.target)}`);
+          else if (tgts.length) out.push(`    instruction: ${quote(inst.text)} -> ${tgts.map(quote).join(' -> ')}`);
           else out.push(`    instruction: ${quote(inst.text)}`);
         }
       }

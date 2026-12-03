@@ -149,11 +149,11 @@ function postToFrame(type, payload = {}) {
   }
 }
 
-function setFrameSpotlight(selectors = [], subStepIndex = null) {
-  activeSpotlightSelectors = (Array.isArray(selectors) ? selectors : [selectors]).filter(Boolean);
+function setFrameSpotlight(sequence = [], subStepIndex = null) {
+  activeSpotlightSelectors = (Array.isArray(sequence) ? sequence : [sequence]).filter(Boolean);
   activeSpotlightSubIndex = subStepIndex;
   postToFrame('TUTORIAL_SPOTLIGHT', {
-    selectors: activeSpotlightSelectors,
+    sequence: activeSpotlightSelectors,
     subStepIndex: activeSpotlightSubIndex,
   });
 }
@@ -162,7 +162,7 @@ els.appFrame?.addEventListener('load', () => {
   if (activeSpotlightSelectors.length) {
     setTimeout(() => {
       postToFrame('TUTORIAL_SPOTLIGHT', {
-        selectors: activeSpotlightSelectors,
+        sequence: activeSpotlightSelectors,
         subStepIndex: activeSpotlightSubIndex,
       });
     }, 180);
@@ -176,15 +176,23 @@ function normalizeSubSteps(rawSteps, fallbackInstructions = []) {
       : Array.isArray(fallbackInstructions)
         ? fallbackInstructions
         : [];
-  return source.map((s) =>
-    typeof s === 'string'
-      ? { text: s, target: '', spotlight: true }
-      : {
-          text: String(s?.text || ''),
-          target: String(s?.target || ''),
-          spotlight: s?.spotlight !== false,
-        }
-  );
+  return source.map((s) => {
+    if (typeof s === 'string') {
+      return { text: s, target: '', targets: [], spotlight: true };
+    }
+    const tgts =
+      Array.isArray(s?.targets) && s.targets.length
+        ? s.targets.map(String).filter(Boolean)
+        : s?.target
+          ? [String(s.target)]
+          : [];
+    return {
+      text: String(s?.text || ''),
+      target: tgts[0] || '',
+      targets: tgts,
+      spotlight: s?.spotlight !== false,
+    };
+  });
 }
 
 function renderInteractiveSubSteps(stepKey, subSteps, { stepSpotlightAllowed = true } = {}) {
@@ -601,15 +609,15 @@ function renderSignedOutSetupStage() {
       ${renderInteractiveSubSteps('signedout-matthew', [
         {
           text: 'In the right pane, click the **Bookkeeping System** tab at the top of the sign-in card.',
-          target: '#auth-mode-system-btn',
+          targets: ['#auth-mode-system-btn'],
         },
         {
           text: `Select **${existingMazoSystem.name}** in the **Bookkeeping System** dropdown and ensure **Operational Duty** is selected.`,
-          target: '#auth-duty-operator-btn',
+          targets: ['#auth-system', '#auth-duty-operator-btn'],
         },
         {
-          text: 'Enter **Username:** `matthew` and Matthew\'s password, then click **Sign In as Operator**!',
-          target: '#auth-submit-btn',
+          text: 'Enter **Username:** `matthew` and Matthew\'s Operational password, then click **Sign In as Operator**!',
+          targets: ['#auth-username', '#auth-password', '#auth-submit-btn'],
         },
       ])}
       <div class="actions">
@@ -647,15 +655,15 @@ function renderSignedOutSetupStage() {
       ${renderInteractiveSubSteps('signedout-mazo-admin', [
         {
           text: 'In the right pane, select the **Bookkeeping System** tab at the top of the sign-in card.',
-          target: '#auth-mode-system-btn',
+          targets: ['#auth-mode-system-btn'],
         },
         {
           text: `Select **${existingMazoSystem.name}** and choose **Admin Duty** for Matthew (Master System Administrator).`,
-          target: '#auth-duty-admin-btn',
+          targets: ['#auth-system', '#auth-duty-admin-btn'],
         },
         {
           text: 'Enter **Username:** `matthew` and Matthew\'s **Admin Duty password** from Step 0.2, then click **Sign In as Admin**!',
-          target: '#auth-submit-btn',
+          targets: ['#auth-username', '#auth-password', '#auth-submit-btn'],
         },
       ])}
       <div class="actions">
@@ -678,15 +686,15 @@ function renderSignedOutSetupStage() {
   const s01SubSteps = normalizeSubSteps(step01?.instructionSteps, step01?.instructions?.length ? step01.instructions : [
     {
       text: 'In the right pane, click the **Catalog Admin** tab at the top of the sign-in card.',
-      target: '#auth-mode-catalog-btn',
+      targets: ['#auth-mode-catalog-btn'],
     },
     {
       text: 'Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**.',
-      target: '#auth-submit-btn',
+      targets: ['#auth-username', '#auth-password', '#auth-submit-btn'],
     },
     {
       text: 'This left pane will immediately advance to Step 0.2 and open the New System Wizard for **Mazo Resells**!',
-      target: '',
+      targets: [],
     },
   ]);
 
@@ -1212,15 +1220,21 @@ function syncTutorialSpotlight() {
     return;
   }
 
-  // Prefer the active sub-step's explicit click target!
+  // Prefer the active sub-step's explicit target sequence!
   if (currentSubSteps.length > 0) {
     const activeSub = currentSubSteps[activeSubStepIndex];
     if (activeSub) {
-      if (activeSub.spotlight === false || !activeSub.target) {
+      const seq =
+        Array.isArray(activeSub.targets) && activeSub.targets.length
+          ? activeSub.targets
+          : activeSub.target
+            ? [activeSub.target]
+            : [];
+      if (activeSub.spotlight === false || !seq.length) {
         setFrameSpotlight([], activeSubStepIndex);
         return;
       }
-      setFrameSpotlight([activeSub.target], activeSubStepIndex);
+      setFrameSpotlight(seq, activeSubStepIndex);
       return;
     }
   }
@@ -1562,23 +1576,23 @@ async function refreshAuthAndTutorial() {
           ${renderInteractiveSubSteps('catalog-0.2', [
             {
               text: '**Step 1 (System Details):** Enter **Name:** `Tutorial: Mazo Resells (Year 1)`, **Currency:** `AUD`, **Method:** `Accrual`, **Fiscal Year:** `2026-07-01` to `2027-06-30`.',
-              target: '#wiz-name',
+              targets: ['#wiz-name', '#wiz-currency', '#wiz-fy-start', '#wiz-fy-end', '#wiz-method'],
             },
             {
               text: '**Step 1 (Master System Admin):** Set up **Matthew Sherlock** (`matthew`) under **Master System Administrator (Admin Duties)** with an 8+ char Admin Duty password, then click **Next: Chart of Accounts →**.',
-              target: '[data-next-step="2"]',
+              targets: ['#wiz-admin-given', '#wiz-admin-family', '#wiz-admin-username', '#wiz-admin-password', '#wiz-admin-password-confirm', '[data-next-step="2"]'],
             },
             {
               text: '**Step 2 (Chart of Accounts):** Leave the starter accounts as-is (we load all 44 AU accounts in Step 0.5) and click **Next: Opening Balances →**.',
-              target: '[data-next-step="3"]',
+              targets: ['[data-next-step="3"]'],
             },
             {
               text: '**Step 3 (Opening Balances):** Leave all opening balances at `$0.00` (Matthew starts fresh on 1 July!) and click **Next: Review & Create →**.',
-              target: '[data-next-step="4"]',
+              targets: ['[data-next-step="4"]'],
             },
             {
               text: '**Step 4 (Review & Create):** Click **Create Bookkeeping System** in the right pane — this tutorial will automatically advance to Step 0.3!',
-              target: '#wiz-create-btn',
+              targets: ['#wiz-create-btn'],
             },
           ])}
           <div id="tut-catalog-check-err" class="tut-validation-box hidden" role="alert" style="margin-bottom: 12px;"></div>

@@ -176,6 +176,8 @@ export function initKeyboardSplitResizer(resizerEl, leftPaneEl, { min = 340, max
 let spotlightEl = null;
 let spotlightTarget = null;
 let spotlightSubStepIndex = null;
+let spotlightSequence = [];
+let spotlightSeqIdx = 0;
 let spotlightRetryTimer = null;
 let spotlightArriveTimer = null;
 let spotlightInitializedPos = false;
@@ -314,6 +316,76 @@ function findVisibleSelector(selectors) {
   return null;
 }
 
+function isTextOrSelectControl(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'SELECT' || tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') {
+    const t = String(el.type || 'text').toLowerCase();
+    return !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(t);
+  }
+  return false;
+}
+
+function attachCurrentSequenceTarget() {
+  if (spotlightRetryTimer) {
+    clearTimeout(spotlightRetryTimer);
+    spotlightRetryTimer = null;
+  }
+  const sel = spotlightSequence[spotlightSeqIdx];
+  if (!sel) {
+    spotlightTarget = null;
+    if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
+    return;
+  }
+  let attempts = 0;
+  const tryAttach = () => {
+    const el = findVisibleSelector([sel]);
+    if (el) {
+      spotlightTarget = el;
+      positionSpotlightOnTarget(el, { scroll: true, glide: true });
+      return;
+    }
+    attempts += 1;
+    if (attempts < 10) {
+      spotlightRetryTimer = setTimeout(tryAttach, 250);
+    } else if (spotlightSeqIdx < spotlightSequence.length - 1) {
+      // Skip missing optional element in sequence and glide to the next one
+      spotlightSeqIdx += 1;
+      attachCurrentSequenceTarget();
+    } else {
+      spotlightTarget = null;
+      if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
+    }
+  };
+  tryAttach();
+}
+
+function advanceSpotlightSequence() {
+  if (!spotlightTarget) return;
+  if (spotlightSeqIdx < spotlightSequence.length - 1) {
+    spotlightSeqIdx += 1;
+    spotlightTarget = null;
+    attachCurrentSequenceTarget();
+    return;
+  }
+  // Completed the final element in the sequence — dismiss red circle & notify tutorial shell
+  const completedSubIdx = spotlightSubStepIndex;
+  spotlightTarget = null;
+  spotlightSubStepIndex = null;
+  spotlightSequence = [];
+  spotlightSeqIdx = 0;
+  if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
+  try {
+    window.parent.postMessage(
+      { type: 'TUTORIAL_TARGET_CLICKED', subStepIndex: completedSubIdx },
+      window.location.origin
+    );
+  } catch {
+    // ignore
+  }
+}
+
 function initTutorialSpotlightListener() {
   if (typeof window === 'undefined' || window.parent === window) return;
 
@@ -325,26 +397,53 @@ function initTutorialSpotlightListener() {
   window.addEventListener('scroll', reposition, true);
   window.addEventListener('resize', reposition);
 
-  // When the user clicks the spotlighted element, dismiss the red circle and notify the tutorial shell
+  // Buttons, tabs, links, checkboxes, radios advance on click
   document.addEventListener(
     'click',
     (e) => {
-      if (!spotlightTarget) return;
+      if (!spotlightTarget || isTextOrSelectControl(spotlightTarget)) return;
       const clickedEl = e.target instanceof Element ? e.target : null;
       if (!clickedEl) return;
       if (clickedEl === spotlightTarget || spotlightTarget.contains(clickedEl)) {
-        const completedSubIdx = spotlightSubStepIndex;
-        spotlightTarget = null;
-        spotlightSubStepIndex = null;
-        if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
-        try {
-          window.parent.postMessage(
-            { type: 'TUTORIAL_TARGET_CLICKED', subStepIndex: completedSubIdx },
-            window.location.origin
-          );
-        } catch {
-          // ignore
-        }
+        advanceSpotlightSequence();
+      }
+    },
+    true
+  );
+
+  // Inputs, selects, textareas advance when changed or blurred after having a value (or on Tab/Enter)
+  document.addEventListener(
+    'change',
+    (e) => {
+      if (!spotlightTarget || !isTextOrSelectControl(spotlightTarget)) return;
+      if (e.target === spotlightTarget) {
+        advanceSpotlightSequence();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    'blur',
+    (e) => {
+      if (!spotlightTarget || !isTextOrSelectControl(spotlightTarget)) return;
+      if (e.target === spotlightTarget && String(e.target.value || '').trim() !== '') {
+        advanceSpotlightSequence();
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (!spotlightTarget || !isTextOrSelectControl(spotlightTarget)) return;
+      if (
+        e.target === spotlightTarget &&
+        (e.key === 'Tab' || e.key === 'Enter') &&
+        String(e.target.value || '').trim() !== ''
+      ) {
+        advanceSpotlightSequence();
       }
     },
     true
@@ -360,31 +459,25 @@ function initTutorialSpotlightListener() {
       spotlightRetryTimer = null;
     }
 
-    const selectors = msg.selectors || (msg.selector ? [msg.selector] : []);
+    const seq = Array.isArray(msg.sequence) && msg.sequence.length
+      ? msg.sequence
+      : Array.isArray(msg.selectors) && msg.selectors.length
+        ? msg.selectors
+        : msg.selector
+          ? [msg.selector]
+          : [];
+
     spotlightSubStepIndex = msg.subStepIndex ?? null;
-    if (!selectors.length) {
+    spotlightSequence = seq.filter(Boolean);
+    spotlightSeqIdx = 0;
+
+    if (!spotlightSequence.length) {
       spotlightTarget = null;
       if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
       return;
     }
 
-    let attempts = 0;
-    const tryAttach = () => {
-      const el = findVisibleSelector(selectors);
-      if (el) {
-        spotlightTarget = el;
-        positionSpotlightOnTarget(el, { scroll: true, glide: true });
-        return;
-      }
-      attempts += 1;
-      if (attempts < 10) {
-        spotlightRetryTimer = setTimeout(tryAttach, 250);
-      } else {
-        spotlightTarget = null;
-        if (spotlightEl) spotlightEl.classList.remove('is-visible', 'is-pulsing');
-      }
-    };
-    tryAttach();
+    attachCurrentSequenceTarget();
   });
 }
 
