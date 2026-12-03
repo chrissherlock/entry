@@ -170,22 +170,21 @@ els.appFrame?.addEventListener('load', () => {
 });
 
 function normalizeSubSteps(rawSteps, fallbackInstructions = []) {
-  if (Array.isArray(rawSteps) && rawSteps.length) {
-    return rawSteps.map((s) =>
-      typeof s === 'string'
-        ? { text: s, target: '', spotlight: true }
-        : {
-            text: String(s.text || ''),
-            target: String(s.target || ''),
-            spotlight: s.spotlight !== false,
-          }
-    );
-  }
-  return (fallbackInstructions || []).map((text) => ({
-    text: String(text),
-    target: '',
-    spotlight: true,
-  }));
+  const source =
+    Array.isArray(rawSteps) && rawSteps.length
+      ? rawSteps
+      : Array.isArray(fallbackInstructions)
+        ? fallbackInstructions
+        : [];
+  return source.map((s) =>
+    typeof s === 'string'
+      ? { text: s, target: '', spotlight: true }
+      : {
+          text: String(s?.text || ''),
+          target: String(s?.target || ''),
+          spotlight: s?.spotlight !== false,
+        }
+  );
 }
 
 function renderInteractiveSubSteps(stepKey, subSteps, { stepSpotlightAllowed = true } = {}) {
