@@ -761,7 +761,7 @@ export function createTutorial(db, ledger, auth) {
             );
           } else if (u.isDisabled) {
             errors.push(`User "${u.username}" is currently disabled — re-enable in Settings → Users.`);
-          } else if (rule.expected && u.role !== rule.expected) {
+          } else if (rule.expected && u.role !== rule.expected && u.operationalRole !== rule.expected) {
             errors.push(
               rule.hint ||
                 `User "${u.username}" has role "${u.roleName || u.role}" — expected "${rule.expected}".`

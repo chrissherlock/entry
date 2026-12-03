@@ -101,27 +101,27 @@ SETUP 0.3 "Verify Mazo Resells System Settings (AUD · Accrual · AU FY)"
   requires_admin: true
   action: "Verify Mazo Resells System Settings"
   spotlight: "#active-system-badge"
-  story: "Catalog Admin only manages databases — it cannot post transactions inside a business. After signing out of Catalog Admin and signing into **Mazo Resells** under **Admin Duty** with the Master System Administrator credentials you set up, let's verify the system is ready."
-  concept: "Database-Per-System isolation and **Admin Duty** sessions ensure every system configuration change is recorded in the Audit Trail under `Admin Duty` — completely separate from day-to-day financial entries."
-  instruction: "Check the `Admin Duty` pill in the top bar confirming you are signed in under Administrative duties." -> "#user-duty-pill"
+  story: "Catalog Admin only manages databases — it cannot post transactions inside a business. Now that you've signed into **Mazo Resells** as **Matthew (`matthew`)** under **Admin Duty** with his Master System Admin password, let's verify the system is ready."
+  concept: "Database-Per-System isolation and **Admin Duty** sessions ensure every system configuration change is recorded in the Audit Trail under `matthew` · `Admin Duty` — completely separate from day-to-day financial entries."
+  instruction: "Check the `Admin Duty` pill in the top bar confirming Matthew is signed in under Administrative duties." -> "#user-duty-pill"
   instruction: "Click **Check My Work** or **Verify Mazo Resells System Settings** below to continue to Step 0.4." -> none
   expect ledger currency == "AUD" hint "Mazo Resells system currency should be AUD."
   expect ledger accountingMethod == "accrual" hint "Mazo Resells uses Accrual accounting."
   expect ledger fiscalYearStart == "2026-07-01" hint "Australian FY start should be 2026-07-01."
   expect ledger fiscalYearEnd == "2027-06-30" hint "Australian FY end should be 2027-06-30."
 
-SETUP 0.4 "Create Matthew Sherlock's Operational Account (Dual-Duty Ready)"
-  short: "Matthew User"
+SETUP 0.4 "Enable Matthew Sherlock's Operational Duty (Business Owner)"
+  short: "Matthew Ops Duty"
   open /settings#users
   requires_admin: true
-  action: "Auto-Create Matthew (Business Owner)"
+  action: "Auto-Enable Matthew's Operational Duty"
   spotlight: "#create-user-form button[type=\"submit\"]"
-  story: "Before setting up the books, IT Admin should hand the keys over to **Matthew**! Good internal controls (**Separation of Duties**) mean Matthew should never run daily bookkeeping under an **Admin Duty** session. Let's create Matthew Sherlock's account (`matthew`) with Operational Role **Business Owner** (and optionally a separate **Admin Duty** role & password if Matthew also administers users)."
-  concept: "**Dual-Duty Separation of Duties:** One person can hold both an **Operational Duty** (`Business Owner`) and an **Admin Duty** (`IT System Administrator`) on the same account with **two separate passwords** — signing in as only one duty at a time so every Audit Trail entry clearly shows whether it was an `Operator` or `Admin Duty` action."
-  instruction: "In **Settings → Users** on the right, select Operational Role **Business Owner** and enter Matthew Sherlock (`matthew`) + an Operational Password." -> "#new-user-role"
-  instruction: "Click **Create User** on the right (or click **Auto-Create Matthew** below)." -> "#create-user-form button[type=\"submit\"]"
-  instruction: "Click **Check My Work** below, then sign out of Admin Duty and sign back in under **Operational Duty** as `matthew`!" -> none
-  expect user matthew == "owner" hint "Create an active user \"matthew\" with role \"Business Owner\" (owner) in Settings → Users."
+  story: "**Matthew (`matthew`)** is already the Master System Administrator (Admin Duty) for Mazo Resells — now let's enable his **Operational Duty (`Business Owner`)** with a separate Operational Password! Good internal controls (**Separation of Duties**) mean Matthew should never post daily transactions under **Admin Duty**."
+  concept: "**Dual-Duty Separation of Duties:** Matthew uses **one account** (`matthew`) with **two separate duties & passwords** — **Admin Duty** for user/system administration and **Operational Duty (`Business Owner`)** for daily bookkeeping — so every Audit Trail entry clearly records `Admin Duty` vs `Operator`."
+  instruction: "In **Settings → Users** on the right, click **Edit** on `matthew` (or click **Auto-Enable Matthew's Operational Duty** below) and set Operational Role to **Business Owner** with a separate Operational Password." -> "#users-tbody button[data-edit-user]"
+  instruction: "Save the update (keeping Matthew's Admin Duty role intact) so `matthew` holds both duties with two distinct passwords." -> "#edit-user-form button[type=\"submit\"]"
+  instruction: "Click **Check My Work** below, then sign out of Admin Duty and sign back in as `matthew` under **Operational Duty**!" -> none
+  expect user matthew == "owner" hint "Set user \"matthew\" Operational Role to \"Business Owner\" (owner) in Settings → Users."
   auto create_user matthew role=owner password="mazoresells" given="Matthew" family="Sherlock"
 
 SETUP 0.5 "Set Up Matthew's Australian Chart of Accounts (44 Accounts)"

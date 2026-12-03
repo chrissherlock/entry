@@ -634,13 +634,13 @@ function renderSignedOutSetupStage() {
         <div class="tut-story-box">
           <div class="tut-box-label">Great — You're Signed Out of Catalog Admin!</div>
           <p style="margin: 0;">
-            Your isolated <strong>${escapeHtml(existingMazoSystem.name)}</strong> database is ready. Now sign into it on the right pane using the <strong>local System Admin username &amp; password</strong> you chose in Step 0.2!
+            Your isolated <strong>${escapeHtml(existingMazoSystem.name)}</strong> database is ready. Now sign into it on the right pane as <strong>Matthew Sherlock (<code>matthew</code>)</strong> under <strong>Admin Duty</strong> using the Admin Duty password you set in Step 0.2!
           </p>
         </div>
         <div class="tut-concept-box">
-          <div class="tut-box-label">Two-Layer Security</div>
+          <div class="tut-box-label">Two-Layer Security &amp; Dual-Duty Admin</div>
           <p style="margin: 0;">
-            Catalog Admin creates databases; local System Users work inside them. Signing in under the <strong>Bookkeeping System</strong> tab opens Matthew's isolated books without touching any other database.
+            Catalog Admin creates databases; <strong>Matthew (<code>matthew</code>)</strong> is the Master System Administrator inside Mazo Resells. Signing in under <strong>Admin Duty</strong> lets Matthew configure system defaults and enable his Operational Duty separately.
           </p>
         </div>
       </div>
@@ -650,11 +650,11 @@ function renderSignedOutSetupStage() {
           target: '#auth-mode-system-btn',
         },
         {
-          text: `Select **${existingMazoSystem.name}** and choose **Admin Duty** for the Master System Administrator.`,
+          text: `Select **${existingMazoSystem.name}** and choose **Admin Duty** for Matthew (Master System Administrator).`,
           target: '#auth-duty-admin-btn',
         },
         {
-          text: 'Enter the Master System Admin username & password from Step 0.2, then click **Sign In as Admin**!',
+          text: 'Enter **Username:** `matthew` and Matthew\'s **Admin Duty password** from Step 0.2, then click **Sign In as Admin**!',
           target: '#auth-submit-btn',
         },
       ])}
@@ -765,20 +765,22 @@ function renderSetupStage() {
     return;
   }
 
-  const isAdmin = currentUser?.role === 'admin';
-  const isMatthew = String(currentUser?.username || '').toLowerCase() === 'matthew';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.activeDuty === 'admin';
+  const isMatthewOperator =
+    String(currentUser?.username || '').toLowerCase() === 'matthew' &&
+    currentUser?.activeDuty !== 'admin';
   const needsAdminNote =
     activeSetup.requiresAdmin && !isAdmin
       ? `<p class="muted" style="font-size: 12.5px; margin: 8px 0 0 0;">Note: You are signed in as <strong>${escapeHtml(currentUser?.roleName || currentUser?.role)}</strong>. You can skip this admin step to continue straight to Month 1.</p>`
       : '';
 
   const handoverToMatthewBox =
-    activeSetup.id === '0.5' && !isMatthew
+    activeSetup.id === '0.5' && !isMatthewOperator
       ? `
       <div class="tut-concept-box" style="margin-bottom: 12px; border-left: 3px solid var(--primary);">
-        <div class="tut-box-label">Hand Over the Keys to Matthew (Business Owner)</div>
+        <div class="tut-box-label">Switch to Matthew's Operational Duty (Business Owner)</div>
         <p style="margin: 0 0 8px 0; font-size: 13px;">
-          You are still signed in as <strong>${escapeHtml(currentUser?.username || 'admin')}</strong>. To step into Matthew's shoes as <strong>Business Owner</strong>, sign out of Admin and sign back in under <strong>Bookkeeping System → Mazo Resells → Operational Duty</strong> using:
+          You are currently signed in as <strong>${escapeHtml(currentUser?.username || 'matthew')}</strong> under <strong>${currentUser?.activeDuty === 'admin' ? 'Admin Duty' : 'non-operator'}</strong>. To run Mazo Resells with proper Separation of Duties, sign out of Admin Duty and sign back in under <strong>Bookkeeping System → Mazo Resells → Operational Duty</strong> using:
         </p>
         <p style="margin: 0 0 10px 0; font-size: 13px;">
           <strong>Username:</strong> <code>matthew</code> &nbsp;·&nbsp; <strong>Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose)</em>
@@ -974,7 +976,8 @@ function getTutorialOperatorUser() {
   const operator = getTutorialOperatorUser();
   if (
     operator &&
-    String(currentUser?.username || '').toLowerCase() !== operator.username.toLowerCase()
+    (String(currentUser?.username || '').toLowerCase() !== operator.username.toLowerCase() ||
+      currentUser?.activeDuty === 'admin')
   ) {
     const pwHint = operator.defaultPassword
       ? ` &nbsp;·&nbsp; <strong>Password:</strong> <code>${escapeHtml(operator.defaultPassword)}</code> <em>(if auto-created, or the password you chose)</em>`
