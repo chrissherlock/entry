@@ -302,8 +302,29 @@ async function demonstrateMonthStepInFrame(step) {
   await playDemoInFrame(demoSteps);
 }
 
+async function demonstrateYearEndCloseInFrame(step) {
+  await ensureFrameLoadedAt('/');
+  postToFrame('TUTORIAL_ACTIVATE_TAB', { tab: 'operations' });
+  await playDemoInFrame([
+    { selector: '[data-tab="operations"]', action: 'click', label: 'Operations Tab', performClick: true },
+    { selector: '#open-period-btn', action: 'click', label: 'Fiscal Periods & Year-End Close', performClick: true },
+    {
+      selector: '#period-close-desc',
+      action: 'type',
+      label: 'Closing Entry Description',
+      value: step?.description || 'FY2026–27 Year-End Closing Entry',
+    },
+    {
+      selector: '#run-year-end-close-btn',
+      action: 'click',
+      label: 'Close Fiscal Year & Lock Period',
+      performClick: false,
+    },
+  ]);
+}
+
 async function demonstrateSetupStepInFrame(stepId) {
-  if (stepId === '0.1' || stepId === '0.2') {
+  if (stepId === '0.1' || stepId === '0.2' || stepId === '0.3') {
     await ensureFrameLoadedAt('/settings#system');
     await playDemoInFrame([
       { selector: '#sys-country', action: 'select', label: 'Country', value: 'AU', matchText: 'Australia' },
@@ -2341,11 +2362,15 @@ els.stageCard?.addEventListener('click', async (e) => {
     const step = getActiveStep();
     const origText = btn.textContent;
     btn.disabled = true;
-    if (step && !step.isYearEndClose) {
-      btn.textContent = 'Demonstrating data entry…';
-      await demonstrateMonthStepInFrame(step);
+    if (step) {
+      btn.textContent = step.isYearEndClose ? 'Demonstrating Year-End Close…' : 'Demonstrating data entry…';
+      if (step.isYearEndClose) {
+        await demonstrateYearEndCloseInFrame(step);
+      } else {
+        await demonstrateMonthStepInFrame(step);
+      }
     }
-    btn.textContent = 'Posting…';
+    btn.textContent = step?.isYearEndClose ? 'Closing Year…' : 'Posting…';
     await handlePostStep('auto');
     btn.disabled = false;
     btn.textContent = origText;
