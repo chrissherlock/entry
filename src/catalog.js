@@ -487,6 +487,33 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   fs.mkdirSync(backupsDir, { recursive: true });
 
   const contextCache = new Map();
+  const MAX_CACHED_CONTEXTS = 24;
+  const CONTEXT_IDLE_TTL_MS = 15 * 60 * 1000;
+
+  function pruneContextCache() {
+    const now = Date.now();
+    for (const [key, entry] of contextCache.entries()) {
+      if (now - entry.lastAccess > CONTEXT_IDLE_TTL_MS) {
+        try {
+          entry.ctx.db.close();
+        } catch {
+          // ignore
+        }
+        contextCache.delete(key);
+      }
+    }
+    while (contextCache.size >= MAX_CACHED_CONTEXTS) {
+      const oldestKey = contextCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = contextCache.get(oldestKey);
+      try {
+        oldest?.ctx?.db?.close();
+      } catch {
+        // ignore
+      }
+      contextCache.delete(oldestKey);
+    }
+  }
 
   function getSystemPaths(sysRow) {
     return {
@@ -942,22 +969,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError(`Bookkeeping system "${slug}" not found.`, 404);
     }
     if (contextCache.has(sys.slug)) {
-      return contextCache.get(sys.slug);
+      const entry = contextCache.get(sys.slug);
+      entry.lastAccess = Date.now();
+      contextCache.delete(sys.slug);
+      contextCache.set(sys.slug, entry);
+      entry.ctx.system = sys;
+      return entry.ctx;
     }
+    pruneContextCache();
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
     const db = createDatabase(dbPath, { attachmentsDir });
     const ctx = buildSystemContext(db);
     ctx.system = sys;
-    contextCache.set(sys.slug, ctx);
+    contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
     return ctx;
   }
 
   function closeSystemContext(slug) {
     const clean = String(slug || '').trim().toLowerCase();
-    const ctx = contextCache.get(clean);
-    if (ctx) {
+    const entry = contextCache.get(clean);
+    if (entry) {
       try {
-        ctx.db.close();
+        entry.ctx.db.close();
       } catch {
         // ignore
       }
@@ -1262,7 +1295,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       ctx.system = registered;
-      contextCache.set(slug, ctx);
+      pruneContextCache();
+      contextCache.set(slug, { ctx, lastAccess: Date.now() });
 
       recordCatalogAudit(actorUsername, 'system.create', slug, cleanName, {
         currency: registered.currency,
@@ -1338,7 +1372,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .run(cleanEnv, sys.id);
     const updated = getSystemById(sys.id);
     const cached = contextCache.get(updated.slug);
-    if (cached) cached.system = updated;
+    if (cached) cached.ctx.system = updated;
     recordCatalogAudit(actorUsername, 'system.set_environment', updated.slug, updated.name, {
       from: sys.environment,
       to: cleanEnv,
@@ -1361,7 +1395,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .run(cleanPipelineId, sys.id);
     const updated = getSystemById(sys.id);
     const cached = contextCache.get(updated.slug);
-    if (cached) cached.system = updated;
+    if (cached) cached.ctx.system = updated;
     recordCatalogAudit(actorUsername, 'system.set_pipeline', updated.slug, updated.name, {
       pipelineId: cleanPipelineId,
     });
@@ -1729,7 +1763,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
       const ctx = buildSystemContext(tgtDb);
       ctx.system = registered;
-      contextCache.set(slug, ctx);
+      pruneContextCache();
+      contextCache.set(slug, { ctx, lastAccess: Date.now() });
 
       recordCatalogAudit(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
         sourceSlug: source.slug,
@@ -2225,6 +2260,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function backupSystemDatabase(id, actorUsername = 'admin') {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    if (!/^[a-z0-9-]+$/.test(sys.slug)) {
+      throw new LedgerError('Invalid system slug format.', 400);
+    }
     const ctx = getSystemContext(sys.slug);
     const { attachmentsDir } = getSystemPaths(sys);
     const tmpFile = path.join(

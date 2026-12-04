@@ -590,6 +590,10 @@ function ensurePhase5JournalAndRecurringSchema(db) {
           ALTER TABLE journal_entries_v5 RENAME TO journal_entries;
         `);
         createIndexes(db);
+        const fkViolations = db.prepare('PRAGMA foreign_key_check;').all();
+        if (fkViolations.length > 0) {
+          throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkViolations[0])}`);
+        }
         db.exec('COMMIT;');
       } catch (err) {
         db.exec('ROLLBACK;');
@@ -792,6 +796,10 @@ function ensureJournalEntryReversalSchema(db) {
     `);
 
     createIndexes(db);
+    const fkViolations = db.prepare('PRAGMA foreign_key_check;').all();
+    if (fkViolations.length > 0) {
+      throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkViolations[0])}`);
+    }
     db.exec('COMMIT;');
   } catch (err) {
     db.exec('ROLLBACK;');
@@ -1060,6 +1068,10 @@ function ensureUsersRoleSchema(db) {
       DROP TABLE users;
       ALTER TABLE users_rbac RENAME TO users;
     `);
+    const fkViolations = db.prepare('PRAGMA foreign_key_check;').all();
+    if (fkViolations.length > 0) {
+      throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkViolations[0])}`);
+    }
     db.exec('COMMIT;');
   } catch (err) {
     db.exec('ROLLBACK;');
@@ -1231,6 +1243,10 @@ function ensureAuthTables(db) {
         db.exec(`INSERT INTO users_theme_upgrade (${allCols}) SELECT ${allCols} FROM users;`);
         db.exec('DROP TABLE users;');
         db.exec('ALTER TABLE users_theme_upgrade RENAME TO users;');
+        const fkViolations = db.prepare('PRAGMA foreign_key_check;').all();
+        if (fkViolations.length > 0) {
+          throw new Error(`Foreign key check failed after migration: ${JSON.stringify(fkViolations[0])}`);
+        }
         db.exec('COMMIT;');
       } catch (err) {
         db.exec('ROLLBACK;');

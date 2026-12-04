@@ -569,8 +569,8 @@ export function createAssets(db, ledger) {
 
     if (gainLossCents < 0) {
       const glAcc = findAccount(asset.ledgerId, gainLossAccountId, 'Loss on Disposal Account');
-      if (glAcc.type !== 'expense' && glAcc.type !== 'income') {
-        throw new LedgerError('Gain/Loss on Disposal Account must be an Income or Expense account.', 400);
+      if (glAcc.type !== 'expense') {
+        throw new LedgerError('Loss on Disposal Account must be an Expense account.', 400);
       }
       lines.push({
         accountId: Number(glAcc.id),
@@ -590,8 +590,8 @@ export function createAssets(db, ledger) {
 
     if (gainLossCents > 0) {
       const glAcc = findAccount(asset.ledgerId, gainLossAccountId, 'Gain on Disposal Account');
-      if (glAcc.type !== 'income' && glAcc.type !== 'expense') {
-        throw new LedgerError('Gain/Loss on Disposal Account must be an Income or Expense account.', 400);
+      if (glAcc.type !== 'income') {
+        throw new LedgerError('Gain on Disposal Account must be an Income account.', 400);
       }
       lines.push({
         accountId: Number(glAcc.id),

@@ -37,8 +37,72 @@ function formatCentsToDecimal(cents) {
   return (cents / 100).toFixed(2);
 }
 
+function runAtomic(db, fn) {
+  const depth = db._txDepth || 0;
+  const spName = `sp_ent_${depth}_${Math.random().toString(36).slice(2, 8)}`;
+  if (depth > 0) {
+    db.exec(`SAVEPOINT ${spName};`);
+  } else {
+    db.exec('BEGIN IMMEDIATE;');
+  }
+  db._txDepth = depth + 1;
+  try {
+    const result = fn();
+    if (depth > 0) {
+      db.exec(`RELEASE SAVEPOINT ${spName};`);
+    } else {
+      db.exec('COMMIT;');
+    }
+    return result;
+  } catch (err) {
+    try {
+      if (depth > 0) {
+        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
+        db.exec(`RELEASE SAVEPOINT ${spName};`);
+      } else {
+        db.exec('ROLLBACK;');
+      }
+    } catch {
+      // ignore rollback errors
+    }
+    throw err;
+  } finally {
+    db._txDepth = Math.max(0, (db._txDepth || 1) - 1);
+  }
+}
+
+function splitCsvRow(line) {
+  const fields = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      fields.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current.trim());
+  return fields;
+}
+
 /**
- * Parses a payroll CSV (header + rows: Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits).
+ * Parses an RFC-4180 payroll CSV (header + rows: Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits).
  */
 export function parsePayrollCsv(csvText) {
   const raw = String(csvText || '').trim();
@@ -48,7 +112,7 @@ export function parsePayrollCsv(csvText) {
 
   const rows = [];
   for (let i = 0; i < lines.length; i++) {
-    const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+    const cols = splitCsvRow(lines[i]);
     if (i === 0 && /employee|name/i.test(cols[0] || '')) {
       continue; // skip header row
     }
@@ -172,6 +236,17 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
         : current.approvalThresholdCents;
     const nextInv = enableInventory !== undefined ? Boolean(enableInventory) : current.enableInventory;
     const nextPay = enablePayroll !== undefined ? Boolean(enablePayroll) : current.enablePayroll;
+
+    if (
+      actor &&
+      (nextInv !== current.enableInventory || nextPay !== current.enablePayroll) &&
+      !actorHasPermission(actor, 'settings.system')
+    ) {
+      throw new LedgerError(
+        'Permission "settings.system" is required to enable or disable Inventory and Payroll modules.',
+        403
+      );
+    }
 
     db.prepare(`
       UPDATE ledgers
@@ -321,11 +396,12 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
 
     assertCanApprove(req, actor);
 
-    const nowIso = utcNowIso();
-    let postedEntityId = null;
-    let postedEntry = null;
+    return runAtomic(db, () => {
+      const nowIso = utcNowIso();
+      let postedEntityId = null;
+      let postedEntry = null;
 
-    if (req.entityType === 'journal_entry') {
+      if (req.entityType === 'journal_entry') {
       postedEntry = ledger.createJournalEntry(req.payload, activeLedger.id, actor);
       postedEntityId = postedEntry.id;
       db.prepare(`
@@ -401,10 +477,11 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       activeLedger.id
     );
 
-    return {
-      request: listApprovalRequests(activeLedger.id).find((r) => r.id === req.id),
-      postedEntry,
-    };
+      return {
+        request: listApprovalRequests(activeLedger.id).find((r) => r.id === req.id),
+        postedEntry,
+      };
+    });
   }
 
   function rejectRequest(requestId, { reason = '' } = {}, ledgerId = null, actor = null) {
@@ -589,50 +666,52 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       throw new LedgerError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
     }
 
-    const journalEntry = ledger.createJournalEntry(
-      {
-        entryDate: validDate,
-        description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`,
-        entryType: 'standard',
-        lines: [
-          { accountId: item.inventoryAccountId, debit: formatCentsToDecimal(totalCostCents), credit: '0' },
-          { accountId: Number(offsetAcc.id), debit: '0', credit: formatCentsToDecimal(totalCostCents) },
-        ],
-      },
-      item.ledgerId,
-      actor
-    );
+    return runAtomic(db, () => {
+      const journalEntry = ledger.createJournalEntry(
+        {
+          entryDate: validDate,
+          description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`,
+          entryType: 'standard',
+          lines: [
+            { accountId: item.inventoryAccountId, debit: formatCentsToDecimal(totalCostCents), credit: '0' },
+            { accountId: Number(offsetAcc.id), debit: '0', credit: formatCentsToDecimal(totalCostCents) },
+          ],
+        },
+        item.ledgerId,
+        actor
+      );
 
-    const nextQty = item.quantityOnHand + qty;
-    const nextVal = item.totalValueCents + totalCostCents;
-    const nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-    const layers = [...item.fifoLayers, { qty, unitCostCents: resolvedUnitCents }];
+      const nextQty = item.quantityOnHand + qty;
+      const nextVal = item.totalValueCents + totalCostCents;
+      const nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
+      const layers = [...item.fifoLayers, { qty, unitCostCents: resolvedUnitCents }];
 
-    db.prepare(`
-      UPDATE inventory_items
-      SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
-      WHERE id = ? AND ledger_id = ?
-    `).run(nextQty, nextVal, nextUnit, JSON.stringify(layers), item.id, item.ledgerId);
+      db.prepare(`
+        UPDATE inventory_items
+        SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(nextQty, nextVal, nextUnit, JSON.stringify(layers), item.id, item.ledgerId);
 
-    db.prepare(`
-      INSERT INTO inventory_movements (
-        item_id, ledger_id, movement_type, movement_date, quantity_delta,
-        unit_cost_cents, total_cost_cents, journal_entry_id, notes, created_by_username, created_at
-      ) VALUES (?, ?, 'purchase', ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      item.id,
-      item.ledgerId,
-      validDate,
-      qty,
-      resolvedUnitCents,
-      totalCostCents,
-      journalEntry.id,
-      String(notes || '').trim().slice(0, 300),
-      actor?.username || 'system',
-      utcNowIso()
-    );
+      db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta,
+          unit_cost_cents, total_cost_cents, journal_entry_id, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'purchase', ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id,
+        item.ledgerId,
+        validDate,
+        qty,
+        resolvedUnitCents,
+        totalCostCents,
+        journalEntry.id,
+        String(notes || '').trim().slice(0, 300),
+        actor?.username || 'system',
+        utcNowIso()
+      );
 
-    return { item: getInventoryItem(item.id, item.ledgerId), journalEntry, totalCostCents };
+      return { item: getInventoryItem(item.id, item.ledgerId), journalEntry, totalCostCents };
+    });
   }
 
   function consumeInventoryCost(item, qtyToConsume) {
@@ -703,50 +782,52 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       throw new LedgerError('Computed COGS is $0.00; record inventory purchases first.', 400);
     }
 
-    const journalEntry = ledger.createJournalEntry(
-      {
-        entryDate: validDate,
-        description: `COGS (${item.sku} × ${qty}, ${item.costingMethod}): ${item.name}`,
-        entryType: 'standard',
-        lines: [
-          { accountId: item.cogsAccountId, debit: formatCentsToDecimal(cogsCents), credit: '0' },
-          { accountId: item.inventoryAccountId, debit: '0', credit: formatCentsToDecimal(cogsCents) },
-        ],
-      },
-      item.ledgerId,
-      actor
-    );
+    return runAtomic(db, () => {
+      const journalEntry = ledger.createJournalEntry(
+        {
+          entryDate: validDate,
+          description: `COGS (${item.sku} × ${qty}, ${item.costingMethod}): ${item.name}`,
+          entryType: 'standard',
+          lines: [
+            { accountId: item.cogsAccountId, debit: formatCentsToDecimal(cogsCents), credit: '0' },
+            { accountId: item.inventoryAccountId, debit: '0', credit: formatCentsToDecimal(cogsCents) },
+          ],
+        },
+        item.ledgerId,
+        actor
+      );
 
-    db.prepare(`
-      UPDATE inventory_items
-      SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
-      WHERE id = ? AND ledger_id = ?
-    `).run(nextQty, nextVal, nextUnit, JSON.stringify(nextLayers), item.id, item.ledgerId);
+      db.prepare(`
+        UPDATE inventory_items
+        SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(nextQty, nextVal, nextUnit, JSON.stringify(nextLayers), item.id, item.ledgerId);
 
-    db.prepare(`
-      INSERT INTO inventory_movements (
-        item_id, ledger_id, movement_type, movement_date, quantity_delta,
-        unit_cost_cents, total_cost_cents, journal_entry_id, notes, created_by_username, created_at
-      ) VALUES (?, ?, 'sale', ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      item.id,
-      item.ledgerId,
-      validDate,
-      -qty,
-      Math.round(cogsCents / qty),
-      cogsCents,
-      journalEntry.id,
-      String(notes || '').trim().slice(0, 300),
-      actor?.username || 'system',
-      utcNowIso()
-    );
+      db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta,
+          unit_cost_cents, total_cost_cents, journal_entry_id, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'sale', ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id,
+        item.ledgerId,
+        validDate,
+        -qty,
+        Math.round(cogsCents / qty),
+        cogsCents,
+        journalEntry.id,
+        String(notes || '').trim().slice(0, 300),
+        actor?.username || 'system',
+        utcNowIso()
+      );
 
-    return { item: getInventoryItem(item.id, item.ledgerId), journalEntry, cogsCents };
+      return { item: getInventoryItem(item.id, item.ledgerId), journalEntry, cogsCents };
+    });
   }
 
   function recordPhysicalCount(
     itemId,
-    { movementDate, countedQuantity, notes = '' } = {},
+    { movementDate, countedQuantity, unitCost, unitCostCents, notes = '' } = {},
     ledgerId = null,
     actor = null
   ) {
@@ -787,7 +868,23 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       ];
     } else {
       // Overage: Dr Inventory / Cr Inventory Shrinkage
-      const unitCents = item.unitCostCents > 0 ? item.unitCostCents : 100;
+      const hasExplicitCost =
+        (unitCostCents !== undefined && unitCostCents !== null && unitCostCents !== '') ||
+        (unitCost !== undefined && unitCost !== null && unitCost !== '');
+      let unitCents = 0;
+      if (hasExplicitCost) {
+        unitCents = parsePositiveCents(
+          unitCostCents !== undefined ? unitCostCents : unitCost,
+          'Overage unit cost'
+        );
+      } else if (item.unitCostCents > 0) {
+        unitCents = item.unitCostCents;
+      } else {
+        throw new LedgerError(
+          'Unit cost is required when recording an inventory count overage for an item with zero current unit cost.',
+          400
+        );
+      }
       adjustmentCents = Math.round(delta * unitCents);
       nextVal = item.totalValueCents + adjustmentCents;
       nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
@@ -798,48 +895,50 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       ];
     }
 
-    const journalEntry = ledger.createJournalEntry(
-      {
-        entryDate: validDate,
-        description: `Physical Inventory Count Adjustment (${item.sku}, Δ${delta > 0 ? `+${delta}` : delta}): ${item.name}`,
-        entryType: 'adjusting',
-        adjustingCategory: 'other',
-        lines,
-      },
-      item.ledgerId,
-      actor
-    );
+    return runAtomic(db, () => {
+      const journalEntry = ledger.createJournalEntry(
+        {
+          entryDate: validDate,
+          description: `Physical Inventory Count Adjustment (${item.sku}, Δ${delta > 0 ? `+${delta}` : delta}): ${item.name}`,
+          entryType: 'adjusting',
+          adjustingCategory: 'other',
+          lines,
+        },
+        item.ledgerId,
+        actor
+      );
 
-    db.prepare(`
-      UPDATE inventory_items
-      SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
-      WHERE id = ? AND ledger_id = ?
-    `).run(nextQty, nextVal, nextUnit, JSON.stringify(nextLayers), item.id, item.ledgerId);
+      db.prepare(`
+        UPDATE inventory_items
+        SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(nextQty, nextVal, nextUnit, JSON.stringify(nextLayers), item.id, item.ledgerId);
 
-    db.prepare(`
-      INSERT INTO inventory_movements (
-        item_id, ledger_id, movement_type, movement_date, quantity_delta,
-        unit_cost_cents, total_cost_cents, journal_entry_id, notes, created_by_username, created_at
-      ) VALUES (?, ?, 'count_adjustment', ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      item.id,
-      item.ledgerId,
-      validDate,
-      delta,
-      Math.round(adjustmentCents / Math.abs(delta)),
-      adjustmentCents,
-      journalEntry.id,
-      String(notes || '').trim().slice(0, 300),
-      actor?.username || 'system',
-      utcNowIso()
-    );
+      db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta,
+          unit_cost_cents, total_cost_cents, journal_entry_id, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'count_adjustment', ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id,
+        item.ledgerId,
+        validDate,
+        delta,
+        Math.round(adjustmentCents / Math.abs(delta)),
+        adjustmentCents,
+        journalEntry.id,
+        String(notes || '').trim().slice(0, 300),
+        actor?.username || 'system',
+        utcNowIso()
+      );
 
-    return {
-      item: getInventoryItem(item.id, item.ledgerId),
-      journalEntry,
-      adjustmentCents,
-      quantityDelta: delta,
-    };
+      return {
+        item: getInventoryItem(item.id, item.ledgerId),
+        journalEntry,
+        adjustmentCents,
+        quantityDelta: delta,
+      };
+    });
   }
 
   /* ---------------- 10C. Payroll Register & CSV Import ---------------- */
@@ -1065,71 +1164,73 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       });
     }
 
-    const journalEntry = ledger.createJournalEntry(
-      {
-        entryDate: validPayDate,
-        description: cleanDesc,
-        entryType: 'standard',
-        lines: jeLines,
-      },
-      activeLedger.id,
-      actor
-    );
-
-    const runInfo = db
-      .prepare(`
-        INSERT INTO payroll_runs (
-          ledger_id, pay_period_start, pay_period_end, pay_date, description,
-          total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents,
-          total_super_benefit_cents, total_net_pay_cents,
-          cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id,
-          tax_payable_account_id, super_payable_account_id,
-          journal_entry_id, created_by_user_id, created_by_username, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
+    return runAtomic(db, () => {
+      const journalEntry = ledger.createJournalEntry(
+        {
+          entryDate: validPayDate,
+          description: cleanDesc,
+          entryType: 'standard',
+          lines: jeLines,
+        },
         activeLedger.id,
-        validStart,
-        validEnd,
-        validPayDate,
-        cleanDesc,
-        totalGrossCents,
-        totalEmployerTaxCents,
-        totalTaxWithheldCents,
-        totalSuperBenefitCents,
-        totalNetPayCents,
-        Number(cashAcc.id),
-        Number(wagesAcc.id),
-        payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
-        taxPayableAcc ? Number(taxPayableAcc.id) : null,
-        superPayableAcc ? Number(superPayableAcc.id) : null,
-        journalEntry.id,
-        actor?.id ? Number(actor.id) : null,
-        actor?.username || 'system',
-        utcNowIso()
+        actor
       );
 
-    const runId = Number(runInfo.lastInsertRowid);
-    const insertLine = db.prepare(`
-      INSERT INTO payroll_lines (
-        run_id, employee_name, gross_cents, employer_tax_cents,
-        tax_withheld_cents, super_benefit_cents, net_pay_cents
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const l of normalizedLines) {
-      insertLine.run(
-        runId,
-        l.employeeName,
-        l.grossCents,
-        l.employerTaxCents,
-        l.taxWithheldCents,
-        l.superBenefitCents,
-        l.netPayCents
-      );
-    }
+      const runInfo = db
+        .prepare(`
+          INSERT INTO payroll_runs (
+            ledger_id, pay_period_start, pay_period_end, pay_date, description,
+            total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents,
+            total_super_benefit_cents, total_net_pay_cents,
+            cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id,
+            tax_payable_account_id, super_payable_account_id,
+            journal_entry_id, created_by_user_id, created_by_username, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          activeLedger.id,
+          validStart,
+          validEnd,
+          validPayDate,
+          cleanDesc,
+          totalGrossCents,
+          totalEmployerTaxCents,
+          totalTaxWithheldCents,
+          totalSuperBenefitCents,
+          totalNetPayCents,
+          Number(cashAcc.id),
+          Number(wagesAcc.id),
+          payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
+          taxPayableAcc ? Number(taxPayableAcc.id) : null,
+          superPayableAcc ? Number(superPayableAcc.id) : null,
+          journalEntry.id,
+          actor?.id ? Number(actor.id) : null,
+          actor?.username || 'system',
+          utcNowIso()
+        );
 
-    const run = listPayrollRuns(activeLedger.id).find((r) => r.id === runId);
-    return { run, journalEntry };
+      const runId = Number(runInfo.lastInsertRowid);
+      const insertLine = db.prepare(`
+        INSERT INTO payroll_lines (
+          run_id, employee_name, gross_cents, employer_tax_cents,
+          tax_withheld_cents, super_benefit_cents, net_pay_cents
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const l of normalizedLines) {
+        insertLine.run(
+          runId,
+          l.employeeName,
+          l.grossCents,
+          l.employerTaxCents,
+          l.taxWithheldCents,
+          l.superBenefitCents,
+          l.netPayCents
+        );
+      }
+
+      const run = listPayrollRuns(activeLedger.id).find((r) => r.id === runId);
+      return { run, journalEntry };
+    });
   }
 
   return {

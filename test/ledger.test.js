@@ -210,11 +210,11 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     });
     assert.equal(noSelfRegRes.status, 404);
 
-    // Log in as default admin and capture HttpOnly session cookie
+    // Log in as default admin in operator duty and capture HttpOnly session cookie
     const loginRes = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'admin' }),
+      body: JSON.stringify({ username: 'admin', password: 'admin', duty: 'operator' }),
     });
     assert.equal(loginRes.status, 200);
     const cookie = extractCookieHeader(loginRes);
@@ -595,14 +595,23 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     const created = await createRes.json();
     assert.equal(created.activeLedger.name, 'Side Hustle');
     assert.equal(created.ledgers.length, 2);
-    assert.equal(created.accounts.length, 9);
+    assert.equal(created.accounts.length, 10);
+
+    const opLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin', duty: 'operator' }),
+    });
+    assert.equal(opLoginRes.status, 200);
+    const opCookie = extractCookieHeader(opLoginRes);
+    const opHeaders = { 'Content-Type': 'application/json', Cookie: opCookie };
 
     const checking = created.accounts.find((a) => a.code === '1100');
     const saveRes = await fetch(
       `${base}/api/opening-balances?ledgerId=${created.activeLedger.id}`,
       {
         method: 'PUT',
-        headers: authHeaders,
+        headers: opHeaders,
         body: JSON.stringify({
           entryDate: '2026-11-29',
           balances: [{ accountId: checking.id, amount: '400.00' }],
@@ -615,7 +624,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
 
     // Default system still has $0.00
     const defaultState = await (
-      await fetch(`${base}/api/state`, { headers: { Cookie: cookie } })
+      await fetch(`${base}/api/state`, { headers: { Cookie: opCookie } })
     ).json();
     assert.equal(defaultState.totals.assetsCents, 0);
 

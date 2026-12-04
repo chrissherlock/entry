@@ -225,18 +225,36 @@ export function validateDate(dateStr) {
 }
 
 function runInTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE;');
+  const depth = db._txDepth || 0;
+  const spName = `sp_ldg_${depth}_${Math.random().toString(36).slice(2, 8)}`;
+  if (depth > 0) {
+    db.exec(`SAVEPOINT ${spName};`);
+  } else {
+    db.exec('BEGIN IMMEDIATE;');
+  }
+  db._txDepth = depth + 1;
   try {
     const result = fn();
-    db.exec('COMMIT;');
+    if (depth > 0) {
+      db.exec(`RELEASE SAVEPOINT ${spName};`);
+    } else {
+      db.exec('COMMIT;');
+    }
     return result;
   } catch (err) {
     try {
-      db.exec('ROLLBACK;');
+      if (depth > 0) {
+        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
+        db.exec(`RELEASE SAVEPOINT ${spName};`);
+      } else {
+        db.exec('ROLLBACK;');
+      }
     } catch {
-      // ignore if transaction was already rolled back by SQLite
+      // ignore
     }
     throw err;
+  } finally {
+    db._txDepth = Math.max(0, (db._txDepth || 1) - 1);
   }
 }
 

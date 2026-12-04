@@ -154,6 +154,44 @@ export function createApp(dbOrCatalog) {
     return { mode: 'legacy', slug: '', token: raw };
   }
 
+  // CSRF defense-in-depth: require custom X-Requested-With header on mutating cookie-authenticated API calls
+  app.use('/api', (req, res, next) => {
+    const method = req.method.toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+      next();
+      return;
+    }
+    if (req.path === '/auth/login') {
+      next();
+      return;
+    }
+    const origin = req.headers.origin;
+    if (origin && req.headers.host) {
+      try {
+        const originHost = new URL(origin).host;
+        if (originHost !== req.headers.host) {
+          res.status(403).json({ error: 'Cross-origin state-mutating request blocked.' });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: 'Invalid Origin header.' });
+        return;
+      }
+    }
+    const hasCookie = Boolean(getRawCookieToken(req));
+    const hasCustomHeader = Boolean(req.headers['x-requested-with']);
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    const isSimpleFormContent =
+      ct.includes('application/x-www-form-urlencoded') ||
+      ct.includes('multipart/form-data') ||
+      ct.includes('text/plain');
+    if (hasCookie && isSimpleFormContent && !hasCustomHeader) {
+      res.status(403).json({ error: 'Missing X-Requested-With header on state-mutating request.' });
+      return;
+    }
+    next();
+  });
+
   // Attach multi-DB session context (Catalog Admin OR System DB) to every API request
   app.use((req, _res, next) => {
     const raw = getRawCookieToken(req);
@@ -1739,6 +1777,9 @@ export function createApp(dbOrCatalog) {
     requirePermission('ledger.view'),
     async (req, res) => {
       const att = ledger.getEntryAttachment(req.params.id);
+      if (!auth.userCanAccessLedger(req.user, att.ledgerId)) {
+        throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+      }
       const result = await runReceiptOcrForLedger({
         buffer: att.data,
         ledgerId: att.ledgerId,
@@ -3137,11 +3178,30 @@ export function createApp(dbOrCatalog) {
   });
 
   // Dynamic :tutorialId alias (supports /api/tutorial/mazo/* and any tutorials/*.tutorial id)
-  app.use('/api/tutorial/:tutorialId', (req, res, next) => {
+  app.use('/api/tutorial/:tutorialId', requireAuth, (req, res, next) => {
     const cur = getTutorialCurriculumById(req.params.tutorialId);
     if (!cur) {
       res.status(404).json({ error: `Tutorial "${req.params.tutorialId}" not found in tutorials/.` });
       return;
+    }
+    if (isMultiDb) {
+      if (!req.system?.isTutorial) {
+        res.status(403).json({
+          error: 'Interactive tutorial endpoints can only be used inside a dedicated Tutorial system.',
+        });
+        return;
+      }
+    } else {
+      const activeLedger = ledger.resolveLedger(getLedgerId(req));
+      const isTutorialLedger =
+        /mazo\s*resells|^tutorial:/i.test(String(activeLedger?.name || '')) ||
+        Boolean(req.user?.role === 'admin' && req.params.tutorialId === 'mazo');
+      if (!isTutorialLedger) {
+        res.status(403).json({
+          error: 'Interactive tutorial endpoints are restricted to tutorial ledgers.',
+        });
+        return;
+      }
     }
     req.tutorialCurriculum = cur;
     next();
