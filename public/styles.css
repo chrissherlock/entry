@@ -108,15 +108,21 @@ body {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 6px; /* Slightly tighter gap than current ~8-10px */
+  gap: 6px;
   min-width: 0;
 }
 
-/* Compact the buttons/pills slightly so the whole row fits comfortably under 920px */
 .topbar-controls button,
 .topbar-controls .btn {
-  padding: 6px 10px;
+  padding: 0 10px;
   white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .topbar-inner,
+  .topbar-controls {
+    flex-wrap: wrap;
+  }
 }
 
 .system-switcher {
@@ -150,11 +156,6 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-shrink: 0;
-}
-
-/* Keep the icon square from shrinking and keep the two text lines stacked vertically beside it */
-.brand > :first-child {
   flex-shrink: 0;
 }
 
@@ -3542,14 +3543,14 @@ tr.tutorial-highlight td {
 
 /* ==========================================================================
    WCAG 2.2 Level AAA Accessibility Enhancements
-   - 1.4.6 Contrast (Enhanced): >= 7:1 normal text in Light & Dark modes
-   - 1.4.8 Visual Presentation: >= 1.5 line-height, readable measure, left-aligned
-   - 2.3.3 Animation from Interactions: prefers-reduced-motion
-   - 2.4.1 Bypass Blocks: visible skip-to-main-content link on focus
-   - 2.4.8 Location: breadcrumb navigation trail
-   - 2.4.12 Focus Not Obscured (Enhanced): scroll-padding-top & scroll-margin-top
-   - 2.4.13 Focus Appearance: 3px high-contrast focus ring with 2px offset
-   - 2.5.5 Target Size (Enhanced): >= 44x44 CSS px interactive targets
+- 1.4.6 Contrast (Enhanced): >= 7:1 normal text in Light & Dark modes
+- 1.4.8 Visual Presentation: >= 1.5 line-height, readable measure, left-aligned
+- 2.3.3 Animation from Interactions: prefers-reduced-motion
+- 2.4.1 Bypass Blocks: visible skip-to-main-content link on focus
+- 2.4.8 Location: breadcrumb navigation trail
+- 2.4.12 Focus Not Obscured (Enhanced): scroll-padding-top & scroll-margin-top
+- 2.4.13 Focus Appearance: 3px high-contrast focus ring with 2px offset
+- 2.5.5 Target Size (Enhanced): >= 44x44 CSS px interactive targets
    ========================================================================== */
 
 html {
