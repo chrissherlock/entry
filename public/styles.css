@@ -100,15 +100,23 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 12px;
 }
 
 .topbar-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 6px; /* Slightly tighter gap than current ~8-10px */
+  min-width: 0;
+}
+
+/* Compact the buttons/pills slightly so the whole row fits comfortably under 920px */
+.topbar-controls button,
+.topbar-controls .btn {
+  padding: 6px 10px;
+  white-space: nowrap;
 }
 
 .system-switcher {
@@ -142,6 +150,12 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
+}
+
+/* Keep the icon square from shrinking and keep the two text lines stacked vertically beside it */
+.brand > :first-child {
+  flex-shrink: 0;
 }
 
 .brand-link {
