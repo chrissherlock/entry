@@ -1,0 +1,283 @@
+export function createAuthRouter(deps) {
+  const {
+    express,
+    isMultiDb,
+    catalog,
+    ledger,
+    auth,
+    audit,
+    requireAuth,
+    getSessionToken,
+    setSessionCookie,
+    clearSessionCookie,
+    auditListIfAllowed,
+    LedgerError,
+    parseAndValidateLogoDataUrl,
+  } = deps;
+  const router = express.Router();
+
+  router.get('/auth/systems', (_req, res) => {
+    if (isMultiDb) {
+      const defaultSystemId = catalog.getDefaultSystemId();
+      const systems = catalog.listSystems({ includeArchived: false }).map((s) => {
+        let hasLogo = false;
+        try {
+          const ctx = catalog.getSystemContext(s.slug);
+          hasLogo = Boolean(ctx?.auth?.getSystemSettings()?.logoDataUrl);
+        } catch {
+          hasLogo = false;
+        }
+        return {
+          id: s.id,
+          slug: s.slug,
+          name: s.name,
+          currency: s.currency || 'AUD',
+          isTutorial: Boolean(s.isTutorial),
+          environment: s.environment || 'prod',
+          pipelineId: s.pipelineId || null,
+          pipelineName: s.pipelineName || '',
+          isDefault: Boolean(s.isDefault),
+          hasLogo,
+        };
+      });
+      res.json({ systems, defaultSystemId, multiDb: true });
+      return;
+    }
+    let hasLogo = false;
+    try {
+      hasLogo = Boolean(auth.getSystemSettings()?.logoDataUrl);
+    } catch {
+      hasLogo = false;
+    }
+    const systems = ledger.listLedgers().map((l) => ({
+      id: l.id,
+      slug: String(l.id),
+      name: l.name,
+      currency: l.currency || 'AUD',
+      hasLogo,
+    }));
+    res.json({ systems, multiDb: false });
+  });
+
+  router.get('/auth/systems/:slug/logo', (req, res) => {
+    let logoDataUrl = '';
+    if (isMultiDb) {
+      const sys = catalog.getSystemBySlug(req.params.slug);
+      if (!sys || sys.isArchived) {
+        res.status(404).end();
+        return;
+      }
+      try {
+        const ctx = catalog.getSystemContext(sys.slug);
+        logoDataUrl = ctx?.auth?.getSystemSettings()?.logoDataUrl || '';
+      } catch {
+        logoDataUrl = '';
+      }
+    } else {
+      try {
+        logoDataUrl = auth.getSystemSettings()?.logoDataUrl || '';
+      } catch {
+        logoDataUrl = '';
+      }
+    }
+
+    if (!logoDataUrl) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const parsed = parseAndValidateLogoDataUrl(logoDataUrl);
+      if (!parsed.buffer || !parsed.mimeType) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Content-Type', parsed.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(parsed.buffer);
+    } catch {
+      res.status(404).end();
+    }
+  });
+
+  router.get('/auth/me', (req, res) => {
+    if (isMultiDb) {
+      if (req.catalogUser) {
+        res.json({
+          authenticated: true,
+          mode: 'catalog',
+          multiDb: true,
+          user: req.catalogUser,
+          system: null,
+          systemSettings: catalog.getCatalogSettings(),
+        });
+        return;
+      }
+      if (req.user && req.system) {
+        res.json({
+          authenticated: true,
+          mode: 'system',
+          multiDb: true,
+          user: req.user,
+          system: req.system,
+          systemSettings: auth.getSystemSettings(),
+        });
+        return;
+      }
+      res.json({
+        authenticated: false,
+        mode: null,
+        multiDb: true,
+        user: null,
+        system: null,
+        systemSettings: null,
+      });
+      return;
+    }
+    const token = getSessionToken(req);
+    const user = auth.getSessionUser(token);
+    res.json({
+      authenticated: Boolean(user),
+      mode: user ? 'system' : null,
+      multiDb: false,
+      user,
+      system: null,
+      systemSettings: user ? auth.getSystemSettings() : null,
+    });
+  });
+
+  router.post('/auth/login', (req, res) => {
+    const body = req.body ?? {};
+    if (isMultiDb) {
+      if (body.mode === 'catalog') {
+        const { user, token } = catalog.loginCatalogAdmin(body);
+        setSessionCookie(req, res, `catalog.${token}`);
+        res.json({ mode: 'catalog', user });
+        return;
+      }
+
+      // Resolve target bookkeeping system by slug or ID (or first active system)
+      let targetSys = null;
+      if (body.systemSlug) {
+        targetSys = catalog.getSystemBySlug(body.systemSlug);
+      } else if (body.ledgerId !== undefined && body.ledgerId !== null && body.ledgerId !== '') {
+        targetSys = catalog.getSystemById(body.ledgerId) || catalog.getSystemBySlug(body.ledgerId);
+      } else {
+        targetSys = catalog.listSystems({ includeArchived: false })[0] || null;
+      }
+      if (!targetSys || targetSys.isArchived) {
+        throw new LedgerError('Selected bookkeeping system is unavailable or archived.', 404);
+      }
+      const ctx = catalog.getSystemContext(targetSys.slug);
+      const { user, token } = ctx.auth.login({
+        username: body.username,
+        password: body.password,
+        duty: body.duty,
+      });
+      const activeLedger = ctx.ledger.resolveLedger(undefined);
+      setSessionCookie(req, res, `sys.${targetSys.slug}.${token}`);
+      res.json({
+        mode: 'system',
+        user,
+        system: targetSys,
+        systemSettings: ctx.auth.getSystemSettings(),
+        activeLedgerId: activeLedger.id,
+      });
+      return;
+    }
+
+    const { user, activeLedgerId, token } = auth.login(body);
+    setSessionCookie(req, res, token);
+    res.json({ mode: 'system', user, systemSettings: auth.getSystemSettings(), activeLedgerId });
+  });
+
+  router.post('/auth/logout', (req, res) => {
+    if (isMultiDb) {
+      if (req.sessionMode === 'catalog' && req.rawSessionToken) {
+        catalog.logoutCatalogAdmin(req.rawSessionToken);
+      } else if (req.sessionMode === 'system' && req.ctx && req.rawSessionToken) {
+        req.ctx.auth.logout(req.rawSessionToken);
+      }
+      clearSessionCookie(req, res);
+      res.json({ ok: true });
+      return;
+    }
+    const token = getSessionToken(req);
+    if (token) {
+      auth.logout(token);
+    }
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  router.patch('/auth/me/regional', requireAuth, (req, res) => {
+    const { user, changes } = auth.updateUserRegionalSettingsWithDiff(req.user.id, req.body ?? {});
+
+    if (Object.keys(changes).length > 0) {
+      audit.record({
+        actor: req.user,
+        action: 'user.regional_update',
+        targetType: 'user',
+        targetId: user.id,
+        targetLabel: `${user.formattedName} (${user.username})`,
+        details: changes,
+      });
+    }
+
+    res.json({
+      user,
+      systemSettings: auth.getSystemSettings(),
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  router.patch('/auth/me/profile', requireAuth, (req, res) => {
+    const { user, changes } = auth.updateMyProfileWithDiff(req.user.id, req.body ?? {});
+
+    if (Object.keys(changes).length > 0) {
+      audit.record({
+        actor: req.user,
+        action: 'user.profile_update',
+        targetType: 'user',
+        targetId: user.id,
+        targetLabel: `${user.formattedName} (${user.username})`,
+        details: changes,
+      });
+    }
+
+    res.json({
+      user,
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  router.post('/auth/me/password', requireAuth, (req, res) => {
+    const result = auth.changeMyPassword(
+      req.user.id,
+      { ...(req.body ?? {}), duty: req.user.activeDuty },
+      getSessionToken(req)
+    );
+
+    audit.record({
+      actor: req.user,
+      action: 'user.password_change',
+      targetType: 'user',
+      targetId: result.user.id,
+      targetLabel: `${result.user.formattedName} (${result.user.username})`,
+      details: {
+        passwordChanged: true,
+        selfService: true,
+        clearedDefaultPassword: result.clearedDefaultPassword,
+        otherSessionsRevoked: result.otherSessionsRevoked,
+      },
+    });
+
+    res.json({
+      ok: result.ok,
+      user: result.user,
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  return router;
+}

@@ -262,7 +262,7 @@ export function initReconciliationUI({
     }
 
     try {
-      const data = await api(ledgerUrl(`/api/reconciliations?accountId=${activeAccountId}`));
+      const data = await api(ledgerUrl(`/api/v1/reconciliations?accountId=${activeAccountId}`));
       els.title.textContent = `Reconcile: ${data.account.code} ${data.account.name}`;
       els.accountBadge.textContent = data.account.subtypeLabel || data.account.type;
       els.accountBadge.className = `badge badge-${data.account.type}`;
@@ -290,7 +290,7 @@ export function initReconciliationUI({
     if (!activeAccountId) return;
     els.startSubmitBtn.disabled = true;
     try {
-      activeWorkspace = await api(ledgerUrl('/api/reconciliations'), {
+      activeWorkspace = await api(ledgerUrl('/api/v1/reconciliations'), {
         method: 'POST',
         body: JSON.stringify({
           accountId: activeAccountId,
@@ -317,7 +317,7 @@ export function initReconciliationUI({
     cb.disabled = true;
     try {
       activeWorkspace = await api(
-        ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}/lines`),
+        ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}/lines`),
         {
           method: 'PATCH',
           body: JSON.stringify({ lineIds: [lineId], cleared: cb.checked }),
@@ -343,7 +343,7 @@ export function initReconciliationUI({
     }
     try {
       activeWorkspace = await api(
-        ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}/lines`),
+        ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}/lines`),
         {
           method: 'PATCH',
           body: JSON.stringify({ lineIds: toClear, cleared: true }),
@@ -368,7 +368,7 @@ export function initReconciliationUI({
     els.adjSubmit.disabled = true;
     try {
       const data = await api(
-        ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}/adjustments`),
+        ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}/adjustments`),
         {
           method: 'POST',
           body: JSON.stringify({
@@ -402,7 +402,7 @@ export function initReconciliationUI({
     try {
       const content = await file.text();
       const result = await api(
-        ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}/import`),
+        ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}/import`),
         {
           method: 'POST',
           body: JSON.stringify({ content, autoClear: true }),
@@ -442,7 +442,7 @@ export function initReconciliationUI({
     btn.disabled = true;
     try {
       const data = await api(
-        ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}/adjustments`),
+        ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}/adjustments`),
         {
           method: 'POST',
           body: JSON.stringify({
@@ -472,7 +472,7 @@ export function initReconciliationUI({
     els.finishBtn.disabled = true;
     try {
       const data = await api(
-        ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}/complete`),
+        ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}/complete`),
         { method: 'POST' }
       );
       setState(data);
@@ -494,7 +494,7 @@ export function initReconciliationUI({
       return;
     }
     try {
-      await api(ledgerUrl(`/api/reconciliations/${activeWorkspace.reconciliation.id}`), {
+      await api(ledgerUrl(`/api/v1/reconciliations/${activeWorkspace.reconciliation.id}`), {
         method: 'DELETE',
       });
       activeWorkspace = null;
@@ -512,7 +512,7 @@ export function initReconciliationUI({
     const recId = Number(btn.dataset.reopenRec);
     if (!window.confirm('Reopen this completed reconciliation for editing?')) return;
     try {
-      const data = await api(ledgerUrl(`/api/reconciliations/${recId}/reopen`), {
+      const data = await api(ledgerUrl(`/api/v1/reconciliations/${recId}/reopen`), {
         method: 'POST',
       });
       activeWorkspace = data.workspace;

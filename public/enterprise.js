@@ -219,10 +219,10 @@ export function initEnterpriseUI({
     try {
       const canPayroll = hasPerm('payroll.manage');
       const [cfg, appRes, invRes, prRes] = await Promise.all([
-        api(ledgerUrl('/api/enterprise/controls')),
-        api(ledgerUrl('/api/approvals')),
-        api(ledgerUrl('/api/inventory/items')),
-        canPayroll ? api(ledgerUrl('/api/payroll/runs')) : Promise.resolve({ runs: [] }),
+        api(ledgerUrl('/api/v1/enterprise/controls')),
+        api(ledgerUrl('/api/v1/approvals')),
+        api(ledgerUrl('/api/v1/inventory/items')),
+        canPayroll ? api(ledgerUrl('/api/v1/payroll/runs')) : Promise.resolve({ runs: [] }),
       ]);
       controls = cfg;
       approvals = appRes.approvals || [];
@@ -255,7 +255,7 @@ export function initEnterpriseUI({
     e.preventDefault();
     els.saveControlsBtn.disabled = true;
     try {
-      controls = await api(ledgerUrl('/api/enterprise/controls'), {
+      controls = await api(ledgerUrl('/api/v1/enterprise/controls'), {
         method: 'PUT',
         body: JSON.stringify({
           approvalEnabled: els.approvalEnabled.checked,
@@ -278,7 +278,7 @@ export function initEnterpriseUI({
     if (approveBtn) {
       try {
         const data = await api(
-          ledgerUrl(`/api/approvals/${Number(approveBtn.dataset.approveReq)}/approve`),
+          ledgerUrl(`/api/v1/approvals/${Number(approveBtn.dataset.approveReq)}/approve`),
           { method: 'POST', body: JSON.stringify({}) }
         );
         approvals = data.approvals || [];
@@ -295,7 +295,7 @@ export function initEnterpriseUI({
       const reason = window.prompt('Rejection reason (optional):') || '';
       try {
         const data = await api(
-          ledgerUrl(`/api/approvals/${Number(rejectBtn.dataset.rejectReq)}/reject`),
+          ledgerUrl(`/api/v1/approvals/${Number(rejectBtn.dataset.rejectReq)}/reject`),
           { method: 'POST', body: JSON.stringify({ reason }) }
         );
         approvals = data.approvals || [];
@@ -311,7 +311,7 @@ export function initEnterpriseUI({
     e.preventDefault();
     els.invCreateBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/inventory/items'), {
+      const data = await api(ledgerUrl('/api/v1/inventory/items'), {
         method: 'POST',
         body: JSON.stringify({
           sku: els.invSku.value.trim(),
@@ -349,7 +349,7 @@ export function initEnterpriseUI({
       }
       try {
         const data = await api(
-          ledgerUrl(`/api/inventory/items/${Number(buyBtn.dataset.invPurchase)}/purchase`),
+          ledgerUrl(`/api/v1/inventory/items/${Number(buyBtn.dataset.invPurchase)}/purchase`),
           {
             method: 'POST',
             body: JSON.stringify({
@@ -376,7 +376,7 @@ export function initEnterpriseUI({
       if (!qty) return;
       try {
         const data = await api(
-          ledgerUrl(`/api/inventory/items/${Number(sellBtn.dataset.invSale)}/sale`),
+          ledgerUrl(`/api/v1/inventory/items/${Number(sellBtn.dataset.invSale)}/sale`),
           {
             method: 'POST',
             body: JSON.stringify({ movementDate: todayISO(), quantity: Number(qty) }),
@@ -398,7 +398,7 @@ export function initEnterpriseUI({
       if (counted === null || counted === '') return;
       try {
         const data = await api(
-          ledgerUrl(`/api/inventory/items/${Number(countBtn.dataset.invCount)}/count`),
+          ledgerUrl(`/api/v1/inventory/items/${Number(countBtn.dataset.invCount)}/count`),
           {
             method: 'POST',
             body: JSON.stringify({ movementDate: todayISO(), countedQuantity: Number(counted) }),
@@ -423,7 +423,7 @@ export function initEnterpriseUI({
     e.preventDefault();
     els.prSubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/payroll/runs'), {
+      const data = await api(ledgerUrl('/api/v1/payroll/runs'), {
         method: 'POST',
         body: JSON.stringify({
           payPeriodStart: els.prStart.value,

@@ -303,8 +303,8 @@ export function initAssetsUI({
   async function loadAll() {
     try {
       const [fa, sch] = await Promise.all([
-        api(ledgerUrl('/api/fixed-assets')),
-        api(ledgerUrl('/api/amortization-schedules')),
+        api(ledgerUrl('/api/v1/fixed-assets')),
+        api(ledgerUrl('/api/v1/amortization-schedules')),
       ]);
       assetsData = fa;
       schedulesData = sch;
@@ -344,7 +344,7 @@ export function initAssetsUI({
     els.faCreateBtn.disabled = true;
     try {
       const isLand = Boolean(els.faIsLand.checked);
-      const data = await api(ledgerUrl('/api/fixed-assets'), {
+      const data = await api(ledgerUrl('/api/v1/fixed-assets'), {
         method: 'POST',
         body: JSON.stringify({
           assetCode: els.faCode.value.trim(),
@@ -379,7 +379,7 @@ export function initAssetsUI({
     const periodMonth = els.deprMonth.value;
     els.runDeprBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/fixed-assets/depreciate'), {
+      const data = await api(ledgerUrl('/api/v1/fixed-assets/depreciate'), {
         method: 'POST',
         body: JSON.stringify({ periodMonth }),
       });
@@ -408,7 +408,7 @@ export function initAssetsUI({
     const delBtn = e.target.closest('[data-delete-asset]');
     if (delBtn) {
       try {
-        const data = await api(ledgerUrl(`/api/fixed-assets/${Number(delBtn.dataset.deleteAsset)}`), {
+        const data = await api(ledgerUrl(`/api/v1/fixed-assets/${Number(delBtn.dataset.deleteAsset)}`), {
           method: 'DELETE',
         });
         assetsData = { ledgerId: data.ledgerId, summary: data.summary, assets: data.assets };
@@ -431,7 +431,7 @@ export function initAssetsUI({
     if (!activeDisposingAsset) return;
     els.disposeSubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl(`/api/fixed-assets/${activeDisposingAsset.id}/dispose`), {
+      const data = await api(ledgerUrl(`/api/v1/fixed-assets/${activeDisposingAsset.id}/dispose`), {
         method: 'POST',
         body: JSON.stringify({
           disposalDate: els.disposeDate.value,
@@ -457,7 +457,7 @@ export function initAssetsUI({
     e.preventDefault();
     els.schedCreateBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/amortization-schedules'), {
+      const data = await api(ledgerUrl('/api/v1/amortization-schedules'), {
         method: 'POST',
         body: JSON.stringify({
           name: els.schedName.value.trim(),
@@ -485,7 +485,7 @@ export function initAssetsUI({
     const periodMonth = els.schedMonth.value;
     els.schedRunBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/amortization-schedules/recognize'), {
+      const data = await api(ledgerUrl('/api/v1/amortization-schedules/recognize'), {
         method: 'POST',
         body: JSON.stringify({ periodMonth }),
       });
@@ -510,7 +510,7 @@ export function initAssetsUI({
     if (!delBtn) return;
     try {
       const data = await api(
-        ledgerUrl(`/api/amortization-schedules/${Number(delBtn.dataset.deleteSched)}`),
+        ledgerUrl(`/api/v1/amortization-schedules/${Number(delBtn.dataset.deleteSched)}`),
         { method: 'DELETE' }
       );
       schedulesData = { ledgerId: data.ledgerId, schedules: data.schedules };

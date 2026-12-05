@@ -344,7 +344,7 @@ export function initReceivablesUI({
   async function loadAging() {
     try {
       const asOf = els.agingAsOf?.value || todayISO();
-      aging = await api(ledgerUrl(`/api/reports/ar-aging?asOf=${encodeURIComponent(asOf)}`));
+      aging = await api(ledgerUrl(`/api/v1/reports/ar-aging?asOf=${encodeURIComponent(asOf)}`));
       renderAging();
     } catch (err) {
       showToast(err.message, 'err');
@@ -362,7 +362,7 @@ export function initReceivablesUI({
       const end = els.stmtEnd?.value || todayISO();
       const stmt = await api(
         ledgerUrl(
-          `/api/customers/${custId}/statement?startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`
+          `/api/v1/customers/${custId}/statement?startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`
         )
       );
 
@@ -446,9 +446,9 @@ export function initReceivablesUI({
 
     try {
       const [cRes, iRes, cmRes] = await Promise.all([
-        api(ledgerUrl('/api/contacts?type=customer')),
-        api(ledgerUrl('/api/invoices')),
-        api(ledgerUrl('/api/credit-memos')),
+        api(ledgerUrl('/api/v1/contacts?type=customer')),
+        api(ledgerUrl('/api/v1/invoices')),
+        api(ledgerUrl('/api/v1/credit-memos')),
       ]);
       customers = cRes.contacts || [];
       invoices = iRes.invoices || [];
@@ -476,7 +476,7 @@ export function initReceivablesUI({
     e.preventDefault();
     els.custSubmitBtn.disabled = true;
     try {
-      await api(ledgerUrl('/api/contacts'), {
+      await api(ledgerUrl('/api/v1/contacts'), {
         method: 'POST',
         body: JSON.stringify({
           contactType: 'customer',
@@ -504,7 +504,7 @@ export function initReceivablesUI({
     const btn = e.target.closest('[data-delete-cust]');
     if (!btn) return;
     try {
-      await api(ledgerUrl(`/api/contacts/${Number(btn.dataset.deleteCust)}`), {
+      await api(ledgerUrl(`/api/v1/contacts/${Number(btn.dataset.deleteCust)}`), {
         method: 'DELETE',
       });
       await loadReceivables();
@@ -518,7 +518,7 @@ export function initReceivablesUI({
     e.preventDefault();
     els.invSubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/invoices'), {
+      const data = await api(ledgerUrl('/api/v1/invoices'), {
         method: 'POST',
         body: JSON.stringify({
           customerId: Number(els.invCustomer.value),
@@ -554,7 +554,7 @@ export function initReceivablesUI({
     if (!voidBtn) return;
     if (!window.confirm('Void this invoice and reverse its AR journal entry?')) return;
     try {
-      const data = await api(ledgerUrl(`/api/invoices/${Number(voidBtn.dataset.voidInv)}/void`), {
+      const data = await api(ledgerUrl(`/api/v1/invoices/${Number(voidBtn.dataset.voidInv)}/void`), {
         method: 'POST',
         body: JSON.stringify({ reason: 'Voided from Receivables' }),
       });
@@ -581,7 +581,7 @@ export function initReceivablesUI({
 
     els.paySubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/invoice-payments'), {
+      const data = await api(ledgerUrl('/api/v1/invoice-payments'), {
         method: 'POST',
         body: JSON.stringify({
           paymentDate: els.payDate.value,
@@ -606,7 +606,7 @@ export function initReceivablesUI({
     e.preventDefault();
     els.cmSubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/credit-memos'), {
+      const data = await api(ledgerUrl('/api/v1/credit-memos'), {
         method: 'POST',
         body: JSON.stringify({
           customerId: Number(els.cmCustomer.value),
@@ -633,7 +633,7 @@ export function initReceivablesUI({
     e.preventDefault();
     els.bdSubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/reports/ar-aging/bad-debt-adjustment'), {
+      const data = await api(ledgerUrl('/api/v1/reports/ar-aging/bad-debt-adjustment'), {
         method: 'POST',
         body: JSON.stringify({
           entryDate: els.agingAsOf?.value || todayISO(),

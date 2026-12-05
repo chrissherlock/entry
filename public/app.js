@@ -381,7 +381,7 @@ async function api(url, options = {}) {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !url.startsWith('/api/auth/')) {
+  if (res.status === 401 && !url.startsWith('/api/v1/auth/')) {
     showAuthView('Your session has ended. Please sign in again.');
     throw new Error(data.error || 'Authentication required.');
   }
@@ -480,7 +480,7 @@ function syncAuthSystemSelectStyle() {
 async function loadLoginSystems() {
   if (!els.authSystem) return;
   try {
-    const res = await fetch('/api/auth/systems', { credentials: 'same-origin' });
+    const res = await fetch('/api/v1/auth/systems', { credentials: 'same-origin' });
     if (!res.ok) return;
     const data = await res.json();
     const systems = Array.isArray(data.systems) ? data.systems : [];
@@ -823,7 +823,7 @@ async function uploadEntryAttachment(entryId, file) {
   if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
     throw new Error(`"${file.name}" exceeds the 10 MB size limit.`);
   }
-  const url = ledgerUrl(`/api/journal-entries/${entryId}/attachments`);
+  const url = ledgerUrl(`/api/v1/journal-entries/${entryId}/attachments`);
   const res = await fetch(url, {
     method: 'POST',
     credentials: 'same-origin',
@@ -1004,7 +1004,7 @@ async function scanReceiptFileWithOcr(file) {
   if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
     throw new Error(`"${file.name}" exceeds the 10 MB size limit.`);
   }
-  const url = ledgerUrl('/api/ocr/receipt');
+  const url = ledgerUrl('/api/v1/ocr/receipt');
   const res = await fetch(url, {
     method: 'POST',
     credentials: 'same-origin',
@@ -1030,7 +1030,7 @@ function openAttachmentViewer(attachmentId) {
   if (!att) return;
   viewingAttachment = att;
 
-  const url = `/api/attachments/${att.id}`;
+  const url = `/api/v1/attachments/${att.id}`;
   els.attachmentViewerTitle.textContent = att.filename;
   const uploadedAt = formatDateTimeInZone(att.createdAt, state.user);
   els.attachmentViewerMeta.textContent = `${att.mimeType} · ${formatBytes(att.sizeBytes)} · Uploaded ${uploadedAt} by ${att.uploadedByUsername} · SHA-256 ${att.sha256.slice(0, 12)}…`;
@@ -2407,7 +2407,7 @@ async function loadAccountLedger(accountId) {
     params.set('includeSubaccounts', 'false');
   }
   const qs = params.toString();
-  const url = ledgerUrl(`/api/accounts/${accountId}/ledger${qs ? `?${qs}` : ''}`);
+  const url = ledgerUrl(`/api/v1/accounts/${accountId}/ledger${qs ? `?${qs}` : ''}`);
   try {
     activeAccountLedgerData = await api(url);
     renderAccountLedgerTable();
@@ -2570,13 +2570,13 @@ async function loadState(requestedLedgerId) {
   let data;
   try {
     const url = targetId
-      ? `/api/state?ledgerId=${encodeURIComponent(targetId)}`
-      : '/api/state';
+      ? `/api/v1/state?ledgerId=${encodeURIComponent(targetId)}`
+      : '/api/v1/state';
     data = await api(url);
   } catch (err) {
     if (targetId) {
       persistActiveLedger('');
-      data = await api('/api/state');
+      data = await api('/api/v1/state');
     } else {
       throw err;
     }
@@ -2889,7 +2889,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
 
     const description = els.txDescription.value.trim() || merchant || 'Itemized Receipt';
     try {
-      const data = await api(ledgerUrl('/api/expenses/itemized'), {
+      const data = await api(ledgerUrl('/api/v1/expenses/itemized'), {
         method: 'POST',
         body: JSON.stringify({
           entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
@@ -2955,7 +2955,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
     if (selectedTaxCode && (currentTxMode === 'expense' || currentTxMode === 'income')) {
       const priceMode =
         els.txPriceMode?.value || state.taxConfig?.settings?.defaultPriceMode || 'inclusive';
-      data = await api(ledgerUrl('/api/tax/transactions'), {
+      data = await api(ledgerUrl('/api/v1/tax/transactions'), {
         method: 'POST',
         body: JSON.stringify({
           mode: currentTxMode,
@@ -2972,7 +2972,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
         }),
       });
     } else {
-      data = await api(ledgerUrl('/api/journal-entries'), {
+      data = await api(ledgerUrl('/api/v1/journal-entries'), {
         method: 'POST',
         body: JSON.stringify({
           entryDate: localDateToUtcIso(els.txDate.value || todayISO(), userTimezone()),
@@ -3105,7 +3105,7 @@ els.customTxForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const data = await api(ledgerUrl('/api/journal-entries'), {
+    const data = await api(ledgerUrl('/api/v1/journal-entries'), {
       method: 'POST',
       body: JSON.stringify({
         entryDate: localDateToUtcIso(els.customDate.value || todayISO(), userTimezone()),
@@ -3212,7 +3212,7 @@ els.attachmentOcrBtn?.addEventListener('click', async () => {
   els.attachmentOcrBtn.disabled = true;
   els.attachmentOcrBtn.textContent = 'Scanning...';
   try {
-    const result = await api(`/api/attachments/${target.id}/ocr`, { method: 'POST' });
+    const result = await api(`/api/v1/attachments/${target.id}/ocr`, { method: 'POST' });
     lastAttachmentOcrResult = result;
     const p = result.parsed || {};
     const items = Array.isArray(p.items) ? p.items : [];
@@ -3291,7 +3291,7 @@ els.attachmentDeleteBtn?.addEventListener('click', async () => {
   }
   els.attachmentDeleteBtn.disabled = true;
   try {
-    const data = await api(`/api/attachments/${target.id}`, { method: 'DELETE' });
+    const data = await api(`/api/v1/attachments/${target.id}`, { method: 'DELETE' });
     state = data;
     viewingAttachment = null;
     els.attachmentViewerBody.innerHTML = '';
@@ -3396,7 +3396,7 @@ els.voidForm?.addEventListener('submit', async (e) => {
   els.confirmVoidBtn.textContent = 'Posting Reversal...';
   try {
     const reversalDateVal = els.voidReversalDate.value;
-    const data = await api(ledgerUrl(`/api/journal-entries/${pendingVoidEntryId}/void`), {
+    const data = await api(ledgerUrl(`/api/v1/journal-entries/${pendingVoidEntryId}/void`), {
       method: 'POST',
       body: JSON.stringify({
         reversalDate: reversalDateVal ? localDateToUtcIso(reversalDateVal, userTimezone()) : null,
@@ -3488,7 +3488,7 @@ async function loadClosePreview() {
   els.periodClosePreviewBox.innerHTML = '<p class="muted">Loading closing entry preview...</p>';
   els.runYearEndCloseBtn.disabled = true;
   try {
-    const preview = await api(ledgerUrl('/api/period/close-preview'));
+    const preview = await api(ledgerUrl('/api/v1/period/close-preview'));
     latestClosePreview = preview;
 
     if (preview.alreadyClosed) {
@@ -3725,7 +3725,7 @@ els.periodLockForm?.addEventListener('submit', async (e) => {
   }
   els.savePeriodLockBtn.disabled = true;
   try {
-    const data = await api(ledgerUrl('/api/period/lock'), {
+    const data = await api(ledgerUrl('/api/v1/period/lock'), {
       method: 'PUT',
       body: JSON.stringify({
         lockThroughDate: localDateToUtcIso(els.periodLockDate.value, userTimezone()),
@@ -3748,7 +3748,7 @@ els.periodLockForm?.addEventListener('submit', async (e) => {
 els.unlockPeriodBtn?.addEventListener('click', async () => {
   els.unlockPeriodBtn.disabled = true;
   try {
-    const data = await api(ledgerUrl('/api/period/lock'), {
+    const data = await api(ledgerUrl('/api/v1/period/lock'), {
       method: 'PUT',
       body: JSON.stringify({ lockThroughDate: '' }),
     });
@@ -3779,7 +3779,7 @@ els.periodCloseForm?.addEventListener('submit', async (e) => {
   els.runYearEndCloseBtn.textContent = 'Closing Fiscal Year...';
   try {
     const postRevCheckbox = document.getElementById('period-close-post-reversals');
-    const data = await api(ledgerUrl('/api/period/close-year'), {
+    const data = await api(ledgerUrl('/api/v1/period/close-year'), {
       method: 'POST',
       body: JSON.stringify({
         periodEnd: latestClosePreview.periodEnd,
@@ -3847,7 +3847,7 @@ els.openingForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const data = await api(ledgerUrl('/api/opening-balances'), {
+    const data = await api(ledgerUrl('/api/v1/opening-balances'), {
       method: 'PUT',
       body: JSON.stringify({
         entryDate: localDateToUtcIso(els.openingDate.value || todayISO(), userTimezone()),
@@ -3916,7 +3916,7 @@ els.accountForm.addEventListener('submit', async (e) => {
   };
 
   try {
-    const data = await api(ledgerUrl('/api/accounts'), {
+    const data = await api(ledgerUrl('/api/v1/accounts'), {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -3981,7 +3981,7 @@ els.editAccountForm?.addEventListener('submit', async (e) => {
   };
   els.saveEditAccountBtn.disabled = true;
   try {
-    const data = await api(ledgerUrl(`/api/accounts/${id}`), {
+    const data = await api(ledgerUrl(`/api/v1/accounts/${id}`), {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
@@ -4020,7 +4020,7 @@ els.accountsTbody.addEventListener('click', async (e) => {
     const accountId = Number(archiveBtn.dataset.toggleAccountActive);
     const nextActive = archiveBtn.dataset.nextActive === '1';
     try {
-      const data = await api(ledgerUrl(`/api/accounts/${accountId}`), {
+      const data = await api(ledgerUrl(`/api/v1/accounts/${accountId}`), {
         method: 'PATCH',
         body: JSON.stringify({ isActive: nextActive }),
       });
@@ -4038,7 +4038,7 @@ els.accountsTbody.addEventListener('click', async (e) => {
 
   const accountId = Number(btn.dataset.deleteAccount);
   try {
-    const data = await api(ledgerUrl(`/api/accounts/${accountId}`), { method: 'DELETE' });
+    const data = await api(ledgerUrl(`/api/v1/accounts/${accountId}`), { method: 'DELETE' });
     draftOpeningAmounts.delete(accountId);
     state = data;
     renderAll();
@@ -4058,7 +4058,7 @@ els.departmentForm?.addEventListener('submit', async (e) => {
     description: fd.get('description'),
   };
   try {
-    const data = await api(ledgerUrl('/api/departments'), {
+    const data = await api(ledgerUrl('/api/v1/departments'), {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -4077,7 +4077,7 @@ els.departmentsList?.addEventListener('click', async (e) => {
     const id = Number(toggleBtn.dataset.toggleDeptActive);
     const nextActive = toggleBtn.dataset.nextActive === '1';
     try {
-      const data = await api(ledgerUrl(`/api/departments/${id}`), {
+      const data = await api(ledgerUrl(`/api/v1/departments/${id}`), {
         method: 'PATCH',
         body: JSON.stringify({ isActive: nextActive }),
       });
@@ -4094,7 +4094,7 @@ els.departmentsList?.addEventListener('click', async (e) => {
   if (!delBtn) return;
   const id = Number(delBtn.dataset.deleteDept);
   try {
-    const data = await api(ledgerUrl(`/api/departments/${id}`), { method: 'DELETE' });
+    const data = await api(ledgerUrl(`/api/v1/departments/${id}`), { method: 'DELETE' });
     state = data;
     renderAll();
     showToast('Tag deleted.', 'ok');
@@ -4105,7 +4105,7 @@ els.departmentsList?.addEventListener('click', async (e) => {
 
 async function bootstrap() {
   try {
-    const me = await api('/api/auth/me');
+    const me = await api('/api/v1/auth/me');
     if (!me.authenticated) {
       showAuthView();
       return;
@@ -4172,7 +4172,7 @@ els.authForm.addEventListener('submit', async (e) => {
     const payload = isCatalogLogin
       ? { mode: 'catalog', username, password }
       : { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password, duty: authDuty };
-    const res = await api('/api/auth/login', {
+    const res = await api('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -4219,7 +4219,7 @@ els.authForm.addEventListener('submit', async (e) => {
 
 els.logoutBtn.addEventListener('click', async () => {
   try {
-    await api('/api/auth/logout', { method: 'POST' });
+    await api('/api/v1/auth/logout', { method: 'POST' });
   } catch {
     // proceed to clear client state regardless
   }
@@ -4326,7 +4326,7 @@ initTheme({
   onToggle: async (nextTheme) => {
     if (!state.user) return;
     try {
-      const data = await api('/api/auth/me/profile', {
+      const data = await api('/api/v1/auth/me/profile', {
         method: 'PATCH',
         body: JSON.stringify({ theme: nextTheme }),
       });

@@ -1,0 +1,41 @@
+import { createAuthRouter } from './auth.js';
+import { createTokensRouter } from './tokens.js';
+import { createCatalogRouter } from './catalog.js';
+import { createSettingsRouter } from './settings.js';
+import { createLedgerRouter } from './ledger.js';
+import { createReportsRouter } from './reports.js';
+import { createReconciliationsRouter } from './reconciliations.js';
+import { createBudgetsRouter } from './budgets.js';
+import { createPeriodsRouter } from './periods.js';
+import { createAssetsRouter } from './assets.js';
+import { createPayablesRouter } from './payables.js';
+import { createReceivablesRouter } from './receivables.js';
+import { createEnterpriseRouter } from './enterprise.js';
+import { createTaxRouter } from './tax.js';
+import { createTutorialsRouter } from './tutorials.js';
+
+export function createApiV1Router(deps) {
+  const router = deps.express.Router();
+
+  router.get('/meta', (_req, res) => {
+    res.json({ apiVersion: '1', status: 'ok' });
+  });
+
+  router.use(createAuthRouter(deps));
+  router.use(createTokensRouter(deps));
+  router.use(createCatalogRouter(deps));
+  router.use(createSettingsRouter(deps));
+  router.use(createLedgerRouter(deps));
+  router.use(createReportsRouter(deps));
+  router.use(createReconciliationsRouter(deps));
+  router.use(createBudgetsRouter(deps));
+  router.use(createPeriodsRouter(deps));
+  router.use(createAssetsRouter(deps));
+  router.use(createPayablesRouter(deps));
+  router.use(createReceivablesRouter(deps));
+  router.use(createEnterpriseRouter(deps));
+  router.use(createTaxRouter(deps));
+  router.use(createTutorialsRouter(deps));
+
+  return router;
+}

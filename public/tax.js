@@ -144,7 +144,7 @@ export function initTaxUI({
     const taxIdNumber = els.presetTaxId?.value.trim() || '';
     els.presetApplyBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/tax/preset'), {
+      const data = await api(ledgerUrl('/api/v1/tax/preset'), {
         method: 'POST',
         body: JSON.stringify({ jurisdiction, enable: true, taxIdNumber }),
       });
@@ -164,7 +164,7 @@ export function initTaxUI({
   els.settingsForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const data = await api(ledgerUrl('/api/tax/settings'), {
+      const data = await api(ledgerUrl('/api/v1/tax/settings'), {
         method: 'PATCH',
         body: JSON.stringify({
           isTaxRegistered: Boolean(els.isRegistered?.checked),
@@ -195,7 +195,7 @@ export function initTaxUI({
       return;
     }
     try {
-      const data = await api(ledgerUrl('/api/tax/codes'), {
+      const data = await api(ledgerUrl('/api/v1/tax/codes'), {
         method: 'POST',
         body: JSON.stringify({
           code,
@@ -223,7 +223,7 @@ export function initTaxUI({
     const id = Number(btn.dataset.toggleTaxCode);
     const isActive = btn.dataset.nextActive === '1';
     try {
-      const data = await api(ledgerUrl(`/api/tax/codes/${id}`), {
+      const data = await api(ledgerUrl(`/api/v1/tax/codes/${id}`), {
         method: 'PATCH',
         body: JSON.stringify({ isActive }),
       });
@@ -414,7 +414,7 @@ export function bindTaxReturnActions(container, { api, ledgerUrl, showToast, onS
     }
     if (btn) btn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/tax/settle'), {
+      const data = await api(ledgerUrl('/api/v1/tax/settle'), {
         method: 'POST',
         body: JSON.stringify({ startDate, endDate, settlementDate, bankAccountId }),
       });

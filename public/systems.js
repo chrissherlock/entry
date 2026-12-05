@@ -241,7 +241,7 @@ function renderSystemsTable() {
         (s.accountingMethod || 'accrual').charAt(0).toUpperCase() +
         (s.accountingMethod || 'accrual').slice(1);
 
-      const backupLink = `<a href="/api/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup</a>`;
+      const backupLink = `<a href="/api/v1/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup</a>`;
 
       const setupPipelineItem =
         !s.isArchived && !s.isTutorial && s.environment === 'prod' && !s.pipelineId
@@ -412,11 +412,11 @@ els.resetTutorialsBtn?.addEventListener('click', async () => {
   }
   els.resetTutorialsBtn.disabled = true;
   try {
-    const res = await api('/api/catalog/tutorial/reset', {
+    const res = await api('/api/v1/catalog/tutorial/reset', {
       method: 'POST',
       body: JSON.stringify({ signOut: false }),
     });
-    const data = await api('/api/catalog/systems');
+    const data = await api('/api/v1/catalog/systems');
     allSystems = data.systems || allSystems;
     allPipelines = data.pipelines || allPipelines;
     renderSystemsTable();
@@ -440,7 +440,7 @@ els.tbody?.addEventListener('change', async (e) => {
   const id = Number(envSel.dataset.envSelect);
   const environment = envSel.value;
   try {
-    const data = await api(`/api/catalog/systems/${id}/environment`, {
+    const data = await api(`/api/v1/catalog/systems/${id}/environment`, {
       method: 'PATCH',
       body: JSON.stringify({ environment }),
     });
@@ -471,7 +471,7 @@ els.tbody?.addEventListener('click', async (e) => {
   if (defBtn) {
     const id = Number(defBtn.dataset.setDefault);
     try {
-      const data = await api('/api/catalog/default-system', {
+      const data = await api('/api/v1/catalog/default-system', {
         method: 'PATCH',
         body: JSON.stringify({ systemId: id }),
       });
@@ -511,11 +511,11 @@ els.tbody?.addEventListener('click', async (e) => {
       return;
     }
     try {
-      await api('/api/catalog/tutorial/reset', {
+      await api('/api/v1/catalog/tutorial/reset', {
         method: 'POST',
         body: JSON.stringify({ systemId: id }),
       });
-      const data = await api('/api/catalog/systems');
+      const data = await api('/api/v1/catalog/systems');
       allSystems = data.systems || allSystems;
       allPipelines = data.pipelines || allPipelines;
       renderSystemsTable();
@@ -532,7 +532,7 @@ els.tbody?.addEventListener('click', async (e) => {
     const id = Number(tutBtn.dataset.toggleTutorial);
     const nextTutorial = tutBtn.dataset.nextTutorial === 'true';
     try {
-      const data = await api(`/api/catalog/systems/${id}/tutorial`, {
+      const data = await api(`/api/v1/catalog/systems/${id}/tutorial`, {
         method: 'PATCH',
         body: JSON.stringify({ isTutorial: nextTutorial }),
       });
@@ -555,7 +555,7 @@ els.tbody?.addEventListener('click', async (e) => {
     const id = Number(archiveBtn.dataset.archiveSystem);
     const nextArchived = archiveBtn.dataset.nextArchived === 'true';
     try {
-      const data = await api(`/api/catalog/systems/${id}/archive`, {
+      const data = await api(`/api/v1/catalog/systems/${id}/archive`, {
         method: 'PATCH',
         body: JSON.stringify({ isArchived: nextArchived }),
       });
@@ -582,7 +582,7 @@ els.tbody?.addEventListener('click', async (e) => {
     const msg = `Permanently delete bookkeeping system "${name}" and remove its SQLite database file (${dbFile}, ${entryCount} journal ${entryCount === 1 ? 'entry' : 'entries'})? This cannot be undone. (Tip: click Backup or Archive first!)`;
     if (!window.confirm(msg)) return;
     try {
-      const data = await api(`/api/catalog/systems/${id}`, { method: 'DELETE' });
+      const data = await api(`/api/v1/catalog/systems/${id}`, { method: 'DELETE' });
       allSystems = data.systems || allSystems.filter((s) => Number(s.id) !== id);
       renderSystemsTable();
       showFeedback(`Deleted "${name}" and removed ${dbFile}.`, 'ok');
@@ -595,7 +595,7 @@ els.tbody?.addEventListener('click', async (e) => {
 els.createAdminForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const data = await api('/api/catalog/admins', {
+    const data = await api('/api/v1/catalog/admins', {
       method: 'POST',
       body: JSON.stringify({
         username: els.newUsername.value.trim(),
@@ -618,7 +618,7 @@ els.adminsTbody?.addEventListener('click', async (e) => {
   const id = Number(btn.dataset.toggleAdmin);
   const nextDisabled = btn.dataset.nextDisabled === 'true';
   try {
-    const data = await api(`/api/catalog/admins/${id}`, {
+    const data = await api(`/api/v1/catalog/admins/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ isDisabled: nextDisabled }),
     });
@@ -642,7 +642,7 @@ els.passwordForm?.addEventListener('submit', async (e) => {
     return;
   }
   try {
-    await api('/api/catalog/me/password', {
+    await api('/api/v1/catalog/me/password', {
       method: 'POST',
       skipAuthRedirect: true,
       body: JSON.stringify({
@@ -669,7 +669,7 @@ els.country?.addEventListener('change', () => {
 els.defaultsForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const data = await api('/api/catalog/settings', {
+    const data = await api('/api/v1/catalog/settings', {
       method: 'PATCH',
       body: JSON.stringify({
         country: els.country.value,
@@ -718,7 +718,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
   }
   try {
     const buf = await file.arrayBuffer();
-    const url = `/api/catalog/systems/restore${params.toString() ? `?${params.toString()}` : ''}`;
+    const url = `/api/v1/catalog/systems/restore${params.toString() ? `?${params.toString()}` : ''}`;
     const res = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
@@ -752,7 +752,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
 
 els.logoutBtn?.addEventListener('click', async () => {
   try {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } finally {
     if (window.parent && window.parent !== window) {
       try {
@@ -906,7 +906,7 @@ function renderPipelinesPanel() {
               <td class="num" style="white-space: nowrap;">
                 <div class="row-actions" style="justify-content: flex-end;">
                   ${nextActionHtml}
-                  <a href="/api/catalog/packages/${pkg.id}/export" class="btn btn-ghost btn-sm">Export JSON</a>
+                  <a href="/api/v1/catalog/packages/${pkg.id}/export" class="btn btn-ghost btn-sm">Export JSON</a>
                 </div>
               </td>
             </tr>
@@ -959,7 +959,7 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   els.cloneSubmit.disabled = true;
   els.cloneSubmit.textContent = 'Cloning…';
   try {
-    const data = await api(`/api/catalog/systems/${sourceId}/clone`, {
+    const data = await api(`/api/v1/catalog/systems/${sourceId}/clone`, {
       method: 'POST',
       body: JSON.stringify({
         name: els.cloneName.value.trim(),
@@ -1059,7 +1059,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
   try {
     let data;
     if (activePipeWizMode === 'link_existing') {
-      data = await api('/api/catalog/pipelines', {
+      data = await api('/api/v1/catalog/pipelines', {
         method: 'POST',
         body: JSON.stringify({
           name: els.pipeName.value.trim(),
@@ -1069,7 +1069,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
         }),
       });
     } else if (activePipeWizMode === 'from_scratch') {
-      data = await api('/api/catalog/pipelines/provision', {
+      data = await api('/api/v1/catalog/pipelines/provision', {
         method: 'POST',
         body: JSON.stringify({
           mode: 'from_scratch',
@@ -1082,7 +1082,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
         }),
       });
     } else {
-      data = await api('/api/catalog/pipelines/provision', {
+      data = await api('/api/v1/catalog/pipelines/provision', {
         method: 'POST',
         body: JSON.stringify({
           mode: 'from_prod',
@@ -1150,7 +1150,7 @@ els.pipelinesList?.addEventListener('click', async (e) => {
   const delBtn = e.target.closest('button[data-delete-pipeline]');
   if (!delBtn) return;
   try {
-    const data = await api(`/api/catalog/pipelines/${delBtn.dataset.deletePipeline}`, {
+    const data = await api(`/api/v1/catalog/pipelines/${delBtn.dataset.deletePipeline}`, {
       method: 'DELETE',
     });
     allPipelines = data.pipelines || allPipelines;
@@ -1166,7 +1166,7 @@ els.pipelinesList?.addEventListener('click', async (e) => {
 els.pkgForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const data = await api('/api/catalog/packages', {
+    const data = await api('/api/v1/catalog/packages', {
       method: 'POST',
       body: JSON.stringify({
         sourceSystemId: Number(els.pkgSourceSystem.value),
@@ -1191,7 +1191,7 @@ els.pkgImportFile?.addEventListener('change', async () => {
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
-    const data = await api('/api/catalog/packages/import', {
+    const data = await api('/api/v1/catalog/packages/import', {
       method: 'POST',
       body: JSON.stringify({ package: parsed }),
     });
@@ -1209,7 +1209,7 @@ async function loadDiffPreview(pkgId, targetSystemId) {
   if (!els.diffOutput || !pkgId || !targetSystemId) return;
   els.diffOutput.innerHTML = '<p class="muted">Computing dry-run diff…</p>';
   try {
-    const data = await api(`/api/catalog/packages/${pkgId}/diff?targetSystemId=${encodeURIComponent(targetSystemId)}`);
+    const data = await api(`/api/v1/catalog/packages/${pkgId}/diff?targetSystemId=${encodeURIComponent(targetSystemId)}`);
     const d = data.diff;
     const s = d.summary || {};
     const warnHtml = (d.warnings || []).length
@@ -1248,7 +1248,7 @@ els.pkgTbody?.addEventListener('click', async (e) => {
   const verifyBtn = e.target.closest('button[data-pkg-verify]');
   if (verifyBtn) {
     try {
-      const data = await api(`/api/catalog/packages/${verifyBtn.dataset.pkgVerify}/verify-test`, {
+      const data = await api(`/api/v1/catalog/packages/${verifyBtn.dataset.pkgVerify}/verify-test`, {
         method: 'POST',
       });
       allPackages = data.changePackages || allPackages;
@@ -1301,7 +1301,7 @@ els.diffPromoteBtn?.addEventListener('click', async () => {
   els.diffPromoteBtn.disabled = true;
   els.diffPromoteBtn.textContent = 'Backing up & Promoting…';
   try {
-    const data = await api(`/api/catalog/packages/${activeDiffPkgId}/promote`, {
+    const data = await api(`/api/v1/catalog/packages/${activeDiffPkgId}/promote`, {
       method: 'POST',
       body: JSON.stringify({ targetSystemId: Number(els.diffTarget.value) }),
     });
@@ -1325,7 +1325,7 @@ els.diffPromoteBtn?.addEventListener('click', async () => {
 
 async function bootstrap() {
   try {
-    const me = await api('/api/auth/me');
+    const me = await api('/api/v1/auth/me');
     if (!me.authenticated || me.mode !== 'catalog') {
       window.location.replace('/?mode=systems');
       return;
@@ -1333,7 +1333,7 @@ async function bootstrap() {
     catalogUser = me.user;
     els.userName.textContent = catalogUser.displayName || catalogUser.username;
 
-    const data = await api('/api/catalog/systems');
+    const data = await api('/api/v1/catalog/systems');
     allSystems = data.systems || [];
     allPipelines = data.pipelines || [];
     allPackages = data.changePackages || [];

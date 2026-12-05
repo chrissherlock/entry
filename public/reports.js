@@ -726,7 +726,7 @@ export function initReportsUI({
     els.output.innerHTML = '<div class="empty-state">Generating report...</div>';
     if (els.run) els.run.disabled = true;
     try {
-      const data = await api(ledgerUrl(`/api/reports/${t}?${params.toString()}`));
+      const data = await api(ledgerUrl(`/api/v1/reports/${t}?${params.toString()}`));
       if (t === 'balance-sheet') els.output.innerHTML = renderBalanceSheet(data);
       else if (t === 'income-statement') els.output.innerHTML = renderIncomeStatement(data);
       else if (t === 'cash-flow') els.output.innerHTML = renderCashFlow(data);

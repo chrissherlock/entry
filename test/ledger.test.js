@@ -201,9 +201,9 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.match(html, /Opening Balances/);
 
     // Unauthenticated API access and public self-registration are blocked
-    const unauthRes = await fetch(`${base}/api/state`);
+    const unauthRes = await fetch(`${base}/api/v1/state`);
     assert.equal(unauthRes.status, 401);
-    const noSelfRegRes = await fetch(`${base}/api/auth/register`, {
+    const noSelfRegRes = await fetch(`${base}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'hacker', password: 'password123' }),
@@ -211,7 +211,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(noSelfRegRes.status, 404);
 
     // Log in as default admin in operator duty and capture HttpOnly session cookie
-    const loginRes = await fetch(`${base}/api/auth/login`, {
+    const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin', password: 'admin', duty: 'operator' }),
@@ -220,7 +220,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     const cookie = extractCookieHeader(loginRes);
     const authHeaders = { 'Content-Type': 'application/json', Cookie: cookie };
 
-    const createRes = await fetch(`${base}/api/accounts`, {
+    const createRes = await fetch(`${base}/api/v1/accounts`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ code: '1300', name: 'Investment Account', type: 'asset' }),
@@ -228,7 +228,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(createRes.status, 201);
     const { account } = await createRes.json();
 
-    const saveRes = await fetch(`${base}/api/opening-balances`, {
+    const saveRes = await fetch(`${base}/api/v1/opening-balances`, {
       method: 'PUT',
       headers: authHeaders,
       body: JSON.stringify({
@@ -250,7 +250,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     const income = allAccounts.find((a) => a.code === '4000');
     const expense = allAccounts.find((a) => a.code === '5000');
 
-    const incRes = await fetch(`${base}/api/journal-entries`, {
+    const incRes = await fetch(`${base}/api/v1/journal-entries`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
@@ -268,7 +268,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterIncome.totals.isAccountingEquationBalanced, true);
 
     // Post an expense entry via API
-    const expRes = await fetch(`${base}/api/journal-entries`, {
+    const expRes = await fetch(`${base}/api/v1/journal-entries`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
@@ -288,14 +288,14 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterExpense.totals.isAccountingEquationBalanced, true);
 
     // Hard-delete is rejected (posted entries are immutable)
-    const delRes = await fetch(`${base}/api/journal-entries/${afterExpense.entry.id}`, {
+    const delRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
     assert.equal(delRes.status, 405);
 
     // Void the expense entry via API -> posts an equal & opposite reversing entry
-    const voidRes = await fetch(`${base}/api/journal-entries/${afterExpense.entry.id}/void`, {
+    const voidRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}/void`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ reason: 'Entered by mistake' }),
@@ -577,7 +577,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     const { port } = server.address();
     const base = `http://127.0.0.1:${port}`;
 
-    const loginRes = await fetch(`${base}/api/auth/login`, {
+    const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
@@ -586,7 +586,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     const cookie = extractCookieHeader(loginRes);
     const authHeaders = { 'Content-Type': 'application/json', Cookie: cookie };
 
-    const createRes = await fetch(`${base}/api/ledgers`, {
+    const createRes = await fetch(`${base}/api/v1/ledgers`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ name: 'Side Hustle' }),
@@ -597,7 +597,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     assert.equal(created.ledgers.length, 2);
     assert.equal(created.accounts.length, 10);
 
-    const opLoginRes = await fetch(`${base}/api/auth/login`, {
+    const opLoginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin', password: 'admin', duty: 'operator' }),
@@ -608,7 +608,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
 
     const checking = created.accounts.find((a) => a.code === '1100');
     const saveRes = await fetch(
-      `${base}/api/opening-balances?ledgerId=${created.activeLedger.id}`,
+      `${base}/api/v1/opening-balances?ledgerId=${created.activeLedger.id}`,
       {
         method: 'PUT',
         headers: opHeaders,
@@ -624,12 +624,12 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
 
     // Default system still has $0.00
     const defaultState = await (
-      await fetch(`${base}/api/state`, { headers: { Cookie: opCookie } })
+      await fetch(`${base}/api/v1/state`, { headers: { Cookie: opCookie } })
     ).json();
     assert.equal(defaultState.totals.assetsCents, 0);
 
     // Delete Side Hustle
-    const delRes = await fetch(`${base}/api/ledgers/${created.activeLedger.id}`, {
+    const delRes = await fetch(`${base}/api/v1/ledgers/${created.activeLedger.id}`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
@@ -695,7 +695,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     const { port } = server.address();
     const base = `http://127.0.0.1:${port}`;
 
-    const loginRes = await fetch(`${base}/api/auth/login`, {
+    const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
@@ -703,21 +703,21 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     assert.equal(loginRes.status, 200);
     const user1Cookie = extractCookieHeader(loginRes);
 
-    await fetch(`${base}/api/ledgers`, {
+    await fetch(`${base}/api/v1/ledgers`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: user1Cookie },
       body: JSON.stringify({ name: 'Shared Family Books' }),
     });
 
     // Admin creates a second user, who logs in and sees the same shared system
-    const createUser2 = await fetch(`${base}/api/users`, {
+    const createUser2 = await fetch(`${base}/api/v1/users`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: user1Cookie },
       body: JSON.stringify({ username: 'partner', password: 'password456', role: 'user' }),
     });
     assert.equal(createUser2.status, 201);
 
-    const user2Login = await fetch(`${base}/api/auth/login`, {
+    const user2Login = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'partner', password: 'password456' }),
@@ -726,18 +726,18 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     const user2Cookie = extractCookieHeader(user2Login);
 
     const user2State = await (
-      await fetch(`${base}/api/state`, { headers: { Cookie: user2Cookie } })
+      await fetch(`${base}/api/v1/state`, { headers: { Cookie: user2Cookie } })
     ).json();
     assert.equal(user2State.ledgers.some((l) => l.name === 'Shared Family Books'), true);
 
     // Logout clears session
-    const logoutRes = await fetch(`${base}/api/auth/logout`, {
+    const logoutRes = await fetch(`${base}/api/v1/auth/logout`, {
       method: 'POST',
       headers: { Cookie: user2Cookie },
     });
     assert.equal(logoutRes.status, 200);
 
-    const postLogoutState = await fetch(`${base}/api/state`, {
+    const postLogoutState = await fetch(`${base}/api/v1/state`, {
       headers: { Cookie: user2Cookie },
     });
     assert.equal(postLogoutState.status, 401);
@@ -760,7 +760,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     const base = `http://127.0.0.1:${port}`;
 
     // Default admin/admin account is seeded and has full admin access
-    const adminLoginRes = await fetch(`${base}/api/auth/login`, {
+    const adminLoginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin', password: 'admin' }),
@@ -773,7 +773,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     const adminHeaders = { 'Content-Type': 'application/json', Cookie: adminCookie };
 
     // Admin creates a standard user
-    const createRes = await fetch(`${base}/api/users`, {
+    const createRes = await fetch(`${base}/api/v1/users`, {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({
@@ -790,7 +790,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(users.length, 2);
 
     // Standard user logs in and is blocked from admin /api/users endpoints (403)
-    const userLoginRes = await fetch(`${base}/api/auth/login`, {
+    const userLoginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'bookkeeper', password: 'initialpassword' }),
@@ -798,13 +798,13 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(userLoginRes.status, 200);
     const userCookie = extractCookieHeader(userLoginRes);
 
-    const forbiddenRes = await fetch(`${base}/api/users`, {
+    const forbiddenRes = await fetch(`${base}/api/v1/users`, {
       headers: { Cookie: userCookie },
     });
     assert.equal(forbiddenRes.status, 403);
 
     // Admin modifies user's displayName, username, and password
-    const editRes = await fetch(`${base}/api/users/${createdUser.id}`, {
+    const editRes = await fetch(`${base}/api/v1/users/${createdUser.id}`, {
       method: 'PATCH',
       headers: adminHeaders,
       body: JSON.stringify({
@@ -819,7 +819,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(modifiedUser.displayName, 'Alex Smith');
 
     // Admin disables user -> immediately revokes their active session and blocks login
-    const disableRes = await fetch(`${base}/api/users/${createdUser.id}`, {
+    const disableRes = await fetch(`${base}/api/v1/users/${createdUser.id}`, {
       method: 'PATCH',
       headers: adminHeaders,
       body: JSON.stringify({ isDisabled: true }),
@@ -828,12 +828,12 @@ test('admin user management supports creating, modifying, disabling/enabling use
     const { user: disabledUser } = await disableRes.json();
     assert.equal(disabledUser.isDisabled, true);
 
-    const revokedStateRes = await fetch(`${base}/api/state`, {
+    const revokedStateRes = await fetch(`${base}/api/v1/state`, {
       headers: { Cookie: userCookie },
     });
     assert.equal(revokedStateRes.status, 401);
 
-    const blockedLoginRes = await fetch(`${base}/api/auth/login`, {
+    const blockedLoginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'alex@books.local', password: 'updatedpassword' }),
@@ -841,14 +841,14 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(blockedLoginRes.status, 403);
 
     // Admin re-enables user -> login succeeds with updated password
-    const enableRes = await fetch(`${base}/api/users/${createdUser.id}`, {
+    const enableRes = await fetch(`${base}/api/v1/users/${createdUser.id}`, {
       method: 'PATCH',
       headers: adminHeaders,
       body: JSON.stringify({ isDisabled: false }),
     });
     assert.equal(enableRes.status, 200);
 
-    const reloginRes = await fetch(`${base}/api/auth/login`, {
+    const reloginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'alex@books.local', password: 'updatedpassword' }),
@@ -856,14 +856,14 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(reloginRes.status, 200);
 
     // Admin cannot disable self or demote the last active admin
-    const selfDisableRes = await fetch(`${base}/api/users/${adminUser.id}`, {
+    const selfDisableRes = await fetch(`${base}/api/v1/users/${adminUser.id}`, {
       method: 'PATCH',
       headers: adminHeaders,
       body: JSON.stringify({ isDisabled: true }),
     });
     assert.equal(selfDisableRes.status, 400);
 
-    const lastAdminDemoteRes = await fetch(`${base}/api/users/${adminUser.id}`, {
+    const lastAdminDemoteRes = await fetch(`${base}/api/v1/users/${adminUser.id}`, {
       method: 'PATCH',
       headers: adminHeaders,
       body: JSON.stringify({ role: 'user' }),
@@ -871,7 +871,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(lastAdminDemoteRes.status, 400);
 
     // Audit trail recorded all admin changes in UTC without leaking passwords
-    const auditRes = await fetch(`${base}/api/audit-logs`, {
+    const auditRes = await fetch(`${base}/api/v1/audit-logs`, {
       headers: { Cookie: adminCookie },
     });
     assert.equal(auditRes.status, 200);
@@ -885,7 +885,7 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.match(logs[0].createdAt, /Z$/);
 
     // Non-admin blocked from viewing audit logs
-    const userAuditRes = await fetch(`${base}/api/audit-logs`, {
+    const userAuditRes = await fetch(`${base}/api/v1/audit-logs`, {
       headers: { Cookie: extractCookieHeader(reloginRes) },
     });
     assert.equal(userAuditRes.status, 403);

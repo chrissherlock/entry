@@ -187,7 +187,7 @@ export function initPeriodsManager({
     selectedPeriodId = Number(periodId);
     renderGrid();
     try {
-      selectedPeriodDetail = await api(ledgerUrl(`/api/fiscal-periods/${selectedPeriodId}`));
+      selectedPeriodDetail = await api(ledgerUrl(`/api/v1/fiscal-periods/${selectedPeriodId}`));
       renderDetail();
     } catch (err) {
       showToast(err.message, 'err');
@@ -199,7 +199,7 @@ export function initPeriodsManager({
     els.grid.innerHTML = '<p class="muted">Loading fiscal periods...</p>';
     try {
       const qs = fiscalYear ? `?fiscalYear=${encodeURIComponent(fiscalYear)}` : '';
-      periodsData = await api(ledgerUrl(`/api/fiscal-periods${qs}`));
+      periodsData = await api(ledgerUrl(`/api/v1/fiscal-periods${qs}`));
       if (
         !selectedPeriodId ||
         !periodsData.periods.some((p) => p.id === selectedPeriodId)
@@ -225,7 +225,7 @@ export function initPeriodsManager({
   async function changePeriodStatus(status) {
     if (!selectedPeriodDetail) return;
     try {
-      const data = await api(ledgerUrl(`/api/fiscal-periods/${selectedPeriodDetail.id}/status`), {
+      const data = await api(ledgerUrl(`/api/v1/fiscal-periods/${selectedPeriodDetail.id}/status`), {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
@@ -278,7 +278,7 @@ export function initPeriodsManager({
     const taskId = Number(cb.dataset.toggleTask);
     const nextStatus = cb.checked ? 'completed' : 'pending';
     try {
-      const data = await api(ledgerUrl(`/api/closing-tasks/${taskId}`), {
+      const data = await api(ledgerUrl(`/api/v1/closing-tasks/${taskId}`), {
         method: 'PATCH',
         body: JSON.stringify({ status: nextStatus }),
       });
@@ -326,7 +326,7 @@ export function initPeriodsManager({
     if (delBtn) {
       const taskId = Number(delBtn.dataset.deleteTask);
       try {
-        const data = await api(ledgerUrl(`/api/closing-tasks/${taskId}`), {
+        const data = await api(ledgerUrl(`/api/v1/closing-tasks/${taskId}`), {
           method: 'DELETE',
         });
         selectedPeriodDetail = data.period;
@@ -361,7 +361,7 @@ export function initPeriodsManager({
     }
     els.addTaskBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl(`/api/fiscal-periods/${selectedPeriodDetail.id}/tasks`), {
+      const data = await api(ledgerUrl(`/api/v1/fiscal-periods/${selectedPeriodDetail.id}/tasks`), {
         method: 'POST',
         body: JSON.stringify({
           title,

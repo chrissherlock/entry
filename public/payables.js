@@ -354,7 +354,7 @@ export function initPayablesUI({
   async function loadAging() {
     try {
       const asOf = els.agingAsOf?.value || todayISO();
-      aging = await api(ledgerUrl(`/api/reports/ap-aging?asOf=${encodeURIComponent(asOf)}`));
+      aging = await api(ledgerUrl(`/api/v1/reports/ap-aging?asOf=${encodeURIComponent(asOf)}`));
       renderAging();
     } catch (err) {
       showToast(err.message, 'err');
@@ -370,10 +370,10 @@ export function initPayablesUI({
 
     try {
       const [cRes, bRes, poRes, pRes] = await Promise.all([
-        api(ledgerUrl('/api/contacts?type=vendor')),
-        api(ledgerUrl('/api/bills')),
-        api(ledgerUrl('/api/purchase-orders')),
-        api(ledgerUrl('/api/bill-payments')),
+        api(ledgerUrl('/api/v1/contacts?type=vendor')),
+        api(ledgerUrl('/api/v1/bills')),
+        api(ledgerUrl('/api/v1/purchase-orders')),
+        api(ledgerUrl('/api/v1/bill-payments')),
       ]);
       vendors = cRes.contacts || [];
       bills = bRes.bills || [];
@@ -400,7 +400,7 @@ export function initPayablesUI({
     e.preventDefault();
     els.vendorSubmitBtn.disabled = true;
     try {
-      await api(ledgerUrl('/api/contacts'), {
+      await api(ledgerUrl('/api/v1/contacts'), {
         method: 'POST',
         body: JSON.stringify({
           contactType: 'vendor',
@@ -428,7 +428,7 @@ export function initPayablesUI({
     const btn = e.target.closest('[data-delete-vendor]');
     if (!btn) return;
     try {
-      await api(ledgerUrl(`/api/contacts/${Number(btn.dataset.deleteVendor)}`), {
+      await api(ledgerUrl(`/api/v1/contacts/${Number(btn.dataset.deleteVendor)}`), {
         method: 'DELETE',
       });
       await loadPayables();
@@ -442,7 +442,7 @@ export function initPayablesUI({
     e.preventDefault();
     els.billSubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/bills'), {
+      const data = await api(ledgerUrl('/api/v1/bills'), {
         method: 'POST',
         body: JSON.stringify({
           vendorId: Number(els.billVendor.value),
@@ -478,7 +478,7 @@ export function initPayablesUI({
     if (!voidBtn) return;
     if (!window.confirm('Void this vendor bill and reverse its AP journal entry?')) return;
     try {
-      const data = await api(ledgerUrl(`/api/bills/${Number(voidBtn.dataset.voidBill)}/void`), {
+      const data = await api(ledgerUrl(`/api/v1/bills/${Number(voidBtn.dataset.voidBill)}/void`), {
         method: 'POST',
         body: JSON.stringify({ reason: 'Voided from Payables' }),
       });
@@ -505,7 +505,7 @@ export function initPayablesUI({
 
     els.paySubmitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/bill-payments'), {
+      const data = await api(ledgerUrl('/api/v1/bill-payments'), {
         method: 'POST',
         body: JSON.stringify({
           paymentDate: els.payDate.value,
@@ -530,7 +530,7 @@ export function initPayablesUI({
     e.preventDefault();
     els.poSubmitBtn.disabled = true;
     try {
-      await api(ledgerUrl('/api/purchase-orders'), {
+      await api(ledgerUrl('/api/v1/purchase-orders'), {
         method: 'POST',
         body: JSON.stringify({
           vendorId: Number(els.poVendor.value),
@@ -561,7 +561,7 @@ export function initPayablesUI({
     if (convBtn) {
       try {
         const data = await api(
-          ledgerUrl(`/api/purchase-orders/${Number(convBtn.dataset.convertPo)}/convert`),
+          ledgerUrl(`/api/v1/purchase-orders/${Number(convBtn.dataset.convertPo)}/convert`),
           { method: 'POST', body: JSON.stringify({}) }
         );
         if (data.state && onStateUpdated) onStateUpdated(data.state);
@@ -576,7 +576,7 @@ export function initPayablesUI({
     if (cancelBtn) {
       try {
         await api(
-          ledgerUrl(`/api/purchase-orders/${Number(cancelBtn.dataset.cancelPo)}/cancel`),
+          ledgerUrl(`/api/v1/purchase-orders/${Number(cancelBtn.dataset.cancelPo)}/cancel`),
           { method: 'POST', body: JSON.stringify({}) }
         );
         await loadPayables();

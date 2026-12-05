@@ -1113,7 +1113,7 @@ function renderAuditTrail() {
 }
 
 async function refreshAuditLogs() {
-  const data = await api('/api/audit-logs?limit=100');
+  const data = await api('/api/v1/audit-logs?limit=100');
   auditLogs = data.logs || [];
   renderAuditTrail();
 }
@@ -1271,7 +1271,7 @@ els.sysForm.addEventListener('submit', async (e) => {
   els.saveSystemBtn.textContent = 'Saving...';
 
   try {
-    const data = await api('/api/system-settings', {
+    const data = await api('/api/v1/system-settings', {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
@@ -1340,7 +1340,7 @@ els.myProfileForm.addEventListener('submit', async (e) => {
   els.saveProfileBtn.disabled = true;
   els.saveProfileBtn.textContent = 'Saving...';
   try {
-    const data = await api('/api/auth/me/profile', {
+    const data = await api('/api/v1/auth/me/profile', {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
@@ -1348,7 +1348,7 @@ els.myProfileForm.addEventListener('submit', async (e) => {
     if (data.auditLogs) auditLogs = data.auditLogs;
     renderHeaderAndRoleAccess();
     if (hasPerm('users.manage')) {
-      const usersData = await api('/api/users');
+      const usersData = await api('/api/v1/users');
       users = usersData.users || [];
       renderUsersTable();
     }
@@ -1391,7 +1391,7 @@ els.myPasswordForm.addEventListener('submit', async (e) => {
   els.savePasswordBtn.disabled = true;
   els.savePasswordBtn.textContent = 'Updating...';
   try {
-    const data = await api('/api/auth/me/password', {
+    const data = await api('/api/v1/auth/me/password', {
       method: 'POST',
       skipAuthRedirect: true,
       body: JSON.stringify({ currentPassword, newPassword }),
@@ -1444,7 +1444,7 @@ els.myForm.addEventListener('submit', async (e) => {
   els.saveMyBtn.textContent = 'Saving...';
 
   try {
-    const data = await api('/api/auth/me/regional', {
+    const data = await api('/api/v1/auth/me/regional', {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
@@ -1457,7 +1457,7 @@ els.myForm.addEventListener('submit', async (e) => {
     populateRegionalSelects(myRefs, currentUser);
     updateMyRegionalPreview();
     if (hasPerm('users.manage')) {
-      const usersData = await api('/api/users');
+      const usersData = await api('/api/v1/users');
       users = usersData.users || [];
       renderUsersTable();
     }
@@ -1566,7 +1566,7 @@ els.createUserForm.addEventListener('submit', async (e) => {
   if (tzVal) payload.timezone = tzVal;
 
   try {
-    const data = await api('/api/users', {
+    const data = await api('/api/v1/users', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -1661,7 +1661,7 @@ els.usersTbody.addEventListener('click', async (e) => {
     const id = Number(toggleBtn.dataset.toggleUser);
     const nextDisabled = toggleBtn.dataset.nextDisabled === 'true';
     try {
-      const data = await api(`/api/users/${id}`, {
+      const data = await api(`/api/v1/users/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ isDisabled: nextDisabled }),
       });
@@ -1715,7 +1715,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const data = await api(`/api/users/${id}`, {
+    const data = await api(`/api/v1/users/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
@@ -1784,11 +1784,11 @@ els.roleForm?.addEventListener('submit', async (e) => {
   els.saveRoleBtn.disabled = true;
   try {
     const data = editKey
-      ? await api(`/api/roles/${encodeURIComponent(editKey)}`, {
+      ? await api(`/api/v1/roles/${encodeURIComponent(editKey)}`, {
           method: 'PATCH',
           body: JSON.stringify({ name, description, permissions }),
         })
-      : await api('/api/roles', {
+      : await api('/api/v1/roles', {
           method: 'POST',
           body: JSON.stringify({ key, name, description, permissions }),
         });
@@ -1857,7 +1857,7 @@ els.rolesList?.addEventListener('click', async (e) => {
       return;
     }
     try {
-      const data = await api(`/api/roles/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      const data = await api(`/api/v1/roles/${encodeURIComponent(key)}`, { method: 'DELETE' });
       roles = data.roles || [];
       if (data.auditLogs) auditLogs = data.auditLogs;
       populateUserRoleSelects();
@@ -1888,7 +1888,7 @@ els.refreshAuditBtn.addEventListener('click', () => {
 
 els.logoutBtn.addEventListener('click', async () => {
   try {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } finally {
     window.location.replace('/');
   }
@@ -1953,7 +1953,7 @@ document.getElementById('admin-systems-tbody')?.addEventListener('click', async 
     const id = Number(archiveBtn.dataset.archiveSystem);
     const nextArchived = archiveBtn.dataset.nextArchived === 'true';
     try {
-      const data = await api(`/api/ledgers/${id}/archive`, {
+      const data = await api(`/api/v1/ledgers/${id}/archive`, {
         method: 'PATCH',
         body: JSON.stringify({ isArchived: nextArchived }),
       });
@@ -1989,7 +1989,7 @@ document.getElementById('admin-systems-tbody')?.addEventListener('click', async 
         : `Permanently delete bookkeeping system "${name}"? This cannot be undone.`;
     if (!window.confirm(msg)) return;
     try {
-      const data = await api(`/api/ledgers/${id}`, { method: 'DELETE' });
+      const data = await api(`/api/v1/ledgers/${id}`, { method: 'DELETE' });
       allLedgers = data.allLedgers || allLedgers.filter((l) => Number(l.id) !== id);
       if (data.auditLogs) auditLogs = data.auditLogs;
       renderAdminSystemsTable();
@@ -2009,7 +2009,7 @@ document.getElementById('admin-systems-tbody')?.addEventListener('click', async 
 
 async function bootstrap() {
   try {
-    const me = await api('/api/auth/me');
+    const me = await api('/api/v1/auth/me');
     if (!me.authenticated) {
       window.location.replace('/');
       return;
@@ -2034,7 +2034,7 @@ async function bootstrap() {
     populateRegionalSelects(myRefs, currentUser);
     updateMyRegionalPreview();
 
-    const rolesData = await api('/api/roles');
+    const rolesData = await api('/api/v1/roles');
     roles = rolesData.roles || [];
     permissionsCatalog = rolesData.permissions || [];
     populateUserRoleSelects();
@@ -2042,7 +2042,7 @@ async function bootstrap() {
 
     if (hasPerm('settings.system') || hasPerm('users.manage')) {
       try {
-        const ledgersData = await api('/api/ledgers?all=1');
+        const ledgersData = await api('/api/v1/ledgers?all=1');
         allLedgers = ledgersData.ledgers || [];
       } catch {
         allLedgers = [];
@@ -2071,7 +2071,7 @@ async function bootstrap() {
         els.newUserSystemAdminNote,
         els.newUserSystemsList
       );
-      const usersData = await api('/api/users');
+      const usersData = await api('/api/v1/users');
       users = usersData.users || [];
       renderUsersTable();
     }
@@ -2082,7 +2082,7 @@ async function bootstrap() {
     }
 
     if (hasPerm('audit.view')) {
-      const auditData = await api('/api/audit-logs?limit=100');
+      const auditData = await api('/api/v1/audit-logs?limit=100');
       auditLogs = auditData.logs || [];
       renderAuditTrail();
     }
@@ -2102,7 +2102,7 @@ initTheme({
     if (els.myTheme) els.myTheme.value = nextTheme;
     if (!currentUser) return;
     try {
-      const data = await api('/api/auth/me/profile', {
+      const data = await api('/api/v1/auth/me/profile', {
         method: 'PATCH',
         body: JSON.stringify({ theme: nextTheme }),
       });

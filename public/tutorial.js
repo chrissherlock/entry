@@ -567,7 +567,7 @@ export function initTutorialUI({
     manualValidationErrors = [];
 
     try {
-      const res = await fetch('/api/tutorial/mazo/post-step', {
+      const res = await fetch('/api/v1/tutorial/mazo/post-step', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -636,7 +636,7 @@ export function initTutorialUI({
       previousNonTutorialLedgerId = st.activeLedger.id;
     }
     try {
-      const data = await api('/api/tutorial/mazo/start', { method: 'POST' });
+      const data = await api('/api/v1/tutorial/mazo/start', { method: 'POST' });
       tutorial = data.tutorial;
       if (data.state) {
         setState(data.state);
@@ -656,7 +656,7 @@ export function initTutorialUI({
 
   async function syncOnStateLoaded() {
     try {
-      const data = await api('/api/tutorial/mazo/state');
+      const data = await api('/api/v1/tutorial/mazo/state');
       tutorial = data.tutorial;
       if (isActiveOnTutorialLedger()) {
         isDockOpen = true;
@@ -713,7 +713,7 @@ export function initTutorialUI({
       return;
     }
     try {
-      const data = await api('/api/tutorial/mazo/replay-month', {
+      const data = await api('/api/v1/tutorial/mazo/replay-month', {
         method: 'POST',
         body: JSON.stringify({ month }),
       });
@@ -739,7 +739,7 @@ export function initTutorialUI({
       return;
     }
     try {
-      const data = await api('/api/tutorial/mazo/reset', { method: 'POST' });
+      const data = await api('/api/v1/tutorial/mazo/reset', { method: 'POST' });
       tutorial = data.tutorial;
       if (data.state) setState(data.state);
       viewingMonth = 1;
@@ -867,7 +867,7 @@ export function initTutorialUI({
     }
     els.quizSubmitBtn.disabled = true;
     try {
-      const data = await api('/api/tutorial/mazo/quiz', {
+      const data = await api('/api/v1/tutorial/mazo/quiz', {
         method: 'POST',
         body: JSON.stringify({
           quarter: activeQuizQuarter,

@@ -41,7 +41,7 @@ let dslMeta = null; // live metadata loaded from GET /api/tutorials (.tutorial D
 let tutorial = null;
 
 function tutApiUrl(suffix) {
-  return `/api/tutorial/${encodeURIComponent(activeTutorialId || 'mazo_resells_y1')}/${suffix}`;
+  return `/api/v1/tutorial/${encodeURIComponent(activeTutorialId || 'mazo_resells_y1')}/${suffix}`;
 }
 let ledgerAccounts = [];
 let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
@@ -1715,7 +1715,7 @@ async function refreshAuthAndTutorial() {
   try {
     if (!dslMeta) {
       try {
-        const tutList = await api('/api/tutorials');
+        const tutList = await api('/api/v1/tutorials');
         availableTutorials = tutList.tutorials || [];
         dslMeta =
           availableTutorials.find((t) => t.id === activeTutorialId) ||
@@ -1739,14 +1739,14 @@ async function refreshAuthAndTutorial() {
         // ignore
       }
     }
-    const me = await api('/api/auth/me');
+    const me = await api('/api/v1/auth/me');
     if (!me.authenticated) {
       currentUser = null;
       authMode = null;
       tutorial = null;
       existingMazoSystem = null;
       try {
-        const pubSys = await api('/api/auth/systems');
+        const pubSys = await api('/api/v1/auth/systems');
         existingMazoSystem =
           (pubSys.systems || []).find(
             (s) => s.isTutorial || /mazo\s*resells/i.test(String(s.name || ''))
@@ -1770,7 +1770,7 @@ async function refreshAuthAndTutorial() {
 
       let existingMazo = null;
       try {
-        const sysList = await api('/api/catalog/systems');
+        const sysList = await api('/api/v1/catalog/systems');
         existingMazo = (sysList.systems || []).find(
           (s) => !s.isArchived && (s.isTutorial || /mazo\s*resells/i.test(s.name))
         );
@@ -1850,7 +1850,7 @@ async function refreshAuthAndTutorial() {
         document.getElementById('tut-check-created-btn')?.addEventListener('click', async () => {
           const errBox = document.getElementById('tut-catalog-check-err');
           try {
-            const checkList = await api('/api/catalog/systems');
+            const checkList = await api('/api/v1/catalog/systems');
             const found = (checkList.systems || []).find(
               (s) => !s.isArchived && (s.isTutorial || /mazo\s*resells/i.test(s.name))
             );
@@ -1896,7 +1896,7 @@ async function refreshAuthAndTutorial() {
               { selector: '#wiz-admin-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true },
             ]);
             btn.textContent = 'Creating DB…';
-            await api('/api/catalog/tutorial/provision', {
+            await api('/api/v1/catalog/tutorial/provision', {
               method: 'POST',
               body: JSON.stringify({
                 adminUsername: uname,
@@ -1963,7 +1963,7 @@ async function refreshAuthAndTutorial() {
       `;
       document.getElementById('tut-catalog-signout-btn')?.addEventListener('click', async () => {
         try {
-          await api('/api/auth/logout', { method: 'POST' });
+          await api('/api/v1/auth/logout', { method: 'POST' });
           navigateFrame(`/?reset=${Date.now()}`);
           await refreshAuthAndTutorial();
         } catch (err) {
@@ -2018,7 +2018,7 @@ async function refreshAuthAndTutorial() {
       `;
       document.getElementById('tut-signout-switch-btn')?.addEventListener('click', async () => {
         try {
-          await api('/api/auth/logout', { method: 'POST' });
+          await api('/api/v1/auth/logout', { method: 'POST' });
           navigateFrame('/');
           await refreshAuthAndTutorial();
         } catch (err) {
@@ -2078,7 +2078,7 @@ async function refreshAuthAndTutorial() {
     }
     if (tutorial?.ledgerId && !ledgerAccounts.length) {
       try {
-        const st = await api(`/api/state?ledgerId=${tutorial.ledgerId}`);
+        const st = await api(`/api/v1/state?ledgerId=${tutorial.ledgerId}`);
         ledgerAccounts = st.accounts || [];
       } catch {
         // ignore
@@ -2261,7 +2261,7 @@ els.stageCard?.addEventListener('click', async (e) => {
   if (e.target.closest('#tut-switch-to-matthew-btn')) {
     try {
       sessionStorage.setItem('entry_tut_awaiting_matthew', '1');
-      await api('/api/auth/logout', { method: 'POST' });
+      await api('/api/v1/auth/logout', { method: 'POST' });
       navigateFrame('/');
       await refreshAuthAndTutorial();
       showToast('Signed out of Admin! Sign in as matthew (password: mazoresells) on the right.', 'ok');
@@ -2477,13 +2477,13 @@ async function handleFactoryResetTutorialDb() {
     els.factoryResetBtn.textContent = 'Resetting…';
   }
   try {
-    const res = await api('/api/catalog/tutorial/reset', {
+    const res = await api('/api/v1/catalog/tutorial/reset', {
       method: 'POST',
       body: JSON.stringify({ signOut: true }),
     });
     // Belt-and-suspenders: explicitly call /api/auth/logout so session state is guaranteed cleared
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch {
       // ignore if already logged out
     }

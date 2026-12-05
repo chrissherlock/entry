@@ -1,0 +1,474 @@
+export function createLedgerRouter(deps) {
+  const {
+    express,
+    ledger,
+    auth,
+    audit,
+    requireAuth,
+    requirePermission,
+    getSessionToken,
+    auditListIfAllowed,
+    getAccessibleLedgers,
+    getLedgerId,
+    buildStatePayload,
+    rawAttachmentParser,
+    jsonAttachmentParser,
+    runReceiptOcrForLedger,
+    LedgerError,
+    DEFAULT_ACCOUNTS,
+    actorHasPermission,
+  } = deps;
+  const router = express.Router();
+
+  router.get('/ledgers', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const includeAll =
+      req.query.all === '1' &&
+      (actorHasPermission(req.user, 'users.manage') ||
+        actorHasPermission(req.user, 'settings.system'));
+    res.json({
+      ledgers: includeAll
+        ? ledger.listLedgers({ includeArchived: true })
+        : getAccessibleLedgers(req.user),
+    });
+  });
+
+  router.get('/ledgers/defaults', requireAuth, requirePermission('ledger.view'), (_req, res) => {
+    res.json({
+      defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        isSystem: Boolean(a.isSystem),
+      })),
+    });
+  });
+
+  router.post('/ledgers', requireAuth, requirePermission('systems.create'), (req, res) => {
+    const body = req.body ?? {};
+    const hasOpeningBalances =
+      Array.isArray(body.openingBalances) && body.openingBalances.length > 0;
+    if (hasOpeningBalances && !actorHasPermission(req.user, 'opening_balances.manage')) {
+      res.status(403).json({
+        error: 'Permission "opening_balances.manage" is required to set opening balances.',
+      });
+      return;
+    }
+
+    const created = ledger.createLedgerSystem(body, req.user);
+    let effectiveUser = req.user;
+    if (req.user && req.user.role !== 'admin' && !req.user.allSystemsAccess) {
+      auth.grantUserLedgerAccess(req.user.id, created.id);
+      effectiveUser = auth.getSessionUser(getSessionToken(req)) || {
+        ...req.user,
+        allowedLedgerIds: [...(req.user.allowedLedgerIds || []), created.id],
+      };
+    }
+    audit.record({
+      actor: effectiveUser,
+      action: 'system.create',
+      targetType: 'system',
+      targetId: created.id,
+      targetLabel: created.name,
+      details: {
+        name: created.name,
+        currency: created.currency,
+        fiscalYearStart: created.fiscalYearStart,
+        fiscalYearEnd: created.fiscalYearEnd,
+        accountingMethod: created.accountingMethod,
+      },
+    });
+    res.status(201).json({
+      ledger: created,
+      ...buildStatePayload(created.id, effectiveUser),
+    });
+  });
+
+  router.patch(
+    '/ledgers/:id/archive',
+    requireAuth,
+    requirePermission('systems.delete'),
+    (req, res) => {
+      if (!auth.userCanAccessLedger(req.user, req.params.id)) {
+        throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+      }
+      const nextArchived = Boolean(req.body?.isArchived);
+      const updated = ledger.setLedgerArchived(req.params.id, nextArchived);
+      audit.record({
+        actor: req.user,
+        action: nextArchived ? 'system.archive' : 'system.restore',
+        targetType: 'system',
+        targetId: updated.id,
+        targetLabel: updated.name,
+        details: { name: updated.name, isArchived: nextArchived },
+      });
+      res.json({
+        ledger: updated,
+        ledgers: ledger.listLedgers({ includeArchived: true }),
+        ...auditListIfAllowed(req.user),
+      });
+    }
+  );
+
+  router.delete('/ledgers/:id', requireAuth, requirePermission('systems.delete'), (req, res) => {
+    if (!auth.userCanAccessLedger(req.user, req.params.id)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
+    const result = ledger.deleteLedgerSystem(req.params.id);
+    audit.record({
+      actor: req.user,
+      action: 'system.delete',
+      targetType: 'system',
+      targetId: result.deletedId,
+      targetLabel: result.deletedName,
+      details: { name: result.deletedName },
+    });
+    res.json({
+      ...result,
+      ...buildStatePayload(undefined, req.user),
+      allLedgers: ledger.listLedgers({ includeArchived: true }),
+      ...auditListIfAllowed(req.user),
+    });
+  });
+
+  router.get('/state', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json(buildStatePayload(getLedgerId(req), req.user));
+  });
+
+  router.get('/accounts', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({ accounts: ledger.listAccounts(getLedgerId(req)) });
+  });
+
+  router.get('/accounts/:id/ledger', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const register = ledger.getAccountLedger(
+      req.params.id,
+      {
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        includeSubaccounts: req.query.includeSubaccounts !== 'false',
+      },
+      ledgerId
+    );
+    res.json(register);
+  });
+
+  router.post('/accounts', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const account = ledger.createAccount(req.body ?? {}, ledgerId);
+    res.status(201).json({
+      account,
+      ...buildStatePayload(account.ledgerId, req.user),
+    });
+  });
+
+  router.patch('/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId);
+    res.json({
+      account,
+      ...buildStatePayload(account.ledgerId, req.user),
+    });
+  });
+
+  router.delete('/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = ledger.deleteAccount(req.params.id, ledgerId);
+    res.json({
+      ...result,
+      ...buildStatePayload(ledgerId, req.user),
+    });
+  });
+
+  router.get('/departments', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({ departments: ledger.listDepartments(getLedgerId(req)) });
+  });
+
+  router.post('/departments', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const department = ledger.createDepartment(req.body ?? {}, ledgerId);
+    res.status(201).json({
+      department,
+      ...buildStatePayload(department.ledgerId, req.user),
+    });
+  });
+
+  router.patch('/departments/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const department = ledger.updateDepartment(req.params.id, req.body ?? {}, ledgerId);
+    res.json({
+      department,
+      ...buildStatePayload(department.ledgerId, req.user),
+    });
+  });
+
+  router.delete('/departments/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const result = ledger.deleteDepartment(req.params.id, ledgerId);
+    res.json({
+      ...result,
+      ...buildStatePayload(ledgerId, req.user),
+    });
+  });
+
+  router.get('/opening-balances', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json(ledger.getOpeningBalances(getLedgerId(req)));
+  });
+
+  router.put(
+    '/opening-balances',
+    requireAuth,
+    requirePermission('opening_balances.manage'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const saved = ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
+      const payload = buildStatePayload(ledgerId, req.user);
+
+      audit.record({
+        actor: req.user,
+        action: 'opening_balances.update',
+        targetType: 'system',
+        targetId: payload.activeLedger.id,
+        targetLabel: payload.activeLedger.name,
+        details: {
+          lineCount: saved.entry?.lines?.length ?? 0,
+          cleared: !saved.entry,
+        },
+      });
+
+      res.json(payload);
+    }
+  );
+
+  router.get('/journal-entries', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json({ journalEntries: ledger.listJournalEntries(getLedgerId(req)) });
+  });
+
+  router.post('/journal-entries', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user);
+    res.status(201).json({
+      entry,
+      ...buildStatePayload(ledgerId, req.user),
+    });
+  });
+
+  router.post(
+    '/expenses/itemized',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const entry = ledger.createItemizedExpense(req.body ?? {}, ledgerId, req.user);
+      res.status(201).json({
+        entry,
+        ...buildStatePayload(ledgerId, req.user),
+      });
+    }
+  );
+
+  router.post(
+    '/journal-entries/:id/void',
+    requireAuth,
+    requirePermission('journal.void'),
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      const { originalEntry, reversalEntry } = ledger.voidJournalEntry(
+        req.params.id,
+        req.body ?? {},
+        ledgerId,
+        req.user
+      );
+      const payload = buildStatePayload(ledgerId, req.user);
+
+      audit.record({
+        actor: req.user,
+        action: 'journal.void',
+        targetType: 'journal',
+        targetId: originalEntry.id,
+        targetLabel: `#${originalEntry.id} ${originalEntry.description}`,
+        details: {
+          ledgerId: payload.activeLedger.id,
+          ledgerName: payload.activeLedger.name,
+          originalEntryId: originalEntry.id,
+          reversalEntryId: reversalEntry.id,
+          amountCents: originalEntry.totalDebitCents,
+          reason: reversalEntry.voidReason || '',
+        },
+      });
+
+      res.status(201).json({
+        originalEntry,
+        reversalEntry,
+        ...payload,
+      });
+    }
+  );
+
+  router.delete('/journal-entries/:id', requireAuth, (_req, res) => {
+    res.status(405).json({
+      error:
+        'Posted journal entries are immutable and cannot be deleted. Void the entry to post a reversing entry instead.',
+    });
+  });
+
+  router.post(
+    '/journal-entries/:id/attachments',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res, next) => {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        jsonAttachmentParser(req, res, next);
+      } else {
+        rawAttachmentParser(req, res, next);
+      }
+    },
+    (req, res) => {
+      const ledgerId = getLedgerId(req);
+      let filename = '';
+      let buffer = null;
+
+      if (Buffer.isBuffer(req.body)) {
+        const rawHeader = req.headers['x-filename'] || '';
+        try {
+          filename = decodeURIComponent(String(rawHeader));
+        } catch {
+          filename = String(rawHeader);
+        }
+        buffer = req.body;
+      } else if (req.body && typeof req.body === 'object' && typeof req.body.base64 === 'string') {
+        filename = String(req.body.filename || '');
+        const cleanBase64 = req.body.base64.replace(/^data:[^;]+;base64,/i, '');
+        buffer = Buffer.from(cleanBase64, 'base64');
+      }
+
+      const attachment = ledger.addEntryAttachment(
+        req.params.id,
+        { filename, buffer },
+        ledgerId,
+        req.user
+      );
+
+      audit.record({
+        actor: req.user,
+        action: 'attachment.upload',
+        targetType: 'journal',
+        targetId: attachment.entryId,
+        targetLabel: `Entry #${attachment.entryId} · ${attachment.filename}`,
+        details: {
+          attachmentId: attachment.id,
+          entryId: attachment.entryId,
+          filename: attachment.filename,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          sha256: attachment.sha256.slice(0, 16),
+        },
+      });
+
+      res.status(201).json({
+        attachment,
+        ...buildStatePayload(attachment.ledgerId, req.user),
+      });
+    }
+  );
+
+  router.get('/attachments/:id', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const att = ledger.getEntryAttachment(req.params.id);
+    if (!auth.userCanAccessLedger(req.user, att.ledgerId)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    const safeQuoted = att.filename.replace(/["\\\r\n]/g, '_');
+    const encodedName = encodeURIComponent(att.filename);
+
+    res.setHeader('Content-Type', att.mimeType);
+    res.setHeader('Content-Length', String(att.data.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${safeQuoted}"; filename*=UTF-8''${encodedName}`
+    );
+    res.send(att.data);
+  });
+
+  router.delete('/attachments/:id', requireAuth, requirePermission('journal.void'), (req, res) => {
+    const att = ledger.getEntryAttachment(req.params.id);
+    if (!auth.userCanAccessLedger(req.user, att.ledgerId)) {
+      throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+    }
+    const deleted = ledger.deleteEntryAttachment(req.params.id, req.user);
+    audit.record({
+      actor: req.user,
+      action: 'attachment.delete',
+      targetType: 'journal',
+      targetId: deleted.entryId,
+      targetLabel: `Entry #${deleted.entryId} · ${deleted.filename}`,
+      details: {
+        attachmentId: deleted.deletedId,
+        entryId: deleted.entryId,
+        filename: deleted.filename,
+      },
+    });
+    res.json({
+      ...deleted,
+      ...buildStatePayload(deleted.ledgerId, req.user),
+    });
+  });
+
+  router.post(
+    '/ocr/receipt',
+    requireAuth,
+    requirePermission('journal.create'),
+    (req, res, next) => {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        jsonAttachmentParser(req, res, next);
+      } else {
+        rawAttachmentParser(req, res, next);
+      }
+    },
+    async (req, res) => {
+      const ledgerId = getLedgerId(req);
+      let buffer = null;
+
+      if (Buffer.isBuffer(req.body)) {
+        buffer = req.body;
+      } else if (req.body && typeof req.body === 'object' && typeof req.body.base64 === 'string') {
+        const cleanBase64 = req.body.base64.replace(/^data:[^;]+;base64,/i, '');
+        buffer = Buffer.from(cleanBase64, 'base64');
+      }
+
+      const result = await runReceiptOcrForLedger({
+        buffer,
+        ledgerId,
+        user: req.user,
+      });
+      res.json(result);
+    }
+  );
+
+  router.post(
+    '/attachments/:id/ocr',
+    requireAuth,
+    requirePermission('ledger.view'),
+    async (req, res) => {
+      const att = ledger.getEntryAttachment(req.params.id);
+      if (!auth.userCanAccessLedger(req.user, att.ledgerId)) {
+        throw new LedgerError('You do not have access to this bookkeeping system.', 403);
+      }
+      const result = await runReceiptOcrForLedger({
+        buffer: att.data,
+        ledgerId: att.ledgerId,
+        user: req.user,
+      });
+      res.json({
+        attachmentId: att.id,
+        filename: att.filename,
+        ...result,
+      });
+    }
+  );
+
+  return router;
+}

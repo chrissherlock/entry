@@ -29,7 +29,7 @@ function inferCourseTag(tut) {
 async function loadTutorialsHub() {
   if (!grid) return;
   try {
-    const res = await fetch('/api/tutorials', { credentials: 'same-origin' });
+    const res = await fetch('/api/v1/tutorials', { credentials: 'same-origin' });
     if (!res.ok) throw new Error('Could not load tutorials list.');
     const data = await res.json();
     const tutorials = Array.isArray(data.tutorials) ? data.tutorials : [];

@@ -866,7 +866,7 @@ els.createBtn.addEventListener('click', async () => {
 
   try {
     if (isCatalogMode) {
-      await api('/api/catalog/systems', {
+      await api('/api/v1/catalog/systems', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -880,7 +880,7 @@ els.createBtn.addEventListener('click', async () => {
       window.location.assign('/systems');
       return;
     }
-    const data = await api('/api/ledgers', {
+    const data = await api('/api/v1/ledgers', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -920,8 +920,8 @@ els.existingList.addEventListener('click', async (e) => {
     }
     try {
       const data = isCatalogMode
-        ? await api(`/api/catalog/systems/${id}`, { method: 'DELETE' })
-        : await api(`/api/ledgers/${id}`, { method: 'DELETE' });
+        ? await api(`/api/v1/catalog/systems/${id}`, { method: 'DELETE' })
+        : await api(`/api/v1/ledgers/${id}`, { method: 'DELETE' });
       existingLedgers = data.systems || data.ledgers || [];
       renderExistingSystems();
       showFeedback(`Deleted "${label}".`, 'ok');
@@ -933,7 +933,7 @@ els.existingList.addEventListener('click', async (e) => {
 
 els.logoutBtn.addEventListener('click', async () => {
   try {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } finally {
     window.location.replace('/');
   }
@@ -941,7 +941,7 @@ els.logoutBtn.addEventListener('click', async () => {
 
 async function bootstrap() {
   try {
-    const me = await api('/api/auth/me');
+    const me = await api('/api/v1/auth/me');
     if (!me.authenticated) {
       window.location.replace('/?mode=systems');
       return;
@@ -995,8 +995,8 @@ async function bootstrap() {
     applyDefaultFiscalYearForCurrency();
 
     const [defaultsData, ledgersData] = isCatalogMode
-      ? await Promise.all([api('/api/catalog/defaults'), api('/api/catalog/systems')])
-      : await Promise.all([api('/api/ledgers/defaults'), api('/api/ledgers')]);
+      ? await Promise.all([api('/api/v1/catalog/defaults'), api('/api/v1/catalog/systems')])
+      : await Promise.all([api('/api/v1/ledgers/defaults'), api('/api/v1/ledgers')]);
 
     defaultAccountsTemplate = defaultsData.defaultAccounts || [];
     wizardAccounts = defaultAccountsTemplate.map((a) => ({ ...a }));
@@ -1038,7 +1038,7 @@ async function bootstrap() {
         }
         try {
           const buf = await file.arrayBuffer();
-          const url = `/api/catalog/systems/restore${params.toString() ? `?${params.toString()}` : ''}`;
+          const url = `/api/v1/catalog/systems/restore${params.toString() ? `?${params.toString()}` : ''}`;
           const res = await fetch(url, {
             method: 'POST',
             credentials: 'same-origin',

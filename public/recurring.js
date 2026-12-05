@@ -177,7 +177,7 @@ export function initRecurringAndAdjustingUI({
     e.preventDefault();
     adj.submitBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/adjusting-entries'), {
+      const data = await api(ledgerUrl('/api/v1/adjusting-entries'), {
         method: 'POST',
         body: JSON.stringify({
           entryDate: adj.date.value,
@@ -290,7 +290,7 @@ export function initRecurringAndAdjustingUI({
   }
 
   async function refreshRecurringModal() {
-    const data = await api(ledgerUrl('/api/recurring-templates'));
+    const data = await api(ledgerUrl('/api/v1/recurring-templates'));
     renderRecurringModalData(data);
   }
 
@@ -314,7 +314,7 @@ export function initRecurringAndAdjustingUI({
 
   rec.postDueReversalsBtn?.addEventListener('click', async () => {
     try {
-      const data = await api(ledgerUrl('/api/reversals/post-due'), { method: 'POST', body: '{}' });
+      const data = await api(ledgerUrl('/api/v1/reversals/post-due'), { method: 'POST', body: '{}' });
       setState(data);
       renderAll();
       await refreshRecurringModal();
@@ -328,7 +328,7 @@ export function initRecurringAndAdjustingUI({
     const btn = e.target.closest('button[data-post-single-rev]');
     if (!btn) return;
     try {
-      const data = await api(ledgerUrl('/api/reversals/post-due'), {
+      const data = await api(ledgerUrl('/api/v1/reversals/post-due'), {
         method: 'POST',
         body: JSON.stringify({ entryIds: [Number(btn.dataset.postSingleRev)] }),
       });
@@ -343,7 +343,7 @@ export function initRecurringAndAdjustingUI({
 
   rec.postDueTemplatesBtn?.addEventListener('click', async () => {
     try {
-      const data = await api(ledgerUrl('/api/recurring-templates/post-due'), {
+      const data = await api(ledgerUrl('/api/v1/recurring-templates/post-due'), {
         method: 'POST',
         body: '{}',
       });
@@ -386,7 +386,7 @@ export function initRecurringAndAdjustingUI({
 
     rec.createBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/recurring-templates'), {
+      const data = await api(ledgerUrl('/api/v1/recurring-templates'), {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -408,7 +408,7 @@ export function initRecurringAndAdjustingUI({
     const toggleBtn = e.target.closest('button[data-toggle-rt]');
     if (toggleBtn) {
       try {
-        const data = await api(ledgerUrl(`/api/recurring-templates/${toggleBtn.dataset.toggleRt}`), {
+        const data = await api(ledgerUrl(`/api/v1/recurring-templates/${toggleBtn.dataset.toggleRt}`), {
           method: 'PATCH',
           body: JSON.stringify({ isActive: toggleBtn.dataset.nextActive === '1' }),
         });
@@ -424,7 +424,7 @@ export function initRecurringAndAdjustingUI({
     if (delBtn) {
       if (!window.confirm('Delete this recurring template?')) return;
       try {
-        const data = await api(ledgerUrl(`/api/recurring-templates/${delBtn.dataset.deleteRt}`), {
+        const data = await api(ledgerUrl(`/api/v1/recurring-templates/${delBtn.dataset.deleteRt}`), {
           method: 'DELETE',
         });
         setState(data);

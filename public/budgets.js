@@ -150,7 +150,7 @@ export function initBudgetsUI({
       return;
     }
     try {
-      activeBudgetData = await api(ledgerUrl(`/api/budgets/${budgetId}`));
+      activeBudgetData = await api(ledgerUrl(`/api/v1/budgets/${budgetId}`));
       populateBudgetSelect(budgetId);
       renderGrid();
     } catch (err) {
@@ -199,7 +199,7 @@ export function initBudgetsUI({
     }
     els.createBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl('/api/budgets'), {
+      const data = await api(ledgerUrl('/api/v1/budgets'), {
         method: 'POST',
         body: JSON.stringify({ name, fiscalYear, copyFromYear }),
       });
@@ -263,7 +263,7 @@ export function initBudgetsUI({
     }
     els.saveBtn.disabled = true;
     try {
-      const data = await api(ledgerUrl(`/api/budgets/${activeBudgetData.budget.id}`), {
+      const data = await api(ledgerUrl(`/api/v1/budgets/${activeBudgetData.budget.id}`), {
         method: 'PUT',
         body: JSON.stringify({ lines }),
       });
@@ -284,7 +284,7 @@ export function initBudgetsUI({
     const target = activeBudgetData.budget;
     if (!window.confirm(`Delete budget "${target.name}" (${target.fiscalYear})?`)) return;
     try {
-      const data = await api(ledgerUrl(`/api/budgets/${target.id}`), { method: 'DELETE' });
+      const data = await api(ledgerUrl(`/api/v1/budgets/${target.id}`), { method: 'DELETE' });
       setState(data);
       renderAll();
       const next = (data.budgets || [])[0];
