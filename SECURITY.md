@@ -1,0 +1,106 @@
+# Security Architecture & Vulnerability Reporting
+
+This document describes the security controls, access boundaries, and defensive engineering practices implemented in **Entry** (`chrissherlock/entry`).
+
+---
+
+## 1. Reporting a Security Vulnerability
+
+If you discover a security vulnerability in Entry:
+
+1. **Do not** open a public issue with exploit details or sensitive data before a fix is available.
+2. Contact the repository maintainer privately with:
+   - A clear description of the vulnerability and affected component(s) (e.g., authentication, RBAC/SoD, service tokens, idempotency, rate limiting, SQLite/ledger logic, or frontend UI).
+   - Step-by-step reproduction steps or a proof of concept.
+   - Any suggested remediation or impact assessment.
+3. Allow reasonable time for investigation and remediation before public disclosure.
+
+---
+
+## 2. Authentication & Session Security
+
+### Credential Hashing & Dual-Duty Passwords
+- **Scrypt Password Hashing:** User passwords are hashed using Node's `crypto.scryptSync` with per-user random salts and verified using constant-time comparison (`crypto.timingSafeEqual` inside `verifyPassword`). Plaintext passwords and hashes are never returned in API responses or audit diffs.
+- **Default Credential Detection:** When an empty database is seeded or migrated with the initial default `admin` credential, `has_default_password` is tracked so the UI can warn administrators to rotate default credentials.
+- **Dual-Duty Separate Credentials:** An account may hold an operational role, an administrative duty role, or both. When administrative duties are enabled alongside operational duties, a **separate password** is enforced and required to be distinct from the operational password so administrative privileges cannot be entered with an operational credential.
+
+### Session Management & Cookie Hardening
+- **Cryptographic Session Tokens:** Sessions are generated with 32 bytes of cryptographically strong randomness (`crypto.randomBytes(32).toString('base64url')`), and only a SHA-256 digest (`token_hash`) is stored in the `sessions` table.
+- **Session Lifecycle & Revocation:** Sessions have a finite TTL (`7` days), expired rows are pruned, disabled users have active sessions immediately deleted, and password changes revoke other active sessions for that user.
+- **Cookie Attributes:** Session cookies are set with `HttpOnly`, `SameSite=Lax`, an explicit path scope (`/api/v1/catalog` for catalog sessions vs. `/` for system sessions), and `Secure` when the request is over HTTPS (`isHttpsRequest(req)`).
+
+### Scoped Service Tokens (`Authorization: Bearer`)
+- **Format & Digest Storage:** Service tokens use the `ent_<slug>_<base64url>` format. Raw secrets are returned **only once** at creation time; the database stores `token_prefix` for display/auditing and a SHA-256 `token_hash`.
+- **Constant-Time Verification & Lifecycle Checks:** Bearer tokens are verified by hashing the presented token and validating with `crypto.timingSafeEqual`, while checking for revocation (`revoked_at`) and expiration (`expires_at`), and updating `last_used_at` on valid authentication.
+- **Privilege Non-Escalation & Duty Scoping:** Minting a token requires `settings.system`, rejects unknown permissions, blocks granting any permission not held by the issuing user, respects ledger scope restrictions (`allowedLedgerIds`), and restricts service tokens to `activeDuty: 'operator'` (preventing service tokens from exercising administrative duty privileges).
+- **Multi-DB System Isolation:** In database-per-system catalog mode, the token's `<slug>` resolves the target bookkeeping system and runs inside that system's `AsyncLocalStorage` context (`ctxStore`), preventing cross-system token confusion.
+
+---
+
+## 3. Role-Based Access Control (RBAC) & Separation of Duties (SoD)
+
+### Roles & Granular Permissions
+- **Predefined & Custom Roles:** System roles are stored in the `roles` table and enforced via foreign keys on `users`. Predefined roles are protected from mutation/deletion, while administrators can create, update (with audit diffs), and delete (when unused) custom roles with explicit permission sets.
+- **Permission Enforcement:** Protected endpoints check authentication (`requireAuth`), explicit permissions (`requirePermission(...)`), and per-ledger access (`userCanAccessLedger` / `allowedLedgerIds` / `allSystemsAccess`).
+
+### Separation of Duties (Dual-Duty & Operational vs. Administrative Boundaries)
+Entry enforces Separation of Duties at multiple layers so duties and roles do not silently collapse into one another:
+- **Duty-Scoped Sessions (`operator` vs. `admin`):** A user authenticates into a specific duty (`activeDuty`) for the session.
+  - **Admin Duty sessions** are restricted to administrative/oversight permissions (such as user/role/system management and audit viewing, with `compliance_officer` audit/compliance capabilities) and are blocked from performing day-to-day operational bookkeeping mutations.
+  - **Operational Duty sessions** are stripped of administrative-only permissions (`users.manage`, `roles.manage`, `settings.system`, `systems.create`, `systems.delete`) even if the underlying operational role contains them.
+- **Last-Admin Protection & Self-Lockout Guardrails:** Users cannot disable their own account, and role/status updates prevent disabling or demoting the last active `admin` account.
+- **4-Eyes Approval & Maker-Checker Controls:** Where ledger approval workflows are enabled (`approval_enabled` / `approval_threshold_cents`), high-value or governed transactions route through `approval_requests`, and the database schema/service enforces that the approver (`approved_by_user_id`) cannot be the same user who created the request (`created_by_user_id`).
+
+---
+
+## 4. Web & Transport Security Controls
+
+### CSRF Defense-in-Depth
+- **Custom Header Check on Browser Mutations:** State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) to `/api/v1` authenticated via cookies require an `X-Requested-With` header (automatically sent on same-origin `/api/v1/` mutations by `public/api-client.js`), helping block cross-site form/request forgery.
+- **Bearer Token Exemption:** Requests carrying a valid `Authorization: Bearer` header bypass the cookie-specific CSRF header check because bearer tokens are not automatically attached cross-origin by browsers.
+
+### HTTP Security Headers & Content Security Policy
+Entry applies defensive HTTP headers across responses via `createSecurityHeadersMiddleware`:
+- `X-Content-Type-Options: nosniff` — prevents browsers from MIME-sniffing responses away from their declared `Content-Type`.
+- `X-Frame-Options: SAMEORIGIN` — mitigates clickjacking while permitting same-origin framing (such as the embedded tutorial view).
+- `Referrer-Policy: strict-origin-when-cross-origin` — limits referrer leakage on cross-origin navigation and strips referrers on HTTPS-to-HTTP downgrades.
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()` — disables unneeded browser hardware APIs.
+- `Cross-Origin-Opener-Policy: same-origin` — isolates top-level browsing contexts from cross-origin opener access.
+- `Content-Security-Policy` — restricts script execution to `'self'`, allows `'self'` and `'unsafe-inline'` styles, allows `'self'`, `data:`, and `blob:` image sources (for organisation logos and receipt image/PDF previews), restricts `connect-src` and `frame-ancestors` to `'self'`, and blocks `<object>`/`<embed>` plugins (`object-src 'none'`).
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains` — sent when `req.secure` is `true` so browsers enforce HTTPS on subsequent visits.
+
+### Proxy Hygiene & Transport Trust
+- **Hidden Framework Fingerprinting:** `app.disable('x-powered-by')` removes the default `X-Powered-By: Express` header.
+- **Explicit `trust proxy` Configuration:** `trust proxy` defaults to `false` and is only enabled when explicitly configured via `options.trustProxy` or `ENTRY_TRUST_PROXY`. This prevents untrusted clients from spoofing `X-Forwarded-For` to bypass IP-based rate limits.
+- **`req.secure`-Based HTTPS Detection:** `isHttpsRequest(req)` relies on `req.secure` (which Express computes using the configured `trust proxy` setting) rather than blindly trusting raw `X-Forwarded-Proto` headers from untrusted connections.
+
+### Sliding-Window Rate Limiting
+- **Tiered Limits on `/api/v1`:** Rate limiting (`createSlidingWindowRateLimiter`) protects authentication/credential routes (`login` and password change routes) with a tighter window/cap and applies read and write rate limits across `/api/v1` routes.
+- **Standard Headers & Safe Cleanup:** Responses include `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, and (on `429 Too Many Requests`) `Retry-After`. Internal bucket cleanup timers use `.unref()` so background intervals do not prevent clean process or test runner exit. An explicit opt-out (`ENTRY_DISABLE_RATE_LIMIT=1` or `options.disableRateLimit`) is available for controlled test/ops environments.
+
+### Idempotency & Atomic Transactions
+- **Idempotency-Key Support:** Mutating `POST` requests to `/api/v1/*` (excluding login, logout, and catalog routes) support `Idempotency-Key` headers (1–255 printable ASCII characters, scoped per actor, method, and path with a 24-hour TTL). Replaying the same key with an identical canonicalized payload returns the prior response with `Idempotent-Replayed: true`; reusing a key with a different payload is rejected with `422`. `5xx` errors are not cached.
+- **Savepoint-Aware Transactions:** `runInTransaction(db, fn)` tracks nesting depth via `db._txDepth`, using `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` at depth `0` and SQLite `SAVEPOINT` / `RELEASE` / `ROLLBACK TO` at deeper nesting levels so partial writes never commit on failure.
+
+---
+
+## 5. Accounting Integrity, File Handling & Auditability
+
+### Double-Entry & Period Controls
+- **Balanced Journal Entries & Immutable Voids:** Journal entries validate balanced debits and credits in integer cents and voiding posts an immutable reversing entry rather than silently mutating historical postings.
+- **Fiscal Period Locks & Year-End Close:** Period lock dates (`lock_through_date`) and closed fiscal periods guard against backdated mutations in locked periods.
+
+### File Uploads & Logo Validation
+- **Magic-Byte Inspection & Size Caps:** Uploaded receipt attachments and system organisation logos validate actual file signatures (magic bytes) against allowed MIME types (`PNG`, `JPEG`, `WebP`, `GIF`, and `PDF` for attachments; `PNG`, `JPEG`, `WebP`, `GIF` for logos—disallowing SVG), enforce byte size limits, and compute SHA-256 checksums.
+
+### Audit Trail
+- **Comprehensive Action Logging:** Privileged and accounting mutations record structured audit entries (`audit_logs`) capturing actor identity, `actorDuty` (`operator` vs. `admin`), `actorRole`, UTC timestamp, and the actor's local timezone/offset snapshot, while redacting sensitive secrets such as passwords and raw tokens.
+
+---
+
+## 6. Deployment & Operational Hardening Recommendations
+
+- **Run Over HTTPS:** Always terminate TLS at a reverse proxy or HTTPS listener in production so session cookies (`Secure`), HSTS, and credentials are protected in transit.
+- **Set `ENTRY_TRUST_PROXY` Only Behind a Trusted Reverse Proxy:** Configure `ENTRY_TRUST_PROXY` (e.g., `1` or your proxy hop count/subnet) only when requests traverse a trusted reverse proxy that overwrites or sanitizes `X-Forwarded-For` and `X-Forwarded-Proto`.
+- **Rotate Default Credentials & Scope Tokens:** Change the initial `admin` password immediately, assign least-privilege roles and separate admin duty passwords where SoD applies, and scope service tokens to the minimum required permissions, ledger IDs, and expiration dates.
+- **Protect SQLite & Attachment Storage:** Restrict filesystem permissions on SQLite database files, WAL/SHM files, backups, and attachment directories (`data/`), and back them up regularly.
