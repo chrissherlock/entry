@@ -287,7 +287,7 @@ export function initBudgetsUI({
       const data = await api(ledgerUrl(`/api/v1/budgets/${target.id}`), { method: 'DELETE' });
       setState(data);
       renderAll();
-      const next = (data.budgets || [])[0];
+      const next = (data.state?.budgets || data.budgets || [])[0];
       if (next) {
         await loadBudgetById(next.id);
         onBudgetChanged?.(next.id);

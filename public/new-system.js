@@ -885,7 +885,7 @@ els.createBtn.addEventListener('click', async () => {
       body: JSON.stringify(payload),
     });
     try {
-      localStorage.setItem(ACTIVE_LEDGER_KEY, String(data.activeLedger.id));
+      localStorage.setItem(ACTIVE_LEDGER_KEY, String((data.ledger || data.state?.activeLedger || data.activeLedger).id));
     } catch {
       // ignore storage errors
     }
