@@ -7,6 +7,7 @@ import { createApiV1Router } from './routes/index.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
 import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
+import { createAuthLockoutMiddleware, enforceNoStoreAuthHeaders } from './middleware/auth-lockout.js';
 import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
@@ -651,7 +652,18 @@ export function createApp(dbOrCatalog, options = {}) {
     skip: (req) => rateLimitDisabled || (req.method !== 'GET' && req.method !== 'HEAD'),
   });
 
-  app.use('/api/v1/auth/login', authRateLimiter);
+  const authLockoutDisabled =
+    options.disableAuthLockout === true || process.env.ENTRY_DISABLE_AUTH_LOCKOUT === '1';
+
+  const authLockout = createAuthLockoutMiddleware({
+    maxAttempts: options.authLockout?.maxAttempts ?? 5,
+    lockoutMs: options.authLockout?.lockoutMs ?? 15 * 60 * 1000,
+    skip: () => authLockoutDisabled,
+  });
+
+  app.use('/api/v1/auth', enforceNoStoreAuthHeaders);
+  app.use('/api/v1/tokens', enforceNoStoreAuthHeaders);
+  app.use('/api/v1/auth/login', authRateLimiter, authLockout);
   app.use('/api/v1/auth/me/password', authRateLimiter);
   app.use('/api/v1/catalog/me/password', authRateLimiter);
   app.use(
