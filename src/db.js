@@ -1160,6 +1160,10 @@ function ensureAuthTables(db) {
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'AUD',
       logo_data_url TEXT NOT NULL DEFAULT '',
+      min_password_length INTEGER NOT NULL DEFAULT 8,
+      reject_common_passwords INTEGER NOT NULL DEFAULT 1,
+      login_max_attempts INTEGER NOT NULL DEFAULT 5,
+      login_lockout_minutes INTEGER NOT NULL DEFAULT 15,
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1377,6 +1381,18 @@ function ensureAuthTables(db) {
   const sysSettingsColNames = new Set(sysSettingsCols.map((c) => c.name));
   if (!sysSettingsColNames.has('logo_data_url')) {
     db.exec("ALTER TABLE system_settings ADD COLUMN logo_data_url TEXT NOT NULL DEFAULT '';");
+  }
+  if (!sysSettingsColNames.has('min_password_length')) {
+    db.exec('ALTER TABLE system_settings ADD COLUMN min_password_length INTEGER NOT NULL DEFAULT 8;');
+  }
+  if (!sysSettingsColNames.has('reject_common_passwords')) {
+    db.exec('ALTER TABLE system_settings ADD COLUMN reject_common_passwords INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!sysSettingsColNames.has('login_max_attempts')) {
+    db.exec('ALTER TABLE system_settings ADD COLUMN login_max_attempts INTEGER NOT NULL DEFAULT 5;');
+  }
+  if (!sysSettingsColNames.has('login_lockout_minutes')) {
+    db.exec('ALTER TABLE system_settings ADD COLUMN login_lockout_minutes INTEGER NOT NULL DEFAULT 15;');
   }
 
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key

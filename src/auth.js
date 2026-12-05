@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { validatePasswordPolicy } from './auth/password-policy.js';
 import {
   DEFAULT_USER_ROLE,
   LEGACY_ROLE_ALIASES,
@@ -249,6 +250,10 @@ function mapSystemSettings(row) {
     timeFormat: row?.timeFormat || '24h',
     defaultCurrency: row?.defaultCurrency || 'AUD',
     logoDataUrl: row?.logoDataUrl || '',
+    minPasswordLength: Number(row?.minPasswordLength ?? 8),
+    rejectCommonPasswords: row?.rejectCommonPasswords === undefined ? true : Boolean(row.rejectCommonPasswords),
+    loginMaxAttempts: Number(row?.loginMaxAttempts ?? 5),
+    loginLockoutMinutes: Number(row?.loginLockoutMinutes ?? 15),
     updatedAt: normalizeUtcTimestamp(row?.updatedAt),
   };
 }
@@ -708,6 +713,10 @@ export function createAuth(db) {
       time_format AS timeFormat,
       default_currency AS defaultCurrency,
       logo_data_url AS logoDataUrl,
+      min_password_length AS minPasswordLength,
+      reject_common_passwords AS rejectCommonPasswords,
+      login_max_attempts AS loginMaxAttempts,
+      login_lockout_minutes AS loginLockoutMinutes,
       updated_at AS updatedAt
     FROM system_settings
     WHERE id = 1
@@ -715,6 +724,19 @@ export function createAuth(db) {
 
   function getSystemSettings() {
     return mapSystemSettings(selectSystemSettings.get());
+  }
+
+  function enforcePasswordPolicy(password, username = '') {
+    const sys = getSystemSettings();
+    const result = validatePasswordPolicy(password, {
+      username,
+      minLength: sys.minPasswordLength,
+      rejectCommon: sys.rejectCommonPasswords,
+    });
+    if (!result.valid) {
+      throw new LedgerError(result.error, 400);
+    }
+    return password;
   }
 
   const selectUserLedgerIds = db.prepare(`
@@ -997,7 +1019,7 @@ export function createAuth(db) {
   function insertUserRecord(params) {
     const { username, password, role, timezone } = params;
     const cleanUsername = validateUsername(username);
-    validatePassword(password);
+    enforcePasswordPolicy(password, cleanUsername);
     const cleanRole = validateRole(role);
 
     let cleanAdminRole = null;
@@ -1012,7 +1034,7 @@ export function createAuth(db) {
           'A separate Admin Password (min 8 characters) is required when enabling Administrative duties.'
         );
       }
-      validatePassword(rawAdminPw);
+      enforcePasswordPolicy(rawAdminPw, cleanUsername);
       if (rawAdminPw === password) {
         throw new LedgerError(
           'Admin Password must be different from the Operational Password for Separation of Duties.'
@@ -1305,7 +1327,7 @@ export function createAuth(db) {
 
     let nextPasswordHash = null;
     if (updates.password !== undefined && updates.password !== '') {
-      validatePassword(updates.password);
+      enforcePasswordPolicy(updates.password, nextUsername);
       nextPasswordHash = hashPassword(updates.password);
     }
 
@@ -1323,7 +1345,7 @@ export function createAuth(db) {
       if (!nextAdminRole) {
         throw new LedgerError('Select an Administrative Role before setting an Admin Password.');
       }
-      validatePassword(updates.adminPassword);
+      enforcePasswordPolicy(updates.adminPassword, nextUsername);
       if (updates.password && updates.adminPassword === updates.password) {
         throw new LedgerError(
           'Admin Password must be different from the Operational Password for Separation of Duties.'
@@ -1544,9 +1566,45 @@ export function createAuth(db) {
     };
   }
 
+  function validateBoundedInt(value, fallback, min, max, label) {
+    if (value === undefined || value === null || value === '') return fallback;
+    const num = Number(value);
+    if (!Number.isInteger(num) || num < min || num > max) {
+      throw new LedgerError(`${label} must be a whole number between ${min} and ${max}.`, 400);
+    }
+    return num;
+  }
+
   function updateSystemSettingsWithDiff(updates = {}) {
     const existing = getSystemSettings();
-    const next = computeRegionalValues(existing, updates);
+    const next = {
+      ...computeRegionalValues(existing, updates),
+      minPasswordLength: validateBoundedInt(
+        updates.minPasswordLength,
+        existing.minPasswordLength,
+        8,
+        64,
+        'Minimum password length'
+      ),
+      rejectCommonPasswords:
+        updates.rejectCommonPasswords !== undefined
+          ? Boolean(updates.rejectCommonPasswords)
+          : existing.rejectCommonPasswords,
+      loginMaxAttempts: validateBoundedInt(
+        updates.loginMaxAttempts,
+        existing.loginMaxAttempts,
+        3,
+        20,
+        'Failed login lockout threshold'
+      ),
+      loginLockoutMinutes: validateBoundedInt(
+        updates.loginLockoutMinutes,
+        existing.loginLockoutMinutes,
+        1,
+        120,
+        'Lockout duration (minutes)'
+      ),
+    };
 
     const changes = {};
     for (const key of [
@@ -1556,6 +1614,10 @@ export function createAuth(db) {
       'dateFormat',
       'timeFormat',
       'defaultCurrency',
+      'minPasswordLength',
+      'rejectCommonPasswords',
+      'loginMaxAttempts',
+      'loginLockoutMinutes',
     ]) {
       if (next[key] !== existing[key]) {
         changes[key] = { from: existing[key], to: next[key] };
@@ -1564,7 +1626,9 @@ export function createAuth(db) {
 
     db.prepare(`
       UPDATE system_settings
-      SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, updated_at = ?
+      SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?,
+          min_password_length = ?, reject_common_passwords = ?, login_max_attempts = ?, login_lockout_minutes = ?,
+          updated_at = ?
       WHERE id = 1
     `).run(
       next.country,
@@ -1573,6 +1637,10 @@ export function createAuth(db) {
       next.dateFormat,
       next.timeFormat,
       next.defaultCurrency,
+      next.minPasswordLength,
+      next.rejectCommonPasswords ? 1 : 0,
+      next.loginMaxAttempts,
+      next.loginLockoutMinutes,
       utcNowIso()
     );
 
@@ -1799,16 +1867,16 @@ export function createAuth(db) {
     if (typeof currentPassword !== 'string' || !currentPassword) {
       throw new LedgerError('Current password is required.');
     }
-    validatePassword(newPassword);
-
     const row = db
       .prepare(
-        'SELECT id, role, admin_role AS adminRole, password_hash AS passwordHash, admin_password_hash AS adminPasswordHash, has_default_password AS hasDefaultPassword FROM users WHERE id = ?'
+        'SELECT id, username, role, admin_role AS adminRole, password_hash AS passwordHash, admin_password_hash AS adminPasswordHash, has_default_password AS hasDefaultPassword FROM users WHERE id = ?'
       )
       .get(id);
     if (!row) {
       throw new LedgerError('User not found.', 404);
     }
+
+    enforcePasswordPolicy(newPassword, row.username);
 
     const changingAdminPw = duty === 'admin' && Boolean(row.adminPasswordHash);
     const activeHash = changingAdminPw ? row.adminPasswordHash : row.passwordHash;

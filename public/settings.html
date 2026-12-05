@@ -280,6 +280,78 @@
             </div>
           </div>
 
+          <div class="card" id="security-hardening-card" style="margin-top: 18px;" aria-labelledby="security-hardening-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="security-hardening-heading">Security &amp; Password Hardening</h2>
+                <p class="muted">
+                  Configure password strength and brute-force lockout thresholds for this system.
+                  Deployment transport controls (<code>trust proxy</code>, HSTS, and rate-limit switches)
+                  remain locked to server environment variables.
+                </p>
+              </div>
+            </div>
+
+            <form id="security-hardening-form" novalidate>
+              <div class="wizard-grid">
+                <div class="field">
+                  <label for="sec-min-pw-len">Minimum Password Length (8–64)</label>
+                  <input
+                    id="sec-min-pw-len"
+                    name="minPasswordLength"
+                    type="number"
+                    min="8"
+                    max="64"
+                    value="8"
+                    required
+                  />
+                </div>
+
+                <div class="field">
+                  <label for="sec-lockout-attempts">Failed Login Lockout Threshold (3–20)</label>
+                  <input
+                    id="sec-lockout-attempts"
+                    name="loginMaxAttempts"
+                    type="number"
+                    min="3"
+                    max="20"
+                    value="5"
+                    required
+                  />
+                </div>
+
+                <div class="field">
+                  <label for="sec-lockout-minutes">Lockout Duration in Minutes (1–120)</label>
+                  <input
+                    id="sec-lockout-minutes"
+                    name="loginLockoutMinutes"
+                    type="number"
+                    min="1"
+                    max="120"
+                    value="15"
+                    required
+                  />
+                </div>
+
+                <label class="toggle-inline" style="height: 44px; align-self: end;">
+                  <input type="checkbox" id="sec-reject-common-pw" name="rejectCommonPasswords" checked />
+                  <span>Block common / predictable passwords</span>
+                </label>
+              </div>
+
+              <div class="actions">
+                <button
+                  type="submit"
+                  class="btn btn-primary"
+                  id="save-security-btn"
+                  style="min-height: 44px; min-width: 44px;"
+                >
+                  Save Security Rules
+                </button>
+              </div>
+            </form>
+          </div>
+
           <div class="card" id="api-tokens-card" style="margin-top: 18px;" aria-labelledby="api-tokens-heading">
             <div class="card-header">
               <div>

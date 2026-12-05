@@ -206,7 +206,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     const noSelfRegRes = await fetch(`${base}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'hacker', password: 'password123' }),
+      body: JSON.stringify({ username: 'hacker', password: 'Ledger-Pass-91!' }),
     });
     assert.equal(noSelfRegRes.status, 404);
 
@@ -663,7 +663,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   const reg = auth.register({
     username: 'chris@example.com',
     displayName: 'Chris',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
   });
   assert.equal(auth.hasUsers(), true);
   assert.equal(reg.user.role, 'bookkeeper');
@@ -671,7 +671,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
 
   // Case-insensitive duplicate rejected
   assert.throws(
-    () => auth.register({ username: 'CHRIS@example.com', password: 'password123' }),
+    () => auth.register({ username: 'CHRIS@example.com', password: 'Ledger-Pass-91!' }),
     (err) => err instanceof LedgerError && err.status === 409
   );
 
@@ -919,7 +919,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
   const sydneyUser = auth.createUser({
     username: 'sydney_user',
     displayName: 'Sam',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
     timezone: 'Australia/Sydney',
   });
@@ -930,7 +930,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
     () =>
       auth.createUser({
         username: 'bad_tz',
-        password: 'password123',
+        password: 'Ledger-Pass-91!',
         timezone: 'Mars/Olympus_Mons',
       }),
     LedgerError
@@ -976,7 +976,7 @@ test('each accounting transaction executes atomically in a DB transaction and re
   const partner = auth.createUser({
     username: 'partner',
     displayName: 'Pat',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
   });
 
@@ -1207,7 +1207,7 @@ test('transactions record both UTC timestamp and immutable user local date/time 
   const sydneyUser = auth.createUser({
     username: 'sydney_acct',
     displayName: 'Sydney Bookkeeper',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
     timezone: 'Australia/Sydney',
   });
@@ -1249,7 +1249,7 @@ test('end users can update regional settings by country with sane defaults and i
   const regularUser = auth.createUser({
     username: 'jane',
     displayName: 'Jane',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
   });
 
@@ -1314,13 +1314,13 @@ test('system settings propagate to inheriting users while personal overrides sta
   const inheritingUser = auth.createUser({
     username: 'alex',
     displayName: 'Alex',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
   });
   const customUser = auth.createUser({
     username: 'maya',
     displayName: 'Maya',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
   });
 
@@ -1614,7 +1614,7 @@ test('only administrators can set opening balances', () => {
     username: 'bookkeeper',
     givenName: 'Sam',
     familyName: 'Taylor',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
   });
 
@@ -1679,7 +1679,7 @@ test('period locking blocks backdated mutations and year-end close rolls net inc
     username: 'staff',
     givenName: 'Jordan',
     familyName: 'Lee',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'user',
   });
 
@@ -1899,42 +1899,42 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
     username: 'ctrl',
     givenName: 'Morgan',
     familyName: 'Reid',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'controller',
   });
   const accountant = auth.createUser({
     username: 'cpa',
     givenName: 'Priya',
     familyName: 'Patel',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'accountant',
   });
   const bookkeeper = auth.createUser({
     username: 'bkpr',
     givenName: 'Sam',
     familyName: 'Chen',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'bookkeeper',
   });
   const clerk = auth.createUser({
     username: 'clk',
     givenName: 'Alex',
     familyName: 'Kim',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'clerk',
   });
   const auditor = auth.createUser({
     username: 'aud',
     givenName: 'Elena',
     familyName: 'Rossi',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'auditor',
   });
   const viewer = auth.createUser({
     username: 'exec',
     givenName: 'David',
     familyName: 'Park',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'viewer',
   });
 
@@ -2052,7 +2052,7 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
     username: 'treas',
     givenName: 'Taylor',
     familyName: 'Ng',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'treasury_analyst',
   });
   assert.equal(treasurerUser.roleName, 'Treasury Analyst');
@@ -2178,7 +2178,7 @@ test('createItemizedExpense rolls items up into balanced category journal lines 
     username: 'readonly_v',
     givenName: 'Pat',
     familyName: 'Viewer',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'viewer',
   });
 
@@ -2411,14 +2411,14 @@ test('receipt image and PDF attachments enforce magic-byte validation, RBAC, per
     username: 'clerk_att',
     givenName: 'Sam',
     familyName: 'Clerk',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'clerk',
   });
   const viewer = auth.createUser({
     username: 'view_att',
     givenName: 'Pat',
     familyName: 'Viewer',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'viewer',
   });
 
@@ -3593,7 +3593,7 @@ test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, a
     username: 'budget_viewer',
     givenName: 'View',
     familyName: 'Only',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'viewer',
   });
 
@@ -3920,7 +3920,7 @@ test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklis
     username: 'p6clerk',
     givenName: 'Sam',
     familyName: 'Clerk',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'clerk',
   });
 
@@ -4708,14 +4708,14 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     username: 'p10ctrl',
     givenName: 'Clara',
     familyName: 'Controller',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'controller',
   });
   const bookkeeper = auth.createUser({
     username: 'p10bk',
     givenName: 'Ben',
     familyName: 'Bookkeeper',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'bookkeeper',
   });
   const active = ledger.getLedger();
@@ -4933,7 +4933,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     username: 'p10owner',
     givenName: 'Alex',
     familyName: 'Founder',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'owner',
   });
   assert.ok(owner.permissions.includes('cash.receive'));
@@ -4993,7 +4993,7 @@ test('per-user bookkeeping system permissions and login system selection', () =>
   const sam = auth.createUser({
     username: 'sam',
     givenName: 'Sam',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     role: 'owner',
     allSystemsAccess: false,
     allowedLedgerIds: [burgerSys.id],
@@ -5009,20 +5009,20 @@ test('per-user bookkeeping system permissions and login system selection', () =>
   );
 
   // Login with Auto selects Sam's first permitted system (Burger Van)
-  const autoLogin = auth.login({ username: 'sam', password: 'password123' });
+  const autoLogin = auth.login({ username: 'sam', password: 'Ledger-Pass-91!' });
   assert.equal(autoLogin.activeLedgerId, burgerSys.id);
 
   // Login picking Burger Van succeeds
   const explicitLogin = auth.login({
     username: 'sam',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     ledgerId: burgerSys.id,
   });
   assert.equal(explicitLogin.activeLedgerId, burgerSys.id);
 
   // Login picking an unauthorized system fails with 403
   assert.throws(
-    () => auth.login({ username: 'sam', password: 'password123', ledgerId: defaultSys.id }),
+    () => auth.login({ username: 'sam', password: 'Ledger-Pass-91!', ledgerId: defaultSys.id }),
     (err) => err instanceof LedgerError && err.status === 403
   );
 
@@ -5039,7 +5039,7 @@ test('per-user bookkeeping system permissions and login system selection', () =>
   // Login picking Corner Cafe now succeeds
   const cafeLogin = auth.login({
     username: 'sam',
-    password: 'password123',
+    password: 'Ledger-Pass-91!',
     ledgerId: cafeSys.id,
   });
   assert.equal(cafeLogin.activeLedgerId, cafeSys.id);
@@ -5051,7 +5051,7 @@ test('per-user bookkeeping system permissions and login system selection', () =>
     admin.id
   );
   assert.throws(
-    () => auth.login({ username: 'sam', password: 'password123' }),
+    () => auth.login({ username: 'sam', password: 'Ledger-Pass-91!' }),
     (err) => err instanceof LedgerError && err.status === 403
   );
 

@@ -106,6 +106,12 @@ const els = {
   sysPreviewDateTime: document.getElementById('sys-preview-datetime'),
   sysPreviewAmount: document.getElementById('sys-preview-amount'),
   saveSystemBtn: document.getElementById('save-system-btn'),
+  secForm: document.getElementById('security-hardening-form'),
+  secMinPwLen: document.getElementById('sec-min-pw-len'),
+  secRejectCommonPw: document.getElementById('sec-reject-common-pw'),
+  secLockoutAttempts: document.getElementById('sec-lockout-attempts'),
+  secLockoutMinutes: document.getElementById('sec-lockout-minutes'),
+  saveSecurityBtn: document.getElementById('save-security-btn'),
   // My Settings (All Users)
   myProfileForm: document.getElementById('my-profile-form'),
   myUsernameReadonly: document.getElementById('my-username-readonly'),
@@ -884,6 +890,10 @@ function summarizeAuditDetails(action, details = {}) {
     dateFormat: 'date format',
     timeFormat: 'time format',
     defaultCurrency: 'currency',
+    minPasswordLength: 'min password length',
+    rejectCommonPasswords: 'block common passwords',
+    loginMaxAttempts: 'login lockout attempts',
+    loginLockoutMinutes: 'lockout duration (min)',
   };
 
   if (details.useSystemRegional) {
@@ -1297,6 +1307,43 @@ els.sysForm.addEventListener('submit', async (e) => {
   }
 });
 
+function populateSecurityHardeningForm(settings) {
+  if (!els.secForm || !settings) return;
+  if (els.secMinPwLen) els.secMinPwLen.value = String(settings.minPasswordLength ?? 8);
+  if (els.secRejectCommonPw) els.secRejectCommonPw.checked = settings.rejectCommonPasswords !== false;
+  if (els.secLockoutAttempts) els.secLockoutAttempts.value = String(settings.loginMaxAttempts ?? 5);
+  if (els.secLockoutMinutes) els.secLockoutMinutes.value = String(settings.loginLockoutMinutes ?? 15);
+}
+
+els.secForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideFeedback();
+  const payload = {
+    minPasswordLength: Number(els.secMinPwLen.value),
+    rejectCommonPasswords: Boolean(els.secRejectCommonPw.checked),
+    loginMaxAttempts: Number(els.secLockoutAttempts.value),
+    loginLockoutMinutes: Number(els.secLockoutMinutes.value),
+  };
+  els.saveSecurityBtn.disabled = true;
+  els.saveSecurityBtn.textContent = 'Saving...';
+  try {
+    const data = await api('/api/v1/system-settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    systemSettings = data.systemSettings;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+    populateSecurityHardeningForm(systemSettings);
+    renderAuditTrail();
+    showFeedback('Security & password hardening rules saved.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    els.saveSecurityBtn.disabled = false;
+    els.saveSecurityBtn.textContent = 'Save Security Rules';
+  }
+});
+
 // My Settings: Profile (Structured Name; username & role read-only)
 els.myIsMononym.addEventListener('change', updateMyProfilePreview);
 for (const input of [
@@ -1377,8 +1424,9 @@ els.myPasswordForm.addEventListener('submit', async (e) => {
     els.myCurrentPassword.focus();
     return;
   }
-  if (newPassword.length < 8) {
-    showFeedback('New password must be at least 8 characters long.', 'err');
+  const minLen = Number(systemSettings?.minPasswordLength || 8);
+  if (newPassword.length < minLen) {
+    showFeedback(`New password must be at least ${minLen} characters long.`, 'err');
     els.myNewPassword.focus();
     return;
   }
@@ -2052,6 +2100,7 @@ async function bootstrap() {
     if (hasPerm('settings.system')) {
       populateRegionalSelects(sysRefs, systemSettings);
       updateSystemPreview();
+      populateSecurityHardeningForm(systemSettings);
       const adminNewSysBtn = document.getElementById('admin-new-system-btn');
       if (adminNewSysBtn) {
         adminNewSysBtn.classList.toggle('hidden', !hasPerm('systems.create'));
