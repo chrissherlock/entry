@@ -128,7 +128,7 @@ export function createTaxRouter(deps) {
       entry: result.entry,
       breakdown: result.breakdown,
       taxCode: result.taxCode,
-      ...(shouldIncludeState(req) ? buildStatePayload(active.id, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(active.id, req.user) } : {}),
     });
   });
 
@@ -161,7 +161,7 @@ export function createTaxRouter(deps) {
     res.status(201).json({
       entry,
       report,
-      ...(shouldIncludeState(req) ? buildStatePayload(active.id, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(active.id, req.user) } : {}),
     });
   });
 

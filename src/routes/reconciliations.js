@@ -59,7 +59,7 @@ export function createReconciliationsRouter(deps) {
       );
       res.status(201).json({
         ...result,
-        ...(shouldIncludeState(req) ? buildStatePayload(result.workspace.reconciliation.ledgerId, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(result.workspace.reconciliation.ledgerId, req.user) } : {}),
       });
     }
   );
@@ -110,7 +110,7 @@ export function createReconciliationsRouter(deps) {
       });
       res.json({
         workspace,
-        ...(shouldIncludeState(req) ? buildStatePayload(rec.ledgerId, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(rec.ledgerId, req.user) } : {}),
       });
     }
   );
@@ -136,7 +136,7 @@ export function createReconciliationsRouter(deps) {
       });
       res.json({
         workspace,
-        ...(shouldIncludeState(req) ? buildStatePayload(rec.ledgerId, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(rec.ledgerId, req.user) } : {}),
       });
     }
   );

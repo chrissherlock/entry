@@ -80,7 +80,7 @@ export function createLedgerRouter(deps) {
     });
     res.status(201).json({
       ledger: created,
-      ...(shouldIncludeState(req) ? buildStatePayload(created.id, effectiveUser) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(created.id, effectiveUser) } : {}),
     });
   });
 
@@ -125,7 +125,7 @@ export function createLedgerRouter(deps) {
     });
     res.json({
       ...result,
-      ...(shouldIncludeState(req) ? buildStatePayload(undefined, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(undefined, req.user) } : {}),
       allLedgers: ledger.listLedgers({ includeArchived: true }),
       ...auditListIfAllowed(req.user),
     });
@@ -158,7 +158,7 @@ export function createLedgerRouter(deps) {
     const account = ledger.createAccount(req.body ?? {}, ledgerId);
     res.status(201).json({
       account,
-      ...(shouldIncludeState(req) ? buildStatePayload(account.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(account.ledgerId, req.user) } : {}),
     });
   });
 
@@ -167,7 +167,7 @@ export function createLedgerRouter(deps) {
     const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId);
     res.json({
       account,
-      ...(shouldIncludeState(req) ? buildStatePayload(account.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(account.ledgerId, req.user) } : {}),
     });
   });
 
@@ -176,7 +176,7 @@ export function createLedgerRouter(deps) {
     const result = ledger.deleteAccount(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(ledgerId, req.user) } : {}),
     });
   });
 
@@ -189,7 +189,7 @@ export function createLedgerRouter(deps) {
     const department = ledger.createDepartment(req.body ?? {}, ledgerId);
     res.status(201).json({
       department,
-      ...(shouldIncludeState(req) ? buildStatePayload(department.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(department.ledgerId, req.user) } : {}),
     });
   });
 
@@ -198,7 +198,7 @@ export function createLedgerRouter(deps) {
     const department = ledger.updateDepartment(req.params.id, req.body ?? {}, ledgerId);
     res.json({
       department,
-      ...(shouldIncludeState(req) ? buildStatePayload(department.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(department.ledgerId, req.user) } : {}),
     });
   });
 
@@ -207,7 +207,7 @@ export function createLedgerRouter(deps) {
     const result = ledger.deleteDepartment(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(ledgerId, req.user) } : {}),
     });
   });
 
@@ -238,7 +238,7 @@ export function createLedgerRouter(deps) {
 
       res.json({
         openingBalances: saved,
-        ...(shouldIncludeState(req) ? buildStatePayload(activeLedger.id, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -252,7 +252,7 @@ export function createLedgerRouter(deps) {
     const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user);
     res.status(201).json({
       entry,
-      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(ledgerId, req.user) } : {}),
     });
   });
 
@@ -265,7 +265,7 @@ export function createLedgerRouter(deps) {
       const entry = ledger.createItemizedExpense(req.body ?? {}, ledgerId, req.user);
       res.status(201).json({
         entry,
-        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(ledgerId, req.user) } : {}),
       });
     }
   );
@@ -303,7 +303,7 @@ export function createLedgerRouter(deps) {
       res.status(201).json({
         originalEntry,
         reversalEntry,
-        ...(shouldIncludeState(req) ? buildStatePayload(activeLedger.id, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -371,7 +371,7 @@ export function createLedgerRouter(deps) {
 
       res.status(201).json({
         attachment,
-        ...(shouldIncludeState(req) ? buildStatePayload(attachment.ledgerId, req.user) : {}),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(attachment.ledgerId, req.user) } : {}),
       });
     }
   );
@@ -416,7 +416,7 @@ export function createLedgerRouter(deps) {
     });
     res.json({
       ...deleted,
-      ...(shouldIncludeState(req) ? buildStatePayload(deleted.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(deleted.ledgerId, req.user) } : {}),
     });
   });
 

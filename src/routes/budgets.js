@@ -20,7 +20,7 @@ export function createBudgetsRouter(deps) {
     const created = budgets.createBudget(req.body ?? {}, ledgerId, req.user);
     res.status(201).json({
       ...created,
-      ...(shouldIncludeState(req) ? buildStatePayload(created.budget.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(created.budget.ledgerId, req.user) } : {}),
     });
   });
 
@@ -34,7 +34,7 @@ export function createBudgetsRouter(deps) {
     const updated = budgets.updateBudget(req.params.id, req.body ?? {}, ledgerId, req.user);
     res.json({
       ...updated,
-      ...(shouldIncludeState(req) ? buildStatePayload(updated.budget.ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(updated.budget.ledgerId, req.user) } : {}),
     });
   });
 
@@ -43,7 +43,7 @@ export function createBudgetsRouter(deps) {
     const result = budgets.deleteBudget(req.params.id, ledgerId, req.user);
     res.json({
       ...result,
-      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(ledgerId, req.user) } : {}),
     });
   });
 

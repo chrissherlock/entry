@@ -318,6 +318,13 @@ if (isEmbeddedInTutorial) {
   document.getElementById('tutorial-dock')?.classList.add('hidden');
 }
 
+function applyStateFromResponse(data) {
+  const nextState = data?.state ?? data;
+  if (nextState && nextState.activeLedger) {
+    state = nextState;
+  }
+}
+
 function userTimezone() {
   return state.user?.timezone || 'UTC';
 }
@@ -2581,7 +2588,7 @@ async function loadState(requestedLedgerId) {
       throw err;
     }
   }
-  state = data;
+  applyStateFromResponse(data);
   persistActiveLedger(state.activeLedger?.id);
   resetLocalFormsForSystemSwitch();
   syncDraftsFromServer();
@@ -2596,9 +2603,7 @@ let reportsUI = null;
 
 const budgetsUI = initBudgetsUI({
   getState: () => state,
-  setState: (next) => {
-    state = next;
-  },
+  setState: (next) => applyStateFromResponse(next),
   renderAll,
   onBudgetChanged: (budgetId) => reportsUI?.onBudgetsUpdated(budgetId),
   api,
@@ -2622,16 +2627,14 @@ reportsUI = initReportsUI({
   openAccountLedger,
   openBudgetsDialog: (budgetId) => budgetsUI.openBudgetsDialog(budgetId),
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
   },
 });
 
 const reconciliationUI = initReconciliationUI({
   getState: () => state,
-  setState: (next) => {
-    state = next;
-  },
+  setState: (next) => applyStateFromResponse(next),
   renderAll,
   api,
   ledgerUrl,
@@ -2646,9 +2649,7 @@ const reconciliationUI = initReconciliationUI({
 
 const recurringUI = initRecurringAndAdjustingUI({
   getState: () => state,
-  setState: (next) => {
-    state = next;
-  },
+  setState: (next) => applyStateFromResponse(next),
   renderAll,
   api,
   ledgerUrl,
@@ -2821,7 +2822,7 @@ async function uploadQueuedFilesToEntry(entryId) {
   let uploadedCount = 0;
   for (const file of toUpload) {
     const uploadData = await uploadEntryAttachment(entryId, file);
-    state = uploadData;
+    applyStateFromResponse(uploadData);
     uploadedCount += 1;
   }
   queuedReceiptFiles = [];
@@ -2901,7 +2902,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
           items,
         }),
       });
-      state = data;
+      applyStateFromResponse(data);
       const uploadedCount = await uploadQueuedFilesToEntry(data.entry.id);
       if (els.txMerchant) els.txMerchant.value = '';
       if (els.txReceiptNumber) els.txReceiptNumber.value = '';
@@ -2996,7 +2997,7 @@ els.quickTxForm.addEventListener('submit', async (e) => {
         }),
       });
     }
-    state = data;
+    applyStateFromResponse(data);
     const uploadedCount = await uploadQueuedFilesToEntry(data.entry.id);
     els.txAmount.value = '';
     if (els.txMerchant) els.txMerchant.value = '';
@@ -3113,7 +3114,7 @@ els.customTxForm.addEventListener('submit', async (e) => {
         lines,
       }),
     });
-    state = data;
+    applyStateFromResponse(data);
     els.customDescription.value = '';
     customLines = [
       { accountId: '', memo: '', debit: '', credit: '' },
@@ -3174,7 +3175,7 @@ els.entryAttachInput?.addEventListener('change', async () => {
     let uploaded = 0;
     for (const file of files) {
       const data = await uploadEntryAttachment(entryId, file);
-      state = data;
+      applyStateFromResponse(data);
       uploaded += 1;
     }
     renderAll();
@@ -3292,7 +3293,7 @@ els.attachmentDeleteBtn?.addEventListener('click', async () => {
   els.attachmentDeleteBtn.disabled = true;
   try {
     const data = await api(`/api/v1/attachments/${target.id}`, { method: 'DELETE' });
-    state = data;
+    applyStateFromResponse(data);
     viewingAttachment = null;
     els.attachmentViewerBody.innerHTML = '';
     els.attachmentViewerDialog.close();
@@ -3403,7 +3404,7 @@ els.voidForm?.addEventListener('submit', async (e) => {
         reason: els.voidReason.value.trim(),
       }),
     });
-    state = data;
+    applyStateFromResponse(data);
     pendingVoidEntryId = null;
     els.voidDialog.close();
     renderAll();
@@ -3564,7 +3565,7 @@ const periodsManager = initPeriodsManager({
   showToast,
   escapeHtml,
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
     renderPeriodDialogState();
   },
@@ -3598,7 +3599,7 @@ const assetsUI = initAssetsUI({
   todayISO,
   getAccounts: () => state.accounts || [],
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
   },
 });
@@ -3613,7 +3614,7 @@ const payablesUI = initPayablesUI({
   todayISO,
   getAccounts: () => state.accounts || [],
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
   },
 });
@@ -3628,7 +3629,7 @@ const receivablesUI = initReceivablesUI({
   todayISO,
   getAccounts: () => state.accounts || [],
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
   },
 });
@@ -3644,7 +3645,7 @@ const enterpriseUI = initEnterpriseUI({
   getAccounts: () => state.accounts || [],
   getCurrentUser: () => state.user,
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
   },
 });
@@ -3657,7 +3658,7 @@ const taxUI = initTaxUI({
   showToast,
   escapeHtml,
   onStateUpdated(nextState) {
-    state = nextState;
+    applyStateFromResponse(nextState);
     renderAll();
   },
 });
@@ -3731,7 +3732,7 @@ els.periodLockForm?.addEventListener('submit', async (e) => {
         lockThroughDate: localDateToUtcIso(els.periodLockDate.value, userTimezone()),
       }),
     });
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     renderPeriodDialogState();
     showToast(
@@ -3752,7 +3753,7 @@ els.unlockPeriodBtn?.addEventListener('click', async () => {
       method: 'PUT',
       body: JSON.stringify({ lockThroughDate: '' }),
     });
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     renderPeriodDialogState();
     showToast('Accounting period unlocked.', 'ok');
@@ -3787,7 +3788,7 @@ els.periodCloseForm?.addEventListener('submit', async (e) => {
         postAutoReversals: postRevCheckbox ? postRevCheckbox.checked : true,
       }),
     });
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     renderPeriodDialogState();
     await Promise.all([loadClosePreview(), periodsManager.loadFiscalPeriods()]);
@@ -3855,7 +3856,7 @@ els.openingForm.addEventListener('submit', async (e) => {
         balances,
       }),
     });
-    state = data;
+    applyStateFromResponse(data);
     syncDraftsFromServer();
     renderAll();
     closeOpeningBalancesInline();
@@ -3924,7 +3925,7 @@ els.accountForm.addEventListener('submit', async (e) => {
     const prevParent = rawParent || '';
     els.accountForm.reset();
     if (els.accType) els.accType.value = prevType;
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     if (els.accParent) els.accParent.value = prevParent;
     showToast(`Added account ${payload.code} ${payload.name}.`, 'ok');
@@ -3985,7 +3986,7 @@ els.editAccountForm?.addEventListener('submit', async (e) => {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
-    state = data;
+    applyStateFromResponse(data);
     els.editAccountDialog.close();
     renderAll();
     showToast(`Updated account ${payload.code} ${payload.name}.`, 'ok');
@@ -4024,7 +4025,7 @@ els.accountsTbody.addEventListener('click', async (e) => {
         method: 'PATCH',
         body: JSON.stringify({ isActive: nextActive }),
       });
-      state = data;
+      applyStateFromResponse(data);
       renderAll();
       showToast(nextActive ? 'Account restored.' : 'Account archived.', 'ok');
     } catch (err) {
@@ -4040,7 +4041,7 @@ els.accountsTbody.addEventListener('click', async (e) => {
   try {
     const data = await api(ledgerUrl(`/api/v1/accounts/${accountId}`), { method: 'DELETE' });
     draftOpeningAmounts.delete(accountId);
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     showToast('Account deleted.', 'ok');
   } catch (err) {
@@ -4063,7 +4064,7 @@ els.departmentForm?.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     els.departmentForm.reset();
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     showToast(`Added tag "${payload.name}".`, 'ok');
   } catch (err) {
@@ -4081,7 +4082,7 @@ els.departmentsList?.addEventListener('click', async (e) => {
         method: 'PATCH',
         body: JSON.stringify({ isActive: nextActive }),
       });
-      state = data;
+      applyStateFromResponse(data);
       renderAll();
       showToast(nextActive ? 'Tag restored.' : 'Tag archived.', 'ok');
     } catch (err) {
@@ -4095,7 +4096,7 @@ els.departmentsList?.addEventListener('click', async (e) => {
   const id = Number(delBtn.dataset.deleteDept);
   try {
     const data = await api(ledgerUrl(`/api/v1/departments/${id}`), { method: 'DELETE' });
-    state = data;
+    applyStateFromResponse(data);
     renderAll();
     showToast('Tag deleted.', 'ok');
   } catch (err) {

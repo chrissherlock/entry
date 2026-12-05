@@ -239,13 +239,13 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     });
     assert.equal(saveRes.status, 200);
     const updated = await saveRes.json();
-    assert.equal(updated.totals.assetsCents, 250075);
-    assert.equal(updated.totals.equityCents, 250075);
-    assert.equal(updated.totals.isTrialBalanceBalanced, true);
-    assert.equal(updated.journalEntries.length, 1);
+    assert.equal(updated.state.totals.assetsCents, 250075);
+    assert.equal(updated.state.totals.equityCents, 250075);
+    assert.equal(updated.state.totals.isTrialBalanceBalanced, true);
+    assert.equal(updated.state.journalEntries.length, 1);
 
     // Post an income entry via API
-    const allAccounts = updated.accounts;
+    const allAccounts = updated.state.accounts;
     const checking = allAccounts.find((a) => a.code === '1100');
     const income = allAccounts.find((a) => a.code === '4000');
     const expense = allAccounts.find((a) => a.code === '5000');
@@ -264,8 +264,8 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     });
     assert.equal(incRes.status, 201);
     const afterIncome = await incRes.json();
-    assert.equal(afterIncome.totals.netIncomeCents, 100000);
-    assert.equal(afterIncome.totals.isAccountingEquationBalanced, true);
+    assert.equal(afterIncome.state.totals.netIncomeCents, 100000);
+    assert.equal(afterIncome.state.totals.isAccountingEquationBalanced, true);
 
     // Post an expense entry via API
     const expRes = await fetch(`${base}/api/v1/journal-entries?include=state`, {
@@ -282,10 +282,10 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     });
     assert.equal(expRes.status, 201);
     const afterExpense = await expRes.json();
-    assert.equal(afterExpense.totals.incomeCents, 100000);
-    assert.equal(afterExpense.totals.expensesCents, 15025);
-    assert.equal(afterExpense.totals.netIncomeCents, 84975);
-    assert.equal(afterExpense.totals.isAccountingEquationBalanced, true);
+    assert.equal(afterExpense.state.totals.incomeCents, 100000);
+    assert.equal(afterExpense.state.totals.expensesCents, 15025);
+    assert.equal(afterExpense.state.totals.netIncomeCents, 84975);
+    assert.equal(afterExpense.state.totals.isAccountingEquationBalanced, true);
 
     // Hard-delete is rejected (posted entries are immutable)
     const delRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}?include=state`, {
@@ -302,9 +302,9 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     });
     assert.equal(voidRes.status, 201);
     const afterVoid = await voidRes.json();
-    assert.equal(afterVoid.totals.expensesCents, 0);
-    assert.equal(afterVoid.totals.netIncomeCents, 100000);
-    assert.equal(afterVoid.totals.isTrialBalanceBalanced, true);
+    assert.equal(afterVoid.state.totals.expensesCents, 0);
+    assert.equal(afterVoid.state.totals.netIncomeCents, 100000);
+    assert.equal(afterVoid.state.totals.isTrialBalanceBalanced, true);
     assert.equal(afterVoid.originalEntry.isVoided, true);
     assert.equal(afterVoid.originalEntry.voidedByEntryId, afterVoid.reversalEntry.id);
     assert.equal(afterVoid.reversalEntry.entryType, 'reversal');
@@ -593,9 +593,9 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     });
     assert.equal(createRes.status, 201);
     const created = await createRes.json();
-    assert.equal(created.activeLedger.name, 'Side Hustle');
-    assert.equal(created.ledgers.length, 2);
-    assert.equal(created.accounts.length, 10);
+    assert.equal(created.state.activeLedger.name, 'Side Hustle');
+    assert.equal(created.state.ledgers.length, 2);
+    assert.equal(created.state.accounts.length, 10);
 
     const opLoginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
@@ -606,9 +606,9 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     const opCookie = extractCookieHeader(opLoginRes);
     const opHeaders = { 'Content-Type': 'application/json', Cookie: opCookie };
 
-    const checking = created.accounts.find((a) => a.code === '1100');
+    const checking = created.state.accounts.find((a) => a.code === '1100');
     const saveRes = await fetch(
-      `${base}/api/v1/opening-balances?ledgerId=${created.activeLedger.id}&include=state`,
+      `${base}/api/v1/opening-balances?ledgerId=${created.state.activeLedger.id}&include=state`,
       {
         method: 'PUT',
         headers: opHeaders,
@@ -620,7 +620,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     );
     assert.equal(saveRes.status, 200);
     const afterSave = await saveRes.json();
-    assert.equal(afterSave.totals.assetsCents, 40000);
+    assert.equal(afterSave.state.totals.assetsCents, 40000);
 
     // Default system still has $0.00
     const defaultState = await (
@@ -629,13 +629,13 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     assert.equal(defaultState.totals.assetsCents, 0);
 
     // Delete Side Hustle
-    const delRes = await fetch(`${base}/api/v1/ledgers/${created.activeLedger.id}?include=state`, {
+    const delRes = await fetch(`${base}/api/v1/ledgers/${created.state.activeLedger.id}?include=state`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
     assert.equal(delRes.status, 200);
     const afterDel = await delRes.json();
-    assert.equal(afterDel.ledgers.length, 1);
+    assert.equal(afterDel.state.ledgers.length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
