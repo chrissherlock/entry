@@ -279,6 +279,103 @@
               </table>
             </div>
           </div>
+
+          <div class="card" id="api-tokens-card" style="margin-top: 18px;" aria-labelledby="api-tokens-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="api-tokens-heading">API Service Tokens</h2>
+                <p class="muted">
+                  Mint scoped <code>Authorization: Bearer</code> tokens for external scripts and integrations.
+                  Raw tokens are shown once upon creation and stored only as SHA-256 digests.
+                </p>
+              </div>
+            </div>
+
+            <form id="api-token-create-form" novalidate>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="api-token-name">Token Name</label>
+                  <input
+                    id="api-token-name"
+                    name="name"
+                    type="text"
+                    maxlength="80"
+                    required
+                    placeholder="e.g. Monthly CSV Importer"
+                  />
+                </div>
+                <div class="field">
+                  <label for="api-token-expires">Expires At (Optional, Local Time)</label>
+                  <input id="api-token-expires" name="expiresAt" type="datetime-local" />
+                </div>
+              </div>
+
+              <fieldset class="field" style="margin-top: 12px;">
+                <legend>Allowed Permissions</legend>
+                <div
+                  id="api-token-permissions-list"
+                  class="system-access-grid"
+                  role="group"
+                  aria-label="Service token permissions"
+                ></div>
+              </fieldset>
+
+              <div class="actions">
+                <button
+                  id="api-token-create-btn"
+                  type="submit"
+                  class="btn btn-primary"
+                  style="min-height: 44px; min-width: 44px;"
+                >
+                  Mint Service Token
+                </button>
+              </div>
+            </form>
+
+            <div
+              id="api-token-reveal"
+              class="offset-box hidden"
+              role="status"
+              aria-live="polite"
+              style="margin-top: 14px;"
+            >
+              <p style="margin-top: 0;">
+                <strong>Copy your new service token now.</strong> It will not be shown again.
+              </p>
+              <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                <code id="api-token-raw-value" style="word-break: break-all;"></code>
+                <button
+                  id="api-token-copy-btn"
+                  type="button"
+                  class="btn btn-ghost"
+                  style="min-height: 44px; min-width: 44px;"
+                >
+                  Copy Token
+                </button>
+              </div>
+            </div>
+
+            <p id="api-token-status" class="field-hint" role="status" aria-live="polite" style="margin-top: 10px;"></p>
+
+            <div class="table-wrap" style="margin-top: 14px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Prefix</th>
+                    <th scope="col">Permissions</th>
+                    <th scope="col">Last Used</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="num">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="api-tokens-tbody">
+                  <tr><td colspan="6" class="empty-state">Loading service tokens...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
         </section>
 
         <!-- TAB 2: User Management (Admins Only) -->
@@ -1064,5 +1161,6 @@
 
   <script src="/api-client.js"></script>
     <script type="module" src="/settings.js"></script>
+    <script type="module" src="/tokens-ui.js"></script>
   </body>
 </html>

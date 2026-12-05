@@ -155,8 +155,18 @@ export function createApp(dbOrCatalog) {
     return { mode: 'legacy', slug: '', token: raw };
   }
 
+  function extractBearerToken(req) {
+    const header = String(req.headers.authorization || '').trim();
+    if (!header.toLowerCase().startsWith('bearer ')) return '';
+    return header.slice(7).trim();
+  }
+
   // CSRF defense-in-depth: require custom X-Requested-With header on mutating cookie-authenticated API calls
   app.use('/api/v1', (req, res, next) => {
+    if (extractBearerToken(req)) {
+      next();
+      return;
+    }
     const method = req.method.toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
       next();
@@ -193,8 +203,50 @@ export function createApp(dbOrCatalog) {
     next();
   });
 
-  // Attach multi-DB session context (Catalog Admin OR System DB) to every API request
-  app.use((req, _res, next) => {
+  // Attach multi-DB session context (Bearer Service Token, Catalog Admin, OR System DB)
+  app.use((req, res, next) => {
+    const bearer = extractBearerToken(req);
+    if (bearer) {
+      const match = /^ent_([a-zA-Z0-9-]+)_[A-Za-z0-9_-]{20,}$/.exec(bearer);
+      if (!match) {
+        res.status(401).json({ error: 'Invalid service token format.' });
+        return;
+      }
+      const tokenSlug = match[1];
+      if (isMultiDb) {
+        const sys = catalog.getSystemBySlug(tokenSlug);
+        if (!sys || sys.isArchived) {
+          res.status(401).json({ error: 'Service token system is unavailable or archived.' });
+          return;
+        }
+        try {
+          const ctx = catalog.getSystemContext(sys.slug);
+          const tokenUser = ctx.auth.authenticateServiceToken(bearer);
+          if (!tokenUser) {
+            res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
+            return;
+          }
+          req.ctx = ctx;
+          req.system = sys;
+          req.user = tokenUser;
+          req.sessionMode = 'token';
+          ctxStore.run(ctx, () => next());
+          return;
+        } catch {
+          res.status(401).json({ error: 'Unable to authenticate service token.' });
+          return;
+        }
+      }
+      const tokenUser = auth.authenticateServiceToken(bearer);
+      if (!tokenUser) {
+        res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
+        return;
+      }
+      req.user = tokenUser;
+      req.sessionMode = 'token';
+      next();
+      return;
+    }
     const raw = getRawCookieToken(req);
     if (!isMultiDb) {
       req.rawSessionToken = raw;
@@ -281,6 +333,10 @@ export function createApp(dbOrCatalog) {
   }
 
   function requireAuth(req, res, next) {
+    if (req.sessionMode === 'token' && req.user) {
+      next();
+      return;
+    }
     if (isMultiDb) {
       if (!req.user || !req.ctx) {
         res.status(401).json({ error: 'Authentication to a bookkeeping system is required.' });

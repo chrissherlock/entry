@@ -1852,6 +1852,191 @@ export function createAuth(db) {
     };
   }
 
+
+  function parseTokenRow(row) {
+    if (!row) return null;
+    let permissions = [];
+    let allowedLedgerIds = null;
+    try {
+      permissions = JSON.parse(row.permissions_json || '[]');
+    } catch {
+      permissions = [];
+    }
+    try {
+      allowedLedgerIds = row.allowed_ledger_ids_json
+        ? JSON.parse(row.allowed_ledger_ids_json)
+        : null;
+    } catch {
+      allowedLedgerIds = null;
+    }
+    return {
+      id: Number(row.id),
+      name: row.name,
+      tokenPrefix: row.token_prefix,
+      permissions,
+      allowedLedgerIds,
+      allSystemsAccess: allowedLedgerIds === null,
+      createdByUserId: row.created_by_user_id ?? null,
+      createdByUsername: row.created_by_username,
+      expiresAt: row.expires_at || null,
+      lastUsedAt: row.last_used_at || null,
+      revokedAt: row.revoked_at || null,
+      createdAt: normalizeUtcTimestamp(row.created_at),
+    };
+  }
+
+  function createServiceToken(input = {}, issuerUser, systemSlug = 'local') {
+    const name = String(input.name || '').trim();
+    if (!name || name.length > 80) {
+      throw new LedgerError('Token name is required and must be 80 characters or fewer.', 400);
+    }
+
+    const requestedPerms = Array.isArray(input.permissions)
+      ? [...new Set(input.permissions.map((p) => String(p).trim()).filter(Boolean))]
+      : [];
+    if (requestedPerms.length === 0) {
+      throw new LedgerError('Select at least one permission for the service token.', 400);
+    }
+
+    const issuerPerms = new Set(
+      Array.isArray(issuerUser?.permissions) ? issuerUser.permissions : []
+    );
+    const validPermKeys = new Set(PERMISSIONS.map((p) => (typeof p === 'string' ? p : p.key)));
+    for (const perm of requestedPerms) {
+      if (!validPermKeys.has(perm)) {
+        throw new LedgerError(`Unknown permission "${perm}".`, 400);
+      }
+      if (!issuerPerms.has(perm)) {
+        throw new LedgerError(
+          `Cannot grant permission "${perm}" because your account does not hold it.`,
+          403
+        );
+      }
+    }
+
+    let allowedLedgerIds = null;
+    if (Array.isArray(input.allowedLedgerIds) && input.allowedLedgerIds.length > 0) {
+      allowedLedgerIds = normalizeAllowedLedgerIds(input.allowedLedgerIds);
+      if (issuerUser && !issuerUser.allSystemsAccess && issuerUser.role !== 'admin') {
+        const issuerLedgers = new Set((issuerUser.allowedLedgerIds || []).map(Number));
+        for (const id of allowedLedgerIds) {
+          if (!issuerLedgers.has(id)) {
+            throw new LedgerError('Cannot scope token to a ledger you cannot access.', 403);
+          }
+        }
+      }
+    }
+
+    let expiresAt = null;
+    if (input.expiresAt) {
+      const parsed = new Date(input.expiresAt);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        throw new LedgerError('expiresAt must be a valid future ISO timestamp.', 400);
+      }
+      expiresAt = parsed.toISOString();
+    }
+
+    const safeSlug = String(systemSlug || 'local').replace(/[^a-zA-Z0-9-]/g, '') || 'local';
+    const secret = crypto.randomBytes(32).toString('base64url');
+    const rawToken = `ent_${safeSlug}_${secret}`;
+    const tokenPrefix = rawToken.slice(0, 12);
+    const tokenHash = hashToken(rawToken);
+    const nowIso = utcNowIso();
+
+    const info = db
+      .prepare(
+        `INSERT INTO api_tokens (
+          name, token_prefix, token_hash, permissions_json, allowed_ledger_ids_json,
+          created_by_user_id, created_by_username, expires_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        name,
+        tokenPrefix,
+        tokenHash,
+        JSON.stringify(requestedPerms),
+        allowedLedgerIds === null ? null : JSON.stringify(allowedLedgerIds),
+        issuerUser?.id ?? null,
+        issuerUser?.username || 'system',
+        expiresAt,
+        nowIso
+      );
+
+    const row = db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(info.lastInsertRowid);
+    return {
+      token: rawToken,
+      record: parseTokenRow(row),
+    };
+  }
+
+  function listServiceTokens() {
+    return db.prepare('SELECT * FROM api_tokens ORDER BY id DESC').all().map(parseTokenRow);
+  }
+
+  function revokeServiceToken(tokenId) {
+    const id = Number(tokenId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new LedgerError('Invalid service token ID.', 400);
+    }
+    const existing = db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(id);
+    if (!existing) {
+      throw new LedgerError('Service token not found.', 404);
+    }
+    if (!existing.revoked_at) {
+      db.prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ?').run(utcNowIso(), id);
+    }
+    return parseTokenRow(db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(id));
+  }
+
+  function authenticateServiceToken(rawToken) {
+    if (typeof rawToken !== 'string' || !rawToken.startsWith('ent_')) {
+      return null;
+    }
+    const computedHex = hashToken(rawToken);
+    const row = db.prepare('SELECT * FROM api_tokens WHERE token_hash = ?').get(computedHex);
+    if (!row) {
+      return null;
+    }
+    const storedBuf = Buffer.from(String(row.token_hash), 'hex');
+    const computedBuf = Buffer.from(computedHex, 'hex');
+    if (
+      storedBuf.length !== computedBuf.length ||
+      !crypto.timingSafeEqual(storedBuf, computedBuf)
+    ) {
+      return null;
+    }
+    if (row.revoked_at) {
+      return null;
+    }
+    if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+      return null;
+    }
+
+    db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), row.id);
+
+    const parsed = parseTokenRow(row);
+    const sys = getSystemSettings();
+    return {
+      id: null,
+      username: `svc:${parsed.name}`,
+      displayName: `Service: ${parsed.name}`,
+      formattedName: `Service: ${parsed.name}`,
+      role: 'service_token',
+      roleName: 'Service Token',
+      activeDuty: 'operator',
+      permissions: parsed.permissions,
+      allSystemsAccess: parsed.allSystemsAccess,
+      allowedLedgerIds: parsed.allowedLedgerIds || [],
+      isServiceToken: true,
+      tokenId: parsed.id,
+      timezone: sys.timezone || DEFAULT_TIMEZONE,
+      locale: sys.locale || 'en-US',
+      dateFormat: sys.dateFormat || 'YMD',
+      timeFormat: sys.timeFormat || '24h',
+      defaultCurrency: sys.defaultCurrency || 'AUD',
+    };
+  }
+
   return {
     hasUsers,
     register,
@@ -1879,5 +2064,9 @@ export function createAuth(db) {
     userCanAccessLedger,
     filterLedgersForUser,
     grantUserLedgerAccess,
+    createServiceToken,
+    listServiceTokens,
+    revokeServiceToken,
+    authenticateServiceToken,
   };
 }
