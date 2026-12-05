@@ -1,3 +1,5 @@
+import { buildSafeContentDisposition } from '../security/file-hardening.js';
+
 export function createLedgerRouter(deps) {
   const {
     express,
@@ -382,8 +384,6 @@ export function createLedgerRouter(deps) {
       throw new LedgerError('You do not have access to this bookkeeping system.', 403);
     }
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
-    const safeQuoted = att.filename.replace(/["\\\r\n]/g, '_');
-    const encodedName = encodeURIComponent(att.filename);
 
     res.setHeader('Content-Type', att.mimeType);
     res.setHeader('Content-Length', String(att.data.length));
@@ -391,7 +391,7 @@ export function createLedgerRouter(deps) {
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader(
       'Content-Disposition',
-      `${disposition}; filename="${safeQuoted}"; filename*=UTF-8''${encodedName}`
+      buildSafeContentDisposition(att.filename, disposition)
     );
     res.send(att.data);
   });

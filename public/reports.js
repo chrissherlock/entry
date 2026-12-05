@@ -766,7 +766,10 @@ export function initReportsUI({
       return;
     }
     const csvEscape = (val) => {
-      const s = String(val ?? '').replace(/\s+/g, ' ').trim();
+      let s = String(val ?? '').replace(/\s+/g, ' ').trim();
+      if (s && !/^-?\d+(?:\.\d+)?$/.test(s) && /^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = [csvEscape(lastReportTitle)];

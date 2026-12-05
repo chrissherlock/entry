@@ -42,6 +42,7 @@ import { createEnterprise } from './enterprise.js';
 import { createTaxEngine } from './tax.js';
 import { createTutorial } from './tutorial.js';
 import { deidentifySystemDatabase } from './deidentify.js';
+import { assertSafeZipEntry, resolveSafePath } from './security/file-hardening.js';
 import {
   applyConfigPackage,
   computePackageIntegrity,
@@ -218,15 +219,17 @@ export function parseZipBuffer(buf, { maxTotalBytes = 250 * 1024 * 1024, maxEntr
 
     if (!rawName || rawName.endsWith('/') || rawName.startsWith('__MACOSX/')) continue;
 
-    const normalized = path.posix.normalize(rawName);
-    if (
-      normalized.startsWith('/') ||
-      normalized === '..' ||
-      normalized.startsWith('../') ||
-      normalized.includes('\0')
-    ) {
-      throw new LedgerError(`Unsafe path in backup archive: "${rawName}".`, 400);
-    }
+    const { normalizedName } = assertSafeZipEntry(
+      {
+        name: rawName,
+        uncompressedSize: uncompSize,
+        compressedSize: compSize,
+        entryCount: i + 1,
+        totalUncompressedBytes: totalUncompressed,
+      },
+      { maxEntries, maxTotalUncompressedBytes: maxTotalBytes }
+    );
+    const normalized = path.posix.normalize(normalizedName);
 
     if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
       throw new LedgerError('Corrupt .zip archive (invalid local file header).', 400);
@@ -2390,9 +2393,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(targetAttachmentsDir, { recursive: true, force: true });
       fs.mkdirSync(targetAttachmentsDir, { recursive: true });
       for (const att of attachmentFiles) {
-        const dest = path.resolve(targetAttachmentsDir, att.relPath);
-        const rootPrefix = `${path.resolve(targetAttachmentsDir)}${path.sep}`;
-        if (!dest.startsWith(rootPrefix)) continue;
+        const dest = resolveSafePath(targetAttachmentsDir, att.relPath);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, att.data);
       }

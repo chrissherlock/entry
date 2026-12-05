@@ -1,3 +1,5 @@
+import { buildSafeContentDisposition } from '../security/file-hardening.js';
+
 export function createCatalogRouter(deps) {
   const {
     express,
@@ -180,7 +182,7 @@ export function createCatalogRouter(deps) {
     const exported = catalog.exportChangePackage(req.params.id);
     const safeVer = String(exported.version || 'pkg').replace(/[^a-zA-Z0-9._-]/g, '_');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="entry-package-${safeVer}.entrypkg.json"`);
+    res.setHeader('Content-Disposition', buildSafeContentDisposition(`entry-package-${safeVer}.entrypkg.json`, 'attachment'));
     res.send(JSON.stringify(exported, null, 2));
   });
 
@@ -254,7 +256,7 @@ export function createCatalogRouter(deps) {
     );
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Length', String(buffer.length));
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', buildSafeContentDisposition(filename, 'attachment'));
     res.send(buffer);
   });
 
