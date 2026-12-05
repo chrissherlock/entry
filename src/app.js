@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApiV1Router } from './routes/index.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
+import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
+import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
 import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
@@ -40,8 +42,25 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
-export function createApp(dbOrCatalog) {
+export function createApp(dbOrCatalog, options = {}) {
   const app = express();
+  app.disable('x-powered-by');
+  const rawTrustProxy =
+    options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
+  if (rawTrustProxy !== undefined && rawTrustProxy !== '') {
+    if (rawTrustProxy === true || rawTrustProxy === 'true') {
+      app.set('trust proxy', true);
+    } else if (rawTrustProxy === false || rawTrustProxy === 'false') {
+      app.set('trust proxy', false);
+    } else if (/^\d+$/.test(String(rawTrustProxy))) {
+      app.set('trust proxy', Number(rawTrustProxy));
+    } else {
+      app.set('trust proxy', String(rawTrustProxy));
+    }
+  } else {
+    app.set('trust proxy', false);
+  }
+  app.use(createSecurityHeadersMiddleware(options.securityHeaders));
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
   const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
@@ -289,7 +308,7 @@ export function createApp(dbOrCatalog) {
   });
 
   function isHttpsRequest(req) {
-    return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+    return Boolean(req.secure);
   }
 
   function setSessionCookie(req, res, token) {
@@ -605,7 +624,43 @@ export function createApp(dbOrCatalog) {
     },
   });
 
-  app.use('/api/v1', enforceIdempotency, createApiV1Router(apiV1Deps));
+  const rateLimitDisabled =
+    options.disableRateLimit === true || process.env.ENTRY_DISABLE_RATE_LIMIT === '1';
+
+  const authRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: options.rateLimit?.authWindowMs ?? 15 * 60 * 1000,
+    max: options.rateLimit?.authMax ?? 30,
+    keyGenerator: (req) => `auth:${req.ip || req.socket?.remoteAddress || 'unknown'}`,
+    message: 'Too many authentication attempts. Please try again later.',
+    skip: () => rateLimitDisabled,
+  });
+
+  const apiWriteRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: options.rateLimit?.writeWindowMs ?? 60 * 1000,
+    max: options.rateLimit?.writeMax ?? 120,
+    skip: (req) =>
+      rateLimitDisabled ||
+      req.method === 'GET' ||
+      req.method === 'HEAD' ||
+      req.method === 'OPTIONS',
+  });
+
+  const apiReadRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: options.rateLimit?.readWindowMs ?? 60 * 1000,
+    max: options.rateLimit?.readMax ?? 300,
+    skip: (req) => rateLimitDisabled || (req.method !== 'GET' && req.method !== 'HEAD'),
+  });
+
+  app.use('/api/v1/auth/login', authRateLimiter);
+  app.use('/api/v1/auth/me/password', authRateLimiter);
+  app.use('/api/v1/catalog/me/password', authRateLimiter);
+  app.use(
+    '/api/v1',
+    apiReadRateLimiter,
+    apiWriteRateLimiter,
+    enforceIdempotency,
+    createApiV1Router(apiV1Deps)
+  );
 
   app.use('/api', (_req, res) => {
     res.status(404).json({
