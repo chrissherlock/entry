@@ -34,7 +34,6 @@ test('Phase 11: assertBalancedLines enforces integer-cent and double-entry invar
   assert.equal(ok.totalDebitCents, 12550);
   assert.equal(ok.totalCreditCents, 12550);
 
-  // Rejects floats, negative amounts, single-line entries, and imbalances
   assert.throws(
     () => assertBalancedLines([{ debitCents: 10.5, creditCents: 0 }, { debitCents: 0, creditCents: 10.5 }]),
     /non-negative integer/i
@@ -107,7 +106,6 @@ test('Phase 11: verifyLedgerIntegrity passes on valid books and detects injected
     assert.equal(cleanReport.accountingEquation.balanced, true);
     assert.equal(cleanReport.violations.length, 0);
 
-    // Inject an unbalanced journal entry directly into SQLite to verify detection
     const badEntryInfo = db
       .prepare(
         "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type) VALUES (1, '2026-07-15', 'Corrupt entry', 'standard')"

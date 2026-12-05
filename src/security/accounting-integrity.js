@@ -1,4 +1,4 @@
-function createIntegrityError(message, status = 400) {
+function buildIntegrityError(message, status = 400) {
   const err = new Error(message);
   err.status = status;
   return err;
@@ -6,7 +6,7 @@ function createIntegrityError(message, status = 400) {
 
 export function assertBalancedLines(lines) {
   if (!Array.isArray(lines) || lines.length < 2) {
-    throw createIntegrityError('A journal entry must contain at least two lines.');
+    throw buildIntegrityError('A journal entry must contain at least two lines.');
   }
 
   let totalDebitCents = 0;
@@ -18,13 +18,13 @@ export function assertBalancedLines(lines) {
     const credit = line.creditCents ?? 0;
 
     if (!Number.isSafeInteger(debit) || debit < 0) {
-      throw createIntegrityError(`Line ${i + 1}: debitCents must be a non-negative integer.`);
+      throw buildIntegrityError(`Line ${i + 1}: debitCents must be a non-negative integer.`);
     }
     if (!Number.isSafeInteger(credit) || credit < 0) {
-      throw createIntegrityError(`Line ${i + 1}: creditCents must be a non-negative integer.`);
+      throw buildIntegrityError(`Line ${i + 1}: creditCents must be a non-negative integer.`);
     }
     if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0)) {
-      throw createIntegrityError(
+      throw buildIntegrityError(
         `Line ${i + 1}: each journal line must have either a positive debit or a positive credit, not both or neither.`
       );
     }
@@ -34,10 +34,10 @@ export function assertBalancedLines(lines) {
   }
 
   if (totalDebitCents <= 0) {
-    throw createIntegrityError('Journal entry total must be greater than zero.');
+    throw buildIntegrityError('Journal entry total must be greater than zero.');
   }
   if (totalDebitCents !== totalCreditCents) {
-    throw createIntegrityError(
+    throw buildIntegrityError(
       `Journal entry is out of balance: debits (${totalDebitCents}) != credits (${totalCreditCents}).`
     );
   }
@@ -47,18 +47,18 @@ export function assertBalancedLines(lines) {
 
 export function assertImmutableEntryMutationAllowed(entry, operation = 'modify') {
   if (!entry || typeof entry !== 'object') {
-    throw createIntegrityError('Journal entry not found.', 404);
+    throw buildIntegrityError('Journal entry not found.', 404);
   }
   if (operation === 'void') {
     if (entry.voidedByEntryId || entry.voided_by_entry_id) {
-      throw createIntegrityError('This journal entry has already been voided.', 409);
+      throw buildIntegrityError('This journal entry has already been voided.', 409);
     }
     if (entry.entryType === 'reversal' || entry.entry_type === 'reversal') {
-      throw createIntegrityError('Reversing entries cannot be voided directly.', 400);
+      throw buildIntegrityError('Reversing entries cannot be voided directly.', 400);
     }
     return true;
   }
-  throw createIntegrityError(
+  throw buildIntegrityError(
     'Posted journal entries are immutable. Record a reversing entry to correct them.',
     405
   );
