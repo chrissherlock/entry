@@ -408,6 +408,15 @@ export function createApp(dbOrCatalog) {
     return raw;
   }
 
+  function shouldIncludeState(req) {
+    const queryVal = String(req.query?.include || '').trim().toLowerCase();
+    if (queryVal === 'state' || queryVal.split(',').map((s) => s.trim()).includes('state')) {
+      return true;
+    }
+    const headerVal = String(req.headers?.['x-entry-include'] || '').trim().toLowerCase();
+    return headerVal === 'state' || headerVal.split(',').map((s) => s.trim()).includes('state');
+  }
+
   function buildStatePayload(ledgerId, user) {
     const authorizedLedgerId = resolveAuthorizedLedgerId(user, ledgerId);
     const summary = ledger.getSummary(authorizedLedgerId);
@@ -564,6 +573,7 @@ export function createApp(dbOrCatalog) {
     getAccessibleLedgers,
     getLedgerId,
     buildStatePayload,
+    shouldIncludeState,
     logoJsonParser,
     rawAttachmentParser,
     jsonAttachmentParser,

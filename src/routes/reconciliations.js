@@ -9,6 +9,7 @@ export function createReconciliationsRouter(deps) {
     getLedgerId,
     buildStatePayload,
     statementJsonParser,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -58,7 +59,7 @@ export function createReconciliationsRouter(deps) {
       );
       res.status(201).json({
         ...result,
-        ...buildStatePayload(result.workspace.reconciliation.ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(result.workspace.reconciliation.ledgerId, req.user) : {}),
       });
     }
   );
@@ -109,7 +110,7 @@ export function createReconciliationsRouter(deps) {
       });
       res.json({
         workspace,
-        ...buildStatePayload(rec.ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(rec.ledgerId, req.user) : {}),
       });
     }
   );
@@ -135,7 +136,7 @@ export function createReconciliationsRouter(deps) {
       });
       res.json({
         workspace,
-        ...buildStatePayload(rec.ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(rec.ledgerId, req.user) : {}),
       });
     }
   );

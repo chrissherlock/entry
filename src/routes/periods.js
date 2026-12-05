@@ -9,6 +9,7 @@ export function createPeriodsRouter(deps) {
     requirePermission,
     getLedgerId,
     buildStatePayload,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -23,7 +24,6 @@ export function createPeriodsRouter(deps) {
         ledgerId,
         req.user
       );
-      const payload = buildStatePayload(ledgerId, req.user);
       audit.record({
         actor: req.user,
         action: 'journal.adjusting',
@@ -37,7 +37,7 @@ export function createPeriodsRouter(deps) {
           amountCents: entry.totalDebitCents,
         },
       });
-      res.status(201).json({ entry, ...payload });
+      res.status(201).json({ entry, ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}) });
     }
   );
 
@@ -58,7 +58,7 @@ export function createPeriodsRouter(deps) {
       const result = recurring.postDueAutoReversals(ledgerId, req.body ?? {}, req.user);
       res.json({
         ...result,
-        ...buildStatePayload(ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
       });
     }
   );
@@ -79,7 +79,7 @@ export function createPeriodsRouter(deps) {
       const template = recurring.createTemplate(req.body ?? {}, ledgerId, req.user);
       res.status(201).json({
         template,
-        ...buildStatePayload(ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
       });
     }
   );
@@ -93,7 +93,7 @@ export function createPeriodsRouter(deps) {
       const template = recurring.updateTemplate(req.params.id, req.body ?? {}, ledgerId, req.user);
       res.json({
         template,
-        ...buildStatePayload(ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
       });
     }
   );
@@ -107,7 +107,7 @@ export function createPeriodsRouter(deps) {
       const result = recurring.deleteTemplate(req.params.id, ledgerId, req.user);
       res.json({
         ...result,
-        ...buildStatePayload(ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
       });
     }
   );
@@ -121,7 +121,7 @@ export function createPeriodsRouter(deps) {
       const result = recurring.postDueTemplates(ledgerId, req.body ?? {}, req.user);
       res.json({
         ...result,
-        ...buildStatePayload(ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
       });
     }
   );
@@ -148,7 +148,11 @@ export function createPeriodsRouter(deps) {
       });
     }
 
-    res.json(buildStatePayload(activeLedger.id, req.user));
+    res.json({
+      activeLedger,
+      lockThroughDate,
+      ...(shouldIncludeState(req) ? buildStatePayload(activeLedger.id, req.user) : {}),
+    });
   });
 
   router.get(
@@ -201,7 +205,7 @@ export function createPeriodsRouter(deps) {
     }
     res.json({
       ...result,
-      state: buildStatePayload(result.ledgerId, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(result.ledgerId, req.user) } : {}),
     });
   });
 
@@ -263,7 +267,7 @@ export function createPeriodsRouter(deps) {
         closeRecord,
         closingEntry,
         autoReversals,
-        ...buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(activeLedger.id, req.user) : {}),
       });
     }
   );

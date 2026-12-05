@@ -220,7 +220,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     const cookie = extractCookieHeader(loginRes);
     const authHeaders = { 'Content-Type': 'application/json', Cookie: cookie };
 
-    const createRes = await fetch(`${base}/api/v1/accounts`, {
+    const createRes = await fetch(`${base}/api/v1/accounts?include=state`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ code: '1300', name: 'Investment Account', type: 'asset' }),
@@ -228,7 +228,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(createRes.status, 201);
     const { account } = await createRes.json();
 
-    const saveRes = await fetch(`${base}/api/v1/opening-balances`, {
+    const saveRes = await fetch(`${base}/api/v1/opening-balances?include=state`, {
       method: 'PUT',
       headers: authHeaders,
       body: JSON.stringify({
@@ -250,7 +250,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     const income = allAccounts.find((a) => a.code === '4000');
     const expense = allAccounts.find((a) => a.code === '5000');
 
-    const incRes = await fetch(`${base}/api/v1/journal-entries`, {
+    const incRes = await fetch(`${base}/api/v1/journal-entries?include=state`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
@@ -268,7 +268,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterIncome.totals.isAccountingEquationBalanced, true);
 
     // Post an expense entry via API
-    const expRes = await fetch(`${base}/api/v1/journal-entries`, {
+    const expRes = await fetch(`${base}/api/v1/journal-entries?include=state`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
@@ -288,14 +288,14 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(afterExpense.totals.isAccountingEquationBalanced, true);
 
     // Hard-delete is rejected (posted entries are immutable)
-    const delRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}`, {
+    const delRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}?include=state`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
     assert.equal(delRes.status, 405);
 
     // Void the expense entry via API -> posts an equal & opposite reversing entry
-    const voidRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}/void`, {
+    const voidRes = await fetch(`${base}/api/v1/journal-entries/${afterExpense.entry.id}/void?include=state`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ reason: 'Entered by mistake' }),
@@ -586,7 +586,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     const cookie = extractCookieHeader(loginRes);
     const authHeaders = { 'Content-Type': 'application/json', Cookie: cookie };
 
-    const createRes = await fetch(`${base}/api/v1/ledgers`, {
+    const createRes = await fetch(`${base}/api/v1/ledgers?include=state`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ name: 'Side Hustle' }),
@@ -608,7 +608,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
 
     const checking = created.accounts.find((a) => a.code === '1100');
     const saveRes = await fetch(
-      `${base}/api/v1/opening-balances?ledgerId=${created.activeLedger.id}`,
+      `${base}/api/v1/opening-balances?ledgerId=${created.activeLedger.id}&include=state`,
       {
         method: 'PUT',
         headers: opHeaders,
@@ -629,7 +629,7 @@ test('Express API supports creating, querying, and deleting bookkeeping systems'
     assert.equal(defaultState.totals.assetsCents, 0);
 
     // Delete Side Hustle
-    const delRes = await fetch(`${base}/api/v1/ledgers/${created.activeLedger.id}`, {
+    const delRes = await fetch(`${base}/api/v1/ledgers/${created.activeLedger.id}?include=state`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
@@ -703,7 +703,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
     assert.equal(loginRes.status, 200);
     const user1Cookie = extractCookieHeader(loginRes);
 
-    await fetch(`${base}/api/v1/ledgers`, {
+    await fetch(`${base}/api/v1/ledgers?include=state`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: user1Cookie },
       body: JSON.stringify({ name: 'Shared Family Books' }),

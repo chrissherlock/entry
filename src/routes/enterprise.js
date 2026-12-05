@@ -8,6 +8,7 @@ export function createEnterpriseRouter(deps) {
     requirePermission,
     getLedgerId,
     buildStatePayload,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -67,7 +68,7 @@ export function createEnterpriseRouter(deps) {
     res.json({
       ...result,
       approvals: enterprise.listApprovalRequests(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -122,7 +123,7 @@ export function createEnterpriseRouter(deps) {
       res.status(201).json({
         ...result,
         items: enterprise.listInventoryItems(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -143,7 +144,7 @@ export function createEnterpriseRouter(deps) {
       res.status(201).json({
         ...result,
         items: enterprise.listInventoryItems(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -164,7 +165,7 @@ export function createEnterpriseRouter(deps) {
       res.status(result.journalEntry ? 201 : 200).json({
         ...result,
         items: enterprise.listInventoryItems(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -196,7 +197,7 @@ export function createEnterpriseRouter(deps) {
       run,
       journalEntry,
       runs: enterprise.listPayrollRuns(activeLedger.id, req.user),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 

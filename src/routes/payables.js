@@ -9,6 +9,7 @@ export function createPayablesRouter(deps) {
     requirePermission,
     getLedgerId,
     buildStatePayload,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -93,7 +94,7 @@ export function createPayablesRouter(deps) {
         ...result,
         purchaseOrders: payables.listPurchaseOrders(activeLedger.id),
         bills: payables.listBills(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -143,7 +144,7 @@ export function createPayablesRouter(deps) {
       bill,
       journalEntry,
       bills: payables.listBills(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -165,7 +166,7 @@ export function createPayablesRouter(deps) {
     res.json({
       ...result,
       bills: payables.listBills(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -197,7 +198,7 @@ export function createPayablesRouter(deps) {
       journalEntry,
       bills: payables.listBills(activeLedger.id),
       payments: payables.listBillPayments(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 

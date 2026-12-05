@@ -12,6 +12,7 @@ export function createTutorialsRouter(deps) {
     buildStatePayload,
     listAvailableTutorials,
     getTutorialCurriculumById,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -57,7 +58,7 @@ export function createTutorialsRouter(deps) {
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     res.json({
       tutorial: tutState,
-      state: buildStatePayload(tutState.ledgerId, refreshedUser),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(tutState.ledgerId, refreshedUser) } : {}),
     });
   });
 
@@ -82,9 +83,7 @@ export function createTutorialsRouter(deps) {
     }
     res.json({
       ...result,
-      state: result.tutorial.ledgerId
-        ? buildStatePayload(result.tutorial.ledgerId, refreshedUser)
-        : null,
+      ...(shouldIncludeState(req) ? { state: result.tutorial.ledgerId ? buildStatePayload(result.tutorial.ledgerId, refreshedUser) : null } : {}),
     });
   });
 
@@ -105,7 +104,7 @@ export function createTutorialsRouter(deps) {
     });
     res.json({
       ...result,
-      state: buildStatePayload(result.tutorial.ledgerId, refreshedUser),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(result.tutorial.ledgerId, refreshedUser) } : {}),
     });
   });
 
@@ -127,7 +126,7 @@ export function createTutorialsRouter(deps) {
     });
     res.json({
       tutorial: tutState,
-      state: buildStatePayload(tutState.ledgerId, refreshedUser),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(tutState.ledgerId, refreshedUser) } : {}),
     });
   });
 
@@ -144,7 +143,7 @@ export function createTutorialsRouter(deps) {
     });
     res.json({
       tutorial: tutState,
-      state: buildStatePayload(tutState.ledgerId, refreshedUser),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(tutState.ledgerId, refreshedUser) } : {}),
     });
   });
 

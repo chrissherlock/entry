@@ -9,6 +9,7 @@ export function createReceivablesRouter(deps) {
     requirePermission,
     getLedgerId,
     buildStatePayload,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -43,7 +44,7 @@ export function createReceivablesRouter(deps) {
       invoice,
       journalEntry,
       invoices: receivables.listInvoices(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -65,7 +66,7 @@ export function createReceivablesRouter(deps) {
     res.json({
       ...result,
       invoices: receivables.listInvoices(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -97,7 +98,7 @@ export function createReceivablesRouter(deps) {
       journalEntry,
       invoices: receivables.listInvoices(activeLedger.id),
       payments: receivables.listInvoicePayments(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -133,7 +134,7 @@ export function createReceivablesRouter(deps) {
       journalEntry,
       creditMemos: receivables.listCreditMemos(activeLedger.id),
       invoices: receivables.listInvoices(activeLedger.id),
-      state: buildStatePayload(activeLedger.id, req.user),
+      ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
     });
   });
 
@@ -167,7 +168,7 @@ export function createReceivablesRouter(deps) {
       }
       res.status(result.posted ? 201 : 200).json({
         ...result,
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );

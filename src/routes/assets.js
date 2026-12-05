@@ -8,6 +8,7 @@ export function createAssetsRouter(deps) {
     requirePermission,
     getLedgerId,
     buildStatePayload,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -59,7 +60,7 @@ export function createAssetsRouter(deps) {
       res.status(201).json({
         ...run,
         register: assets.listFixedAssets(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -90,7 +91,7 @@ export function createAssetsRouter(deps) {
       res.status(201).json({
         ...result,
         register: assets.listFixedAssets(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );
@@ -153,7 +154,7 @@ export function createAssetsRouter(deps) {
       res.status(201).json({
         ...run,
         schedulesData: assets.listAmortizationSchedules(activeLedger.id),
-        state: buildStatePayload(activeLedger.id, req.user),
+        ...(shouldIncludeState(req) ? { state: buildStatePayload(activeLedger.id, req.user) } : {}),
       });
     }
   );

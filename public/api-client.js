@@ -1,4 +1,4 @@
-/* CSRF X-Requested-With & Idempotency-Key fetch wrapper for /api/v1/ */
+/* CSRF X-Requested-With, Idempotency-Key & state opt-in wrapper for /api/v1/ */
 (() => {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const origFetch = window.fetch.bind(window);
@@ -25,6 +25,9 @@
       );
       if (!headers.has('X-Requested-With')) {
         headers.set('X-Requested-With', 'fetch');
+      }
+      if (!headers.has('X-Entry-Include')) {
+        headers.set('X-Entry-Include', 'state');
       }
       if (method === 'POST' && !headers.has('Idempotency-Key')) {
         const pathname = url.startsWith('http')

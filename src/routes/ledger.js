@@ -17,6 +17,7 @@ export function createLedgerRouter(deps) {
     LedgerError,
     DEFAULT_ACCOUNTS,
     actorHasPermission,
+    shouldIncludeState,
   } = deps;
   const router = express.Router();
 
@@ -79,7 +80,7 @@ export function createLedgerRouter(deps) {
     });
     res.status(201).json({
       ledger: created,
-      ...buildStatePayload(created.id, effectiveUser),
+      ...(shouldIncludeState(req) ? buildStatePayload(created.id, effectiveUser) : {}),
     });
   });
 
@@ -124,7 +125,7 @@ export function createLedgerRouter(deps) {
     });
     res.json({
       ...result,
-      ...buildStatePayload(undefined, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(undefined, req.user) : {}),
       allLedgers: ledger.listLedgers({ includeArchived: true }),
       ...auditListIfAllowed(req.user),
     });
@@ -157,7 +158,7 @@ export function createLedgerRouter(deps) {
     const account = ledger.createAccount(req.body ?? {}, ledgerId);
     res.status(201).json({
       account,
-      ...buildStatePayload(account.ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(account.ledgerId, req.user) : {}),
     });
   });
 
@@ -166,7 +167,7 @@ export function createLedgerRouter(deps) {
     const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId);
     res.json({
       account,
-      ...buildStatePayload(account.ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(account.ledgerId, req.user) : {}),
     });
   });
 
@@ -175,7 +176,7 @@ export function createLedgerRouter(deps) {
     const result = ledger.deleteAccount(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...buildStatePayload(ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
     });
   });
 
@@ -188,7 +189,7 @@ export function createLedgerRouter(deps) {
     const department = ledger.createDepartment(req.body ?? {}, ledgerId);
     res.status(201).json({
       department,
-      ...buildStatePayload(department.ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(department.ledgerId, req.user) : {}),
     });
   });
 
@@ -197,7 +198,7 @@ export function createLedgerRouter(deps) {
     const department = ledger.updateDepartment(req.params.id, req.body ?? {}, ledgerId);
     res.json({
       department,
-      ...buildStatePayload(department.ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(department.ledgerId, req.user) : {}),
     });
   });
 
@@ -206,7 +207,7 @@ export function createLedgerRouter(deps) {
     const result = ledger.deleteDepartment(req.params.id, ledgerId);
     res.json({
       ...result,
-      ...buildStatePayload(ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
     });
   });
 
@@ -221,21 +222,24 @@ export function createLedgerRouter(deps) {
     (req, res) => {
       const ledgerId = getLedgerId(req);
       const saved = ledger.saveOpeningBalances(req.body ?? {}, ledgerId, req.user);
-      const payload = buildStatePayload(ledgerId, req.user);
+      const activeLedger = ledger.resolveLedger(ledgerId);
 
       audit.record({
         actor: req.user,
         action: 'opening_balances.update',
         targetType: 'system',
-        targetId: payload.activeLedger.id,
-        targetLabel: payload.activeLedger.name,
+        targetId: activeLedger.id,
+        targetLabel: activeLedger.name,
         details: {
           lineCount: saved.entry?.lines?.length ?? 0,
           cleared: !saved.entry,
         },
       });
 
-      res.json(payload);
+      res.json({
+        openingBalances: saved,
+        ...(shouldIncludeState(req) ? buildStatePayload(activeLedger.id, req.user) : {}),
+      });
     }
   );
 
@@ -248,7 +252,7 @@ export function createLedgerRouter(deps) {
     const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user);
     res.status(201).json({
       entry,
-      ...buildStatePayload(ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
     });
   });
 
@@ -261,7 +265,7 @@ export function createLedgerRouter(deps) {
       const entry = ledger.createItemizedExpense(req.body ?? {}, ledgerId, req.user);
       res.status(201).json({
         entry,
-        ...buildStatePayload(ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(ledgerId, req.user) : {}),
       });
     }
   );
@@ -278,7 +282,7 @@ export function createLedgerRouter(deps) {
         ledgerId,
         req.user
       );
-      const payload = buildStatePayload(ledgerId, req.user);
+      const activeLedger = ledger.resolveLedger(ledgerId);
 
       audit.record({
         actor: req.user,
@@ -287,8 +291,8 @@ export function createLedgerRouter(deps) {
         targetId: originalEntry.id,
         targetLabel: `#${originalEntry.id} ${originalEntry.description}`,
         details: {
-          ledgerId: payload.activeLedger.id,
-          ledgerName: payload.activeLedger.name,
+          ledgerId: activeLedger.id,
+          ledgerName: activeLedger.name,
           originalEntryId: originalEntry.id,
           reversalEntryId: reversalEntry.id,
           amountCents: originalEntry.totalDebitCents,
@@ -299,7 +303,7 @@ export function createLedgerRouter(deps) {
       res.status(201).json({
         originalEntry,
         reversalEntry,
-        ...payload,
+        ...(shouldIncludeState(req) ? buildStatePayload(activeLedger.id, req.user) : {}),
       });
     }
   );
@@ -367,7 +371,7 @@ export function createLedgerRouter(deps) {
 
       res.status(201).json({
         attachment,
-        ...buildStatePayload(attachment.ledgerId, req.user),
+        ...(shouldIncludeState(req) ? buildStatePayload(attachment.ledgerId, req.user) : {}),
       });
     }
   );
@@ -412,7 +416,7 @@ export function createLedgerRouter(deps) {
     });
     res.json({
       ...deleted,
-      ...buildStatePayload(deleted.ledgerId, req.user),
+      ...(shouldIncludeState(req) ? buildStatePayload(deleted.ledgerId, req.user) : {}),
     });
   });
 
