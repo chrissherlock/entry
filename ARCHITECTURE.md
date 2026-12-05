@@ -1,0 +1,55 @@
+# Entry Architecture
+
+Entry is an API-first, double-entry bookkeeping and accounting application built with Node.js (ESM), Express, SQLite, and a zero-build vanilla JavaScript frontend.
+
+## 1. System Overview
+
+| Layer | Responsibility | Key Paths |
+|---|---|---|
+| **HTTP & Middleware** | Proxy hygiene, security headers, rate limiting, auth/token resolution, idempotency | `src/app.js`, `src/middleware/` |
+| **Domain Routers** | RESTful `/api/v1/` endpoints grouped by accounting domain | `src/routes/*.js` |
+| **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/ledger.js`, `src/auth.js`, `src/rbac.js`, `src/tokens.js` |
+| **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/db.js`, `src/catalog.js` |
+| **Frontend UI** | Accessible (WCAG 2.2 AAA) SPA, API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |
+| **Tests** | Native `node:test` integration, accounting invariant, and hardening suites | `test/*.test.js` |
+
+## 2. Database Modes: Single-DB vs. Multi-DB Catalog
+
+Entry supports two runtime storage topologies behind a unified context middleware in `src/app.js`:
+
+1. **Single-DB Mode:** `createApp(db, options)` binds directly to one SQLite database instance (used by standalone deployments and unit/integration tests).
+2. **Database-Per-System Catalog Mode:** `createApp(catalog, options)` isolates each bookkeeping system into its own SQLite file and attachment directory. The catalog manages system lifecycle, DEV/TEST/PROD environments, signed change packages, and `.zip` backup/restore round-trips.
+
+### Savepoint-Aware Transactions
+All multi-step database mutations use the shared `runInTransaction(db, fn)` helper backed by `db._txDepth`. Top-level calls open a SQLite transaction; nested calls automatically use `SAVEPOINT` / `RELEASE` / `ROLLBACK TO` so idempotency persistence and domain writes compose atomically without conflicting `BEGIN` statements.
+
+## 3. HTTP Request Pipeline (`src/app.js`)
+
+Requests to `/api/v1/` pass through the middleware stack in strict order:
+
+1. **Proxy Hygiene:** `x-powered-by` is disabled and `trust proxy` defaults to `false` (configurable only via `options.trustProxy` or `ENTRY_TRUST_PROXY`). `isHttpsRequest(req)` derives transport security from `req.secure`.
+2. **Security Headers (`src/middleware/security-headers.js`):** Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, Content Security Policy, and `Strict-Transport-Security` (only when `req.secure` is true).
+3. **Sliding-Window Rate Limiting (`src/middleware/rate-limit.js`):** Enforces tiered limits for authentication routes, `/api/v1` reads, and `/api/v1` writes, emitting `RateLimit-*` and `Retry-After` headers.
+4. **Authentication & Context Resolution:** Accepts either an HTTP-only session cookie (with `X-Requested-With` CSRF protection) or an `Authorization: Bearer <token>` service token verified with `crypto.timingSafeEqual`.
+5. **Idempotency (`src/middleware/idempotency.js`):** Implements `draft-ietf-httpapi-idempotency-key-header` for mutating requests. Replays identical `(actor, method, path, key, bodyHash)` requests with `Idempotent-Replayed: true`, rejects payload mismatches with `422`, rejects malformed/overlong keys with `400`, and never caches `5xx` responses.
+6. **Domain Routers (`src/routes/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `accounts`, `budgets`, `periods`, `reconciliations`, `tax`, `tokens`, `auth`, etc.).
+
+## 4. API-First Response Contract
+
+* **Compact by Default:** Mutating `/api/v1/` endpoints return only the directly affected resource(s) (e.g., `{ entry }`, `{ account }`, `{ ledger }`).
+* **Opt-In Full State:** Clients that need a refreshed ledger snapshot pass `?include=state` or `X-Entry-Include: state`.
+* **Consistent Nested Envelope:** Full ledger state is always nested under a top-level `state` key (`{ ...resource, state: buildStatePayload(...) }`) rather than spread onto the root object.
+
+## 5. Accounting & Security Invariants
+
+* **Integer Cents:** All monetary amounts are stored and calculated as integer cents; floating-point arithmetic is never used for balances or journal lines.
+* **Immutable Posted Entries:** Posted journal entries cannot be hard-deleted or silently edited. Corrections are recorded via immutable reversing entries (`voidJournalEntry`).
+* **Period Locks & Fiscal Close:** Backdated mutations into locked or closed periods are rejected at the domain layer.
+* **RBAC & Dual-Duty Separation of Duties:** Administrative duties (user/system administration) and operational duties (posting entries, managing ledgers) are separated. Dual-duty accounts hold distinct passwords and duty-scoped sessions, and the audit trail permanently records `actorDuty` and `actorRole`.
+* **Scoped Service Tokens:** Tokens are stored as one-way hashes, bound to an explicit subset of the minting user's permissions, and can be revoked immediately.
+
+## 6. Frontend Architecture (`public/`)
+
+* **`public/api-client.js`:** Wraps `window.fetch` to attach CSRF headers (`X-Requested-With`), `X-Entry-Include: state` for UI mutations, and automatic `Idempotency-Key` headers.
+* **`public/app.js`:** Coordinates global UI state via `applyStateFromResponse(data)` (`data?.state ?? data`) and delegates domain workflows to modular controllers (`budgets.js`, `reconcile.js`, `recurring.js`, `tax.js`, `tokens-ui.js`, `settings.js`, etc.).
+* **Accessibility:** UI components maintain WCAG 2.2 Level AAA contrast (`>= 7:1` in Light and Dark themes), `44px` minimum interactive targets, keyboard navigation, and skip links.
