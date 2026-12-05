@@ -18,6 +18,7 @@ import {
   RETAINED_EARNINGS_CODE,
   seedDefaultAccounts,
   utcNowIso,
+  runInTransaction,
 } from './db.js';
 import { actorHasPermission } from './permissions.js';
 
@@ -224,39 +225,6 @@ export function validateDate(dateStr) {
   throw new LedgerError('Date must be in YYYY-MM-DD or ISO-8601 UTC format.');
 }
 
-function runInTransaction(db, fn) {
-  const depth = db._txDepth || 0;
-  const spName = `sp_ldg_${depth}_${Math.random().toString(36).slice(2, 8)}`;
-  if (depth > 0) {
-    db.exec(`SAVEPOINT ${spName};`);
-  } else {
-    db.exec('BEGIN IMMEDIATE;');
-  }
-  db._txDepth = depth + 1;
-  try {
-    const result = fn();
-    if (depth > 0) {
-      db.exec(`RELEASE SAVEPOINT ${spName};`);
-    } else {
-      db.exec('COMMIT;');
-    }
-    return result;
-  } catch (err) {
-    try {
-      if (depth > 0) {
-        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
-        db.exec(`RELEASE SAVEPOINT ${spName};`);
-      } else {
-        db.exec('ROLLBACK;');
-      }
-    } catch {
-      // ignore
-    }
-    throw err;
-  } finally {
-    db._txDepth = Math.max(0, (db._txDepth || 1) - 1);
-  }
-}
 
 function mapCreatedBy(row) {
   const id =

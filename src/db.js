@@ -20,6 +20,43 @@ export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const DEFAULT_TIMEZONE = 'UTC';
 
+export function runInTransaction(db, fn) {
+  if (!db || typeof db.exec !== 'function') {
+    throw new Error('A valid database connection is required for runInTransaction.');
+  }
+  const depth = Number(db._txDepth || 0);
+  const spName = `sp_tx_${depth}`;
+  if (depth === 0) {
+    db.exec('BEGIN IMMEDIATE;');
+  } else {
+    db.exec(`SAVEPOINT ${spName};`);
+  }
+  db._txDepth = depth + 1;
+  try {
+    const result = fn();
+    db._txDepth = depth;
+    if (depth === 0) {
+      db.exec('COMMIT;');
+    } else {
+      db.exec(`RELEASE SAVEPOINT ${spName};`);
+    }
+    return result;
+  } catch (err) {
+    db._txDepth = depth;
+    try {
+      if (depth === 0) {
+        db.exec('ROLLBACK;');
+      } else {
+        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
+        db.exec(`RELEASE SAVEPOINT ${spName};`);
+      }
+    } catch {
+      // Preserve the original error if rollback/release fails.
+    }
+    throw err;
+  }
+}
+
 export function utcNowIso() {
   return new Date().toISOString();
 }
@@ -1166,6 +1203,21 @@ function ensureAuthTables(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
+
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      idempotency_key TEXT NOT NULL,
+      scope_actor TEXT NOT NULL,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      status_code INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      PRIMARY KEY (scope_actor, method, path, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires ON idempotency_keys(expires_at);
+
 
 
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);

@@ -1,4 +1,4 @@
-import { normalizeUtcTimestamp, utcNowIso } from './db.js';
+import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { actorHasPermission } from './permissions.js';
 
@@ -37,39 +37,6 @@ function formatCentsToDecimal(cents) {
   return (cents / 100).toFixed(2);
 }
 
-function runAtomic(db, fn) {
-  const depth = db._txDepth || 0;
-  const spName = `sp_ent_${depth}_${Math.random().toString(36).slice(2, 8)}`;
-  if (depth > 0) {
-    db.exec(`SAVEPOINT ${spName};`);
-  } else {
-    db.exec('BEGIN IMMEDIATE;');
-  }
-  db._txDepth = depth + 1;
-  try {
-    const result = fn();
-    if (depth > 0) {
-      db.exec(`RELEASE SAVEPOINT ${spName};`);
-    } else {
-      db.exec('COMMIT;');
-    }
-    return result;
-  } catch (err) {
-    try {
-      if (depth > 0) {
-        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
-        db.exec(`RELEASE SAVEPOINT ${spName};`);
-      } else {
-        db.exec('ROLLBACK;');
-      }
-    } catch {
-      // ignore rollback errors
-    }
-    throw err;
-  } finally {
-    db._txDepth = Math.max(0, (db._txDepth || 1) - 1);
-  }
-}
 
 function splitCsvRow(line) {
   const fields = [];
@@ -396,7 +363,7 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
 
     assertCanApprove(req, actor);
 
-    return runAtomic(db, () => {
+    return runInTransaction(db, () => {
       const nowIso = utcNowIso();
       let postedEntityId = null;
       let postedEntry = null;
@@ -666,7 +633,7 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       throw new LedgerError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
     }
 
-    return runAtomic(db, () => {
+    return runInTransaction(db, () => {
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validDate,
@@ -782,7 +749,7 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       throw new LedgerError('Computed COGS is $0.00; record inventory purchases first.', 400);
     }
 
-    return runAtomic(db, () => {
+    return runInTransaction(db, () => {
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validDate,
@@ -895,7 +862,7 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       ];
     }
 
-    return runAtomic(db, () => {
+    return runInTransaction(db, () => {
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validDate,
@@ -1164,7 +1131,7 @@ export function createEnterprise(db, ledger, payables = null, receivables = null
       });
     }
 
-    return runAtomic(db, () => {
+    return runInTransaction(db, () => {
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validPayDate,

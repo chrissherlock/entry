@@ -1,22 +1,7 @@
-import { normalizeUtcTimestamp, utcNowIso } from './db.js';
+import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { actorHasPermission } from './permissions.js';
 
-function runInTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    const result = fn();
-    db.exec('COMMIT;');
-    return result;
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK;');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
-}
 
 function startOfDayIso(dateStr) {
   const iso = validateDate(dateStr);

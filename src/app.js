@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApiV1Router } from './routes/index.js';
+import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
@@ -580,7 +581,21 @@ export function createApp(dbOrCatalog) {
     MAZO_FISCAL_YEAR_END,
   };
 
-  app.use('/api/v1', createApiV1Router(apiV1Deps));
+  const enforceIdempotency = createIdempotencyMiddleware({
+    resolveDb(req) {
+      return req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog);
+    },
+    resolveActor(req) {
+      if (req.user) return req.user;
+      if (!isMultiDb) {
+        const token = getSessionToken(req);
+        if (token) return auth.getSessionUser(token);
+      }
+      return null;
+    },
+  });
+
+  app.use('/api/v1', enforceIdempotency, createApiV1Router(apiV1Deps));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({
