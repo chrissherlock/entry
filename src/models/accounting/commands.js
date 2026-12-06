@@ -78,6 +78,7 @@ function ensureCommandLogTable(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
       command_type TEXT NOT NULL,
+      correlation_id TEXT NOT NULL DEFAULT '',
       source_system TEXT NOT NULL DEFAULT '',
       external_reference TEXT NOT NULL DEFAULT '',
       resource_type TEXT NOT NULL DEFAULT '',
@@ -90,6 +91,10 @@ function ensureCommandLogTable(db) {
     CREATE INDEX IF NOT EXISTS idx_acc_cmd_ledger_source
       ON accounting_command_log(ledger_id, source_system, external_reference);
   `);
+  const cols = new Set(db.prepare('PRAGMA table_info(accounting_command_log)').all().map((c) => c.name));
+  if (!cols.has('correlation_id')) {
+    db.exec("ALTER TABLE accounting_command_log ADD COLUMN correlation_id TEXT NOT NULL DEFAULT '';");
+  }
 }
 
 function assertNoArbitraryPostingLines(commandType, payload) {
@@ -326,13 +331,14 @@ export function createAccountingCommands(
       const info = db
         .prepare(
           `INSERT INTO accounting_command_log (
-            ledger_id, command_type, source_system, external_reference,
+            ledger_id, command_type, correlation_id, source_system, external_reference,
             resource_type, resource_id, journal_entry_id, actor_username, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?)`
         )
         .run(
           activeLedger.id,
           cleanType,
+          String(actor.requestId || '').slice(0, 80),
           cleanSource,
           cleanExtRef,
           resourceType,

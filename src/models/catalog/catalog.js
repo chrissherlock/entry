@@ -61,6 +61,7 @@ import { createTutorial } from '../tutorials/tutorial.js';
 import { createAccountingCommands } from '../accounting/commands.js';
 import { createIntegrationIdentities } from '../integrations/identities.js';
 import { createOutbox } from '../integrations/outbox.js';
+import { createIntegrationObservability } from '../integrations/observability.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -349,6 +350,7 @@ export function buildSystemContext(db) {
     outbox,
   });
   const integrationIdentities = createIntegrationIdentities(db, { auth });
+  const integrationObservability = createIntegrationObservability(db, { ledger });
   return {
     db,
     ledger,
@@ -373,6 +375,7 @@ export function buildSystemContext(db) {
     outbox,
     accountingCommands,
     integrationIdentities,
+    integrationObservability,
   };
 }
 

@@ -4,8 +4,28 @@
  */
 
 export function createIntegrationsRouter(deps) {
-  const { express, outbox, requireAuth, requirePermission, getLedgerId } = deps;
+  const { express, outbox, integrationObservability, requireAuth, requirePermission, getLedgerId } = deps;
   const router = express.Router();
+
+  router.get('/integrations/trace', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const trace = integrationObservability.trace(getLedgerId(req), {
+      correlationId: req.query.correlationId || '',
+      externalReference: req.query.externalReference || '',
+      sourceSystem: req.query.sourceSystem || '',
+      journalEntryId: req.query.journalEntryId || null,
+    });
+    res.json(trace);
+  });
+
+  router.post('/integrations/reconcile', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const result = integrationObservability.reconcileExternalReferences(getLedgerId(req), req.body ?? {});
+    res.json(result);
+  });
+
+  router.get('/integrations/metrics', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const metrics = integrationObservability.getMetrics(getLedgerId(req));
+    res.json(metrics);
+  });
 
   router.get('/webhooks/subscriptions', requireAuth, requirePermission('tokens.manage'), (req, res) => {
     res.json({ subscriptions: outbox.listSubscriptions(getLedgerId(req)) });

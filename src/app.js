@@ -137,6 +137,7 @@ export function createApp(dbOrCatalog, options = {}) {
   const accountingCommands = makeCtxProxy('accountingCommands');
   const integrationIdentities = makeCtxProxy('integrationIdentities');
   const outbox = makeCtxProxy('outbox');
+  const integrationObservability = makeCtxProxy('integrationObservability');
 
   const defaultJsonParser = express.json();
   const logoJsonParser = express.json({ limit: '1mb' });
@@ -595,6 +596,7 @@ export function createApp(dbOrCatalog, options = {}) {
     accountingCommands,
     integrationIdentities,
     outbox,
+    integrationObservability,
     requireAuth,
     requireCatalogAuth,
     requirePermission,
