@@ -4,8 +4,35 @@
  */
 
 export function createIntegrationsRouter(deps) {
-  const { express, outbox, integrationObservability, requireAuth, requirePermission, getLedgerId } = deps;
+  const {
+    express,
+    outbox,
+    integrationObservability,
+    moduleRegistry,
+    requireAuth,
+    requirePermission,
+    getLedgerId,
+  } = deps;
   const router = express.Router();
+
+  router.get('/modules', requireAuth, (req, res) => {
+    res.json({ modules: moduleRegistry.listModules(getLedgerId(req)) });
+  });
+
+  router.post('/modules', requireAuth, requirePermission('settings.system'), (req, res) => {
+    const mod = moduleRegistry.registerModule(req.body ?? {}, getLedgerId(req), req.user);
+    res.status(201).json({ module: mod });
+  });
+
+  router.patch('/modules/:moduleKey/status', requireAuth, requirePermission('settings.system'), (req, res) => {
+    const mod = moduleRegistry.setModuleStatus(
+      req.params.moduleKey,
+      req.body?.status,
+      getLedgerId(req),
+      req.user
+    );
+    res.json({ module: mod });
+  });
 
   router.get('/integrations/trace', requireAuth, requirePermission('audit.view'), (req, res) => {
     const trace = integrationObservability.trace(getLedgerId(req), {
