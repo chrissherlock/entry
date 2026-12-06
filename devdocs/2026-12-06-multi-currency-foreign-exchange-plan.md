@@ -30,13 +30,13 @@ $$\text{baseMinor} = \text{roundHalfEven}\!\left(\frac{\text{txnMinor} \times \t
 * **Example:** Converting `10,000 JPY` (`txnDecimals = 0`) at `0.0105 AUD/JPY` (`rateNanos = 10_500_000`) into `AUD` (`baseDecimals = 2`) yields exactly `10500` (`AUD 105.00`) deterministically across architectures.
 * **Balancing Invariant:** `SUM(base_debit_minor) === SUM(base_credit_minor)` **must always hold** on every journal entry. If line-by-line conversion of a multi-line foreign document produces a 1–2 minor-unit rounding residual, post it explicitly to an **FX Rounding / Gain-Loss** line rather than relaxing the balance check.
 
-### First-Class `Money` Primitives (`src/models/ledger/accounting-helpers.js`)
+### First-Class `Money` Primitives (`src/models/ledger/money.js`, re-exported via `accounting-helpers.js`)
 
-Replace 2-decimal `parsePositiveCents` / `formatCentsToDecimal` with currency-aware primitives backed by `currencies.minor_units`:
+Supplement and replace 2-decimal `parsePositiveCents` / `formatCentsToDecimal` with currency-aware primitives backed by `currencies.minor_units`:
 
-* `parseAmountToMinor(value, currency, label)` / `parsePositiveMinor(...)` / `parseNonNegativeMinor(...)`
-* `formatMinorAmount(minor, currency)`
-* `money(minor, currency)`, `addMoney(a, b)`, `subtractMoney(a, b)`, and `assertSameCurrency(a, b)` — prevents accidentally summing an `AUD` integer with a `USD` integer.
+* `parseAmountToMinorUnits(value, currency, label)` / `parsePositiveMinor(...)` / `parseNonNegativeMinor(...)` for decimal inputs, plus `assertPositiveMinorInt(...)` / `assertNonNegativeMinorInt(...)` for already-scaled integers
+* `formatMinorUnits(minor, currency)`
+* `createMoney(minor, currency)`, `addMoney(a, b)`, `subtractMoney(a, b)`, `negateMoney(money)`, `sumMoney(items, currency)`, and `assertSameCurrency(a, b)` — prevents accidentally summing an `AUD` integer with a `USD` integer.
 
 ### End-to-End Lifecycle Example (AUD Ledger, USD Invoice)
 
@@ -117,14 +117,14 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 
 Execute in five focused phases so the codebase and `npm test` remain coherent at each milestone:
 
-### Phase 1: Currency Registry, `Money` Helpers & FX Rate Engine
-* **Schema (`src/models/ledger/db.js`):** Add `currencies` (seeded with major ISO-4217 currencies) and `exchange_rates`; rename `ledgers.currency` → `ledgers.base_currency` (FK to `currencies(code)`). Seed default FX accounts per ledger (**Realized FX Gain**, **Realized FX Loss**, **Unrealized FX Gain**, **Unrealized FX Loss**, and AR/AP/Bank FX Revaluation contra-accounts).
-* **Helpers (`src/models/ledger/accounting-helpers.js`):** Replace `*_cents` helpers with currency-aware `*_minor` and `Money` helpers.
-* **FX Model (`src/models/finance/fx.js`):** Implement `convertToBaseMinor()`, `recordExchangeRate()`, and `lookupExchangeRate()` (exact date match, configurable fallback to latest prior spot rate, and inverse-rate derivation).
-* **Permissions & Routes:** Add `fx.rates.manage` and `fx.revalue` to `src/models/auth/permissions.js`, and expose CRUD/CSV import routes in `src/controllers/fx.js`.
+### Phase 1: Currency Registry, `Money` Helpers & FX Rate Engine *(Implemented)*
+* **Schema (`src/models/finance/fx-schema.js`, `src/models/ledger/db.js`):** Add `currencies` (seeded with 29 ISO-4217 currencies) and `exchange_rates`, wired via `ensureFxSchema(db)` in `createDatabase()`. Seed default FX Gain/Loss accounts per ledger (**Realized FX Gain**, **Realized FX Loss**, **Unrealized FX Gain**, **Unrealized FX Loss**) via `seedDefaultFxAccounts()`.
+* **Helpers (`src/models/ledger/money.js`, `src/models/ledger/accounting-helpers.js`):** Add currency-aware minor-unit helpers (`parseAmountToMinorUnits`, `parsePositiveMinor`, `parseNonNegativeMinor`, `assertPositiveMinorInt`, `assertNonNegativeMinorInt`, `formatMinorUnits`) and `Money` helpers (`createMoney`, `addMoney`, `subtractMoney`, `negateMoney`, `sumMoney`, `assertSameCurrency`), re-exported alongside `*_cents` helpers until Phase 2's rename.
+* **FX Model (`src/models/finance/fx.js`):** Implement `convertForeignToBaseMinor()`, `convertBaseToForeignMinor()`, `recordExchangeRate()`, `importExchangeRatesCsv()`, `lookupExchangeRate()` (exact date match, configurable fallback to latest prior spot rate, and inverse-rate derivation), and `convertAmount()`.
+* **Permissions & Routes:** Add `fx.rates.manage` and `fx.revalue` to `src/models/auth/permissions.js` (including predefined finance/bookkeeping roles), and expose authenticated CRUD/CSV import/lookup/convert routes in `src/controllers/fx.js`.
 
 ### Phase 2: Flag-Day `*_minor` Refactor of Core Ledger & Integrity
-* **Schema & Core GL (`db.js`, `ledger.js`):** Switch `journal_entries` and `journal_lines` to `currency_code`, `fx_rate_nanos`, `txn_*_minor`, and `base_*_minor`. Update `createJournalEntry()` to enforce account currency locks and auto-convert foreign lines using `convertToBaseMinor()`, and update `voidJournalEntry()` to mirror both `txn_*_minor` and `base_*_minor`.
+* **Schema & Core GL (`db.js`, `ledger.js`):** Rename `ledgers.currency` → `ledgers.base_currency` (FK to `currencies(code)`), switch `journal_entries` and `journal_lines` to `currency_code`, `fx_rate_nanos`, `txn_*_minor`, and `base_*_minor`. Update `createJournalEntry()` to enforce account currency locks and auto-convert foreign lines using `convertForeignToBaseMinor()`, and update `voidJournalEntry()` to mirror both `txn_*_minor` and `base_*_minor`.
 * **Integrity (`src/models/ledger/accounting-integrity.js`):** Update balance checks to `SUM(base_debit_minor) === SUM(base_credit_minor)`, verify `fx_rate_nanos === 1_000_000_000` whenever `currency_code === ledger.base_currency`, verify locked-currency accounts only contain matching lines, and verify single-foreign-currency standard entries balance in `txn_*_minor` as well.
 * **Downstream `*_minor` Rename:** Update `reports.js`, `budgets.js`, `assets.js`, `inventory.js`, `payroll.js`, `approvals.js`, `recurring.js`, and `tutorials/` to read/write `base_*_minor` (and `txn_*_minor` where applicable) and update existing tests.
 
@@ -144,7 +144,7 @@ Execute in five focused phases so the codebase and `npm test` remain coherent at
 ### Phase 5: Period-End Unrealized Revaluation, Reports & Controls
 * **Revaluation Engine (`src/models/finance/fx.js`):**
   * Implement `previewMonetaryRevaluation(ledgerId, periodEndDate)` (dry run) and `revalueMonetaryBalances(ledgerId, periodEndDate, actor)` covering open foreign AR/AP and foreign-currency Bank/Cash accounts (`fx_revaluation_mode IN ('balance', 'subledger')`).
-  * Post one grouped `adjusting` entry (`fx_kind = 'unrealized_revaluation'`) to the valuation contra-accounts and Unrealized FX Gain/Loss, and schedule its **Day-1 next-period auto-reversal** through `src/models/ledger/recurring.js`.
+  * Seed AR/AP/Bank FX Revaluation valuation contra-accounts and post one grouped `adjusting` entry (`fx_kind = 'unrealized_revaluation'`) against Unrealized FX Gain/Loss, and schedule its **Day-1 next-period auto-reversal** through `src/models/ledger/recurring.js`.
 * **Period Close, Reports & Governance (`periods.js`, `reports.js`, `approvals.js`, `change-packages.js`):**
   * Add a period-end checklist item in `periods.js` verifying `period_end` rates and revaluation status whenever open foreign monetary balances exist.
   * Update `reports.js` to place Realized/Unrealized FX Gain/Loss under Other Income / Other Expense on multi-step P&L, add the FX cash-effect line to Indirect Cash Flow, and add an **FX Exposure & Open Foreign Balances** report.

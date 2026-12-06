@@ -10,7 +10,7 @@ This roadmap catalogs the capabilities that separate Entry's current SMB account
 
 - [ ] **Foreign Currency Accounts & Transactions**
   - [ ] Support per-account currency overrides (e.g., USD, EUR, GBP, NZD bank accounts, AR, and AP) alongside the ledger's base functional currency.
-  - [ ] Store both transaction-currency amounts (`foreignAmountCents`, `currencyCode`, `exchangeRateMicros`) and base-currency equivalents (`debitCents` / `creditCents`) on journal lines.
+  - [ ] Store both transaction-currency amounts (`txn_debit_minor` / `txn_credit_minor`, `currency_code`, `fx_rate_nanos`) and base-currency equivalents (`base_debit_minor` / `base_credit_minor`) on journal lines.
 - [ ] **Exchange Rate Management**
   - [x] Add an `exchange_rates` table storing historical daily spot rates, period-end closing rates, and period-average rates.
   - [ ] Support manual rate overrides per invoice, bill, or journal entry, plus optional automated rate sync.

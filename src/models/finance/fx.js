@@ -766,13 +766,14 @@ export function createFx(db, ledger) {
     const quoteCurr = getCurrency(quoteCode);
     const baseCurr = getCurrency(baseCode);
 
-    const sourceMinor =
-      amountMinor !== undefined && amountMinor !== null
-        ? Number(amountMinor)
-        : parseAmountToMinorUnits(amount, quoteCurr.minorUnits, 'Amount');
-
-    if (!Number.isInteger(sourceMinor)) {
-      throw new LedgerError('amountMinor must be an integer.', 400);
+    let sourceMinor;
+    if (amountMinor !== undefined && amountMinor !== null) {
+      if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor)) {
+        throw new LedgerError('amountMinor must be a safe integer.', 400);
+      }
+      sourceMinor = amountMinor;
+    } else {
+      sourceMinor = parseAmountToMinorUnits(amount, quoteCurr.minorUnits, 'Amount');
     }
 
     let rateNanos;
