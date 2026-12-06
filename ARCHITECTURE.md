@@ -33,6 +33,10 @@ Entry supports two runtime storage topologies behind a unified context middlewar
 1. **Single-DB Mode:** `createApp(db, options)` binds directly to one SQLite database instance (used by standalone deployments and unit/integration tests).
 2. **Database-Per-System Catalog Mode:** `createApp(catalog, options)` isolates each bookkeeping system into its own SQLite file and attachment directory. The catalog manages system lifecycle, DEV/TEST/PROD environments, signed change packages, and `.zip` backup/restore round-trips.
 
+### Liveness & Multi-DB Readiness (`/livez`, `/readyz`)
+- `GET /livez` returns HTTP `200` (`status: "live"`) to verify the Node.js process is responsive without probing storage.
+- `GET /readyz` verifies SQLite availability (`SELECT 1`). In multi-DB catalog mode, if the catalog DB is unavailable it returns `503` (`status: "unready"`). If an isolated system DB is unavailable while the catalog is healthy, `/readyz` returns `200` (`status: "degraded"`) with `checks.systems.degradedSlugs` (bounded to 25 active systems, never leaking filesystem paths) so one damaged tenant does not take unrelated healthy systems offline. Probing a specific tenant via `GET /readyz?system=<slug>` returns `503` if that system is unavailable.
+
 ### Savepoint-Aware Transactions
 All multi-step database mutations use the shared `runInTransaction(db, fn)` helper backed by `db._txDepth`. Top-level calls open a SQLite transaction; nested calls automatically use `SAVEPOINT` / `RELEASE` / `ROLLBACK TO` so idempotency persistence and domain writes compose atomically without conflicting `BEGIN` statements.
 

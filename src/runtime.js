@@ -79,44 +79,122 @@ export function validateRuntimeConfig(env = process.env) {
   };
 }
 
-export function evaluateReadiness({ db = null, catalog = null } = {}) {
+export function evaluateReadiness({
+  db = null,
+  catalog = null,
+  systemSlug = '',
+  maxSystemsToProbe = 25,
+} = {}) {
   const checks = {};
   let ok = true;
+  let status = 'ready';
 
   if (db) {
     try {
       const row = db.prepare('SELECT 1 AS ok').get();
-      checks.database = row?.ok === 1 ? 'ok' : 'degraded';
-      if (checks.database !== 'ok') ok = false;
+      checks.database = row?.ok === 1 ? 'ok' : 'unavailable';
+      if (checks.database !== 'ok') {
+        ok = false;
+        status = 'unready';
+      }
     } catch {
       checks.database = 'unavailable';
       ok = false;
+      status = 'unready';
     }
   }
 
   if (catalog?.catalogDb) {
     try {
       const row = catalog.catalogDb.prepare('SELECT 1 AS ok').get();
-      checks.catalog = row?.ok === 1 ? 'ok' : 'degraded';
-      if (checks.catalog !== 'ok') ok = false;
+      checks.catalog = row?.ok === 1 ? 'ok' : 'unavailable';
+      if (checks.catalog !== 'ok') {
+        ok = false;
+        status = 'unready';
+      }
     } catch {
       checks.catalog = 'unavailable';
       ok = false;
+      status = 'unready';
+    }
+
+    if (checks.catalog === 'ok' && typeof catalog.listSystems === 'function') {
+      const targetSlug = String(systemSlug || '').trim();
+      const probeSystem = (slug) => {
+        try {
+          const ctx = catalog.getSystemContext(slug);
+          const row = ctx?.db?.prepare('SELECT 1 AS ok').get();
+          return row?.ok === 1 ? 'ok' : 'unavailable';
+        } catch {
+          return 'unavailable';
+        }
+      };
+
+      if (targetSlug) {
+        const sys = catalog.getSystemBySlug?.(targetSlug);
+        if (!sys || sys.isArchived) {
+          checks.system = { slug: targetSlug, status: 'not_found' };
+          ok = false;
+          status = 'unready';
+        } else {
+          const sysStatus = probeSystem(sys.slug);
+          checks.system = { slug: sys.slug, status: sysStatus };
+          if (sysStatus !== 'ok') {
+            ok = false;
+            status = 'unready';
+          }
+        }
+      } else {
+        const activeSystems = catalog.listSystems({ includeArchived: false });
+        const bounded = activeSystems.slice(0, Math.max(1, Number(maxSystemsToProbe) || 25));
+        const degradedSlugs = [];
+        let healthy = 0;
+        for (const sys of bounded) {
+          if (probeSystem(sys.slug) === 'ok') {
+            healthy += 1;
+          } else {
+            degradedSlugs.push(sys.slug);
+          }
+        }
+        checks.systems = {
+          total: activeSystems.length,
+          checked: bounded.length,
+          healthy,
+          degraded: degradedSlugs.length,
+          degradedSlugs,
+        };
+        if (degradedSlugs.length > 0) {
+          status = 'degraded';
+        }
+      }
     }
   }
 
   return {
     ok,
-    status: ok ? 'ready' : 'degraded',
+    status,
     uptimeSeconds: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
     checks,
   };
 }
 
-export function buildReadinessMiddleware({ db = null, catalog = null } = {}) {
-  return function serveReadiness(_req, res) {
-    const report = evaluateReadiness({ db, catalog });
+export function buildLivenessMiddleware() {
+  return function serveLiveness(_req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      status: 'live',
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  };
+}
+
+export function buildReadinessMiddleware({ db = null, catalog = null, maxSystemsToProbe = 25 } = {}) {
+  return function serveReadiness(req, res) {
+    const systemSlug = typeof req?.query?.system === 'string' ? req.query.system.trim() : '';
+    const report = evaluateReadiness({ db, catalog, systemSlug, maxSystemsToProbe });
     res.setHeader('Cache-Control', 'no-store');
     res.status(report.ok ? 200 : 503).json(report);
   };

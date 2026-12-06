@@ -42,7 +42,7 @@ import { actorHasPermission } from './models/auth/permissions.js';
 import { extractTextFromReceiptBuffer } from './models/ocr/ocr.js';
 import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
 import { buildSystemContext } from './models/catalog/catalog.js';
-import { buildReadinessMiddleware } from './runtime.js';
+import { buildLivenessMiddleware, buildReadinessMiddleware } from './runtime.js';
 import {
   getTutorialCurriculumById,
   listAvailableTutorials,
@@ -87,6 +87,8 @@ export function createApp(dbOrCatalog, options = {}) {
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
   const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
+
+  app.get('/livez', buildLivenessMiddleware());
 
   app.get(
     '/readyz',
