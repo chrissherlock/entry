@@ -901,9 +901,9 @@ select:disabled {
   max-width: 100%;
 }
 
-.user-menu > .btn,
-.user-menu > .icon-btn,
-.user-menu .user-profile-link {
+.topbar-controls .btn,
+.topbar-controls .icon-btn,
+.topbar-controls .user-profile-link {
   height: 44px;
   box-sizing: border-box;
 }
