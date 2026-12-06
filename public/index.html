@@ -2203,32 +2203,63 @@
       <!-- TAB 7: Operations (Periods, Fixed Assets, Controls/Inventory/Payroll) -->
       <section id="panel-operations" class="panel hidden" role="tabpanel">
         <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>Business Operations &amp; Period Controls</h2>
-              <p class="muted">
-                Manage monthly fiscal periods, fixed asset depreciation, prepaid schedules, and optional business modules.
-              </p>
+          <div class="card-header ops-header-stack">
+            <div class="ops-header-top">
+              <div>
+                <h2>Operations &amp; Accounting Workflows</h2>
+                <p class="muted">
+                  Cohesive workflows grouped by domain: Period &amp; Governance, Business Modules, and Personal Finance.
+                </p>
+              </div>
+              <div class="segmented ops-context-filter" role="group" aria-label="Filter operations workflows by context">
+                <button type="button" class="seg-btn active" data-ops-context="all">All Workflows</button>
+                <button type="button" class="seg-btn" data-ops-context="business">Business / SMB</button>
+                <button type="button" class="seg-btn" data-ops-context="personal">Personal Finance</button>
+              </div>
             </div>
-            <div class="segmented" role="tablist" aria-label="Operations tools">
-              <button type="button" class="seg-btn active" data-ops-subtab="periods" id="open-period-btn">
-                Fiscal Periods &amp; Close
-              </button>
-              <button type="button" class="seg-btn" data-ops-subtab="assets" id="open-assets-btn">
-                Fixed Assets &amp; Schedules
-              </button>
-              <button type="button" class="seg-btn" data-ops-subtab="enterprise" id="open-enterprise-btn">
-                Controls, Inventory &amp; Payroll
-              </button>
-              <button type="button" class="seg-btn" data-ops-subtab="tax" id="open-tax-btn">
-                Tax &amp; GST
-              </button>
-              <button type="button" class="seg-btn" data-ops-subtab="loan-audit" id="open-loan-audit-btn">
-                Loan &amp; Offset Audit
-              </button>
-              <button type="button" class="seg-btn" data-ops-subtab="novated-leases" id="open-novated-leases-btn">
-                Novated Leases
-              </button>
+
+            <div class="ops-nav-groups" role="tablist" aria-label="Operations workflows">
+              <div class="ops-nav-group" data-ops-group-context="all">
+                <span class="ops-nav-group-label">Period &amp; Governance</span>
+                <div class="segmented">
+                  <button type="button" class="seg-btn active" data-ops-subtab="periods" id="open-period-btn" role="tab">
+                    Fiscal Periods &amp; Close
+                  </button>
+                  <button type="button" class="seg-btn" data-ops-subtab="approvals" id="open-enterprise-btn" role="tab">
+                    4-Eyes Approvals
+                  </button>
+                  <button type="button" class="seg-btn" data-ops-subtab="tax" id="open-tax-btn" role="tab">
+                    Tax &amp; GST / BAS
+                  </button>
+                </div>
+              </div>
+
+              <div class="ops-nav-group" data-ops-group-context="business">
+                <span class="ops-nav-group-label">Business Modules</span>
+                <div class="segmented">
+                  <button type="button" class="seg-btn" data-ops-subtab="assets" id="open-assets-btn" role="tab">
+                    Fixed Assets &amp; Schedules
+                  </button>
+                  <button type="button" class="seg-btn" data-ops-subtab="inventory" id="open-inventory-btn" role="tab">
+                    Inventory &amp; COGS
+                  </button>
+                  <button type="button" class="seg-btn" data-ops-subtab="payroll" id="open-payroll-btn" role="tab">
+                    Payroll Register
+                  </button>
+                </div>
+              </div>
+
+              <div class="ops-nav-group" data-ops-group-context="personal">
+                <span class="ops-nav-group-label">Personal &amp; Household</span>
+                <div class="segmented">
+                  <button type="button" class="seg-btn" data-ops-subtab="loan-audit" id="open-loan-audit-btn" role="tab">
+                    Loan &amp; Offset Audit
+                  </button>
+                  <button type="button" class="seg-btn" data-ops-subtab="novated-leases" id="open-novated-leases-btn" role="tab">
+                    Novated Leases
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 

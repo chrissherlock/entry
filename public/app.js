@@ -3914,30 +3914,81 @@ els.txPriceMode?.addEventListener('change', () => {
 
 let activeOpsSubtab = 'periods';
 const opsSubtabBtns = document.querySelectorAll('[data-ops-subtab]');
+const opsContextBtns = document.querySelectorAll('[data-ops-context]');
+const opsNavGroups = document.querySelectorAll('[data-ops-group-context]');
+
+const ENTERPRISE_SUBTABS = new Set(['enterprise', 'approvals', 'inventory', 'payroll']);
+const ENTERPRISE_TITLES = {
+  enterprise: '4-Eyes Approvals & Internal Controls',
+  approvals: '4-Eyes Approvals & Internal Controls',
+  inventory: 'Perpetual Inventory & COGS',
+  payroll: 'Payroll Register & CSV Import',
+};
+
+function applyOperationsContextFilter(context) {
+  const clean = context === 'business' || context === 'personal' ? context : 'all';
+  try {
+    localStorage.setItem('entry.opsContext', clean);
+  } catch {
+    // ignore storage errors
+  }
+  for (const btn of opsContextBtns) {
+    btn.classList.toggle('active', btn.dataset.opsContext === clean);
+  }
+  for (const grp of opsNavGroups) {
+    const grpCtx = grp.dataset.opsGroupContext || 'all';
+    const visible = clean === 'all' || grpCtx === 'all' || grpCtx === clean;
+    grp.classList.toggle('hidden', !visible);
+  }
+}
+
+for (const btn of opsContextBtns) {
+  btn.addEventListener('click', () => applyOperationsContextFilter(btn.dataset.opsContext));
+}
+try {
+  applyOperationsContextFilter(localStorage.getItem('entry.opsContext') || 'all');
+} catch {
+  applyOperationsContextFilter('all');
+}
 
 async function activateOperationsSubtab(name) {
-  activeOpsSubtab = name;
+  const normalized = name === 'enterprise' ? 'approvals' : name;
+  activeOpsSubtab = normalized;
+  const isEnterpriseView = ENTERPRISE_SUBTABS.has(normalized);
   for (const btn of opsSubtabBtns) {
-    btn.classList.toggle('active', btn.dataset.opsSubtab === name);
+    const isActive = btn.dataset.opsSubtab === normalized;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
   }
-  document.getElementById('period-dialog')?.classList.toggle('hidden', name !== 'periods');
-  document.getElementById('assets-dialog')?.classList.toggle('hidden', name !== 'assets');
-  document.getElementById('enterprise-dialog')?.classList.toggle('hidden', name !== 'enterprise');
-  document.getElementById('tax-dialog')?.classList.toggle('hidden', name !== 'tax');
-  document.getElementById('loan-audit-dialog')?.classList.toggle('hidden', name !== 'loan-audit');
-  document.getElementById('novated-leases-dialog')?.classList.toggle('hidden', name !== 'novated-leases');
+  document.getElementById('period-dialog')?.classList.toggle('hidden', normalized !== 'periods');
+  document.getElementById('assets-dialog')?.classList.toggle('hidden', normalized !== 'assets');
+  document.getElementById('enterprise-dialog')?.classList.toggle('hidden', !isEnterpriseView);
+  document.getElementById('tax-dialog')?.classList.toggle('hidden', normalized !== 'tax');
+  document.getElementById('loan-audit-dialog')?.classList.toggle('hidden', normalized !== 'loan-audit');
+  document.getElementById('novated-leases-dialog')?.classList.toggle('hidden', normalized !== 'novated-leases');
 
-  if (name === 'periods') {
+  if (normalized === 'periods') {
     await openPeriodControlsDialog();
-  } else if (name === 'assets') {
+  } else if (normalized === 'assets') {
     await assetsUI.openDialog();
-  } else if (name === 'enterprise') {
+  } else if (isEnterpriseView) {
     await enterpriseUI.openDialog();
-  } else if (name === 'tax') {
+    const titleEl = document.getElementById('enterprise-dialog-title');
+    if (titleEl && ENTERPRISE_TITLES[normalized]) {
+      titleEl.textContent = ENTERPRISE_TITLES[normalized];
+    }
+    const tabMap = {
+      approvals: 'tab-ent-approvals',
+      inventory: 'tab-ent-inventory',
+      payroll: 'tab-ent-payroll',
+    };
+    const innerTabBtn = document.getElementById(tabMap[normalized] || 'tab-ent-approvals');
+    if (innerTabBtn) innerTabBtn.click();
+  } else if (normalized === 'tax') {
     taxUI.openDialog();
-  } else if (name === 'loan-audit') {
+  } else if (normalized === 'loan-audit') {
     await loanAuditUI.openDialog();
-  } else if (name === 'novated-leases') {
+  } else if (normalized === 'novated-leases') {
     await novatedLeaseUI.openDialog();
   }
 }
