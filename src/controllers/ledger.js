@@ -1,3 +1,9 @@
+/**
+ * Express router for core general ledger operations, covering ledgers, chart of
+ * accounts, departments, opening balances, immutable journal entries, attachments,
+ * and receipt OCR endpoints.
+ */
+
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
 
 export function createLedgerRouter(deps) {

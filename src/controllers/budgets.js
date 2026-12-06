@@ -1,3 +1,8 @@
+/**
+ * Express router for ledger budget management, providing CRUD endpoints to list,
+ * create, inspect, update, and delete budgets with optional state payloads.
+ */
+
 export function createBudgetsRouter(deps) {
   const {
     express,

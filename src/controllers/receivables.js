@@ -1,3 +1,9 @@
+/**
+ * Express router for accounts receivable workflows, covering invoices,
+ * invoice voids, customer payments, credit memos, AR aging, bad-debt
+ * adjustments, and customer statements.
+ */
+
 export function createReceivablesRouter(deps) {
   const {
     express,

@@ -1,3 +1,8 @@
+/**
+ * Express router for inventory items and stock movements, supporting item
+ * creation and listing alongside purchase, sale, and physical count endpoints.
+ */
+
 export function createInventoryRouter(deps) {
   const {
     express,

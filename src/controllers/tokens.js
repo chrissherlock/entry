@@ -1,3 +1,8 @@
+/**
+ * Express router for API service token administration, supporting listing,
+ * creating, and revoking scoped service tokens with audit logging.
+ */
+
 export function createTokensRouter(deps) {
   const {
     express,

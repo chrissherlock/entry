@@ -1,3 +1,8 @@
+/**
+ * Express router for fiscal period governance, adjusting entries, recurring
+ * templates, auto-reversals, closing tasks, and year-end close workflows.
+ */
+
 export function createPeriodsRouter(deps) {
   const {
     express,

@@ -1,3 +1,8 @@
+/**
+ * Express router for tax configuration, jurisdiction presets, tax codes,
+ * taxed transactions, tax return reporting, and tax settlement entries.
+ */
+
 export function createTaxRouter(deps) {
   const {
     express,

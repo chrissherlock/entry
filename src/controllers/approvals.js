@@ -1,3 +1,9 @@
+/**
+ * Express router for enterprise control settings and dual-duty approval workflows.
+ * Exposes endpoints to read/update control configuration and submit, list,
+ * approve, or reject pending approval requests with audit logging.
+ */
+
 export function createApprovalsRouter(deps) {
   const {
     express,

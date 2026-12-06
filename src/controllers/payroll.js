@@ -1,3 +1,8 @@
+/**
+ * Express router for payroll run management, supporting listing and posting
+ * payroll runs with audit logging and optional state snapshots.
+ */
+
 export function createPayrollRouter(deps) {
   const {
     express,

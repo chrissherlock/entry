@@ -1,3 +1,8 @@
+/**
+ * Express router for multi-database catalog administration, environment pipelines,
+ * signed change packages, database backup/restore, and tutorial provisioning.
+ */
+
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
 
 export function createCatalogRouter(deps) {

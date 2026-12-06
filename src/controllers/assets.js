@@ -1,3 +1,9 @@
+/**
+ * Express router for fixed assets and deferred/prepaid amortization schedules.
+ * Handles CRUD operations, monthly depreciation and amortization runs, and asset
+ * disposals with audit logging and optional state snapshots.
+ */
+
 export function createAssetsRouter(deps) {
   const {
     express,

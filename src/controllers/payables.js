@@ -1,3 +1,8 @@
+/**
+ * Express router for accounts payable workflows, managing vendor/customer contacts,
+ * purchase orders and bill conversion, bills, bill payments, and AP aging reports.
+ */
+
 export function createPayablesRouter(deps) {
   const {
     express,

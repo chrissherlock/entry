@@ -1,3 +1,8 @@
+/**
+ * Express router for system/catalog discovery, authentication, session lifecycle,
+ * and authenticated user profile, regional, and password settings.
+ */
+
 export function createAuthRouter(deps) {
   const {
     express,

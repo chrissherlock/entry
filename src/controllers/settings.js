@@ -1,3 +1,8 @@
+/**
+ * Express router for system settings, organisation logo management, role
+ * and user administration, and audit log inspection.
+ */
+
 export function createSettingsRouter(deps) {
   const {
     express,

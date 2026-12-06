@@ -1,3 +1,8 @@
+/**
+ * Aggregates all versioned v1 API domain sub-routers under a single Express
+ * router instance alongside the `/meta` health/version endpoint.
+ */
+
 import { createAuthRouter } from './auth.js';
 import { createTokensRouter } from './tokens.js';
 import { createCatalogRouter } from './catalog.js';

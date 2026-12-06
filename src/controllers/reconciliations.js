@@ -1,3 +1,9 @@
+/**
+ * Express router for account reconciliations, supporting reconciliation
+ * sessions, cleared-line updates, adjustment entries, statement imports,
+ * completion, reopening, and cancellation.
+ */
+
 export function createReconciliationsRouter(deps) {
   const {
     express,

@@ -1,3 +1,9 @@
+/**
+ * Express router for interactive accounting tutorials, exposing catalog
+ * discovery and tutorial session start, setup, posting, quiz, replay,
+ * and reset endpoints.
+ */
+
 export function createTutorialsRouter(deps) {
   const {
     express,

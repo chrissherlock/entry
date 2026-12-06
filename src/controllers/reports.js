@@ -1,3 +1,9 @@
+/**
+ * Express router for financial reporting endpoints, including trial balance,
+ * balance sheet, income statement, cash flow, equity statement, and budget
+ * variance reports.
+ */
+
 export function createReportsRouter(deps) {
   const {
     express,
