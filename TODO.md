@@ -1,0 +1,199 @@
+# Comprehensive Accounting Program Roadmap (`TODO.md`)
+
+This roadmap catalogs the capabilities that separate Entry's current SMB accounting core from a complete commercial mid-market / ERP accounting suite (such as Xero, QuickBooks Advanced, MYOB, or NetSuite). Items are grouped by domain and prioritized by accounting impact.
+
+---
+
+## 1. Multi-Currency & Foreign Exchange (FX)
+
+- [ ] **Foreign Currency Accounts & Transactions**
+  - [ ] Support per-account currency overrides (e.g., USD, EUR, GBP, NZD bank accounts, AR, and AP) alongside the ledger's base functional currency.
+  - [ ] Store both transaction-currency amounts (`foreignAmountCents`, `currencyCode`, `exchangeRateMicros`) and base-currency equivalents (`debitCents` / `creditCents`) on journal lines.
+- [ ] **Exchange Rate Management**
+  - [ ] Add an `exchange_rates` table storing historical daily spot rates, period-end closing rates, and period-average rates.
+  - [ ] Support manual rate overrides per invoice, bill, or journal entry, plus optional automated rate sync.
+- [ ] **Realized & Unrealized FX Gains/Losses**
+  - [ ] Automatically calculate and post **Realized FX Gain/Loss** when an invoice or bill is settled at a different rate than when it was booked.
+  - [ ] Add a period-end **Unrealized FX Revaluation** run for open foreign-currency bank balances, AR, and AP, with automatic next-period reversal.
+- [ ] **Multi-Currency Reporting**
+  - [ ] Support currency translation (CTA — Cumulative Translation Adjustment in Equity) for foreign subsidiaries.
+
+---
+
+## 2. Multi-Entity Consolidation & Intercompany Accounting
+
+- [ ] **Group & Entity Hierarchy**
+  - [ ] Define parent/subsidiary ownership structures and ownership percentages (including non-controlling / minority interest) across systems in the catalog.
+- [ ] **Intercompany Transactions**
+  - [ ] Automatically generate mirrored "Due To / Due From" journal entries across two entities when recording intercompany loans, management fees, or shared expenses.
+  - [ ] Enforce intercompany balance matching before group period close.
+- [ ] **Consolidated Financial Statements**
+  - [ ] Roll up Trial Balance, Balance Sheet, Income Statement, and Cash Flow across multiple system databases into a single consolidated report.
+  - [ ] Support configurable **Elimination Rules** (eliminating intercompany revenue/expenses, intercompany AR/AP, and unrealized profit in inventory).
+
+---
+
+## 3. Full Payroll, Leave & Statutory Compliance
+
+- [ ] **Employee Master & Pay Structures**
+  - [ ] Add employee profiles (tax file/ID numbers, pay frequency, base salary/hourly rates, bank split details, super/pension fund details).
+  - [ ] Support earnings types (ordinary hours, overtime multipliers, allowances, bonuses, commissions) and pre-tax/post-tax deductions.
+- [ ] **Statutory Tax & Super/Benefits Calculation Engine**
+  - [ ] Implement versioned tax tables (e.g., Australian PAYG withholding, US Federal/State/FICA, UK PAYE/NI) effective by fiscal year.
+  - [ ] Automatically calculate employer superannuation / 401(k) / pension contributions and payroll tax thresholds.
+- [ ] **Leave & Entitlement Accruals**
+  - [ ] Track Annual Leave, Personal/Sick Leave, and Long Service Leave balances per pay run.
+  - [ ] Automatically post **Leave Provision** accrual journal entries to liability accounts and draw them down when leave is taken.
+- [ ] **Payslips, Payment Files & Statutory Filings**
+  - [ ] Generate PDF payslips and employee self-service summaries.
+  - [ ] Export bank batch payment files (ABA for Australia, ACH/NACHA for US, SEPA for EU, BACS for UK).
+  - [ ] Add statutory reporting exports (e.g., Australian STP Phase 2, US W-2/941, UK RTI).
+
+---
+
+## 4. Advanced Fixed Assets, Leases & Depreciation
+
+- [ ] **Multiple Depreciation Methods**
+  - [ ] Add **Diminishing Value / Declining Balance** (150% and 200% DB) alongside Straight-Line.
+  - [ ] Add **Units of Production** depreciation based on logged usage/hours/mileage.
+  - [ ] Support **Immediate Write-Off / Low-Value Pooling** and partial-month / exact-day proration.
+- [ ] **Dual Book vs. Tax Depreciation**
+  - [ ] Maintain parallel Accounting (Book) and Tax depreciation schedules per asset to track temporary timing differences for deferred tax calculations.
+- [ ] **Asset Lifecycle Events**
+  - [ ] Support asset revaluations (revaluation surplus in Equity), impairment write-downs, partial disposals, and capital improvements/additions.
+- [ ] **Lease Accounting (IFRS 16 / ASC 842)**
+  - [ ] Calculate Right-of-Use (ROU) Asset and Lease Liability present values using an incremental borrowing rate.
+  - [ ] Generate monthly lease amortization schedules splitting payments into interest expense and principal reduction, plus ROU depreciation.
+
+---
+
+## 5. Advanced Inventory, Warehousing & Manufacturing
+
+- [ ] **Multi-Warehouse & Location Tracking**
+  - [ ] Track stock quantities and valuations per warehouse, store, or bin location.
+  - [ ] Support inter-warehouse stock transfers with in-transit tracking.
+- [ ] **Lot, Batch & Serial Number Tracking**
+  - [ ] Track specific serial numbers for high-value items and batch/expiry dates for perishables (FEFO — First Expired, First Out).
+- [ ] **Landed Costs**
+  - [ ] Allocate freight, customs duties, insurance, and brokerage bills across received inventory layers (by value, weight, or quantity) to capitalize true unit cost.
+- [ ] **Bills of Materials (BOM) & Light Manufacturing**
+  - [ ] Define component recipes (BOMs) for assembled/manufactured goods.
+  - [ ] Support **Work-in-Progress (WIP)** accounting: issue raw materials to WIP, absorb direct labor/overhead, and receive finished goods into inventory.
+- [ ] **Inventory Valuation & Lower of Cost or NRV**
+  - [ ] Add **Specific Identification** and **Standard Costing** (with purchase price variance tracking) alongside FIFO and Weighted Average.
+  - [ ] Support period-end inventory write-downs (Lower of Cost or Net Realizable Value).
+
+---
+
+## 6. Accounts Receivable, Billing & Revenue Recognition
+
+- [ ] **Quotes, Estimates & Sales Orders**
+  - [ ] Add Quote/Estimate creation with customer acceptance and one-click conversion to Sales Order or Invoice.
+  - [ ] Support partial fulfillment and backorders on Sales Orders.
+- [ ] **Recurring Billing & Subscriptions**
+  - [ ] Schedule recurring customer invoices (weekly, monthly, annual) with optional automatic sending.
+  - [ ] Support metered/usage-based billing and proration on mid-cycle upgrades/downgrades.
+- [ ] **Revenue Recognition (IFRS 15 / ASC 606)**
+  - [ ] Support multi-element contracts and milestone/percentage-of-completion revenue recognition schedules that automatically release Deferred Revenue into Income.
+- [ ] **Collections & Customer Experience**
+  - [ ] Add automated dunning/overdue reminder schedules and configurable late-fee/interest calculation.
+  - [ ] Support online payment links (Stripe/PayPal/bank transfer) with automatic payment allocation and merchant fee splitting.
+  - [ ] Track customer retainers / unearned deposits applied against future invoices.
+
+---
+
+## 7. Accounts Payable, Procurement & Expense Management
+
+- [ ] **Three-Way Matching**
+  - [ ] Match **Purchase Order ↔ Goods Receipt Note (GRN) ↔ Vendor Bill** with configurable quantity/price tolerance thresholds before approving payment.
+- [ ] **Vendor Credits & Batch Payments**
+  - [ ] Add Vendor Credit Notes / Debit Memos that can be applied against open bills or refunded.
+  - [ ] Support batch bill payment runs with remittance advice generation and bank payment file export (ABA/ACH/SEPA).
+- [ ] **Employee Expense Claims & Corporate Cards**
+  - [ ] Allow employees to submit reimbursable expense claims (with OCR receipt attachments) through an approval workflow into AP/payroll reimbursement.
+  - [ ] Add mileage/per-diem claim calculators.
+- [ ] **Vendor Compliance**
+  - [ ] Track vendor tax IDs (ABN/W-9/VAT), withholding tax flags, and annual contractor payment summaries (e.g., Australian TPAR, US 1099-NEC).
+
+---
+
+## 8. Banking, Treasury & Live Feeds
+
+- [ ] **Live Bank Feeds**
+  - [ ] Integrate Open Banking (CDR in Australia, Plaid/Yodlee in US/CA, TrueLayer/GoCardless in UK/EU) for automated daily transaction sync.
+- [ ] **Smart Bank Rules & Auto-Categorization**
+  - [ ] Allow users to define rule-based matching (payee regex, amount range, memo keywords) to auto-suggest or auto-post recurring bank transactions, transfers, and split lines.
+- [ ] **Cash Flow Forecasting**
+  - [ ] Project 30/60/90-day cash position by combining current bank balances, open AR due dates, open AP due dates, recurring schedules, and budget lines.
+- [ ] **Petty Cash & Undeposited Funds**
+  - [ ] Add an Undeposited Funds clearing workflow so multiple customer payments can be grouped into a single bank deposit matching the bank statement line.
+
+---
+
+## 9. Tax, Statutory Filings & E-Invoicing
+
+- [ ] **Advanced Indirect Tax**
+  - [ ] Support compound taxes (tax-on-tax), multi-jurisdiction sales tax (state/county/city nexus), reverse-charge VAT/GST for cross-border services, and partial input-tax exemptions.
+  - [ ] Support **Cash-Basis Tax Reporting** (recognizing GST/VAT on payment date rather than invoice date) alongside Accrual-Basis tax reporting.
+- [ ] **Income Tax Provisioning**
+  - [ ] Track permanent vs. temporary book-to-tax differences and calculate current and deferred income tax liabilities/assets.
+- [ ] **Direct Statutory Lodgment & E-Invoicing**
+  - [ ] Add PEPPOL e-Invoicing (UBL XML) send/receive support.
+  - [ ] Add structured export formats for tax authorities (e.g., ATO BAS/SBR, HMRC Making Tax Digital, SAF-T for EU).
+
+---
+
+## 10. Project, Job Costing & Time Tracking
+
+- [ ] **Projects & Jobs**
+  - [ ] Track budgets, estimates, committed POs, actual costs, and billed revenue per project/job (extending existing cost centers/departments).
+- [ ] **Time & Expense Billing**
+  - [ ] Log billable vs. non-billable staff time against projects with configurable billing rates and internal cost rates.
+  - [ ] Convert unbilled time and billable expenses directly into customer invoices and track WIP unbilled revenue.
+- [ ] **Project Profitability Reporting**
+  - [ ] Generate real-time gross margin, budget-vs-actual, and utilization reports per project and client.
+
+---
+
+## 11. Financial Reporting, Budgeting & FP&A
+
+- [ ] **Custom Report Builder & Comparative Views**
+  - [ ] Support side-by-side multi-period comparisons (Month-over-Month, Quarter-over-Quarter, Year-over-Year, Trailing 12 Months) with `$` and `%` variance columns.
+  - [ ] Support dimensional filtering and column breakdowns by Cost Center, Department, Project, and Location across all financial statements.
+- [ ] **Direct-Method Cash Flow Statement**
+  - [ ] Add Direct-Method Cash Flow reporting alongside the existing Indirect-Method statement.
+- [ ] **Multi-Scenario Budgeting & Rolling Forecasts**
+  - [ ] Support multiple named budget versions per fiscal year (e.g., Original Budget, Q2 Reforecast, Best Case, Worst Case).
+- [ ] **Financial Ratios & Management KPIs**
+  - [ ] Compute standard ratios automatically: Current Ratio, Quick Ratio, Debt-to-Equity, Gross/Operating/Net Margin, AR Days (DSO), AP Days (DPO), Inventory Turnover, and Cash Conversion Cycle.
+- [ ] **Export & Distribution**
+  - [ ] Add native PDF report rendering (board packs) and formatted Excel (`.xlsx`) exports with formulas alongside CSV.
+
+---
+
+## 12. Audit, Compliance & Enterprise Governance
+
+- [ ] **Tamper-Evident Audit Log**
+  - [ ] Add cryptographic hash chaining (`prev_hash` + `row_hash`) to `audit_logs` so any out-of-band SQLite tampering is mathematically detectable.
+- [ ] **Document Retention & Compliance**
+  - [ ] Enforce configurable statutory retention policies (e.g., 5–7 years) preventing premature deletion of attachments or closed fiscal years.
+  - [ ] Add an **Auditor Export Package** (one-click ZIP containing Trial Balance, full GL CSV, Chart of Accounts, Audit Log, and supporting attachments).
+- [ ] **Authentication & Enterprise Security**
+  - [ ] Add TOTP Multi-Factor Authentication (MFA / 2FA) and recovery codes for all users.
+  - [ ] Support SSO (OIDC / SAML 2.0) and scoped OAuth2 / webhook signing for external integrations.
+  - [ ] Add IP allowlisting and field-level encryption at rest for sensitive PII (tax IDs, bank account numbers).
+
+---
+
+## 13. Platform Scalability, Integrations & Ecosystem
+
+- [ ] **Database Engine Abstraction (PostgreSQL Support)**
+  - [ ] Keep `node:sqlite` as the zero-config default for single-node/SMB deployments, while introducing a repository/driver adapter for PostgreSQL to support high-concurrency multi-user teams.
+- [ ] **Webhooks & Event Outbox**
+  - [ ] Implement a transactional outbox table delivering signed webhooks (`invoice.paid`, `journal.posted`, `period.closed`, `approval.requested`) with exponential backoff retries.
+- [ ] **OpenAPI / Swagger Specification & SDKs**
+  - [ ] Publish a complete OpenAPI 3.1 spec covering all REST endpoints, error schemas, pagination, and `Idempotency-Key` semantics.
+- [ ] **Background Job Queue**
+  - [ ] Move long-running tasks (bulk OCR, large report PDFs, recurring billing runs, bank feed syncs, and backup exports) to a durable background job runner with progress tracking.
+- [ ] **Data Import & Migration Wizards**
+  - [ ] Add guided CSV/JSON importers for migrating Chart of Accounts, opening balances, contacts, open invoices/bills, and historical transactions from Xero, QuickBooks, and MYOB.
