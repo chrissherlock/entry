@@ -135,6 +135,7 @@ export function createApp(dbOrCatalog, options = {}) {
   const audit = makeCtxProxy('audit');
   const tutorial = makeCtxProxy('tutorial');
   const accountingCommands = makeCtxProxy('accountingCommands');
+  const integrationIdentities = makeCtxProxy('integrationIdentities');
 
   const defaultJsonParser = express.json();
   const logoJsonParser = express.json({ limit: '1mb' });
@@ -285,6 +286,9 @@ export function createApp(dbOrCatalog, options = {}) {
             res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
             return;
           }
+          const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
+          if (extActor) tokenUser.externalActor = extActor;
+          tokenUser.requestId = req.requestId || null;
           req.ctx = ctx;
           req.system = sys;
           req.user = tokenUser;
@@ -301,6 +305,9 @@ export function createApp(dbOrCatalog, options = {}) {
         res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
         return;
       }
+      const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
+      if (extActor) tokenUser.externalActor = extActor;
+      tokenUser.requestId = req.requestId || null;
       req.user = tokenUser;
       req.sessionMode = 'token';
       next();
@@ -585,6 +592,7 @@ export function createApp(dbOrCatalog, options = {}) {
     audit,
     tutorial,
     accountingCommands,
+    integrationIdentities,
     requireAuth,
     requireCatalogAuth,
     requirePermission,

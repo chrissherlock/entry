@@ -8,12 +8,74 @@ export function createTokensRouter(deps) {
     express,
     isMultiDb,
     auth,
+    integrationIdentities,
     audit,
     requireAuth,
     requirePermission,
     auditListIfAllowed,
   } = deps;
   const router = express.Router();
+
+  router.get('/integrations', requireAuth, requirePermission('tokens.manage'), (_req, res) => {
+    res.json({ integrations: integrationIdentities.listIntegrations() });
+  });
+
+  router.post('/integrations', requireAuth, requirePermission('tokens.manage'), (req, res) => {
+    const slug = isMultiDb ? req.system?.slug || 'local' : 'local';
+    const result = integrationIdentities.createIntegration(req.body ?? {}, req.user, slug);
+    audit.record({
+      actor: req.user,
+      action: 'integration.create',
+      targetType: 'api_token',
+      targetId: result.integration.id,
+      targetLabel: `${result.integration.name} (${result.integration.slug})`,
+      details: {
+        integrationId: result.integration.id,
+        applicationName: result.integration.applicationName,
+        ownerEntity: result.integration.ownerEntity,
+        capabilityTier: result.integration.capabilityTier,
+        permissions: result.integration.permissions,
+        allowedLedgerIds: result.integration.allowedLedgerIds,
+      },
+    });
+    res.status(201).json(result);
+  });
+
+  router.post('/integrations/:id/rotate', requireAuth, requirePermission('tokens.manage'), (req, res) => {
+    const slug = isMultiDb ? req.system?.slug || 'local' : 'local';
+    const result = integrationIdentities.rotateIntegrationCredential(
+      req.params.id,
+      req.body ?? {},
+      req.user,
+      slug
+    );
+    audit.record({
+      actor: req.user,
+      action: 'integration.rotate_credential',
+      targetType: 'api_token',
+      targetId: result.integration.id,
+      targetLabel: `${result.integration.name} (${result.integration.slug})`,
+      details: {
+        integrationId: result.integration.id,
+        newCredentialId: result.credential.id,
+        tokenPrefix: result.credential.tokenPrefix,
+      },
+    });
+    res.status(201).json(result);
+  });
+
+  router.post('/integrations/:id/revoke', requireAuth, requirePermission('tokens.manage'), (req, res) => {
+    const integration = integrationIdentities.revokeIntegration(req.params.id, req.user);
+    audit.record({
+      actor: req.user,
+      action: 'integration.revoke',
+      targetType: 'api_token',
+      targetId: integration.id,
+      targetLabel: `${integration.name} (${integration.slug})`,
+      details: { integrationId: integration.id, isDisabled: integration.isDisabled },
+    });
+    res.json({ integration });
+  });
 
   router.get('/tokens', requireAuth, requirePermission('tokens.manage'), (_req, res) => {
     res.json({ tokens: auth.listServiceTokens() });

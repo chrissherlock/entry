@@ -440,6 +440,13 @@ export function createLedger(db, options = {}) {
     if (!actor) {
       return { id: null, username: 'system', timezone: DEFAULT_TIMEZONE };
     }
+    if (actor.isServiceToken || actor.isIntegration) {
+      return {
+        id: null,
+        username: String(actor.username || 'integration').slice(0, 80),
+        timezone: actor.timezone || DEFAULT_TIMEZONE,
+      };
+    }
     const userId = Number(actor.id);
     if (!Number.isInteger(userId) || userId <= 0) {
       throw new LedgerError('Invalid acting user for transaction.', 401);

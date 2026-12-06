@@ -59,6 +59,7 @@ import { createLoanAudit } from '../finance/loan-audit.js';
 import { createNovatedLease } from '../finance/novated-lease.js';
 import { createTutorial } from '../tutorials/tutorial.js';
 import { createAccountingCommands } from '../accounting/commands.js';
+import { createIntegrationIdentities } from '../integrations/identities.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -344,6 +345,7 @@ export function buildSystemContext(db) {
     tax,
     audit,
   });
+  const integrationIdentities = createIntegrationIdentities(db, { auth });
   return {
     db,
     ledger,
@@ -366,6 +368,7 @@ export function buildSystemContext(db) {
     audit,
     tutorial,
     accountingCommands,
+    integrationIdentities,
   };
 }
 

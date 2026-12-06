@@ -40,6 +40,7 @@ const ADMIN_DUTY_PERMISSIONS = new Set([
   'users.manage',
   'roles.manage',
   'settings.system',
+  'tokens.manage',
   'systems.create',
   'systems.delete',
   'audit.view',
@@ -2208,17 +2209,45 @@ export function createAuth(db) {
       return null;
     }
 
-    db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), row.id);
+    let integration = null;
+    if (row.integration_id) {
+      try {
+        integration = db
+          .prepare(
+            'SELECT id, slug, name, application_name AS applicationName, owner_entity AS ownerEntity, capability_tier AS capabilityTier, is_disabled AS isDisabled FROM integrations WHERE id = ?'
+          )
+          .get(row.integration_id);
+      } catch {
+        integration = null;
+      }
+      if (integration && integration.isDisabled) {
+        return null;
+      }
+    }
+
+    const nowIso = utcNowIso();
+    db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(nowIso, row.id);
+    if (integration) {
+      db.prepare('UPDATE integrations SET last_used_at = ? WHERE id = ?').run(nowIso, integration.id);
+    }
 
     const parsed = parseTokenRow(row);
     const sys = getSystemSettings();
     return {
       id: null,
-      username: `svc:${parsed.name}`,
-      displayName: `Service: ${parsed.name}`,
-      formattedName: `Service: ${parsed.name}`,
-      role: 'service_token',
-      roleName: 'Service Token',
+      username: integration ? `int:${integration.slug}` : `svc:${parsed.name}`,
+      displayName: integration ? `Integration: ${integration.name}` : `Service: ${parsed.name}`,
+      formattedName: integration ? `Integration: ${integration.name}` : `Service: ${parsed.name}`,
+      role: integration ? 'integration' : 'service_token',
+      roleName: integration ? 'Integration Principal' : 'Service Token',
+      principalType: integration ? 'integration' : 'service_token',
+      isIntegration: Boolean(integration),
+      integrationId: integration ? Number(integration.id) : null,
+      integrationSlug: integration ? integration.slug : null,
+      integrationName: integration ? integration.name : null,
+      applicationName: integration ? integration.applicationName : null,
+      ownerEntity: integration ? integration.ownerEntity : null,
+      capabilityTier: integration ? integration.capabilityTier : null,
       activeDuty: 'operator',
       permissions: parsed.permissions,
       allSystemsAccess: parsed.allSystemsAccess,

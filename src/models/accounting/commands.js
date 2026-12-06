@@ -346,6 +346,11 @@ export function createAccountingCommands(
             sourceSystem: cleanSource || null,
             externalReference: cleanExtRef || null,
             journalEntryId,
+            principalType: actor.principalType || 'human',
+            integrationId: actor.integrationId || null,
+            integrationSlug: actor.integrationSlug || null,
+            externalActor: actor.externalActor || null,
+            correlationId: actor.requestId || null,
           },
         });
       }
