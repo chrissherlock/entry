@@ -246,9 +246,15 @@ function renderSystemsTable() {
 
       const backupLink = `<a href="/api/v1/catalog/systems/${s.id}/backup" class="btn btn-ghost btn-sm" title="Download full .zip backup (SQLite DB + attachments)">Backup</a>`;
 
+      const missingEnvsLabel =
+        s.environment === 'dev'
+          ? 'TEST &amp; PROD'
+          : s.environment === 'test'
+            ? 'DEV &amp; PROD'
+            : 'DEV &amp; TEST';
       const setupPipelineItem =
-        !s.isArchived && !s.isTutorial && s.environment === 'prod' && !s.pipelineId
-          ? `<button type="button" class="sys-menu-item" data-setup-dev-test="${s.id}">&#9889; Set Up DEV &amp; TEST&hellip;</button>`
+        !s.isArchived && !s.isTutorial && !s.pipelineId
+          ? `<button type="button" class="sys-menu-item" data-setup-dev-test="${s.id}">&#9889; Set Up ${missingEnvsLabel}&hellip;</button>`
           : '';
       const defaultItem =
         !s.isArchived && !s.isDefault
@@ -995,6 +1001,33 @@ els.cloneForm?.addEventListener('submit', async (e) => {
 
 let activePipeWizMode = 'from_prod';
 
+function syncFromExistingPipelineLabels() {
+  const chosen = allSystems.find((s) => String(s.id) === String(els.pwProdSource?.value));
+  const env = (chosen?.environment || 'prod').toLowerCase();
+  const missing = ['DEV', 'TEST', 'PROD'].filter((e) => e !== env.toUpperCase());
+  const descEl = document.getElementById('pw-from-existing-desc');
+  const cloneLabelEl = document.getElementById('pw-clone-mode-label');
+  const passLabelEl = document.getElementById('pw-sandbox-pass-label');
+
+  if (descEl) {
+    descEl.innerHTML = chosen
+      ? `Starting from your <strong>${env.toUpperCase()}</strong> system (<strong>${escapeHtml(chosen.name)}</strong>) — Entry will automatically create linked <strong>${missing[0]}</strong> and <strong>${missing[1]}</strong> databases and wire all three into one governed pipeline.`
+      : 'Pick your starting system (DEV, TEST, or PROD) — Entry will automatically create the other two environments and wire all three into one governed pipeline.';
+  }
+  if (cloneLabelEl) {
+    cloneLabelEl.textContent = `How should ${missing[0]} & ${missing[1]} be seeded?`;
+  }
+  if (passLabelEl) {
+    passLabelEl.textContent = `Admin Password for ${missing[0]} & ${missing[1]} (min 8 chars)`;
+  }
+  if (els.pwCloneMode && !els.pwCloneMode.dataset.userTouched) {
+    els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
+  }
+  if (els.pipeWizSubmit && activePipeWizMode === 'from_prod') {
+    els.pipeWizSubmit.textContent = `Create ${missing[0]} & ${missing[1]} & Link Pipeline`;
+  }
+}
+
 function setPipelineWizardMode(mode) {
   activePipeWizMode = mode || 'from_prod';
   for (const btn of els.pipeWizModeBtns || []) {
@@ -1004,20 +1037,25 @@ function setPipelineWizardMode(mode) {
   els.pipeWizFromScratch?.classList.toggle('hidden', activePipeWizMode !== 'from_scratch');
   els.pipeWizLinkExisting?.classList.toggle('hidden', activePipeWizMode !== 'link_existing');
   if (els.pipeWizSubmit) {
-    els.pipeWizSubmit.textContent =
-      activePipeWizMode === 'from_prod'
-        ? 'Create DEV & TEST & Link Pipeline'
-        : activePipeWizMode === 'from_scratch'
+    if (activePipeWizMode === 'from_prod') {
+      syncFromExistingPipelineLabels();
+    } else {
+      els.pipeWizSubmit.textContent =
+        activePipeWizMode === 'from_scratch'
           ? 'Create DEV, TEST & PROD Pipeline'
           : 'Link Selected Systems';
+    }
   }
 }
 
 function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
   if (!els.pipeWizDialog) return;
   const activeSystems = allSystems.filter((s) => !s.isArchived && !s.isTutorial);
-  const prodCandidates = activeSystems.filter((s) => (s.environment || 'prod') === 'prod');
-  const sourceList = prodCandidates.length ? prodCandidates : activeSystems;
+  const sourceList = activeSystems;
+
+  if (els.pwCloneMode) {
+    delete els.pwCloneMode.dataset.userTouched;
+  }
 
   if (els.pwProdSource) {
     els.pwProdSource.innerHTML = sourceList.length
@@ -1027,13 +1065,15 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
               `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.currency || 'AUD')} · ${(s.environment || 'prod').toUpperCase()})</option>`
           )
           .join('')
-      : '<option value="">No active Production systems yet</option>';
+      : '<option value="">No active bookkeeping systems yet</option>';
     if (prodSystemId && sourceList.some((s) => Number(s.id) === Number(prodSystemId))) {
       els.pwProdSource.value = String(prodSystemId);
     }
     const chosen = sourceList.find((s) => String(s.id) === String(els.pwProdSource.value));
     if (els.pwFromProdName) {
-      els.pwFromProdName.value = chosen ? chosen.name : '';
+      els.pwFromProdName.value = chosen
+        ? chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || chosen.name
+        : '';
     }
   }
 
@@ -1042,11 +1082,17 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
   els.pipeWizDialog.showModal();
 }
 
+els.pwCloneMode?.addEventListener('change', () => {
+  els.pwCloneMode.dataset.userTouched = '1';
+});
+
 els.pwProdSource?.addEventListener('change', () => {
   const chosen = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
   if (chosen && els.pwFromProdName) {
-    els.pwFromProdName.value = chosen.name;
+    els.pwFromProdName.value =
+      chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || chosen.name;
   }
+  syncFromExistingPipelineLabels();
 });
 
 for (const btn of els.pipeWizModeBtns || []) {
@@ -1092,7 +1138,8 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
       data = await api('/api/v1/catalog/pipelines/provision', {
         method: 'POST',
         body: JSON.stringify({
-          mode: 'from_prod',
+          mode: 'from_existing',
+          sourceSystemId: Number(els.pwProdSource.value),
           prodSystemId: Number(els.pwProdSource.value),
           name: els.pwFromProdName.value.trim(),
           cloneMode: els.pwCloneMode.value,

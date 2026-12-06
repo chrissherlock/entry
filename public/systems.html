@@ -405,18 +405,18 @@
         </div>
         <div class="modal-body">
           <div class="segmented" role="group" aria-label="Pipeline setup mode" style="margin-bottom: 16px; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr);">
-            <button type="button" class="seg-btn active" data-pipe-wiz-mode="from_prod">From Existing PROD</button>
+            <button type="button" class="seg-btn active" data-pipe-wiz-mode="from_prod">From Existing System</button>
             <button type="button" class="seg-btn" data-pipe-wiz-mode="from_scratch">New from Scratch</button>
             <button type="button" class="seg-btn" data-pipe-wiz-mode="link_existing">Link Existing</button>
           </div>
 
-          <!-- Mode 1: Auto-create DEV & TEST from existing PROD -->
+          <!-- Mode 1: Auto-create missing environments from existing DEV, TEST, or PROD system -->
           <div id="pipe-wiz-from-prod">
-            <p class="muted" style="margin-top: 0;">
-              Pick your Production system — Entry will automatically create linked <strong>DEV</strong> and <strong>TEST</strong> copies and wire all three into one governed pipeline.
+            <p class="muted" id="pw-from-existing-desc" style="margin-top: 0;">
+              Pick your starting system (DEV, TEST, or PROD) — Entry will automatically create the other two environments and wire all three into one governed pipeline.
             </p>
             <div class="field">
-              <label for="pw-prod-source">Production System</label>
+              <label for="pw-prod-source" id="pw-source-label">Starting System (DEV, TEST, or PROD)</label>
               <select id="pw-prod-source"></select>
             </div>
             <div class="field">
@@ -424,14 +424,14 @@
               <input id="pw-from-prod-name" type="text" maxlength="68" placeholder="e.g. Acme Pty Ltd" />
             </div>
             <div class="field">
-              <label for="pw-clone-mode">How should DEV &amp; TEST data be seeded?</label>
+              <label for="pw-clone-mode" id="pw-clone-mode-label">How should the new environments be seeded?</label>
               <select id="pw-clone-mode">
-                <option value="deidentified">De-Identified Data Clones (Recommended — scrubs PII &amp; strips receipts, keeps balanced entries)</option>
+                <option value="deidentified">De-Identified Data Clones (scrubs PII &amp; strips receipts, keeps balanced entries)</option>
                 <option value="structure_only">Structure-Only Clones (Config, CoA &amp; Tax only — zero transactions)</option>
               </select>
             </div>
             <div class="field">
-              <label for="pw-sandbox-pass">Shared Sandbox Password for DEV &amp; TEST (min 8 chars)</label>
+              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Admin Password for Newly Created Environments (min 8 chars)</label>
               <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
             </div>
           </div>

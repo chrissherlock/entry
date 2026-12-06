@@ -1501,14 +1501,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /**
    * One-click guided provisioning of a full DEV → TEST → PROD pipeline:
-   * - mode = 'from_prod': clones an existing PROD system into DEV & TEST (de-identified or structure-only) and links all 3.
+   * - mode = 'from_existing' | 'from_prod' | 'from_dev': clones an existing DEV, TEST, or PROD
+   *   system into the other two missing environments and links all 3 into one pipeline.
    * - mode = 'from_scratch': creates brand-new DEV, TEST, and PROD databases and links them into a pipeline.
    */
   function provisionPipeline(
     {
-      mode = 'from_prod',
+      mode = 'from_existing',
       name = '',
       description = '',
+      sourceSystemId = null,
       prodSystemId = null,
       cloneMode = 'deidentified',
       sandboxPassword = '',
@@ -1606,50 +1608,68 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
-    // Default: mode === 'from_prod'
-    const prod = getSystemById(prodSystemId);
-    if (!prod || prod.isArchived) {
-      throw new LedgerError('Select an active Production bookkeeping system to provision DEV & TEST from.', 400);
+    // Default: mode === 'from_existing' | 'from_prod' | 'from_dev'
+    const source = getSystemById(sourceSystemId ?? prodSystemId);
+    if (!source || source.isArchived) {
+      throw new LedgerError('Select an active bookkeeping system to provision a pipeline from.', 400);
     }
-    const baseName = (typeof name === 'string' && name.trim()) || prod.name;
+    const sourceEnv = normalizeEnvironment(source.environment || 'prod');
+    const rawBaseName = (typeof name === 'string' && name.trim()) || source.name;
+    const cleanBase = rawBaseName.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || rawBaseName;
+
+    const initialLink =
+      sourceEnv === 'dev'
+        ? { devSystemId: source.id }
+        : sourceEnv === 'test'
+          ? { testSystemId: source.id }
+          : { prodSystemId: source.id };
+
     const pipeline = createPipeline(
-      { name: baseName, description, prodSystemId: prod.id },
+      { name: cleanBase, description, ...initialLink },
       actorUsername
     );
+
+    const missingEnvs = ['dev', 'test', 'prod'].filter((e) => e !== sourceEnv);
+    const createdSystems = [];
+    const summaries = {};
     try {
-      const devResult = cloneSystem(
-        prod.id,
-        {
-          name: `${baseName} (DEV)`,
-          environment: 'dev',
-          cloneMode,
-          pipelineId: pipeline.id,
-          devPassword: sandboxPassword,
-        },
-        actorUsername
-      );
-      const testResult = cloneSystem(
-        prod.id,
-        {
-          name: `${baseName} (TEST)`,
-          environment: 'test',
-          cloneMode,
-          pipelineId: pipeline.id,
-          devPassword: sandboxPassword,
-        },
-        actorUsername
-      );
-      recordCatalogAudit(actorUsername, 'pipeline.provision_from_prod', String(pipeline.id), baseName, {
-        prodSlug: prod.slug,
-        devSlug: devResult.system.slug,
-        testSlug: testResult.system.slug,
+      for (const targetEnv of missingEnvs) {
+        let candidateName =
+          targetEnv === 'prod' && source.name.toLowerCase() !== cleanBase.toLowerCase()
+            ? cleanBase
+            : `${cleanBase} (${targetEnv.toUpperCase()})`;
+        if (catalogDb.prepare('SELECT id FROM systems WHERE name = ?').get(candidateName)) {
+          candidateName = `${cleanBase} (${targetEnv.toUpperCase()})`;
+        }
+        const cloned = cloneSystem(
+          source.id,
+          {
+            name: candidateName,
+            environment: targetEnv,
+            cloneMode,
+            pipelineId: pipeline.id,
+            devPassword:
+              targetEnv === 'prod' && typeof prodAdminPassword === 'string' && prodAdminPassword.length >= 8
+                ? prodAdminPassword
+                : sandboxPassword,
+            devAdminUsername: prodAdminUsername || 'admin',
+          },
+          actorUsername
+        );
+        createdSystems.push(cloned.system);
+        summaries[`${targetEnv}DeidentifySummary`] = cloned.deidentifySummary;
+      }
+
+      recordCatalogAudit(actorUsername, 'pipeline.provision_from_existing', String(pipeline.id), cleanBase, {
+        sourceEnv,
+        sourceSlug: source.slug,
+        createdSlugs: createdSystems.map((s) => ({ env: s.environment, slug: s.slug })),
         cloneMode,
       });
       return {
         pipeline: listPipelines().find((p) => p.id === pipeline.id),
-        createdSystems: [devResult.system, testResult.system],
-        devDeidentifySummary: devResult.deidentifySummary,
-        testDeidentifySummary: testResult.deidentifySummary,
+        createdSystems,
+        ...summaries,
       };
     } catch (err) {
       try {
