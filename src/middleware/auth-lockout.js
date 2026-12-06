@@ -1,3 +1,8 @@
+/**
+ * Authentication cache-control headers and brute-force login lockout
+ * middleware tracking repeated failed sign-in attempts per client/user.
+ */
+
 export function enforceNoStoreAuthHeaders(req, res, next) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');

@@ -1,3 +1,9 @@
+/**
+ * Idempotent `POST` request middleware using `Idempotency-Key` headers,
+ * canonical payload hashing, SQLite response caching/replay, and
+ * managed transaction commit/rollback boundaries.
+ */
+
 import crypto from 'node:crypto';
 import { utcNowIso } from '../models/ledger/db.js';
 

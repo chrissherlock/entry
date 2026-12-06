@@ -1,3 +1,8 @@
+/**
+ * Sliding-window per-actor/IP rate limiting middleware with standard
+ * `RateLimit-*` and `Retry-After` headers and periodic bucket cleanup.
+ */
+
 function defaultClientKey(req) {
   if (req.user?.isServiceToken && req.user?.tokenId) {
     return `token:${req.user.tokenId}`;

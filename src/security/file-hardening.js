@@ -1,3 +1,9 @@
+/**
+ * Input and path hardening helpers for filename sanitization, safe path
+ * resolution, ZIP entry/bomb checks, CSV formula neutralization, bounded
+ * text input validation, and safe `Content-Disposition` headers.
+ */
+
 import path from 'node:path';
 
 export const DEFAULT_ZIP_LIMITS = Object.freeze({

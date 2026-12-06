@@ -1,3 +1,8 @@
+/**
+ * HTTP security response headers middleware, setting frame, MIME-sniffing,
+ * referrer, permissions, COOP, CSP, and HTTPS HSTS headers.
+ */
+
 const DEFAULT_CSP = [
   "default-src 'self'",
   "script-src 'self'",
