@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createDatabase } from './db.js';
+import { createDatabase } from '../ledger/db.js';
 import { createCatalog, DEFAULT_DATA_DIR, slugifySystemName } from './catalog.js';
 
 /**

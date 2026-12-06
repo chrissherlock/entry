@@ -1,7 +1,7 @@
-import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from './db.js';
-import { LedgerError } from './ledger.js';
-import { parseNonNegativeCents } from './accounting-helpers.js';
-import { actorHasPermission } from './permissions.js';
+import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../ledger/db.js';
+import { LedgerError } from '../ledger/ledger.js';
+import { parseNonNegativeCents } from '../ledger/accounting-helpers.js';
+import { actorHasPermission } from '../auth/permissions.js';
 
 export const APPROVAL_ENTITY_TYPES = [
   'journal_entry',

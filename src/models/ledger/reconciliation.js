@@ -1,6 +1,6 @@
 import { normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
-import { actorHasPermission } from './permissions.js';
+import { actorHasPermission } from '../auth/permissions.js';
 
 function runInTransaction(db, fn) {
   db.exec('BEGIN IMMEDIATE;');

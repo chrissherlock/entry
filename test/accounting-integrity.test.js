@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/db.js';
-import { createLedger } from '../src/models/ledger.js';
+import { createDatabase } from '../src/models/ledger/db.js';
+import { createLedger } from '../src/models/ledger/ledger.js';
 import {
   assertBalancedLines,
   assertImmutableEntryMutationAllowed,
   verifyLedgerIntegrity,
-} from '../src/models/accounting-integrity.js';
+} from '../src/models/ledger/accounting-integrity.js';
 
 function createTempLedger() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p11-'));

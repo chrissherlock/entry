@@ -7,8 +7,8 @@
  */
 
 import path from 'node:path';
-import { DEFAULT_DATA_DIR } from './models/catalog.js';
-import { openOrMigrateCatalog } from './models/migrate-to-catalog.js';
+import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
+import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
 

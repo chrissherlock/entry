@@ -1,6 +1,6 @@
 import { normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
-import { actorHasPermission } from './permissions.js';
+import { actorHasPermission } from '../auth/permissions.js';
 
 export const FISCAL_PERIOD_STATUSES = ['open', 'soft_closed', 'closed'];
 export const CLOSING_TASK_STATUSES = ['pending', 'in_progress', 'completed', 'skipped'];

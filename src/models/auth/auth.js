@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
-import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from './db.js';
-import { LedgerError } from './ledger.js';
+import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
+import { LedgerError } from '../ledger/ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { validatePasswordPolicy } from './auth/password-policy.js';
+import { validatePasswordPolicy } from './password-policy.js';
 import {
   DEFAULT_USER_ROLE,
   LEGACY_ROLE_ALIASES,
@@ -10,7 +10,7 @@ import {
   PERMISSIONS,
   PREDEFINED_ROLES,
 } from './permissions.js';
-import { COUNTRY_PRESETS, DATE_FORMATS, TIME_FORMATS } from '../../public/regional.js';
+import { COUNTRY_PRESETS, DATE_FORMATS, TIME_FORMATS } from '../../../public/regional.js';
 
 export { hashPassword, verifyPassword, PERMISSIONS, PREDEFINED_ROLES };
 export const SESSION_COOKIE_NAME = 'entry_session';

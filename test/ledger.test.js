@@ -8,39 +8,39 @@ import {
   createDatabase,
   formatLocalTimestampWithOffset,
   OPENING_EQUITY_CODE,
-} from '../src/models/db.js';
-import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/models/ledger.js';
-import { createAuth, hashPassword, verifyPassword } from '../src/models/auth.js';
-import { createAuditLog } from '../src/models/audit.js';
+} from '../src/models/ledger/db.js';
+import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/models/ledger/ledger.js';
+import { createAuth, hashPassword, verifyPassword } from '../src/models/auth/auth.js';
+import { createAuditLog } from '../src/models/auth/audit.js';
 import { createApp } from '../src/app.js';
-import { createReports } from '../src/models/reports.js';
-import { createReconciliation, parseBankStatement } from '../src/models/reconciliation.js';
-import { createBudgets } from '../src/models/budgets.js';
-import { createRecurring } from '../src/models/recurring.js';
-import { createPeriods } from '../src/models/periods.js';
-import { createAssets } from '../src/models/assets.js';
-import { createPayables } from '../src/models/payables.js';
-import { createReceivables } from '../src/models/receivables.js';
-import { createApprovals, detectSodWarnings } from '../src/models/approvals.js';
-import { createInventory } from '../src/models/inventory.js';
-import { createPayroll } from '../src/models/payroll.js';
-import { calculateTaxBreakdown, createTaxEngine } from '../src/models/tax.js';
-import { createTutorial } from '../src/models/tutorial.js';
+import { createReports } from '../src/models/finance/reports.js';
+import { createReconciliation, parseBankStatement } from '../src/models/ledger/reconciliation.js';
+import { createBudgets } from '../src/models/finance/budgets.js';
+import { createRecurring } from '../src/models/ledger/recurring.js';
+import { createPeriods } from '../src/models/ledger/periods.js';
+import { createAssets } from '../src/models/operations/assets.js';
+import { createPayables } from '../src/models/operations/payables.js';
+import { createReceivables } from '../src/models/operations/receivables.js';
+import { createApprovals, detectSodWarnings } from '../src/models/operations/approvals.js';
+import { createInventory } from '../src/models/operations/inventory.js';
+import { createPayroll } from '../src/models/operations/payroll.js';
+import { calculateTaxBreakdown, createTaxEngine } from '../src/models/finance/tax.js';
+import { createTutorial } from '../src/models/tutorials/tutorial.js';
 import {
   parseTutorialDsl,
   serializeTutorialDsl,
   TutorialDslError,
-} from '../src/models/tutorial-dsl.js';
+} from '../src/models/tutorials/tutorial-dsl.js';
 import {
   listAvailableTutorials,
   MAZO_ACCOUNTS,
   MAZO_QUIZZES,
   MAZO_STEPS,
-} from '../src/models/tutorial-mazo.js';
-import { createCatalog } from '../src/models/catalog.js';
-import { openOrMigrateCatalog } from '../src/models/migrate-to-catalog.js';
-import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/models/ocr.js';
-import { parseReceiptOcr } from '../src/models/receipt-parser.js';
+} from '../src/models/tutorials/tutorial-mazo.js';
+import { createCatalog } from '../src/models/catalog/catalog.js';
+import { openOrMigrateCatalog } from '../src/models/catalog/migrate-to-catalog.js';
+import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/models/ocr/ocr.js';
+import { parseReceiptOcr } from '../src/models/ocr/receipt-parser.js';
 import {
   formatDateInZone,
   localDateToUtcIso,
@@ -6656,7 +6656,7 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
 });
 
 test('Multi-tutorial discovery includes both Mazo Resells and Personal Finances (Year 1) with valid balanced entries', async () => {
-  const { listAvailableTutorials } = await import('../src/models/tutorial-mazo.js');
+  const { listAvailableTutorials } = await import('../src/models/tutorials/tutorial-mazo.js');
   const tutorials = listAvailableTutorials();
   const ids = tutorials.map((t) => t.id);
   assert.ok(ids.includes('mazo_resells_y1'));

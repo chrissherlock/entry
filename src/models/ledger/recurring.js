@@ -5,7 +5,7 @@ import {
   utcNowIso,
 } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
-import { actorHasPermission } from './permissions.js';
+import { actorHasPermission } from '../auth/permissions.js';
 
 const FREQUENCIES = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annual'];
 

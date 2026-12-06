@@ -4,9 +4,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/db.js';
+import { createDatabase } from '../src/models/ledger/db.js';
 import { createApp } from '../src/app.js';
-import { openOrMigrateCatalog } from '../src/models/migrate-to-catalog.js';
+import { openOrMigrateCatalog } from '../src/models/catalog/migrate-to-catalog.js';
 import {
   buildReadinessMiddleware,
   createGracefulShutdown,

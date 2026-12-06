@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/db.js';
+import { createDatabase } from '../src/models/ledger/db.js';
 import { createApp } from '../src/app.js';
 
 const ADMIN_CREDENTIALS = { username: 'admin', password: 'admin' };

@@ -15,9 +15,9 @@ import {
   inferDefaultAccountTaxonomy,
   OPENING_EQUITY_CODE,
   utcNowIso,
-} from './db.js';
-import { hashPassword, verifyPassword } from './password.js';
-import { createLedger, LedgerError } from './ledger.js';
+} from '../ledger/db.js';
+import { hashPassword, verifyPassword } from '../auth/password.js';
+import { createLedger, LedgerError } from '../ledger/ledger.js';
 import {
   createAuth,
   hashToken,
@@ -28,23 +28,23 @@ import {
   validateLocale,
   validateTimeFormat,
   validateTimezone,
-} from './auth.js';
-import { createAuditLog } from './audit.js';
-import { createReports } from './reports.js';
-import { createReconciliation } from './reconciliation.js';
-import { createBudgets } from './budgets.js';
-import { createRecurring } from './recurring.js';
-import { createPeriods } from './periods.js';
-import { createAssets } from './assets.js';
-import { createPayables } from './payables.js';
-import { createReceivables } from './receivables.js';
-import { createApprovals } from './approvals.js';
-import { createInventory } from './inventory.js';
-import { createPayroll } from './payroll.js';
-import { createTaxEngine } from './tax.js';
-import { createTutorial } from './tutorial.js';
+} from '../auth/auth.js';
+import { createAuditLog } from '../auth/audit.js';
+import { createReports } from '../finance/reports.js';
+import { createReconciliation } from '../ledger/reconciliation.js';
+import { createBudgets } from '../finance/budgets.js';
+import { createRecurring } from '../ledger/recurring.js';
+import { createPeriods } from '../ledger/periods.js';
+import { createAssets } from '../operations/assets.js';
+import { createPayables } from '../operations/payables.js';
+import { createReceivables } from '../operations/receivables.js';
+import { createApprovals } from '../operations/approvals.js';
+import { createInventory } from '../operations/inventory.js';
+import { createPayroll } from '../operations/payroll.js';
+import { createTaxEngine } from '../finance/tax.js';
+import { createTutorial } from '../tutorials/tutorial.js';
 import { deidentifySystemDatabase } from './deidentify.js';
-import { assertSafeZipEntry, resolveSafePath } from '../security/file-hardening.js';
+import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
   applyConfigPackage,
   computePackageIntegrity,

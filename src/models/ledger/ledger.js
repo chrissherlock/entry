@@ -20,7 +20,7 @@ import {
   utcNowIso,
   runInTransaction,
 } from './db.js';
-import { actorHasPermission } from './permissions.js';
+import { actorHasPermission } from '../auth/permissions.js';
 
 import {
   assertBalancedLines,

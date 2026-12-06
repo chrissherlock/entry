@@ -23,23 +23,23 @@ import {
   ACCOUNT_SUBTYPES_BY_TYPE,
   CASH_FLOW_BUCKETS,
   DEFAULT_ACCOUNTS,
-} from './models/db.js';
+} from './models/ledger/db.js';
 import {
   detectAttachmentMimeType,
   LedgerError,
   MAX_ATTACHMENT_BYTES,
-} from './models/ledger.js';
+} from './models/ledger/ledger.js';
 import {
   parseAndValidateLogoDataUrl,
   parseCookies,
   PERMISSIONS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
-} from './models/auth.js';
-import { actorHasPermission } from './models/permissions.js';
-import { extractTextFromReceiptBuffer } from './models/ocr.js';
-import { parseReceiptOcr } from './models/receipt-parser.js';
-import { buildSystemContext } from './models/catalog.js';
+} from './models/auth/auth.js';
+import { actorHasPermission } from './models/auth/permissions.js';
+import { extractTextFromReceiptBuffer } from './models/ocr/ocr.js';
+import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
+import { buildSystemContext } from './models/catalog/catalog.js';
 import { buildReadinessMiddleware } from './runtime.js';
 import {
   getTutorialCurriculumById,
@@ -47,7 +47,7 @@ import {
   MAZO_ACCOUNTS,
   MAZO_FISCAL_YEAR_END,
   MAZO_FISCAL_YEAR_START,
-} from './models/tutorial-mazo.js';
+} from './models/tutorials/tutorial-mazo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');

@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { hashPassword, verifyPassword } from './password.js';
-import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from './permissions.js';
+import { hashPassword, verifyPassword } from '../auth/password.js';
+import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from '../auth/permissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');

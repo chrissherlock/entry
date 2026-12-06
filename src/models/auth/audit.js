@@ -3,7 +3,7 @@ import {
   formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
   utcNowIso,
-} from './db.js';
+} from '../ledger/db.js';
 
 const ADMIN_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);
 

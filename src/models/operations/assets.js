@@ -1,12 +1,12 @@
-import { normalizeUtcTimestamp, utcNowIso } from './db.js';
-import { LedgerError, validateDate } from './ledger.js';
+import { normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
+import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
   parseNonNegativeCents,
   parsePositiveCents,
-} from './accounting-helpers.js';
-import { actorHasPermission } from './permissions.js';
+} from '../ledger/accounting-helpers.js';
+import { actorHasPermission } from '../auth/permissions.js';
 
 export const FIXED_ASSET_METHODS = ['straight_line'];
 export const FIXED_ASSET_STATUSES = ['active', 'fully_depreciated', 'disposed'];
