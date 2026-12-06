@@ -32,3 +32,69 @@ tail -n 20 -f ~/Library/Logs/entry.err.log
 
 # Search for a specific request path or HTTP status
 grep -n "500" ~/Library/Logs/entry.err.log
+```
+
+### Managing the `launchd` Service
+
+```bash
+# Check service status and PID
+launchctl print "gui/$(id -u)/com.entry.bookkeeping"
+
+# Confirm Node is listening on port 3000
+lsof -iTCP:3000 -sTCP:LISTEN
+
+# Restart the service after code or config changes
+launchctl kickstart -k "gui/$(id -u)/com.entry.bookkeeping"
+```
+
+---
+
+## 3. Common Symptoms & Fixes
+
+### Clicking a Save / Submit Button Does Nothing
+
+* **Cause:** A client-side validation guard returned early without displaying a message, or the API returned a `4xx`/`5xx` error that was caught without updating the UI.
+* **Diagnosis:**
+  1. Open DevTools (`Cmd + Option + I`) → **Network**.
+  2. Click the button again.
+  3. If **no request appears**, a required input (such as a positive dollar amount or valid date) failed client-side validation.
+  4. If a **red request (`400`, `404`, `409`, `500`) appears**, click it and inspect the **Response** tab, then check `~/Library/Logs/entry.err.log` for the server stack trace.
+
+### `500 Internal Server Error` — `cannot start a transaction within a transaction` (`ERR_SQLITE_ERROR`)
+
+* **Cause:** SQLite (`node:sqlite`) does not allow nested `BEGIN` statements on the same database connection, or a prior failed statement did not execute `ROLLBACK` before throwing.
+* **Diagnosis:** Check `~/Library/Logs/entry.err.log` for the controller/model stack frame calling `BEGIN` while `db.isTransaction` is already `true`.
+* **Fix:** Guard transaction boundaries with `if (!db.isTransaction)` (or use `SAVEPOINT`) and ensure `ROLLBACK` runs inside a `try/catch` block on failure.
+
+### `500 Internal Server Error` — `no such table` or `no such column` on a New System
+
+* **Cause:** A newly created bookkeeping system database was initialized without running an upgrade migration that was only applied to existing databases.
+* **Fix:** Restart the service (`launchctl kickstart -k "gui/$(id -u)/com.entry.bookkeeping"`) to trigger startup schema checks, or verify that base system initialization runs all idempotent `PRAGMA table_info(...)` and `CREATE TABLE IF NOT EXISTS` migrations.
+
+### Firefox Console Warning: `Security Error: Content at http://localhost:3000/ may not load or link to file:///.`
+
+* **Cause:** Firefox blocks resolving local `file:///` stack-trace paths or source maps returned from an `http://localhost:3000/` origin.
+* **Diagnosis:** This warning is a side effect of an error response—not the root cause. Look at the **Network** tab response body or `~/Library/Logs/entry.err.log` for the underlying `4xx`/`5xx` error.
+
+---
+
+## 4. Inspecting SQLite Databases Directly
+
+If you need to verify stored rows or schema state without modifying data:
+
+```bash
+# List SQLite database files in the repo/data directory
+find /Users/christophersherlock/repos/entry -maxdepth 3 -name "*.sqlite*" -o -name "*.db"
+
+# Open a database in read-only mode
+sqlite3 -readonly /path/to/ledger.sqlite ".tables"
+```
+
+---
+
+## 5. Information to Include When Filing a Bug Report
+
+1. **Request ID / Timestamp:** The correlation ID from the UI error banner or `timestamp` from `entry.err.log`.
+2. **HTTP Method, Path & Status:** e.g., `POST /api/v1/novated-leases/accounts/1/schedules?ledgerId=1` (`500`).
+3. **Stack Trace:** The relevant error block from `~/Library/Logs/entry.err.log` (with any passwords or session tokens redacted).
+4. **Reproduction Steps:** System currency/accounting method, active screen, and form values entered.
