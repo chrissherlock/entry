@@ -204,9 +204,9 @@ This roadmap catalogs the capabilities that separate Entry's current SMB account
 
 ## 14. Personal Finance, Household & Shadow Audit Extensions
 
-- [ ] **Home Loan & Offset Account Shadow Audit** (`devdocs/plans/2026-12-04-home-loan-offset-daily-interest-audit-module-plan.md`)
-  - [ ] Model home loan principal, linked offset account(s), variable interest rate history, and daily interest accrual (`(Principal - Offset) * Rate / 365`).
-  - [ ] Reconcile shadow-calculated daily accrued interest against monthly bank statements to surface discrepancies and verify offset savings.
+- [x] **Home Loan & Offset Account Shadow Audit** (`devdocs/plans/2026-12-04-home-loan-offset-daily-interest-audit-module-plan.md`) — *Implemented in `src/models/finance/loan-audit-*.js`, `src/controllers/loan-audit.js`, `public/loan-audit.js`, and `test/loan-audit.test.js`.*
+  - [x] Model home loan principal, linked offset account(s) with configurable `offset_ratio`, variable/fixed interest rate history, day-count basis (`365` / `366` / `actual_365_366`), cutoff mode (`same_day` / `next_business_day`), offset cap mode, and daily interest accrual (`Net Principal * Rate / DayDivisor`).
+  - [x] Reconcile shadow-calculated daily accrued interest against monthly bank statements with variance tolerance classification, day-by-day formula & ledger-entry inspection, and non-destructive What-If assumption comparison.
 - [ ] **Optional Expense Business / Merchant Metadata** (`devdocs/plans/2026-12-04-optional-business-metadata-for-expenses-implementation-plan.md`)
   - [ ] Add optional, nullable `merchant_name` and `receipt_ref` metadata on journal entry lines to track vendors, stores, and receipts without bloating the Chart of Accounts.
   - [ ] Support merchant autocomplete suggestions and spend-by-merchant filtering/reporting.

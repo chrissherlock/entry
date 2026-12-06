@@ -105,6 +105,7 @@
 - **Bank & Credit Card Reconciliation:** Statement matching with **CSV / OFX import**, bank-fee adjustments, void protection, and reopen support.
 - **Monthly Fiscal Periods & Year-End Close:** `OPEN` / `SOFT_CLOSED` / `CLOSED` period states, closing checklists, global period locking, and automated Year-End Close rolling Net Income into Retained Earnings.
 - **Fixed Assets & Schedules:** Straight-line depreciation (Land is never depreciated), gain/loss asset disposals, and prepaid/deferred amortization schedules.
+- **Home Loan & Offset Daily Interest Audit (`Operations → Loan & Offset Audit`):** Non-destructive shadow calculation and statement reconciliation engine built on top of the authoritative General Ledger — reconstructs daily loan principal and multi-offset balances (`offset_ratio`, `cap_at_loan` vs. `allow_negative_net`), supports mid-period rate changes, `365` / `366` / `actual_365_366` day-count rules, `same_day` vs. `next_business_day` cutoffs, day-by-day formula & journal-entry inspection, bank statement variance classification (`Matched` vs. `Variance Flagged`), and interactive **What-If** assumption comparison.
 - **Enterprise Controls, Inventory & Payroll:**
   - **4-Eyes Approvals:** Database-enforced `created_by_user_id != approved_by_user_id` approval queue above configurable dollar thresholds.
   - **Perpetual Inventory & COGS:** FIFO and Weighted-Average costing plus physical count shrinkage adjustments.

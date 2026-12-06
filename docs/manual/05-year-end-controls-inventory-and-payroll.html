@@ -328,6 +328,58 @@ AUD 57.50</div>
   <li><strong>Consolidated Migration Audit Trail Entry:</strong> Rather than scattering individual field edits across dozens of audit rows, every staged promotion writes <strong>one consolidated <code>Migration Promotion</code> entry</strong> in the target system's <strong>Settings &rarr; Audit Trail</strong> (filterable via the dedicated <strong><code>Migrations</code></strong> pill so auditors can separate governed releases from ad-hoc edits). Expanding <strong>View Full Migration Report</strong> shows full provenance (pipeline, stage transition <code>DEV &rarr; TEST</code> or <code>TEST &rarr; PROD</code>, source system, SHA-256 fingerprint, TEST verification sign-off, and pre-promotion <code>.zip</code> backup filename) alongside every single added, modified (<code>before &rarr; after</code>), and archived item grouped by category.</li>
 </ul>
 
+<hr />
+
+<h2 id="5-5-home-loan-and-offset-daily-interest-audit">5.5 Home Loan &amp; Offset Daily Interest Audit</h2>
+
+<p>Most mortgage lenders only print a single lump-sum monthly interest charge on your bank statement — making it difficult to verify whether daily interest accruals actually reflected every repayment, redraw, offset deposit, mid-month rate change, or leap-year day-count rule. Entry's <strong>Loan &amp; Offset Audit</strong> workbench (under <strong>Operations &rarr; Loan &amp; Offset Audit</strong>) provides a <strong>non-destructive shadow calculation and statement reconciliation layer</strong> built directly on top of your authoritative General Ledger.</p>
+
+<div class="callout callout-note">
+  <strong>Read-Only Against Your Ledger:</strong> Shadow schedules reconstruct daily balances from your posted journal entries on the linked loan and offset accounts, and <strong>never mutate or overwrite</strong> historical ledger transactions.
+</div>
+
+<h3 id="5-5-1-configuring-a-loan-facility">5.5.1 Configuring a Loan Facility, Rate History &amp; Offset Links</h3>
+
+<ol>
+  <li>Open <strong>Operations &rarr; Loan &amp; Offset Audit</strong> and click <strong>+ New Loan Facility</strong>.</li>
+  <li>Link your General Ledger accounts:
+    <ul>
+      <li><strong>Loan Liability Account:</strong> e.g. <code>2200 Home Loan</code> (credit-normal principal balance).</li>
+      <li><strong>Interest Expense Account:</strong> e.g. <code>5210 Home Loan Interest</code>.</li>
+      <li><strong>Accrual Liability Account (Optional):</strong> e.g. <code>2210 Accrued Home Loan Interest</code> if you track daily accruals prior to monthly capitalization.</li>
+      <li><strong>Linked Offset Account(s):</strong> e.g. <code>1100 Checking / Savings &amp; Offset Account</code> (or multiple offset buckets), each with its own <code>offset_ratio</code> (<code>100%</code> for full offset, or partial e.g. <code>50%</code>) and optional <code>active_from</code> / <code>active_to</code> date window.</li>
+    </ul>
+  </li>
+  <li>Choose your lender's contract calculation rules:
+    <ul>
+      <li><strong>Day-Count Basis:</strong> <code>365</code> (fixed), <code>366</code> (fixed), or <code>Actual / 365–366</code> (automatically uses <code>366</code> in leap years and <code>365</code> in standard years).</li>
+      <li><strong>Transaction Cutoff Mode:</strong> <code>Same Day</code> (movements apply on their journal date) or <code>Next Business Day</code> (non-opening movements shift to the next weekday Mon–Fri).</li>
+      <li><strong>Offset Cap Mode:</strong> <code>Cap at Loan ($0 floor)</code> (standard mortgage rule: net principal never drops below <code>$0.00</code>) or <code>Allow Negative Net</code> (diagnostic mode).</li>
+      <li><strong>Variance Tolerance (Cents):</strong> Default <code>2</code> cents (<code>&plusmn;$0.02</code>) for classifying statements as <strong>Matched</strong> vs. <strong>Variance Flagged</strong>.</li>
+    </ul>
+  </li>
+  <li>Record your initial annual interest rate (e.g. <code>6.14%</code>) and add new entries to <strong>Interest Rate History</strong> whenever your lender changes rates — mid-period rate changes automatically take effect on their exact <code>effective_date</code>.</li>
+</ol>
+
+<h3 id="5-5-2-daily-math-audit-grid-and-statement-reconciliation">5.5.2 Daily Math, Audit Grid, What-If Check &amp; Statement Reconciliation</h3>
+
+<p>For each calendar date <code>t</code> in your chosen statement window, Entry computes:</p>
+
+<ul>
+  <li><strong>Qualifying Offset:</strong> Sum of each active linked offset account's positive closing balance multiplied by its <code>offset_ratio</code>.</li>
+  <li><strong>Net Interest-Bearing Principal:</strong> <code>max(0, Loan Balance &minus; Qualifying Offset)</code> under <code>Cap at Loan</code>.</li>
+  <li><strong>Expected Daily Interest:</strong> <code>Net Principal &times; (Annual Rate % &divide; 100 &divide; Day Divisor)</code>.</li>
+  <li><strong>Transparent Rounding:</strong> The Period Summary displays both the <em>Unrounded Sum (rounded to cents at period end)</em> and the <em>Daily Cent-Rounded Sum</em> alongside the exact rounding difference so penny discrepancies are never hidden.</li>
+</ul>
+
+<p>Use the workbench tools to audit any monthly statement:</p>
+
+<ul>
+  <li><strong>Day-by-Day Audit Grid:</strong> Filter between <strong>All Days in Period</strong> and <strong>Balance or Rate Change Days</strong>, then click <strong>Inspect</strong> on any row to open the <strong>Daily Calculation Breakdown</strong> showing the exact formula arithmetic, active offset contributions, and linked ledger journal entry IDs for that date.</li>
+  <li><strong>Record &amp; Reconcile Bank Statement:</strong> Enter the statement's <code>Period Start</code>, <code>Period End</code>, and <code>Actual Interest Charged</code> to persist the reconciliation and immediately flag any variance outside your configured tolerance.</li>
+  <li><strong>Assumption Comparison (&ldquo;What-If&rdquo; Check):</strong> Investigating a small bank discrepancy? Expand <strong>Assumption Comparison</strong> to preview how switching Day-Count Basis (<code>365</code> vs. <code>actual_365_366</code>), Cutoff Mode (<code>Same Day</code> vs. <code>Next Business Day</code>), Offset Cap Mode, or Offset Ratio changes expected interest — completely non-destructively.</li>
+</ul>
+
           </div>
           <footer class="manual-chapter-footer">
             <a href="04-ap-ar-and-fixed-assets.html" class="btn btn-ghost btn-sm">&larr; 4. Suppliers (AP), Customers (AR) &amp; Assets</a>

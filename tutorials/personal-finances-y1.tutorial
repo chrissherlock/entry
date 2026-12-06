@@ -16,6 +16,7 @@ TUTORIAL "Personal Finances — Year 1 (AUD)"
   highlight: "Master **Credit Cards** properly: record the expense when you swipe, and reduce the Liability when you pay the bill"
   highlight: "Split **Car Loan repayments** cleanly between Principal (Liability reduction) and Interest (Expense)"
   highlight: "Track **ETF Investments**, dividends, bank interest, and prepaid annual insurance"
+  highlight: "Learn how **Operations → Loan & Offset Audit** verifies daily loan & offset interest against bank statements"
   highlight: "Handle an unexpected **Emergency Fund** expense and rebuild your safety net"
   highlight: "Close the financial year to measure true **Annual Savings & Net Worth Growth**"
 
@@ -287,7 +288,7 @@ MONTH 10 "Extra Car Loan Principal Payment" (Apr 2027) quarter=4
 
   STEP 10.1 "April Salary, Rent & Extra Car Loan Payment" on 2027-04-15
     description: "April salary ($5,400), rent ($1,800), and $1,200 Car Loan payment ($1,150 principal + $50 interest)"
-    concept: "Every extra dollar put toward loan principal permanently lowers future interest charges and boosts Net Worth dollar-for-dollar."
+    concept: "Every extra dollar put toward loan principal permanently lowers future interest charges and boosts Net Worth dollar-for-dollar. For mortgages with linked offset accounts, you can also open **Operations → Loan & Offset Audit** to verify your lender's monthly interest charge day by day against your ledger!"
     instruction: "Post April's salary, rent, and accelerated car loan repayment." -> "[data-tab=\"transactions\"]"
     DR 1000 2400.00
     DR 5000 1800.00
