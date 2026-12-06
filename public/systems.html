@@ -214,9 +214,9 @@
           <div class="card" style="margin-top: 16px;">
             <div class="card-header">
               <div>
-                <h2>Signed Releases (DEV &rarr; TEST &rarr; PROD)</h2>
+                <h2>Signed Releases (DEV &harr; TEST &harr; PROD, PROD &rarr; DEV)</h2>
                 <p class="muted">
-                  Each release snapshots configuration from a <strong>DEV</strong> system (Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, Recurring Templates) with a SHA-256 + HMAC signature. Production transactions are never overwritten.
+                  Each release snapshots configuration from a <strong>DEV</strong>, <strong>TEST</strong>, or <strong>PROD</strong> system (Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, Recurring Templates) with a SHA-256 + HMAC signature. Forward promotions to <strong>PROD</strong> always require <strong>TEST</strong> verification; back-syncs (<strong>PROD &rarr; TEST</strong>, <strong>PROD &rarr; DEV</strong>, <strong>TEST &rarr; DEV</strong>) auto-backup the target first and never overwrite posted transactions.
                 </p>
               </div>
               <div class="actions">
@@ -225,7 +225,7 @@
                   <input id="pkg-import-file" type="file" accept=".json,application/json" class="sr-only" />
                 </label>
                 <button type="button" class="btn btn-primary btn-sm" id="pkg-open-create-btn">
-                  + Package Changes from DEV&hellip;
+                  + Package Changes&hellip;
                 </button>
               </div>
             </div>
@@ -525,19 +525,19 @@
       </form>
     </dialog>
 
-    <!-- Package Changes from DEV Modal -->
+    <!-- Package Changes Modal (DEV, TEST, or PROD) -->
     <dialog id="sys-pkg-create-dialog" class="modal" style="max-width: 560px; width: 92vw;">
       <form id="pkg-create-form" method="dialog" novalidate>
         <div class="modal-header">
-          <h2>Package Configuration Changes from DEV</h2>
+          <h2>Package Configuration Changes</h2>
           <button type="button" class="btn btn-ghost btn-sm" id="pkg-create-close-x" aria-label="Close">&times;</button>
         </div>
         <div class="modal-body">
           <p class="muted" style="margin-top: 0;">
-            Creates a cryptographically signed snapshot (SHA-256 + HMAC) of your <strong>DEV</strong> system's Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, and Recurring Templates — ready to promote to <strong>TEST</strong> and then <strong>PROD</strong>.
+            Creates a cryptographically signed snapshot (SHA-256 + HMAC) of a <strong>DEV</strong>, <strong>TEST</strong>, or <strong>PROD</strong> system's Chart of Accounts, Tax Codes, Roles, Regional Settings, Departments, and Recurring Templates for forward promotion (<strong>DEV &rarr; TEST &rarr; PROD</strong>) or back-sync (<strong>PROD &rarr; TEST</strong>, <strong>PROD &rarr; DEV</strong>, <strong>TEST &rarr; DEV</strong>).
           </p>
           <div class="field">
-            <label for="pkg-source-system">Source Development System (DEV only)</label>
+            <label for="pkg-source-system">Source System (DEV, TEST, or PROD)</label>
             <select id="pkg-source-system" required></select>
           </div>
           <div class="form-row">

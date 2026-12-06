@@ -2060,13 +2060,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const secret = getPackageSigningSecret();
     const { sha256Checksum, signatureHmac } = computePackageIntegrity(payload, secret);
 
+    const srcEnv = normalizeEnvironment(source.environment || 'dev');
+    const initialStatus =
+      srcEnv === 'prod' ? 'applied_prod' : srcEnv === 'test' ? 'applied_test' : 'draft';
+    const nowIso = utcNowIso();
+
     const info = catalogDb
       .prepare(
         `INSERT INTO change_packages (
           pipeline_id, version, title, notes, source_system_id, source_system_name,
           include_opening_balances, payload_json, sha256_checksum, signature_hmac,
-          status, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`
+          status, created_by, created_at, test_applied_at, test_applied_by, prod_applied_at, prod_applied_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         effectivePipelineId,
@@ -2079,14 +2084,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         JSON.stringify(payload),
         sha256Checksum,
         signatureHmac,
+        initialStatus,
         actorUsername,
-        utcNowIso()
+        nowIso,
+        srcEnv === 'test' ? nowIso : null,
+        srcEnv === 'test' ? actorUsername : null,
+        srcEnv === 'prod' ? nowIso : null,
+        srcEnv === 'prod' ? actorUsername : null
       );
 
     const pkg = getChangePackage(Number(info.lastInsertRowid), { includePayload: true });
     recordCatalogAudit(actorUsername, 'package.create', cleanVersion, cleanTitle, {
       packageId: pkg.id,
       sourceSystem: source.slug,
+      sourceEnvironment: srcEnv,
+      initialStatus,
       sha256: sha256Checksum.slice(0, 16),
     });
     return pkg;
@@ -2217,11 +2229,29 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError(verification.reason, 400);
     }
 
-    // 2. Enforce DEV → TEST → PROD governance gate
-    if (target.environment === 'prod' && pkg.status !== 'verified_test' && pkg.status !== 'applied_prod') {
+    // 2. Enforce stage transition governance:
+    //    Allowed: DEV ↔ TEST, TEST ↔ PROD (PROD requires Verified-in-TEST gate), PROD → DEV.
+    //    Blocked: Direct DEV → PROD without TEST verification, and self-apply to the same source system.
+    const sourceSys = pkg.sourceSystemId ? getSystemById(pkg.sourceSystemId) : null;
+    if (sourceSys && Number(sourceSys.id) === Number(target.id)) {
       throw new LedgerError(
-        'Production promotion blocked: this Change Package must first be applied to TEST and signed off as Verified in TEST.',
+        'Cannot apply a Change Package back onto its own source system.',
+        400
+      );
+    }
+    const sourceEnv = sourceSys ? normalizeEnvironment(sourceSys.environment || 'dev') : null;
+    const targetEnv = normalizeEnvironment(target.environment || 'prod');
+
+    if (targetEnv === 'prod' && pkg.status !== 'verified_test' && pkg.status !== 'applied_prod') {
+      throw new LedgerError(
+        'Production promotion blocked: this Change Package must first be applied to TEST and signed off as Verified in TEST (direct DEV → PROD is not permitted).',
         409
+      );
+    }
+    if (sourceEnv && sourceEnv === targetEnv) {
+      throw new LedgerError(
+        `Same-environment migration (${sourceEnv.toUpperCase()} → ${targetEnv.toUpperCase()}) is not permitted. Choose a different stage.`,
+        400
       );
     }
 
@@ -2234,16 +2264,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     fs.writeFileSync(backupPath, backup.buffer);
 
     // 4. Atomically apply configuration package with full consolidated migration audit metadata
-    const sourceSys = pkg.sourceSystemId ? getSystemById(pkg.sourceSystemId) : null;
     const pipelineRow = (pkg.pipelineId || target.pipelineId)
       ? catalogDb
           .prepare('SELECT name FROM system_pipelines WHERE id = ?')
           .get(Number(pkg.pipelineId || target.pipelineId))
       : null;
-    const srcEnvLabel = sourceSys ? sourceSys.environment.toUpperCase() : 'PKG';
-    const tgtEnvLabel = target.environment.toUpperCase();
+    const srcEnvLabel = sourceEnv ? sourceEnv.toUpperCase() : 'PKG';
+    const tgtEnvLabel = targetEnv.toUpperCase();
+    const ENV_RANK = { dev: 1, test: 2, prod: 3 };
+    const isBackSync = Boolean(sourceEnv && ENV_RANK[targetEnv] < ENV_RANK[sourceEnv]);
     const stageTransition =
-      target.environment === 'prod' && pkg.testVerifiedAt
+      targetEnv === 'prod' && pkg.testVerifiedAt
         ? 'TEST → PROD'
         : `${srcEnvLabel} → ${tgtEnvLabel}`;
 
@@ -2254,9 +2285,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       notes: pkg.notes || '',
       pipelineName: pipelineRow?.name || target.pipelineName || '',
       sourceSystem: sourceSys?.name || pkg.sourceSystemName || 'Imported Package',
-      sourceEnvironment: sourceSys?.environment || 'dev',
+      sourceEnvironment: sourceEnv || 'dev',
       targetSystem: target.name,
-      targetEnvironment: target.environment,
+      targetEnvironment: targetEnv,
+      direction: isBackSync ? 'backsync' : 'forward',
       stageTransition,
       sha256Checksum: pkg.sha256Checksum,
       testVerifiedBy: pkg.testVerifiedBy || null,
@@ -2271,9 +2303,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       migrationMeta,
     });
 
-    // 5. Update Change Package lifecycle status & record promotion history
+    // 5. Update Change Package lifecycle status (only advance on forward promotion; preserve status on back-sync) & record promotion history
     const nowIso = utcNowIso();
-    if (target.environment === 'test') {
+    if (!isBackSync && targetEnv === 'test') {
       catalogDb
         .prepare(
           `UPDATE change_packages
@@ -2281,7 +2313,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
            WHERE id = ?`
         )
         .run(nowIso, actorUsername, pkg.id);
-    } else if (target.environment === 'prod') {
+    } else if (!isBackSync && targetEnv === 'prod') {
       catalogDb
         .prepare(
           `UPDATE change_packages

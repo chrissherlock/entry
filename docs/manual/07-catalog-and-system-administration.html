@@ -70,6 +70,11 @@
 
 <p>The <strong>Bookkeeping Systems</strong> tab lists every isolated database registered in the catalog. Use the segmented filter (<strong>All</strong>, <strong>Active</strong>, <strong>Archived</strong>) to focus the list.</p>
 
+<figure class="manual-figure">
+  <img src="../screenshots/04-catalog-systems.png" alt="Catalog Admin Bookkeeping Systems console showing isolated SQLite systems, environment badges, clone, backup, and restore controls" loading="lazy" />
+  <figcaption>Figure 7.1 &mdash; Catalog Administration: Bookkeeping Systems console showing isolated SQLite databases, environment tags, backup/restore, and cloning actions.</figcaption>
+</figure>
+
 <h3 id="creating-a-new-system">Creating a New Bookkeeping System</h3>
 <p>Click <strong>+ New System</strong> (<code>/systems/new</code>) to launch the guided setup wizard:</p>
 <ul>
@@ -86,7 +91,7 @@
     </thead>
     <tbody>
       <tr><td><strong>Set Default</strong></td><td>Marks a system with a star (&#9733;) so it is pre-selected on the main Bookkeeping System sign-in screen.</td></tr>
-      <tr><td><strong>Clone</strong></td><td>Creates a new <code>DEV</code> or <code>TEST</code> copy from an existing system. Choose <strong>De-Identified Data Clone</strong> (recommended &mdash; keeps balances and structure while scrubbing PII and stripping receipt attachments) or <strong>Structure-Only Clone</strong> (Chart of Accounts, tax codes, roles, and settings with zero transactions).</td></tr>
+      <tr><td><strong>Clone</strong></td><td>Creates a new <code>DEV</code>, <code>TEST</code>, or <code>PROD</code> copy from an existing system. Choose <strong>De-Identified Data Clone</strong> (recommended default &mdash; keeps balances and structure while scrubbing PII and stripping receipt attachments), <strong>Structure-Only Clone</strong> (Chart of Accounts, tax codes, roles, and settings with zero transactions), or the non-default <strong>Full Unmasked Data Clone</strong> (copies real PII &amp; receipts verbatim &mdash; requires an explicit confirmation modal and is permanently recorded in the Catalog, Source, and Target audit trails).</td></tr>
       <tr><td><strong>Backup (<code>.zip</code>)</strong></td><td>Downloads a self-contained <code>.zip</code> archive containing the system's SQLite database and all receipt/document attachments.</td></tr>
       <tr><td><strong>Archive / Restore</strong></td><td>Hides an inactive system from the sign-in dropdown without deleting its data. Archived systems can be restored at any time.</td></tr>
       <tr><td><strong>Delete</strong></td><td>Permanently removes an archived system's database file and attachments from disk. Always download a <code>.zip</code> backup first.</td></tr>
@@ -100,28 +105,64 @@
 
 <hr />
 
-<h2 id="7-3-pipelines-and-promotions">7.3 Pipelines &amp; Promotions Tab (DEV &rarr; TEST &rarr; PROD)</h2>
+<h2 id="7-3-pipelines-and-promotions">7.3 Pipelines &amp; Promotions Tab (DEV &harr; TEST &harr; PROD, PROD &rarr; DEV)</h2>
 
-<p>When you want to test Chart of Accounts changes, new tax codes, custom roles, or recurring templates safely before touching live books, use <strong>Linked DEV &rarr; TEST &rarr; PROD Pipelines</strong>.</p>
+<p>When you want to test Chart of Accounts changes, new tax codes, custom roles, or recurring templates safely before touching live books &mdash; or back-sync live configuration adjustments from Production back into Testing or Development &mdash; use <strong>Linked Pipelines</strong>.</p>
+
+<figure class="manual-figure">
+  <img src="../screenshots/05-pipelines-and-releases.png" alt="Catalog Admin Pipelines and Signed Releases screen showing DEV, TEST, and PROD stages and SHA-256 signed packages" loading="lazy" />
+  <figcaption>Figure 7.2 &mdash; Linked DEV / TEST / PROD pipeline stages, SHA-256 signed change packages, and promotion history.</figcaption>
+</figure>
 
 <h3 id="setting-up-a-pipeline">Setting Up a Pipeline</h3>
-<p>Click <strong>Set Up Pipeline</strong> and choose one of three starting modes:</p>
+<p>Click <strong>+ Set Up Pipeline</strong> and choose one of three starting modes:</p>
 <ol>
   <li><strong>From Existing System (DEV, TEST, or PROD):</strong> Pick any existing bookkeeping system as your starting point. Entry automatically creates the two missing sibling environments (for example, starting from <code>DEV</code> creates linked <code>TEST</code> and <code>PROD</code> systems; starting from <code>PROD</code> creates linked <code>DEV</code> and <code>TEST</code> clones) and wires all three into one governed pipeline.</li>
   <li><strong>New from Scratch:</strong> Provisions a fresh <code>DEV</code>, <code>TEST</code>, and <code>PROD</code> trio in one step.</li>
   <li><strong>Link Existing:</strong> Connects three already-existing systems into a single pipeline.</li>
 </ol>
 
+<figure class="manual-figure">
+  <img src="../screenshots/08-pipeline-setup-modal.jpg" alt="Set Up DEV to TEST to PROD Pipeline modal starting from an existing DEV system" loading="lazy" />
+  <figcaption>Figure 7.3 &mdash; Provisioning a linked pipeline starting from an existing DEV system, with selectable seeding mode (De-Identified, Structure-Only, or audited Full Unmasked).</figcaption>
+</figure>
+
+<h3 id="allowed-migration-paths">Allowed Configuration Migration Matrix</h3>
+<p>Signed Change Packages can be created from <strong>DEV</strong>, <strong>TEST</strong>, or <strong>PROD</strong>. Entry enforces the following transition matrix:</p>
+
+<div class="table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr><th>Transition</th><th>Direction</th><th>Allowed?</th><th>Governance Gate &amp; Safeguards</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>DEV &rarr; TEST</strong></td><td>Forward Promotion</td><td>Yes</td><td>SHA-256 + HMAC verification, Dry-Run Diff preview, automatic pre-promotion <code>.zip</code> backup of TEST.</td></tr>
+      <tr><td><strong>TEST &rarr; PROD</strong></td><td>Forward Promotion</td><td>Yes (Gated)</td><td>Requires explicit <strong>Verify in TEST &#10003;</strong> sign-off, automatic pre-promotion <code>.zip</code> backup of PROD; never overwrites live journal entries.</td></tr>
+      <tr><td><strong>TEST &rarr; DEV</strong></td><td>Back-Sync</td><td>Yes</td><td>Syncs verified or UAT-adjusted config back into DEV; auto-backs up DEV first and records <code>direction: backsync</code> in the audit trail.</td></tr>
+      <tr><td><strong>PROD &rarr; TEST</strong></td><td>Back-Sync</td><td>Yes</td><td>Syncs live Production configuration changes back into TEST; auto-backs up TEST first.</td></tr>
+      <tr><td><strong>PROD &rarr; DEV</strong></td><td>Back-Sync</td><td>Yes</td><td>Syncs live Production configuration changes directly back into DEV; auto-backs up DEV first.</td></tr>
+      <tr><td><strong>DEV &rarr; PROD (Direct)</strong></td><td>Bypass</td><td><strong>Blocked (409)</strong></td><td>Unverified DEV changes can never skip TEST. Apply to TEST and record <strong>Verify in TEST &#10003;</strong> first.</td></tr>
+      <tr><td><strong>Same &rarr; Same</strong></td><td>Self-Apply</td><td><strong>Blocked (400)</strong></td><td>Applying a package back onto its own source environment/system is rejected.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 id="migration-risks-and-mitigations">Governance Risks &amp; Built-In Mitigations</h3>
+<ul>
+  <li><strong>Overwriting Uncommitted DEV Work (Back-Sync Drift):</strong> Back-syncing <code>PROD &rarr; DEV</code> or <code>TEST &rarr; DEV</code> can modify or archive draft accounts/tax codes being developed in <code>DEV</code>. <em>Mitigation:</em> Always inspect the <strong>Dry-Run Diff Preview</strong> first; Entry automatically writes a timestamped pre-promotion <code>.zip</code> backup of the target before applying any back-sync, and never deletes accounts that already have posted transactions.</li>
+  <li><strong>Bypassing UAT Controls:</strong> Allowing direct <code>DEV &rarr; PROD</code> would let untested tax or role edits reach live books. <em>Mitigation:</em> Direct <code>DEV &rarr; PROD</code> stays strictly blocked; even a package created directly from <code>TEST</code> requires explicit <strong>Verify in TEST &#10003;</strong> sign-off before promoting to <code>PROD</code>.</li>
+  <li><strong>Data &amp; PII Exposure on Full Clones:</strong> Cloning with <strong>Full Unmasked Data (NOT de-identified)</strong> copies real names, contacts, descriptions, and receipt attachments verbatim. <em>Mitigation:</em> It is never the default, requires an explicit checkbox confirmation modal in the UI plus <code>confirmUnmaskedData: true</code> on the backend API, revokes copied sessions/API tokens, and writes permanent audit records in <strong>Catalog</strong>, <strong>Source</strong>, and <strong>Target</strong> audit logs.</li>
+  <li><strong>Audit Trail Clarity (Forward vs. Back-Sync):</strong> Every applied package records its exact <code>stageTransition</code> (e.g., <code>PROD &rarr; DEV</code>, <code>TEST &rarr; PROD</code>), <code>direction</code> (<code>forward</code> or <code>backsync</code>), SHA-256 checksum, actor, and pre-promotion backup filename.</li>
+</ul>
+
 <h3 id="packaging-and-promoting">Packaging, Dry-Run Diff &amp; Signed Promotions</h3>
 <ol>
-  <li><strong>Make Configuration Changes in DEV:</strong> Sign in to your <code>DEV</code> system and update accounts, tax settings/codes, roles, departments, recurring templates, or regional settings.</li>
-  <li><strong>Package Changes:</strong> In Catalog Admin &rarr; <strong>Pipelines &amp; Promotions</strong>, click <strong>Package Changes from DEV</strong> to build an immutable, <strong>SHA-256 signed change package</strong>.</li>
-  <li><strong>Dry-Run Diff Preview:</strong> Preview every addition, modification, and archive before applying anything to the target environment.</li>
-  <li><strong>Promote to TEST &amp; Verify:</strong> Apply the signed package to <code>TEST</code>, verify your reports and workflows, and record <strong>TEST Sign-Off</strong>.</li>
-  <li><strong>Promote to PROD:</strong> Once TEST sign-off is recorded, promote the same verified package to <code>PROD</code>. Entry automatically creates a <strong>pre-promotion <code>.zip</code> backup</strong> of <code>PROD</code> before applying configuration changes and <strong>never overwrites live PROD journal entries</strong>.</li>
+  <li><strong>Package Changes:</strong> In Catalog Admin &rarr; <strong>Pipelines &amp; Promotions</strong>, click <strong>+ Package Changes&hellip;</strong> and select a source system (<code>DEV</code>, <code>TEST</code>, or <code>PROD</code>) to build an immutable, <strong>SHA-256 + HMAC signed change package</strong>.</li>
+  <li><strong>Dry-Run Diff Preview:</strong> Preview every addition, modification, and archive before applying anything to the target environment (the target list automatically labels <em>Forward Promotion</em> vs. <em>Back-Sync</em>).</li>
+  <li><strong>Promote or Back-Sync:</strong> For forward promotions to <code>PROD</code>, apply to <code>TEST</code> and record <strong>Verify in TEST &#10003;</strong> first. Entry automatically creates a <strong>pre-promotion <code>.zip</code> backup</strong> of the target before applying configuration changes and <strong>never overwrites live journal entries</strong>.</li>
 </ol>
 
-<p>All past promotions and downloadable pre-promotion backups remain permanently listed under <strong>Promotion History &amp; Pre-Promotion Backups</strong>.</p>
+<p>All past promotions, back-syncs, and downloadable pre-promotion backups remain permanently listed under <strong>Promotion History &amp; Pre-Promotion Backups</strong>.</p>
 
 <hr />
 

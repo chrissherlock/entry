@@ -791,19 +791,18 @@ function renderPipelinesPanel() {
   if (els.pipeDev) els.pipeDev.innerHTML = buildOpts('dev');
   if (els.pipeTest) els.pipeTest.innerHTML = buildOpts('test');
   if (els.pipeProd) els.pipeProd.innerHTML = buildOpts('prod');
-  const devSystems = activeSystems.filter((s) => s.environment === 'dev');
   if (els.pkgSourceSystem) {
-    els.pkgSourceSystem.innerHTML = devSystems.length
-      ? devSystems
+    els.pkgSourceSystem.innerHTML = activeSystems.length
+      ? activeSystems
           .map(
             (s) =>
-              `<option value="${s.id}">[DEV] ${escapeHtml(s.name)}${s.pipelineName ? ` · Pipeline: ${escapeHtml(s.pipelineName)}` : ''}</option>`
+              `<option value="${s.id}">[${(s.environment || 'prod').toUpperCase()}] ${escapeHtml(s.name)}${s.pipelineName ? ` · Pipeline: ${escapeHtml(s.pipelineName)}` : ''}</option>`
           )
           .join('')
-      : '<option value="">No DEV systems yet — set up a pipeline above first</option>';
+      : '<option value="">No active bookkeeping systems yet</option>';
   }
   if (els.pkgCreateSubmit) {
-    els.pkgCreateSubmit.disabled = devSystems.length === 0;
+    els.pkgCreateSubmit.disabled = activeSystems.length === 0;
   }
 
   if (els.pipelinesList) {
@@ -831,9 +830,10 @@ function renderPipelinesPanel() {
               <div class="user-cell-username">${sys ? escapeHtml(sys.dbFilename) : 'Link a system from the Systems tab'}</div>
             </div>
           `;
-          const packageBtn = p.stages?.dev
-            ? `<button type="button" class="btn btn-primary btn-sm" data-pipe-package-dev="${p.stages.dev.id}" data-pipe-id="${p.id}">Package Changes from DEV&hellip;</button>`
-            : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Assign a DEV system to this pipeline first">No DEV System</button>`;
+          const defaultSourceSys = p.stages?.dev || p.stages?.test || p.stages?.prod;
+          const packageBtn = defaultSourceSys
+            ? `<button type="button" class="btn btn-primary btn-sm" data-pipe-package-dev="${defaultSourceSys.id}" data-pipe-id="${p.id}">Package Changes&hellip;</button>`
+            : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Assign at least one system to this pipeline first">No Linked Systems</button>`;
           return `
             <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px;">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -894,15 +894,42 @@ function renderPipelinesPanel() {
             </div>
           `;
 
+          const srcSys = pkg.sourceSystemId
+            ? allSystems.find((s) => Number(s.id) === Number(pkg.sourceSystemId))
+            : null;
+          const srcEnv = (srcSys?.environment || 'dev').toLowerCase();
+
           let nextActionHtml = '';
-          if (pkg.status === 'draft') {
+          if (srcEnv === 'prod') {
+            nextActionHtml = `
+              <button type="button" class="btn btn-primary btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="test">&larr; Back-Sync to TEST</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="dev">&larr; Back-Sync to DEV</button>
+            `;
+          } else if (srcEnv === 'test') {
+            if (pkg.status === 'verified_test') {
+              nextActionHtml = `
+                <button type="button" class="btn btn-primary btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="prod">Promote to PROD &rarr;</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="dev">&larr; Back-Sync to DEV</button>
+              `;
+            } else {
+              nextActionHtml = `
+                <button type="button" class="btn btn-primary btn-sm" data-pkg-verify="${pkg.id}">Verify in TEST &#10003;</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="dev">&larr; Back-Sync to DEV</button>
+              `;
+            }
+          } else if (pkg.status === 'draft') {
             nextActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="test">Promote to TEST &rarr;</button>`;
           } else if (pkg.status === 'applied_test') {
-            nextActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-pkg-verify="${pkg.id}">Verify in TEST &#10003;</button>`;
+            nextActionHtml = `
+              <button type="button" class="btn btn-primary btn-sm" data-pkg-verify="${pkg.id}">Verify in TEST &#10003;</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="dev">&larr; Back-Sync to DEV</button>
+            `;
           } else if (pkg.status === 'verified_test') {
             nextActionHtml = `<button type="button" class="btn btn-primary btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="prod">Promote to PROD &rarr;</button>`;
           } else {
-            nextActionHtml = `<button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="prod">Inspect Diff</button>`;
+            nextActionHtml = `
+              <button type="button" class="btn btn-ghost btn-sm" data-pkg-diff="${pkg.id}" data-preferred-env="test">Back-Sync / Diff</button>
+            `;
           }
 
           return `
@@ -1251,16 +1278,16 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
   }
 });
 
-function openPackageCreateModal(devSystemId = null) {
+function openPackageCreateModal(preferredSystemId = null) {
   if (!els.pkgCreateDialog) return;
-  const devSystems = allSystems.filter((s) => !s.isArchived && !s.isTutorial && s.environment === 'dev');
-  if (!devSystems.length) {
-    showFeedback('Create a DEV system first using "+ Set Up Pipeline (DEV → TEST → PROD)".', 'err');
+  const activeSystems = allSystems.filter((s) => !s.isArchived && !s.isTutorial);
+  if (!activeSystems.length) {
+    showFeedback('Create a bookkeeping system first before packaging configuration changes.', 'err');
     return;
   }
   renderPipelinesPanel();
-  if (devSystemId && els.pkgSourceSystem) {
-    els.pkgSourceSystem.value = String(devSystemId);
+  if (preferredSystemId && els.pkgSourceSystem) {
+    els.pkgSourceSystem.value = String(preferredSystemId);
   }
   if (els.pkgVersion) {
     els.pkgVersion.value = `v1.${allPackages.length + 1}.0`;
@@ -1317,7 +1344,7 @@ els.pkgForm?.addEventListener('submit', async (e) => {
     els.pkgForm.reset();
     els.pkgCreateDialog?.close();
     renderPipelinesPanel();
-    showFeedback(`Created signed release ${data.package.version} — ready to Promote to TEST!`, 'ok');
+    showFeedback(`Created signed release ${data.package.version} — ready to promote or back-sync!`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
   }
@@ -1402,17 +1429,31 @@ els.pkgTbody?.addEventListener('click', async (e) => {
   if (diffBtn && els.diffDialog) {
     activeDiffPkgId = Number(diffBtn.dataset.pkgDiff);
     const pkg = allPackages.find((p) => Number(p.id) === activeDiffPkgId);
-    els.diffHeading.textContent = `Dry-Run Diff & Promote — ${pkg?.version || ''}`;
-    const targets = allSystems.filter((s) => !s.isArchived && !s.isTutorial);
-    els.diffTarget.innerHTML = targets
-      .map(
-        (s) =>
-          `<option value="${s.id}">[${(s.environment || 'prod').toUpperCase()}] ${escapeHtml(s.name)}</option>`
-      )
-      .join('');
-    // Smart default target: TEST if draft, PROD if verified_test
-    const preferredEnv = pkg?.status === 'verified_test' ? 'prod' : 'test';
-    const prefSys = targets.find((s) => s.environment === preferredEnv) || targets[0];
+    const srcSys = pkg?.sourceSystemId
+      ? allSystems.find((s) => Number(s.id) === Number(pkg.sourceSystemId))
+      : null;
+    const srcEnv = (srcSys?.environment || 'dev').toLowerCase();
+    const ENV_RANK = { dev: 1, test: 2, prod: 3 };
+    els.diffHeading.textContent = `Dry-Run Diff & Apply — ${pkg?.version || ''}`;
+    const targets = allSystems.filter(
+      (s) =>
+        !s.isArchived &&
+        !s.isTutorial &&
+        (!srcSys || (Number(s.id) !== Number(srcSys.id) && (s.environment || 'prod').toLowerCase() !== srcEnv))
+    );
+    els.diffTarget.innerHTML = targets.length
+      ? targets
+          .map((s) => {
+            const tEnv = (s.environment || 'prod').toLowerCase();
+            const dirLabel =
+              srcSys && ENV_RANK[tEnv] < ENV_RANK[srcEnv] ? 'Back-Sync' : 'Forward Promotion';
+            return `<option value="${s.id}">[${tEnv.toUpperCase()}] ${escapeHtml(s.name)} (${dirLabel})</option>`;
+          })
+          .join('')
+      : '<option value="">No eligible target systems</option>';
+    const preferredEnv =
+      diffBtn.dataset.preferredEnv || (pkg?.status === 'verified_test' ? 'prod' : 'test');
+    const prefSys = targets.find((s) => (s.environment || 'prod').toLowerCase() === preferredEnv) || targets[0];
     if (prefSys) els.diffTarget.value = String(prefSys.id);
     els.diffDialog.showModal();
     if (els.diffTarget.value) {
