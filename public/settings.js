@@ -397,7 +397,48 @@ const myRefs = {
   currency: els.myCurrency,
 };
 
+function renderSystemOverviewCard() {
+  const grid = document.getElementById('sys-overview-grid');
+  if (!grid || !systemSettings) return;
+  const preset = getCountryPreset(systemSettings.country);
+  grid.innerHTML = `
+    <div class="review-item">
+      <span class="stat-label">Country / Region</span>
+      <strong>${escapeHtml(preset.name)} (${escapeHtml(systemSettings.country || 'INTL')})</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Timezone</span>
+      <strong class="code">${escapeHtml(systemSettings.timezone || 'UTC')}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Locale</span>
+      <strong class="code">${escapeHtml(systemSettings.locale || 'en-US')}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Date &amp; Time Format</span>
+      <strong class="code">${escapeHtml(systemSettings.dateFormat || 'YMD')} · ${escapeHtml(systemSettings.timeFormat || '24h')}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Default Currency</span>
+      <strong class="code">${escapeHtml(systemSettings.defaultCurrency || 'AUD')}</strong>
+    </div>
+    <div class="review-item">
+      <span class="stat-label">Organisation Logo</span>
+      <strong>${systemSettings.logoDataUrl ? 'Custom Logo Uploaded' : 'Default Entry Logo (⇄)'}</strong>
+    </div>
+  `;
+}
+
+document.getElementById('sys-toggle-edit-btn')?.addEventListener('click', () => {
+  const editCard = document.getElementById('sys-edit-card');
+  const btn = document.getElementById('sys-toggle-edit-btn');
+  if (!editCard) return;
+  const isNowHidden = editCard.classList.toggle('hidden');
+  if (btn) btn.textContent = isNowHidden ? 'Edit Settings' : 'Hide Editor';
+});
+
 function updateSystemPreview() {
+  renderSystemOverviewCard();
   const prefs = readRegionalRefs(sysRefs);
   const preset = getCountryPreset(prefs.country);
   const customized = isCustomizedFromCountry(prefs);
@@ -667,6 +708,7 @@ function renderUsersTable() {
           </td>
           <td class="num">
             <div class="row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-view-user="${u.id}">View</button>
               <button type="button" class="btn btn-ghost btn-sm" data-edit-user="${u.id}">Edit</button>
               ${toggleBtn}
             </div>
@@ -1656,9 +1698,81 @@ els.createUserForm.addEventListener('submit', async (e) => {
 // Admin: Edit / Toggle User
 els.cancelEditUserBtn.addEventListener('click', closeEditForm);
 
+let viewedUserId = null;
+
+function openViewUserCard(target) {
+  const card = document.getElementById('view-user-card');
+  const titleEl = document.getElementById('view-user-title');
+  const subEl = document.getElementById('view-user-subtitle');
+  const bodyEl = document.getElementById('view-user-body');
+  if (!card || !bodyEl || !target) return;
+  viewedUserId = target.id;
+  if (titleEl) titleEl.textContent = target.formattedName || target.displayName || target.username;
+  if (subEl) subEl.textContent = `@${target.username} · ${target.isDisabled ? 'Disabled' : 'Active'}`;
+
+  const opRoleName = target.operationalRoleName || target.operationalRole || target.roleName || target.role;
+  const opStatus = target.hasOperationalDuty === false ? 'Not Enabled (Admin-Only)' : `Enabled (${opRoleName})`;
+  const adminStatus = target.hasAdminDuty
+    ? `Enabled (${target.adminRoleName || target.adminRole || opRoleName})`
+    : 'Not Enabled (Operational-Only)';
+
+  bodyEl.innerHTML = `
+    <div class="review-grid" style="margin-bottom: 0;">
+      <div class="review-item">
+        <span class="stat-label">Username / Email</span>
+        <strong class="code">${escapeHtml(target.username)}</strong>
+      </div>
+      <div class="review-item">
+        <span class="stat-label">Full Name</span>
+        <strong>${escapeHtml(target.formattedName || target.displayName)}</strong>
+      </div>
+      <div class="review-item">
+        <span class="stat-label">Operational Duty</span>
+        <strong>${escapeHtml(opStatus)}</strong>
+      </div>
+      <div class="review-item">
+        <span class="stat-label">Administrative Duty</span>
+        <strong>${escapeHtml(adminStatus)}</strong>
+      </div>
+      <div class="review-item">
+        <span class="stat-label">Timezone &amp; Theme</span>
+        <strong class="code">${escapeHtml(target.timezone || 'UTC')} · ${escapeHtml(target.theme || 'light')}</strong>
+      </div>
+      <div class="review-item">
+        <span class="stat-label">Account Status</span>
+        <strong>${target.isDisabled ? 'Disabled' : 'Active'}</strong>
+      </div>
+    </div>
+  `;
+  els.editUserCard?.classList.add('hidden');
+  card.classList.remove('hidden');
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+document.getElementById('close-view-user')?.addEventListener('click', () => {
+  viewedUserId = null;
+  document.getElementById('view-user-card')?.classList.add('hidden');
+});
+
+document.getElementById('view-user-edit-btn')?.addEventListener('click', () => {
+  if (!viewedUserId) return;
+  document.getElementById('view-user-card')?.classList.add('hidden');
+  const btn = els.usersTbody?.querySelector(`button[data-edit-user="${viewedUserId}"]`);
+  if (btn) btn.click();
+});
+
 els.usersTbody.addEventListener('click', async (e) => {
+  const viewBtn = e.target.closest('button[data-view-user]');
+  if (viewBtn) {
+    const id = Number(viewBtn.dataset.viewUser);
+    const target = users.find((u) => u.id === id);
+    if (target) openViewUserCard(target);
+    return;
+  }
+
   const editBtn = e.target.closest('button[data-edit-user]');
   if (editBtn) {
+    document.getElementById('view-user-card')?.classList.add('hidden');
     const id = Number(editBtn.dataset.editUser);
     const target = users.find((u) => u.id === id);
     if (!target) return;

@@ -127,10 +127,23 @@
 
         <!-- TAB 1: System Settings (Admins Only) -->
         <section id="panel-system" class="panel hidden" role="tabpanel">
-          <div class="card">
+          <div class="card" id="sys-overview-card" style="margin-bottom: 18px;">
             <div class="card-header">
               <div>
-                <h2>System Settings</h2>
+                <h2>Current System Settings</h2>
+                <p class="muted">At-a-glance read-only summary of this system's active configuration.</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="sys-toggle-edit-btn">
+                Edit Settings
+              </button>
+            </div>
+            <div id="sys-overview-grid" class="review-grid" style="margin-bottom: 0;"></div>
+          </div>
+
+          <div class="card hidden" id="sys-edit-card">
+            <div class="card-header">
+              <div>
+                <h2>Edit System Settings</h2>
                 <p class="muted">
                   Default regional settings applied across the system for all users who haven't set
                   personal overrides. All dates and times remain stored in UTC.
@@ -612,6 +625,20 @@
                 <div id="new-user-systems-list" class="system-access-grid hidden"></div>
               </div>
             </form>
+          </div>
+
+          <div id="view-user-card" class="card hidden" style="margin-bottom: 18px;">
+            <div class="card-header">
+              <div>
+                <h2 id="view-user-title">User Details</h2>
+                <p class="muted" id="view-user-subtitle">Read-only account &amp; duty summary.</p>
+              </div>
+              <div class="actions" style="margin-top: 0;">
+                <button type="button" class="btn btn-primary btn-sm" id="view-user-edit-btn">Edit User</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="close-view-user">Close</button>
+              </div>
+            </div>
+            <div id="view-user-body"></div>
           </div>
 
           <div id="edit-user-card" class="card user-edit-card hidden">

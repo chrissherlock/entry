@@ -1456,7 +1456,7 @@ function ensureAuthTables(db) {
     );
   } else {
     const adminCount = Number(
-      db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get().count
+      db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' OR admin_role = 'admin'").get().count
     );
     if (adminCount === 0) {
       db.exec(
@@ -1470,7 +1470,7 @@ function ensureAuthTables(db) {
   if (!sysRow) {
     const firstAdmin = db
       .prepare(
-        "SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat, default_currency AS defaultCurrency FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+        "SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat, default_currency AS defaultCurrency FROM users WHERE role = 'admin' OR admin_role = 'admin' ORDER BY id ASC LIMIT 1"
       )
       .get();
     db.prepare(`
