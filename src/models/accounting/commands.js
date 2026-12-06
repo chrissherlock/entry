@@ -1,0 +1,374 @@
+/**
+ * Canonical Accounting Command & Posting Boundary (#18).
+ *
+ * All external business integrations and first-party modules submit business
+ * events through this boundary rather than constructing arbitrary debit/credit
+ * lines or duplicating posting rules. Entry validates entity/ledger ownership,
+ * permissions, tax codes, period locks, and source-system traceability, then
+ * posts atomically via the underlying domain services inside `runInTransaction`.
+ */
+
+import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { LedgerError } from '../ledger/ledger.js';
+import { actorHasPermission } from '../auth/permissions.js';
+
+const FORBIDDEN_POSTING_OVERRIDE_KEYS = [
+  'journalLines',
+  'postingLines',
+  'glLines',
+  'debits',
+  'credits',
+];
+
+export const ACCOUNTING_COMMAND_CONTRACTS = Object.freeze({
+  'invoice.issue': {
+    commandType: 'invoice.issue',
+    description: 'Issue and post a customer invoice to Accounts Receivable and Revenue.',
+    requiredPermission: 'journal.create',
+    allowsArbitraryPostingLines: false,
+    requiredFields: ['customerId', 'invoiceNumber', 'invoiceDate', 'dueDate', 'lines'],
+  },
+  'receipt.record': {
+    commandType: 'receipt.record',
+    description: 'Record a customer receipt and allocate it to open Accounts Receivable invoices.',
+    requiredPermission: 'journal.create',
+    allowsArbitraryPostingLines: false,
+    requiredFields: ['paymentDate', 'depositAccountId', 'allocations'],
+  },
+  'bill.record': {
+    commandType: 'bill.record',
+    description: 'Record and post a supplier bill to Accounts Payable and Expense/Asset accounts.',
+    requiredPermission: 'journal.create',
+    allowsArbitraryPostingLines: false,
+    requiredFields: ['vendorId', 'billNumber', 'billDate', 'dueDate', 'lines'],
+  },
+  'bill.pay': {
+    commandType: 'bill.pay',
+    description: 'Record a supplier payment and settle open Accounts Payable bills.',
+    requiredPermission: 'journal.create',
+    allowsArbitraryPostingLines: false,
+    requiredFields: ['paymentDate', 'paymentAccountId', 'allocations'],
+  },
+  'inventory.event': {
+    commandType: 'inventory.event',
+    description: 'Record an inventory valuation/cost event (purchase, sale, or physical count).',
+    requiredPermission: 'journal.create',
+    allowsArbitraryPostingLines: false,
+    requiredFields: ['eventType', 'itemId'],
+  },
+  'journal.post_external': {
+    commandType: 'journal.post_external',
+    description: 'Submit an explicitly authorised balanced external journal entry.',
+    requiredPermission: 'journal.create',
+    allowsArbitraryPostingLines: true,
+    requiredFields: ['date', 'description', 'lines'],
+  },
+  'journal.reverse': {
+    commandType: 'journal.reverse',
+    description: 'Explicitly reverse a posted journal entry without rewriting history.',
+    requiredPermission: 'journal.void',
+    allowsArbitraryPostingLines: false,
+    requiredFields: ['entryId'],
+  },
+});
+
+function ensureCommandLogTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS accounting_command_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      command_type TEXT NOT NULL,
+      source_system TEXT NOT NULL DEFAULT '',
+      external_reference TEXT NOT NULL DEFAULT '',
+      resource_type TEXT NOT NULL DEFAULT '',
+      resource_id INTEGER,
+      journal_entry_id INTEGER,
+      actor_username TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'posted',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_acc_cmd_ledger_source
+      ON accounting_command_log(ledger_id, source_system, external_reference);
+  `);
+}
+
+function assertNoArbitraryPostingLines(commandType, payload) {
+  for (const key of FORBIDDEN_POSTING_OVERRIDE_KEYS) {
+    if (payload[key] !== undefined) {
+      throw new LedgerError(
+        `Command "${commandType}" does not accept arbitrary posting lines ("${key}"). Entry derives double-entry postings centrally.`,
+        400
+      );
+    }
+  }
+  if (Array.isArray(payload.lines)) {
+    for (const line of payload.lines) {
+      if (
+        line &&
+        (line.debit !== undefined ||
+          line.credit !== undefined ||
+          line.debitCents !== undefined ||
+          line.creditCents !== undefined)
+      ) {
+        throw new LedgerError(
+          `Command "${commandType}" does not allow raw debit/credit posting lines. Submit business quantities/amounts instead.`,
+          400
+        );
+      }
+    }
+  }
+}
+
+export function createAccountingCommands(
+  db,
+  { ledger, receivables, payables, inventory, tax, audit }
+) {
+  ensureCommandLogTable(db);
+
+  function listContracts() {
+    return Object.values(ACCOUNTING_COMMAND_CONTRACTS);
+  }
+
+  function listCommands(ledgerId = null, { sourceSystem = '', externalReference = '', limit = 50 } = {}) {
+    const activeLedger = ledger.resolveLedger(ledgerId);
+    const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const clauses = ['ledger_id = ?'];
+    const params = [activeLedger.id];
+    if (sourceSystem) {
+      clauses.push('source_system = ?');
+      params.push(String(sourceSystem).trim());
+    }
+    if (externalReference) {
+      clauses.push('external_reference = ?');
+      params.push(String(externalReference).trim());
+    }
+    params.push(max);
+    return db
+      .prepare(
+        `SELECT id, ledger_id AS ledgerId, command_type AS commandType,
+                source_system AS sourceSystem, external_reference AS externalReference,
+                resource_type AS resourceType, resource_id AS resourceId,
+                journal_entry_id AS journalEntryId, actor_username AS actorUsername,
+                status, created_at AS postedAt
+         FROM accounting_command_log
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY id DESC LIMIT ?`
+      )
+      .all(...params)
+      .map((r) => ({
+        ...r,
+        id: Number(r.id),
+        ledgerId: Number(r.ledgerId),
+        resourceId: r.resourceId !== null ? Number(r.resourceId) : null,
+        journalEntryId: r.journalEntryId !== null ? Number(r.journalEntryId) : null,
+      }));
+  }
+
+  function validateReferencedTaxCodes(ledgerId, payload) {
+    if (!tax || typeof tax.listTaxCodes !== 'function') return;
+    const taxCodesToCheck = new Set();
+    if (payload.taxCode) taxCodesToCheck.add(String(payload.taxCode).trim().toUpperCase());
+    if (Array.isArray(payload.lines)) {
+      for (const line of payload.lines) {
+        if (line?.taxCode) taxCodesToCheck.add(String(line.taxCode).trim().toUpperCase());
+      }
+    }
+    if (taxCodesToCheck.size === 0) return;
+    const activeCodes = new Set(
+      tax
+        .listTaxCodes(ledgerId)
+        .filter((c) => c.isActive !== false)
+        .map((c) => String(c.code || '').trim().toUpperCase())
+    );
+    for (const code of taxCodesToCheck) {
+      if (!activeCodes.has(code)) {
+        throw new LedgerError(`Unknown or inactive tax code "${code}" for ledger ${ledgerId}.`, 400);
+      }
+    }
+  }
+
+  function executeCommand(
+    { commandType, payload = {}, sourceSystem = '', externalReference = '' } = {},
+    ledgerId = null,
+    actor = null
+  ) {
+    const cleanType = String(commandType || '').trim();
+    const contract = ACCOUNTING_COMMAND_CONTRACTS[cleanType];
+    if (!contract) {
+      throw new LedgerError(
+        `Unsupported accounting command "${cleanType}". Supported commands: ${Object.keys(ACCOUNTING_COMMAND_CONTRACTS).join(', ')}.`,
+        400
+      );
+    }
+
+    if (!actor) {
+      throw new LedgerError('An authenticated actor is required to execute accounting commands.', 401);
+    }
+    if (!actorHasPermission(actor, contract.requiredPermission)) {
+      throw new LedgerError(
+        `Permission "${contract.requiredPermission}" is required for command "${cleanType}".`,
+        403
+      );
+    }
+
+    const activeLedger = ledger.resolveLedger(ledgerId);
+    const cleanSource = String(sourceSystem || '').trim().slice(0, 80);
+    const cleanExtRef = String(externalReference || '').trim().slice(0, 120);
+
+    if (!contract.allowsArbitraryPostingLines) {
+      assertNoArbitraryPostingLines(cleanType, payload);
+    }
+
+    return runInTransaction(db, () => {
+      if (cleanSource && cleanExtRef) {
+        const dup = db
+          .prepare(
+            `SELECT id, command_type AS commandType, journal_entry_id AS journalEntryId
+             FROM accounting_command_log
+             WHERE ledger_id = ? AND source_system = ? AND external_reference = ?`
+          )
+          .get(activeLedger.id, cleanSource, cleanExtRef);
+        if (dup) {
+          throw new LedgerError(
+            `Duplicate accounting command: external reference "${cleanExtRef}" from "${cleanSource}" was already posted (command #${dup.id}).`,
+            409
+          );
+        }
+      }
+
+      validateReferencedTaxCodes(activeLedger.id, payload);
+
+      let resourceType = '';
+      let resourceId = null;
+      let journalEntryId = null;
+      let result = null;
+
+      if (cleanType === 'invoice.issue') {
+        const created = receivables.createInvoice(payload, activeLedger.id, actor);
+        resourceType = 'invoice';
+        resourceId = Number(created?.id || 0) || null;
+        journalEntryId = Number(created?.journalEntryId || created?.journalEntry?.id || 0) || null;
+        result = created;
+      } else if (cleanType === 'receipt.record') {
+        const created = receivables.receivePayment(payload, activeLedger.id, actor);
+        resourceType = 'customer_payment';
+        resourceId = Number(created?.id || 0) || null;
+        journalEntryId = Number(created?.journalEntryId || created?.journalEntry?.id || 0) || null;
+        result = created;
+      } else if (cleanType === 'bill.record') {
+        const created = payables.createBill(payload, activeLedger.id, actor);
+        resourceType = 'bill';
+        resourceId = Number(created?.id || 0) || null;
+        journalEntryId = Number(created?.journalEntryId || created?.journalEntry?.id || 0) || null;
+        result = created;
+      } else if (cleanType === 'bill.pay') {
+        const created = payables.payBills(payload, activeLedger.id, actor);
+        resourceType = 'bill_payment';
+        resourceId = Number(created?.id || 0) || null;
+        journalEntryId = Number(created?.journalEntryId || created?.journalEntry?.id || 0) || null;
+        result = created;
+      } else if (cleanType === 'inventory.event') {
+        const evType = String(payload.eventType || '').trim().toLowerCase();
+        if (evType === 'purchase') {
+          result = inventory.recordInventoryPurchase(payload.itemId, payload, activeLedger.id, actor);
+        } else if (evType === 'sale') {
+          result = inventory.recordInventorySale(payload.itemId, payload, activeLedger.id, actor);
+        } else if (evType === 'count') {
+          result = inventory.recordPhysicalCount(payload.itemId, payload, activeLedger.id, actor);
+        } else {
+          throw new LedgerError(
+            'inventory.event requires payload.eventType to be "purchase", "sale", or "count".',
+            400
+          );
+        }
+        resourceType = 'inventory_item';
+        resourceId = Number(result?.item?.id || payload.itemId || 0) || null;
+        journalEntryId = Number(result?.journalEntry?.id || 0) || null;
+      } else if (cleanType === 'journal.post_external') {
+        const referenceTag = cleanSource && cleanExtRef ? `${cleanSource}:${cleanExtRef}` : payload.reference || '';
+        const created = ledger.createJournalEntry(
+          {
+            ...payload,
+            entryDate: payload.entryDate || payload.date,
+            reference: payload.reference || referenceTag,
+          },
+          activeLedger.id,
+          actor
+        );
+        resourceType = 'journal_entry';
+        resourceId = Number(created?.id || 0) || null;
+        journalEntryId = resourceId;
+        result = created;
+      } else if (cleanType === 'journal.reverse') {
+        const reversed = ledger.voidJournalEntry(
+          payload.entryId,
+          payload.reason || (cleanExtRef ? `Reversed via ${cleanSource || 'command'}:${cleanExtRef}` : 'Reversed via accounting command'),
+          activeLedger.id,
+          actor
+        );
+        resourceType = 'journal_entry';
+        resourceId = Number(reversed?.reversal?.id || reversed?.id || payload.entryId || 0) || null;
+        journalEntryId = resourceId;
+        result = reversed;
+      }
+
+      const postedAt = utcNowIso();
+      const info = db
+        .prepare(
+          `INSERT INTO accounting_command_log (
+            ledger_id, command_type, source_system, external_reference,
+            resource_type, resource_id, journal_entry_id, actor_username, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?)`
+        )
+        .run(
+          activeLedger.id,
+          cleanType,
+          cleanSource,
+          cleanExtRef,
+          resourceType,
+          resourceId,
+          journalEntryId,
+          actor.username || 'system',
+          postedAt
+        );
+
+      const commandId = Number(info.lastInsertRowid);
+      if (audit && typeof audit.record === 'function') {
+        audit.record({
+          actor,
+          action: 'accounting.command',
+          targetType: resourceType || 'journal',
+          targetId: resourceId,
+          targetLabel: `${cleanType}${cleanExtRef ? ` (${cleanExtRef})` : ''}`,
+          details: {
+            commandId,
+            commandType: cleanType,
+            sourceSystem: cleanSource || null,
+            externalReference: cleanExtRef || null,
+            journalEntryId,
+          },
+        });
+      }
+
+      return {
+        commandId,
+        commandType: cleanType,
+        status: 'posted',
+        ledgerId: activeLedger.id,
+        sourceSystem: cleanSource || null,
+        externalReference: cleanExtRef || null,
+        resourceType,
+        resourceId,
+        journalEntryId,
+        postedAt,
+        result,
+      };
+    });
+  }
+
+  return {
+    listContracts,
+    listCommands,
+    executeCommand,
+  };
+}

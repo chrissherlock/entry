@@ -58,6 +58,7 @@ import { createFx } from '../finance/fx.js';
 import { createLoanAudit } from '../finance/loan-audit.js';
 import { createNovatedLease } from '../finance/novated-lease.js';
 import { createTutorial } from '../tutorials/tutorial.js';
+import { createAccountingCommands } from '../accounting/commands.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -335,6 +336,14 @@ export function buildSystemContext(db) {
   const auth = createAuth(db);
   const audit = createAuditLog(db);
   const tutorial = createTutorial(db, ledger, auth);
+  const accountingCommands = createAccountingCommands(db, {
+    ledger,
+    receivables,
+    payables,
+    inventory,
+    tax,
+    audit,
+  });
   return {
     db,
     ledger,
@@ -356,6 +365,7 @@ export function buildSystemContext(db) {
     auth,
     audit,
     tutorial,
+    accountingCommands,
   };
 }
 

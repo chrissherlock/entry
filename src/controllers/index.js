@@ -23,6 +23,7 @@ import { createFxRouter } from './fx.js';
 import { createLoanAuditRouter } from './loan-audit.js';
 import { createNovatedLeaseRouter } from './novated-lease.js';
 import { createTutorialsRouter } from './tutorials.js';
+import { createAccountingCommandsRouter } from './accounting-commands.js';
 
 export function createApiV1Router(deps) {
   const router = deps.express.Router();
@@ -51,6 +52,7 @@ export function createApiV1Router(deps) {
   router.use(createLoanAuditRouter(deps));
   router.use(createNovatedLeaseRouter(deps));
   router.use(createTutorialsRouter(deps));
+  router.use(createAccountingCommandsRouter(deps));
 
   return router;
 }
