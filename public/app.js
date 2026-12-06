@@ -425,6 +425,31 @@ function setAuthDuty(duty) {
   els.authError?.classList.add('hidden');
 }
 
+
+function applyEmptyCatalogState(hasSystems) {
+  const systemModeBtn = document.querySelector('[data-auth-mode="system"]');
+  const catalogModeBtn = document.querySelector('[data-auth-mode="catalog"]');
+  const noticeEl = document.getElementById('no-systems-catalog-notice');
+  const systemsEmpty = !hasSystems;
+
+  if (systemModeBtn) {
+    systemModeBtn.disabled = systemsEmpty;
+    systemModeBtn.setAttribute('aria-disabled', systemsEmpty ? 'true' : 'false');
+    systemModeBtn.classList.toggle('disabled', systemsEmpty);
+    systemModeBtn.style.opacity = systemsEmpty ? '0.45' : '';
+    systemModeBtn.style.pointerEvents = systemsEmpty ? 'none' : '';
+  }
+  if (noticeEl) {
+    noticeEl.classList.toggle('hidden', !systemsEmpty);
+  }
+  if (systemsEmpty && authLoginMode !== 'catalog') {
+    setAuthLoginMode('catalog');
+    if (catalogModeBtn) {
+      catalogModeBtn.classList.add('active');
+    }
+  }
+}
+
 function setAuthLoginMode(mode, { focus = false } = {}) {
   authLoginMode = mode === 'catalog' ? 'catalog' : 'system';
   const isCatalog = authLoginMode === 'catalog';
@@ -491,6 +516,7 @@ async function loadLoginSystems() {
     if (!res.ok) return;
     const data = await res.json();
     const systems = Array.isArray(data.systems) ? data.systems : [];
+    applyEmptyCatalogState(Array.isArray(systems) && systems.length > 0);
     const defaultSystemId = data.defaultSystemId ? Number(data.defaultSystemId) : null;
     const params = new URLSearchParams(window.location.search);
     const prevValue = els.authSystem.value || '';

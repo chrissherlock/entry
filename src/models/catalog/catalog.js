@@ -2534,10 +2534,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function ensureDefaultSystemExists() {
-    const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
-    if (count === 0 && !options.skipDefaultSystem) {
-      createSystem({ name: DEFAULT_LEDGER_NAME, currency: DEFAULT_CURRENCY }, 'system');
-    }
+    // Intentionally do not auto-create a default bookkeeping database on empty startup.
+    // Catalog administrators must explicitly create systems from the catalog UI.
+    void catalogDb;
   }
 
   function closeAll() {
