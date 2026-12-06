@@ -21,7 +21,7 @@ If you discover a security vulnerability in Entry:
 
 ### Credential Hashing & Dual-Duty Passwords
 - **Scrypt Password Hashing:** User passwords are hashed using Node's `crypto.scryptSync` with per-user random salts and verified using constant-time comparison (`crypto.timingSafeEqual` inside `verifyPassword`). Plaintext passwords and hashes are never returned in API responses or audit diffs.
-- **Default Credential Detection:** When an empty database is seeded or migrated with the initial default `admin` credential, `has_default_password` is tracked so the UI can warn administrators to rotate default credentials.
+- **Secure First-Run Setup (No Default `admin/admin`):** Fresh single-DB and multi-DB catalog installations never seed predictable `admin/admin` credentials. Normal login is blocked (`403`) until an initial named Administrator is created via a high-entropy one-time setup token (SHA-256 hashed in SQLite; raw token written once with `0600` permissions to `.first-run-setup-token` and deleted on completion) or supplied via `ENTRY_INITIAL_ADMIN_USERNAME` + `ENTRY_INITIAL_ADMIN_PASSWORD` (minimum 10 characters, rejecting `"admin"`). Legacy migrated databases still track `has_default_password` to warn administrators.
 - **Dual-Duty Separate Credentials:** An account may hold an operational role, an administrative duty role, or both. When administrative duties are enabled alongside operational duties, a **separate password** is enforced and required to be distinct from the operational password so administrative privileges cannot be entered with an operational credential.
 
 ### Session Management & Cookie Hardening
@@ -32,7 +32,9 @@ If you discover a security vulnerability in Entry:
 ### Scoped Service Tokens (`Authorization: Bearer`)
 - **Format & Digest Storage:** Service tokens use the `ent_<slug>_<base64url>` format. Raw secrets are returned **only once** at creation time; the database stores `token_prefix` for display/auditing and a SHA-256 `token_hash`.
 - **Constant-Time Verification & Lifecycle Checks:** Bearer tokens are verified by hashing the presented token and validating with `crypto.timingSafeEqual`, while checking for revocation (`revoked_at`) and expiration (`expires_at`), and updating `last_used_at` on valid authentication.
-- **Privilege Non-Escalation & Duty Scoping:** Minting a token requires `settings.system`, rejects unknown permissions, blocks granting any permission not held by the issuing user, respects ledger scope restrictions (`allowedLedgerIds`), and restricts service tokens to `activeDuty: 'operator'` (preventing service tokens from exercising administrative duty privileges).
+- **Privilege Non-Escalation & Duty Scoping:** Minting a token or managing integrations requires `tokens.manage` (an Admin Duty permission), rejects unknown permissions, blocks granting any permission not held by the issuing user, prevents integration principals from self-escalating or minting tokens, respects ledger scope restrictions (`allowedLedgerIds`), and restricts service/integration tokens to `activeDuty: 'operator'`.
+- **Managed Integration Identities (`/api/v1/integrations`):** External applications receive distinct `int:<slug>` principals with capability tiers (`read`, `command`, `approval`, `admin`), credential rotation, immediate revocation without deleting the integration record, and Audit Trail attribution including `X-External-Actor` and `X-Request-Id`.
+- **Signed Outbox Webhooks (`#21`):** Outbound webhook deliveries are signed with HMAC-SHA256 (`X-Entry-Signature: t=<sec>,v1=<hex>`) and support zero-downtime secret rotation (`previous_signing_secret`).
 - **Multi-DB System Isolation:** In database-per-system catalog mode, the token's `<slug>` resolves the target bookkeeping system and runs inside that system's `AsyncLocalStorage` context (`ctxStore`), preventing cross-system token confusion.
 
 ---
@@ -66,7 +68,7 @@ Entry applies defensive HTTP headers across responses via `createSecurityHeaders
 - `Referrer-Policy: strict-origin-when-cross-origin` — limits referrer leakage on cross-origin navigation and strips referrers on HTTPS-to-HTTP downgrades.
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()` — disables unneeded browser hardware APIs.
 - `Cross-Origin-Opener-Policy: same-origin` — isolates top-level browsing contexts from cross-origin opener access.
-- `Content-Security-Policy` — restricts script execution to `'self'`, allows `'self'` and `'unsafe-inline'` styles, allows `'self'`, `data:`, and `blob:` image sources (for organisation logos and receipt image/PDF previews), restricts `connect-src` and `frame-ancestors` to `'self'`, and blocks `<object>`/`<embed>` plugins (`object-src 'none'`).
+- `Content-Security-Policy` — restricts script execution to `'self'` (no `'unsafe-inline'` or `'unsafe-eval'`), scopes residual `'unsafe-inline'` strictly to legacy styles (see [CSP Policy & Inline-Style Inventory](docs/specs/csp-policy.md)), allows `'self'`, `data:`, and `blob:` image sources, restricts `connect-src` and `frame-ancestors` to `'self'`, and blocks `<object>`/`<embed>` plugins (`object-src 'none'`).
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` — sent when `req.secure` is `true` so browsers enforce HTTPS on subsequent visits.
 
 ### Proxy Hygiene & Transport Trust

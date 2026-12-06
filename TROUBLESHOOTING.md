@@ -6,9 +6,10 @@ Use this guide when an action appears to do nothing, a form fails to save, or th
 
 ## 1. Quick Triage Checklist
 
-1. **Check the browser Network tab first:** Press `Cmd + Option + I` (macOS) or `F12`, open **Network**, retry the action, and look for any red `4xx` or `5xx` request.
-2. **Check the server error log:** Inspect the `launchd` error log (`~/Library/Logs/entry.err.log`) for the matching timestamp and stack trace.
-3. **Check service health:** Verify the `com.entry.bookkeeping` background service is running and listening on port `3000`.
+1. **Check the UI Error Banner & Request ID:** Any `5xx` API failure automatically displays a global alert banner with the HTTP status, error code, `requestId` (`X-Request-Id`), and a **Copy Error Details** button.
+2. **Use In-App System Diagnostics (Admins):** Open **Settings & Administration → Audit Trail → System Diagnostics & Error Logs** (`GET /api/v1/diagnostics`, requires `audit.view`) to view resolved log paths, search recent errors by `requestId`, and export a sanitized diagnostic JSON bundle.
+3. **Check Health & Multi-DB Readiness:** Query `GET /livez` (process liveness), `GET /readyz` (catalog + bounded per-system probes), or `GET /readyz?system=<slug>` (targeted bookkeeping system health).
+4. **Check the server error log:** Inspect the `launchd` error log (`~/Library/Logs/entry.err.log`) for the matching `requestId` and stack trace.
 
 ---
 

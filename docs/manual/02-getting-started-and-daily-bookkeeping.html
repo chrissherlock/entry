@@ -55,12 +55,12 @@
   <figcaption>Figure 2.1 — Entry's Sign-In screen with colour-coded Bookkeeping System selection, Operational vs. Admin Duty tabs, and Catalog Admin access.</figcaption>
 </figure>
 
-<h3 id="2-1-1-signing-in-changing-your-password">2.1.1 Signing In &amp; Changing Your Password</h3>
+<h3 id="2-1-1-signing-in-changing-your-password">2.1.1 First-Run Setup, Signing In &amp; Changing Your Password</h3>
 
 <ol>
   <li>Open Entry in your browser (by default <code>http://localhost:3000</code>).</li>
-  <li>On a brand-new installation, the initial administrator account is <code>admin</code> with password <code>admin</code>.</li>
-  <li>Immediately click <strong>Change Password</strong> on the red security banner (or click your name in the top bar → <strong>My Settings</strong> → <strong>Change Password</strong>) and set a strong password (at least 8 characters).</li>
+  <li><strong>Brand-new installation (Secure First-Run Setup):</strong> Entry never seeds predictable <code>admin/admin</code> credentials. On first launch, Entry displays the <strong>First-Run Administrator Setup</strong> screen. Paste the one-time setup token from <code>&lt;dataDir&gt;/.first-run-setup-token</code> (created with <code>0600</code> permissions) and create your personal named Administrator account with a strong password (at least 10 characters). Once submitted, the token file is deleted automatically.</li>
+  <li><strong>Changing your password later:</strong> Click the <strong>cog icon (<code>&#9881;</code>)</strong> or your profile name in the top bar &rarr; <strong>My Settings</strong> &rarr; <strong>Change Password</strong>.</li>
 </ol>
 
 <h3 id="2-1-2-navigating-the-workspace">2.1.2 Navigating the Workspace</h3>
@@ -68,7 +68,7 @@
 <p>Entry is intentionally streamlined so everyday screens stay calm and uncluttered:</p>
 
 <ul>
-  <li><strong>Top Bar:</strong><ul><li><strong>Left:</strong> The <strong>Entry</strong> brand mark.</li><li><strong>Right:</strong> Your user profile &amp; timezone, the <strong>Settings</strong> gear (<code>⚙</code>, for Admins/Controllers), <strong>Sign Out</strong>, and on the far right the <strong>System Dropdown</strong> (e.g., <code>Default (AUD)</code>) to switch between separate bookkeeping systems.</li></ul></li>
+  <li><strong>Top Bar:</strong><ul><li><strong>Left:</strong> The <strong>Entry</strong> brand mark (or your organisation's uploaded logo).</li><li><strong>Right:</strong> Your user profile &amp; timezone pill, the <strong>Help Manual</strong> (<code>?</code>), the <strong>Theme Toggle</strong> (Light / Dark / Auto), the <strong>My Settings</strong> cog icon (<code>&#9881;</code>), <strong>Sign Out</strong>, and your active bookkeeping system badge.</li></ul></li>
   <li><strong>KPI Strip (4 Cards):</strong> Live totals for <strong>Assets</strong>, <strong>Liabilities</strong>, <strong>Equity</strong>, and <strong>Net Income</strong>, always showing the 3-letter currency code (<code>AUD 0.00</code>).</li>
   <li><strong>Main Tabs:</strong></li>
 </ul>

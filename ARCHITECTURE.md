@@ -20,8 +20,8 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 | Layer | Responsibility | Key Paths |
 |---|---|---|
 | **HTTP & Middleware** | Proxy hygiene, security headers, rate limiting, auth/token resolution, idempotency | `src/app.js`, `src/middleware/` |
-| **Domain Routers** | RESTful `/api/v1/` endpoints grouped by accounting domain | `src/controllers/*.js` |
-| **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/models/ledger/ledger.js`, `src/models/auth/auth.js`, `src/models/auth/permissions.js` |
+| **Domain Routers** | RESTful `/api/v1/` endpoints, OpenAPI 3.1 (`/api/v1/openapi.json`), canonical commands, integrations, outbox & diagnostics | `src/controllers/*.js`, `docs/openapi/v1.json` |
+| **Core Accounting & Auth** | Double-entry ledger engine, canonical command boundary, RBAC, dual-duty SoD, integration identities, transactional outbox, observability, audit trail | `src/models/ledger/ledger.js`, `src/models/accounting/commands.js`, `src/models/integrations/`, `src/models/auth/auth.js` |
 | **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/models/ledger/db.js`, `src/models/catalog/catalog.js` |
 | **Frontend UI** | Accessible SPA (WCAG 2.2 AAA contrast/target design targets; see `docs/specs/accessibility-audit.md`), API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |
 | **Tests** | Native `node:test` integration, accounting invariant, and hardening suites | `test/*.test.js` |
@@ -49,7 +49,7 @@ Requests to `/api/v1/` pass through the middleware stack in strict order:
 3. **Sliding-Window Rate Limiting (`src/middleware/rate-limit.js`):** Enforces tiered limits for authentication routes, `/api/v1` reads, and `/api/v1` writes, emitting `RateLimit-*` and `Retry-After` headers.
 4. **Authentication & Context Resolution:** Accepts either an HTTP-only session cookie (with `X-Requested-With` CSRF protection) or an `Authorization: Bearer <token>` service token verified with `crypto.timingSafeEqual`.
 5. **Idempotency (`src/middleware/idempotency.js`):** Implements `draft-ietf-httpapi-idempotency-key-header` for mutating requests. Replays identical `(actor, method, path, key, bodyHash)` requests with `Idempotent-Replayed: true`, rejects payload mismatches with `422`, rejects malformed/overlong keys with `400`, and never caches `5xx` responses.
-6. **Domain Routers (`src/controllers/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `reports`, `budgets`, `periods`, `reconciliations`, `assets`, `payables`, `receivables`, `approvals`, `inventory`, `payroll`, `tax`, `fx`, `loan-audit`, `novated-lease`, `tokens`, `settings`, `catalog`, `tutorials`, `auth`).
+6. **Domain Routers (`src/controllers/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `reports`, `budgets`, `periods`, `reconciliations`, `assets`, `payables`, `receivables`, `approvals`, `inventory`, `payroll`, `tax`, `fx`, `loan-audit`, `novated-lease`, `accounting-commands`, `integrations`, `tokens`, `settings`, `catalog`, `tutorials`, `auth`) plus live `GET /api/v1/openapi.json` and `GET /api/v1/diagnostics`.
 
 ## 4. API-First Response Contract
 

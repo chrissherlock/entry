@@ -4,15 +4,15 @@ Entry is an **API-first accounting platform and financial system of record** at 
 
 ## Phased ERP Execution Roadmap (Tracked on GitHub Issues `#1`–`#29`)
 
-- **Phase 0 — Bugs, Concurrency Safety & Operational Hygiene:**
-  - [x] Fix P0–P2 bugs: `#6` (novated lease schedule 500), `#8` & `#9` (atomic approval/rejection), `#26` (inventory concurrency), `#1` & `#2` (immutable actor timezone on audit & journal entries), `#3` (Audit Trail Migrations filter), `#5` (edit novated lease vehicles), `#10` (MIT license metadata).
-  - [ ] `#7` Application logging, transaction safety, and visible UI error surfacing.
-  - [ ] `#11` Replace default `admin/admin` installer credentials with named Break-Glass first-run setup.
-- **Phase 1 — Financial Authority & Compliance Hardening:**
-  - [ ] `#17` Architecture charter, `#24` Entity/ledger/multi-entity boundaries, `#18` Canonical accounting command & posting boundary.
-  - [ ] `#14` GAAP/accounting-basis reporting specification, `#15` Jurisdiction tax preset test vectors, `#13` Multi-DB readiness, `#12` CSP tightening, `#16` WCAG 2.2 AAA audit.
-- **Phase 2 — API-First Integration Platform:**
-  - [ ] `#19` Versioned OpenAPI 3.1 contract, `#20` Integration identities & scoped permissions, `#21` Transactional event outbox & webhooks, `#25` Integration observability & recovery.
+- **Phase 0 — Bugs, Concurrency Safety & Operational Hygiene (Complete):**
+  - [x] Fix P0–P2 bugs (`96ea877`): `#6` (novated lease schedule 500), `#8` & `#9` (atomic approval/rejection), `#26` (inventory concurrency), `#1` & `#2` (immutable actor timezone on audit & journal entries), `#3` (Audit Trail Migrations filter), `#5` (edit novated lease vehicles + diff-based audit logging in `39bdb9f`), `#10` (MIT license metadata).
+  - [x] `#7` Application logging, savepoint-aware transaction safety, `X-Request-Id` correlation, Admin Diagnostics panel, and global UI error banner (`b42312a`).
+  - [x] `#11` Replaced default `admin/admin` installer credentials with secure one-time setup token & automated env-var first-run setup (`b42312a`).
+- **Phase 1 — Financial Authority & Compliance Hardening (Complete):**
+  - [x] `#17` ADR-0001 Financial System of Record charter (`fedcd50`), `#24` ADR-0002 Entity/ledger/multi-entity boundaries (`186ccae`), `#18` Canonical accounting command & posting boundary (`abeac66`).
+  - [x] `#14` Accounting-basis & GAAP reporting specification + fixture tests (`2b763b8`), `#15` Jurisdiction tax preset test vectors + BAS void-reversal fix (`a101ce2`), `#13` Multi-DB `/livez` & `/readyz` readiness semantics (`3b868db`), `#12` CSP inline-style audit & tests (`9dc14c8`), `#16` WCAG 2.2 AAA audit scope & qualified claims (`3c676e9`).
+- **Phase 2 — API-First Integration Platform (Complete):**
+  - [x] `#19` Versioned OpenAPI 3.1 contract at `docs/openapi/v1.json` & `/api/v1/openapi.json` (`d42a6c2`), `#20` Managed integration identities & resource-scoped permissions (`68aad03`), `#21` Transactional event outbox & HMAC-signed webhooks with retries/replay (`f6f751e`), `#25` Integration observability, correlation tracing & external-reference reconciliation (`9d66d19`).
 - **Phase 3 — Shared ERP Foundations & Module Architecture:**
   - [ ] `#23` Hybrid first-party & external module integration architecture, `#22` Shared business dimensions & master data, `#4` Operations tab UX redesign.
 - **Phase 4 — Industry-Neutral Operational Modules:**

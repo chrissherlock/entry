@@ -1,6 +1,6 @@
 # Entry — Local Double-Entry Bookkeeping
 
-**Entry** is a calm, self-hosted, double-entry bookkeeping web application built with Node.js, Express 5, and built-in SQLite (`node:sqlite`). It is approachable enough for someone learning personal or small-business accountancy from scratch while providing GAAP-compliant reporting, Dual-Duty internal controls, and ERP-style **DEV → TEST → PROD** change management.
+**Entry** is a calm, self-hosted, **API-first double-entry bookkeeping platform and financial system of record** built with Node.js, Express 5, and built-in SQLite (`node:sqlite`). It is approachable enough for someone learning personal or small-business accountancy from scratch while providing fixture-verified double-entry financial reporting, Dual-Duty internal controls, ERP-style **DEV → TEST → PROD** change management, and an OpenAPI 3.1 integration platform.
 
 ![Entry Operational Duty Dashboard](docs/screenshots/02-operational-dashboard.png)
 
@@ -11,7 +11,9 @@
 ## Highlights
 
 - **Operational Duty Workspace:** Quick **Expense**, **Income**, and **Transfer** entry plus multi-line **General Journal**, **Adjusting Entries**, **Auto-Reversing Accruals**, **Recurring Templates**, **Receipt Attachments + Offline OCR**, and hierarchical **Chart of Accounts** with integer-cent precision.
-- **GAAP Financial Statements, Tax / BAS & Budgeting:** Classified **Balance Sheet**, **Income Statement (P&L)**, **Indirect Cash Flow**, **Statement of Equity**, **Trial Balance**, **12-Month Budgets**, and **International Tax Engine** (Australian 10% GST & ATO BAS boxes, NZ GST, UK VAT, EU VAT, Canada GST/HST, US Sales Tax, and Custom codes).
+- **Financial Statements, Tax / BAS & Budgeting:** Classified **Balance Sheet**, **Income Statement (P&L)**, **Indirect Cash Flow**, **Statement of Equity**, **Trial Balance**, **12-Month Budgets**, and **International Tax Engine** (verified Australian 10% GST & ATO BAS boxes, UK VAT, US Sales Tax, plus configurable custom codes — see [Reporting Spec](docs/specs/accounting-reporting-spec.md) & [Tax Presets Spec](docs/specs/tax-jurisdictions-spec.md)).
+- **API-First ERP Integration Platform (`/api/v1`):** Versioned **OpenAPI 3.1 contract** (`/api/v1/openapi.json`), **Canonical Accounting Commands** (`/api/v1/accounting/commands`), **Managed Integration Identities** with capability tiers & credential rotation (`/api/v1/integrations`), **Transactional Event Outbox & HMAC-SHA256 Signed Webhooks** with exponential backoff & operator replay (`/api/v1/outbox/*`, `/api/v1/webhooks/*`), and **Integration Observability & External-Reference Reconciliation** (`/api/v1/integrations/trace`, `/reconcile`, `/metrics`).
+- **Secure First-Run Setup & Operational Resilience:** Fresh installations never seed `admin/admin` (using a `0600` one-time setup token or `ENTRY_INITIAL_ADMIN_*` env vars), `X-Request-Id` correlation across API responses & logs, in-app **System Diagnostics & Error Logs**, and `/livez` + multi-DB `/readyz` probes.
 - **Database-Per-System Isolation & Catalog Admin (`/systems`):** Each bookkeeping system lives in its own isolated SQLite database (`data/systems/<slug>.db`) with its own users, roles, audit trail, and attachments, plus one-click `.zip` Backup & Restore and configurable Default Sign-In system.
 - **DEV → TEST → PROD Lifecycle & De-Identified Cloning:** One-click pipeline provisioning (**From Existing DEV/TEST/PROD** or **New from Scratch**), PII-scrubbed **De-Identified Cloning**, **SHA-256 + HMAC Signed Releases** (`.entrypkg.json`), **Dry-Run Diff Previews**, **TEST Sign-Off Gate**, automatic pre-promotion `.zip` backups, colour-coded environment banners, and **Consolidated Migration Audit Trail** entries.
 - **Dual-Duty Security & 15 Specialized Roles (24 Permissions):** Separate **Admin Duty** vs. **Operational Duty** passwords and session scopes on a single account, 15 accounting-industry RBAC roles + custom roles, scoped Bearer API service tokens (`tokens.manage`), duty-tagged Audit Trail, and database-enforced **4-Eyes Approvals**.
@@ -43,6 +45,10 @@ For manual installation, LAN configuration, custom data directories, service man
 * **[SECURITY.md](SECURITY.md)** — Authentication, dual-duty Separation of Duties, RBAC, scoped service tokens, rate limiting, and HTTP security controls.
 * **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute to the project.
 * **[AGENTS.md](AGENTS.md)** — Persistent engineering, accounting-invariant, and security rules for contributors and coding agents.
+* **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** — Diagnosing errors with `X-Request-Id`, in-app System Diagnostics, `/livez` & `/readyz`, and macOS `launchd` logs.
+* **[OpenAPI 3.1 Contract (`docs/openapi/v1.json`)](docs/openapi/v1.json)** — Machine-readable `/api/v1/*` specification (also served live at `/api/v1/openapi.json`).
+* **[Architecture Decision Records (`docs/adr/`)](docs/adr/0001-financial-system-of-record-architecture.md)** — Financial System of Record charter (`ADR-0001`) and Entity/Ledger boundaries (`ADR-0002`).
+* **[Technical Specifications (`docs/specs/`)](docs/specs/canonical-accounting-commands.md)** — Canonical Accounting Commands, Event Outbox & Webhooks, Reporting Spec, Tax Presets, CSP Policy, and Accessibility Audit Record.
 - **[User Manual (`docs/manual/`)](docs/manual/index.html)** — Offline accountancy training guide & Tutorial DSL reference (also served live at `/manual`)
 - **[Architecture Docs (`dev-docs/`)](dev-docs/environment-lifecycle-and-promotion.md)** — DEV → TEST → PROD lifecycle & promotion design
 

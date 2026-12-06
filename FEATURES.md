@@ -144,3 +144,16 @@
 - **UTC Storage & Per-User Timezones:** All timestamps are stored strictly in UTC alongside immutable actor-local snapshots; every user can inherit system regional defaults or configure personal country, timezone, locale, date/time format, and currency overrides.
 - **Built-In Offline User Manual (`/manual`):** Full 6-chapter + Appendix A accountancy & software guide accessible offline from Entry's `?` help button (including the Sign-In screen).
 - **Per-System Organisation Branding:** Upload a custom organisation logo (PNG/JPEG/WebP/GIF, magic-byte validated) per bookkeeping system in **Settings → System** to replace the default Entry mark (`⇄`) in the top header and Sign-In screen.
+
+
+---
+
+## 13. API-First ERP Integration Platform & Operational Hardening
+
+- **Versioned OpenAPI 3.1 Contract:** Machine-readable specification checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
+- **Canonical Accounting Command & Posting Boundary:** External apps and first-party modules submit business events (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `inventory.event`, `journal.post_external`, `journal.reverse`) via `POST /api/v1/accounting/commands` without duplicating accounting rules or supplying arbitrary posting lines.
+- **Managed Integration Identities:** Distinct `int:<slug>` integration principals (`/api/v1/integrations`) with capability tiers, ledger scoping, credential rotation, revocation without record deletion, and `X-External-Actor` + `X-Request-Id` audit attribution.
+- **Transactional Event Outbox & Signed Webhooks:** Committed commands emit outbox events atomically with HMAC-SHA256 signatures, secret rotation, exponential-backoff retries, dead-letter tracking, and audited operator replay (`/api/v1/webhooks/*`, `/api/v1/outbox/*`).
+- **Integration Observability & Reconciliation:** End-to-end correlation tracing (`GET /api/v1/integrations/trace`), external-reference reconciliation (`POST /api/v1/integrations/reconcile`), and operational queue metrics (`GET /api/v1/integrations/metrics`).
+- **Admin Diagnostics & Secure First-Run Setup:** In-app **System Diagnostics & Error Logs** (`GET /api/v1/diagnostics`), global `role="alert"` UI error banner with `requestId` and **Copy Error Details**, `/livez` & multi-DB `/readyz` readiness probes, and secure first-run setup replacing `admin/admin`.
+- **Novated Lease Vehicle Editing & Diff-Based Auditing:** Edit existing vehicles in **Operations → Novated Leases** with automatic `{ from, to }` diff recording (`novated_lease.vehicle_update`) in the Audit Trail.

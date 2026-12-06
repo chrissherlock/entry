@@ -189,6 +189,17 @@
 
 <p>Configure the default regional settings &mdash; <strong>Country / Region</strong>, <strong>Timezone</strong>, <strong>Locale</strong>, <strong>Date Format</strong>, <strong>Time Format</strong>, and <strong>Default Currency</strong> &mdash; that pre-populate whenever you create a new bookkeeping system. Changing Global Defaults affects future systems only and does not override settings already configured inside existing bookkeeping systems.</p>
 
+<hr />
+
+<h2 id="7-6-diagnostics-and-api-platform">7.6 System Diagnostics &amp; API-First Integration Platform</h2>
+
+<ul>
+  <li><strong>System Diagnostics &amp; Error Logs (<code>Settings &rarr; Audit Trail</code>):</strong> Administrators with <code>audit.view</code> can inspect resolved server log paths (with one-click Copy buttons), filter recent errors by <code>X-Request-Id</code> (shown on the UI error banner), and export a sanitized JSON diagnostic bundle with credentials and secrets redacted.</li>
+  <li><strong>Health &amp; Multi-DB Readiness Probes:</strong> Monitor process liveness at <code>GET /livez</code>, platform and per-system readiness at <code>GET /readyz</code>, or a specific bookkeeping system at <code>GET /readyz?system=&lt;slug&gt;</code>.</li>
+  <li><strong>OpenAPI 3.1 Contract &amp; Canonical Accounting Commands:</strong> External business applications integrate strictly via <code>/api/v1/*</code> (documented at <code>GET /api/v1/openapi.json</code>) and submit business events through <code>POST /api/v1/accounting/commands</code> without bypassing Entry's accounting rules or touching SQLite files directly.</li>
+  <li><strong>Managed Integration Identities, Outbox Webhooks &amp; Observability:</strong> Provision least-privilege <code>int:&lt;slug&gt;</code> principals (<code>/api/v1/integrations</code>) with credential rotation and revocation, subscribe to HMAC-SHA256 signed transactional outbox webhooks (<code>/api/v1/webhooks/subscriptions</code>, <code>/api/v1/outbox/*</code>) with operator replay, and trace or reconcile external references via <code>/api/v1/integrations/trace</code>, <code>/reconcile</code>, and <code>/metrics</code>.</li>
+</ul>
+
           </div>
           <footer class="manual-chapter-footer">
             <a href="06-appendices-and-practice-lab.html" class="btn btn-ghost btn-sm">&larr; 6. Cheat Sheet, Glossary &amp; Practice Lab</a>
