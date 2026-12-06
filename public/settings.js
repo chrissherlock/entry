@@ -1686,6 +1686,23 @@ els.usersTbody.addEventListener('click', async (e) => {
     els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
     if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
     els.editUserPassword.value = '';
+
+    const moreNamesDetails = document.getElementById('edit-user-more-names');
+    if (moreNamesDetails) {
+      moreNamesDetails.open = Boolean(
+        target.title || target.middleNames || target.suffix || target.isMononym || target.nameOrder === 'family_first'
+      );
+    }
+    const opDutyHint = document.getElementById('edit-user-op-duty-hint');
+    if (opDutyHint) {
+      if (target.hasOperationalDuty === false) {
+        opDutyHint.textContent =
+          'This account currently has Admin Duty only. To enable Operational sign-in, select an Operational Role (e.g. Business Owner or Accountant) and set a New Operational Password.';
+        opDutyHint.classList.remove('hidden');
+      } else {
+        opDutyHint.classList.add('hidden');
+      }
+    }
     if (els.editUserSystemMode) {
       els.editUserSystemMode.value =
         target.role === 'admin' || target.allSystemsAccess ? 'all' : 'selected';

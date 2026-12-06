@@ -1331,10 +1331,26 @@ export function createAuth(db) {
       nextAllowedLedgerIds = [];
     }
 
+    const wasDedicatedMasterAdmin =
+      ADMIN_ROLE_KEYS.has(existingRow.role) &&
+      Boolean(existingRow.adminRole) &&
+      Boolean(existingRow.adminPasswordHash);
+
     let nextPasswordHash = null;
     if (updates.password !== undefined && updates.password !== '') {
+      if (wasDedicatedMasterAdmin && ADMIN_ROLE_KEYS.has(nextRole)) {
+        throw new LedgerError(
+          'To enable Operational Duty sign-in, choose an Operational Role (such as Business Owner or Accountant) alongside the New Operational Password.',
+          400
+        );
+      }
       enforcePasswordPolicy(updates.password, nextUsername);
       nextPasswordHash = hashPassword(updates.password);
+    } else if (wasDedicatedMasterAdmin && !ADMIN_ROLE_KEYS.has(nextRole)) {
+      throw new LedgerError(
+        'Enter a New Operational Password (min 8 characters) to enable Operational Duty sign-in for this Admin-only account.',
+        400
+      );
     }
 
     let nextAdminRole = existing.adminRole || null;

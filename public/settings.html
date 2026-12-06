@@ -629,78 +629,19 @@
 
             <form id="edit-user-form" novalidate>
               <input type="hidden" id="edit-user-id" name="id" />
-              <div class="form-row">
-                <div class="field field-grow">
+
+              <div class="wizard-grid" style="margin-bottom: 14px;">
+                <div class="field">
                   <label for="edit-user-username">Username or Email</label>
                   <input id="edit-user-username" name="username" type="text" required />
                 </div>
                 <div class="field">
-                  <label for="edit-user-title">Title (optional)</label>
-                  <input
-                    id="edit-user-title"
-                    name="title"
-                    type="text"
-                    class="title-input"
-                    list="title-suggestions"
-                    maxlength="30"
-                    placeholder="e.g. Br., Dr"
-                  />
-                </div>
-                <div class="field field-grow">
                   <label id="edit-user-given-label" for="edit-user-given">First / Given Name</label>
                   <input id="edit-user-given" name="givenName" type="text" maxlength="80" />
                 </div>
-                <div class="field field-grow" id="edit-user-middle-wrap">
-                  <label for="edit-user-middle">Middle Name(s)</label>
-                  <input id="edit-user-middle" name="middleNames" type="text" maxlength="100" />
-                </div>
-                <div class="field field-grow" id="edit-user-family-wrap">
+                <div class="field" id="edit-user-family-wrap">
                   <label for="edit-user-family">Surname / Family Name</label>
                   <input id="edit-user-family" name="familyName" type="text" maxlength="80" />
-                </div>
-              </div>
-              <div class="form-row">
-                <div class="field">
-                  <label for="edit-user-suffix">Suffix (optional)</label>
-                  <input
-                    id="edit-user-suffix"
-                    name="suffix"
-                    type="text"
-                    class="title-input"
-                    list="suffix-suggestions"
-                    maxlength="40"
-                    placeholder="e.g. Jr., PhD, OFS"
-                  />
-                </div>
-                <div class="field" id="edit-user-order-wrap">
-                  <label for="edit-user-order">Name Order</label>
-                  <select id="edit-user-order" name="nameOrder">
-                    <option value="given_first">Given name first</option>
-                    <option value="family_first">Family name first</option>
-                  </select>
-                </div>
-                <label class="toggle-inline" style="height: 38px;">
-                  <input type="checkbox" id="edit-user-mononym" name="isMononym" />
-                  <span>Single name / Mononym</span>
-                </label>
-              </div>
-              <div class="form-row">
-                <div class="field field-grow">
-                  <label for="edit-user-password">New Operational Password (leave blank to keep)</label>
-                  <input
-                    id="edit-user-password"
-                    name="password"
-                    type="password"
-                    autocomplete="new-password"
-                    placeholder="Optional — min 8 characters"
-                  />
-                </div>
-                <div class="field">
-                  <label for="edit-user-role">Operational Role</label>
-                  <select id="edit-user-role" name="role">
-                    <option value="user">User</option>
-                    <option value="admin">Admin</option>
-                  </select>
                 </div>
                 <div class="field">
                   <label for="edit-user-timezone">Timezone</label>
@@ -714,25 +655,104 @@
                     <option value="auto">Auto (Day / Night)</option>
                   </select>
                 </div>
-              </div>
-              <div class="form-row">
-                <div class="field">
-                  <label for="edit-user-admin-role">Administrative Duty Role (optional)</label>
-                  <select id="edit-user-admin-role" name="adminRole">
-                    <option value="">None (Operational Only)</option>
-                  </select>
+                <div class="field" style="justify-content: flex-end;">
+                  <details id="edit-user-more-names">
+                    <summary class="muted" style="cursor: pointer; font-size: 13px; padding: 8px 0;">
+                      More name options (Title, Middle, Suffix, Mononym)
+                    </summary>
+                    <div class="wizard-grid" style="margin-top: 10px;">
+                      <div class="field">
+                        <label for="edit-user-title">Title (optional)</label>
+                        <input
+                          id="edit-user-title"
+                          name="title"
+                          type="text"
+                          list="title-suggestions"
+                          maxlength="30"
+                          placeholder="e.g. Br., Dr"
+                        />
+                      </div>
+                      <div class="field" id="edit-user-middle-wrap">
+                        <label for="edit-user-middle">Middle Name(s)</label>
+                        <input id="edit-user-middle" name="middleNames" type="text" maxlength="100" />
+                      </div>
+                      <div class="field">
+                        <label for="edit-user-suffix">Suffix (optional)</label>
+                        <input
+                          id="edit-user-suffix"
+                          name="suffix"
+                          type="text"
+                          list="suffix-suggestions"
+                          maxlength="40"
+                          placeholder="e.g. Jr., PhD"
+                        />
+                      </div>
+                      <div class="field" id="edit-user-order-wrap">
+                        <label for="edit-user-order">Name Order</label>
+                        <select id="edit-user-order" name="nameOrder">
+                          <option value="given_first">Given name first</option>
+                          <option value="family_first">Family name first</option>
+                        </select>
+                      </div>
+                      <label class="toggle-inline field-span-2" style="height: 36px;">
+                        <input type="checkbox" id="edit-user-mononym" name="isMononym" />
+                        <span>Single name / Mononym</span>
+                      </label>
+                    </div>
+                  </details>
                 </div>
-                <div class="field field-grow">
-                  <label for="edit-user-admin-password">New Admin Password (leave blank to keep)</label>
-                  <input
-                    id="edit-user-admin-password"
-                    name="adminPassword"
-                    type="password"
-                    autocomplete="new-password"
-                    placeholder="Separate 8+ char password for Admin Duty"
-                  />
+              </div>
+
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 8px;">
+                  Operational Duty <span class="muted" style="font-weight: 400;">— Day-to-day bookkeeping &amp; ledger sign-in</span>
+                </div>
+                <p id="edit-user-op-duty-hint" class="field-hint hidden" style="margin: 0 0 10px 0;"></p>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="edit-user-role">Operational Role</label>
+                    <select id="edit-user-role" name="role">
+                      <option value="user">User</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="edit-user-password">New Operational Password</label>
+                    <input
+                      id="edit-user-password"
+                      name="password"
+                      type="password"
+                      autocomplete="new-password"
+                      placeholder="Leave blank to keep · min 8 chars"
+                    />
+                  </div>
                 </div>
               </div>
+
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 8px;">
+                  Administrative Duty <span class="muted" style="font-weight: 400;">— System settings, users &amp; audit trail</span>
+                </div>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="edit-user-admin-role">Administrative Duty Role (optional)</label>
+                    <select id="edit-user-admin-role" name="adminRole">
+                      <option value="">None (Operational Only)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="edit-user-admin-password">New Admin Password</label>
+                    <input
+                      id="edit-user-admin-password"
+                      name="adminPassword"
+                      type="password"
+                      autocomplete="new-password"
+                      placeholder="Separate 8+ char password · leave blank to keep"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div class="system-access-box">
                 <div class="system-access-head">
                   <div class="field" style="margin-bottom: 0; min-width: 240px;">
