@@ -1134,17 +1134,41 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           400
         );
       }
-      const givenName = String(initialAdmin.givenName || '').trim();
-      const familyName = String(initialAdmin.familyName || '').trim();
-      const computedFull = [givenName, familyName].filter(Boolean).join(' ').trim();
-      const displayName = String(initialAdmin.displayName || '').trim() || computedFull || 'Administrator';
+      const title = String(initialAdmin.title || '').trim().slice(0, 30);
+      const isMononym = Boolean(initialAdmin.isMononym);
+      const nameOrder = initialAdmin.nameOrder === 'family_first' ? 'family_first' : 'given_first';
+      const givenName = String(initialAdmin.givenName || '').trim().slice(0, 80);
+      const middleNames = isMononym ? '' : String(initialAdmin.middleNames || '').trim().slice(0, 100);
+      const familyName = isMononym ? '' : String(initialAdmin.familyName || '').trim().slice(0, 80);
+      const suffix = String(initialAdmin.suffix || '').trim().slice(0, 40);
+      const email = String(initialAdmin.email || '').trim().slice(0, 120);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new LedgerError('Enter a valid email address for the break-glass administrator (or leave blank).', 400);
+      }
+      const theme =
+        initialAdmin.theme === 'dark' || initialAdmin.theme === 'auto' ? initialAdmin.theme : 'light';
+      const coreParts = isMononym
+        ? [givenName]
+        : nameOrder === 'family_first'
+          ? [familyName, givenName, middleNames]
+          : [givenName, middleNames, familyName];
+      const coreName = coreParts.filter(Boolean).join(' ').trim();
+      const formattedFull = [title, coreName, suffix].filter(Boolean).join(' ').trim();
+      const displayName = String(initialAdmin.displayName || '').trim() || formattedFull || u;
       adminSpec = {
         username: u,
+        email,
         password: p,
+        title,
         givenName: givenName || displayName,
+        middleNames,
         familyName,
-        isMononym: !familyName,
+        suffix,
+        isMononym: isMononym || !familyName,
+        nameOrder,
+        fullName: coreName || displayName,
         displayName,
+        theme,
         adminRole: rawRole,
       };
     }
@@ -1184,17 +1208,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
          WHERE id = 1`
       ).run(cleanName, cleanCurrency, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
 
-      // Configure Master System Administrator (with Admin Duties enabled) inside the new system DB
+      // Configure Break-Glass System Administrator (with Admin Duties enabled) inside the new system DB
       if (adminSpec) {
         const pwHash = hashPassword(adminSpec.password);
         db.prepare(
           `UPDATE users
            SET username = ?,
+               email = ?,
+               title = ?,
                given_name = ?,
+               middle_names = ?,
                family_name = ?,
+               suffix = ?,
                is_mononym = ?,
+               name_order = ?,
                full_name = ?,
                display_name = ?,
+               theme = ?,
                role = ?,
                admin_role = ?,
                password_hash = ?,
@@ -1203,11 +1233,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
            WHERE role = 'admin'`
         ).run(
           adminSpec.username,
+          adminSpec.email,
+          adminSpec.title,
           adminSpec.givenName,
+          adminSpec.middleNames,
           adminSpec.familyName,
+          adminSpec.suffix,
           adminSpec.isMononym ? 1 : 0,
+          adminSpec.nameOrder,
+          adminSpec.fullName,
           adminSpec.displayName,
-          adminSpec.displayName,
+          adminSpec.theme,
           adminSpec.adminRole,
           adminSpec.adminRole,
           pwHash,
@@ -1546,6 +1582,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
       prodAdminUsername = 'admin',
       prodAdminPassword = '',
+      breakGlassAdmin = null,
     } = {},
     actorUsername = 'admin'
   ) {
@@ -1570,6 +1607,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < 8 || prodAdminPassword.length > 128) {
         throw new LedgerError('Production Master Admin password must be 8–128 characters long.', 400);
       }
+      const bg = breakGlassAdmin && typeof breakGlassAdmin === 'object' ? breakGlassAdmin : {};
+      const bgUsername = String(bg.username || prodAdminUsername || 'admin').trim() || 'admin';
+      const bgBase = {
+        username: bgUsername,
+        email: String(bg.email || '').trim(),
+        title: String(bg.title || '').trim(),
+        givenName: String(bg.givenName || '').trim() || bgUsername,
+        middleNames: String(bg.middleNames || '').trim(),
+        familyName: String(bg.familyName || '').trim(),
+        suffix: String(bg.suffix || '').trim(),
+        isMononym: Boolean(bg.isMononym),
+        nameOrder: bg.nameOrder === 'family_first' ? 'family_first' : 'given_first',
+        theme: bg.theme === 'dark' || bg.theme === 'auto' ? bg.theme : 'light',
+        adminRole: 'admin',
+      };
       const pipeline = createPipeline({ name: cleanName, description }, actorUsername);
       try {
         const prodSys = createSystem(
@@ -1581,10 +1633,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             environment: 'prod',
             pipelineId: pipeline.id,
             initialAdmin: {
-              username: String(prodAdminUsername || 'admin').trim() || 'admin',
-              givenName: 'System',
-              familyName: 'Administrator',
-              adminRole: 'admin',
+              ...bgBase,
               password: prodAdminPassword,
             },
           },
@@ -1599,10 +1648,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             environment: 'test',
             pipelineId: pipeline.id,
             initialAdmin: {
-              username: String(prodAdminUsername || 'admin').trim() || 'admin',
-              givenName: 'Sandbox',
-              familyName: 'Admin',
-              adminRole: 'admin',
+              ...bgBase,
               password: sandboxPassword,
             },
           },
@@ -1617,10 +1663,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             environment: 'dev',
             pipelineId: pipeline.id,
             initialAdmin: {
-              username: String(prodAdminUsername || 'admin').trim() || 'admin',
-              givenName: 'Sandbox',
-              familyName: 'Admin',
-              adminRole: 'admin',
+              ...bgBase,
               password: sandboxPassword,
             },
           },

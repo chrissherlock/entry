@@ -1382,6 +1382,15 @@ for (const btn of els.pipeWizModeBtns || []) {
   btn.addEventListener('click', () => setPipelineWizardMode(btn.dataset.pipeWizMode));
 }
 
+document.getElementById('pw-scratch-mononym')?.addEventListener('change', (e) => {
+  const isMono = Boolean(e.target.checked);
+  const givenLabel = document.getElementById('pw-scratch-given-label');
+  if (givenLabel) givenLabel.textContent = isMono ? 'Name (Mononym)' : 'First / Given Name';
+  document.getElementById('pw-scratch-middle-wrap')?.classList.toggle('hidden', isMono);
+  document.getElementById('pw-scratch-family-wrap')?.classList.toggle('hidden', isMono);
+  document.getElementById('pw-scratch-order-wrap')?.classList.toggle('hidden', isMono);
+});
+
 els.pipeOpenWizardBtn?.addEventListener('click', () => openPipelineWizard({ mode: 'from_prod' }));
 els.pipeWizCancel?.addEventListener('click', () => els.pipeWizDialog?.close());
 els.pipeWizCloseX?.addEventListener('click', () => els.pipeWizDialog?.close());
@@ -1405,6 +1414,26 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
         }),
       });
     } else if (activePipeWizMode === 'from_scratch') {
+      const isMononym = Boolean(document.getElementById('pw-scratch-mononym')?.checked);
+      const breakGlassAdmin = {
+        username: els.pwScratchAdminUser.value.trim(),
+        email: (document.getElementById('pw-scratch-email')?.value || '').trim(),
+        title: (document.getElementById('pw-scratch-title')?.value || '').trim(),
+        givenName: (document.getElementById('pw-scratch-given')?.value || '').trim(),
+        middleNames: isMononym ? '' : (document.getElementById('pw-scratch-middle')?.value || '').trim(),
+        familyName: isMononym ? '' : (document.getElementById('pw-scratch-family')?.value || '').trim(),
+        suffix: (document.getElementById('pw-scratch-suffix')?.value || '').trim(),
+        isMononym,
+        nameOrder: document.getElementById('pw-scratch-order')?.value || 'given_first',
+        theme: document.getElementById('pw-scratch-theme')?.value || 'light',
+        adminRole: 'admin',
+      };
+      if (!breakGlassAdmin.username) {
+        throw new Error('Enter a named username for the Break-Glass Administrator (no shared accounts).');
+      }
+      if (!breakGlassAdmin.givenName && !breakGlassAdmin.familyName) {
+        throw new Error('Enter the Break-Glass Administrator\'s name.');
+      }
       data = await api('/api/v1/catalog/pipelines/provision', {
         method: 'POST',
         body: JSON.stringify({
@@ -1412,7 +1441,8 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           name: els.pwScratchName.value.trim(),
           currency: els.pwScratchCurrency.value,
           accountingMethod: els.pwScratchMethod.value,
-          prodAdminUsername: els.pwScratchAdminUser.value.trim() || 'admin',
+          prodAdminUsername: breakGlassAdmin.username,
+          breakGlassAdmin,
           prodAdminPassword: els.pwScratchProdPass.value,
           sandboxPassword: els.pwScratchSandboxPass.value,
         }),

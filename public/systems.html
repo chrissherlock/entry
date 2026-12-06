@@ -410,7 +410,7 @@
     </div>
 
     <!-- Guided Set Up DEV → TEST → PROD Pipeline Modal -->
-    <dialog id="sys-pipeline-wizard-dialog" class="modal" style="max-width: 640px; width: 92vw;">
+    <dialog id="sys-pipeline-wizard-dialog" class="modal" style="max-width: 720px; width: 94vw;">
       <form id="sys-pipeline-wizard-form" method="dialog" novalidate>
         <div class="modal-header">
           <h2>Set Up DEV &rarr; TEST &rarr; PROD Pipeline</h2>
@@ -505,21 +505,96 @@
                 </select>
               </div>
             </div>
-            <div class="form-row">
-              <div class="field field-grow">
-                <label for="pw-scratch-admin-user">Your Named Admin Username (no shared accounts)</label>
-                <input id="pw-scratch-admin-user" type="text" maxlength="80" placeholder="e.g. chris" required />
+            <!-- Break-Glass Administrator: Personal Details -->
+            <div class="system-access-box" style="margin-bottom: 12px;">
+              <div style="font-weight: 600; font-size: 13.5px; margin-bottom: 8px;">
+                Break-Glass Administrator &mdash; Personal Details
               </div>
-              <div class="field field-grow">
-                <label for="pw-scratch-prod-pass">PROD Admin Duty Password (min 8 chars)</label>
-                <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Unique PROD Admin Duty password" required />
+              <div class="form-row">
+                <div class="field" style="max-width: 110px;">
+                  <label for="pw-scratch-title">Title (optional)</label>
+                  <input id="pw-scratch-title" type="text" maxlength="30" placeholder="e.g. Br., Dr" />
+                </div>
+                <div class="field field-grow">
+                  <label id="pw-scratch-given-label" for="pw-scratch-given">First / Given Name</label>
+                  <input id="pw-scratch-given" type="text" maxlength="80" placeholder="e.g. Chris" required />
+                </div>
+                <div class="field field-grow" id="pw-scratch-middle-wrap">
+                  <label for="pw-scratch-middle">Middle Name(s)</label>
+                  <input id="pw-scratch-middle" type="text" maxlength="100" placeholder="Optional" />
+                </div>
+                <div class="field field-grow" id="pw-scratch-family-wrap">
+                  <label for="pw-scratch-family">Surname / Family Name</label>
+                  <input id="pw-scratch-family" type="text" maxlength="80" placeholder="e.g. Sherlock" />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field" style="max-width: 120px;">
+                  <label for="pw-scratch-suffix">Suffix (optional)</label>
+                  <input id="pw-scratch-suffix" type="text" maxlength="40" placeholder="e.g. Jr., PhD" />
+                </div>
+                <div class="field" id="pw-scratch-order-wrap">
+                  <label for="pw-scratch-order">Name Order</label>
+                  <select id="pw-scratch-order">
+                    <option value="given_first">Given name first</option>
+                    <option value="family_first">Family name first</option>
+                  </select>
+                </div>
+                <label class="toggle-inline" style="height: 38px;">
+                  <input type="checkbox" id="pw-scratch-mononym" />
+                  <span>Single name / Mononym</span>
+                </label>
+              </div>
+              <div class="field" style="margin-bottom: 0;">
+                <label for="pw-scratch-email">Email Address (optional)</label>
+                <input id="pw-scratch-email" type="email" maxlength="120" placeholder="e.g. chris@example.com" />
               </div>
             </div>
-            <div class="field">
-              <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars — separate from PROD)</label>
-              <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Separate DEV/TEST password (prompted to change)" required />
-              <span class="field-hint">
-                Creates your personal named Admin-Duty account (never a shared account) inside each new database. Sign in under <strong>Admin Duty</strong> to add individual Operational users.
+
+            <!-- Break-Glass Administrator: Appearance -->
+            <div class="system-access-box" style="margin-bottom: 12px;">
+              <div style="font-weight: 600; font-size: 13.5px; margin-bottom: 8px;">
+                Appearance
+              </div>
+              <div class="field" style="margin-bottom: 0; max-width: 260px;">
+                <label for="pw-scratch-theme">Default Theme</label>
+                <select id="pw-scratch-theme">
+                  <option value="light">Light (Default)</option>
+                  <option value="dark">Dark</option>
+                  <option value="auto">Auto (Day / Night)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Break-Glass Administrator: Account & Role -->
+            <div class="system-access-box">
+              <div style="font-weight: 600; font-size: 13.5px; margin-bottom: 8px;">
+                Account &amp; Break-Glass Admin Role
+              </div>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="pw-scratch-admin-user">Username (named individual — no shared accounts)</label>
+                  <input id="pw-scratch-admin-user" type="text" maxlength="80" placeholder="e.g. chris" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="pw-scratch-admin-role">Administrative Duty Role</label>
+                  <select id="pw-scratch-admin-role" disabled>
+                    <option value="admin" selected>Super Administrator (Break-Glass)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row" style="margin-bottom: 0;">
+                <div class="field field-grow">
+                  <label for="pw-scratch-prod-pass">PROD Admin Duty Password (min 8 chars)</label>
+                  <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Unique PROD Admin Duty password" required />
+                </div>
+                <div class="field field-grow">
+                  <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars)</label>
+                  <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Separate DEV/TEST password" required />
+                </div>
+              </div>
+              <span class="field-hint" style="margin-top: 6px; display: block;">
+                Creates this named <strong>Super Administrator (Break-Glass)</strong> account inside each new database. Sign in under <strong>Admin Duty</strong> to add individual Operational users.
               </span>
             </div>
           </div>
