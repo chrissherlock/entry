@@ -2219,11 +2219,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     closeSystemContext(sys.slug);
 
     const { dbPath } = getSystemPaths(sys);
-    fs.rmSync(dbPath, { force: true });
-    fs.rmSync(`${dbPath}-wal`, { force: true });
-    fs.rmSync(`${dbPath}-shm`, { force: true });
-    fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
-
     catalogDb.exec('BEGIN');
     try {
       catalogDb
@@ -2238,6 +2233,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       catalogDb.exec('ROLLBACK');
       throw err;
     }
+
+    fs.rmSync(dbPath, { force: true });
+    fs.rmSync(`${dbPath}-wal`, { force: true });
+    fs.rmSync(`${dbPath}-shm`, { force: true });
+    fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
