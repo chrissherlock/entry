@@ -24,3 +24,7 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
   2. **Fix** (what changed and where), and
   3. **Verification** (tests or checks run).
 - **Human-readable issue closure comments:** When closing a GitHub issue, write a clear, human-readable closure comment explaining what was wrong, how it was fixed, and how it was verified, and explicitly reference the fixing commit SHA.
+
+## 5. Entry as Financial Authority (Ecosystem & Integration Boundary Rule)
+- **Single Financial Authority:** Follow [devdocs/architecture/entry-financial-authority.md](devdocs/architecture/entry-financial-authority.md) for all roadmap planning, issue triage, and module design. Operational systems (Sales, Purchasing, Inventory, Payroll, Projects, Banking, CRM, Leasing, or other specialised apps) may own their operational records, but **Entry owns all financial consequences** (double-entry posting, sub-ledgers, tax, periods, controls, and audit trails).
+- **No duplicated accounting or direct DB writes:** External or satellite applications must submit business intent/events over versioned `/api/v1/*` APIs (`POST /api/v1/accounting/commands`) with `Idempotency-Key` and correlation IDs and consume committed facts from the transactional outbox—never write directly to Entry's SQLite databases or duplicate Entry's accounting/tax rules.
