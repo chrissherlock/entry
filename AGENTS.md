@@ -1,33 +1,18 @@
-# Agent & Contributor Rules
+# Entry — Agent & Architectural Rules
 
-Follow these rules whenever modifying `chrissherlock/entry`. They encode architectural invariants and security guarantees enforced by the test suite.
+These rules are mandatory for all coding, UI, API, and documentation work in this repository.
 
-## 1. Accounting & Data Integrity
-* **Integer Cents Only:** Never introduce floating-point math for currency amounts, tax calculations, or balances. Use integer cents and existing parsing/formatting helpers.
-* **Immutable Journal Entries:** Never allow hard-deletion or in-place mutation of posted journal entries. Corrections must create reversing entries.
-* **Savepoint-Aware Transactions:** Always wrap multi-statement DB writes in `runInTransaction(db, fn)`. Never issue raw `BEGIN`/`COMMIT`/`ROLLBACK` statements that bypass `db._txDepth`.
-* **UTC Storage:** Store all timestamps in UTC and convert to user timezones only at presentation boundaries.
+## 1. No Shared Accounts in Bookkeeping Systems (Strict Rule)
+- **Never design, create, suggest, or pre-fill shared accounts** inside any bookkeeping system. Every bookkeeping system user MUST represent a single, named individual (e.g., `chris`, `alex.smith`) so every journal entry, approval, reconciliation, and administrative action in the Audit Trail is strictly attributable to one real person.
+- **No generic shared usernames or shared passwords:** Do not pre-fill generic usernames like `admin` or shared passwords like `dev-sandbox-pass` in user-facing forms or wizards. Each individual user and each environment (`DEV`, `TEST`, `PROD`) must have its own distinct credentials.
+- **Disable, never delete:** User accounts in bookkeeping systems must be disabled (never deleted) so historical foreign keys and audit logs remain permanently intact.
+- **Personal details vs. credentials:** Keep personal details (all structured name fields visible, plus a separately stored `email` address), appearance (`theme`), and account credentials/roles (`username`, Operational Duty, Administrative Duty) visually and structurally separated.
 
-## 2. API-First Contract (`/api/v1/`)
-* **Compact Mutations by Default:** Mutating routes must return only the affected resource(s) unless `shouldIncludeState(req)` is true.
-* **Always Nest `state`:** When `shouldIncludeState(req)` is true, return `{ ...resource, state: buildStatePayload(...) }`. Never spread `...buildStatePayload(...)` onto the root response object.
-* **Frontend State Unwrapping:** In `public/app.js`, route state updates through `applyStateFromResponse(data)` (which assigns `state = nextState` directly—never recurse). In sub-modules (`public/*.js`), read full-state fields from `data.state.*` rather than assuming top-level spreads.
-* **Idempotency Compatibility:** Keep mutating routes deterministic with respect to `Idempotency-Key` and avoid side effects outside `runInTransaction`.
+## 2. Separation of Duties (Operational Duty vs. Administrative Duty)
+- Bookkeeping systems have **no "Master Admin" in operations**. Every account uses explicit **Operational Duty** (day-to-day bookkeeping) and/or **Administrative Duty** (system settings, users, roles, audit trail) with separate passwords and duty-scoped sessions.
+- **Password changes:** Never use inline "leave blank to keep" password fields in Edit User forms. Always prompt for password changes in an explicit modal dialog that clearly displays the **User**, **Duty**, and **Role** being updated.
 
-## 3. Security & Separation of Duties
-* **Preserve Dual-Duty SoD:** Never grant operational accounting permissions to admin-only sessions or admin permissions to operator-only sessions.
-* **Service Tokens:** Store only hashed secrets, verify with `crypto.timingSafeEqual`, enforce least-privilege permission subsets (a user can never mint a token with permissions they do not hold), and support immediate revocation.
-* **Proxy Hygiene:** Keep `trust proxy` defaulting to `false` and derive HTTPS status from `req.secure` (never blindly trust `X-Forwarded-Proto` or `X-Forwarded-For`).
-* **Security Headers & Rate Limiting:** Do not weaken CSP directives, remove baseline security headers, or disable rate limiting by default. Keep `ENTRY_DISABLE_RATE_LIMIT` / `options.disableRateLimit` strictly for tests and explicit server configuration.
-* **File Uploads:** Maintain magic-byte validation, size limits, and period-lock/RBAC checks on receipt and attachment endpoints.
-
-## 4. Code Style & UI Standards
-* **Module System:** Use Node.js ESM (`import`/`export`) consistently across `src/` and `test/`.
-* **Function Naming:** Use specific, descriptive verbs in function names; avoid vague verbs like `handle`, `process`, or `prepare` unless strictly domain-appropriate.
-* **Accessibility (WCAG 2.2 AAA):** Preserve `>= 7:1` contrast in both Light and Dark themes, `44px` minimum touch/click targets, semantic landmarks, and full keyboard operability.
-
-## 5. Verification Before Committing
-* Run `npm test` and confirm **all** test suites pass with zero failures or skipped regressions.
-* Add or update regression tests in `test/api-v1-hardening.test.js` (or the relevant domain test file) whenever changing routes, auth, RBAC, or middleware.
-* Update `SECURITY.md` or `ARCHITECTURE.md` if security controls or request-pipeline behavior change.
-* Remove any temporary helper scripts before staging commits.
+## 3. Environment & Migration Governance (`DEV`, `TEST`, `PROD`)
+- **Allowed configuration migrations:** `DEV ↔ TEST`, `TEST ↔ PROD` (gated by explicit `Verify in TEST ✓` sign-off), and `PROD → DEV`. Direct `DEV → PROD` without TEST verification is strictly forbidden.
+- **Unmasked data cloning:** Cloning without de-identification (`full_unmasked`) must never be the default, must require an explicit confirmation modal in the UI and `confirmUnmaskedData: true` on the API, and must be permanently audited across Catalog, Source, and Target audit logs.
+- **User migration onboarding:** Migrations/clones must allow choosing which individual users to migrate, support migrating their password with a forced password change on first sign-in, and support disabling migrated users until confirmed by an existing Admin in the target system.

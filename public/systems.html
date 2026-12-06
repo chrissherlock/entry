@@ -505,19 +505,19 @@
             </div>
             <div class="form-row">
               <div class="field field-grow">
-                <label for="pw-scratch-admin-user">Initial System Admin Username (Admin Duty)</label>
-                <input id="pw-scratch-admin-user" type="text" maxlength="80" value="admin" />
+                <label for="pw-scratch-admin-user">Your Named Admin Username (no shared accounts)</label>
+                <input id="pw-scratch-admin-user" type="text" maxlength="80" placeholder="e.g. chris" required />
               </div>
               <div class="field field-grow">
                 <label for="pw-scratch-prod-pass">PROD Admin Duty Password (min 8 chars)</label>
-                <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Strong live Admin Duty password" />
+                <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Unique PROD Admin Duty password" required />
               </div>
             </div>
             <div class="field">
-              <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars)</label>
-              <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+              <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars — separate from PROD)</label>
+              <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Separate DEV/TEST password (prompted to change)" required />
               <span class="field-hint">
-                Each new database starts with this Admin-Duty-only Super Administrator account. Sign in under <strong>Admin Duty</strong> to add Operational users (e.g. Business Owner, Accountant).
+                Creates your personal named Admin-Duty account (never a shared account) inside each new database. Sign in under <strong>Admin Duty</strong> to add individual Operational users.
               </span>
             </div>
           </div>
