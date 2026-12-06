@@ -254,7 +254,8 @@ export function createAssets(db, ledger) {
         throw new LedgerError('Useful life must be an integer between 1 and 1200 months.', 400);
       }
 
-      const accumAcc = findActiveAccount(db, 
+      const accumAcc = findActiveAccount(
+        db,
         activeLedger.id,
         accumDeprAccountId,
         'Accumulated Depreciation Account'
@@ -266,7 +267,8 @@ export function createAssets(db, ledger) {
         );
       }
 
-      const deprExpAcc = findActiveAccount(db, 
+      const deprExpAcc = findActiveAccount(
+        db,
         activeLedger.id,
         deprExpenseAccountId,
         'Depreciation Expense Account'
@@ -736,12 +738,14 @@ export function createAssets(db, ledger) {
       throw new LedgerError('Total months must be an integer between 1 and 600.', 400);
     }
 
-    const bsAcc = findActiveAccount(db, 
+    const bsAcc = findActiveAccount(
+      db,
       activeLedger.id,
       balanceSheetAccountId,
       cleanType === 'prepaid_expense' ? 'Prepaid Asset Account' : 'Deferred Revenue Account'
     );
-    const isAcc = findActiveAccount(db, 
+    const isAcc = findActiveAccount(
+      db,
       activeLedger.id,
       incomeStatementAccountId,
       cleanType === 'prepaid_expense' ? 'Expense Account' : 'Revenue Account'

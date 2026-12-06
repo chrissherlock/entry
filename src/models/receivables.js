@@ -626,7 +626,8 @@ export function createReceivables(db, ledger, payables) {
       amountCents !== undefined ? amountCents : amount,
       'Credit memo amount'
     );
-    const returnsAcc = findActiveAccount(db, 
+    const returnsAcc = findActiveAccount(
+      db,
       activeLedger.id,
       returnsAccountId,
       'Sales Returns & Allowances / Revenue Account'
@@ -955,7 +956,8 @@ export function createReceivables(db, ledger, payables) {
     if (expAcc.type !== 'expense') {
       throw new LedgerError('Bad Debt Expense Account must be an Expense account.', 400);
     }
-    const allowAcc = findActiveAccount(db, 
+    const allowAcc = findActiveAccount(
+      db,
       activeLedger.id,
       allowanceAccountId,
       'Allowance for Doubtful Accounts'
