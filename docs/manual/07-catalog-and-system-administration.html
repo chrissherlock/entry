@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>7. Catalog &amp; System Administration — Entry User Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#8644;</span>
+          <div>
+            <h1>Entry Manual</h1>
+            <p class="subtitle">Practical Accountancy &amp; Software Guide</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/systems" class="btn btn-ghost btn-sm">Catalog Admin</a>
+          <a href="/" class="btn btn-primary btn-sm">&larr; Back to Entry</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Chapters</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview &amp; Contents</a>
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">1. Accountancy &amp; Flows of Value</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">2. Getting Started &amp; Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">3. Reports, Budgets &amp; Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">4. Suppliers (AP), Customers (AR) &amp; Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">5. Year-End, Teams, Inventory &amp; Payroll</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link active" aria-current="page">7. Catalog &amp; System Administration</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Interactive Tutorials &amp; DSL</a>
+          </nav>
+        </aside>
+
+        <article class="card">
+          <div class="manual-body">
+<h1 id="chapter-7-catalog-and-system-administration">Chapter 7: Catalog &amp; System Administration</h1>
+
+<p><strong>Catalog Administration</strong> (<code>/systems</code>) is Entry's top-level control plane for managing multiple isolated bookkeeping systems, governed <strong>DEV &rarr; TEST &rarr; PROD</strong> release pipelines, <code>.zip</code> backups and restores, Catalog Administrator accounts, and global defaults.</p>
+
+<div class="callout callout-info">
+  <strong>Catalog Admin vs. System Admin (Separation of Concerns):</strong>
+  Entry keeps a strict boundary between <strong>Catalog Administrators</strong> (stored in <code>catalog.db</code>) and <strong>Bookkeeping System Users</strong> (stored inside each system's own SQLite file). A Catalog Administrator manages infrastructure &mdash; creating, cloning, backing up, archiving, and promoting bookkeeping systems &mdash; without mixing into day-to-day ledger entries.
+</div>
+
+<hr />
+
+<h2 id="7-1-architecture-and-signing-in">7.1 Database-Per-System Architecture &amp; Signing In</h2>
+
+<p>Every bookkeeping system in Entry lives in its own isolated SQLite database file (for example, <code>src/data/systems/personal-finances.db</code>) with its own Chart of Accounts, users, roles, audit trail, and attachments directory. A central registry database (<code>catalog.db</code>) tracks the list of systems, environment tags (<code>DEV</code>, <code>TEST</code>, <code>PROD</code>), pipelines, and Catalog Administrator logins.</p>
+
+<ol>
+  <li>On the Entry sign-in screen (<code>/</code>), click the <strong>Catalog Admin</strong> tab at the top of the card.</li>
+  <li>Enter your Catalog Administrator username and password and click <strong>Sign In to Catalog Admin</strong>.</li>
+  <li>If you are signing in for the first time with a default catalog password, Entry displays the <strong>Mandatory Catalog Password Reset</strong> screen. Set a strong 8&ndash;128 character password to unlock the console.</li>
+</ol>
+
+<hr />
+
+<h2 id="7-2-bookkeeping-systems">7.2 Bookkeeping Systems Tab</h2>
+
+<p>The <strong>Bookkeeping Systems</strong> tab lists every isolated database registered in the catalog. Use the segmented filter (<strong>All</strong>, <strong>Active</strong>, <strong>Archived</strong>) to focus the list.</p>
+
+<h3 id="creating-a-new-system">Creating a New Bookkeeping System</h3>
+<p>Click <strong>+ New System</strong> (<code>/systems/new</code>) to launch the guided setup wizard:</p>
+<ul>
+  <li><strong>Identity &amp; Environment:</strong> Choose a system name, currency (e.g., <code>AUD</code>, <code>USD</code>, <code>GBP</code>), accounting method (<code>Accrual</code> or <code>Cash</code>), fiscal year dates, and environment badge (<code>PROD</code>, <code>TEST</code>, or <code>DEV</code>).</li>
+  <li><strong>Chart of Accounts &amp; Opening Balances:</strong> Start from an industry template (Business, Personal Finances, Non-Profit, or Blank) and optionally enter initial opening balances.</li>
+  <li><strong>Initial Master System Administrator:</strong> Configure the first admin account inside the new system's database.</li>
+</ul>
+
+<h3 id="managing-existing-systems">Managing Existing Systems</h3>
+<div class="table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr><th>Action</th><th>What It Does</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Set Default</strong></td><td>Marks a system with a star (&#9733;) so it is pre-selected on the main Bookkeeping System sign-in screen.</td></tr>
+      <tr><td><strong>Clone</strong></td><td>Creates a new <code>DEV</code> or <code>TEST</code> copy from an existing system. Choose <strong>De-Identified Data Clone</strong> (recommended &mdash; keeps balances and structure while scrubbing PII and stripping receipt attachments) or <strong>Structure-Only Clone</strong> (Chart of Accounts, tax codes, roles, and settings with zero transactions).</td></tr>
+      <tr><td><strong>Backup (<code>.zip</code>)</strong></td><td>Downloads a self-contained <code>.zip</code> archive containing the system's SQLite database and all receipt/document attachments.</td></tr>
+      <tr><td><strong>Archive / Restore</strong></td><td>Hides an inactive system from the sign-in dropdown without deleting its data. Archived systems can be restored at any time.</td></tr>
+      <tr><td><strong>Delete</strong></td><td>Permanently removes an archived system's database file and attachments from disk. Always download a <code>.zip</code> backup first.</td></tr>
+      <tr><td><strong>Reset Tutorial DBs</strong></td><td>Safely deletes and resets all databases marked as <em>Tutorial Systems</em> without touching any of your real bookkeeping systems.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 id="restore-from-backup">Restoring a System from Backup (<code>.zip</code>)</h3>
+<p>Below the systems table, use <strong>Restore System from Backup (<code>.zip</code>)</strong> to import a previously downloaded Entry backup archive. You can specify a new system name and slug so the restored database runs side-by-side with existing systems without overwriting anything.</p>
+
+<hr />
+
+<h2 id="7-3-pipelines-and-promotions">7.3 Pipelines &amp; Promotions Tab (DEV &rarr; TEST &rarr; PROD)</h2>
+
+<p>When you want to test Chart of Accounts changes, new tax codes, custom roles, or recurring templates safely before touching live books, use <strong>Linked DEV &rarr; TEST &rarr; PROD Pipelines</strong>.</p>
+
+<h3 id="setting-up-a-pipeline">Setting Up a Pipeline</h3>
+<p>Click <strong>Set Up Pipeline</strong> and choose one of three starting modes:</p>
+<ol>
+  <li><strong>From Existing System (DEV, TEST, or PROD):</strong> Pick any existing bookkeeping system as your starting point. Entry automatically creates the two missing sibling environments (for example, starting from <code>DEV</code> creates linked <code>TEST</code> and <code>PROD</code> systems; starting from <code>PROD</code> creates linked <code>DEV</code> and <code>TEST</code> clones) and wires all three into one governed pipeline.</li>
+  <li><strong>New from Scratch:</strong> Provisions a fresh <code>DEV</code>, <code>TEST</code>, and <code>PROD</code> trio in one step.</li>
+  <li><strong>Link Existing:</strong> Connects three already-existing systems into a single pipeline.</li>
+</ol>
+
+<h3 id="packaging-and-promoting">Packaging, Dry-Run Diff &amp; Signed Promotions</h3>
+<ol>
+  <li><strong>Make Configuration Changes in DEV:</strong> Sign in to your <code>DEV</code> system and update accounts, tax settings/codes, roles, departments, recurring templates, or regional settings.</li>
+  <li><strong>Package Changes:</strong> In Catalog Admin &rarr; <strong>Pipelines &amp; Promotions</strong>, click <strong>Package Changes from DEV</strong> to build an immutable, <strong>SHA-256 signed change package</strong>.</li>
+  <li><strong>Dry-Run Diff Preview:</strong> Preview every addition, modification, and archive before applying anything to the target environment.</li>
+  <li><strong>Promote to TEST &amp; Verify:</strong> Apply the signed package to <code>TEST</code>, verify your reports and workflows, and record <strong>TEST Sign-Off</strong>.</li>
+  <li><strong>Promote to PROD:</strong> Once TEST sign-off is recorded, promote the same verified package to <code>PROD</code>. Entry automatically creates a <strong>pre-promotion <code>.zip</code> backup</strong> of <code>PROD</code> before applying configuration changes and <strong>never overwrites live PROD journal entries</strong>.</li>
+</ol>
+
+<p>All past promotions and downloadable pre-promotion backups remain permanently listed under <strong>Promotion History &amp; Pre-Promotion Backups</strong>.</p>
+
+<hr />
+
+<h2 id="7-4-catalog-administrators">7.4 Catalog Administrators Tab</h2>
+
+<p>Manage the accounts allowed to sign in to the Catalog Admin console (<code>/systems</code>):</p>
+<ul>
+  <li><strong>Create Catalog Administrator:</strong> Add additional infrastructure admins with their own username, display name, and password.</li>
+  <li><strong>Disable / Enable:</strong> Immediately revoke sessions and block sign-in for a Catalog Administrator (Entry prevents disabling the last active Catalog Admin or your own active account).</li>
+  <li><strong>Change My Catalog Admin Password:</strong> Rotate your own Catalog Admin password while automatically signing out other active sessions.</li>
+</ul>
+
+<hr />
+
+<h2 id="7-5-global-defaults">7.5 Global Defaults Tab</h2>
+
+<p>Configure the default regional settings &mdash; <strong>Country / Region</strong>, <strong>Timezone</strong>, <strong>Locale</strong>, <strong>Date Format</strong>, <strong>Time Format</strong>, and <strong>Default Currency</strong> &mdash; that pre-populate whenever you create a new bookkeeping system. Changing Global Defaults affects future systems only and does not override settings already configured inside existing bookkeeping systems.</p>
+
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="06-appendices-and-practice-lab.html" class="btn btn-ghost btn-sm">&larr; 6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+            <a href="appendix-tutorial-guide.html" class="btn btn-primary btn-sm">Appendix A: Interactive Tutorials &amp; DSL &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
