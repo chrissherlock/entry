@@ -30,6 +30,7 @@ import { actorHasPermission } from './models/permissions.js';
 import { extractTextFromReceiptBuffer } from './models/ocr.js';
 import { parseReceiptOcr } from './models/receipt-parser.js';
 import { buildSystemContext } from './models/catalog.js';
+import { buildReadinessMiddleware } from './runtime.js';
 import {
   getTutorialCurriculumById,
   listAvailableTutorials,
@@ -46,6 +47,17 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   app.disable('x-powered-by');
+
+  const isCatalog = Boolean(
+    dbOrCatalog && typeof dbOrCatalog === 'object' && 'catalogDb' in dbOrCatalog
+  );
+  app.get(
+    '/readyz',
+    buildReadinessMiddleware({
+      db: isCatalog ? null : dbOrCatalog || null,
+      catalog: isCatalog ? dbOrCatalog : null,
+    })
+  );
   const rawTrustProxy =
     options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
   if (rawTrustProxy !== undefined && rawTrustProxy !== '') {

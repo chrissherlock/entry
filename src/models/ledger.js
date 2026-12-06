@@ -22,6 +22,7 @@ import {
 } from './db.js';
 import { actorHasPermission } from './permissions.js';
 
+import { assertBalancedLines, verifyLedgerIntegrity } from './accounting-integrity.js';
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
 export const MAX_ATTACHMENTS_PER_ENTRY = 20;
 export const ALLOWED_ATTACHMENT_MIMES = [
@@ -2439,6 +2440,7 @@ export function createLedger(db, options = {}) {
         'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
       );
 
+      assertBalancedLines(normalizedLines);
       for (const line of normalizedLines) {
         insertLine.run(
           newEntryId,
@@ -3831,6 +3833,7 @@ export function createLedger(db, options = {}) {
   }
 
   return {
+    verifyIntegrity: (ledgerId = 1) => verifyLedgerIntegrity(db, ledgerId),
     resolveLedger,
     getLedger: resolveLedger,
     listLedgers,

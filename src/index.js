@@ -2,6 +2,16 @@ import path from 'node:path';
 import { DEFAULT_DATA_DIR } from './models/catalog.js';
 import { openOrMigrateCatalog } from './models/migrate-to-catalog.js';
 import { createApp } from './app.js';
+import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
+
+const runtimeCheck = validateRuntimeConfig(process.env);
+for (const warning of runtimeCheck.warnings) {
+  console.warn(`[config warning] ${warning}`);
+}
+if (!runtimeCheck.ok) {
+  console.error('[config error] Invalid startup configuration:', runtimeCheck.errors.join('; '));
+  process.exit(1);
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || undefined;
@@ -24,12 +34,18 @@ const onListen = () => {
 
 const server = HOST ? app.listen(PORT, HOST, onListen) : app.listen(PORT, onListen);
 
-function shutdown() {
-  server.close(() => {
-    catalog.closeAll();
-    process.exit(0);
-  });
-}
+const shutdown = createGracefulShutdown({
+  server,
+  catalog,
+  timeoutMs: 10_000,
+  onExit(code) {
+    process.exit(code);
+  },
+});
 
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
