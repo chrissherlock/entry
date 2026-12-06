@@ -67,7 +67,7 @@ test('parseAmountToCents handles currency strings accurately without float drift
 });
 
 test('opening balances auto-offset to Opening Balance Equity and keep books balanced', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
 
   const accounts = ledger.listAccounts();
@@ -106,7 +106,7 @@ test('opening balances auto-offset to Opening Balance Equity and keep books bala
 });
 
 test('re-saving opening balances replaces previous opening entry cleanly and handles negative balances', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
 
   const checking = ledger.listAccounts().find((a) => a.code === '1100');
@@ -147,7 +147,7 @@ test('re-saving opening balances replaces previous opening entry cleanly and han
 });
 
 test('accounts can be created and deleted only when unused and non-system', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
 
   const petty = ledger.createAccount({ code: '1050', name: 'Petty Cash', type: 'asset' });
@@ -186,7 +186,7 @@ test('accounts can be created and deleted only when unused and non-system', () =
 });
 
 test('Express API serves state, accounts, and opening balances end-to-end', async () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const app = createApp(db);
 
   const server = await new Promise((resolve) => {
@@ -319,7 +319,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
 });
 
 test('createJournalEntry enforces balance, multi-line splits, and voidJournalEntry posts immutable reversing entries', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -442,7 +442,7 @@ test('createJournalEntry enforces balance, multi-line splits, and voidJournalEnt
 });
 
 test('multiple bookkeeping systems stay isolated and can be created and deleted', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
 
   const [defaultSystem] = ledger.listLedgers();
@@ -568,7 +568,7 @@ test('createDatabase cleanly migrates an existing v1 single-ledger database with
 });
 
 test('Express API supports creating, querying, and deleting bookkeeping systems', async () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const app = createApp(db);
 
   const server = await new Promise((resolve) => {
@@ -651,7 +651,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   assert.equal(verifyPassword('correct-horse-battery', hashA), true);
   assert.equal(verifyPassword('wrong-password', hashA), false);
 
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   assert.equal(auth.hasUsers(), true); // seeded with default admin account
 
@@ -750,7 +750,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
 });
 
 test('admin user management supports creating, modifying, disabling/enabling users, and enforces role guards', async () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const app = createApp(db);
 
   const server = await new Promise((resolve) => {
@@ -914,7 +914,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
   assert.equal(utcIsoToLocalDateInput(nyUtc, 'America/New_York'), '2026-11-29');
 
   // User timezone validation & audit log recording in UTC
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -970,7 +970,7 @@ test('dates are stored strictly in UTC and convert accurately per user timezone'
 });
 
 test('each accounting transaction executes atomically in a DB transaction and records the acting user', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -1071,7 +1071,7 @@ test('each accounting transaction executes atomically in a DB transaction and re
 });
 
 test('wizard createLedgerSystem atomically creates custom metadata, custom Chart of Accounts, and opening balances', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -1201,7 +1201,7 @@ test('transactions record both UTC timestamp and immutable user local date/time 
   assert.equal(nyDst.tzName, 'Eastern Daylight Time');
 
   // Verify transaction persists both UTC and author's local timestamp/timezone even if user later moves timezones
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -1246,7 +1246,7 @@ test('transactions record both UTC timestamp and immutable user local date/time 
 });
 
 test('end users can update regional settings by country with sane defaults and individual overrides', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const regularUser = auth.createUser({
     username: 'jane',
@@ -1309,7 +1309,7 @@ test('end users can update regional settings by country with sane defaults and i
 });
 
 test('system settings propagate to inheriting users while personal overrides stay independent', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -1373,7 +1373,7 @@ test('system settings propagate to inheriting users while personal overrides sta
 });
 
 test('users can update their own display name and password without modifying username or role', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
 
   const user = auth.createUser({
@@ -1486,7 +1486,7 @@ test('users can update their own display name and password without modifying use
 });
 
 test('self-service My Settings changes (profile, regional, password) produce auditable diffs without leaking passwords', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 
@@ -1607,7 +1607,7 @@ test('self-service My Settings changes (profile, regional, password) produce aud
 });
 
 test('only administrators can set opening balances', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -1672,7 +1672,7 @@ test('only administrators can set opening balances', () => {
 });
 
 test('period locking blocks backdated mutations and year-end close rolls net income/loss into Retained Earnings', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -1869,7 +1869,7 @@ test('period locking blocks backdated mutations and year-end close rolls net inc
 });
 
 test('RBAC provides predefined accounting-industry roles, separation of duties, and custom role management', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -2092,7 +2092,7 @@ test('RBAC provides predefined accounting-industry roles, separation of duties, 
 });
 
 test('getAccountLedger returns chronological account register with running balance, counterparties, carry-forward, and void links', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -2172,7 +2172,7 @@ test('getAccountLedger returns chronological account register with running balan
 });
 
 test('createItemizedExpense rolls items up into balanced category journal lines while keeping full item traceability and one-click void', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -2281,7 +2281,7 @@ test('createItemizedExpense rolls items up into balanced category journal lines 
 });
 
 test('hierarchical sub-accounts roll up parent balances without double-counting and provide diet/category breakdowns', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
   const admin = auth.listUsers()[0];
@@ -2404,7 +2404,7 @@ test('hierarchical sub-accounts roll up parent balances without double-counting 
 });
 
 test('receipt image and PDF attachments enforce magic-byte validation, RBAC, period locks, and exact binary round-trip', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -2549,7 +2549,7 @@ test('receipt image and PDF attachments enforce magic-byte validation, RBAC, per
 });
 
 test('receipt OCR parser extracts merchant, date, receipt number, itemized goods, and categorizes into sub-accounts and history', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const admin = auth.listUsers()[0];
@@ -2721,7 +2721,7 @@ test('receipt OCR parser extracts merchant, date, receipt number, itemized goods
 });
 
 test('local OCR engine extracts text end-to-end from a real PDF receipt and parses items accurately', async () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const groceries = ledger.createAccount({ code: '5100', name: 'Groceries', type: 'expense' });
   const fruitVeg = ledger.createAccount({
@@ -2803,7 +2803,7 @@ test('local OCR engine extracts text end-to-end from a real PDF receipt and pars
 });
 
 test('Phase 1 account taxonomy, contra-account math, archiving, and cost center tags work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const admin = auth.listUsers()[0];
@@ -3050,7 +3050,7 @@ test('Phase 1 account taxonomy, contra-account math, archiving, and cost center 
 });
 
 test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Cash Flow, Equity, As-Of Trial Balance) satisfy all GAAP invariants', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
   const auth = createAuth(db);
@@ -3365,7 +3365,7 @@ test('Phase 2 financial statements (Balance Sheet, Income Statement, Indirect Ca
 });
 
 test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjustments, void protection, and reopen work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const rec = createReconciliation(db, ledger);
   const auth = createAuth(db);
@@ -3586,7 +3586,7 @@ test('Phase 3 bank & credit card reconciliation, CSV/OFX import, bank-fee adjust
 });
 
 test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, and copy-from-prior-year work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const budgets = createBudgets(db, ledger);
   const auth = createAuth(db);
@@ -3727,7 +3727,7 @@ test('Phase 4 budgeting, hierarchical sub-account roll-ups, variance analysis, a
 });
 
 test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/formula recurring templates work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const reports = createReports(db, ledger);
   const recurring = createRecurring(db, ledger);
@@ -3913,7 +3913,7 @@ test('Phase 5 adjusting entry guardrails, auto-reversing accruals, and fixed/for
 });
 
 test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklist dependencies, and upgraded year-end close work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const periods = createPeriods(db, ledger);
@@ -4135,7 +4135,7 @@ test('Phase 6 monthly fiscal periods (OPEN/SOFT_CLOSED/CLOSED), closing checklis
 });
 
 test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss disposal) and prepaid/deferred amortization schedules work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const assets = createAssets(db, ledger);
@@ -4382,7 +4382,7 @@ test('Phase 7 fixed assets (land never depreciated, straight-line cap, gain/loss
 });
 
 test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill payments, and AP Aging reconciled to GL work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const payables = createPayables(db, ledger);
@@ -4550,7 +4550,7 @@ test('Phase 8 contacts, purchase orders, vendor bills, partial/multi-bill paymen
 });
 
 test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to GL, bad debt allowance, and customer statements work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const payables = createPayables(db, ledger);
@@ -4699,7 +4699,7 @@ test('Phase 9 customer invoices, payments, credit memos, AR aging reconciled to 
 });
 
 test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg inventory & COGS, and payroll CSV import work end-to-end', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const payables = createPayables(db, ledger);
@@ -4976,7 +4976,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
 });
 
 test('per-user bookkeeping system permissions and login system selection', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const admin = auth.listUsers()[0];
@@ -5068,7 +5068,7 @@ test('per-user bookkeeping system permissions and login system selection', () =>
 });
 
 test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-It-Yourself validation, quizzes, replay, and year-end close', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const ledger = createLedger(db);
   const auth = createAuth(db);
   const tutorial = createTutorial(db, ledger, auth);
@@ -5206,7 +5206,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-test-'));
   try {
     // 1. Test fresh Catalog with 2 separate SQLite databases
-    const cat = createCatalog(tmpDir);
+    const cat = createCatalog(tmpDir, { seedDefaultAdmin: true });
     const catLogin = cat.loginCatalogAdmin({ username: 'admin', password: 'admin' });
     assert.equal(catLogin.user.role, 'catalog_admin');
 
@@ -5269,7 +5269,7 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
     const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-test-'));
     try {
       const legacyPath = path.join(migDir, 'ledger.db');
-      const legacyDb = createDatabase(legacyPath);
+      const legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
       const legacyAuth = createAuth(legacyDb);
       const legacyLedger = createLedger(legacyDb);
       const legacyAdmin = legacyAuth.listUsers()[0];
@@ -5332,7 +5332,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
 
   // 1. Australia (AU) — 10% GST + ATO BAS + Settlement
   {
-    const db = createDatabase(':memory:');
+    const db = createDatabase(':memory:', { seedDefaultAdmin: true });
     const ledger = createLedger(db);
     const auth = createAuth(db);
     const tax = createTaxEngine(db, ledger);
@@ -5494,7 +5494,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
 
   // 2. United Kingdom (GB) — 20% / 5% HMRC VAT Return
   {
-    const db = createDatabase(':memory:');
+    const db = createDatabase(':memory:', { seedDefaultAdmin: true });
     const ledger = createLedger(db);
     const auth = createAuth(db);
     const tax = createTaxEngine(db, ledger);
@@ -5554,7 +5554,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
 
   // 3. United States (US) — 8.25% Exclusive Non-Recoverable Sales Tax
   {
-    const db = createDatabase(':memory:');
+    const db = createDatabase(':memory:', { seedDefaultAdmin: true });
     const ledger = createLedger(db);
     const auth = createAuth(db);
     const tax = createTaxEngine(db, ledger);
@@ -5791,7 +5791,7 @@ QUIZ Q1 after MONTH 1 badge "Coffee Basics"
 });
 
 test('User theme preference defaults to light, supports dark & auto (day/night), profile switch, and admin update', async () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
 
   const admin = auth.listUsers()[0];
@@ -5940,7 +5940,7 @@ test('WCAG 2.2 Level AAA compliance: >= 7:1 contrast in Light & Dark modes, 44px
 });
 
 test('Specialized Admin & Operational SoD roles enforce strict Separation of Duties (dual-account auditing)', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
 
   const roles = auth.listRoles();
@@ -6033,7 +6033,7 @@ test('Specialized Admin & Operational SoD roles enforce strict Separation of Dut
 });
 
 test('Dual-duty authentication: one account can hold Operational + Admin duties with two separate passwords and duty-scoped sessions', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
 
   // 1. Reject identical operational and admin passwords
@@ -6245,7 +6245,7 @@ test('Catalog createSystem configures a Master System Administrator with explici
 });
 
 test('Audit Trail permanently records actorDuty (admin vs operator) and actorRole for dual-duty users', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const auth = createAuth(db);
   const audit = createAuditLog(db);
 

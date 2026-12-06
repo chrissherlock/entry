@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { createSystemLogger } from './middleware/logger.js';
+import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
 
 import { createApiV1Router } from './controllers/index.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
@@ -57,13 +57,16 @@ const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
 export function createApp(dbOrCatalog, options = {}) {
-const app = express();
-const systemLogger = createSystemLogger({ service: 'entry' });
-app.use((req, res, next) => {
-  const t0 = process.hrtime.bigint();
-  res.on('finish', () => systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6));
-  next();
-});
+  const app = express();
+  const systemLogger = createSystemLogger({ service: 'entry' });
+  app.use((req, res, next) => {
+    const requestId = generateRequestId(req.headers['x-request-id']);
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    const t0 = process.hrtime.bigint();
+    res.on('finish', () => systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6));
+    next();
+  });
   app.disable('x-powered-by');
   const rawTrustProxy =
     options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
@@ -225,7 +228,7 @@ app.use((req, res, next) => {
       next();
       return;
     }
-    if (req.path === '/auth/login') {
+    if (req.path === '/auth/login' || req.path === '/auth/setup') {
       next();
       return;
     }
@@ -556,6 +559,7 @@ app.use((req, res, next) => {
 
   const apiV1Deps = {
     express,
+    systemLogger,
     isMultiDb,
     catalog,
     ledger,
@@ -658,6 +662,7 @@ app.use((req, res, next) => {
   app.use('/api/v1/auth', enforceNoStoreAuthHeaders);
   app.use('/api/v1/tokens', enforceNoStoreAuthHeaders);
   app.use('/api/v1/auth/login', authRateLimiter, authLockout);
+  app.use('/api/v1/auth/setup', authRateLimiter);
   app.use('/api/v1/auth/me/password', authRateLimiter);
   app.use('/api/v1/catalog/me/password', authRateLimiter);
   app.use(
@@ -675,9 +680,29 @@ app.use((req, res, next) => {
   });
 
   // Error handler for LedgerError, malformed JSON, and unexpected errors
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
+    const requestId = req.requestId || generateRequestId();
+    const isDev = process.env.NODE_ENV === 'development';
+    const sanitizeMessage = (msg) => (isDev ? String(msg) : stripFilePathsFromText(String(msg)));
+
     if (err instanceof LedgerError) {
-      const payload = { error: err.message };
+      const code = err.code || `HTTP_${err.status}`;
+      const message = sanitizeMessage(err.message);
+      if (err.status >= 500) {
+        systemLogger.recordSystemError('http.error', err, {
+          requestId,
+          method: req.method,
+          path: req.originalUrl || req.url,
+          statusCode: err.status,
+          code,
+        });
+      }
+      const payload = {
+        error: message,
+        code,
+        requestId,
+        errorDetails: { code, message, requestId },
+      };
       if (Array.isArray(err.validationErrors)) {
         payload.validationErrors = err.validationErrors;
       }
@@ -685,19 +710,42 @@ app.use((req, res, next) => {
       return;
     }
     if (err?.type === 'entity.parse.failed') {
-      res.status(400).json({ error: 'Invalid JSON request body.' });
+      const code = 'INVALID_JSON';
+      const message = 'Invalid JSON request body.';
+      res.status(400).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
       return;
     }
     if (err?.type === 'entity.too.large') {
-      res.status(413).json({ error: 'Uploaded file exceeds the 10 MB size limit.' });
+      const code = 'PAYLOAD_TOO_LARGE';
+      const message = 'Uploaded file exceeds the 10 MB size limit.';
+      res.status(413).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
       return;
     }
     if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 && err.message) {
-      res.status(err.status).json({ error: err.message });
+      const code = err.code || `HTTP_${err.status}`;
+      const message = sanitizeMessage(err.message);
+      if (err.status >= 500) {
+        systemLogger.recordSystemError('http.error', err, {
+          requestId,
+          method: req.method,
+          path: req.originalUrl || req.url,
+          statusCode: err.status,
+          code,
+        });
+      }
+      res.status(err.status).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
       return;
     }
-    console.error(err);
-    res.status(500).json({ error: 'Internal server error.' });
+    const code = err?.code || 'INTERNAL_SERVER_ERROR';
+    systemLogger.recordSystemError('http.unhandled_error', err, {
+      requestId,
+      method: req.method,
+      path: req.originalUrl || req.url,
+      statusCode: 500,
+      code,
+    });
+    const message = 'Internal server error.';
+    res.status(500).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
   });
 
   return app;

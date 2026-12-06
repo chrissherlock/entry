@@ -3,6 +3,7 @@
  * UTC/local timestamp formatting, and account taxonomy/default seeding.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,8 +34,9 @@ export function runInTransaction(db, fn) {
     throw new Error('A valid database connection is required for runInTransaction.');
   }
   const depth = Number(db._txDepth || 0);
-  const spName = `sp_tx_${depth}`;
-  if (depth === 0) {
+  const alreadyInTx = depth > 0 || Boolean(db.isTransaction);
+  const spName = `sp_tx_${depth}_${Math.floor(Math.random() * 1e6)}`;
+  if (!alreadyInTx) {
     db.exec('BEGIN IMMEDIATE;');
   } else {
     db.exec(`SAVEPOINT ${spName};`);
@@ -43,7 +45,7 @@ export function runInTransaction(db, fn) {
   try {
     const result = fn();
     db._txDepth = depth;
-    if (depth === 0) {
+    if (!alreadyInTx) {
       db.exec('COMMIT;');
     } else {
       db.exec(`RELEASE SAVEPOINT ${spName};`);
@@ -52,7 +54,7 @@ export function runInTransaction(db, fn) {
   } catch (err) {
     db._txDepth = depth;
     try {
-      if (depth === 0) {
+      if (!alreadyInTx) {
         db.exec('ROLLBACK;');
       } else {
         db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
@@ -63,6 +65,69 @@ export function runInTransaction(db, fn) {
     }
     throw err;
   }
+}
+
+export const withTransaction = runInTransaction;
+
+export function hashSetupToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+export function verifySetupTokenHash(token, expectedHash) {
+  if (!token || !expectedHash) return false;
+  const actualHex = hashSetupToken(String(token).trim());
+  const expected = String(expectedHash).trim();
+  if (actualHex.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(actualHex, 'hex'), Buffer.from(expected, 'hex'));
+}
+
+export function generateSetupToken() {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+export function writeFirstRunSetupTokenFile(dirPath, token) {
+  if (!dirPath || !token) return null;
+  const tokenPath = path.join(path.resolve(dirPath), '.first-run-setup-token');
+  fs.mkdirSync(path.resolve(dirPath), { recursive: true });
+  fs.writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
+  try {
+    fs.chmodSync(tokenPath, 0o600);
+  } catch {
+    // Ignore on filesystems without POSIX chmod
+  }
+  return tokenPath;
+}
+
+export function resolveInitialAdminFromEnv(options = {}) {
+  const opt = options.initialAdmin;
+  if (opt && opt.username && opt.password) {
+    return {
+      username: String(opt.username).trim(),
+      password: String(opt.password),
+      displayName: String(opt.displayName || opt.givenName || opt.username).trim(),
+      givenName: String(opt.givenName || opt.displayName || opt.username).trim(),
+      familyName: String(opt.familyName || '').trim(),
+      email: String(opt.email || '').trim().toLowerCase(),
+      mustChangePassword: Boolean(opt.mustChangePassword),
+    };
+  }
+  if (options.skipEnvInitialAdmin) return null;
+  const envUser = String(
+    process.env.ENTRY_INITIAL_ADMIN_USERNAME || process.env.ENTRY_ADMIN_USERNAME || ''
+  ).trim();
+  const envPass = String(
+    process.env.ENTRY_INITIAL_ADMIN_PASSWORD || process.env.ENTRY_ADMIN_PASSWORD || ''
+  );
+  if (!envUser || !envPass) return null;
+  return {
+    username: envUser,
+    password: envPass,
+    displayName: String(process.env.ENTRY_INITIAL_ADMIN_NAME || envUser).trim(),
+    givenName: String(process.env.ENTRY_INITIAL_ADMIN_NAME || envUser).trim(),
+    familyName: '',
+    email: String(process.env.ENTRY_INITIAL_ADMIN_EMAIL || '').trim().toLowerCase(),
+    mustChangePassword: process.env.ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD === '1',
+  };
 }
 
 export function utcNowIso() {
@@ -1126,7 +1191,7 @@ function ensureUsersRoleSchema(db) {
   }
 }
 
-function ensureAuthTables(db) {
+function ensureAuthTables(db, options = {}) {
   ensureRolesTable(db);
 
   db.exec(`
@@ -1459,17 +1524,54 @@ function ensureAuthTables(db) {
     db.exec("ALTER TABLE audit_logs ADD COLUMN created_at_local TEXT NOT NULL DEFAULT '';");
   }
 
-  // Seed default admin account on empty database, or ensure at least one admin exists
+  // Ensure singleton system_settings row exists (initializing from first admin's region on migration if customized)
+  const sysSettingsColNameSet = new Set(
+    db.prepare('PRAGMA table_info(system_settings)').all().map((c) => c.name)
+  );
+  if (!sysSettingsColNameSet.has('first_run_setup_token_hash')) {
+    db.exec("ALTER TABLE system_settings ADD COLUMN first_run_setup_token_hash TEXT NOT NULL DEFAULT '';");
+  }
+
+  // Seed initial administrator on empty database ONLY from explicit initialAdmin/env or test opt-in;
+  // never seed predictable admin/admin on fresh installations.
   const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+  let seededInitialAdmin = false;
   if (userCount === 0) {
-    db.prepare(
-      "INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, '', 'Administrator', '', '', '', 1, 'given_first', 'Administrator', 'Administrator', ?, 'admin', 0, 1, 1, ?, ?)"
-    ).run(
-      DEFAULT_ADMIN_USERNAME,
-      hashPassword(DEFAULT_ADMIN_PASSWORD),
-      DEFAULT_TIMEZONE,
-      utcNowIso()
-    );
+    const initialAdmin = resolveInitialAdminFromEnv(options);
+    if (initialAdmin) {
+      if (initialAdmin.password.length < 10 || initialAdmin.password.toLowerCase() === 'admin') {
+        throw new Error(
+          'Initial administrator password must be at least 10 characters and cannot be "admin".'
+        );
+      }
+      const fullName = [initialAdmin.givenName, initialAdmin.familyName].filter(Boolean).join(' ') || initialAdmin.displayName;
+      db.prepare(
+        "INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, has_default_password, must_change_password, use_system_regional, timezone, created_at) VALUES (?, ?, '', ?, '', ?, '', ?, 'given_first', ?, ?, ?, 'admin', 1, 0, 0, ?, 1, ?, ?)"
+      ).run(
+        initialAdmin.username,
+        initialAdmin.email || '',
+        initialAdmin.givenName,
+        initialAdmin.familyName,
+        initialAdmin.familyName ? 0 : 1,
+        fullName,
+        initialAdmin.displayName || fullName,
+        hashPassword(initialAdmin.password),
+        initialAdmin.mustChangePassword ? 1 : 0,
+        DEFAULT_TIMEZONE,
+        utcNowIso()
+      );
+      seededInitialAdmin = true;
+    } else if (options.seedDefaultAdmin === true) {
+      db.prepare(
+        "INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, is_disabled, has_default_password, use_system_regional, timezone, created_at) VALUES (?, '', 'Administrator', '', '', '', 1, 'given_first', 'Administrator', 'Administrator', ?, 'admin', 0, 1, 1, ?, ?)"
+      ).run(
+        DEFAULT_ADMIN_USERNAME,
+        hashPassword(DEFAULT_ADMIN_PASSWORD),
+        DEFAULT_TIMEZONE,
+        utcNowIso()
+      );
+      seededInitialAdmin = true;
+    }
   } else {
     const adminCount = Number(
       db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' OR admin_role = 'admin'").get().count
@@ -1481,8 +1583,7 @@ function ensureAuthTables(db) {
     }
   }
 
-  // Ensure singleton system_settings row exists (initializing from first admin's region on migration if customized)
-  const sysRow = db.prepare('SELECT id FROM system_settings WHERE id = 1').get();
+  const sysRow = db.prepare('SELECT id, first_run_setup_token_hash AS setupTokenHash FROM system_settings WHERE id = 1').get();
   if (!sysRow) {
     const firstAdmin = db
       .prepare(
@@ -1490,8 +1591,8 @@ function ensureAuthTables(db) {
       )
       .get();
     db.prepare(`
-      INSERT INTO system_settings (id, country, timezone, locale, date_format, time_format, default_currency, updated_at)
-      VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO system_settings (id, country, timezone, locale, date_format, time_format, default_currency, first_run_setup_token_hash, updated_at)
+      VALUES (1, ?, ?, ?, ?, ?, ?, '', ?)
     `).run(
       firstAdmin?.country || 'INTL',
       firstAdmin?.timezone || DEFAULT_TIMEZONE,
@@ -1501,6 +1602,28 @@ function ensureAuthTables(db) {
       firstAdmin?.defaultCurrency || 'AUD',
       utcNowIso()
     );
+  }
+
+  // If no users exist after initialization, provision a high-entropy one-time setup token hash.
+  const finalUserCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+  if (finalUserCount === 0 && !seededInitialAdmin) {
+    const currentHash = db
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
+      .get()?.hash;
+    if (!currentHash) {
+      const rawToken =
+        String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim() || generateSetupToken();
+      db.prepare('UPDATE system_settings SET first_run_setup_token_hash = ?, updated_at = ? WHERE id = 1').run(
+        hashSetupToken(rawToken),
+        utcNowIso()
+      );
+      db._initialSetupToken = rawToken;
+      if (options.dbPath && options.dbPath !== ':memory:' && options.writeSetupTokenFile !== false) {
+        db._setupTokenFilePath = writeFirstRunSetupTokenFile(path.dirname(path.resolve(options.dbPath)), rawToken);
+      }
+    }
+  } else {
+    db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
   }
 }
 
@@ -2179,7 +2302,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     createIndexes(db);
   }
 
-  ensureAuthTables(db);
+  ensureAuthTables(db, { ...options, dbPath });
   ensureAccountHierarchyColumn(db);
   ensureAccountTaxonomyColumns(db);
   ensureDepartmentsSchema(db);

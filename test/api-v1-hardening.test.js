@@ -13,7 +13,7 @@ const TOKEN_ENDPOINT = '/api/v1/tokens';
 function createTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p7-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  const db = createDatabase(dbPath);
+  const db = createDatabase(dbPath, { seedDefaultAdmin: true });
   return {
     db,
     cleanup() {

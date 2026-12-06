@@ -7,28 +7,13 @@ import {
   DEFAULT_TIMEZONE,
   formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
+  runInTransaction,
   utcNowIso,
 } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
 const FREQUENCIES = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annual'];
-
-function runInTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    const result = fn();
-    db.exec('COMMIT;');
-    return result;
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK;');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
-}
 
 export function advanceScheduleDateIso(dateIso, frequency) {
   const d = new Date(normalizeUtcTimestamp(dateIso));

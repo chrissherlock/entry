@@ -515,6 +515,74 @@ async function loadLoginSystems() {
     const res = await fetch('/api/v1/auth/systems', { credentials: 'same-origin' });
     if (!res.ok) return;
     const data = await res.json();
+    const setupForm = document.getElementById('first-run-setup-form');
+    const modeTabs = document.getElementById('auth-mode-tabs');
+    if (data.setupRequired && setupForm) {
+      els.authForm?.classList.add('hidden');
+      modeTabs?.classList.add('hidden');
+      setupForm.classList.remove('hidden');
+      if (els.authHint) {
+        els.authHint.textContent =
+          'First-run setup is required. Enter the one-time setup token from your server data folder (.first-run-setup-token) to create your named Administrator account.';
+      }
+      if (!setupForm.dataset.bound) {
+        setupForm.dataset.bound = '1';
+        setupForm.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const errEl = document.getElementById('auth-error');
+          if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+          }
+          const setupToken = document.getElementById('setup-token')?.value?.trim() || '';
+          const displayName = document.getElementById('setup-display-name')?.value?.trim() || '';
+          const username = document.getElementById('setup-username')?.value?.trim() || '';
+          const password = document.getElementById('setup-password')?.value || '';
+          const confirm = document.getElementById('setup-password-confirm')?.value || '';
+          if (!setupToken || !username || !password) {
+            if (errEl) {
+              errEl.textContent = 'Setup token, username, and password are required.';
+              errEl.classList.remove('hidden');
+            }
+            return;
+          }
+          if (password !== confirm) {
+            if (errEl) {
+              errEl.textContent = 'Passwords do not match.';
+              errEl.classList.remove('hidden');
+            }
+            return;
+          }
+          try {
+            const resp = await fetch('/api/v1/auth/setup', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ setupToken, displayName, username, password }),
+            });
+            const body = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+              throw new Error(body.error || 'First-run setup failed.');
+            }
+            if (body.mode === 'catalog') {
+              window.location.assign('/systems');
+            } else {
+              window.location.reload();
+            }
+          } catch (err) {
+            if (errEl) {
+              errEl.textContent = err.message;
+              errEl.classList.remove('hidden');
+            }
+          }
+        });
+      }
+      return;
+    } else if (setupForm) {
+      setupForm.classList.add('hidden');
+      els.authForm?.classList.remove('hidden');
+      modeTabs?.classList.remove('hidden');
+    }
     const systems = Array.isArray(data.systems) ? data.systems : [];
     applyEmptyCatalogState(Array.isArray(systems) && systems.length > 0);
     const defaultSystemId = data.defaultSystemId ? Number(data.defaultSystemId) : null;

@@ -1,34 +1,173 @@
+import crypto from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import { utcNowIso } from '../models/ledger/db.js';
 
-const REDACTED = new Set(['password', 'newPassword', 'currentPassword', 'adminPassword', 'token', 'cookie', 'authorization']);
+const REDACTED_KEY_RE =
+  /(password|secret|token|cookie|authorization|apikey|api_key|privatekey|private_key|passphrase|credential)/i;
+const VALID_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const MAX_RECENT_ENTRIES = 250;
 
-function sanitize(details = {}) {
-  const out = {};
-  for (const [k, v] of Object.entries(details)) {
-    if (REDACTED.has(k)) out[k] = '[REDACTED]';
-    else if (v instanceof Error) out[k] = { name: v.name, message: v.message, code: v.code };
-    else out[k] = v;
+export function generateRequestId(incomingHeader) {
+  const raw = Array.isArray(incomingHeader) ? incomingHeader[0] : incomingHeader;
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (trimmed && VALID_REQUEST_ID_RE.test(trimmed)) {
+    return trimmed;
   }
-  return out;
+  return `req_${crypto.randomBytes(6).toString('hex')}`;
 }
 
-export function createSystemLogger({ service = 'entry' } = {}) {
-  function write(level, event, details = {}) {
-    const line = JSON.stringify({ timestamp: utcNowIso(), service, level, event, ...sanitize(details) });
-    (level === 'error' || level === 'warn' ? console.error : console.log)(line);
+export function stripFilePathsFromText(text) {
+  if (typeof text !== 'string') return text;
+  return text
+    .replace(/file:\/\/\/[^\s):]+/g, '[redacted-path]')
+    .replace(/\/Users\/[^\s):]+/g, '[redacted-path]')
+    .replace(/\/home\/[^\s):]+/g, '[redacted-path]');
+}
+
+function sanitizeValue(value, depth = 0) {
+  if (depth > 4) return '[Truncated]';
+  if (value === null || value === undefined) return value;
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: value.message,
+      code: value.code || undefined,
+      status: Number.isInteger(value.status) ? value.status : undefined,
+      stack: typeof value.stack === 'string' ? value.stack.split('\n').slice(0, 8).join('\n') : undefined,
+    };
   }
+  if (Array.isArray(value)) {
+    return value.slice(0, 25).map((item) => sanitizeValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (REDACTED_KEY_RE.test(k)) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = sanitizeValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function resolveLogPaths() {
+  const home = os.homedir();
+  const defaultDir =
+    process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Logs')
+      : path.join(home, '.local', 'state', 'entry', 'logs');
+  return {
+    errLog: process.env.ENTRY_ERR_LOG || path.join(defaultDir, 'entry.err.log'),
+    outLog: process.env.ENTRY_OUT_LOG || path.join(defaultDir, 'entry.out.log'),
+  };
+}
+
+export function createSystemLogger({ service = 'entry', maxRecentEntries = MAX_RECENT_ENTRIES } = {}) {
+  const recentEntries = [];
+
+  function pushRecent(record) {
+    recentEntries.push(record);
+    if (recentEntries.length > maxRecentEntries) {
+      recentEntries.splice(0, recentEntries.length - maxRecentEntries);
+    }
+  }
+
+  function write(level, event, details = {}) {
+    const record = {
+      timestamp: utcNowIso(),
+      service,
+      level,
+      event,
+      ...sanitizeValue(details),
+    };
+    if (level === 'error' || level === 'warn') {
+      pushRecent(record);
+    }
+    const line = JSON.stringify(record);
+    (level === 'error' || level === 'warn' ? console.error : console.log)(line);
+    return record;
+  }
+
   return {
     writeLogRecord: write,
     recordHttpRequest(req, res, durationMs) {
       const statusCode = res.statusCode;
       const level = statusCode >= 500 ? 'error' : statusCode >= 400 ? 'warn' : 'info';
-      write(level, 'http.request', { method: req.method, path: req.originalUrl || req.url, statusCode, durationMs: Number(durationMs.toFixed(1)) });
+      return write(level, 'http.request', {
+        requestId: req.requestId || null,
+        method: req.method,
+        path: req.originalUrl || req.url,
+        statusCode,
+        durationMs: Number(durationMs.toFixed(1)),
+      });
     },
-    recordAuthAttempt({ username, duty, ledgerId, outcome, reason, statusCode }) {
-      write(outcome === 'success' ? 'info' : 'warn', 'auth.login', { username: username || '', duty: duty || 'default', ledgerId: ledgerId ?? null, outcome, reason: reason || null, statusCode: statusCode ?? null });
+    recordAuthAttempt({ requestId, username, duty, ledgerId, outcome, reason, statusCode }) {
+      return write(outcome === 'success' ? 'info' : 'warn', 'auth.login', {
+        requestId: requestId || null,
+        username: username || '',
+        duty: duty || 'default',
+        ledgerId: ledgerId ?? null,
+        outcome,
+        reason: reason || null,
+        statusCode: statusCode ?? null,
+      });
     },
     recordSystemError(event, err, extra = {}) {
-      write('error', event, { error: err, ...extra });
+      return write('error', event, {
+        error: err,
+        ...extra,
+      });
+    },
+    getLogPaths() {
+      return resolveLogPaths();
+    },
+    getRecentErrors({ requestId = '', level = '', limit = 50 } = {}) {
+      const max = Math.min(Math.max(Number(limit) || 50, 1), maxRecentEntries);
+      const q = String(requestId || '').trim().toLowerCase();
+      const lvl = String(level || '').trim().toLowerCase();
+      const filtered = [];
+      for (let i = recentEntries.length - 1; i >= 0 && filtered.length < max; i -= 1) {
+        const entry = recentEntries[i];
+        if (lvl && entry.level !== lvl) continue;
+        if (q) {
+          const rid = String(entry.requestId || '').toLowerCase();
+          const msg = String(entry.error?.message || entry.message || '').toLowerCase();
+          const ev = String(entry.event || '').toLowerCase();
+          if (!rid.includes(q) && !msg.includes(q) && !ev.includes(q)) continue;
+        }
+        filtered.push({
+          ...entry,
+          error: entry.error
+            ? {
+                ...entry.error,
+                stack: entry.error.stack ? stripFilePathsFromText(entry.error.stack) : undefined,
+              }
+            : undefined,
+        });
+      }
+      return filtered;
+    },
+    buildDiagnosticBundle({ requestId = '', limit = 100, isMultiDb = false, system = null, appVersion = '' } = {}) {
+      return {
+        generatedAt: utcNowIso(),
+        service,
+        runtime: {
+          appVersion: appVersion || undefined,
+          nodeVersion: process.version,
+          platform: process.platform,
+          arch: process.arch,
+          pid: process.pid,
+          uptimeSeconds: Math.round(process.uptime()),
+          mode: isMultiDb ? 'multi-db-catalog' : 'single-db',
+          activeSystem: system ? { slug: system.slug, name: system.name, environment: system.environment } : null,
+        },
+        logPaths: resolveLogPaths(),
+        recentErrors: this.getRecentErrors({ requestId, limit }),
+      };
     },
   };
 }

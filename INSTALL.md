@@ -88,16 +88,33 @@ sudo ./scripts/install-entry.sh --system
 
 ## First Login & Security
 
-Open **`http://localhost:3000`** in your browser:
+Fresh installations **never** provision predictable default `admin/admin` credentials. Normal sign-in is blocked until an initial named Administrator account is created through one of two secure paths:
 
-1. **Catalog / System Administration:**
-   - Select **System Administration Only (Catalog Admin)** on the login screen.
-   - Default credentials on a brand-new installation: username `admin`, password `admin`.
-   - Open the **Catalog Administrators** tab and change the default password immediately.
-   - Use **Bookkeeping Systems → + New System** to create separate SQLite databases for each business (with its own initial System Administrator username and password).
-2. **Bookkeeping System Login:**
-   - Select a bookkeeping system from the dropdown on the login screen and sign in with that system's user credentials.
-   - On the default starter system (`Default`), initial credentials are `admin` / `admin` — change this password immediately under **My Settings → Change Password**.
+### Path A: Interactive First-Run Setup (Default)
+
+1. Start Entry and locate the one-time setup token written with `0600` permissions to your data directory:
+   ```bash
+   cat ~/entry/src/data/.first-run-setup-token
+   ```
+   *(Or `<DATA_DIR>/.first-run-setup-token` if you configured a custom `DATA_DIR`.)*
+2. Open **`http://localhost:3000`** in your browser — Entry automatically displays the **First-Run Administrator Setup** screen.
+3. Paste the one-time setup token and enter your personal named administrator details (Full Name, Username, and a strong password of at least 10 characters).
+4. Once submitted, Entry stores only the salted password hash, deletes `.first-run-setup-token`, clears the setup token hash from SQLite, and signs you in to the **Catalog & Systems** dashboard where you can create bookkeeping systems (each with its own named Break-Glass Administrator).
+
+### Path B: Non-Interactive / Automated Deployment
+
+For scripted or container deployments, supply your initial named administrator credentials via environment variables on first boot (never commit secrets to version control):
+
+```bash
+ENTRY_INITIAL_ADMIN_USERNAME=chris.sherlock \
+ENTRY_INITIAL_ADMIN_NAME="Chris Sherlock" \
+ENTRY_INITIAL_ADMIN_PASSWORD="<strong-unique-password>" \
+npm start
+```
+
+- Passwords must be at least 10 characters and cannot be `"admin"`.
+- Setup secrets and passwords are never written to structured logs or admin diagnostics.
+- Optionally pass `ENTRY_SETUP_TOKEN=<high-entropy-secret>` if you want to pre-provision the one-time browser setup token.
 
 ---
 

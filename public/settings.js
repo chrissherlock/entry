@@ -2482,6 +2482,86 @@ document.getElementById('admin-systems-tbody')?.addEventListener('click', async 
   }
 });
 
+/* ---------------- Admin Diagnostics ---------------- */
+
+let lastDiagBundle = null;
+
+async function loadDiagnostics() {
+  const errPathEl = document.getElementById('diag-err-log-path');
+  const outPathEl = document.getElementById('diag-out-log-path');
+  const tbody = document.getElementById('diag-errors-tbody');
+  const filterInput = document.getElementById('diag-request-id-filter');
+  if (!tbody) return;
+  try {
+    const q = filterInput?.value?.trim() || '';
+    const qs = q ? `?requestId=${encodeURIComponent(q)}&limit=100` : '?limit=100';
+    const data = await api(`/api/v1/diagnostics${qs}`);
+    lastDiagBundle = data;
+    if (errPathEl) errPathEl.textContent = data.logPaths?.errLog || '—';
+    if (outPathEl) outPathEl.textContent = data.logPaths?.outLog || '—';
+    const rows = Array.isArray(data.recentErrors) ? data.recentErrors : [];
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">No matching errors or warnings recorded.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows
+      .map((entry) => {
+        const msg = entry.error?.message || entry.reason || (entry.statusCode ? `HTTP ${entry.statusCode}` : '—');
+        const pathLabel = entry.path ? `${entry.method || ''} ${entry.path}`.trim() : entry.event || '—';
+        return `<tr>
+          <td><code>${escapeHtml(entry.timestamp || '—')}</code></td>
+          <td><span class="badge ${entry.level === 'error' ? 'badge-expense' : 'badge-liability'}">${escapeHtml(entry.level || 'info')}</span></td>
+          <td><code>${escapeHtml(entry.requestId || '—')}</code></td>
+          <td>${escapeHtml(pathLabel)}</td>
+          <td>${escapeHtml(String(msg))}</td>
+        </tr>`;
+      })
+      .join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">Unable to load diagnostics: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+document.getElementById('diag-refresh-btn')?.addEventListener('click', () => loadDiagnostics());
+document.getElementById('diag-filter-btn')?.addEventListener('click', () => loadDiagnostics());
+document.getElementById('diag-request-id-filter')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    loadDiagnostics();
+  }
+});
+document.getElementById('diag-copy-err-log')?.addEventListener('click', async () => {
+  const txt = document.getElementById('diag-err-log-path')?.textContent || '';
+  if (txt && txt !== '—') {
+    await navigator.clipboard?.writeText(txt).catch(() => {});
+    showFeedback('Copied error log path.', 'ok');
+  }
+});
+document.getElementById('diag-copy-out-log')?.addEventListener('click', async () => {
+  const txt = document.getElementById('diag-out-log-path')?.textContent || '';
+  if (txt && txt !== '—') {
+    await navigator.clipboard?.writeText(txt).catch(() => {});
+    showFeedback('Copied output log path.', 'ok');
+  }
+});
+document.getElementById('diag-export-btn')?.addEventListener('click', async () => {
+  try {
+    const q = document.getElementById('diag-request-id-filter')?.value?.trim() || '';
+    const qs = q ? `?requestId=${encodeURIComponent(q)}&limit=200` : '?limit=200';
+    const data = await api(`/api/v1/diagnostics${qs}`);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `entry-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showFeedback('Exported sanitized diagnostic bundle.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
 /* ---------------- Bootstrap ---------------- */
 
 async function bootstrap() {
@@ -2563,6 +2643,7 @@ async function bootstrap() {
       const auditData = await api('/api/v1/audit-logs?limit=100');
       auditLogs = auditData.logs || [];
       renderAuditTrail();
+      await loadDiagnostics();
     }
 
     const hashTab = window.location.hash.replace(/^#/, '');

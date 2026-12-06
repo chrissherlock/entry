@@ -18,10 +18,16 @@ import {
   DEFAULT_ADMIN_USERNAME,
   DEFAULT_CURRENCY,
   DEFAULT_LEDGER_NAME,
+  generateSetupToken,
+  hashSetupToken,
   inferDefaultAccountTaxonomy,
   OPENING_EQUITY_CODE,
+  resolveInitialAdminFromEnv,
   utcNowIso,
+  verifySetupTokenHash,
+  writeFirstRunSetupTokenFile,
 } from '../ledger/db.js';
+import { validatePasswordPolicy } from '../auth/password-policy.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { createLedger, LedgerError } from '../ledger/ledger.js';
 import {
@@ -391,6 +397,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       date_format TEXT NOT NULL DEFAULT 'DMY',
       time_format TEXT NOT NULL DEFAULT '24h',
       default_currency TEXT NOT NULL DEFAULT 'AUD',
+      first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -658,16 +665,162 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /* ---------------- Catalog Admin Authentication ---------------- */
 
+  const catalogSettingsCols = new Set(
+    catalogDb.prepare('PRAGMA table_info(catalog_settings)').all().map((c) => c.name)
+  );
+  if (!catalogSettingsCols.has('first_run_setup_token_hash')) {
+    catalogDb.exec("ALTER TABLE catalog_settings ADD COLUMN first_run_setup_token_hash TEXT NOT NULL DEFAULT '';");
+  }
+
+  let setupTokenFilePath = null;
+  let initialSetupToken = null;
+
+  function isSetupRequired() {
+    const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_users').get().count);
+    return count === 0;
+  }
+
+  function getSetupTokenFilePath() {
+    return setupTokenFilePath;
+  }
+
   function ensureDefaultCatalogAdmin() {
     const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_users').get().count);
     if (count === 0) {
-      catalogDb
+      const initialAdmin = resolveInitialAdminFromEnv(options);
+      if (initialAdmin) {
+        if (initialAdmin.password.length < 10 || initialAdmin.password.toLowerCase() === 'admin') {
+          throw new Error(
+            'Initial Catalog Administrator password must be at least 10 characters and cannot be "admin".'
+          );
+        }
+        catalogDb
+          .prepare(
+            `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+             VALUES (?, ?, ?, 0, 0, ?)`
+          )
+          .run(initialAdmin.username, initialAdmin.displayName || initialAdmin.username, hashPassword(initialAdmin.password), utcNowIso());
+        catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+        return;
+      }
+      if (options.seedDefaultAdmin === true) {
+        catalogDb
+          .prepare(
+            `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+             VALUES (?, 'Catalog Administrator', ?, 0, 1, ?)`
+          )
+          .run(DEFAULT_ADMIN_USERNAME, hashPassword(DEFAULT_ADMIN_PASSWORD), utcNowIso());
+        catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+        return;
+      }
+      const existingHash = catalogDb
+        .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+        .get()?.hash;
+      if (!existingHash) {
+        const rawToken =
+          String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim() || generateSetupToken();
+        catalogDb
+          .prepare('UPDATE catalog_settings SET first_run_setup_token_hash = ?, updated_at = ? WHERE id = 1')
+          .run(hashSetupToken(rawToken), utcNowIso());
+        initialSetupToken = rawToken;
+        if (options.writeSetupTokenFile !== false) {
+          setupTokenFilePath = writeFirstRunSetupTokenFile(resolvedDataDir, rawToken);
+        }
+      } else {
+        const candidatePath = path.join(resolvedDataDir, '.first-run-setup-token');
+        if (fs.existsSync(candidatePath)) {
+          setupTokenFilePath = candidatePath;
+        }
+      }
+    } else {
+      catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+    }
+  }
+
+  function completeFirstRunSetup({ setupToken, username, displayName = '', password } = {}) {
+    if (!isSetupRequired()) {
+      throw new LedgerError('Initial Catalog Administrator setup has already been completed.', 409);
+    }
+    const row = catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get();
+    if (!verifySetupTokenHash(setupToken, row?.hash)) {
+      throw new LedgerError('Invalid or missing first-run setup token.', 403);
+    }
+    const cleanUsername = String(username || '').trim();
+    if (!cleanUsername || cleanUsername.length < 2) {
+      throw new LedgerError('Administrator username must be at least 2 characters.', 400);
+    }
+    const cleanDisplayName = String(displayName || cleanUsername).trim();
+    if (String(password || '').trim().toLowerCase() === 'admin') {
+      throw new LedgerError('The initial administrator password cannot be "admin".', 400);
+    }
+    const policy = validatePasswordPolicy(password, { username: cleanUsername, minLength: 10 });
+    if (!policy.valid) {
+      throw new LedgerError(policy.error, 400);
+    }
+
+    const nowIso = utcNowIso();
+    let userId;
+    catalogDb.exec('BEGIN IMMEDIATE;');
+    try {
+      if (!isSetupRequired()) {
+        throw new LedgerError('Initial Catalog Administrator setup has already been completed.', 409);
+      }
+      const info = catalogDb
         .prepare(
           `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
-           VALUES (?, 'Catalog Administrator', ?, 0, 1, ?)`
+           VALUES (?, ?, ?, 0, 0, ?)`
         )
-        .run(DEFAULT_ADMIN_USERNAME, hashPassword(DEFAULT_ADMIN_PASSWORD), utcNowIso());
+        .run(cleanUsername, cleanDisplayName, hashPassword(password), nowIso);
+      userId = Number(info.lastInsertRowid);
+      catalogDb
+        .prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1")
+        .run(nowIso);
+      catalogDb.exec('COMMIT;');
+    } catch (err) {
+      try {
+        catalogDb.exec('ROLLBACK;');
+      } catch {
+        // ignore
+      }
+      throw err;
     }
+
+    const tokenPath = setupTokenFilePath || path.join(resolvedDataDir, '.first-run-setup-token');
+    try {
+      fs.rmSync(tokenPath, { force: true });
+    } catch {
+      // ignore
+    }
+    setupTokenFilePath = null;
+    initialSetupToken = null;
+
+    recordCatalogAudit(cleanUsername, 'catalog.first_run_setup', 'catalog_user', cleanUsername, {
+      displayName: cleanDisplayName,
+    });
+
+    const user = catalogDb
+      .prepare(
+        `SELECT id, username, display_name AS displayName, is_disabled AS isDisabled,
+                has_default_password AS hasDefaultPassword, created_at AS createdAt
+         FROM catalog_users WHERE id = ?`
+      )
+      .get(userId);
+    const session = createCatalogSession(userId);
+    return {
+      user: {
+        id: Number(user.id),
+        username: user.username,
+        displayName: user.displayName || user.username,
+        formattedName: user.displayName || user.username,
+        role: 'catalog_admin',
+        isDisabled: Boolean(user.isDisabled),
+        hasDefaultPassword: Boolean(user.hasDefaultPassword),
+        createdAt: user.createdAt,
+      },
+      ...session,
+    };
   }
 
   function seedCatalogAdminFromHash({ username, displayName, passwordHash, hasDefaultPassword }) {
@@ -1002,7 +1155,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     pruneContextCache();
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
-    const db = createDatabase(dbPath, { attachmentsDir });
+    const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
     const ctx = buildSystemContext(db);
     ctx.system = sys;
     contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
@@ -1173,7 +1326,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     }
 
-    const db = createDatabase(dbPath, { attachmentsDir });
+    const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
     try {
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
@@ -1211,44 +1364,84 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // Configure Break-Glass System Administrator (with Admin Duties enabled) inside the new system DB
       if (adminSpec) {
         const pwHash = hashPassword(adminSpec.password);
-        db.prepare(
-          `UPDATE users
-           SET username = ?,
-               email = ?,
-               title = ?,
-               given_name = ?,
-               middle_names = ?,
-               family_name = ?,
-               suffix = ?,
-               is_mononym = ?,
-               name_order = ?,
-               full_name = ?,
-               display_name = ?,
-               theme = ?,
-               role = ?,
-               admin_role = ?,
-               password_hash = ?,
-               admin_password_hash = ?,
-               has_default_password = 0
-           WHERE role = 'admin'`
-        ).run(
-          adminSpec.username,
-          adminSpec.email,
-          adminSpec.title,
-          adminSpec.givenName,
-          adminSpec.middleNames,
-          adminSpec.familyName,
-          adminSpec.suffix,
-          adminSpec.isMononym ? 1 : 0,
-          adminSpec.nameOrder,
-          adminSpec.fullName,
-          adminSpec.displayName,
-          adminSpec.theme,
-          adminSpec.adminRole,
-          adminSpec.adminRole,
-          pwHash,
-          pwHash
+        const existingAdminCount = Number(
+          db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").get().count
         );
+        if (existingAdminCount > 0) {
+          db.prepare(
+            `UPDATE users
+             SET username = ?,
+                 email = ?,
+                 title = ?,
+                 given_name = ?,
+                 middle_names = ?,
+                 family_name = ?,
+                 suffix = ?,
+                 is_mononym = ?,
+                 name_order = ?,
+                 full_name = ?,
+                 display_name = ?,
+                 theme = ?,
+                 role = ?,
+                 admin_role = ?,
+                 password_hash = ?,
+                 admin_password_hash = ?,
+                 has_default_password = 0
+             WHERE role = 'admin'`
+          ).run(
+            adminSpec.username,
+            adminSpec.email,
+            adminSpec.title,
+            adminSpec.givenName,
+            adminSpec.middleNames,
+            adminSpec.familyName,
+            adminSpec.suffix,
+            adminSpec.isMononym ? 1 : 0,
+            adminSpec.nameOrder,
+            adminSpec.fullName,
+            adminSpec.displayName,
+            adminSpec.theme,
+            adminSpec.adminRole,
+            adminSpec.adminRole,
+            pwHash,
+            pwHash
+          );
+        } else {
+          db.prepare(
+            `INSERT INTO users (
+              username, email, title, given_name, middle_names, family_name, suffix,
+              is_mononym, name_order, full_name, display_name, theme,
+              role, admin_role, password_hash, admin_password_hash,
+              all_systems_access, is_disabled, has_default_password, use_system_regional,
+              country, timezone, locale, date_format, time_format, default_currency, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 1, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            adminSpec.username,
+            adminSpec.email || '',
+            adminSpec.title,
+            adminSpec.givenName,
+            adminSpec.middleNames,
+            adminSpec.familyName,
+            adminSpec.suffix,
+            adminSpec.isMononym ? 1 : 0,
+            adminSpec.nameOrder,
+            adminSpec.fullName,
+            adminSpec.displayName,
+            adminSpec.theme,
+            adminSpec.adminRole,
+            adminSpec.adminRole,
+            pwHash,
+            pwHash,
+            catSettings.country,
+            catSettings.timezone,
+            catSettings.locale,
+            catSettings.dateFormat,
+            catSettings.timeFormat,
+            cleanCurrency,
+            utcNowIso()
+          );
+        }
+        db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
       }
 
       // If custom Chart of Accounts was passed from the New System wizard, replace default accounts
@@ -3045,6 +3238,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     seedCatalogAdminFromHash,
     ensureDefaultCatalogAdmin,
     ensureDefaultSystemExists,
+    isSetupRequired,
+    getSetupTokenFilePath,
+    getInitialSetupToken: () => initialSetupToken,
+    completeFirstRunSetup,
     loginCatalogAdmin,
     getCatalogSessionUser,
     logoutCatalogAdmin,

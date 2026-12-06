@@ -3,7 +3,7 @@
  * and period-end closing task checklists with dependency enforcement.
  */
 
-import { normalizeUtcTimestamp, utcNowIso } from './db.js';
+import { normalizeUtcTimestamp, runInTransaction, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
@@ -101,22 +101,6 @@ function defaultChecklistForPeriod(periodNumber) {
       dependsOnIndex: 5, // depends on soft-close
     },
   ];
-}
-
-function runInTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    const result = fn();
-    db.exec('COMMIT;');
-    return result;
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK;');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
 }
 
 export function createPeriods(db, ledger) {

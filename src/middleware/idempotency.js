@@ -12,6 +12,7 @@ const EXCLUDED_PATHS = new Set([
   '/auth/login',
   '/auth/logout',
   '/auth/register',
+  '/auth/setup',
   '/auth/me/password',
 ]);
 const PRINTABLE_ASCII_RE = /^[\x20-\x7E]{1,255}$/;
@@ -44,21 +45,22 @@ function computeRequestHash(body) {
 
 function beginManagedTx(db) {
   const depth = Number(db._txDepth || 0);
-  const spName = `sp_idem_${depth}`;
-  if (depth === 0) {
+  const alreadyInTx = depth > 0 || Boolean(db.isTransaction);
+  const spName = `sp_idem_${depth}_${Math.floor(Math.random() * 1e6)}`;
+  if (!alreadyInTx) {
     db.exec('BEGIN IMMEDIATE;');
   } else {
     db.exec(`SAVEPOINT ${spName};`);
   }
   db._txDepth = depth + 1;
-  return { depth, spName, settled: false };
+  return { depth, alreadyInTx, spName, settled: false };
 }
 
 function commitManagedTx(db, tx) {
   if (!tx || tx.settled) return;
   tx.settled = true;
   db._txDepth = tx.depth;
-  if (tx.depth === 0) {
+  if (!tx.alreadyInTx) {
     db.exec('COMMIT;');
   } else {
     db.exec(`RELEASE SAVEPOINT ${tx.spName};`);
@@ -70,7 +72,7 @@ function rollbackManagedTx(db, tx) {
   tx.settled = true;
   db._txDepth = tx.depth;
   try {
-    if (tx.depth === 0) {
+    if (!tx.alreadyInTx) {
       db.exec('ROLLBACK;');
     } else {
       db.exec(`ROLLBACK TO SAVEPOINT ${tx.spName};`);

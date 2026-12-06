@@ -10,7 +10,7 @@ import { validatePasswordPolicy } from '../src/models/auth/password-policy.js';
 function createTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p9-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  const db = createDatabase(dbPath);
+  const db = createDatabase(dbPath, { seedDefaultAdmin: true });
   return {
     db,
     cleanup() {

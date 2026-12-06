@@ -5,7 +5,14 @@
  */
 
 import crypto from 'node:crypto';
-import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
+import fs from 'node:fs';
+import {
+  DEFAULT_TIMEZONE,
+  normalizeUtcTimestamp,
+  runInTransaction,
+  utcNowIso,
+  verifySetupTokenHash,
+} from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { validatePasswordPolicy } from './password-policy.js';
@@ -1154,52 +1161,52 @@ export function createAuth(db) {
     const passwordHash = hashPassword(password);
     const createdAt = utcNowIso();
 
-    db.exec('BEGIN IMMEDIATE;');
     try {
-      const info = db
-        .prepare(
-          'INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        )
-        .run(
-          cleanUsername,
-          cleanEmail,
-          name.title,
-          name.givenName,
-          name.middleNames,
-          name.familyName,
-          name.suffix,
-          name.isMononym ? 1 : 0,
-          name.nameOrder,
-          fullName,
-          formatted,
-          passwordHash,
-          cleanRole,
-          cleanAdminRole,
-          adminPasswordHash,
-          effectiveAllSystems ? 1 : 0,
-          useSystemRegional,
-          sys.country,
-          cleanTimezone,
-          sys.locale,
-          sys.dateFormat,
-          sys.timeFormat,
-          sys.defaultCurrency,
-          cleanTheme,
-          createdAt
-        );
-      const userId = Number(info.lastInsertRowid);
-      if (!effectiveAllSystems && cleanAllowedLedgerIds.length > 0) {
-        const insertAccess = db.prepare(
-          'INSERT INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
-        );
-        for (const lid of cleanAllowedLedgerIds) {
-          insertAccess.run(userId, lid, createdAt);
+      const userId = runInTransaction(db, () => {
+        const info = db
+          .prepare(
+            'INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          )
+          .run(
+            cleanUsername,
+            cleanEmail,
+            name.title,
+            name.givenName,
+            name.middleNames,
+            name.familyName,
+            name.suffix,
+            name.isMononym ? 1 : 0,
+            name.nameOrder,
+            fullName,
+            formatted,
+            passwordHash,
+            cleanRole,
+            cleanAdminRole,
+            adminPasswordHash,
+            effectiveAllSystems ? 1 : 0,
+            useSystemRegional,
+            sys.country,
+            cleanTimezone,
+            sys.locale,
+            sys.dateFormat,
+            sys.timeFormat,
+            sys.defaultCurrency,
+            cleanTheme,
+            createdAt
+          );
+        const insertedId = Number(info.lastInsertRowid);
+        if (!effectiveAllSystems && cleanAllowedLedgerIds.length > 0) {
+          const insertAccess = db.prepare(
+            'INSERT INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
+          );
+          for (const lid of cleanAllowedLedgerIds) {
+            insertAccess.run(insertedId, lid, createdAt);
+          }
         }
-      }
-      db.exec('COMMIT;');
+        return insertedId;
+      });
       return resolveUserRow(selectUserById.get(userId));
     } catch (err) {
-      db.exec('ROLLBACK;');
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError('That username or email is already registered.', 409);
       }
@@ -1534,91 +1541,89 @@ export function createAuth(db) {
       changes.adminPasswordChanged = true;
     }
 
-    db.exec('BEGIN IMMEDIATE;');
     try {
-      if (nextPasswordHash) {
-        db.prepare(
-          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, pending_admin_confirmation = CASE WHEN ? = 0 THEN 0 ELSE pending_admin_confirmation END, has_default_password = 0, must_change_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
-        ).run(
-          nextUsername,
-          nextEmail,
-          nextName.title,
-          nextName.givenName,
-          nextName.middleNames,
-          nextName.familyName,
-          nextName.suffix,
-          nextName.isMononym ? 1 : 0,
-          nextName.nameOrder,
-          nextFullName,
-          nextFormattedName,
-          nextRole,
-          nextAdminRole,
-          nextAllSystemsAccess ? 1 : 0,
-          nextIsDisabled ? 1 : 0,
-          nextIsDisabled ? 1 : 0,
-          nextUseSystemRegional,
-          nextTimezone,
-          nextTheme,
-          nextPasswordHash,
-          id
-        );
-      } else {
-        db.prepare(
-          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, pending_admin_confirmation = CASE WHEN ? = 0 THEN 0 ELSE pending_admin_confirmation END, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
-        ).run(
-          nextUsername,
-          nextEmail,
-          nextName.title,
-          nextName.givenName,
-          nextName.middleNames,
-          nextName.familyName,
-          nextName.suffix,
-          nextName.isMononym ? 1 : 0,
-          nextName.nameOrder,
-          nextFullName,
-          nextFormattedName,
-          nextRole,
-          nextAdminRole,
-          nextAllSystemsAccess ? 1 : 0,
-          nextIsDisabled ? 1 : 0,
-          nextIsDisabled ? 1 : 0,
-          nextUseSystemRegional,
-          nextTimezone,
-          nextTheme,
-          id
-        );
-      }
-
-      if (nextAdminPasswordHash !== undefined) {
-        db.prepare('UPDATE users SET admin_password_hash = ? WHERE id = ?').run(
-          nextAdminPasswordHash,
-          id
-        );
-      }
-      if (!nextAdminRole && existing.adminRole) {
-        db.prepare("DELETE FROM sessions WHERE user_id = ? AND active_duty = 'admin'").run(id);
-      }
-
-      if (hasSystemAccessUpdate || nextRole === 'admin') {
-        db.prepare('DELETE FROM user_ledger_access WHERE user_id = ?').run(id);
-        if (!nextAllSystemsAccess && nextAllowedLedgerIds.length > 0) {
-          const nowIso = utcNowIso();
-          const insertAccess = db.prepare(
-            'INSERT INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
+      runInTransaction(db, () => {
+        if (nextPasswordHash) {
+          db.prepare(
+            'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, pending_admin_confirmation = CASE WHEN ? = 0 THEN 0 ELSE pending_admin_confirmation END, has_default_password = 0, must_change_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
+          ).run(
+            nextUsername,
+            nextEmail,
+            nextName.title,
+            nextName.givenName,
+            nextName.middleNames,
+            nextName.familyName,
+            nextName.suffix,
+            nextName.isMononym ? 1 : 0,
+            nextName.nameOrder,
+            nextFullName,
+            nextFormattedName,
+            nextRole,
+            nextAdminRole,
+            nextAllSystemsAccess ? 1 : 0,
+            nextIsDisabled ? 1 : 0,
+            nextIsDisabled ? 1 : 0,
+            nextUseSystemRegional,
+            nextTimezone,
+            nextTheme,
+            nextPasswordHash,
+            id
           );
-          for (const lid of nextAllowedLedgerIds) {
-            insertAccess.run(id, lid, nowIso);
+        } else {
+          db.prepare(
+            'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, pending_admin_confirmation = CASE WHEN ? = 0 THEN 0 ELSE pending_admin_confirmation END, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
+          ).run(
+            nextUsername,
+            nextEmail,
+            nextName.title,
+            nextName.givenName,
+            nextName.middleNames,
+            nextName.familyName,
+            nextName.suffix,
+            nextName.isMononym ? 1 : 0,
+            nextName.nameOrder,
+            nextFullName,
+            nextFormattedName,
+            nextRole,
+            nextAdminRole,
+            nextAllSystemsAccess ? 1 : 0,
+            nextIsDisabled ? 1 : 0,
+            nextIsDisabled ? 1 : 0,
+            nextUseSystemRegional,
+            nextTimezone,
+            nextTheme,
+            id
+          );
+        }
+
+        if (nextAdminPasswordHash !== undefined) {
+          db.prepare('UPDATE users SET admin_password_hash = ? WHERE id = ?').run(
+            nextAdminPasswordHash,
+            id
+          );
+        }
+        if (!nextAdminRole && existing.adminRole) {
+          db.prepare("DELETE FROM sessions WHERE user_id = ? AND active_duty = 'admin'").run(id);
+        }
+
+        if (hasSystemAccessUpdate || nextRole === 'admin') {
+          db.prepare('DELETE FROM user_ledger_access WHERE user_id = ?').run(id);
+          if (!nextAllSystemsAccess && nextAllowedLedgerIds.length > 0) {
+            const nowIso = utcNowIso();
+            const insertAccess = db.prepare(
+              'INSERT INTO user_ledger_access (user_id, ledger_id, created_at) VALUES (?, ?, ?)'
+            );
+            for (const lid of nextAllowedLedgerIds) {
+              insertAccess.run(id, lid, nowIso);
+            }
           }
         }
-      }
 
-      if (nextIsDisabled) {
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
-      }
-
-      db.exec('COMMIT;');
+        if (nextIsDisabled) {
+          db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+        }
+      });
     } catch (err) {
-      db.exec('ROLLBACK;');
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError('That username or email is already registered.', 409);
       }
@@ -2228,8 +2233,75 @@ export function createAuth(db) {
     };
   }
 
+  function isSetupRequired() {
+    return !hasUsers();
+  }
+
+  function completeFirstRunSetup({
+    setupToken,
+    username,
+    givenName,
+    familyName = '',
+    displayName = '',
+    email = '',
+    password,
+    timezone,
+  } = {}) {
+    if (hasUsers()) {
+      throw new LedgerError('Initial administrator setup has already been completed.', 409);
+    }
+    const row = db
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
+      .get();
+    if (!verifySetupTokenHash(setupToken, row?.hash)) {
+      throw new LedgerError('Invalid or missing first-run setup token.', 403);
+    }
+    if (String(password || '').trim().toLowerCase() === 'admin') {
+      throw new LedgerError('The initial administrator password cannot be "admin".', 400);
+    }
+    const policy = validatePasswordPolicy(password, { username, minLength: 10 });
+    if (!policy.valid) {
+      throw new LedgerError(policy.error, 400);
+    }
+
+    const user = runInTransaction(db, () => {
+      if (hasUsers()) {
+        throw new LedgerError('Initial administrator setup has already been completed.', 409);
+      }
+      const created = insertUserRecord({
+        username,
+        givenName: givenName || displayName || username,
+        familyName,
+        email,
+        password,
+        role: 'admin',
+        allSystemsAccess: true,
+        timezone,
+      });
+      db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1").run(
+        utcNowIso()
+      );
+      return created;
+    });
+
+    if (db._setupTokenFilePath) {
+      try {
+        fs.rmSync(db._setupTokenFilePath, { force: true });
+      } catch {
+        // Ignore cleanup errors
+      }
+      db._setupTokenFilePath = null;
+    }
+    db._initialSetupToken = null;
+
+    const session = createSession(user.id, 'admin');
+    return { user, ...session };
+  }
+
   return {
     hasUsers,
+    isSetupRequired,
+    completeFirstRunSetup,
     register,
     login,
     createSession,

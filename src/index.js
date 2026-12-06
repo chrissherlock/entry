@@ -38,6 +38,15 @@ const onListen = () => {
   console.log(`Entry bookkeeping server running at http://${displayHost}:${PORT}`);
   console.log(`Catalog database: ${catalog.catalogDbPath} (${sysCount} bookkeeping system${sysCount === 1 ? '' : 's'})`);
   console.log(`System databases folder: ${catalog.systemsDir}`);
+  if (typeof catalog.isSetupRequired === 'function' && catalog.isSetupRequired()) {
+    const tokenFile = catalog.getSetupTokenFilePath?.() || path.join(DATA_DIR, '.first-run-setup-token');
+    console.log('');
+    console.log('=== FIRST-RUN ADMINISTRATOR SETUP REQUIRED ===');
+    console.log(`Open http://${displayHost}:${PORT} to create your initial named Administrator account.`);
+    console.log(`One-time setup token file (0600): ${tokenFile}`);
+    console.log('The token file is deleted automatically as soon as first-run setup completes.');
+    console.log('==============================================');
+  }
 };
 
 const server = HOST ? app.listen(PORT, HOST, onListen) : app.listen(PORT, onListen);

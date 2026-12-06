@@ -154,7 +154,7 @@ echo "==> Waiting for Entry to come online..."
 READY="false"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
   if command -v curl >/dev/null 2>&1; then
-    if curl -fsS "http://127.0.0.1:${PORT}/api/auth/systems" >/dev/null 2>&1; then
+    if curl -fsS "http://127.0.0.1:${PORT}/readyz" >/dev/null 2>&1; then
       READY="true"
       break
     fi
@@ -177,6 +177,7 @@ fi
 echo ""
 echo "  Open in browser : http://${DISPLAY_HOST}:${PORT}"
 echo "  Data folder     : ${DATA_DIR:-$INSTALL_DIR/data}"
+echo "  First-run token : ${DATA_DIR:-$INSTALL_DIR/data}/.first-run-setup-token (if fresh install)"
 echo "  Check status    : $INSTALL_DIR/scripts/start-entry.sh status"
 echo "  Restart server  : $INSTALL_DIR/scripts/start-entry.sh restart"
 echo "  Stop server     : $INSTALL_DIR/scripts/start-entry.sh stop"

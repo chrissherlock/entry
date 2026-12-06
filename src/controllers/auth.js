@@ -23,7 +23,61 @@ export function createAuthRouter(deps) {
   } = deps;
   const router = express.Router();
 
+  function computeSetupRequired() {
+    if (isMultiDb) {
+      return typeof catalog?.isSetupRequired === 'function' ? catalog.isSetupRequired() : false;
+    }
+    return typeof auth?.isSetupRequired === 'function' ? auth.isSetupRequired() : false;
+  }
+
+  router.get('/auth/setup-status', (_req, res) => {
+    res.json({
+      setupRequired: computeSetupRequired(),
+      mode: isMultiDb ? 'catalog' : 'system',
+    });
+  });
+
+  router.post('/auth/setup', (req, res) => {
+    const body = req.body ?? {};
+    if (isMultiDb) {
+      const { user, token } = catalog.completeFirstRunSetup({
+        setupToken: body.setupToken,
+        username: body.username,
+        displayName: body.displayName || [body.givenName, body.familyName].filter(Boolean).join(' '),
+        password: body.password,
+      });
+      setSessionCookie(req, res, `catalog.${token}`);
+      res.status(201).json({
+        authenticated: true,
+        mode: 'catalog',
+        setupRequired: false,
+        user,
+      });
+      return;
+    }
+
+    const { user, token } = auth.completeFirstRunSetup({
+      setupToken: body.setupToken,
+      username: body.username,
+      givenName: body.givenName,
+      familyName: body.familyName,
+      displayName: body.displayName,
+      email: body.email,
+      password: body.password,
+      timezone: body.timezone,
+    });
+    setSessionCookie(req, res, token);
+    res.status(201).json({
+      authenticated: true,
+      mode: 'system',
+      setupRequired: false,
+      user,
+      systemSettings: auth.getSystemSettings(),
+    });
+  });
+
   router.get('/auth/systems', (_req, res) => {
+    const setupRequired = computeSetupRequired();
     if (isMultiDb) {
       const defaultSystemId = catalog.getDefaultSystemId();
       const systems = catalog.listSystems({ includeArchived: false }).map((s) => {
@@ -47,7 +101,7 @@ export function createAuthRouter(deps) {
           hasLogo,
         };
       });
-      res.json({ systems, defaultSystemId, multiDb: true });
+      res.json({ systems, defaultSystemId, multiDb: true, setupRequired });
       return;
     }
     let hasLogo = false;
@@ -63,7 +117,7 @@ export function createAuthRouter(deps) {
       currency: l.currency || 'AUD',
       hasLogo,
     }));
-    res.json({ systems, multiDb: false });
+    res.json({ systems, multiDb: false, setupRequired });
   });
 
   router.get('/auth/systems/:slug/logo', (req, res) => {
@@ -135,6 +189,7 @@ export function createAuthRouter(deps) {
         authenticated: false,
         mode: null,
         multiDb: true,
+        setupRequired: computeSetupRequired(),
         user: null,
         system: null,
         systemSettings: null,
@@ -147,6 +202,7 @@ export function createAuthRouter(deps) {
       authenticated: Boolean(user),
       mode: user ? 'system' : null,
       multiDb: false,
+      setupRequired: computeSetupRequired(),
       user,
       system: null,
       systemSettings: user ? auth.getSystemSettings() : null,
@@ -154,6 +210,12 @@ export function createAuthRouter(deps) {
   });
 
   router.post('/auth/login', (req, res) => {
+    if (computeSetupRequired()) {
+      throw new LedgerError(
+        'Initial administrator setup is required before signing in. Complete first-run setup first.',
+        403
+      );
+    }
     /* direct-login-failure-log */
     const origJson = res.json.bind(res);
     res.json = (body) => {

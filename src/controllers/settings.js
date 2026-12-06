@@ -247,5 +247,21 @@ export function createSettingsRouter(deps) {
     res.json({ logs });
   });
 
+  router.get('/diagnostics', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const bundle = deps.systemLogger
+      ? deps.systemLogger.buildDiagnosticBundle({
+          requestId: req.query.requestId || '',
+          limit: req.query.limit || 50,
+          isMultiDb: Boolean(deps.isMultiDb),
+          system: req.system || null,
+        })
+      : { generatedAt: new Date().toISOString(), logPaths: {}, recentErrors: [] };
+
+    if (String(req.query.download || '') === '1') {
+      res.setHeader('Content-Disposition', 'attachment; filename="entry-diagnostics.json"');
+    }
+    res.json(bundle);
+  });
+
   return router;
 }

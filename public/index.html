@@ -112,7 +112,7 @@
               name="username"
               type="text"
               autocomplete="username"
-              placeholder="e.g. matthew, admin"
+              placeholder="e.g. matthew, jane.doe"
               required
             />
           </div>
@@ -131,6 +131,67 @@
 
           <button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">
             Sign In to System
+          </button>
+        </form>
+
+        <form id="first-run-setup-form" class="hidden" novalidate>
+          <div class="field auth-field">
+            <label for="setup-token">One-Time Setup Token</label>
+            <input
+              id="setup-token"
+              name="setupToken"
+              type="password"
+              autocomplete="off"
+              placeholder="Paste token from .first-run-setup-token"
+              required
+            />
+          </div>
+          <div class="field auth-field">
+            <label for="setup-display-name">Administrator Full Name</label>
+            <input
+              id="setup-display-name"
+              name="displayName"
+              type="text"
+              autocomplete="name"
+              placeholder="e.g. Chris Sherlock"
+              required
+            />
+          </div>
+          <div class="field auth-field">
+            <label for="setup-username">Named Administrator Username</label>
+            <input
+              id="setup-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              placeholder="e.g. chris.sherlock"
+              required
+            />
+          </div>
+          <div class="field auth-field">
+            <label for="setup-password">Administrator Password</label>
+            <input
+              id="setup-password"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              placeholder="At least 10 characters"
+              required
+            />
+          </div>
+          <div class="field auth-field">
+            <label for="setup-password-confirm">Confirm Password</label>
+            <input
+              id="setup-password-confirm"
+              name="passwordConfirm"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Re-enter password"
+              required
+            />
+          </div>
+          <button type="submit" class="btn btn-primary auth-submit" id="setup-submit-btn">
+            Complete First-Run Setup
           </button>
         </form>
 
