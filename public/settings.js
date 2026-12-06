@@ -115,6 +115,7 @@ const els = {
   // My Settings (All Users)
   myProfileForm: document.getElementById('my-profile-form'),
   myUsernameReadonly: document.getElementById('my-username-readonly'),
+  myEmail: document.getElementById('my-email'),
   myIsMononym: document.getElementById('my-is-mononym'),
   myTitle: document.getElementById('my-title'),
   myGivenLabel: document.getElementById('my-given-label'),
@@ -171,9 +172,10 @@ const els = {
   newUserSystemsList: document.getElementById('new-user-systems-list'),
   editUserCard: document.getElementById('edit-user-card'),
   editUserForm: document.getElementById('edit-user-form'),
-  editUserTitle: document.getElementById('edit-user-title'),
+  editUserTitle: document.getElementById('edit-user-heading'),
   editUserId: document.getElementById('edit-user-id'),
   editUserUsername: document.getElementById('edit-user-username'),
+  editUserEmail: document.getElementById('edit-user-email'),
   editUserTitleInput: document.getElementById('edit-user-title'),
   editUserGivenLabel: document.getElementById('edit-user-given-label'),
   editUserGiven: document.getElementById('edit-user-given'),
@@ -697,7 +699,7 @@ function renderUsersTable() {
         <tr class="${u.isDisabled ? 'row-disabled' : ''}">
           <td>
             <div class="user-cell-name">${escapeHtml(u.displayName)}${selfTag}</div>
-            <div class="user-cell-username">${escapeHtml(u.username)}</div>
+            <div class="user-cell-username">${escapeHtml(u.username)}${u.email ? ` · ${escapeHtml(u.email)}` : ''}</div>
           </td>
           <td>${roleBadge}</td>
           <td>${systemsCell}</td>
@@ -916,6 +918,7 @@ function summarizeAuditDetails(action, details = {}) {
 
   const fieldLabels = {
     username: 'username',
+    email: 'email',
     title: 'title',
     givenName: 'given name',
     middleNames: 'middle name(s)',
@@ -1269,6 +1272,7 @@ function renderHeaderAndRoleAccess() {
   }
 
   els.myUsernameReadonly.value = currentUser.username || '';
+  if (els.myEmail) els.myEmail.value = currentUser.email || '';
   els.myIsMononym.checked = Boolean(currentUser.isMononym);
   els.myTitle.value = currentUser.title || '';
   els.myGivenName.value = currentUser.givenName || '';
@@ -1405,6 +1409,7 @@ els.myProfileForm.addEventListener('submit', async (e) => {
   hideFeedback();
   const isMononym = els.myIsMononym.checked;
   const payload = {
+    email: els.myEmail ? els.myEmail.value.trim() : undefined,
     title: els.myTitle.value.trim(),
     givenName: els.myGivenName.value.trim(),
     middleNames: isMononym ? '' : els.myMiddleNames.value.trim(),
@@ -1638,6 +1643,7 @@ els.createUserForm.addEventListener('submit', async (e) => {
   );
   const payload = {
     username: String(fd.get('username') || '').trim(),
+    email: String(fd.get('email') || '').trim(),
     title: String(fd.get('title') || '').trim(),
     givenName: String(fd.get('givenName') || '').trim(),
     middleNames: isMononym ? '' : String(fd.get('middleNames') || '').trim(),
@@ -1717,30 +1723,51 @@ function openViewUserCard(target) {
     : 'Not Enabled (Operational-Only)';
 
   bodyEl.innerHTML = `
-    <div class="review-grid" style="margin-bottom: 0;">
-      <div class="review-item">
-        <span class="stat-label">Username / Email</span>
-        <strong class="code">${escapeHtml(target.username)}</strong>
+    <div class="system-access-box" style="margin-bottom: 12px;">
+      <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px;">Personal Details</div>
+      <div class="review-grid" style="margin-bottom: 0;">
+        <div class="review-item">
+          <span class="stat-label">Full Name</span>
+          <strong>${escapeHtml(target.formattedName || target.displayName)}</strong>
+        </div>
+        <div class="review-item">
+          <span class="stat-label">Email Address</span>
+          <strong>${target.email ? escapeHtml(target.email) : '<span class="muted">Not set</span>'}</strong>
+        </div>
+        <div class="review-item">
+          <span class="stat-label">Timezone</span>
+          <strong class="code">${escapeHtml(target.timezone || 'UTC')}</strong>
+        </div>
       </div>
-      <div class="review-item">
-        <span class="stat-label">Full Name</span>
-        <strong>${escapeHtml(target.formattedName || target.displayName)}</strong>
+    </div>
+    <div class="system-access-box" style="margin-bottom: 12px;">
+      <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px;">Appearance</div>
+      <div class="review-grid" style="margin-bottom: 0;">
+        <div class="review-item">
+          <span class="stat-label">Theme</span>
+          <strong class="code">${escapeHtml(target.theme || 'light')}</strong>
+        </div>
       </div>
-      <div class="review-item">
-        <span class="stat-label">Operational Duty</span>
-        <strong>${escapeHtml(opStatus)}</strong>
-      </div>
-      <div class="review-item">
-        <span class="stat-label">Administrative Duty</span>
-        <strong>${escapeHtml(adminStatus)}</strong>
-      </div>
-      <div class="review-item">
-        <span class="stat-label">Timezone &amp; Theme</span>
-        <strong class="code">${escapeHtml(target.timezone || 'UTC')} · ${escapeHtml(target.theme || 'light')}</strong>
-      </div>
-      <div class="review-item">
-        <span class="stat-label">Account Status</span>
-        <strong>${target.isDisabled ? 'Disabled' : 'Active'}</strong>
+    </div>
+    <div class="system-access-box">
+      <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px;">Account &amp; Roles</div>
+      <div class="review-grid" style="margin-bottom: 0;">
+        <div class="review-item">
+          <span class="stat-label">Username</span>
+          <strong class="code">${escapeHtml(target.username)}</strong>
+        </div>
+        <div class="review-item">
+          <span class="stat-label">Operational Duty</span>
+          <strong>${escapeHtml(opStatus)}</strong>
+        </div>
+        <div class="review-item">
+          <span class="stat-label">Administrative Duty</span>
+          <strong>${escapeHtml(adminStatus)}</strong>
+        </div>
+        <div class="review-item">
+          <span class="stat-label">Account Status</span>
+          <strong>${target.isDisabled ? 'Disabled' : 'Active'}</strong>
+        </div>
       </div>
     </div>
   `;
@@ -1780,6 +1807,7 @@ els.usersTbody.addEventListener('click', async (e) => {
     els.editUserTitle.textContent = `Edit ${target.formattedName || target.displayName}`;
     els.editUserId.value = String(target.id);
     els.editUserUsername.value = target.username;
+    if (els.editUserEmail) els.editUserEmail.value = target.email || '';
     els.editUserTitleInput.value = target.title || '';
     els.editUserGiven.value = target.givenName || '';
     els.editUserMiddle.value = target.middleNames || '';
@@ -1801,12 +1829,6 @@ els.usersTbody.addEventListener('click', async (e) => {
     if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
     els.editUserPassword.value = '';
 
-    const moreNamesDetails = document.getElementById('edit-user-more-names');
-    if (moreNamesDetails) {
-      moreNamesDetails.open = Boolean(
-        target.title || target.middleNames || target.suffix || target.isMononym || target.nameOrder === 'family_first'
-      );
-    }
     const opDutyHint = document.getElementById('edit-user-op-duty-hint');
     if (opDutyHint) {
       if (target.hasOperationalDuty === false) {
@@ -1872,6 +1894,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
   );
   const payload = {
     username: els.editUserUsername.value.trim(),
+    email: els.editUserEmail ? els.editUserEmail.value.trim() : undefined,
     title: els.editUserTitleInput.value.trim(),
     givenName: els.editUserGiven.value.trim(),
     middleNames: isMononym ? '' : els.editUserMiddle.value.trim(),

@@ -477,133 +477,166 @@
             </div>
 
             <form id="create-user-form" novalidate>
-              <div class="form-row">
-                <div class="field field-grow">
-                  <label for="new-user-username">Username or Email</label>
-                  <input
-                    id="new-user-username"
-                    name="username"
-                    type="text"
-                    placeholder="e.g. alex@example.com"
-                    required
-                  />
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Personal Details
                 </div>
-                <div class="field">
-                  <label for="new-user-title">Title (optional)</label>
-                  <input
-                    id="new-user-title"
-                    name="title"
-                    type="text"
-                    class="title-input"
-                    list="title-suggestions"
-                    maxlength="30"
-                    placeholder="e.g. Br., Dr"
-                  />
+                <div class="form-row">
+                  <div class="field">
+                    <label for="new-user-title">Title (optional)</label>
+                    <input
+                      id="new-user-title"
+                      name="title"
+                      type="text"
+                      class="title-input"
+                      list="title-suggestions"
+                      maxlength="30"
+                      placeholder="e.g. Br., Dr"
+                    />
+                  </div>
+                  <div class="field field-grow">
+                    <label id="new-user-given-label" for="new-user-given">First / Given Name</label>
+                    <input
+                      id="new-user-given"
+                      name="givenName"
+                      type="text"
+                      maxlength="80"
+                      placeholder="e.g. Alex"
+                    />
+                  </div>
+                  <div class="field field-grow" id="new-user-middle-wrap">
+                    <label for="new-user-middle">Middle Name(s)</label>
+                    <input
+                      id="new-user-middle"
+                      name="middleNames"
+                      type="text"
+                      maxlength="100"
+                      placeholder="Optional"
+                    />
+                  </div>
+                  <div class="field field-grow" id="new-user-family-wrap">
+                    <label for="new-user-family">Surname / Family Name</label>
+                    <input
+                      id="new-user-family"
+                      name="familyName"
+                      type="text"
+                      maxlength="80"
+                      placeholder="e.g. Smith"
+                    />
+                  </div>
                 </div>
-                <div class="field field-grow">
-                  <label id="new-user-given-label" for="new-user-given">First / Given Name</label>
-                  <input
-                    id="new-user-given"
-                    name="givenName"
-                    type="text"
-                    maxlength="80"
-                    placeholder="e.g. Alex"
-                  />
+                <div class="form-row">
+                  <div class="field">
+                    <label for="new-user-suffix">Suffix (optional)</label>
+                    <input
+                      id="new-user-suffix"
+                      name="suffix"
+                      type="text"
+                      class="title-input"
+                      list="suffix-suggestions"
+                      maxlength="40"
+                      placeholder="e.g. Jr., PhD, OFS"
+                    />
+                  </div>
+                  <div class="field" id="new-user-order-wrap">
+                    <label for="new-user-order">Name Order</label>
+                    <select id="new-user-order" name="nameOrder">
+                      <option value="given_first">Given name first</option>
+                      <option value="family_first">Family name first</option>
+                    </select>
+                  </div>
+                  <label class="toggle-inline" style="height: 38px;">
+                    <input type="checkbox" id="new-user-mononym" name="isMononym" />
+                    <span>Single name / Mononym</span>
+                  </label>
                 </div>
-                <div class="field field-grow" id="new-user-middle-wrap">
-                  <label for="new-user-middle">Middle Name(s)</label>
-                  <input
-                    id="new-user-middle"
-                    name="middleNames"
-                    type="text"
-                    maxlength="100"
-                    placeholder="Optional"
-                  />
-                </div>
-                <div class="field field-grow" id="new-user-family-wrap">
-                  <label for="new-user-family">Surname / Family Name</label>
-                  <input
-                    id="new-user-family"
-                    name="familyName"
-                    type="text"
-                    maxlength="80"
-                    placeholder="e.g. Smith"
-                  />
-                </div>
-              </div>
-              <div class="form-row">
-                <div class="field">
-                  <label for="new-user-suffix">Suffix (optional)</label>
-                  <input
-                    id="new-user-suffix"
-                    name="suffix"
-                    type="text"
-                    class="title-input"
-                    list="suffix-suggestions"
-                    maxlength="40"
-                    placeholder="e.g. Jr., PhD, OFS"
-                  />
-                </div>
-                <div class="field" id="new-user-order-wrap">
-                  <label for="new-user-order">Name Order</label>
-                  <select id="new-user-order" name="nameOrder">
-                    <option value="given_first">Given name first</option>
-                    <option value="family_first">Family name first</option>
-                  </select>
-                </div>
-                <label class="toggle-inline" style="height: 38px;">
-                  <input type="checkbox" id="new-user-mononym" name="isMononym" />
-                  <span>Single name / Mononym</span>
-                </label>
-              </div>
-              <div class="form-row">
-                <div class="field field-grow">
-                  <label for="new-user-password">Operational Password</label>
-                  <input
-                    id="new-user-password"
-                    name="password"
-                    type="password"
-                    autocomplete="new-password"
-                    placeholder="At least 8 characters"
-                    required
-                  />
-                </div>
-                <div class="field">
-                  <label for="new-user-role">Operational Role</label>
-                  <select id="new-user-role" name="role">
-                    <option value="user">User</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="new-user-timezone">Timezone</label>
-                  <select id="new-user-timezone" name="timezone"></select>
-                </div>
-                <div class="field">
-                  <label for="new-user-theme">Default Theme</label>
-                  <select id="new-user-theme" name="theme">
-                    <option value="light">Light (Default)</option>
-                    <option value="dark">Dark</option>
-                    <option value="auto">Auto (Day / Night)</option>
-                  </select>
+                <div class="wizard-grid" style="margin-top: 4px;">
+                  <div class="field">
+                    <label for="new-user-email">Email Address (optional)</label>
+                    <input
+                      id="new-user-email"
+                      name="email"
+                      type="email"
+                      maxlength="120"
+                      placeholder="e.g. alex@example.com"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="new-user-timezone">Timezone</label>
+                    <select id="new-user-timezone" name="timezone"></select>
+                  </div>
                 </div>
               </div>
-              <div class="form-row">
-                <div class="field">
-                  <label for="new-user-admin-role">Administrative Duty Role (optional)</label>
-                  <select id="new-user-admin-role" name="adminRole">
-                    <option value="">None (Operational Only)</option>
-                  </select>
+
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Appearance
                 </div>
-                <div class="field field-grow">
-                  <label for="new-user-admin-password">Admin Password (separate, required if Admin Duty enabled)</label>
-                  <input
-                    id="new-user-admin-password"
-                    name="adminPassword"
-                    type="password"
-                    autocomplete="new-password"
-                    placeholder="Separate 8+ char password for Admin Duty sign-in"
-                  />
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="new-user-theme">Default Theme</label>
+                    <select id="new-user-theme" name="theme">
+                      <option value="light">Light (Default)</option>
+                      <option value="dark">Dark</option>
+                      <option value="auto">Auto (Day / Night)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Account &amp; Roles
+                </div>
+                <div class="wizard-grid" style="margin-bottom: 12px;">
+                  <div class="field">
+                    <label for="new-user-username">Username</label>
+                    <input
+                      id="new-user-username"
+                      name="username"
+                      type="text"
+                      placeholder="e.g. alex"
+                      required
+                    />
+                  </div>
+                </div>
+                <div class="wizard-grid" style="margin-bottom: 12px;">
+                  <div class="field">
+                    <label for="new-user-role">Operational Role</label>
+                    <select id="new-user-role" name="role">
+                      <option value="user">User</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="new-user-password">Operational Password</label>
+                    <input
+                      id="new-user-password"
+                      name="password"
+                      type="password"
+                      autocomplete="new-password"
+                      placeholder="At least 8 characters"
+                      required
+                    />
+                  </div>
+                </div>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="new-user-admin-role">Administrative Duty Role (optional)</label>
+                    <select id="new-user-admin-role" name="adminRole">
+                      <option value="">None (Operational Only)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="new-user-admin-password">Admin Password (separate, required if Admin Duty enabled)</label>
+                    <input
+                      id="new-user-admin-password"
+                      name="adminPassword"
+                      type="password"
+                      autocomplete="new-password"
+                      placeholder="Separate 8+ char password for Admin Duty sign-in"
+                    />
+                  </div>
                 </div>
               </div>
               <div class="system-access-box">
@@ -644,9 +677,9 @@
           <div id="edit-user-card" class="card user-edit-card hidden">
             <div class="card-header">
               <div>
-                <h2 id="edit-user-title">Edit User</h2>
+                <h2 id="edit-user-heading">Edit User</h2>
                 <p class="muted">
-                  Update account details, change role, timezone, or set a new password.
+                  Update personal details, appearance, account credentials, or roles.
                 </p>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" id="cancel-edit-user">
@@ -657,85 +690,114 @@
             <form id="edit-user-form" novalidate>
               <input type="hidden" id="edit-user-id" name="id" />
 
-              <div class="wizard-grid" style="margin-bottom: 14px;">
-                <div class="field">
-                  <label for="edit-user-username">Username or Email</label>
-                  <input id="edit-user-username" name="username" type="text" required />
+              <!-- Personal Details -->
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Personal Details
                 </div>
-                <div class="field">
-                  <label id="edit-user-given-label" for="edit-user-given">First / Given Name</label>
-                  <input id="edit-user-given" name="givenName" type="text" maxlength="80" />
+                <div class="form-row">
+                  <div class="field">
+                    <label for="edit-user-title">Title (optional)</label>
+                    <input
+                      id="edit-user-title"
+                      name="title"
+                      type="text"
+                      class="title-input"
+                      list="title-suggestions"
+                      maxlength="30"
+                      placeholder="e.g. Br., Dr"
+                    />
+                  </div>
+                  <div class="field field-grow">
+                    <label id="edit-user-given-label" for="edit-user-given">First / Given Name</label>
+                    <input id="edit-user-given" name="givenName" type="text" maxlength="80" />
+                  </div>
+                  <div class="field field-grow" id="edit-user-middle-wrap">
+                    <label for="edit-user-middle">Middle Name(s)</label>
+                    <input id="edit-user-middle" name="middleNames" type="text" maxlength="100" />
+                  </div>
+                  <div class="field field-grow" id="edit-user-family-wrap">
+                    <label for="edit-user-family">Surname / Family Name</label>
+                    <input id="edit-user-family" name="familyName" type="text" maxlength="80" />
+                  </div>
                 </div>
-                <div class="field" id="edit-user-family-wrap">
-                  <label for="edit-user-family">Surname / Family Name</label>
-                  <input id="edit-user-family" name="familyName" type="text" maxlength="80" />
+                <div class="form-row">
+                  <div class="field">
+                    <label for="edit-user-suffix">Suffix (optional)</label>
+                    <input
+                      id="edit-user-suffix"
+                      name="suffix"
+                      type="text"
+                      class="title-input"
+                      list="suffix-suggestions"
+                      maxlength="40"
+                      placeholder="e.g. Jr., PhD, OFS"
+                    />
+                  </div>
+                  <div class="field" id="edit-user-order-wrap">
+                    <label for="edit-user-order">Name Order</label>
+                    <select id="edit-user-order" name="nameOrder">
+                      <option value="given_first">Given name first</option>
+                      <option value="family_first">Family name first</option>
+                    </select>
+                  </div>
+                  <label class="toggle-inline" style="height: 38px;">
+                    <input type="checkbox" id="edit-user-mononym" name="isMononym" />
+                    <span>Single name / Mononym</span>
+                  </label>
                 </div>
-                <div class="field">
-                  <label for="edit-user-timezone">Timezone</label>
-                  <select id="edit-user-timezone" name="timezone"></select>
-                </div>
-                <div class="field">
-                  <label for="edit-user-theme">Theme</label>
-                  <select id="edit-user-theme" name="theme">
-                    <option value="light">Light (Default)</option>
-                    <option value="dark">Dark</option>
-                    <option value="auto">Auto (Day / Night)</option>
-                  </select>
-                </div>
-                <div class="field" style="justify-content: flex-end;">
-                  <details id="edit-user-more-names">
-                    <summary class="muted" style="cursor: pointer; font-size: 13px; padding: 8px 0;">
-                      More name options (Title, Middle, Suffix, Mononym)
-                    </summary>
-                    <div class="wizard-grid" style="margin-top: 10px;">
-                      <div class="field">
-                        <label for="edit-user-title">Title (optional)</label>
-                        <input
-                          id="edit-user-title"
-                          name="title"
-                          type="text"
-                          list="title-suggestions"
-                          maxlength="30"
-                          placeholder="e.g. Br., Dr"
-                        />
-                      </div>
-                      <div class="field" id="edit-user-middle-wrap">
-                        <label for="edit-user-middle">Middle Name(s)</label>
-                        <input id="edit-user-middle" name="middleNames" type="text" maxlength="100" />
-                      </div>
-                      <div class="field">
-                        <label for="edit-user-suffix">Suffix (optional)</label>
-                        <input
-                          id="edit-user-suffix"
-                          name="suffix"
-                          type="text"
-                          list="suffix-suggestions"
-                          maxlength="40"
-                          placeholder="e.g. Jr., PhD"
-                        />
-                      </div>
-                      <div class="field" id="edit-user-order-wrap">
-                        <label for="edit-user-order">Name Order</label>
-                        <select id="edit-user-order" name="nameOrder">
-                          <option value="given_first">Given name first</option>
-                          <option value="family_first">Family name first</option>
-                        </select>
-                      </div>
-                      <label class="toggle-inline field-span-2" style="height: 36px;">
-                        <input type="checkbox" id="edit-user-mononym" name="isMononym" />
-                        <span>Single name / Mononym</span>
-                      </label>
-                    </div>
-                  </details>
+                <div class="wizard-grid" style="margin-top: 4px;">
+                  <div class="field">
+                    <label for="edit-user-email">Email Address (optional)</label>
+                    <input
+                      id="edit-user-email"
+                      name="email"
+                      type="email"
+                      maxlength="120"
+                      placeholder="e.g. user@example.com"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="edit-user-timezone">Timezone</label>
+                    <select id="edit-user-timezone" name="timezone"></select>
+                  </div>
                 </div>
               </div>
 
+              <!-- Appearance -->
               <div class="system-access-box" style="margin-bottom: 14px;">
-                <div style="font-weight: 600; font-size: 14px; margin-bottom: 8px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Appearance
+                </div>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="edit-user-theme">Theme</label>
+                    <select id="edit-user-theme" name="theme">
+                      <option value="light">Light (Default)</option>
+                      <option value="dark">Dark</option>
+                      <option value="auto">Auto (Day / Night)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Account & Roles -->
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Account &amp; Roles
+                </div>
+                <div class="wizard-grid" style="margin-bottom: 14px;">
+                  <div class="field">
+                    <label for="edit-user-username">Username</label>
+                    <input id="edit-user-username" name="username" type="text" required />
+                  </div>
+                </div>
+
+                <div style="font-weight: 600; font-size: 13px; margin-bottom: 6px;">
                   Operational Duty <span class="muted" style="font-weight: 400;">— Day-to-day bookkeeping &amp; ledger sign-in</span>
                 </div>
                 <p id="edit-user-op-duty-hint" class="field-hint hidden" style="margin: 0 0 10px 0;"></p>
-                <div class="wizard-grid">
+                <div class="wizard-grid" style="margin-bottom: 14px;">
                   <div class="field">
                     <label for="edit-user-role">Operational Role</label>
                     <select id="edit-user-role" name="role">
@@ -754,10 +816,8 @@
                     />
                   </div>
                 </div>
-              </div>
 
-              <div class="system-access-box" style="margin-bottom: 14px;">
-                <div style="font-weight: 600; font-size: 14px; margin-bottom: 8px;">
+                <div style="font-weight: 600; font-size: 13px; margin-bottom: 6px;">
                   Administrative Duty <span class="muted" style="font-weight: 400;">— System settings, users &amp; audit trail</span>
                 </div>
                 <div class="wizard-grid">
@@ -989,97 +1049,126 @@
             </div>
 
             <form id="my-profile-form" novalidate>
-              <div class="form-row">
-                <div class="field">
-                  <label for="my-username-readonly">Username</label>
-                  <input id="my-username-readonly" type="text" disabled />
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Personal Details
                 </div>
-                <label class="toggle-inline" style="height: 38px;">
-                  <input type="checkbox" id="my-is-mononym" name="isMononym" />
-                  <span>Single name / Mononym (no separate surname)</span>
-                </label>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="my-title">Title (optional)</label>
+                    <input
+                      id="my-title"
+                      name="title"
+                      type="text"
+                      list="title-suggestions"
+                      maxlength="30"
+                      placeholder="e.g. Br., Dr, Ms, Prof."
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label id="my-given-label" for="my-given-name">First / Given Name</label>
+                    <input
+                      id="my-given-name"
+                      name="givenName"
+                      type="text"
+                      maxlength="80"
+                      placeholder="e.g. Chris"
+                    />
+                  </div>
+
+                  <div class="field" id="my-middle-wrap">
+                    <label for="my-middle-names">Middle Name(s) (optional)</label>
+                    <input
+                      id="my-middle-names"
+                      name="middleNames"
+                      type="text"
+                      maxlength="100"
+                      placeholder="e.g. James or Arthur Ignatius"
+                    />
+                  </div>
+
+                  <div class="field" id="my-family-wrap">
+                    <label for="my-family-name">Surname / Family Name</label>
+                    <input
+                      id="my-family-name"
+                      name="familyName"
+                      type="text"
+                      maxlength="80"
+                      placeholder="e.g. Sherlock or García Márquez"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="my-suffix">Suffix / Post-nominals (optional)</label>
+                    <input
+                      id="my-suffix"
+                      name="suffix"
+                      type="text"
+                      list="suffix-suggestions"
+                      maxlength="40"
+                      placeholder="e.g. Jr., PhD, CPA, OFS"
+                    />
+                  </div>
+
+                  <div class="field" id="my-order-wrap">
+                    <label for="my-name-order">Name Order</label>
+                    <select id="my-name-order" name="nameOrder">
+                      <option value="given_first">Given name first (e.g. Chris Sherlock)</option>
+                      <option value="family_first">Family name first (e.g. Tanaka Tarō)</option>
+                    </select>
+                  </div>
+
+                  <div class="field">
+                    <label for="my-email">Email Address (optional)</label>
+                    <input
+                      id="my-email"
+                      name="email"
+                      type="email"
+                      maxlength="120"
+                      placeholder="e.g. chris@example.com"
+                    />
+                  </div>
+
+                  <label class="toggle-inline" style="height: 38px; align-self: end;">
+                    <input type="checkbox" id="my-is-mononym" name="isMononym" />
+                    <span>Single name / Mononym (no separate surname)</span>
+                  </label>
+                </div>
+
+                <div class="offset-box" style="margin-top: 14px;">
+                  <div class="offset-row">
+                    <span class="muted">Formatted Name Preview</span>
+                    <strong id="my-name-preview">—</strong>
+                  </div>
+                </div>
               </div>
 
-              <div class="wizard-grid">
-                <div class="field">
-                  <label for="my-title">Title (optional)</label>
-                  <input
-                    id="my-title"
-                    name="title"
-                    type="text"
-                    list="title-suggestions"
-                    maxlength="30"
-                    placeholder="e.g. Br., Dr, Ms, Prof."
-                  />
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Appearance
                 </div>
-
-                <div class="field">
-                  <label id="my-given-label" for="my-given-name">First / Given Name</label>
-                  <input
-                    id="my-given-name"
-                    name="givenName"
-                    type="text"
-                    maxlength="80"
-                    placeholder="e.g. Chris"
-                  />
-                </div>
-
-                <div class="field" id="my-middle-wrap">
-                  <label for="my-middle-names">Middle Name(s) (optional)</label>
-                  <input
-                    id="my-middle-names"
-                    name="middleNames"
-                    type="text"
-                    maxlength="100"
-                    placeholder="e.g. James or Arthur Ignatius"
-                  />
-                </div>
-
-                <div class="field" id="my-family-wrap">
-                  <label for="my-family-name">Surname / Family Name</label>
-                  <input
-                    id="my-family-name"
-                    name="familyName"
-                    type="text"
-                    maxlength="80"
-                    placeholder="e.g. Sherlock or García Márquez"
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="my-suffix">Suffix / Post-nominals (optional)</label>
-                  <input
-                    id="my-suffix"
-                    name="suffix"
-                    type="text"
-                    list="suffix-suggestions"
-                    maxlength="40"
-                    placeholder="e.g. Jr., PhD, CPA, OFS"
-                  />
-                </div>
-
-                <div class="field" id="my-order-wrap">
-                  <label for="my-name-order">Name Order</label>
-                  <select id="my-name-order" name="nameOrder">
-                    <option value="given_first">Given name first (e.g. Chris Sherlock)</option>
-                    <option value="family_first">Family name first (e.g. Tanaka Tarō)</option>
-                  </select>
-                </div>
-
-                <div class="field">
-                  <label for="my-theme">Appearance Theme</label>
-                  <select id="my-theme" name="theme">
-                    <option value="light">Light (Default)</option>
-                    <option value="dark">Dark</option>
-                    <option value="auto">Auto (Day / Night)</option>
-                  </select>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="my-theme">Appearance Theme</label>
+                    <select id="my-theme" name="theme">
+                      <option value="light">Light (Default)</option>
+                      <option value="dark">Dark</option>
+                      <option value="auto">Auto (Day / Night)</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
-              <div class="offset-box" style="margin-top: 14px;">
-                <div class="offset-row">
-                  <span class="muted">Formatted Name Preview</span>
-                  <strong id="my-name-preview">—</strong>
+              <div class="system-access-box" style="margin-bottom: 14px;">
+                <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
+                  Account
+                </div>
+                <div class="wizard-grid">
+                  <div class="field">
+                    <label for="my-username-readonly">Username (managed by administrator)</label>
+                    <input id="my-username-readonly" type="text" disabled />
+                  </div>
                 </div>
               </div>
 

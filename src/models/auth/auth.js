@@ -408,6 +408,7 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
   return {
     id: Number(row.id),
     username: row.username,
+    email: row.email || '',
     title,
     givenName,
     middleNames,
@@ -449,7 +450,16 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
 function validateUsername(username) {
   const clean = typeof username === 'string' ? username.trim() : '';
   if (clean.length < 3 || clean.length > 80 || /\s/.test(clean)) {
-    throw new LedgerError('Username or email must be 3–80 characters with no spaces.');
+    throw new LedgerError('Username must be 3–80 characters with no spaces.');
+  }
+  return clean;
+}
+
+function validateEmail(email) {
+  const clean = typeof email === 'string' ? email.trim() : '';
+  if (!clean) return '';
+  if (clean.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    throw new LedgerError('Enter a valid email address (or leave blank).');
   }
   return clean;
 }
@@ -840,6 +850,7 @@ export function createAuth(db) {
     SELECT
       u.id,
       u.username,
+      u.email,
       u.title,
       u.given_name AS givenName,
       u.middle_names AS middleNames,
@@ -880,6 +891,7 @@ export function createAuth(db) {
     SELECT
       u.id,
       u.username,
+      u.email,
       u.title,
       u.given_name AS givenName,
       u.middle_names AS middleNames,
@@ -918,10 +930,54 @@ export function createAuth(db) {
     WHERE u.username = ?
   `);
 
+  const selectUserByEmail = db.prepare(`
+    SELECT
+      u.id,
+      u.username,
+      u.email,
+      u.title,
+      u.given_name AS givenName,
+      u.middle_names AS middleNames,
+      u.family_name AS familyName,
+      u.suffix,
+      u.is_mononym AS isMononym,
+      u.name_order AS nameOrder,
+      u.full_name AS fullName,
+      u.display_name AS displayName,
+      u.password_hash AS passwordHash,
+      u.admin_password_hash AS adminPasswordHash,
+      u.role,
+      r.name AS roleName,
+      r.is_system AS roleIsSystem,
+      r.permissions_json AS rolePermissionsJson,
+      u.admin_role AS adminRole,
+      ar.name AS adminRoleName,
+      ar.is_system AS adminRoleIsSystem,
+      ar.permissions_json AS adminRolePermissionsJson,
+      (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
+      u.all_systems_access AS allSystemsAccess,
+      u.is_disabled AS isDisabled,
+      u.has_default_password AS hasDefaultPassword,
+      u.use_system_regional AS useSystemRegional,
+      u.country,
+      u.timezone,
+      u.locale,
+      u.date_format AS dateFormat,
+      u.time_format AS timeFormat,
+      u.default_currency AS defaultCurrency,
+      u.theme AS theme,
+      u.created_at AS createdAt
+    FROM users u
+    LEFT JOIN roles r ON r.key = u.role
+    LEFT JOIN roles ar ON ar.key = u.admin_role
+    WHERE u.email != '' AND LOWER(u.email) = LOWER(?)
+  `);
+
   const selectAllUsers = db.prepare(`
     SELECT
       u.id,
       u.username,
+      u.email,
       u.title,
       u.given_name AS givenName,
       u.middle_names AS middleNames,
@@ -965,6 +1021,7 @@ export function createAuth(db) {
       s.expires_at AS expiresAt,
       u.id,
       u.username,
+      u.email,
       u.title,
       u.given_name AS givenName,
       u.middle_names AS middleNames,
@@ -1024,8 +1081,9 @@ export function createAuth(db) {
   }
 
   function insertUserRecord(params) {
-    const { username, password, role, timezone } = params;
+    const { username, email, password, role, timezone } = params;
     const cleanUsername = validateUsername(username);
+    const cleanEmail = validateEmail(email);
     enforcePasswordPolicy(password, cleanUsername);
     const cleanRole = validateRole(role);
 
@@ -1088,10 +1146,11 @@ export function createAuth(db) {
     try {
       const info = db
         .prepare(
-          'INSERT INTO users (username, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           cleanUsername,
+          cleanEmail,
           name.title,
           name.givenName,
           name.middleNames,
@@ -1149,7 +1208,7 @@ export function createAuth(db) {
       throw new LedgerError('Enter both username/email and password.', 400);
     }
 
-    const row = selectUserByUsername.get(cleanUsername);
+    const row = selectUserByUsername.get(cleanUsername) || selectUserByEmail.get(cleanUsername);
     if (!row) {
       throw new LedgerError('Invalid username or password.', 401);
     }
@@ -1281,6 +1340,8 @@ export function createAuth(db) {
 
     const nextUsername =
       updates.username !== undefined ? validateUsername(updates.username) : existing.username;
+    const nextEmail =
+      updates.email !== undefined ? validateEmail(updates.email) : existing.email || '';
 
     const nextName = normalizeStructuredName(updates, existing);
     if (!nextName.givenName && !nextName.familyName) {
@@ -1411,6 +1472,9 @@ export function createAuth(db) {
     if (nextUsername !== existing.username) {
       changes.username = { from: existing.username, to: nextUsername };
     }
+    if (nextEmail !== (existing.email || '')) {
+      changes.email = { from: existing.email || '(none)', to: nextEmail || '(none)' };
+    }
     Object.assign(changes, diffStructuredName(existing, nextName, nextFormattedName));
     if (nextRole !== existing.role) {
       changes.role = { from: existing.role, to: nextRole };
@@ -1454,9 +1518,10 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
+          nextEmail,
           nextName.title,
           nextName.givenName,
           nextName.middleNames,
@@ -1478,9 +1543,10 @@ export function createAuth(db) {
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
+          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
         ).run(
           nextUsername,
+          nextEmail,
           nextName.title,
           nextName.givenName,
           nextName.middleNames,
@@ -1847,6 +1913,11 @@ export function createAuth(db) {
     });
     const formatted = formatPersonalName({ ...nextName, fallbackUsername: existing.username });
     const changes = diffStructuredName(existing, nextName, formatted);
+    const nextEmail =
+      updates.email !== undefined ? validateEmail(updates.email) : existing.email || '';
+    if (nextEmail !== (existing.email || '')) {
+      changes.email = { from: existing.email || '(none)', to: nextEmail || '(none)' };
+    }
     const nextTheme =
       updates.theme !== undefined
         ? updates.theme === 'dark' || updates.theme === 'auto'
@@ -1859,9 +1930,10 @@ export function createAuth(db) {
 
     db.prepare(`
       UPDATE users
-      SET title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, theme = ?
+      SET email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, theme = ?
       WHERE id = ?
     `).run(
+      nextEmail,
       nextName.title,
       nextName.givenName,
       nextName.middleNames,

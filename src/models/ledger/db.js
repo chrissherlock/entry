@@ -1133,6 +1133,7 @@ function ensureAuthTables(db) {
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      email TEXT NOT NULL DEFAULT '',
       title TEXT NOT NULL DEFAULT '',
       given_name TEXT NOT NULL DEFAULT '',
       middle_names TEXT NOT NULL DEFAULT '',
@@ -1242,6 +1243,9 @@ function ensureAuthTables(db) {
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   const colNames = new Set(userCols.map((c) => c.name));
 
+  if (!colNames.has('email')) {
+    db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+  }
   if (!colNames.has('title')) {
     db.exec("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';");
   }
