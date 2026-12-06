@@ -772,12 +772,13 @@
 
       <!-- TAB 2: Chart of Accounts -->
       <section id="panel-accounts" class="panel hidden" role="tabpanel">
-        <div class="card" id="add-account-card">
+        <div class="card hidden" id="add-account-card">
           <div class="card-header">
             <div>
               <h2>Add Account</h2>
               <p class="muted">Create new accounts to track in your chart of accounts.</p>
             </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="close-add-account-btn">Close</button>
           </div>
 
           <form id="account-form" novalidate>
@@ -848,17 +849,45 @@
           <div class="card-header">
             <div>
               <h2>Chart of Accounts &amp; Trial Balance</h2>
-              <p class="muted">Live balances computed directly from posted journal lines.</p>
+              <p class="muted" id="coa-summary-subtitle">Live balances computed directly from posted journal lines.</p>
             </div>
             <div class="card-header-actions">
-              <label class="toggle-inline" style="margin-right: 4px; font-size: 13px;">
-                <input type="checkbox" id="accounts-show-archived" />
-                <span>Show archived</span>
-              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="toggle-add-account-btn">+ Add Account</button>
               <div class="segmented" role="tablist" aria-label="Accounts views">
                 <button type="button" class="seg-btn active" id="accounts-view-coa-btn">Chart of Accounts</button>
                 <button type="button" class="seg-btn" id="open-opening-btn">Opening Balances</button>
               </div>
+            </div>
+          </div>
+
+          <div class="coa-toolbar" aria-label="Chart of Accounts filters">
+            <div class="coa-filter-pills" id="coa-type-filters" role="group" aria-label="Filter by account classification">
+              <button type="button" class="coa-pill active" data-coa-type="all">All</button>
+              <button type="button" class="coa-pill" data-coa-type="asset">Assets</button>
+              <button type="button" class="coa-pill" data-coa-type="liability">Liabilities</button>
+              <button type="button" class="coa-pill" data-coa-type="equity">Equity</button>
+              <button type="button" class="coa-pill" data-coa-type="income">Income</button>
+              <button type="button" class="coa-pill" data-coa-type="expense">Expenses</button>
+            </div>
+            <div class="coa-toolbar-controls">
+              <input
+                type="search"
+                id="coa-search"
+                class="coa-search-input"
+                placeholder="Filter by code, name, or subtype…"
+                aria-label="Filter accounts by code, name, or subtype"
+              />
+              <label class="toggle-inline" style="font-size: 13px; white-space: nowrap;">
+                <input type="checkbox" id="coa-hide-zero" />
+                <span>Hide $0.00</span>
+              </label>
+              <label class="toggle-inline" style="font-size: 13px; white-space: nowrap;">
+                <input type="checkbox" id="accounts-show-archived" />
+                <span>Show archived</span>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="coa-toggle-groups-btn">
+                Collapse All
+              </button>
             </div>
           </div>
 

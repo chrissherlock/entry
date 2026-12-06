@@ -652,8 +652,12 @@ function renderUserControls() {
   if (els.recordTxCard) {
     els.recordTxCard.classList.toggle('hidden', !hasPerm('journal.create'));
   }
-  if (els.addAccountCard) {
-    els.addAccountCard.classList.toggle('hidden', !hasPerm('accounts.manage'));
+  const toggleAddAccBtn = document.getElementById('toggle-add-account-btn');
+  if (toggleAddAccBtn) {
+    toggleAddAccBtn.classList.toggle('hidden', !hasPerm('accounts.manage'));
+  }
+  if (els.addAccountCard && !hasPerm('accounts.manage')) {
+    els.addAccountCard.classList.add('hidden');
   }
   if (els.openOpeningBtn) {
     els.openOpeningBtn.classList.toggle('hidden', !hasPerm('opening_balances.manage'));
@@ -1940,6 +1944,22 @@ function renderDepartments() {
     .join('');
 }
 
+const COA_TYPE_ORDER = [
+  { key: 'asset', label: 'Assets' },
+  { key: 'liability', label: 'Liabilities' },
+  { key: 'equity', label: 'Equity' },
+  { key: 'income', label: 'Income' },
+  { key: 'expense', label: 'Expenses' },
+];
+
+const coaUiState = {
+  activeType: 'all',
+  search: '',
+  hideZero: false,
+  collapsedTypes: new Set(),
+  collapsedParents: new Set(),
+};
+
 function renderAccountsTable() {
   if (els.openOpeningBtn) {
     els.openOpeningBtn.textContent = state.openingBalances.entry
@@ -1959,13 +1979,61 @@ function renderAccountsTable() {
 
   const canManageAccounts = hasPerm('accounts.manage');
   const showArchived = Boolean(els.accountsShowArchived?.checked);
-  const visibleAccounts = state.accounts.filter(
+  const baseAccounts = state.accounts.filter(
     (acc) => showArchived || acc.isActive !== false
   );
 
-  const rows = visibleAccounts.map((acc) => {
+  const accountById = new Map(baseAccounts.map((a) => [Number(a.id), a]));
+  const query = coaUiState.search.trim().toLowerCase();
+  const matchesSearch = (acc) => {
+    if (!query) return true;
+    const hay = `${acc.code || ''} ${acc.name || ''} ${acc.fullPath || ''} ${acc.subtypeLabel || ''} ${acc.type || ''}`.toLowerCase();
+    return hay.includes(query);
+  };
+  const matchesZeroFilter = (acc) => {
+    if (!coaUiState.hideZero) return true;
+    const bal = acc.hasChildren ? Number(acc.rollupBalanceCents || 0) : Number(acc.balanceCents || 0);
+    return bal !== 0;
+  };
+
+  // Apply search & hide-zero before computing per-classification counts
+  const filteredAcrossTypes = baseAccounts.filter((acc) => matchesSearch(acc) && matchesZeroFilter(acc));
+
+  // Update classification pill labels with live counts
+  const pillContainer = document.getElementById('coa-type-filters');
+  if (pillContainer) {
+    const counts = { all: filteredAcrossTypes.length, asset: 0, liability: 0, equity: 0, income: 0, expense: 0 };
+    for (const acc of filteredAcrossTypes) {
+      if (counts[acc.type] !== undefined) counts[acc.type] += 1;
+    }
+    const labelMap = { all: 'All', asset: 'Assets', liability: 'Liabilities', equity: 'Equity', income: 'Income', expense: 'Expenses' };
+    for (const btn of pillContainer.querySelectorAll('button[data-coa-type]')) {
+      const t = btn.dataset.coaType;
+      btn.classList.toggle('active', t === coaUiState.activeType);
+      btn.innerHTML = `${labelMap[t] || t} <span class="coa-pill-count">(${counts[t] ?? 0})</span>`;
+    }
+  }
+
+  const visibleAccounts =
+    coaUiState.activeType === 'all'
+      ? filteredAcrossTypes
+      : filteredAcrossTypes.filter((acc) => acc.type === coaUiState.activeType);
+
+  const isAncestorCollapsed = (acc) => {
+    if (query) return false;
+    let pid = acc.parentAccountId ? Number(acc.parentAccountId) : null;
+    while (pid) {
+      if (coaUiState.collapsedParents.has(pid)) return true;
+      const p = accountById.get(pid);
+      pid = p?.parentAccountId ? Number(p.parentAccountId) : null;
+    }
+    return false;
+  };
+
+  const renderAccountRow = (acc) => {
     const hasActivity = acc.debitCents > 0 || acc.creditCents > 0;
     const hasChildren = Boolean(acc.hasChildren);
+    const isParentCollapsed = hasChildren && !query && coaUiState.collapsedParents.has(Number(acc.id));
     const depth = Number(acc.depth || 0);
     const isArchived = acc.isActive === false;
     const systemTag = acc.isSystem ? '<span class="badge badge-system">System</span>' : '';
@@ -1985,6 +2053,9 @@ function renderAccountsTable() {
       depth > 0
         ? `<span class="acc-tree-branch" style="margin-left: ${(depth - 1) * 18}px;">└─</span>`
         : '';
+    const parentToggleHtml = hasChildren
+      ? `<button type="button" class="coa-parent-toggle" data-coa-toggle-parent="${acc.id}" aria-expanded="${!isParentCollapsed}" title="${isParentCollapsed ? 'Expand sub-accounts' : 'Collapse sub-accounts'}">${isParentCollapsed ? '&#9656;' : '&#9662;'}</button>`
+      : '';
 
     const displayDebit = hasChildren ? acc.rollupDebitCents : acc.debitCents;
     const displayCredit = hasChildren ? acc.rollupCreditCents : acc.creditCents;
@@ -2042,7 +2113,7 @@ function renderAccountsTable() {
         <td class="code">${escapeHtml(acc.code)}</td>
         <td>
           <div class="acc-tree-cell">
-            ${branchHtml}
+            ${branchHtml}${parentToggleHtml}
             <button
               type="button"
               class="account-link-btn"
@@ -2075,9 +2146,64 @@ function renderAccountsTable() {
         </td>
       </tr>
     `;
-  });
+  };
 
-  els.accountsTbody.innerHTML = rows.join('');
+  const htmlRows = [];
+  if (visibleAccounts.length === 0) {
+    htmlRows.push(
+      '<tr><td colspan="7" class="empty-state">No accounts match the current filter. Try clearing the search or unchecking "Hide $0.00".</td></tr>'
+    );
+  } else if (coaUiState.activeType === 'all' && !query) {
+    for (const grp of COA_TYPE_ORDER) {
+      const grpAccounts = visibleAccounts.filter((a) => a.type === grp.key);
+      if (!grpAccounts.length) continue;
+      const isCollapsed = coaUiState.collapsedTypes.has(grp.key);
+      // Sum top-level accounts in this classification for the group total
+      const topLevelSum = grpAccounts
+        .filter((a) => !a.parentAccountId || !grpAccounts.some((p) => Number(p.id) === Number(a.parentAccountId)))
+        .reduce((sum, a) => sum + Number(a.hasChildren ? a.rollupBalanceCents : a.balanceCents || 0), 0);
+      htmlRows.push(`
+        <tr class="coa-group-row" data-coa-toggle-type="${grp.key}">
+          <td colspan="5">
+            <button type="button" class="coa-group-btn" data-coa-toggle-type="${grp.key}" aria-expanded="${!isCollapsed}">
+              <span>${isCollapsed ? '&#9656;' : '&#9662;'}</span>
+              <span class="badge badge-${grp.key}">${grp.label}</span>
+              <span class="muted" style="font-size: 12.5px;">${grpAccounts.length} account${grpAccounts.length === 1 ? '' : 's'}</span>
+            </button>
+          </td>
+          <td class="num money"><strong>${formatCents(topLevelSum)}</strong></td>
+          <td class="num muted" style="font-size: 12px;">${isCollapsed ? 'Click to expand' : ''}</td>
+        </tr>
+      `);
+      if (!isCollapsed) {
+        for (const acc of grpAccounts) {
+          if (isAncestorCollapsed(acc)) continue;
+          htmlRows.push(renderAccountRow(acc));
+        }
+      }
+    }
+  } else {
+    for (const acc of visibleAccounts) {
+      if (isAncestorCollapsed(acc)) continue;
+      htmlRows.push(renderAccountRow(acc));
+    }
+  }
+
+  els.accountsTbody.innerHTML = htmlRows.join('');
+
+  const subtitleEl = document.getElementById('coa-summary-subtitle');
+  if (subtitleEl) {
+    const isFiltered = coaUiState.activeType !== 'all' || Boolean(query) || coaUiState.hideZero;
+    subtitleEl.textContent = isFiltered
+      ? `Showing ${visibleAccounts.length} of ${baseAccounts.length} accounts.`
+      : `Live balances computed directly from posted journal lines (${baseAccounts.length} accounts).`;
+  }
+
+  const toggleAllBtn = document.getElementById('coa-toggle-groups-btn');
+  if (toggleAllBtn) {
+    const anyCollapsed = coaUiState.collapsedTypes.size > 0 || coaUiState.collapsedParents.size > 0;
+    toggleAllBtn.textContent = anyCollapsed ? 'Expand All' : 'Collapse All';
+  }
 
   if (state.totals) {
     els.tbTotalDebit.textContent = formatCents(state.totals.totalDebitCents);
@@ -3925,6 +4051,76 @@ els.openingForm.addEventListener('submit', async (e) => {
 els.journalFilterDepartment?.addEventListener('change', renderJournalLedger);
 
 els.accountsShowArchived?.addEventListener('change', renderAccountsTable);
+
+document.getElementById('toggle-add-account-btn')?.addEventListener('click', () => {
+  if (!els.addAccountCard) return;
+  const isNowHidden = els.addAccountCard.classList.toggle('hidden');
+  if (!isNowHidden) {
+    els.addAccountCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    document.getElementById('acc-code')?.focus();
+  }
+});
+
+document.getElementById('close-add-account-btn')?.addEventListener('click', () => {
+  els.addAccountCard?.classList.add('hidden');
+});
+
+document.getElementById('coa-type-filters')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-coa-type]');
+  if (!btn) return;
+  coaUiState.activeType = btn.dataset.coaType || 'all';
+  renderAccountsTable();
+});
+
+document.getElementById('coa-search')?.addEventListener('input', (e) => {
+  coaUiState.search = e.target.value || '';
+  renderAccountsTable();
+});
+
+document.getElementById('coa-hide-zero')?.addEventListener('change', (e) => {
+  coaUiState.hideZero = Boolean(e.target.checked);
+  renderAccountsTable();
+});
+
+document.getElementById('coa-toggle-groups-btn')?.addEventListener('click', () => {
+  const anyCollapsed = coaUiState.collapsedTypes.size > 0 || coaUiState.collapsedParents.size > 0;
+  if (anyCollapsed) {
+    coaUiState.collapsedTypes.clear();
+    coaUiState.collapsedParents.clear();
+  } else {
+    if (coaUiState.activeType === 'all') {
+      for (const grp of COA_TYPE_ORDER) coaUiState.collapsedTypes.add(grp.key);
+    }
+    for (const acc of state.accounts) {
+      if (acc.hasChildren) coaUiState.collapsedParents.add(Number(acc.id));
+    }
+  }
+  renderAccountsTable();
+});
+
+els.accountsTbody?.addEventListener('click', (e) => {
+  const typeToggle = e.target.closest('[data-coa-toggle-type]');
+  if (typeToggle) {
+    const key = typeToggle.dataset.coaToggleType;
+    if (coaUiState.collapsedTypes.has(key)) {
+      coaUiState.collapsedTypes.delete(key);
+    } else {
+      coaUiState.collapsedTypes.add(key);
+    }
+    renderAccountsTable();
+    return;
+  }
+  const parentToggle = e.target.closest('button[data-coa-toggle-parent]');
+  if (parentToggle) {
+    const id = Number(parentToggle.dataset.coaToggleParent);
+    if (coaUiState.collapsedParents.has(id)) {
+      coaUiState.collapsedParents.delete(id);
+    } else {
+      coaUiState.collapsedParents.add(id);
+    }
+    renderAccountsTable();
+  }
+});
 
 els.accType?.addEventListener('change', () => {
   const nextType = els.accType.value;
