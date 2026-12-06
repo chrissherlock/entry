@@ -4,6 +4,10 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 
 ## 0. Architectural Charter (Financial System of Record)
 
+> **Architecture Decision Records (ADRs):**
+> - [ADR-0001: Financial System of Record & API-First ERP Architecture](docs/adr/0001-financial-system-of-record-architecture.md) (`#17`)
+> - [ADR-0002: Accounting Entity, Ledger & Multi-Entity Boundaries](docs/adr/0002-accounting-entity-and-ledger-boundaries.md) (`#24`)
+
 - **Financial Authority:** Entry owns the accounting domain: financial transactions, double-entry posting, sub-ledgers, tax treatment, financial periods, accounting controls, and financial reporting.
 - **Canonical Boundaries:**
   1. **Entry Platform:** Application runtime, versioned `/api/v1/` contracts, authentication/RBAC, integration infrastructure, accounting engine, and shared services.
