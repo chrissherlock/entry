@@ -1583,6 +1583,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       prodAdminUsername = 'admin',
       prodAdminPassword = '',
       breakGlassAdmin = null,
+      targetEnvironments = null,
+      createProd = true,
     } = {},
     actorUsername = 'admin'
   ) {
@@ -1604,8 +1606,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!cleanName || cleanName.length > 68) {
         throw new LedgerError('Business / Pipeline name is required (1–68 characters).', 400);
       }
-      if (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < 8 || prodAdminPassword.length > 128) {
-        throw new LedgerError('Production Master Admin password must be 8–128 characters long.', 400);
+      if (createProd && (typeof prodAdminPassword !== 'string' || prodAdminPassword.length < 8 || prodAdminPassword.length > 128)) {
+        throw new LedgerError('Production Admin Duty password must be 8–128 characters long.', 400);
       }
       const bg = breakGlassAdmin && typeof breakGlassAdmin === 'object' ? breakGlassAdmin : {};
       const bgUsername = String(bg.username || prodAdminUsername || 'admin').trim() || 'admin';
@@ -1624,21 +1626,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
       const pipeline = createPipeline({ name: cleanName, description }, actorUsername);
       try {
-        const prodSys = createSystem(
-          {
-            name: cleanName,
-            currency,
-            accountingMethod,
-            description: `${cleanName} — Production live books`,
-            environment: 'prod',
-            pipelineId: pipeline.id,
-            initialAdmin: {
-              ...bgBase,
-              password: prodAdminPassword,
+        const createdSystems = [];
+        let prodSys = null;
+        if (createProd) {
+          prodSys = createSystem(
+            {
+              name: cleanName,
+              currency,
+              accountingMethod,
+              description: `${cleanName} — Production live books`,
+              environment: 'prod',
+              pipelineId: pipeline.id,
+              initialAdmin: {
+                ...bgBase,
+                password: prodAdminPassword,
+              },
             },
-          },
-          actorUsername
-        );
+            actorUsername
+          );
+        }
         const testSys = createSystem(
           {
             name: `${cleanName} (TEST)`,
@@ -1669,14 +1675,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           },
           actorUsername
         );
+        createdSystems.push(devSys, testSys);
+        if (prodSys) createdSystems.push(prodSys);
         recordCatalogAudit(actorUsername, 'pipeline.provision_scratch', String(pipeline.id), cleanName, {
           devSlug: devSys.slug,
           testSlug: testSys.slug,
-          prodSlug: prodSys.slug,
+          prodSlug: prodSys ? prodSys.slug : null,
+          createProd: Boolean(createProd),
         });
         return {
           pipeline: listPipelines().find((p) => p.id === pipeline.id),
-          createdSystems: [devSys, testSys, prodSys],
+          createdSystems,
         };
       } catch (err) {
         try {
@@ -1715,7 +1724,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       actorUsername
     );
 
-    const missingEnvs = ['dev', 'test', 'prod'].filter((e) => e !== sourceEnv);
+    const allMissing = ['dev', 'test', 'prod'].filter((e) => e !== sourceEnv);
+    const missingEnvs = Array.isArray(targetEnvironments)
+      ? allMissing.filter((e) => targetEnvironments.map((x) => String(x).toLowerCase()).includes(e))
+      : allMissing;
     const createdSystems = [];
     const summaries = {};
     try {

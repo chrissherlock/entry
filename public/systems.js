@@ -499,6 +499,8 @@ els.tbody?.addEventListener('click', async (e) => {
     const sys = allSystems.find((s) => Number(s.id) === id);
     if (sys && els.cloneDialog) {
       els.cloneSourceId.value = String(sys.id);
+      const clonePipeInput = document.getElementById('sys-clone-pipeline-id');
+      if (clonePipeInput) clonePipeInput.value = '';
       els.cloneSourceInfo.textContent = `Source: ${sys.name} (${(sys.environment || 'prod').toUpperCase()} · ${sys.dbFilename})`;
       els.cloneEnv.value = 'dev';
       els.cloneMode.value = 'deidentified';
@@ -828,15 +830,31 @@ function renderPipelinesPanel() {
     } else {
       els.pipelinesList.innerHTML = allPipelines
         .map((p) => {
-          const renderStage = (label, key, sys) => `
+          const renderStage = (label, key, sys) => {
+            let emptyAction = '<div class="user-cell-username">Not created yet</div>';
+            if (!sys && key === 'prod' && (p.stages?.test || p.stages?.dev)) {
+              const srcForProd = p.stages?.test || p.stages?.dev;
+              const srcLabel = p.stages?.test ? 'TEST' : 'DEV';
+              emptyAction = `<button type="button" class="btn btn-primary btn-sm" style="margin-top: 6px;" data-pipe-create-stage="prod" data-pipe-id="${p.id}" data-pipe-name="${escapeHtml(p.name)}" data-source-id="${srcForProd.id}">+ Create PROD from ${srcLabel}&hellip;</button>`;
+            } else if (!sys && key === 'test' && (p.stages?.dev || p.stages?.prod)) {
+              const srcForTest = p.stages?.dev || p.stages?.prod;
+              const srcLabel = p.stages?.dev ? 'DEV' : 'PROD';
+              emptyAction = `<button type="button" class="btn btn-ghost btn-sm" style="margin-top: 6px;" data-pipe-create-stage="test" data-pipe-id="${p.id}" data-pipe-name="${escapeHtml(p.name)}" data-source-id="${srcForTest.id}">+ Create TEST from ${srcLabel}&hellip;</button>`;
+            } else if (!sys && key === 'dev' && (p.stages?.test || p.stages?.prod)) {
+              const srcForDev = p.stages?.prod || p.stages?.test;
+              const srcLabel = p.stages?.prod ? 'PROD' : 'TEST';
+              emptyAction = `<button type="button" class="btn btn-ghost btn-sm" style="margin-top: 6px;" data-pipe-create-stage="dev" data-pipe-id="${p.id}" data-pipe-name="${escapeHtml(p.name)}" data-source-id="${srcForDev.id}">+ Create DEV from ${srcLabel}&hellip;</button>`;
+            }
+            return `
             <div class="pipeline-stage-card stage-${key}">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <span class="env-pill env-${key}">${label}</span>
               </div>
-              <div style="margin-top:8px; font-weight:600;">${sys ? escapeHtml(sys.name) : '<span class="muted">Unassigned</span>'}</div>
-              <div class="user-cell-username">${sys ? escapeHtml(sys.dbFilename) : 'Link a system from the Systems tab'}</div>
+              <div style="margin-top:8px; font-weight:600;">${sys ? escapeHtml(sys.name) : '<span class="muted">Not created yet</span>'}</div>
+              ${sys ? `<div class="user-cell-username">${escapeHtml(sys.dbFilename)}</div>` : emptyAction}
             </div>
           `;
+          };
           const defaultSourceSys = p.stages?.dev || p.stages?.test || p.stages?.prod;
           const packageBtn = defaultSourceSys
             ? `<button type="button" class="btn btn-primary btn-sm" data-pipe-package-dev="${defaultSourceSys.id}" data-pipe-id="${p.id}">Package Changes&hellip;</button>`
@@ -1158,6 +1176,7 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   }
   els.cloneSubmit.disabled = true;
   els.cloneSubmit.textContent = 'Cloning…';
+  const clonePipeVal = document.getElementById('sys-clone-pipeline-id')?.value || '';
   try {
     const data = await api(`/api/v1/catalog/systems/${sourceId}/clone`, {
       method: 'POST',
@@ -1169,6 +1188,7 @@ els.cloneForm?.addEventListener('submit', async (e) => {
         selectedUserIds,
         userPasswordMode,
         disableMigratedUntilConfirmed,
+        pipelineId: clonePipeVal ? Number(clonePipeVal) : undefined,
         devPassword: els.clonePassword.value,
       }),
     });
@@ -1195,10 +1215,39 @@ els.cloneForm?.addEventListener('submit', async (e) => {
 
 let activePipeWizMode = 'from_prod';
 
+function getSelectedPipelineTargetEnvs(sourceEnv) {
+  const result = [];
+  for (const key of ['dev', 'test', 'prod']) {
+    if (key === sourceEnv) continue;
+    const cb = document.getElementById(`pw-stage-${key}`);
+    if (cb && cb.checked) result.push(key);
+  }
+  return result;
+}
+
+function resetStageCheckboxesForSource(sourceEnv) {
+  for (const key of ['dev', 'test', 'prod']) {
+    const wrap = document.getElementById(`pw-stage-${key}-wrap`);
+    const cb = document.getElementById(`pw-stage-${key}`);
+    if (wrap) wrap.classList.toggle('hidden', key === sourceEnv);
+    if (cb) {
+      if (key === sourceEnv) {
+        cb.checked = false;
+      } else if (key === 'prod') {
+        // Do NOT create PROD automatically before DEV/TEST has been tested!
+        cb.checked = false;
+      } else {
+        cb.checked = true;
+      }
+    }
+  }
+}
+
 function syncFromExistingPipelineLabels() {
   const chosen = allSystems.find((s) => String(s.id) === String(els.pwProdSource?.value));
   const env = (chosen?.environment || 'prod').toLowerCase();
-  const missing = ['DEV', 'TEST', 'PROD'].filter((e) => e !== env.toUpperCase());
+  const selectedTargets = getSelectedPipelineTargetEnvs(env);
+  const selectedUpper = selectedTargets.map((e) => e.toUpperCase());
   const descEl = document.getElementById('pw-from-existing-desc');
   const cloneLabelEl = document.getElementById('pw-clone-mode-label');
   const passLabelEl = document.getElementById('pw-sandbox-pass-label');
@@ -1207,7 +1256,7 @@ function syncFromExistingPipelineLabels() {
   if (descEl) {
     if (!chosen) {
       descEl.innerHTML =
-        '<div class="offset-row"><span class="muted">Select a starting system (DEV, TEST, or PROD) to preview the 3 linked stages.</span></div>';
+        '<div class="offset-row"><span class="muted">Select a starting system (DEV, TEST, or PROD) to preview the linked stages.</span></div>';
     } else {
       const rawBase =
         (els.pwFromProdName?.value || '').trim() ||
@@ -1221,10 +1270,17 @@ function syncFromExistingPipelineLabels() {
       descEl.innerHTML = stages
         .map((st, idx) => {
           const isExisting = st.key === env;
-          const stageName = isExisting ? chosen.name : `${rawBase} (${st.label})`;
+          const willCreate = selectedTargets.includes(st.key);
+          const stageName = isExisting
+            ? chosen.name
+            : willCreate
+              ? `${rawBase} (${st.label})`
+              : 'Not created yet';
           const statusHtml = isExisting
             ? '<span class="badge badge-income">existing &mdash; kept as-is</span>'
-            : '<span class="badge badge-asset">will be created</span>';
+            : willCreate
+              ? '<span class="badge badge-asset">will be created</span>'
+              : '<span class="badge badge-system">deferred until ready</span>';
           return `
             <div class="offset-row" ${idx > 0 ? 'style="margin-top: 6px;"' : ''}>
               <span><span class="env-pill env-${st.key}" style="margin-right: 6px;">${st.label}</span><strong>${escapeHtml(stageName)}</strong></span>
@@ -1235,8 +1291,9 @@ function syncFromExistingPipelineLabels() {
         .join('');
     }
   }
+  const targetListLabel = selectedUpper.length ? selectedUpper.join(' & ') : 'new stage';
   if (cloneLabelEl) {
-    cloneLabelEl.textContent = `How should ${missing[0]} & ${missing[1]} be seeded?`;
+    cloneLabelEl.textContent = `How should ${targetListLabel} be seeded?`;
   }
   if (els.pwCloneMode && !els.pwCloneMode.dataset.userTouched) {
     els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
@@ -1251,23 +1308,24 @@ function syncFromExistingPipelineLabels() {
     pwModeSel.value = 'temp_password_force_change';
   }
   const userPwMode = pwModeSel?.value || 'preserve_force_change';
-  const createsProd = missing.includes('PROD');
+  const createsProd = selectedTargets.includes('prod');
   const needsPassword =
-    cloneMode === 'deidentified' ||
-    userPwMode === 'temp_password_force_change' ||
-    (cloneMode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked)));
+    selectedTargets.length > 0 &&
+    (cloneMode === 'deidentified' ||
+      userPwMode === 'temp_password_force_change' ||
+      (cloneMode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked))));
 
   pwWrap?.classList.toggle('hidden', !needsPassword);
   if (passLabelEl) {
     passLabelEl.textContent =
       cloneMode === 'structure_only' && selectedIds.length === 0
-        ? `Initial System Admin (Admin Duty) Password for ${missing[0]} & ${missing[1]} (min 8 chars)`
-        : `Temporary Onboarding Password for ${missing[0]} & ${missing[1]} (min 8 chars)`;
+        ? `Initial System Admin (Admin Duty) Password for ${targetListLabel} (min 8 chars)`
+        : `Temporary Onboarding Password for ${targetListLabel} (min 8 chars)`;
   }
   if (passHintEl) {
     passHintEl.innerHTML =
       cloneMode === 'structure_only' && selectedIds.length === 0
-        ? `Creates an Admin-Duty-only <code>admin</code> account inside ${missing[0]} &amp; ${missing[1]}. Sign in under <strong>Admin Duty</strong> to add Operational users.`
+        ? `Creates an Admin-Duty-only <code>admin</code> account inside ${targetListLabel}. Sign in under <strong>Admin Duty</strong> to add Operational users.`
         : `Migrated users will be prompted to change this password on first sign-in.`;
   }
   if (els.pwSandboxPass) {
@@ -1281,7 +1339,9 @@ function syncFromExistingPipelineLabels() {
     }
   }
   if (els.pipeWizSubmit && activePipeWizMode === 'from_prod') {
-    els.pipeWizSubmit.textContent = `Create ${missing[0]} & ${missing[1]} & Link Pipeline`;
+    els.pipeWizSubmit.textContent = selectedUpper.length
+      ? `Create ${selectedUpper.join(' & ')} & Link Pipeline`
+      : 'Create Pipeline (No New Stages Yet)';
   }
 }
 
@@ -1296,11 +1356,13 @@ function setPipelineWizardMode(mode) {
   if (els.pipeWizSubmit) {
     if (activePipeWizMode === 'from_prod') {
       syncFromExistingPipelineLabels();
+    } else if (activePipeWizMode === 'from_scratch') {
+      const createProd = Boolean(document.getElementById('pw-scratch-create-prod')?.checked);
+      els.pipeWizSubmit.textContent = createProd
+        ? 'Create DEV, TEST & PROD Pipeline'
+        : 'Create DEV & TEST Pipeline';
     } else {
-      els.pipeWizSubmit.textContent =
-        activePipeWizMode === 'from_scratch'
-          ? 'Create DEV, TEST & PROD Pipeline'
-          : 'Link Selected Systems';
+      els.pipeWizSubmit.textContent = 'Link Selected Systems';
     }
   }
 }
@@ -1332,6 +1394,7 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
         ? chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || chosen.name
         : '';
     }
+    resetStageCheckboxesForSource((chosen?.environment || 'prod').toLowerCase());
   }
 
   const effectiveMode = mode === 'from_prod' && !sourceList.length ? 'from_scratch' : mode;
@@ -1364,12 +1427,28 @@ els.pwCloneMode?.addEventListener('change', () => {
   syncFromExistingPipelineLabels();
 });
 
+for (const key of ['dev', 'test', 'prod']) {
+  document.getElementById(`pw-stage-${key}`)?.addEventListener('change', syncFromExistingPipelineLabels);
+}
+
+document.getElementById('pw-scratch-create-prod')?.addEventListener('change', (e) => {
+  const showProd = Boolean(e.target.checked);
+  document.getElementById('pw-scratch-prod-pass-wrap')?.classList.toggle('hidden', !showProd);
+  if (els.pwScratchProdPass) els.pwScratchProdPass.required = showProd;
+  if (els.pipeWizSubmit && activePipeWizMode === 'from_scratch') {
+    els.pipeWizSubmit.textContent = showProd
+      ? 'Create DEV, TEST & PROD Pipeline'
+      : 'Create DEV & TEST Pipeline';
+  }
+});
+
 els.pwProdSource?.addEventListener('change', () => {
   const chosen = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
   if (chosen && els.pwFromProdName) {
     els.pwFromProdName.value =
       chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || chosen.name;
   }
+  resetStageCheckboxesForSource((chosen?.environment || 'prod').toLowerCase());
   loadMigrationUsersChecklist(
     els.pwProdSource.value,
     document.getElementById('pw-users-list'),
@@ -1414,6 +1493,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
         }),
       });
     } else if (activePipeWizMode === 'from_scratch') {
+      const createProd = Boolean(document.getElementById('pw-scratch-create-prod')?.checked);
       const isMononym = Boolean(document.getElementById('pw-scratch-mononym')?.checked);
       const breakGlassAdmin = {
         username: els.pwScratchAdminUser.value.trim(),
@@ -1443,22 +1523,24 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           accountingMethod: els.pwScratchMethod.value,
           prodAdminUsername: breakGlassAdmin.username,
           breakGlassAdmin,
-          prodAdminPassword: els.pwScratchProdPass.value,
+          createProd,
+          prodAdminPassword: createProd ? els.pwScratchProdPass.value : '',
           sandboxPassword: els.pwScratchSandboxPass.value,
         }),
       });
     } else {
+      const src = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
+      const srcEnvLower = (src?.environment || 'prod').toLowerCase();
+      const targetEnvironments = getSelectedPipelineTargetEnvs(srcEnvLower);
       const cloneMode = els.pwCloneMode.value;
       const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
       const userPasswordMode = document.getElementById('pw-user-pw-mode')?.value || 'preserve_force_change';
       const disableMigratedUntilConfirmed = Boolean(document.getElementById('pw-disable-until-confirmed')?.checked);
       let confirmUnmaskedData = false;
-      if (cloneMode === 'full_unmasked') {
-        const src = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
-        const srcEnv = (src?.environment || 'prod').toUpperCase();
-        const missing = ['DEV', 'TEST', 'PROD'].filter((ev) => ev !== srcEnv);
+      if (cloneMode === 'full_unmasked' && targetEnvironments.length > 0) {
+        const srcEnv = srcEnvLower.toUpperCase();
         const sourceLabel = src ? `${src.name} (${srcEnv})` : 'Selected Source System';
-        const targetSummary = `${els.pwFromProdName.value.trim() || src?.name || 'Pipeline'} (${missing.join(' & ')})`;
+        const targetSummary = `${els.pwFromProdName.value.trim() || src?.name || 'Pipeline'} (${targetEnvironments.map((x) => x.toUpperCase()).join(' & ')})`;
         confirmUnmaskedData = await confirmUnmaskedClone({ sourceLabel, targetSummary });
         if (!confirmUnmaskedData) {
           els.pipeWizSubmit.disabled = false;
@@ -1473,6 +1555,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           sourceSystemId: Number(els.pwProdSource.value),
           prodSystemId: Number(els.pwProdSource.value),
           name: els.pwFromProdName.value.trim(),
+          targetEnvironments,
           cloneMode,
           confirmUnmaskedData,
           selectedUserIds,
@@ -1529,6 +1612,32 @@ els.pkgCreateCloseX?.addEventListener('click', () => els.pkgCreateDialog?.close(
 els.pipelinesList?.addEventListener('click', async (e) => {
   if (e.target.closest('button[data-open-pipe-wizard]')) {
     openPipelineWizard({ mode: 'from_prod' });
+    return;
+  }
+  const createStageBtn = e.target.closest('button[data-pipe-create-stage]');
+  if (createStageBtn && els.cloneDialog) {
+    const targetEnv = createStageBtn.dataset.pipeCreateStage;
+    const pipeId = createStageBtn.dataset.pipeId;
+    const pipeName = createStageBtn.dataset.pipeName || '';
+    const srcId = Number(createStageBtn.dataset.sourceId);
+    const sys = allSystems.find((s) => Number(s.id) === srcId);
+    if (sys) {
+      els.cloneSourceId.value = String(sys.id);
+      const clonePipeInput = document.getElementById('sys-clone-pipeline-id');
+      if (clonePipeInput) clonePipeInput.value = String(pipeId || '');
+      els.cloneSourceInfo.textContent = `Creating ${targetEnv.toUpperCase()} stage for pipeline "${pipeName}" from ${sys.name} (${(sys.environment || 'test').toUpperCase()})`;
+      els.cloneEnv.value = targetEnv;
+      els.cloneMode.value = targetEnv === 'prod' ? 'structure_only' : 'deidentified';
+      els.cloneName.value = targetEnv === 'prod' ? `${pipeName} (PROD)` : `${pipeName} (${targetEnv.toUpperCase()})`;
+      const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
+      if (cloneDisableCb) cloneDisableCb.checked = false;
+      loadMigrationUsersChecklist(
+        sys.id,
+        document.getElementById('sys-clone-users-list'),
+        syncClonePasswordFieldVisibility
+      );
+      els.cloneDialog.showModal();
+    }
     return;
   }
   const pkgDevBtn = e.target.closest('button[data-pipe-package-dev]');

@@ -439,6 +439,23 @@
               <input id="pw-from-prod-name" type="text" maxlength="68" placeholder="e.g. Acme Pty Ltd" />
             </div>
             <div class="field">
+              <label>Stages to Create Now</label>
+              <div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: center;">
+                <label class="toggle-inline" id="pw-stage-dev-wrap">
+                  <input type="checkbox" id="pw-stage-dev" value="dev" />
+                  <span>Create <strong>DEV</strong></span>
+                </label>
+                <label class="toggle-inline" id="pw-stage-test-wrap">
+                  <input type="checkbox" id="pw-stage-test" value="test" checked />
+                  <span>Create <strong>TEST</strong></span>
+                </label>
+                <label class="toggle-inline" id="pw-stage-prod-wrap">
+                  <input type="checkbox" id="pw-stage-prod" value="prod" />
+                  <span>Create <strong>PROD</strong> now <em>(or defer until TEST is verified)</em></span>
+                </label>
+              </div>
+            </div>
+            <div class="field">
               <label for="pw-clone-mode" id="pw-clone-mode-label">How should the new environments be seeded?</label>
               <select id="pw-clone-mode">
                 <option value="deidentified">De-Identified Data Clones (scrubs PII &amp; strips receipts, keeps balanced entries)</option>
@@ -566,6 +583,12 @@
               </div>
             </div>
 
+            <div class="field" style="margin-bottom: 12px;">
+              <label class="toggle-inline">
+                <input type="checkbox" id="pw-scratch-create-prod" />
+                <span>Also create <strong>Production (PROD)</strong> now <em>(leave unchecked to build &amp; test in DEV &amp; TEST first)</em></span>
+              </label>
+            </div>
             <!-- Break-Glass Administrator: Account & Role -->
             <div class="system-access-box">
               <div style="font-weight: 600; font-size: 13.5px; margin-bottom: 8px;">
@@ -584,13 +607,13 @@
                 </div>
               </div>
               <div class="form-row" style="margin-bottom: 0;">
-                <div class="field field-grow">
+                <div class="field field-grow hidden" id="pw-scratch-prod-pass-wrap">
                   <label for="pw-scratch-prod-pass">PROD Admin Duty Password (min 8 chars)</label>
-                  <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Unique PROD Admin Duty password" required />
+                  <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Unique PROD Admin Duty password" />
                 </div>
                 <div class="field field-grow">
                   <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars)</label>
-                  <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Separate DEV/TEST password" required />
+                  <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Admin Duty password for DEV &amp; TEST" required />
                 </div>
               </div>
               <span class="field-hint" style="margin-top: 6px; display: block;">
@@ -677,6 +700,7 @@
         </div>
         <div class="modal-body">
           <input type="hidden" id="sys-clone-source-id" />
+          <input type="hidden" id="sys-clone-pipeline-id" />
           <p class="muted" id="sys-clone-source-info" style="margin-top: 0;"></p>
           <div class="field">
             <label for="sys-clone-name">New Cloned System Name</label>
