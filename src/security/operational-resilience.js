@@ -2,10 +2,7 @@ const SENSITIVE_KEY_RE =
   /(pass(word|phrase)?|secret|token|cookie|authorization|api[_-]?key|hmac|private[_-]?key)/i;
 
 export function redactSensitiveFields(value, seen = new WeakSet()) {
-  if (value === null || value === undefined) {
-    return value;
-  }
-  if (typeof value !== 'object') {
+  if (value === null || value === undefined || typeof value !== 'object') {
     return value;
   }
   if (seen.has(value)) {
@@ -19,11 +16,7 @@ export function redactSensitiveFields(value, seen = new WeakSet()) {
 
   const out = {};
   for (const [key, val] of Object.entries(value)) {
-    if (SENSITIVE_KEY_RE.test(key)) {
-      out[key] = '[REDACTED]';
-    } else {
-      out[key] = redactSensitiveFields(val, seen);
-    }
+    out[key] = SENSITIVE_KEY_RE.test(key) ? '[REDACTED]' : redactSensitiveFields(val, seen);
   }
   return out;
 }

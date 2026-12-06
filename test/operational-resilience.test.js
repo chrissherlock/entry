@@ -33,7 +33,7 @@ test('Phase 12: validateRuntimeConfig accepts safe defaults and rejects unsafe p
   assert.ok(badProd.warnings.some((w) => /ENTRY_TRUST_PROXY/i.test(w)));
 });
 
-test('Phase 12: redactSensitiveFields strips secrets recursively and handles circular references', () => {
+test('Phase 12: redactSensitiveFields strips secrets recursively and guards circular references', () => {
   const payload = {
     username: 'admin',
     password: 'super-secret-password',
@@ -95,7 +95,6 @@ test('Phase 12: evaluateReadiness and createGracefulShutdown coordinate DB and H
     assert.equal(first.ok, true);
     assert.equal(second.ok, true);
 
-    // After DB is closed, readiness probe reports degraded
     const afterClose = evaluateReadiness({ db });
     assert.equal(afterClose.ok, false);
     assert.equal(afterClose.checks.database, 'unavailable');
