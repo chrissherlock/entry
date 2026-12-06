@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VISION_SOURCE_PATH = path.resolve(__dirname, 'ocr-vision.swift');
-const DEFAULT_CACHE_DIR = path.resolve(__dirname, '..', 'data', '.cache');
+const DEFAULT_CACHE_DIR = path.resolve(__dirname, '..', '..', 'data', '.cache');
 
 let visionCompilePromise = null;
 let visionDisabledReason = null;

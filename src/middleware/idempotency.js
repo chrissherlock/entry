@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { utcNowIso } from '../db.js';
+import { utcNowIso } from '../models/db.js';
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const EXCLUDED_PATHS = new Set(['/auth/login', '/auth/logout']);

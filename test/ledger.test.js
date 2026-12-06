@@ -8,37 +8,37 @@ import {
   createDatabase,
   formatLocalTimestampWithOffset,
   OPENING_EQUITY_CODE,
-} from '../src/db.js';
-import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/ledger.js';
-import { createAuth, hashPassword, verifyPassword } from '../src/auth.js';
-import { createAuditLog } from '../src/audit.js';
+} from '../src/models/db.js';
+import { createLedger, LedgerError, parseAmountToCents, validateDate } from '../src/models/ledger.js';
+import { createAuth, hashPassword, verifyPassword } from '../src/models/auth.js';
+import { createAuditLog } from '../src/models/audit.js';
 import { createApp } from '../src/app.js';
-import { createReports } from '../src/reports.js';
-import { createReconciliation, parseBankStatement } from '../src/reconciliation.js';
-import { createBudgets } from '../src/budgets.js';
-import { createRecurring } from '../src/recurring.js';
-import { createPeriods } from '../src/periods.js';
-import { createAssets } from '../src/assets.js';
-import { createPayables } from '../src/payables.js';
-import { createReceivables } from '../src/receivables.js';
-import { createEnterprise, detectSodWarnings } from '../src/enterprise.js';
-import { calculateTaxBreakdown, createTaxEngine } from '../src/tax.js';
-import { createTutorial } from '../src/tutorial.js';
+import { createReports } from '../src/models/reports.js';
+import { createReconciliation, parseBankStatement } from '../src/models/reconciliation.js';
+import { createBudgets } from '../src/models/budgets.js';
+import { createRecurring } from '../src/models/recurring.js';
+import { createPeriods } from '../src/models/periods.js';
+import { createAssets } from '../src/models/assets.js';
+import { createPayables } from '../src/models/payables.js';
+import { createReceivables } from '../src/models/receivables.js';
+import { createEnterprise, detectSodWarnings } from '../src/models/enterprise.js';
+import { calculateTaxBreakdown, createTaxEngine } from '../src/models/tax.js';
+import { createTutorial } from '../src/models/tutorial.js';
 import {
   parseTutorialDsl,
   serializeTutorialDsl,
   TutorialDslError,
-} from '../src/tutorial-dsl.js';
+} from '../src/models/tutorial-dsl.js';
 import {
   listAvailableTutorials,
   MAZO_ACCOUNTS,
   MAZO_QUIZZES,
   MAZO_STEPS,
-} from '../src/tutorial-mazo.js';
-import { createCatalog } from '../src/catalog.js';
-import { openOrMigrateCatalog } from '../src/migrate-to-catalog.js';
-import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/ocr.js';
-import { parseReceiptOcr } from '../src/receipt-parser.js';
+} from '../src/models/tutorial-mazo.js';
+import { createCatalog } from '../src/models/catalog.js';
+import { openOrMigrateCatalog } from '../src/models/migrate-to-catalog.js';
+import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/models/ocr.js';
+import { parseReceiptOcr } from '../src/models/receipt-parser.js';
 import {
   formatDateInZone,
   localDateToUtcIso,
@@ -6652,7 +6652,7 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
 });
 
 test('Multi-tutorial discovery includes both Mazo Resells and Personal Finances (Year 1) with valid balanced entries', async () => {
-  const { listAvailableTutorials } = await import('../src/tutorial-mazo.js');
+  const { listAvailableTutorials } = await import('../src/models/tutorial-mazo.js');
   const tutorials = listAvailableTutorials();
   const ids = tutorials.map((t) => t.id);
   assert.ok(ids.includes('mazo_resells_y1'));

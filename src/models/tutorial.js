@@ -1,6 +1,6 @@
 import { defaultNormalBalanceForType, utcNowIso } from './db.js';
 import { LedgerError, parseAmountToCents } from './ledger.js';
-import { COUNTRY_PRESETS } from '../public/regional.js';
+import { COUNTRY_PRESETS } from '../../public/regional.js';
 import {
   getTutorialCurriculumById,
   MAZO_ACCOUNTS,

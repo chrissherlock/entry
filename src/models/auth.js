@@ -10,7 +10,7 @@ import {
   PERMISSIONS,
   PREDEFINED_ROLES,
 } from './permissions.js';
-import { COUNTRY_PRESETS, DATE_FORMATS, TIME_FORMATS } from '../public/regional.js';
+import { COUNTRY_PRESETS, DATE_FORMATS, TIME_FORMATS } from '../../public/regional.js';
 
 export { hashPassword, verifyPassword, PERMISSIONS, PREDEFINED_ROLES };
 export const SESSION_COOKIE_NAME = 'entry_session';

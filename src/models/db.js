@@ -7,8 +7,8 @@ import { hashPassword, verifyPassword } from './password.js';
 import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from './permissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
-export const DEFAULT_ATTACHMENTS_DIR = path.resolve(__dirname, '..', 'data', 'attachments');
+export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
+export const DEFAULT_ATTACHMENTS_DIR = path.resolve(__dirname, '..', '..', 'data', 'attachments');
 
 export const OPENING_EQUITY_CODE = '3900';
 export const RETAINED_EARNINGS_CODE = '3200';

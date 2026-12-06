@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { createApiV1Router } from './routes/index.js';
+import { createApiV1Router } from './controllers/index.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
 import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
@@ -13,30 +13,30 @@ import {
   ACCOUNT_SUBTYPES_BY_TYPE,
   CASH_FLOW_BUCKETS,
   DEFAULT_ACCOUNTS,
-} from './db.js';
+} from './models/db.js';
 import {
   detectAttachmentMimeType,
   LedgerError,
   MAX_ATTACHMENT_BYTES,
-} from './ledger.js';
+} from './models/ledger.js';
 import {
   parseAndValidateLogoDataUrl,
   parseCookies,
   PERMISSIONS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
-} from './auth.js';
-import { actorHasPermission } from './permissions.js';
-import { extractTextFromReceiptBuffer } from './ocr.js';
-import { parseReceiptOcr } from './receipt-parser.js';
-import { buildSystemContext } from './catalog.js';
+} from './models/auth.js';
+import { actorHasPermission } from './models/permissions.js';
+import { extractTextFromReceiptBuffer } from './models/ocr.js';
+import { parseReceiptOcr } from './models/receipt-parser.js';
+import { buildSystemContext } from './models/catalog.js';
 import {
   getTutorialCurriculumById,
   listAvailableTutorials,
   MAZO_ACCOUNTS,
   MAZO_FISCAL_YEAR_END,
   MAZO_FISCAL_YEAR_START,
-} from './tutorial-mazo.js';
+} from './models/tutorial-mazo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');

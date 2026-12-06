@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/db.js';
+import { createDatabase } from '../src/models/db.js';
 import { createApp } from '../src/app.js';
-import { validatePasswordPolicy } from '../src/auth/password-policy.js';
+import { validatePasswordPolicy } from '../src/models/auth/password-policy.js';
 
 function createTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p9-'));

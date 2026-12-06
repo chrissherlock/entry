@@ -42,7 +42,7 @@ import { createEnterprise } from './enterprise.js';
 import { createTaxEngine } from './tax.js';
 import { createTutorial } from './tutorial.js';
 import { deidentifySystemDatabase } from './deidentify.js';
-import { assertSafeZipEntry, resolveSafePath } from './security/file-hardening.js';
+import { assertSafeZipEntry, resolveSafePath } from '../security/file-hardening.js';
 import {
   applyConfigPackage,
   computePackageIntegrity,
@@ -62,7 +62,7 @@ export function normalizeEnvironment(env) {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', 'data');
+export const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', '..', 'data');
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);

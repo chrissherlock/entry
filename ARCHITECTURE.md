@@ -7,9 +7,9 @@ Entry is an API-first, double-entry bookkeeping and accounting application built
 | Layer | Responsibility | Key Paths |
 |---|---|---|
 | **HTTP & Middleware** | Proxy hygiene, security headers, rate limiting, auth/token resolution, idempotency | `src/app.js`, `src/middleware/` |
-| **Domain Routers** | RESTful `/api/v1/` endpoints grouped by accounting domain | `src/routes/*.js` |
-| **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/ledger.js`, `src/auth.js`, `src/rbac.js`, `src/tokens.js` |
-| **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/db.js`, `src/catalog.js` |
+| **Domain Routers** | RESTful `/api/v1/` endpoints grouped by accounting domain | `src/controllers/*.js` |
+| **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/models/ledger.js`, `src/models/auth.js`, `src/rbac.js`, `src/tokens.js` |
+| **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/models/db.js`, `src/models/catalog.js` |
 | **Frontend UI** | Accessible (WCAG 2.2 AAA) SPA, API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |
 | **Tests** | Native `node:test` integration, accounting invariant, and hardening suites | `test/*.test.js` |
 
@@ -32,7 +32,7 @@ Requests to `/api/v1/` pass through the middleware stack in strict order:
 3. **Sliding-Window Rate Limiting (`src/middleware/rate-limit.js`):** Enforces tiered limits for authentication routes, `/api/v1` reads, and `/api/v1` writes, emitting `RateLimit-*` and `Retry-After` headers.
 4. **Authentication & Context Resolution:** Accepts either an HTTP-only session cookie (with `X-Requested-With` CSRF protection) or an `Authorization: Bearer <token>` service token verified with `crypto.timingSafeEqual`.
 5. **Idempotency (`src/middleware/idempotency.js`):** Implements `draft-ietf-httpapi-idempotency-key-header` for mutating requests. Replays identical `(actor, method, path, key, bodyHash)` requests with `Idempotent-Replayed: true`, rejects payload mismatches with `422`, rejects malformed/overlong keys with `400`, and never caches `5xx` responses.
-6. **Domain Routers (`src/routes/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `accounts`, `budgets`, `periods`, `reconciliations`, `tax`, `tokens`, `auth`, etc.).
+6. **Domain Routers (`src/controllers/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `accounts`, `budgets`, `periods`, `reconciliations`, `tax`, `tokens`, `auth`, etc.).
 
 ## 4. API-First Response Contract
 

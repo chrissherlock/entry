@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/db.js';
-import { createLedger } from '../src/ledger.js';
+import { createDatabase } from '../src/models/db.js';
+import { createLedger } from '../src/models/ledger.js';
 import {
   assertBalancedLines,
   assertImmutableEntryMutationAllowed,

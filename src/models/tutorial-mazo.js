@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { loadTutorialFile, loadTutorialsDirectory } from './tutorial-dsl.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const TUTORIALS_DIR = path.resolve(__dirname, '..', 'tutorials');
+export const TUTORIALS_DIR = path.resolve(__dirname, '..', '..', 'tutorials');
 export const MAZO_TUTORIAL_FILE = path.join(TUTORIALS_DIR, 'mazo-resells-y1.tutorial');
 
 export const MAZO_CURRICULUM = loadTutorialFile(MAZO_TUTORIAL_FILE);
