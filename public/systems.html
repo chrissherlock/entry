@@ -445,8 +445,9 @@
               </select>
             </div>
             <div class="field">
-              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Admin Password for Newly Created Environments (min 8 chars)</label>
-              <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Initial System Admin (Admin Duty) Password (min 8 chars)</label>
+              <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="At least 8 characters" />
+              <span class="field-hint" id="pw-sandbox-pass-hint"></span>
             </div>
           </div>
 
@@ -481,17 +482,20 @@
             </div>
             <div class="form-row">
               <div class="field field-grow">
-                <label for="pw-scratch-admin-user">Master Admin Username</label>
+                <label for="pw-scratch-admin-user">Initial System Admin Username (Admin Duty)</label>
                 <input id="pw-scratch-admin-user" type="text" maxlength="80" value="admin" />
               </div>
               <div class="field field-grow">
-                <label for="pw-scratch-prod-pass">Production Admin Password (min 8 chars)</label>
-                <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Strong live password" />
+                <label for="pw-scratch-prod-pass">PROD Admin Duty Password (min 8 chars)</label>
+                <input id="pw-scratch-prod-pass" type="password" minlength="8" maxlength="128" placeholder="Strong live Admin Duty password" />
               </div>
             </div>
             <div class="field">
-              <label for="pw-scratch-sandbox-pass">Shared Sandbox Password for DEV &amp; TEST (min 8 chars)</label>
+              <label for="pw-scratch-sandbox-pass">DEV &amp; TEST Admin Duty Password (min 8 chars)</label>
               <input id="pw-scratch-sandbox-pass" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+              <span class="field-hint">
+                Each new database starts with this Admin-Duty-only Super Administrator account. Sign in under <strong>Admin Duty</strong> to add Operational users (e.g. Business Owner, Accountant).
+              </span>
             </div>
           </div>
 

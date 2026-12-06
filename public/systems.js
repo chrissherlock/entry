@@ -1103,6 +1103,7 @@ function syncFromExistingPipelineLabels() {
   const descEl = document.getElementById('pw-from-existing-desc');
   const cloneLabelEl = document.getElementById('pw-clone-mode-label');
   const passLabelEl = document.getElementById('pw-sandbox-pass-label');
+  const passHintEl = document.getElementById('pw-sandbox-pass-hint');
 
   if (descEl) {
     descEl.innerHTML = chosen
@@ -1112,11 +1113,31 @@ function syncFromExistingPipelineLabels() {
   if (cloneLabelEl) {
     cloneLabelEl.textContent = `How should ${missing[0]} & ${missing[1]} be seeded?`;
   }
-  if (passLabelEl) {
-    passLabelEl.textContent = `Admin Password for ${missing[0]} & ${missing[1]} (min 8 chars)`;
-  }
   if (els.pwCloneMode && !els.pwCloneMode.dataset.userTouched) {
     els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
+  }
+  const cloneMode = els.pwCloneMode?.value || 'deidentified';
+  const createsProd = missing.includes('PROD');
+  if (passLabelEl) {
+    passLabelEl.textContent =
+      cloneMode === 'structure_only'
+        ? `Initial System Admin (Admin Duty) Password for ${missing[0]} & ${missing[1]} (min 8 chars)`
+        : `Replacement Sign-In Password for Cloned Users in ${missing[0]} & ${missing[1]} (min 8 chars)`;
+  }
+  if (passHintEl) {
+    passHintEl.innerHTML =
+      cloneMode === 'structure_only'
+        ? `Creates an Admin-Duty-only <code>admin</code> account inside ${missing[0]} &amp; ${missing[1]}. Sign in under <strong>Admin Duty</strong> to add Operational users.`
+        : `Copies existing user accounts from <strong>${escapeHtml(chosen?.name || 'source')}</strong> into ${missing[0]} &amp; ${missing[1]} and resets their passwords to this value.`;
+  }
+  if (els.pwSandboxPass) {
+    if (createsProd) {
+      if (els.pwSandboxPass.value === 'dev-sandbox-pass') els.pwSandboxPass.value = '';
+      els.pwSandboxPass.placeholder = 'Enter a strong password (min 8 chars)';
+    } else {
+      if (!els.pwSandboxPass.value) els.pwSandboxPass.value = 'dev-sandbox-pass';
+      els.pwSandboxPass.placeholder = 'Sandbox password (min 8 chars)';
+    }
   }
   if (els.pipeWizSubmit && activePipeWizMode === 'from_prod') {
     els.pipeWizSubmit.textContent = `Create ${missing[0]} & ${missing[1]} & Link Pipeline`;
@@ -1179,6 +1200,7 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
 
 els.pwCloneMode?.addEventListener('change', () => {
   els.pwCloneMode.dataset.userTouched = '1';
+  syncFromExistingPipelineLabels();
 });
 
 els.pwProdSource?.addEventListener('change', () => {
