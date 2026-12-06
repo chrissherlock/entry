@@ -1205,9 +1205,35 @@ function syncFromExistingPipelineLabels() {
   const passHintEl = document.getElementById('pw-sandbox-pass-hint');
 
   if (descEl) {
-    descEl.innerHTML = chosen
-      ? `Starting from your <strong>${env.toUpperCase()}</strong> system (<strong>${escapeHtml(chosen.name)}</strong>) — Entry will automatically create linked <strong>${missing[0]}</strong> and <strong>${missing[1]}</strong> databases and wire all three into one governed pipeline.`
-      : 'Pick your starting system (DEV, TEST, or PROD) — Entry will automatically create the other two environments and wire all three into one governed pipeline.';
+    if (!chosen) {
+      descEl.innerHTML =
+        '<div class="offset-row"><span class="muted">Select a starting system (DEV, TEST, or PROD) to preview the 3 linked stages.</span></div>';
+    } else {
+      const rawBase =
+        (els.pwFromProdName?.value || '').trim() ||
+        chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() ||
+        chosen.name;
+      const stages = [
+        { key: 'dev', label: 'DEV' },
+        { key: 'test', label: 'TEST' },
+        { key: 'prod', label: 'PROD' },
+      ];
+      descEl.innerHTML = stages
+        .map((st, idx) => {
+          const isExisting = st.key === env;
+          const stageName = isExisting ? chosen.name : `${rawBase} (${st.label})`;
+          const statusHtml = isExisting
+            ? '<span class="badge badge-income">existing &mdash; kept as-is</span>'
+            : '<span class="badge badge-asset">will be created</span>';
+          return `
+            <div class="offset-row" ${idx > 0 ? 'style="margin-top: 6px;"' : ''}>
+              <span><span class="env-pill env-${st.key}" style="margin-right: 6px;">${st.label}</span><strong>${escapeHtml(stageName)}</strong></span>
+              ${statusHtml}
+            </div>
+          `;
+        })
+        .join('');
+    }
   }
   if (cloneLabelEl) {
     cloneLabelEl.textContent = `How should ${missing[0]} & ${missing[1]} be seeded?`;
@@ -1332,6 +1358,7 @@ document.getElementById('pw-users-list')?.addEventListener('change', syncFromExi
 document.getElementById('pw-user-pw-mode')?.addEventListener('change', syncFromExistingPipelineLabels);
 document.getElementById('pw-disable-until-confirmed')?.addEventListener('change', syncFromExistingPipelineLabels);
 
+els.pwFromProdName?.addEventListener('input', syncFromExistingPipelineLabels);
 els.pwCloneMode?.addEventListener('change', () => {
   els.pwCloneMode.dataset.userTouched = '1';
   syncFromExistingPipelineLabels();

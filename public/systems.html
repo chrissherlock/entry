@@ -425,9 +425,11 @@
 
           <!-- Mode 1: Auto-create missing environments from existing DEV, TEST, or PROD system -->
           <div id="pipe-wiz-from-prod">
-            <p class="muted" id="pw-from-existing-desc" style="margin-top: 0;">
-              Pick your starting system (DEV, TEST, or PROD) — Entry will automatically create the other two environments and wire all three into one governed pipeline.
-            </p>
+            <div id="pw-from-existing-desc" class="offset-box" style="margin-bottom: 14px;" aria-live="polite">
+              <div class="offset-row">
+                <span class="muted">Select a starting system to preview the 3 linked stages.</span>
+              </div>
+            </div>
             <div class="field">
               <label for="pw-prod-source" id="pw-source-label">Starting System (DEV, TEST, or PROD)</label>
               <select id="pw-prod-source"></select>
