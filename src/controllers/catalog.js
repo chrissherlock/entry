@@ -21,7 +21,6 @@ export function createCatalogRouter(deps) {
     MAZO_FISCAL_YEAR_END,
   } = deps;
   const router = express.Router();
-
   router.get('/catalog/defaults', requireCatalogAuth, (_req, res) => {
     res.json({
       defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({

@@ -61,6 +61,37 @@
           </button>
         </nav>
 
+        <!-- MANDATORY PASSWORD RESET SCREEN -->
+        <section id="forced-password-reset-screen" class="panel hidden" aria-live="polite">
+          <div class="card" style="max-width: 680px; margin: 12px auto;">
+            <div class="card-header">
+              <div>
+                <h2>Mandatory Catalog Password Reset</h2>
+                <p class="subtitle">
+                  You are signed in with a default catalog password. Set a new password (8–128 characters) to unlock the catalog.
+                </p>
+              </div>
+            </div>
+            <form id="forced-cat-password-form" novalidate>
+              <div class="field" style="margin-bottom: 14px;">
+                <label for="forced-cat-cur-pass">Current Password</label>
+                <input id="forced-cat-cur-pass" type="password" autocomplete="current-password" required />
+              </div>
+              <div class="field" style="margin-bottom: 14px;">
+                <label for="forced-cat-new-pass">New Password (min 8 chars)</label>
+                <input id="forced-cat-new-pass" type="password" autocomplete="new-password" required />
+              </div>
+              <div class="field" style="margin-bottom: 18px;">
+                <label for="forced-cat-confirm-pass">Confirm New Password</label>
+                <input id="forced-cat-confirm-pass" type="password" autocomplete="new-password" required />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Set New Password &amp; Continue</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
         <!-- TAB 1: Bookkeeping Systems -->
         <section id="panel-cat-systems" class="panel" role="tabpanel">
           <div class="card">

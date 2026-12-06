@@ -104,6 +104,11 @@ const els = {
   confirmPass: document.getElementById('cat-confirm-pass'),
   // Defaults tab
   defaultsForm: document.getElementById('cat-defaults-form'),
+  forcedResetScreen: document.getElementById('forced-password-reset-screen'),
+  forcedPasswordForm: document.getElementById('forced-cat-password-form'),
+  forcedCurPass: document.getElementById('forced-cat-cur-pass'),
+  forcedNewPass: document.getElementById('forced-cat-new-pass'),
+  forcedConfirmPass: document.getElementById('forced-cat-confirm-pass'),
   country: document.getElementById('cat-country'),
   timezone: document.getElementById('cat-timezone'),
   locale: document.getElementById('cat-locale'),
@@ -651,6 +656,10 @@ els.passwordForm?.addEventListener('submit', async (e) => {
       }),
     });
     els.passwordForm.reset();
+    if (catalogUser) {
+      catalogUser.hasDefaultPassword = false;
+    }
+    revealPasswordResetScreen();
     showFeedback('Catalog Administrator password updated.', 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
@@ -1323,6 +1332,67 @@ els.diffPromoteBtn?.addEventListener('click', async () => {
   }
 });
 
+
+
+function toggleCatalogWorkspaceLock(isLocked) {
+  const tabBar = document.querySelector('[aria-label="Catalog Administration Sections"]');
+  if (tabBar) {
+    tabBar.classList.toggle('hidden', isLocked);
+  }
+  for (const key of Object.keys(els.panels || {})) {
+    const panel = els.panels[key];
+    if (panel) {
+      panel.classList.toggle('hidden', isLocked || key !== 'systems');
+    }
+  }
+  if (els.forcedResetScreen) {
+    els.forcedResetScreen.classList.toggle('hidden', !isLocked);
+  }
+  if (isLocked) {
+    els.forcedCurPass?.focus();
+  }
+}
+
+async function hydrateCatalogWorkspace(me) {
+  toggleCatalogWorkspaceLock(false);
+  const data = await api('/api/v1/catalog/systems');
+  allSystems = data.systems || [];
+  allPipelines = data.pipelines || [];
+  allPackages = data.changePackages || [];
+  allPromotions = data.promotionHistory || [];
+  allAdmins = data.admins || [];
+  catalogSettings = data.settings || me.systemSettings;
+
+  renderSystemsTable();
+  renderPipelinesPanel();
+  renderAdminsTable();
+  populateDefaultsForm();
+}
+
+els.forcedPasswordForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (els.forcedNewPass.value !== els.forcedConfirmPass.value) {
+    showFeedback('New password and confirmation do not match.', 'err');
+    return;
+  }
+  try {
+    const res = await api('/api/v1/catalog/me/password', {
+      method: 'POST',
+      skipAuthRedirect: true,
+      body: JSON.stringify({
+        currentPassword: els.forcedCurPass.value,
+        newPassword: els.forcedNewPass.value,
+      }),
+    });
+    els.forcedPasswordForm.reset();
+    catalogUser = res?.user ? { ...catalogUser, ...res.user, hasDefaultPassword: false } : { ...catalogUser, hasDefaultPassword: false };
+    showFeedback('Catalog Administrator password updated.', 'ok');
+    await hydrateCatalogWorkspace({ authenticated: true, mode: 'catalog', user: catalogUser, systemSettings: catalogSettings });
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
 async function bootstrap() {
   try {
     const me = await api('/api/v1/auth/me');
@@ -1332,19 +1402,12 @@ async function bootstrap() {
     }
     catalogUser = me.user;
     els.userName.textContent = catalogUser.displayName || catalogUser.username;
-
-    const data = await api('/api/v1/catalog/systems');
-    allSystems = data.systems || [];
-    allPipelines = data.pipelines || [];
-    allPackages = data.changePackages || [];
-    allPromotions = data.promotionHistory || [];
-    allAdmins = data.admins || [];
-    catalogSettings = data.settings || me.systemSettings;
-
-    renderSystemsTable();
-    renderPipelinesPanel();
-    renderAdminsTable();
-    populateDefaultsForm();
+    if (catalogUser.hasDefaultPassword) {
+      toggleCatalogWorkspaceLock(true);
+      els.pageView.classList.remove('hidden');
+      return;
+    }
+    await hydrateCatalogWorkspace(me);
     els.pageView.classList.remove('hidden');
   } catch (err) {
     showFeedback(err.message, 'err');
