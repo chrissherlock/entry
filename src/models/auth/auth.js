@@ -2006,7 +2006,9 @@ export function createAuth(db) {
     let otherSessionsRevoked = 0;
 
     const nextHash = hashPassword(newPassword);
-    db.exec('BEGIN IMMEDIATE;');
+    const inOuterTx = Number(db._txDepth || 0) > 0;
+    const sp = 'sp_change_my_password';
+    db.exec(inOuterTx ? `SAVEPOINT ${sp};` : 'BEGIN IMMEDIATE;');
     try {
       if (changingAdminPw) {
         db.prepare('UPDATE users SET admin_password_hash = ?, must_change_password = 0 WHERE id = ?').run(
@@ -2024,9 +2026,9 @@ export function createAuth(db) {
           .run(id, hashToken(currentRawToken));
         otherSessionsRevoked = Number(delInfo?.changes || 0);
       }
-      db.exec('COMMIT;');
+      db.exec(inOuterTx ? `RELEASE SAVEPOINT ${sp};` : 'COMMIT;');
     } catch (err) {
-      db.exec('ROLLBACK;');
+      db.exec(inOuterTx ? `ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp};` : 'ROLLBACK;');
       throw err;
     }
 

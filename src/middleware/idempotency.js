@@ -8,7 +8,12 @@ import crypto from 'node:crypto';
 import { utcNowIso } from '../models/ledger/db.js';
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const EXCLUDED_PATHS = new Set(['/auth/login', '/auth/logout']);
+const EXCLUDED_PATHS = new Set([
+  '/auth/login',
+  '/auth/logout',
+  '/auth/register',
+  '/auth/me/password',
+]);
 const PRINTABLE_ASCII_RE = /^[\x20-\x7E]{1,255}$/;
 
 function canonicalizeValue(value) {
