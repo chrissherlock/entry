@@ -16,3 +16,11 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
 - **Allowed configuration migrations:** `DEV ↔ TEST`, `TEST ↔ PROD` (gated by explicit `Verify in TEST ✓` sign-off), and `PROD → DEV`. Direct `DEV → PROD` without TEST verification is strictly forbidden.
 - **Unmasked data cloning:** Cloning without de-identification (`full_unmasked`) must never be the default, must require an explicit confirmation modal in the UI and `confirmUnmaskedData: true` on the API, and must be permanently audited across Catalog, Source, and Target audit logs.
 - **User migration onboarding:** Migrations/clones must allow choosing which individual users to migrate, support migrating their password with a forced password change on first sign-in, and support disabling migrated users until confirmed by an existing Admin in the target system.
+
+## 4. Bug-Fix Commits & GitHub Issue Closure Hygiene
+- **One commit per bug fix (when possible):** Commit each bug fix separately rather than bundling unrelated bug fixes into a single commit, so each fix can be reviewed, traced, or reverted independently.
+- **Full explanation in commit messages:** Every bug-fix commit message must include a clear subject line and a descriptive body explaining:
+  1. **Root cause** (what was wrong and why),
+  2. **Fix** (what changed and where), and
+  3. **Verification** (tests or checks run).
+- **Human-readable issue closure comments:** When closing a GitHub issue, write a clear, human-readable closure comment explaining what was wrong, how it was fixed, and how it was verified, and explicitly reference the fixing commit SHA.
