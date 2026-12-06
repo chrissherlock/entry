@@ -907,6 +907,17 @@ select:disabled {
   white-space: nowrap;
 }
 
+.user-identity-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.user-active-system-badge:empty {
+  display: none;
+}
+
 .user-profile-link {
   display: inline-flex;
   align-items: center;

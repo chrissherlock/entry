@@ -234,12 +234,15 @@
         <div class="topbar-controls">
           <div id="period-lock-pill" class="pill pill-lock hidden" title="Accounting period lock"></div>
           <div class="user-menu">
-            <a href="/settings#my-settings" class="user-profile-link" title="Open My Settings">
-              <span id="user-name" class="user-name"></span>
-              <span id="user-duty-pill" class="badge badge-asset"></span>
-              <span id="user-tz" class="tz-pill"></span>
-              <span class="user-profile-chevron" aria-hidden="true">&#9662;</span>
-            </a>
+            <div class="user-identity-stack">
+              <a href="/settings#my-settings" class="user-profile-link" title="Open My Settings">
+                <span id="user-name" class="user-name"></span>
+                <span id="user-duty-pill" class="badge badge-asset"></span>
+                <span id="user-tz" class="tz-pill"></span>
+                <span class="user-profile-chevron" aria-hidden="true">&#9662;</span>
+              </a>
+              <span id="active-system-badge" class="tz-pill user-active-system-badge" title="Active bookkeeping system (sign out to switch systems)"></span>
+            </div>
             <a href="/erp" class="btn btn-ghost btn-sm" id="erp-portal-btn" title="Open Entry.ERP App Launcher">⊞ Entry.ERP</a>
             <a href="/manual" class="icon-btn" id="manual-btn" aria-label="User Manual &amp; Accountancy Guide" title="User Manual &amp; Accountancy Guide">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -264,7 +267,6 @@
             <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">Sign Out</button>
           </div>
           <a href="/tutorials" id="resume-tutorial-btn" class="btn btn-primary btn-sm hidden" title="Open the Interactive Tutorials library">Tutorials &rarr;</a>
-          <span id="active-system-badge" class="tz-pill" title="Active bookkeeping system (sign out to switch systems)"></span>
         </div>
       </div>
     </header>
