@@ -124,6 +124,7 @@ app.use((req, res, next) => {
   const payroll = makeCtxProxy('payroll');
   const tax = makeCtxProxy('tax');
   const fx = makeCtxProxy('fx');
+  const loanAudit = makeCtxProxy('loanAudit');
   const auth = makeCtxProxy('auth');
   const audit = makeCtxProxy('audit');
   const tutorial = makeCtxProxy('tutorial');
@@ -570,6 +571,7 @@ app.use((req, res, next) => {
     payroll,
     tax,
     fx,
+    loanAudit,
     auth,
     audit,
     tutorial,

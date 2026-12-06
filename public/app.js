@@ -16,6 +16,7 @@ import { initPayablesUI } from '/payables.js';
 import { initReceivablesUI } from '/receivables.js';
 import { initEnterpriseUI } from '/enterprise.js';
 import { calculateClientTaxBreakdown, initTaxUI } from '/tax.js';
+import { initLoanAuditUI } from '/loan-audit.js';
 import { applyTheme, initTheme } from '/theme.js';
 import { initA11y, renderEnvironmentBanner, runTutorialDemoPlayback } from '/a11y.js';
 
@@ -3687,6 +3688,15 @@ const taxUI = initTaxUI({
   },
 });
 
+const loanAuditUI = initLoanAuditUI({
+  getState: () => state,
+  api,
+  ledgerUrl,
+  hasPerm,
+  showToast,
+  escapeHtml,
+});
+
 els.txTaxCode?.addEventListener('change', updateQuickTxPreview);
 els.txPriceMode?.addEventListener('change', () => {
   els.txPriceMode.dataset.userTouched = '1';
@@ -3705,6 +3715,7 @@ async function activateOperationsSubtab(name) {
   document.getElementById('assets-dialog')?.classList.toggle('hidden', name !== 'assets');
   document.getElementById('enterprise-dialog')?.classList.toggle('hidden', name !== 'enterprise');
   document.getElementById('tax-dialog')?.classList.toggle('hidden', name !== 'tax');
+  document.getElementById('loan-audit-dialog')?.classList.toggle('hidden', name !== 'loan-audit');
 
   if (name === 'periods') {
     await openPeriodControlsDialog();
@@ -3714,6 +3725,8 @@ async function activateOperationsSubtab(name) {
     await enterpriseUI.openDialog();
   } else if (name === 'tax') {
     taxUI.openDialog();
+  } else if (name === 'loan-audit') {
+    await loanAuditUI.openDialog();
   }
 }
 

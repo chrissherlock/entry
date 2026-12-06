@@ -20,6 +20,7 @@ import { createInventoryRouter } from './inventory.js';
 import { createPayrollRouter } from './payroll.js';
 import { createTaxRouter } from './tax.js';
 import { createFxRouter } from './fx.js';
+import { createLoanAuditRouter } from './loan-audit.js';
 import { createTutorialsRouter } from './tutorials.js';
 
 export function createApiV1Router(deps) {
@@ -46,6 +47,7 @@ export function createApiV1Router(deps) {
   router.use(createPayrollRouter(deps));
   router.use(createTaxRouter(deps));
   router.use(createFxRouter(deps));
+  router.use(createLoanAuditRouter(deps));
   router.use(createTutorialsRouter(deps));
 
   return router;

@@ -2128,6 +2128,9 @@
               <button type="button" class="seg-btn" data-ops-subtab="tax" id="open-tax-btn">
                 Tax &amp; GST
               </button>
+              <button type="button" class="seg-btn" data-ops-subtab="loan-audit" id="open-loan-audit-btn">
+                Loan &amp; Offset Audit
+              </button>
             </div>
           </div>
 
@@ -2921,6 +2924,353 @@
             </div>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Loan & Offset Daily Interest Audit Sub-Panel -->
+    <div id="loan-audit-dialog" class="inline-subpanel hidden">
+      <div class="modal-head">
+        <div>
+          <h2>Home Loan &amp; Offset Daily Interest Audit</h2>
+          <p class="muted">
+            Shadow day-by-day interest verification built on top of your authoritative General Ledger. Never alters posted journal entries.
+          </p>
+        </div>
+        <div class="actions" style="margin-top: 0;">
+          <select id="la-facility-select" aria-label="Select loan facility" style="min-width: 240px;"></select>
+          <button type="button" class="btn btn-primary btn-sm" id="la-new-facility-toggle">+ New Loan Facility</button>
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="la-delete-facility-btn">Delete</button>
+        </div>
+      </div>
+
+      <!-- Create New Facility Card -->
+      <div id="la-new-facility-card" class="card hidden" style="margin-bottom: 16px;">
+        <h3 style="margin-top: 0;">Configure Home Loan Facility</h3>
+        <form id="la-new-facility-form" novalidate>
+          <div class="wizard-grid">
+            <div class="field">
+              <label for="la-name">Facility Name</label>
+              <input id="la-name" type="text" placeholder="e.g. Principal Place of Residence — Variable" required />
+            </div>
+            <div class="field">
+              <label for="la-loan-account">Loan Liability Account</label>
+              <select id="la-loan-account" required></select>
+            </div>
+            <div class="field">
+              <label for="la-interest-account">Interest Expense Account</label>
+              <select id="la-interest-account" required></select>
+            </div>
+            <div class="field">
+              <label for="la-accrual-account">Accrual Liability Account (Optional)</label>
+              <select id="la-accrual-account"></select>
+            </div>
+            <div class="field">
+              <label for="la-init-offset-account">Primary Offset Account (Optional)</label>
+              <select id="la-init-offset-account"></select>
+            </div>
+            <div class="field">
+              <label for="la-init-offset-ratio">Offset Ratio (%)</label>
+              <input id="la-init-offset-ratio" type="number" min="0" max="100" step="1" value="100" />
+            </div>
+            <div class="field">
+              <label for="la-init-rate-pct">Initial Annual Interest Rate (%)</label>
+              <input id="la-init-rate-pct" type="number" min="0" max="100" step="0.01" placeholder="e.g. 6.14" />
+            </div>
+            <div class="field">
+              <label for="la-init-rate-date">Rate Effective Date</label>
+              <input id="la-init-rate-date" type="date" />
+            </div>
+            <div class="field">
+              <label for="la-day-count-basis">Day-Count Basis</label>
+              <select id="la-day-count-basis">
+                <option value="365">365 (Fixed 365)</option>
+                <option value="actual_365_366">Actual / 365–366 (Leap-Year Aware)</option>
+                <option value="366">366 (Fixed 366)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="la-cutoff-mode">Transaction Cutoff Mode</label>
+              <select id="la-cutoff-mode">
+                <option value="same_day">Same Day</option>
+                <option value="next_business_day">Next Business Day</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="la-offset-cap-mode">Offset Cap Mode</label>
+              <select id="la-offset-cap-mode">
+                <option value="cap_at_loan">Cap at Loan ($0 Net Principal Floor)</option>
+                <option value="allow_negative_net">Allow Negative Net (Diagnostic)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="la-tolerance-cents">Variance Tolerance (Cents)</label>
+              <input id="la-tolerance-cents" type="number" min="0" max="10000" value="2" />
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary btn-sm">Create Loan Facility</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="la-cancel-new-facility">Cancel</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="la-empty-state" class="empty-state" style="padding: 28px;">
+        No loan facilities configured yet. Click <strong>+ New Loan Facility</strong> above to link your Home Loan (e.g. <code>2200</code>), Offset Account (e.g. <code>1100</code>), and Interest Rate.
+      </div>
+
+      <div id="la-workspace" class="hidden">
+        <!-- Facility Terms Pills -->
+        <div id="la-terms-meta" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;"></div>
+
+        <!-- Period Controls & Summary KPIs -->
+        <div class="card" style="margin-bottom: 16px;">
+          <div class="form-row" style="align-items: flex-end; flex-wrap: wrap;">
+            <div class="field">
+              <label for="la-range-start">Period Start</label>
+              <input id="la-range-start" type="date" />
+            </div>
+            <div class="field">
+              <label for="la-range-end">Period End</label>
+              <input id="la-range-end" type="date" />
+            </div>
+            <div class="field">
+              <button type="button" class="btn btn-primary btn-sm" id="la-compute-btn">Compute Daily Schedule</button>
+            </div>
+          </div>
+
+          <div class="review-grid" style="margin-top: 12px; margin-bottom: 0;">
+            <div class="review-item">
+              <span class="stat-label">Expected Interest Total</span>
+              <strong id="la-kpi-expected" class="money">—</strong>
+              <span id="la-kpi-expected-sub" class="muted" style="font-size: 11px;"></span>
+            </div>
+            <div class="review-item">
+              <span class="stat-label">Actual Statement Interest</span>
+              <strong id="la-kpi-actual" class="money">—</strong>
+            </div>
+            <div class="review-item">
+              <span class="stat-label">Variance &amp; Status</span>
+              <strong id="la-kpi-variance" class="money">—</strong>
+              <div><span id="la-kpi-status" class="badge badge-muted">Unreconciled</span></div>
+            </div>
+            <div class="review-item">
+              <span class="stat-label">Avg Daily Offset / Net Principal</span>
+              <strong class="money"><span id="la-kpi-avg-offset">—</span> / <span id="la-kpi-avg-net">—</span></strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- What-If Assumption Comparison -->
+        <details class="card" style="margin-bottom: 16px;">
+          <summary style="cursor: pointer; font-weight: 600;">Assumption Comparison ("What-If" Check)</summary>
+          <div class="form-row" style="margin-top: 12px; align-items: flex-end; flex-wrap: wrap;">
+            <div class="field">
+              <label for="la-wi-day-count">Day-Count Basis</label>
+              <select id="la-wi-day-count">
+                <option value="">(Facility Default)</option>
+                <option value="365">365</option>
+                <option value="366">366</option>
+                <option value="actual_365_366">Actual / 365–366</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="la-wi-cutoff">Cutoff Mode</label>
+              <select id="la-wi-cutoff">
+                <option value="">(Facility Default)</option>
+                <option value="same_day">Same Day</option>
+                <option value="next_business_day">Next Business Day</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="la-wi-cap">Offset Cap Mode</label>
+              <select id="la-wi-cap">
+                <option value="">(Facility Default)</option>
+                <option value="cap_at_loan">Cap at Loan</option>
+                <option value="allow_negative_net">Allow Negative Net</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="la-wi-ratio">Override Offset Ratio (%)</label>
+              <input id="la-wi-ratio" type="number" min="0" max="100" step="1" placeholder="Default" style="width: 110px;" />
+            </div>
+            <div class="field">
+              <button type="button" class="btn btn-primary btn-sm" id="la-wi-run-btn">Compare</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="la-wi-clear-btn">Clear</button>
+            </div>
+          </div>
+          <div id="la-wi-result" class="toast ok hidden" style="margin-top: 10px;"></div>
+        </details>
+
+        <!-- Day-by-Day Audit Grid -->
+        <div class="card" style="margin-bottom: 16px;">
+          <div class="card-header">
+            <div>
+              <h3 style="margin: 0;">Day-by-Day Interest Audit Grid</h3>
+              <p class="muted" style="margin: 2px 0 0 0;">Click <strong>Inspect</strong> on any date to view the exact formula and linked ledger journal entries.</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Grid row filter">
+              <button type="button" class="seg-btn active" data-la-filter="all">All Days in Period</button>
+              <button type="button" class="seg-btn" data-la-filter="changes">Balance or Rate Change Days</button>
+            </div>
+          </div>
+
+          <div id="la-day-drawer" class="card hidden" style="margin-bottom: 14px; background: var(--surface-muted);">
+            <div class="card-header" style="margin-bottom: 8px;">
+              <h4 style="margin: 0;">Daily Calculation Breakdown</h4>
+              <button type="button" class="btn btn-ghost btn-sm" id="la-day-drawer-close">Close</button>
+            </div>
+            <div id="la-day-drawer-body"></div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th class="num">Rate (%)</th>
+                  <th class="num">Loan Balance</th>
+                  <th class="num">Offset Balance</th>
+                  <th class="num">Qualifying Offset</th>
+                  <th class="num">Net Principal</th>
+                  <th>Daily Rate</th>
+                  <th class="num">Daily Interest</th>
+                  <th class="num">Running Total</th>
+                  <th class="num">Details</th>
+                </tr>
+              </thead>
+              <tbody id="la-grid-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Statement Reconciliation + Rate/Offset Management -->
+        <div class="wizard-grid">
+          <div class="card">
+            <h3 style="margin-top: 0;">Record &amp; Reconcile Bank Statement</h3>
+            <form id="la-stmt-form" novalidate>
+              <div class="wizard-grid">
+                <div class="field">
+                  <label for="la-stmt-start">Period Start</label>
+                  <input id="la-stmt-start" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="la-stmt-end">Period End</label>
+                  <input id="la-stmt-end" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="la-stmt-date">Statement Date</label>
+                  <input id="la-stmt-date" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="la-stmt-interest">Actual Interest Charged ($)</label>
+                  <input id="la-stmt-interest" type="number" step="0.01" min="0" required placeholder="e.g. 1785.42" />
+                </div>
+                <div class="field">
+                  <label for="la-stmt-fees">Fees Charged ($)</label>
+                  <input id="la-stmt-fees" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="la-stmt-notes">Notes</label>
+                  <input id="la-stmt-notes" type="text" placeholder="Monthly statement ref" />
+                </div>
+              </div>
+              <div class="actions">
+                <button type="submit" class="btn btn-primary btn-sm">Reconcile Statement</button>
+              </div>
+            </form>
+            <div class="table-wrap" style="margin-top: 12px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Period</th>
+                    <th class="num">Expected</th>
+                    <th class="num">Actual</th>
+                    <th class="num">Variance</th>
+                    <th>Status</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="la-stmts-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-top: 0;">Interest Rate History</h3>
+            <div class="table-wrap" style="margin-bottom: 10px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Effective Date</th>
+                    <th class="num">Rate (%)</th>
+                    <th>Type / Notes</th>
+                    <th class="num"></th>
+                  </tr>
+                </thead>
+                <tbody id="la-rates-tbody"></tbody>
+              </table>
+            </div>
+            <form id="la-rate-form" class="form-row" style="align-items: flex-end; flex-wrap: wrap;" novalidate>
+              <div class="field">
+                <label for="la-rate-date">Effective Date</label>
+                <input id="la-rate-date" type="date" required />
+              </div>
+              <div class="field">
+                <label for="la-rate-pct">Rate (%)</label>
+                <input id="la-rate-pct" type="number" step="0.01" min="0" max="100" required placeholder="6.14" style="width: 90px;" />
+              </div>
+              <div class="field">
+                <label for="la-rate-type">Type</label>
+                <select id="la-rate-type">
+                  <option value="variable">Variable</option>
+                  <option value="fixed">Fixed</option>
+                  <option value="split">Split</option>
+                </select>
+              </div>
+              <div class="field field-grow">
+                <label for="la-rate-notes">Notes</label>
+                <input id="la-rate-notes" type="text" placeholder="RBA change" />
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">+ Add Rate</button>
+            </form>
+
+            <hr style="margin: 18px 0; border: 0; border-top: 1px solid var(--border);" />
+
+            <h3 style="margin-top: 0;">Linked Offset Accounts</h3>
+            <div class="table-wrap" style="margin-bottom: 10px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th class="num">Ratio</th>
+                    <th>Active Window</th>
+                    <th class="num"></th>
+                  </tr>
+                </thead>
+                <tbody id="la-offsets-tbody"></tbody>
+              </table>
+            </div>
+            <form id="la-offset-form" class="form-row" style="align-items: flex-end; flex-wrap: wrap;" novalidate>
+              <div class="field field-grow">
+                <label for="la-offset-account">Offset Account</label>
+                <select id="la-offset-account" required></select>
+              </div>
+              <div class="field">
+                <label for="la-offset-ratio">Ratio (%)</label>
+                <input id="la-offset-ratio" type="number" min="0" max="100" value="100" style="width: 80px;" />
+              </div>
+              <div class="field">
+                <label for="la-offset-from">From</label>
+                <input id="la-offset-from" type="date" />
+              </div>
+              <div class="field">
+                <label for="la-offset-to">To</label>
+                <input id="la-offset-to" type="date" />
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">+ Link Offset</button>
+            </form>
+          </div>
+        </div>
       </div>
     </div>
         </div>
