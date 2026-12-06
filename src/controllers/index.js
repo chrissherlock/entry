@@ -3,6 +3,9 @@
  * router instance alongside the `/meta` health/version endpoint.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createAuthRouter } from './auth.js';
 import { createTokensRouter } from './tokens.js';
 import { createCatalogRouter } from './catalog.js';
@@ -25,11 +28,20 @@ import { createNovatedLeaseRouter } from './novated-lease.js';
 import { createTutorialsRouter } from './tutorials.js';
 import { createAccountingCommandsRouter } from './accounting-commands.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const OPENAPI_V1_PATH = path.resolve(__dirname, '..', '..', 'docs', 'openapi', 'v1.json');
+
 export function createApiV1Router(deps) {
   const router = deps.express.Router();
 
   router.get('/meta', (_req, res) => {
     res.json({ apiVersion: '1', status: 'ok' });
+  });
+
+  router.get('/openapi.json', (_req, res) => {
+    const raw = fs.readFileSync(OPENAPI_V1_PATH, 'utf8');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.send(raw);
   });
 
   router.use(createAuthRouter(deps));

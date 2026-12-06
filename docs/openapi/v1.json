@@ -1,0 +1,397 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Entry Financial System of Record API",
+    "version": "1.0.0",
+    "summary": "Versioned REST API for Entry, an API-first double-entry bookkeeping and financial system of record.",
+    "description": "Entry owns the authoritative accounting domain (ledgers, journals, sub-ledgers, tax, periods, approvals, and financial statements). External business applications and first-party modules integrate exclusively through `/api/v1/*`.\n\n### Versioning & Compatibility Policy\n- `/api/v1/*` is backward-compatible for additive fields, endpoints, and event types.\n- Breaking contract changes require a new major path prefix (`/api/v2/*`) with a documented deprecation window.\n\n### Data Representations\n- **Dates:** ISO-8601 calendar date `YYYY-MM-DD` or UTC timestamp `YYYY-MM-DDTHH:mm:ss.sssZ`.\n- **Monetary Amounts:** Integer cents (`*Cents`) in responses; decimal strings (e.g. `\"150.00\"`) or integer cents in command inputs. Floating-point arithmetic is never used for balances.\n- **Identifiers:** Positive integer IDs scoped to the authenticated bookkeeping system (`system.slug`) and ledger (`ledgerId`).\n\n### Idempotency & Correlation\n- Mutating `POST` requests should include an `Idempotency-Key` header (1–255 printable ASCII chars). Matching retries return `Idempotent-Replayed: true`; payload mismatches return HTTP `422`.\n- Every request accepts an optional `X-Request-Id` header and returns `X-Request-Id` on all responses and error envelopes.",
+    "license": {
+      "name": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Entry API v1"
+    }
+  ],
+  "security": [
+    { "bearerServiceToken": [] },
+    { "sessionCookie": [] }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerServiceToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "ent_<systemSlug>_<secret>",
+        "description": "Scoped service token bound to one bookkeeping system, explicit ledger access, and least-privilege permissions."
+      },
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "entry_session",
+        "description": "HTTP-only session cookie for interactive browser clients (requires X-Requested-With header on mutating requests)."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "description": "Unique key for safe retry deduplication on POST requests."
+      },
+      "RequestId": {
+        "name": "X-Request-Id",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "description": "Caller-supplied correlation ID echoed in responses, logs, and outbox events."
+      },
+      "LedgerIdQuery": {
+        "name": "ledgerId",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1 },
+        "description": "Target ledger ID within the authenticated bookkeeping system (defaults to primary ledger 1)."
+      }
+    },
+    "schemas": {
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": ["error", "code", "requestId"],
+        "properties": {
+          "error": { "type": "string", "description": "Human-readable error message." },
+          "code": { "type": "string", "description": "Stable machine-readable error code." },
+          "requestId": { "type": "string", "description": "Correlation ID matching X-Request-Id." },
+          "errorDetails": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "requestId": { "type": "string" }
+            }
+          },
+          "validationErrors": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "required": ["id", "code", "name", "type"],
+        "properties": {
+          "id": { "type": "integer" },
+          "ledgerId": { "type": "integer" },
+          "code": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string", "enum": ["asset", "liability", "equity", "income", "expense"] },
+          "subtype": { "type": "string" },
+          "normalBalance": { "type": "string", "enum": ["debit", "credit"] },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "JournalLineInput": {
+        "type": "object",
+        "required": ["accountId"],
+        "properties": {
+          "accountId": { "type": "integer" },
+          "debit": { "type": "string", "example": "150.00" },
+          "credit": { "type": "string", "example": "0.00" },
+          "memo": { "type": "string" }
+        }
+      },
+      "AccountingCommandRequest": {
+        "type": "object",
+        "required": ["commandType", "payload"],
+        "properties": {
+          "commandType": {
+            "type": "string",
+            "enum": [
+              "invoice.issue",
+              "receipt.record",
+              "bill.record",
+              "bill.pay",
+              "inventory.event",
+              "journal.post_external",
+              "journal.reverse"
+            ]
+          },
+          "sourceSystem": { "type": "string", "maxLength": 80, "example": "shopify-pos" },
+          "externalReference": { "type": "string", "maxLength": 120, "example": "ORD-1001" },
+          "payload": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "AccountingCommandOutcome": {
+        "type": "object",
+        "required": ["commandId", "commandType", "status", "ledgerId", "postedAt"],
+        "properties": {
+          "commandId": { "type": "integer" },
+          "commandType": { "type": "string" },
+          "status": { "type": "string", "enum": ["posted"] },
+          "ledgerId": { "type": "integer" },
+          "sourceSystem": { "type": ["string", "null"] },
+          "externalReference": { "type": ["string", "null"] },
+          "resourceType": { "type": "string" },
+          "resourceId": { "type": ["integer", "null"] },
+          "journalEntryId": { "type": ["integer", "null"] },
+          "postedAt": { "type": "string", "format": "date-time" },
+          "result": { "type": "object", "additionalProperties": true }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Validation or business-rule error.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "Unauthorized": {
+        "description": "Authentication required or credentials invalid.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "Forbidden": {
+        "description": "Actor lacks required permission, duty, or entity scope.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "Conflict": {
+        "description": "Duplicate external reference or conflicting state transition.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "LockedPeriod": {
+        "description": "Target accounting period is locked or closed.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      }
+    }
+  },
+  "paths": {
+    "/meta": {
+      "get": {
+        "operationId": "getApiMeta",
+        "summary": "API version and status metadata",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "API metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["apiVersion", "status"],
+                  "properties": {
+                    "apiVersion": { "type": "string", "example": "1" },
+                    "status": { "type": "string", "example": "ok" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiSpec",
+        "summary": "Retrieve the OpenAPI 3.1 contract document",
+        "security": [],
+        "responses": {
+          "200": { "description": "OpenAPI 3.1 JSON document" }
+        }
+      }
+    },
+    "/auth/setup-status": {
+      "get": {
+        "operationId": "getSetupStatus",
+        "summary": "Check whether first-run administrator setup is required",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "First-run setup status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["setupRequired", "mode"],
+                  "properties": {
+                    "setupRequired": { "type": "boolean" },
+                    "mode": { "type": "string", "enum": ["catalog", "system"] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/setup": {
+      "post": {
+        "operationId": "completeFirstRunSetup",
+        "summary": "Complete first-run administrator setup using the one-time setup token",
+        "security": [],
+        "responses": {
+          "201": { "description": "Initial administrator created and authenticated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "summary": "List Chart of Accounts for a ledger",
+        "parameters": [{ "$ref": "#/components/parameters/LedgerIdQuery" }],
+        "responses": {
+          "200": {
+            "description": "Account list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["accounts"],
+                  "properties": {
+                    "accounts": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Account" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/accounting/commands/contracts": {
+      "get": {
+        "operationId": "listAccountingCommandContracts",
+        "summary": "List supported canonical accounting command contracts",
+        "responses": {
+          "200": { "description": "Command contract directory" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/accounting/commands": {
+      "get": {
+        "operationId": "listAccountingCommands",
+        "summary": "List executed accounting commands with source-system traceability",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "sourceSystem", "in": "query", "schema": { "type": "string" } },
+          { "name": "externalReference", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "Command execution log" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "executeAccountingCommand",
+        "summary": "Submit a canonical accounting business command",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/RequestId" },
+          { "$ref": "#/components/parameters/LedgerIdQuery" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AccountingCommandRequest" },
+              "example": {
+                "commandType": "journal.post_external",
+                "sourceSystem": "shopify-pos",
+                "externalReference": "ORD-1001",
+                "payload": {
+                  "entryDate": "2026-07-15",
+                  "description": "Daily POS settlement",
+                  "lines": [
+                    { "accountId": 1, "debit": "150.00", "credit": "0.00" },
+                    { "accountId": 10, "debit": "0.00", "credit": "150.00" }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Command validated and posted atomically",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AccountingCommandOutcome" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "423": { "$ref": "#/components/responses/LockedPeriod" }
+        }
+      }
+    },
+    "/reports/trial-balance": {
+      "get": {
+        "operationId": "getTrialBalance",
+        "summary": "Generate an as-of Trial Balance",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": { "description": "Balanced trial balance" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/reports/balance-sheet": {
+      "get": {
+        "operationId": "getBalanceSheet",
+        "summary": "Generate a classified Balance Sheet",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": { "description": "Classified balance sheet" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/reports/income-statement": {
+      "get": {
+        "operationId": "getIncomeStatement",
+        "summary": "Generate a Profit & Loss / Income Statement",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "startDate", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "endDate", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": { "description": "Income statement" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/diagnostics": {
+      "get": {
+        "operationId": "getAdminDiagnostics",
+        "summary": "Inspect sanitized runtime diagnostics and recent errors by requestId (requires audit.view)",
+        "parameters": [
+          { "name": "requestId", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 250 } }
+        ],
+        "responses": {
+          "200": { "description": "Sanitized diagnostic bundle" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    }
+  }
+}
