@@ -806,14 +806,13 @@
                     </select>
                   </div>
                   <div class="field">
-                    <label for="edit-user-password">New Operational Password</label>
-                    <input
-                      id="edit-user-password"
-                      name="password"
-                      type="password"
-                      autocomplete="new-password"
-                      placeholder="Leave blank to keep · min 8 chars"
-                    />
+                    <label>Operational Password</label>
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                      <button type="button" class="btn btn-ghost" id="edit-user-op-pw-btn">
+                        Change Operational Password&hellip;
+                      </button>
+                      <span id="edit-user-op-pw-status" class="field-hint" style="margin: 0;"></span>
+                    </div>
                   </div>
                 </div>
 
@@ -828,14 +827,13 @@
                     </select>
                   </div>
                   <div class="field">
-                    <label for="edit-user-admin-password">New Admin Password</label>
-                    <input
-                      id="edit-user-admin-password"
-                      name="adminPassword"
-                      type="password"
-                      autocomplete="new-password"
-                      placeholder="Separate 8+ char password · leave blank to keep"
-                    />
+                    <label>Admin Duty Password</label>
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                      <button type="button" class="btn btn-ghost" id="edit-user-admin-pw-btn">
+                        Change Admin Password&hellip;
+                      </button>
+                      <span id="edit-user-admin-pw-status" class="field-hint" style="margin: 0;"></span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1328,6 +1326,61 @@
         </section>
       </main>
     </div>
+
+    <dialog id="user-password-modal" class="modal" aria-labelledby="pw-modal-title">
+      <div class="modal-header">
+        <h2 id="pw-modal-title">Change Password</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="pw-modal-close-btn" aria-label="Close">&times;</button>
+      </div>
+      <form id="user-password-modal-form" novalidate>
+        <div class="modal-body">
+          <div class="offset-box" style="margin-bottom: 14px;">
+            <div class="offset-row">
+              <span class="muted">User</span>
+              <strong id="pw-modal-user">—</strong>
+            </div>
+            <div class="offset-row" style="margin-top: 6px;">
+              <span class="muted">Duty</span>
+              <span id="pw-modal-duty-badge" class="badge badge-asset">Operational Duty</span>
+            </div>
+            <div class="offset-row" style="margin-top: 6px;">
+              <span class="muted">Role</span>
+              <strong id="pw-modal-role">—</strong>
+            </div>
+          </div>
+
+          <p id="pw-modal-note" class="muted" style="font-size: 13px; margin-top: 0;"></p>
+          <div id="pw-modal-error" class="toast toast-err hidden" role="alert" style="margin-bottom: 12px;"></div>
+
+          <div class="field">
+            <label for="pw-modal-new-password">New Password</label>
+            <input
+              id="pw-modal-new-password"
+              name="newPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="At least 8 characters"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="pw-modal-confirm-password">Confirm New Password</label>
+            <input
+              id="pw-modal-confirm-password"
+              name="confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Re-enter new password"
+              required
+            />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="pw-modal-cancel-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="pw-modal-submit-btn">Save Password</button>
+        </div>
+      </form>
+    </dialog>
 
     <datalist id="title-suggestions">
       <option value="Mr"></option>

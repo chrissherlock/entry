@@ -187,10 +187,25 @@ const els = {
   editUserOrderWrap: document.getElementById('edit-user-order-wrap'),
   editUserOrder: document.getElementById('edit-user-order'),
   editUserMononym: document.getElementById('edit-user-mononym'),
-  editUserPassword: document.getElementById('edit-user-password'),
   editUserRole: document.getElementById('edit-user-role'),
+  editUserOpPwBtn: document.getElementById('edit-user-op-pw-btn'),
+  editUserOpPwStatus: document.getElementById('edit-user-op-pw-status'),
   editUserAdminRole: document.getElementById('edit-user-admin-role'),
-  editUserAdminPassword: document.getElementById('edit-user-admin-password'),
+  editUserAdminPwBtn: document.getElementById('edit-user-admin-pw-btn'),
+  editUserAdminPwStatus: document.getElementById('edit-user-admin-pw-status'),
+  pwModal: document.getElementById('user-password-modal'),
+  pwModalForm: document.getElementById('user-password-modal-form'),
+  pwModalTitle: document.getElementById('pw-modal-title'),
+  pwModalUser: document.getElementById('pw-modal-user'),
+  pwModalDutyBadge: document.getElementById('pw-modal-duty-badge'),
+  pwModalRole: document.getElementById('pw-modal-role'),
+  pwModalNote: document.getElementById('pw-modal-note'),
+  pwModalError: document.getElementById('pw-modal-error'),
+  pwModalNewPw: document.getElementById('pw-modal-new-password'),
+  pwModalConfirmPw: document.getElementById('pw-modal-confirm-password'),
+  pwModalSubmitBtn: document.getElementById('pw-modal-submit-btn'),
+  pwModalCancelBtn: document.getElementById('pw-modal-cancel-btn'),
+  pwModalCloseBtn: document.getElementById('pw-modal-close-btn'),
   editUserTimezone: document.getElementById('edit-user-timezone'),
   editUserTheme: document.getElementById('edit-user-theme'),
   editUserSystemMode: document.getElementById('edit-user-system-mode'),
@@ -1824,16 +1839,16 @@ els.usersTbody.addEventListener('click', async (e) => {
     );
     els.editUserRole.value = target.operationalRole || target.role;
     if (els.editUserAdminRole) els.editUserAdminRole.value = target.adminRole || '';
-    if (els.editUserAdminPassword) els.editUserAdminPassword.value = '';
     els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
     if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
-    els.editUserPassword.value = '';
+
+    syncEditPasswordButtons(target);
 
     const opDutyHint = document.getElementById('edit-user-op-duty-hint');
     if (opDutyHint) {
       if (target.hasOperationalDuty === false) {
         opDutyHint.textContent =
-          'This account currently has Admin Duty only. To enable Operational sign-in, select an Operational Role (e.g. Business Owner or Accountant) and set a New Operational Password.';
+          'This account currently has Admin Duty only. To enable Operational sign-in, select an Operational Role (e.g. Business Owner or Accountant) and click "Set Operational Password…".';
         opDutyHint.classList.remove('hidden');
       } else {
         opDutyHint.classList.add('hidden');
@@ -1882,10 +1897,248 @@ els.usersTbody.addEventListener('click', async (e) => {
   }
 });
 
+const ADMIN_ONLY_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);
+let pwModalContext = null;
+
+function getRoleDisplayName(roleKey) {
+  const found = roles.find((r) => r.key === roleKey);
+  return found ? found.name : roleKey || '—';
+}
+
+function getEditingTargetUser() {
+  const id = Number(els.editUserId?.value);
+  return users.find((u) => u.id === id) || null;
+}
+
+function syncEditPasswordButtons(targetOverride = null) {
+  const target = targetOverride || getEditingTargetUser();
+  if (!target) return;
+  const selectedOpRole = els.editUserRole?.value || target.operationalRole || target.role;
+  const selectedAdminRole = els.editUserAdminRole ? els.editUserAdminRole.value : (target.adminRole || '');
+
+  if (els.editUserOpPwBtn) {
+    const isAdminOnlyAccount = target.hasOperationalDuty === false;
+    const stillAdminRole = ADMIN_ONLY_ROLE_KEYS.has(selectedOpRole);
+    els.editUserOpPwBtn.disabled = isAdminOnlyAccount && stillAdminRole;
+    els.editUserOpPwBtn.textContent = isAdminOnlyAccount
+      ? 'Set Operational Password…'
+      : 'Change Operational Password…';
+    if (els.editUserOpPwStatus) {
+      if (isAdminOnlyAccount && stillAdminRole) {
+        els.editUserOpPwStatus.textContent = 'Select an Operational Role first';
+      } else if (isAdminOnlyAccount) {
+        els.editUserOpPwStatus.textContent = 'Required to enable Operational Duty';
+      } else {
+        els.editUserOpPwStatus.textContent = 'Password is set';
+      }
+    }
+  }
+
+  if (els.editUserAdminPwBtn) {
+    const hasSelectedAdminRole = Boolean(selectedAdminRole);
+    els.editUserAdminPwBtn.disabled = !hasSelectedAdminRole;
+    els.editUserAdminPwBtn.textContent = target.hasSeparateAdminPassword
+      ? 'Change Admin Password…'
+      : 'Set Admin Password…';
+    if (els.editUserAdminPwStatus) {
+      if (!hasSelectedAdminRole) {
+        els.editUserAdminPwStatus.textContent = 'No Administrative Duty selected';
+      } else if (target.hasSeparateAdminPassword) {
+        els.editUserAdminPwStatus.textContent = 'Separate Admin password is set';
+      } else {
+        els.editUserAdminPwStatus.textContent = 'Separate password required';
+      }
+    }
+  }
+}
+
+function showPwModalError(msg) {
+  if (!els.pwModalError) return;
+  if (!msg) {
+    els.pwModalError.textContent = '';
+    els.pwModalError.classList.add('hidden');
+  } else {
+    els.pwModalError.textContent = msg;
+    els.pwModalError.classList.remove('hidden');
+  }
+}
+
+function closePasswordModal() {
+  pwModalContext = null;
+  showPwModalError('');
+  els.pwModalForm?.reset();
+  if (els.pwModal?.open) {
+    els.pwModal.close();
+  }
+}
+
+function openPasswordModal({ target, duty, pendingEditPayload = null }) {
+  if (!els.pwModal || !target) return;
+  const isAdminDuty = duty === 'admin';
+  const selectedRoleKey = isAdminDuty
+    ? (els.editUserAdminRole?.value || target.adminRole || '')
+    : (els.editUserRole?.value || target.operationalRole || target.role);
+  const roleLabel = getRoleDisplayName(selectedRoleKey);
+  const displayName = target.formattedName || target.displayName || target.username;
+  const isInitialSet = isAdminDuty ? !target.hasSeparateAdminPassword : target.hasOperationalDuty === false;
+
+  pwModalContext = {
+    userId: target.id,
+    displayName,
+    username: target.username,
+    duty: isAdminDuty ? 'admin' : 'operator',
+    selectedRoleKey,
+    pendingEditPayload,
+  };
+
+  if (els.pwModalTitle) {
+    els.pwModalTitle.textContent = isAdminDuty
+      ? (isInitialSet ? 'Set Administrative Duty Password' : 'Change Administrative Duty Password')
+      : (isInitialSet ? 'Set Operational Duty Password' : 'Change Operational Duty Password');
+  }
+  if (els.pwModalUser) {
+    els.pwModalUser.textContent = `${displayName} (@${target.username})`;
+  }
+  if (els.pwModalDutyBadge) {
+    els.pwModalDutyBadge.textContent = isAdminDuty ? 'Administrative Duty' : 'Operational Duty';
+    els.pwModalDutyBadge.className = isAdminDuty ? 'badge badge-equity' : 'badge badge-asset';
+  }
+  if (els.pwModalRole) {
+    els.pwModalRole.textContent = roleLabel;
+  }
+  if (els.pwModalNote) {
+    els.pwModalNote.textContent = isAdminDuty
+      ? 'This password is used exclusively when signing in under Administrative Duty and must differ from the Operational password.'
+      : 'This password is used when signing in under Operational Duty for day-to-day bookkeeping.';
+  }
+  if (els.pwModalSubmitBtn) {
+    els.pwModalSubmitBtn.textContent = isAdminDuty ? 'Save Admin Password' : 'Save Operational Password';
+  }
+
+  showPwModalError('');
+  els.pwModalForm?.reset();
+  const minLen = Number(systemSettings?.minPasswordLength || 8);
+  if (els.pwModalNewPw) els.pwModalNewPw.placeholder = `At least ${minLen} characters`;
+  els.pwModal.showModal();
+  els.pwModalNewPw?.focus();
+}
+
+els.editUserRole?.addEventListener('change', () => syncEditPasswordButtons());
+els.editUserAdminRole?.addEventListener('change', () => syncEditPasswordButtons());
+
+els.editUserOpPwBtn?.addEventListener('click', () => {
+  const target = getEditingTargetUser();
+  if (!target) return;
+  openPasswordModal({ target, duty: 'operator' });
+});
+
+els.editUserAdminPwBtn?.addEventListener('click', () => {
+  const target = getEditingTargetUser();
+  if (!target) return;
+  openPasswordModal({ target, duty: 'admin' });
+});
+
+els.pwModalCancelBtn?.addEventListener('click', closePasswordModal);
+els.pwModalCloseBtn?.addEventListener('click', closePasswordModal);
+els.pwModal?.addEventListener('click', (e) => {
+  if (e.target === els.pwModal) closePasswordModal();
+});
+
+async function submitUserUpdatePayload(id, payload, { closeEdit = true, successMessage = '' } = {}) {
+  const data = await api(`/api/v1/users/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  users = data.users;
+  if (data.roles) {
+    roles = data.roles;
+    populateUserRoleSelects();
+    renderRolesDirectory();
+  }
+  if (data.auditLogs) auditLogs = data.auditLogs;
+  if (data.currentUser) {
+    currentUser = data.currentUser;
+    renderHeaderAndRoleAccess();
+    els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);
+    populateRegionalSelects(myRefs, currentUser);
+    updateMyRegionalPreview();
+  }
+  if (closeEdit) {
+    closeEditForm();
+  } else {
+    const refreshed = users.find((u) => u.id === id);
+    if (refreshed) syncEditPasswordButtons(refreshed);
+  }
+  if (!hasPerm('users.manage')) {
+    activateSettingsTab('my-settings');
+  } else {
+    renderUsersTable();
+    renderAuditTrail();
+  }
+  showFeedback(successMessage || `Updated "${data.user.displayName}".`, 'ok');
+  return data;
+}
+
+els.pwModalForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pwModalContext) return;
+  showPwModalError('');
+  const newPassword = els.pwModalNewPw?.value || '';
+  const confirmPassword = els.pwModalConfirmPw?.value || '';
+  const minLen = Number(systemSettings?.minPasswordLength || 8);
+
+  if (newPassword.length < minLen) {
+    showPwModalError(`Password must be at least ${minLen} characters long.`);
+    els.pwModalNewPw?.focus();
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    showPwModalError('Passwords do not match. Re-enter both fields.');
+    els.pwModalConfirmPw?.focus();
+    return;
+  }
+
+  const ctx = pwModalContext;
+  const payload = ctx.pendingEditPayload ? { ...ctx.pendingEditPayload } : {};
+  if (ctx.duty === 'admin') {
+    payload.adminPassword = newPassword;
+    if (!ctx.pendingEditPayload && ctx.selectedRoleKey) {
+      payload.adminRole = ctx.selectedRoleKey;
+    }
+  } else {
+    payload.password = newPassword;
+    if (!ctx.pendingEditPayload && ctx.selectedRoleKey) {
+      payload.role = ctx.selectedRoleKey;
+    }
+  }
+
+  if (els.pwModalSubmitBtn) {
+    els.pwModalSubmitBtn.disabled = true;
+    els.pwModalSubmitBtn.textContent = 'Saving…';
+  }
+  try {
+    const dutyLabel = ctx.duty === 'admin' ? 'Administrative Duty' : 'Operational Duty';
+    await submitUserUpdatePayload(ctx.userId, payload, {
+      closeEdit: Boolean(ctx.pendingEditPayload),
+      successMessage: `Updated ${dutyLabel} password for "${ctx.displayName}" (@${ctx.username}).`,
+    });
+    closePasswordModal();
+  } catch (err) {
+    showPwModalError(err.message);
+  } finally {
+    if (els.pwModalSubmitBtn) {
+      els.pwModalSubmitBtn.disabled = false;
+      els.pwModalSubmitBtn.textContent =
+        ctx.duty === 'admin' ? 'Save Admin Password' : 'Save Operational Password';
+    }
+  }
+});
+
 els.editUserForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   hideFeedback();
   const id = Number(els.editUserId.value);
+  const target = users.find((u) => u.id === id);
   const isMononym = els.editUserMononym.checked;
   const sysAccess = readSystemAccessPayload(
     els.editUserRole,
@@ -1909,40 +2162,26 @@ els.editUserForm.addEventListener('submit', async (e) => {
     allSystemsAccess: sysAccess.allSystemsAccess,
     allowedLedgerIds: sysAccess.allowedLedgerIds,
   };
-  if (els.editUserPassword.value) {
-    payload.password = els.editUserPassword.value;
+
+  // If enabling Operational Duty on an Admin-only user, prompt via modal for the Operational password
+  if (target && target.hasOperationalDuty === false && !ADMIN_ONLY_ROLE_KEYS.has(payload.role)) {
+    openPasswordModal({ target, duty: 'operator', pendingEditPayload: payload });
+    return;
   }
-  if (els.editUserAdminPassword?.value) {
-    payload.adminPassword = els.editUserAdminPassword.value;
+
+  // If enabling Administrative Duty on a user without a separate Admin password, prompt via modal
+  if (
+    target &&
+    payload.adminRole &&
+    !target.hasSeparateAdminPassword &&
+    !ADMIN_ONLY_ROLE_KEYS.has(payload.role)
+  ) {
+    openPasswordModal({ target, duty: 'admin', pendingEditPayload: payload });
+    return;
   }
 
   try {
-    const data = await api(`/api/v1/users/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
-    users = data.users;
-    if (data.roles) {
-      roles = data.roles;
-      populateUserRoleSelects();
-      renderRolesDirectory();
-    }
-    if (data.auditLogs) auditLogs = data.auditLogs;
-    if (data.currentUser) {
-      currentUser = data.currentUser;
-      renderHeaderAndRoleAccess();
-      els.myUseSystem.checked = Boolean(currentUser.useSystemRegional);
-      populateRegionalSelects(myRefs, currentUser);
-      updateMyRegionalPreview();
-    }
-    closeEditForm();
-    if (!hasPerm('users.manage')) {
-      activateSettingsTab('my-settings');
-    } else {
-      renderUsersTable();
-      renderAuditTrail();
-    }
-    showFeedback(`Updated "${data.user.displayName}".`, 'ok');
+    await submitUserUpdatePayload(id, payload, { closeEdit: true });
   } catch (err) {
     showFeedback(err.message, 'err');
   }
