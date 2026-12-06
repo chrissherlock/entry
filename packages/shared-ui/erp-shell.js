@@ -1,16 +1,27 @@
 /**
- * Shared Entry.ERP Portal & Navigation Chrome (packages/shared-ui/erp-shell.js).
+ * Shared Entry.ERP Unified Topbar & Portal Launcher (packages/shared-ui/erp-shell.js).
  *
- * Provides:
- * - `mountErpNav({ activeAppKey, targetId })`: shared top navigation bar across
- *   Entry.Lease, Entry.Loan, Entry.Stock, and Entry.Pay with app switcher,
- *   active user/system/role badge, Users & Roles link, and Sign In / Sign Out.
- * - Automatic portal initialization on `/erp` (`#erp-apps-grid`), annotating
- *   each app with the current user's entitlement (`allowed: true | false`).
+ * Renders the exact Entry.Books `.topbar` chrome across every Entry.ERP module
+ * (`/erp`, `/leases`, `/loans`, `/stock`, `/payroll`) using `/styles.css` so
+ * light/dark/auto themes, user identity stack, active system badge, Manual,
+ * Settings cog, and Sign Out behave identically everywhere.
  */
-import { initTheme } from '/theme.js';
+import { applyTheme, initTheme } from '/theme.js';
 
 initTheme();
+
+const APP_BRANDS = {
+  erp: { mark: '⊞', title: 'Entry.ERP', subtitle: 'Bookkeeping & business applications' },
+  entry: { mark: '⇄', title: 'Entry.Books', subtitle: 'Double-entry bookkeeping' },
+  leases: { mark: '🚗', title: 'Entry.Lease', subtitle: 'Salary-packaged novated leases & tax savings' },
+  loans: { mark: '🏠', title: 'Entry.Loan', subtitle: 'Home loan & offset daily interest audit' },
+  stock: { mark: '📦', title: 'Entry.Stock', subtitle: 'Perpetual inventory & costing' },
+  payroll: { mark: '💼', title: 'Entry.Pay', subtitle: 'Payroll register & pay runs' },
+};
+
+const MANUAL_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
+
+const SETTINGS_COG_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -30,77 +41,104 @@ async function fetchSessionAndApps() {
   return { me, apps: appsPayload.apps || [] };
 }
 
-export async function mountErpNav({ activeAppKey = '', targetId = 'erp-nav-root' } = {}) {
+function renderEnvPill(system) {
+  const env = String(system?.environment || '').toLowerCase();
+  if (!env) return '';
+  const label = env === 'prod' ? 'PROD' : env === 'test' ? 'TEST' : env === 'dev' ? 'DEV' : env.toUpperCase();
+  const cls =
+    env === 'prod'
+      ? 'env-pill env-pill-prod'
+      : env === 'test'
+        ? 'env-pill env-pill-test'
+        : env === 'dev'
+          ? 'env-pill env-pill-dev'
+          : 'env-pill';
+  return `<span class="${cls}">${escapeHtml(label)}</span>`;
+}
+
+export async function mountErpNav({
+  activeAppKey = 'erp',
+  targetId = 'erp-nav-root',
+  mark,
+  title,
+  subtitle,
+} = {}) {
   const host = document.getElementById(targetId);
   if (!host) return;
 
-  const { me, apps } = await fetchSessionAndApps();
+  const brand = APP_BRANDS[activeAppKey] || APP_BRANDS.erp;
+  const brandMark = mark || brand.mark;
+  const brandTitle = title || brand.title;
+  const brandSubtitle = subtitle || brand.subtitle;
+
+  const { me } = await fetchSessionAndApps();
   const isAuth = Boolean(me.authenticated && me.user);
   const user = me.user || null;
-  const canManageUsers =
-    isAuth &&
-    (user.hasAdminDuty ||
-      user.role === 'admin' ||
-      (Array.isArray(user.permissions) && user.permissions.includes('users.manage')));
+  const system = me.system || null;
 
-  const visibleApps = apps.filter((a) => !isAuth || a.allowed !== false || a.key === activeAppKey);
+  if (user?.theme) {
+    applyTheme(user.theme, { persist: false, timezone: user.timezone });
+  }
+
+  const dutyLabel = user?.activeDuty === 'admin' ? 'Admin Duty' : 'Operator';
+  const systemBadgeText = system?.name
+    ? `${system.name}${system.currency ? ` (${system.currency})` : ''}`
+    : '';
 
   host.innerHTML = `
-    <nav aria-label="Entry.ERP Navigation" style="
-      display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
-      padding:10px 20px;background:#0b1220;border-bottom:1px solid #334155;color:#f8fafc;
-      font-family:system-ui,-apple-system,sans-serif;font-size:13px;
-    ">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <a href="/erp" style="
-          color:#f8fafc;text-decoration:none;font-weight:700;padding:5px 10px;
-          border-radius:6px;background:#1e293b;border:1px solid #334155;
-        ">⊞ Entry.ERP</a>
-        ${visibleApps
-          .map((a) => {
-            const active = a.key === activeAppKey;
-            return `<a href="${escapeHtml(a.path)}" aria-current="${active ? 'page' : 'false'}" style="
-              color:${active ? '#0f172a' : '#cbd5e1'};
-              background:${active ? '#38bdf8' : 'transparent'};
-              font-weight:${active ? '700' : '500'};
-              text-decoration:none;padding:5px 10px;border-radius:6px;
-            ">${escapeHtml(a.name)}</a>`;
-          })
-          .join('')}
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">${escapeHtml(brandMark)}</span>
+          <div>
+            <h1>${escapeHtml(brandTitle)}</h1>
+            <p class="subtitle">${escapeHtml(brandSubtitle)}</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <div class="user-menu">
+            ${
+              isAuth
+                ? `
+                  <div class="user-identity-stack">
+                    <a href="/settings#my-settings" class="user-profile-link" title="Open My Settings">
+                      <span class="user-name">${escapeHtml(user.formattedName || user.displayName || user.username)}</span>
+                      ${renderEnvPill(system)}
+                      <span class="badge badge-asset">${escapeHtml(dutyLabel)}</span>
+                      ${user.timezone ? `<span class="tz-pill">${escapeHtml(user.timezone)}</span>` : ''}
+                      <span class="user-profile-chevron" aria-hidden="true">&#9662;</span>
+                    </a>
+                    <span class="tz-pill user-active-system-badge" title="Active bookkeeping system (sign out to switch systems)">${escapeHtml(systemBadgeText)}</span>
+                  </div>
+                `
+                : ''
+            }
+            ${
+              activeAppKey === 'erp'
+                ? `<a href="/" class="btn btn-primary btn-sm">Entry.Books &rarr;</a>`
+                : `<a href="/erp" class="btn btn-ghost btn-sm" title="Open Entry.ERP App Launcher">⊞ Entry.ERP</a>`
+            }
+            <a href="/manual" class="icon-btn" aria-label="User Manual &amp; Accountancy Guide" title="User Manual &amp; Accountancy Guide">
+              ${MANUAL_ICON_SVG}
+            </a>
+            <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch Theme" title="Switch Theme"></button>
+            ${
+              isAuth
+                ? `
+                  <a href="/settings#my-settings" class="icon-btn" aria-label="My Settings" title="My Settings">
+                    ${SETTINGS_COG_SVG}
+                  </a>
+                  <button type="button" class="btn btn-ghost btn-sm" id="erp-nav-signout">Sign Out</button>
+                `
+                : `<a href="/" class="btn btn-primary btn-sm">Sign In</a>`
+            }
+          </div>
+        </div>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        ${
-          isAuth
-            ? `
-              <span style="color:#94a3b8;">
-                <strong style="color:#f8fafc;">${escapeHtml(user.formattedName || user.username)}</strong>
-                · ${escapeHtml(user.roleName || user.role)}
-                ${me.system?.name ? `· ${escapeHtml(me.system.name)}` : ''}
-              </span>
-              ${
-                canManageUsers
-                  ? `<a href="/settings" style="
-                      color:#e2e8f0;text-decoration:none;padding:5px 10px;
-                      border-radius:6px;border:1px solid #475569;
-                    ">Users &amp; App Access</a>`
-                  : ''
-              }
-              <button type="button" id="erp-nav-signout" style="
-                background:transparent;color:#fca5a5;border:1px solid #7f1d1d;
-                border-radius:6px;padding:5px 10px;cursor:pointer;font-size:13px;
-              ">Sign Out</button>
-            `
-            : `
-              <span style="color:#94a3b8;">Not signed in</span>
-              <a href="/" style="
-                color:#0f172a;background:#38bdf8;text-decoration:none;font-weight:600;
-                padding:5px 12px;border-radius:6px;
-              ">Sign In →</a>
-            `
-        }
-      </div>
-    </nav>
+    </header>
   `;
+
+  initTheme({ timezone: user?.timezone });
 
   const signOutBtn = host.querySelector('#erp-nav-signout');
   signOutBtn?.addEventListener('click', async () => {
@@ -120,38 +158,24 @@ async function initPortal() {
   const grid = document.getElementById('erp-apps-grid');
   if (!grid) return;
 
-  const sysBadge = document.getElementById('erp-portal-system');
-  const healthBadge = document.getElementById('erp-health-badge');
+  await mountErpNav({ activeAppKey: 'erp', targetId: 'erp-nav-root' });
 
+  const healthBadge = document.getElementById('erp-health-badge');
   const { me, apps } = await fetchSessionAndApps();
   const isAuth = Boolean(me.authenticated && me.user);
-
-  if (sysBadge) {
-    if (isAuth) {
-      const canManageUsers =
-        me.user.hasAdminDuty ||
-        me.user.role === 'admin' ||
-        (Array.isArray(me.user.permissions) && me.user.permissions.includes('users.manage'));
-      sysBadge.innerHTML = `${escapeHtml(me.system?.name || 'Active System')} · ${escapeHtml(
-        me.user.formattedName || me.user.username
-      )}${canManageUsers ? ' · <a href="/settings" style="color:inherit;text-decoration:underline;">Users &amp; Access</a>' : ''}`;
-    } else {
-      sysBadge.innerHTML = 'Not signed in · <a href="/" style="color:inherit;text-decoration:underline;">Sign In</a>';
-    }
-  }
 
   try {
     const readyRes = await fetch('/readyz');
     const ready = await readyRes.json().catch(() => ({}));
     if (healthBadge) {
-      healthBadge.textContent = `Platform: ${ready.status || (readyRes.ok ? 'ready' : 'unready')}`;
+      healthBadge.textContent = ready.status === 'ready' || readyRes.ok ? 'All Systems Ready' : 'Degraded';
     }
   } catch {
-    if (healthBadge) healthBadge.textContent = 'Health unavailable';
+    if (healthBadge) healthBadge.textContent = 'Offline';
   }
 
   if (!apps.length) {
-    grid.innerHTML = '<p class="muted">Unable to load Entry.ERP app registry.</p>';
+    grid.innerHTML = '<p class="muted">Unable to load Entry.ERP applications.</p>';
     return;
   }
 

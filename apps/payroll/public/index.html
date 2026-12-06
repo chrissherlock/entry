@@ -1,34 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Entry.Pay — Payroll Register & Pay Runs</title>
-  <style>
-    :root { --bg: #0f172a; --surface: #1e293b; --border: #334155; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-    main { max-width: 1100px; margin: 0 auto; padding: 28px 20px 64px; }
-    h1 { margin: 0 0 6px; font-size: 1.75rem; }
-    .sub { color: var(--muted); margin: 0 0 20px; }
-    .banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 20px; font-size: 0.9rem; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
-    .muted { color: var(--muted); }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
-    a { color: var(--accent); }
-  </style>
-</head>
-<body>
-  <div id="erp-nav-root"></div>
-  <main>
-    <h1>Entry.Pay</h1>
-    <p class="sub">Payroll Register, Deductions &amp; Pay Runs.</p>
-    <div id="status-banner" class="banner">Loading payroll runs…</div>
-    <div id="runs-root"></div>
-  </main>
-  <script type="module" src="/erp-shared/erp-shell.js"></script>
-  <script type="module" src="/payroll/payroll-app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry.Pay — Payroll Register &amp; Pay Runs</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/api-client.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div id="erp-nav-root"></div>
+
+    <main id="main-content" tabindex="-1" class="container">
+      <div id="status-banner" class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+        Loading payroll runs…
+      </div>
+      <div id="runs-root"></div>
+    </main>
+
+    <script type="module" src="/payroll/payroll-app.js"></script>
+  </body>
 </html>

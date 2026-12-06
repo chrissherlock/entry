@@ -3,28 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Entry.ERP — App Launcher Portal</title>
+    <title>Entry.ERP — Applications</title>
     <link rel="stylesheet" href="/styles.css" />
     <script src="/api-client.js"></script>
   </head>
   <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
-    <header class="topbar">
-      <div class="container topbar-inner">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">⊞</span>
-          <div>
-            <h1>Entry.ERP</h1>
-            <p class="subtitle">Bookkeeping &amp; Business Applications</p>
-          </div>
-        </div>
-        <div class="topbar-controls">
-          <span id="erp-portal-system" class="tz-pill">Checking session...</span>
-          <a href="/" class="btn btn-primary btn-sm">Open Entry.Books &rarr;</a>
-          <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch Theme" title="Switch Theme"></button>
-        </div>
-      </div>
-    </header>
+    <div id="erp-nav-root"></div>
 
     <main id="main-content" tabindex="-1" class="container">
       <section class="card">
@@ -35,7 +20,7 @@
               Choose an application below to get started. Your books, leases, loans, inventory, and payroll stay seamlessly connected in <strong>Entry.Books</strong>.
             </p>
           </div>
-          <span id="erp-health-badge" class="badge badge-asset">Checking health...</span>
+          <span id="erp-health-badge" class="badge badge-asset">Checking status...</span>
         </div>
 
         <div id="erp-apps-grid" class="summary-grid" role="list" aria-label="Entry.ERP applications"></div>
