@@ -15,11 +15,11 @@ export function createTokensRouter(deps) {
   } = deps;
   const router = express.Router();
 
-  router.get('/tokens', requireAuth, requirePermission('settings.system'), (_req, res) => {
+  router.get('/tokens', requireAuth, requirePermission('tokens.manage'), (_req, res) => {
     res.json({ tokens: auth.listServiceTokens() });
   });
 
-  router.post('/tokens', requireAuth, requirePermission('settings.system'), (req, res) => {
+  router.post('/tokens', requireAuth, requirePermission('tokens.manage'), (req, res) => {
     const slug = isMultiDb ? req.system?.slug || 'local' : 'local';
     const { token, record } = auth.createServiceToken(req.body ?? {}, req.user, slug);
     audit.record({
@@ -44,7 +44,7 @@ export function createTokensRouter(deps) {
     });
   });
 
-  router.delete('/tokens/:id', requireAuth, requirePermission('settings.system'), (req, res) => {
+  router.delete('/tokens/:id', requireAuth, requirePermission('tokens.manage'), (req, res) => {
     const record = auth.revokeServiceToken(req.params.id);
     audit.record({
       actor: req.user,

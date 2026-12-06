@@ -43,12 +43,12 @@
 - **Dual-Duty Authentication & Strict Separation of Duties:**
   - A single user account can hold an **Operational Duty** role (e.g., `Business Owner`, `Controller`, `Bookkeeper`) and an **Admin Duty** role (e.g., `System Administrator`, `IT Administrator`, `Security Administrator`) with **two distinct passwords**.
   - Signing in under **Admin Duty** strips all operational permissions and routes strictly to `/settings`; signing in under **Operational Duty** strips all administrative permissions (`users.manage`, `roles.manage`, `settings.system`, etc.).
-- **15 Predefined Accounting-Industry Roles + 23 Granular Permissions + Custom Roles:**
-  - *Administration:* `admin` (Super Administrator), `it_admin`, `security_admin`, `compliance_officer`.
+- **15 Predefined Accounting-Industry Roles + 24 Granular Permissions + Custom Roles:**
+  - *Administration:* `admin` (Super Administrator), `it_admin`, `security_admin` (includes `tokens.manage`), `compliance_officer`.
   - *Operations:* `owner` (Business Owner), `controller`, `accountant`, `treasurer` (includes `fx.rates.manage` & `loan_audit.manage`), `ap_specialist`, `ar_specialist`, `payroll_admin` (includes `novated_leases.manage`), `bookkeeper`, `clerk`.
   - *Oversight:* `auditor`, `viewer` (Executive Read-Only).
-  - *Permission Groups:* Ledger & Transactions, Internal Controls (SoD), Chart of Accounts, Period Controls, Bookkeeping Systems, Audit & Compliance, Administration, **Multi-Currency & FX** (`fx.rates.manage`, `fx.revalue`), and **Personal Finance & Shadow Audit** (`loan_audit.manage`, `novated_leases.manage`).
-- **Scoped API Service Tokens & Public `/api/v1/` API:** Mint hashed bearer tokens bound to an explicit subset of permissions (with expiry, instant revocation, `Idempotency-Key` support, and sliding-window rate limiting) from **Settings → System**.
+  - *Permission Groups:* Ledger & Transactions, Internal Controls (SoD), Chart of Accounts, Period Controls, Bookkeeping Systems, Audit & Compliance, Administration (including `tokens.manage`), **Multi-Currency & FX** (`fx.rates.manage`, `fx.revalue`), and **Personal Finance & Shadow Audit** (`loan_audit.manage`, `novated_leases.manage`).
+- **Scoped API Service Tokens & Public `/api/v1/` API:** Mint hashed bearer tokens (`tokens.manage`) grouped by permission domain — including operational scopes (`ledger.view`, `journal.create`, `fx.rates.manage`, `loan_audit.manage`, `novated_leases.manage`, etc.) even when signed in as Super Administrator under Admin Duty — with optional expiry, instant revocation, `Idempotency-Key` support, and sliding-window rate limiting.
 - **Mandatory Catalog Password Reset & Empty-Catalog Guard:** Fresh installs require changing the default Catalog Admin password before unlocking the catalog; when 0 bookkeeping systems exist, the Sign-In card guides straight to Catalog Admin.
 - **Duty-Tagged Audit Trail:** Every audit log entry permanently records UTC + actor-local timestamps, timezone/DST state, actor role, and active duty (`Admin Duty`, `Operator`, or `System`).
 - **Colour-Coded Sign-In Dropdown & Default System:** Groups systems into **Production**, **Testing (UAT)**, **Development**, and **Tutorial** optgroups with distinct WCAG AAA colours and automatically pre-selects the Catalog Admin's pinned **★ Default** system.

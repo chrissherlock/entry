@@ -71,20 +71,36 @@ async function initServiceTokensPanel() {
       requestJson('/api/v1/tokens'),
     ]);
 
+    const isSuperAdmin = me?.user?.role === 'admin' || me?.user?.adminRole === 'admin';
     const heldPerms = new Set(me?.user?.permissions || []);
     const allPerms = (rolesData?.permissions || []).map((p) =>
-      typeof p === 'string' ? { key: p, label: p } : p
+      typeof p === 'string' ? { key: p, label: p, group: 'General' } : p
     );
-    const grantable = allPerms.filter((p) => heldPerms.has(p.key));
+    const grantable = isSuperAdmin ? allPerms : allPerms.filter((p) => heldPerms.has(p.key));
 
     if (permsContainer) {
-      permsContainer.innerHTML = grantable
+      const grouped = new Map();
+      for (const p of grantable) {
+        const g = p.group || 'General';
+        if (!grouped.has(g)) grouped.set(g, []);
+        grouped.get(g).push(p);
+      }
+      permsContainer.innerHTML = [...grouped.entries()]
         .map(
-          (p) => `
-            <label class="toggle-inline" style="min-height: 44px;">
-              <input type="checkbox" name="permissions" value="${escapeText(p.key)}" />
-              <span>${escapeText(p.label || p.key)}</span>
-            </label>
+          ([groupName, items]) => `
+            <div style="grid-column: 1 / -1; font-weight: 600; font-size: 12px; color: var(--muted); margin-top: 8px; text-transform: uppercase; letter-spacing: 0.04em;">
+              ${escapeText(groupName)}
+            </div>
+            ${items
+              .map(
+                (p) => `
+                  <label class="toggle-inline" style="min-height: 44px;" title="${escapeText(p.description || p.key)}">
+                    <input type="checkbox" name="permissions" value="${escapeText(p.key)}" />
+                    <span>${escapeText(p.label || p.key)} <code style="font-size: 11px;">${escapeText(p.key)}</code></span>
+                  </label>
+                `
+              )
+              .join('')}
           `
         )
         .join('');

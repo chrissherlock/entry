@@ -41,6 +41,7 @@ const ADMIN_ONLY_PERMISSIONS = new Set([
   'users.manage',
   'roles.manage',
   'settings.system',
+  'tokens.manage',
   'systems.create',
   'systems.delete',
 ]);
@@ -1988,6 +1989,8 @@ export function createAuth(db) {
       throw new LedgerError('Select at least one permission for the service token.', 400);
     }
 
+    const isSuperAdminIssuer =
+      issuerUser?.role === 'admin' || issuerUser?.adminRole === 'admin';
     const issuerPerms = new Set(
       Array.isArray(issuerUser?.permissions) ? issuerUser.permissions : []
     );
@@ -1996,7 +1999,7 @@ export function createAuth(db) {
       if (!validPermKeys.has(perm)) {
         throw new LedgerError(`Unknown permission "${perm}".`, 400);
       }
-      if (!issuerPerms.has(perm)) {
+      if (!isSuperAdminIssuer && !issuerPerms.has(perm)) {
         throw new LedgerError(
           `Cannot grant permission "${perm}" because your account does not hold it.`,
           403

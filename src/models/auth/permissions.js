@@ -124,7 +124,14 @@ export const PERMISSIONS = [
     group: 'Administration',
     label: 'Manage System Settings',
     description:
-      'Configure global default country, timezone, locale, date/time format, currency, organisation logo, and API service tokens.',
+      'Configure global default country, timezone, locale, date/time format, currency, and organisation logo.',
+  },
+  {
+    key: 'tokens.manage',
+    group: 'Administration',
+    label: 'Manage API Service Tokens',
+    description:
+      'Mint, inspect, and revoke scoped Bearer API service tokens for external scripts and integrations.',
   },
   // Multi-Currency & FX
   {
@@ -184,16 +191,16 @@ export const PREDEFINED_ROLES = [
     description:
       'Dedicated system & user administration for Separation of Duties: configure regional system defaults, manage users, create/delete systems, and review the Audit Trail — with zero ability to view or post financial transactions. Ideal as a separate admin account for a Business Owner.',
     isSystem: true,
-    permissions: ['users.manage', 'settings.system', 'systems.create', 'systems.delete', 'audit.view'],
+    permissions: ['users.manage', 'settings.system', 'tokens.manage', 'systems.create', 'systems.delete', 'audit.view'],
   },
   {
     key: 'security_admin',
     name: 'User & Access Administrator (IAM / RBAC)',
     category: 'administration',
     description:
-      'Pure Identity & Access Management (IAM) role: provision/disable users, design custom RBAC roles, and monitor the Audit Trail. Completely isolated from financial ledgers, transactions, and system settings.',
+      'Pure Identity & Access Management (IAM) role: provision/disable users, design custom RBAC roles, manage API service tokens, and monitor the Audit Trail. Completely isolated from financial ledgers, transactions, and system settings.',
     isSystem: true,
-    permissions: ['users.manage', 'roles.manage', 'audit.view'],
+    permissions: ['users.manage', 'roles.manage', 'tokens.manage', 'audit.view'],
   },
   {
     key: 'compliance_officer',
