@@ -65,6 +65,20 @@ export function createNovatedLeaseRouter(deps) {
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.createLease(active.id, req.params.id, req.body ?? {});
+      const createdLease = result.account?.leases?.find((l) => l.id === result.leaseId);
+      audit?.record?.({
+        actor: req.user,
+        action: 'novated_lease.vehicle_create',
+        targetType: 'system',
+        targetId: active.id,
+        targetLabel: createdLease?.vehicleLabel || `Lease #${result.leaseId}`,
+        details: {
+          accountId: Number(req.params.id),
+          leaseId: result.leaseId,
+          status: createdLease?.status || null,
+          fbtTreatment: createdLease?.fbtTreatment || null,
+        },
+      });
       res.status(201).json(result);
     }
   );
@@ -76,6 +90,20 @@ export function createNovatedLeaseRouter(deps) {
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.updateLease(active.id, req.params.id, req.params.leaseId, req.body ?? {});
+      if (result.changes && Object.keys(result.changes).length > 0) {
+        audit?.record?.({
+          actor: req.user,
+          action: 'novated_lease.vehicle_update',
+          targetType: 'system',
+          targetId: active.id,
+          targetLabel: result.lease?.vehicleLabel || `Lease #${req.params.leaseId}`,
+          details: {
+            accountId: Number(req.params.id),
+            leaseId: Number(req.params.leaseId),
+            changes: result.changes,
+          },
+        });
+      }
       res.json(result);
     }
   );
@@ -111,6 +139,17 @@ export function createNovatedLeaseRouter(deps) {
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.deleteLease(active.id, req.params.id, req.params.leaseId);
+      audit?.record?.({
+        actor: req.user,
+        action: 'novated_lease.vehicle_delete',
+        targetType: 'system',
+        targetId: active.id,
+        targetLabel: `Lease #${req.params.leaseId}`,
+        details: {
+          accountId: Number(req.params.id),
+          leaseId: Number(req.params.leaseId),
+        },
+      });
       res.json(result);
     }
   );

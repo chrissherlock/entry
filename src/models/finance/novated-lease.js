@@ -431,6 +431,45 @@ export function createNovatedLease(db, ledger) {
         ? round2(Number(body.annualEcmTarget))
         : round2(fbtBaseCost * statutoryRate);
 
+    const nextValues = {
+      vehicleLabel: String(body.vehicleLabel ?? existing.vehicleLabel).trim(),
+      financierName: String(body.financierName ?? existing.financierName).trim(),
+      contractRef: String(body.contractRef ?? existing.contractRef).trim(),
+      status,
+      leaseStartDate,
+      leaseEndDate,
+      terminationDate,
+      fbtBaseCost,
+      fbtTreatment,
+      statutoryRate,
+      annualEcmTarget,
+      monthlyLeaseNet: round2(Number(body.monthlyLeaseNet ?? existing.monthlyLeaseNet)),
+      monthlyLeaseGst: round2(Number(body.monthlyLeaseGst ?? existing.monthlyLeaseGst)),
+      residualValueExGst: round2(Number(body.residualValueExGst ?? existing.residualValueExGst)),
+      residualValueIncGst: round2(Number(body.residualValueIncGst ?? existing.residualValueIncGst)),
+      residualAssetAccountId:
+        body.residualAssetAccountId !== undefined
+          ? body.residualAssetAccountId
+            ? Number(body.residualAssetAccountId)
+            : null
+          : existing.residualAssetAccountId,
+      poolLiabilityAccountId:
+        body.poolLiabilityAccountId !== undefined
+          ? body.poolLiabilityAccountId
+            ? Number(body.poolLiabilityAccountId)
+            : null
+          : existing.poolLiabilityAccountId,
+    };
+
+    const changes = {};
+    for (const [key, nextVal] of Object.entries(nextValues)) {
+      const prevVal = existing[key] ?? null;
+      const normNext = nextVal ?? null;
+      if (prevVal !== normNext) {
+        changes[key] = { from: prevVal, to: normNext };
+      }
+    }
+
     db.prepare(`
       UPDATE novated_leases
       SET vehicle_label = ?, financier_name = ?, contract_ref = ?, status = ?,
@@ -441,37 +480,31 @@ export function createNovatedLease(db, ledger) {
           residual_asset_account_id = ?, pool_liability_account_id = ?, updated_at = ?
       WHERE id = ? AND packaging_account_id = ?
     `).run(
-      String(body.vehicleLabel ?? existing.vehicleLabel).trim(),
-      String(body.financierName ?? existing.financierName).trim(),
-      String(body.contractRef ?? existing.contractRef).trim(),
-      status,
-      leaseStartDate,
-      leaseEndDate,
-      terminationDate,
-      fbtBaseCost,
-      fbtTreatment,
-      statutoryRate,
-      annualEcmTarget,
-      round2(Number(body.monthlyLeaseNet ?? existing.monthlyLeaseNet)),
-      round2(Number(body.monthlyLeaseGst ?? existing.monthlyLeaseGst)),
-      round2(Number(body.residualValueExGst ?? existing.residualValueExGst)),
-      round2(Number(body.residualValueIncGst ?? existing.residualValueIncGst)),
-      body.residualAssetAccountId !== undefined
-        ? body.residualAssetAccountId
-          ? Number(body.residualAssetAccountId)
-          : null
-        : existing.residualAssetAccountId,
-      body.poolLiabilityAccountId !== undefined
-        ? body.poolLiabilityAccountId
-          ? Number(body.poolLiabilityAccountId)
-          : null
-        : existing.poolLiabilityAccountId,
+      nextValues.vehicleLabel,
+      nextValues.financierName,
+      nextValues.contractRef,
+      nextValues.status,
+      nextValues.leaseStartDate,
+      nextValues.leaseEndDate,
+      nextValues.terminationDate,
+      nextValues.fbtBaseCost,
+      nextValues.fbtTreatment,
+      nextValues.statutoryRate,
+      nextValues.annualEcmTarget,
+      nextValues.monthlyLeaseNet,
+      nextValues.monthlyLeaseGst,
+      nextValues.residualValueExGst,
+      nextValues.residualValueIncGst,
+      nextValues.residualAssetAccountId,
+      nextValues.poolLiabilityAccountId,
       utcNowIso(),
       existing.id,
       pkg.id
     );
 
-    return { account: getPackagingAccount(resolved.id, pkg.id) };
+    const updatedAccount = getPackagingAccount(resolved.id, pkg.id);
+    const updatedLease = updatedAccount.leases.find((l) => l.id === existing.id) || null;
+    return { account: updatedAccount, lease: updatedLease, changes };
   }
 
   function recordTerminationSettlement(ledgerId, packagingAccountId, leaseId, body = {}) {
