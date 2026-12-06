@@ -503,6 +503,13 @@ els.tbody?.addEventListener('click', async (e) => {
       els.cloneEnv.value = 'dev';
       els.cloneMode.value = 'deidentified';
       els.cloneName.value = `${sys.name} (DEV)`;
+      const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
+      if (cloneDisableCb) cloneDisableCb.checked = false;
+      loadMigrationUsersChecklist(
+        sys.id,
+        document.getElementById('sys-clone-users-list'),
+        syncClonePasswordFieldVisibility
+      );
       els.cloneDialog.showModal();
     }
     return;
@@ -1045,11 +1052,100 @@ function confirmUnmaskedClone({ sourceLabel, targetSummary }) {
 els.cloneCancel?.addEventListener('click', () => els.cloneDialog?.close());
 els.cloneCancelX?.addEventListener('click', () => els.cloneDialog?.close());
 
+async function loadMigrationUsersChecklist(systemId, containerEl, onAfterRender = null) {
+  if (!containerEl) return;
+  if (!systemId) {
+    containerEl.innerHTML = '<span class="muted" style="font-size: 13px;">Select a source system to load its users…</span>';
+    if (onAfterRender) onAfterRender();
+    return;
+  }
+  containerEl.innerHTML = '<span class="muted" style="font-size: 13px;">Loading users…</span>';
+  try {
+    const data = await api(`/api/v1/catalog/systems/${encodeURIComponent(systemId)}/users`);
+    const list = data.users || [];
+    if (!list.length) {
+      containerEl.innerHTML = '<span class="muted" style="font-size: 13px;">No users found in source system.</span>';
+    } else {
+      containerEl.innerHTML = list
+        .map((u) => {
+          const duties = [];
+          if (u.hasOperationalDuty) duties.push(`Op: ${u.operationalRoleName || u.operationalRole}`);
+          if (u.hasAdminDuty) duties.push(`Admin: ${u.adminRoleName || u.adminRole || u.role}`);
+          const checked = !u.isDisabled ? 'checked' : '';
+          const statusNote = u.isDisabled ? ' <span class="badge badge-expense">Disabled</span>' : '';
+          return `
+            <label class="system-access-item" style="align-items: flex-start;">
+              <input type="checkbox" name="migrateUserId" value="${u.id}" ${checked} />
+              <span>
+                <strong>${escapeHtml(u.displayName)}</strong>
+                <span class="code muted">@${escapeHtml(u.username)}</span>${statusNote}
+                <div class="muted" style="font-size: 11.5px;">${escapeHtml(duties.join(' · ') || u.role)}</div>
+              </span>
+            </label>
+          `;
+        })
+        .join('');
+    }
+  } catch (err) {
+    containerEl.innerHTML = `<span class="muted" style="font-size: 13px;">Could not load users: ${escapeHtml(err.message)}</span>`;
+  }
+  if (onAfterRender) onAfterRender();
+}
+
+function getSelectedMigrationUserIds(containerEl) {
+  if (!containerEl) return [];
+  return [...containerEl.querySelectorAll('input[name="migrateUserId"]:checked')].map((el) => Number(el.value));
+}
+
+function syncClonePasswordFieldVisibility() {
+  const mode = els.cloneMode?.value || 'deidentified';
+  const pwModeSel = document.getElementById('sys-clone-user-pw-mode');
+  const pwWrap = document.getElementById('sys-clone-password-wrap');
+  const pwLabel = document.getElementById('sys-clone-password-label');
+  const disableCb = document.getElementById('sys-clone-disable-until-confirmed');
+  const listEl = document.getElementById('sys-clone-users-list');
+  const selectedIds = getSelectedMigrationUserIds(listEl);
+
+  if (pwModeSel && mode === 'deidentified') {
+    pwModeSel.value = 'temp_password_force_change';
+  }
+  const pwMode = pwModeSel?.value || 'preserve_force_change';
+  const needsPassword =
+    mode === 'deidentified' ||
+    pwMode === 'temp_password_force_change' ||
+    (mode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked)));
+
+  pwWrap?.classList.toggle('hidden', !needsPassword);
+  if (els.clonePassword) els.clonePassword.required = needsPassword;
+  if (pwLabel) {
+    pwLabel.textContent =
+      selectedIds.length === 0 && mode === 'structure_only'
+        ? 'Initial System Admin (Admin Duty) Password (min 8 chars)'
+        : 'Temporary Onboarding Password (min 8 chars — prompted to change on first sign-in)';
+  }
+}
+
+document.getElementById('sys-clone-users-all')?.addEventListener('click', () => {
+  document.querySelectorAll('#sys-clone-users-list input[name="migrateUserId"]').forEach((c) => { c.checked = true; });
+  syncClonePasswordFieldVisibility();
+});
+document.getElementById('sys-clone-users-none')?.addEventListener('click', () => {
+  document.querySelectorAll('#sys-clone-users-list input[name="migrateUserId"]').forEach((c) => { c.checked = false; });
+  syncClonePasswordFieldVisibility();
+});
+document.getElementById('sys-clone-users-list')?.addEventListener('change', syncClonePasswordFieldVisibility);
+document.getElementById('sys-clone-user-pw-mode')?.addEventListener('change', syncClonePasswordFieldVisibility);
+document.getElementById('sys-clone-disable-until-confirmed')?.addEventListener('change', syncClonePasswordFieldVisibility);
+els.cloneMode?.addEventListener('change', syncClonePasswordFieldVisibility);
+
 els.cloneForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const sourceId = Number(els.cloneSourceId.value);
   if (!sourceId) return;
   const cloneMode = els.cloneMode.value;
+  const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('sys-clone-users-list'));
+  const userPasswordMode = document.getElementById('sys-clone-user-pw-mode')?.value || 'preserve_force_change';
+  const disableMigratedUntilConfirmed = Boolean(document.getElementById('sys-clone-disable-until-confirmed')?.checked);
   let confirmUnmaskedData = false;
   if (cloneMode === 'full_unmasked') {
     const src = allSystems.find((s) => Number(s.id) === sourceId);
@@ -1070,6 +1166,9 @@ els.cloneForm?.addEventListener('submit', async (e) => {
         environment: els.cloneEnv.value,
         cloneMode,
         confirmUnmaskedData,
+        selectedUserIds,
+        userPasswordMode,
+        disableMigratedUntilConfirmed,
         devPassword: els.clonePassword.value,
       }),
     });
@@ -1117,20 +1216,36 @@ function syncFromExistingPipelineLabels() {
     els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
   }
   const cloneMode = els.pwCloneMode?.value || 'deidentified';
+  const pwModeSel = document.getElementById('pw-user-pw-mode');
+  const pwWrap = document.getElementById('pw-sandbox-pass-wrap');
+  const disableCb = document.getElementById('pw-disable-until-confirmed');
+  const selectedIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
+
+  if (pwModeSel && cloneMode === 'deidentified') {
+    pwModeSel.value = 'temp_password_force_change';
+  }
+  const userPwMode = pwModeSel?.value || 'preserve_force_change';
   const createsProd = missing.includes('PROD');
+  const needsPassword =
+    cloneMode === 'deidentified' ||
+    userPwMode === 'temp_password_force_change' ||
+    (cloneMode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked)));
+
+  pwWrap?.classList.toggle('hidden', !needsPassword);
   if (passLabelEl) {
     passLabelEl.textContent =
-      cloneMode === 'structure_only'
+      cloneMode === 'structure_only' && selectedIds.length === 0
         ? `Initial System Admin (Admin Duty) Password for ${missing[0]} & ${missing[1]} (min 8 chars)`
-        : `Replacement Sign-In Password for Cloned Users in ${missing[0]} & ${missing[1]} (min 8 chars)`;
+        : `Temporary Onboarding Password for ${missing[0]} & ${missing[1]} (min 8 chars)`;
   }
   if (passHintEl) {
     passHintEl.innerHTML =
-      cloneMode === 'structure_only'
+      cloneMode === 'structure_only' && selectedIds.length === 0
         ? `Creates an Admin-Duty-only <code>admin</code> account inside ${missing[0]} &amp; ${missing[1]}. Sign in under <strong>Admin Duty</strong> to add Operational users.`
-        : `Copies existing user accounts from <strong>${escapeHtml(chosen?.name || 'source')}</strong> into ${missing[0]} &amp; ${missing[1]} and resets their passwords to this value.`;
+        : `Migrated users will be prompted to change this password on first sign-in.`;
   }
   if (els.pwSandboxPass) {
+    els.pwSandboxPass.required = needsPassword;
     if (createsProd) {
       if (els.pwSandboxPass.value === 'dev-sandbox-pass') els.pwSandboxPass.value = '';
       els.pwSandboxPass.placeholder = 'Enter a strong password (min 8 chars)';
@@ -1195,8 +1310,27 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
 
   const effectiveMode = mode === 'from_prod' && !sourceList.length ? 'from_scratch' : mode;
   setPipelineWizardMode(effectiveMode);
+  if (els.pwProdSource?.value) {
+    loadMigrationUsersChecklist(
+      els.pwProdSource.value,
+      document.getElementById('pw-users-list'),
+      syncFromExistingPipelineLabels
+    );
+  }
   els.pipeWizDialog.showModal();
 }
+
+document.getElementById('pw-users-select-all')?.addEventListener('click', () => {
+  document.querySelectorAll('#pw-users-list input[name="migrateUserId"]').forEach((c) => { c.checked = true; });
+  syncFromExistingPipelineLabels();
+});
+document.getElementById('pw-users-select-none')?.addEventListener('click', () => {
+  document.querySelectorAll('#pw-users-list input[name="migrateUserId"]').forEach((c) => { c.checked = false; });
+  syncFromExistingPipelineLabels();
+});
+document.getElementById('pw-users-list')?.addEventListener('change', syncFromExistingPipelineLabels);
+document.getElementById('pw-user-pw-mode')?.addEventListener('change', syncFromExistingPipelineLabels);
+document.getElementById('pw-disable-until-confirmed')?.addEventListener('change', syncFromExistingPipelineLabels);
 
 els.pwCloneMode?.addEventListener('change', () => {
   els.pwCloneMode.dataset.userTouched = '1';
@@ -1209,6 +1343,11 @@ els.pwProdSource?.addEventListener('change', () => {
     els.pwFromProdName.value =
       chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || chosen.name;
   }
+  loadMigrationUsersChecklist(
+    els.pwProdSource.value,
+    document.getElementById('pw-users-list'),
+    syncFromExistingPipelineLabels
+  );
   syncFromExistingPipelineLabels();
 });
 
@@ -1253,6 +1392,9 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
       });
     } else {
       const cloneMode = els.pwCloneMode.value;
+      const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
+      const userPasswordMode = document.getElementById('pw-user-pw-mode')?.value || 'preserve_force_change';
+      const disableMigratedUntilConfirmed = Boolean(document.getElementById('pw-disable-until-confirmed')?.checked);
       let confirmUnmaskedData = false;
       if (cloneMode === 'full_unmasked') {
         const src = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
@@ -1276,6 +1418,9 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           name: els.pwFromProdName.value.trim(),
           cloneMode,
           confirmUnmaskedData,
+          selectedUserIds,
+          userPasswordMode,
+          disableMigratedUntilConfirmed,
           sandboxPassword: els.pwSandboxPass.value,
         }),
       });

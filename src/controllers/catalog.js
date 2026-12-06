@@ -125,6 +125,11 @@ export function createCatalogRouter(deps) {
     });
   });
 
+  router.get('/catalog/systems/:id/users', requireCatalogAuth, (req, res) => {
+    const users = catalog.listSystemUsers(req.params.id);
+    res.json({ users });
+  });
+
   router.post('/catalog/systems/:id/clone', requireCatalogAuth, (req, res) => {
     const result = catalog.cloneSystem(req.params.id, req.body ?? {}, req.catalogUser.username);
     res.status(201).json({

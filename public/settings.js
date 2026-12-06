@@ -703,13 +703,15 @@ function renderUsersTable() {
       }
       const systemsCell = renderUserSystemsCell(u);
       const statusBadge = u.isDisabled
-        ? '<span class="badge badge-expense">Disabled</span>'
+        ? u.pendingAdminConfirmation
+          ? '<span class="badge badge-liability" title="Migrated user disabled until confirmed by an administrator">Pending Confirmation</span>'
+          : '<span class="badge badge-expense">Disabled</span>'
         : '<span class="badge badge-income">Active</span>';
       const tzLabel = u.useSystemRegional
         ? `${escapeHtml(u.timezone || 'UTC')} <span class="muted">(system)</span>`
         : escapeHtml(u.timezone || 'UTC');
       const toggleBtn = u.isDisabled
-        ? `<button type="button" class="btn btn-ghost btn-sm" data-toggle-user="${u.id}" data-next-disabled="false">Enable</button>`
+        ? `<button type="button" class="btn ${u.pendingAdminConfirmation ? 'btn-primary' : 'btn-ghost'} btn-sm" data-toggle-user="${u.id}" data-next-disabled="false">${u.pendingAdminConfirmation ? 'Confirm &amp; Enable' : 'Enable'}</button>`
         : `<button type="button" class="btn-danger-sm" data-toggle-user="${u.id}" data-next-disabled="true" ${isSelf ? 'disabled title="You cannot disable your own account"' : ''}>Disable</button>`;
 
       return `
@@ -1296,8 +1298,15 @@ function renderHeaderAndRoleAccess() {
   els.tabBtnRoles?.classList.toggle('hidden', !canRoles);
   els.tabBtnAudit.classList.toggle('hidden', !canAudit);
   if (els.defaultPasswordBanner) {
-    const showWarning = canUsers && Boolean(currentUser.hasDefaultPassword);
+    const mustChange = Boolean(currentUser.mustChangePassword);
+    const showWarning = mustChange || (canUsers && Boolean(currentUser.hasDefaultPassword));
     els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
+    const bannerSpan = els.defaultPasswordBanner.querySelector('.security-banner-text span');
+    if (bannerSpan) {
+      bannerSpan.textContent = mustChange
+        ? 'Action required: Your migrated account requires you to set a new password now.'
+        : 'Security warning: The default admin password has not been changed yet.';
+    }
   }
 
   els.myUsernameReadonly.value = currentUser.username || '';

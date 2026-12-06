@@ -444,8 +444,31 @@
                 <option value="full_unmasked">Full Unmasked Data Clones (NOT de-identified — keeps real PII &amp; receipts; audited)</option>
               </select>
             </div>
-            <div class="field">
-              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Initial System Admin (Admin Duty) Password (min 8 chars)</label>
+            <div class="system-access-box" style="margin-bottom: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <strong style="font-size: 13px;">Users to Migrate</strong>
+                <div style="display: flex; gap: 8px; font-size: 12px;">
+                  <button type="button" class="btn btn-ghost btn-sm" id="pw-users-select-all">Select All</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="pw-users-select-none">None</button>
+                </div>
+              </div>
+              <div id="pw-users-list" class="system-access-grid" style="max-height: 150px; overflow-y: auto;">
+                <span class="muted" style="font-size: 13px;">Select a starting system to load its users…</span>
+              </div>
+              <div class="field" style="margin-top: 10px;">
+                <label for="pw-user-pw-mode">Migrated User Password Policy</label>
+                <select id="pw-user-pw-mode">
+                  <option value="preserve_force_change">Keep migrated users' existing passwords (prompt to change on first sign-in)</option>
+                  <option value="temp_password_force_change">Set a temporary password (prompt to change on first sign-in)</option>
+                </select>
+              </div>
+              <label class="toggle-inline" style="margin-top: 6px; font-size: 13px;">
+                <input type="checkbox" id="pw-disable-until-confirmed" />
+                <span>Disable migrated users until confirmed by an Admin in the target system</span>
+              </label>
+            </div>
+            <div class="field" id="pw-sandbox-pass-wrap">
+              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">Temporary Onboarding / Bootstrap Password (min 8 chars)</label>
               <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="At least 8 characters" />
               <span class="field-hint" id="pw-sandbox-pass-hint"></span>
             </div>
@@ -600,9 +623,33 @@
               </select>
             </div>
           </div>
-          <div class="field">
-            <label for="sys-clone-password">Sandbox Password (min 8 chars — replaces all cloned user passwords)</label>
-            <input id="sys-clone-password" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" required />
+          <div class="system-access-box" style="margin-bottom: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <strong style="font-size: 13px;">Users to Migrate</strong>
+              <div style="display: flex; gap: 8px; font-size: 12px;">
+                <button type="button" class="btn btn-ghost btn-sm" id="sys-clone-users-all">Select All</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="sys-clone-users-none">None</button>
+              </div>
+            </div>
+            <div id="sys-clone-users-list" class="system-access-grid" style="max-height: 150px; overflow-y: auto;">
+              <span class="muted" style="font-size: 13px;">Loading source users…</span>
+            </div>
+            <div class="field" style="margin-top: 10px;">
+              <label for="sys-clone-user-pw-mode">Migrated User Password Policy</label>
+              <select id="sys-clone-user-pw-mode">
+                <option value="preserve_force_change">Keep migrated users' existing passwords (prompt to change on first sign-in)</option>
+                <option value="temp_password_force_change">Set a temporary password (prompt to change on first sign-in)</option>
+              </select>
+            </div>
+            <label class="toggle-inline" style="margin-top: 6px; font-size: 13px;">
+              <input type="checkbox" id="sys-clone-disable-until-confirmed" />
+              <span>Disable migrated users until confirmed by an Admin in the target system</span>
+            </label>
+          </div>
+          <div class="field" id="sys-clone-password-wrap">
+            <label for="sys-clone-password" id="sys-clone-password-label">Temporary Onboarding / Sandbox Password (min 8 chars)</label>
+            <input id="sys-clone-password" type="password" minlength="8" maxlength="128" value="dev-sandbox-pass" />
+            <span class="field-hint" id="sys-clone-password-hint">Users will be prompted to change this password on first sign-in.</span>
           </div>
         </div>
         <div class="modal-footer">

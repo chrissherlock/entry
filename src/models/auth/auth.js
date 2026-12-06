@@ -435,6 +435,8 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
     allowedLedgerIds: normalizedLedgerIds,
     isDisabled: Boolean(row.isDisabled),
     hasDefaultPassword: Boolean(row.hasDefaultPassword),
+    mustChangePassword: Boolean(row.mustChangePassword),
+    pendingAdminConfirmation: Boolean(row.pendingAdminConfirmation),
     useSystemRegional,
     country: effective.country || 'INTL',
     timezone: effective.timezone || DEFAULT_TIMEZONE,
@@ -872,6 +874,8 @@ export function createAuth(db) {
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
+      u.must_change_password AS mustChangePassword,
+      u.pending_admin_confirmation AS pendingAdminConfirmation,
       u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
@@ -915,6 +919,8 @@ export function createAuth(db) {
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
+      u.must_change_password AS mustChangePassword,
+      u.pending_admin_confirmation AS pendingAdminConfirmation,
       u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
@@ -958,6 +964,8 @@ export function createAuth(db) {
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
+      u.must_change_password AS mustChangePassword,
+      u.pending_admin_confirmation AS pendingAdminConfirmation,
       u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
@@ -999,6 +1007,8 @@ export function createAuth(db) {
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
+      u.must_change_password AS mustChangePassword,
+      u.pending_admin_confirmation AS pendingAdminConfirmation,
       u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
@@ -1043,6 +1053,8 @@ export function createAuth(db) {
       u.all_systems_access AS allSystemsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
+      u.must_change_password AS mustChangePassword,
+      u.pending_admin_confirmation AS pendingAdminConfirmation,
       u.use_system_regional AS useSystemRegional,
       u.country,
       u.timezone,
@@ -1256,7 +1268,12 @@ export function createAuth(db) {
     }
 
     if (row.isDisabled) {
-      throw new LedgerError('This account has been disabled. Contact an administrator.', 403);
+      throw new LedgerError(
+        row.pendingAdminConfirmation
+          ? 'This account is disabled pending confirmation by an administrator in this system.'
+          : 'This account has been disabled. Contact an administrator.',
+        403
+      );
     }
 
     const user = resolveUserRow(row, activeDuty);
@@ -1487,6 +1504,9 @@ export function createAuth(db) {
     }
     if (nextIsDisabled !== existing.isDisabled) {
       changes.isDisabled = { from: existing.isDisabled, to: nextIsDisabled };
+      if (!nextIsDisabled && existing.pendingAdminConfirmation) {
+        changes.confirmedByAdmin = true;
+      }
     }
     if (systemAccessChanged) {
       const ledgerNameMap = new Map(
@@ -1518,7 +1538,7 @@ export function createAuth(db) {
     try {
       if (nextPasswordHash) {
         db.prepare(
-          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, has_default_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
+          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, pending_admin_confirmation = CASE WHEN ? = 0 THEN 0 ELSE pending_admin_confirmation END, has_default_password = 0, must_change_password = 0, use_system_regional = ?, timezone = ?, theme = ?, password_hash = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextEmail,
@@ -1535,6 +1555,7 @@ export function createAuth(db) {
           nextAdminRole,
           nextAllSystemsAccess ? 1 : 0,
           nextIsDisabled ? 1 : 0,
+          nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
           nextTimezone,
           nextTheme,
@@ -1543,7 +1564,7 @@ export function createAuth(db) {
         );
       } else {
         db.prepare(
-          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
+          'UPDATE users SET username = ?, email = ?, title = ?, given_name = ?, middle_names = ?, family_name = ?, suffix = ?, is_mononym = ?, name_order = ?, full_name = ?, display_name = ?, role = ?, admin_role = ?, all_systems_access = ?, is_disabled = ?, pending_admin_confirmation = CASE WHEN ? = 0 THEN 0 ELSE pending_admin_confirmation END, use_system_regional = ?, timezone = ?, theme = ? WHERE id = ?'
         ).run(
           nextUsername,
           nextEmail,
@@ -1559,6 +1580,7 @@ export function createAuth(db) {
           nextRole,
           nextAdminRole,
           nextAllSystemsAccess ? 1 : 0,
+          nextIsDisabled ? 1 : 0,
           nextIsDisabled ? 1 : 0,
           nextUseSystemRegional,
           nextTimezone,
@@ -1987,12 +2009,14 @@ export function createAuth(db) {
     db.exec('BEGIN IMMEDIATE;');
     try {
       if (changingAdminPw) {
-        db.prepare('UPDATE users SET admin_password_hash = ? WHERE id = ?').run(nextHash, id);
-      } else {
-        db.prepare('UPDATE users SET password_hash = ?, has_default_password = 0 WHERE id = ?').run(
+        db.prepare('UPDATE users SET admin_password_hash = ?, must_change_password = 0 WHERE id = ?').run(
           nextHash,
           id
         );
+      } else {
+        db.prepare(
+          'UPDATE users SET password_hash = ?, has_default_password = 0, must_change_password = 0 WHERE id = ?'
+        ).run(nextHash, id);
       }
       if (currentRawToken) {
         const delInfo = db

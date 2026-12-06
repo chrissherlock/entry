@@ -669,8 +669,15 @@ function renderUserControls() {
     );
   }
   if (els.defaultPasswordBanner) {
-    const showWarning = canUsers && Boolean(state.user?.hasDefaultPassword);
+    const mustChange = Boolean(state.user?.mustChangePassword);
+    const showWarning = mustChange || (canUsers && Boolean(state.user?.hasDefaultPassword));
     els.defaultPasswordBanner.classList.toggle('hidden', !showWarning);
+    const bannerSpan = els.defaultPasswordBanner.querySelector('.security-banner-text span');
+    if (bannerSpan) {
+      bannerSpan.textContent = mustChange
+        ? 'Action required: Your migrated account requires you to set a new password now.'
+        : 'Security warning: The default admin password has not been changed yet.';
+    }
   }
 }
 

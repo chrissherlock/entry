@@ -1147,6 +1147,8 @@ function ensureAuthTables(db) {
       role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}' REFERENCES roles(key) ON DELETE RESTRICT,
       is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
       has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1)),
+      must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+      pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1)),
       use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1)),
       country TEXT NOT NULL DEFAULT 'INTL',
       timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -1379,6 +1381,16 @@ function ensureAuthTables(db) {
   }
   if (!colNames.has('admin_password_hash')) {
     db.exec('ALTER TABLE users ADD COLUMN admin_password_hash TEXT;');
+  }
+  if (!colNames.has('must_change_password')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));'
+    );
+  }
+  if (!colNames.has('pending_admin_confirmation')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1));'
+    );
   }
 
   const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();

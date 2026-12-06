@@ -1508,6 +1508,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
    *   system into the other two missing environments and links all 3 into one pipeline.
    * - mode = 'from_scratch': creates brand-new DEV, TEST, and PROD databases and links them into a pipeline.
    */
+  function listSystemUsers(systemId) {
+    const sys = getSystemById(systemId);
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const ctx = getSystemContext(sys.slug);
+    return ctx.auth.listUsers().map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.formattedName || u.displayName || u.username,
+      email: u.email || '',
+      role: u.role,
+      operationalRole: u.operationalRole || u.role,
+      operationalRoleName: u.operationalRoleName || u.roleName || u.role,
+      adminRole: u.adminRole || null,
+      adminRoleName: u.adminRoleName || null,
+      hasAdminDuty: Boolean(u.hasAdminDuty),
+      hasOperationalDuty: Boolean(u.hasOperationalDuty),
+      isDisabled: Boolean(u.isDisabled),
+      pendingAdminConfirmation: Boolean(u.pendingAdminConfirmation),
+    }));
+  }
+
   function provisionPipeline(
     {
       mode = 'from_existing',
@@ -1517,6 +1538,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       prodSystemId = null,
       cloneMode = 'deidentified',
       confirmUnmaskedData = false,
+      selectedUserIds = null,
+      userPasswordMode = 'preserve_force_change',
+      disableMigratedUntilConfirmed = false,
       sandboxPassword = '',
       currency = DEFAULT_CURRENCY,
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
@@ -1525,8 +1549,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } = {},
     actorUsername = 'admin'
   ) {
-    if (typeof sandboxPassword !== 'string' || sandboxPassword.length < 8 || sandboxPassword.length > 128) {
-      throw new LedgerError('Sandbox password for DEV & TEST must be 8–128 characters long.', 400);
+    const needsSandboxPassword =
+      mode === 'from_scratch' ||
+      userPasswordMode === 'temp_password_force_change' ||
+      cloneMode === 'deidentified' ||
+      !Array.isArray(selectedUserIds) ||
+      selectedUserIds.length === 0;
+    if (
+      needsSandboxPassword &&
+      (typeof sandboxPassword !== 'string' || sandboxPassword.length < 8 || sandboxPassword.length > 128)
+    ) {
+      throw new LedgerError('Password must be 8–128 characters long.', 400);
     }
 
     if (mode === 'from_scratch') {
@@ -1658,6 +1691,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             environment: targetEnv,
             cloneMode,
             confirmUnmaskedData,
+            selectedUserIds,
+            userPasswordMode,
+            disableMigratedUntilConfirmed,
             pipelineId: pipeline.id,
             devPassword:
               targetEnv === 'prod' && typeof prodAdminPassword === 'string' && prodAdminPassword.length >= 8
@@ -1696,6 +1732,111 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /* ---------------- Cloning with De-Identification ---------------- */
 
+  function applyMigratedUsersToStructureClone(
+    srcDb,
+    tgtDb,
+    {
+      selectedUserIds = [],
+      userPasswordMode = 'preserve_force_change',
+      devPassword = '',
+      disableMigratedUntilConfirmed = false,
+      bootstrapUsername = 'admin',
+    }
+  ) {
+    const idSet = new Set((selectedUserIds || []).map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0));
+    if (idSet.size === 0) return { migratedCount: 0, pendingConfirmationCount: 0 };
+
+    const srcUsers = srcDb
+      .prepare(
+        `SELECT id, username, email, title, given_name, middle_names, family_name, suffix,
+                is_mononym, name_order, full_name, display_name, password_hash, role,
+                admin_role, admin_password_hash, all_systems_access, is_disabled,
+                use_system_regional, country, timezone, locale, date_format, time_format,
+                default_currency, theme, created_at
+         FROM users ORDER BY id ASC`
+      )
+      .all()
+      .filter((u) => idSet.has(Number(u.id)));
+
+    if (!srcUsers.length) return { migratedCount: 0, pendingConfirmationCount: 0 };
+
+    const tempHash =
+      userPasswordMode === 'temp_password_force_change' && devPassword ? hashPassword(devPassword) : null;
+    const hasMigratedActiveAdmin =
+      !disableMigratedUntilConfirmed &&
+      srcUsers.some((u) => !u.is_disabled && (u.role === 'admin' || u.admin_role === 'admin'));
+
+    let migratedCount = 0;
+    let pendingConfirmationCount = 0;
+
+    tgtDb.exec('BEGIN IMMEDIATE;');
+    try {
+      // If we are migrating at least one active admin and NOT disabling migrated users, replace the placeholder bootstrap admin
+      if (hasMigratedActiveAdmin) {
+        tgtDb.prepare('DELETE FROM users WHERE LOWER(username) = LOWER(?)').run(bootstrapUsername);
+      }
+
+      const upsertUser = tgtDb.prepare(
+        `INSERT INTO users (
+          username, email, title, given_name, middle_names, family_name, suffix,
+          is_mononym, name_order, full_name, display_name, password_hash, role,
+          admin_role, admin_password_hash, all_systems_access, is_disabled,
+          has_default_password, must_change_password, pending_admin_confirmation,
+          use_system_regional, country, timezone, locale, date_format, time_format,
+          default_currency, theme, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+
+      for (const u of srcUsers) {
+        const exists = tgtDb
+          .prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)')
+          .get(u.username);
+        if (exists) continue;
+        const pwHash = tempHash || u.password_hash;
+        const adminPwHash = u.admin_password_hash ? (tempHash || u.admin_password_hash) : null;
+        const shouldDisable = Boolean(disableMigratedUntilConfirmed) || Boolean(u.is_disabled);
+        const pendingConfirm = Boolean(disableMigratedUntilConfirmed) ? 1 : 0;
+        if (pendingConfirm) pendingConfirmationCount += 1;
+
+        upsertUser.run(
+          u.username,
+          u.email || '',
+          u.title || '',
+          u.given_name || '',
+          u.middle_names || '',
+          u.family_name || '',
+          u.suffix || '',
+          u.is_mononym ? 1 : 0,
+          u.name_order || 'given_first',
+          u.full_name || '',
+          u.display_name || '',
+          pwHash,
+          u.role,
+          u.admin_role || null,
+          adminPwHash,
+          u.all_systems_access ? 1 : 0,
+          shouldDisable ? 1 : 0,
+          pendingConfirm,
+          u.use_system_regional ? 1 : 0,
+          u.country || 'INTL',
+          u.timezone || 'UTC',
+          u.locale || 'en-US',
+          u.date_format || 'YMD',
+          u.time_format || '24h',
+          u.default_currency || 'AUD',
+          u.theme || 'light',
+          u.created_at || utcNowIso()
+        );
+        migratedCount += 1;
+      }
+      tgtDb.exec('COMMIT;');
+    } catch (err) {
+      tgtDb.exec('ROLLBACK;');
+      throw err;
+    }
+    return { migratedCount, pendingConfirmationCount };
+  }
+
   function cloneSystem(
     sourceId,
     {
@@ -1703,8 +1844,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       environment = 'dev',
       cloneMode = 'deidentified',
       confirmUnmaskedData = false,
+      selectedUserIds = null,
+      userPasswordMode = 'preserve_force_change',
+      disableMigratedUntilConfirmed = false,
       pipelineId = undefined,
-      devPassword = 'dev-sandbox-password',
+      devPassword = '',
       devAdminUsername = 'admin',
     } = {},
     actorUsername = 'admin'
@@ -1719,6 +1863,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : cloneMode === 'full_unmasked'
           ? 'full_unmasked'
           : 'deidentified';
+    const cleanPwMode =
+      userPasswordMode === 'temp_password_force_change'
+        ? 'temp_password_force_change'
+        : 'preserve_force_change';
     if (cleanMode === 'full_unmasked' && confirmUnmaskedData !== true) {
       throw new LedgerError(
         'Explicit confirmation is required to clone unmasked data without de-identification.',
@@ -1737,8 +1885,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (dup) {
       throw new LedgerError(`A bookkeeping system named "${cleanName}" already exists.`, 409);
     }
-    if (typeof devPassword !== 'string' || devPassword.length < 8 || devPassword.length > 128) {
-      throw new LedgerError('Sandbox password must be 8–128 characters long.', 400);
+    const hasSelectedUsers = Array.isArray(selectedUserIds) && selectedUserIds.length > 0;
+    const needsDevPassword =
+      cleanMode === 'deidentified' ||
+      cleanPwMode === 'temp_password_force_change' ||
+      (cleanMode === 'structure_only' && (!hasSelectedUsers || Boolean(disableMigratedUntilConfirmed)));
+    const effectiveDevPassword =
+      typeof devPassword === 'string' && devPassword.length >= 8
+        ? devPassword
+        : !needsDevPassword
+          ? crypto.randomBytes(16).toString('hex')
+          : '';
+    if (!effectiveDevPassword || effectiveDevPassword.length < 8 || effectiveDevPassword.length > 128) {
+      throw new LedgerError('Password must be 8–128 characters long.', 400);
     }
 
     const effectivePipelineId =
@@ -1748,6 +1907,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
       const srcCtx = getSystemContext(source.slug);
       const snapshot = extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false });
+      const bootstrapUser = String(devAdminUsername || 'admin').trim() || 'admin';
       const created = createSystem(
         {
           name: cleanName,
@@ -1759,11 +1919,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           environment: cleanEnv,
           pipelineId: effectivePipelineId,
           initialAdmin: {
-            username: String(devAdminUsername || 'admin').trim() || 'admin',
-            givenName: 'Sandbox',
+            username: bootstrapUser,
+            givenName: 'System',
             familyName: 'Admin',
             adminRole: 'admin',
-            password: devPassword,
+            password: effectiveDevPassword,
           },
         },
         actorUsername
@@ -1773,15 +1933,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         actorUsername,
         packageVersion: 'structure-clone',
       });
+      const userMigrationSummary = hasSelectedUsers
+        ? applyMigratedUsersToStructureClone(srcCtx.db, tgtCtx.db, {
+            selectedUserIds,
+            userPasswordMode: cleanPwMode,
+            devPassword: effectiveDevPassword,
+            disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+            bootstrapUsername: bootstrapUser,
+          })
+        : { migratedCount: 0, pendingConfirmationCount: 0 };
       recordCatalogAudit(actorUsername, 'system.clone', created.slug, created.name, {
         sourceSlug: source.slug,
         cloneMode: 'structure_only',
         environment: cleanEnv,
+        userPasswordMode: cleanPwMode,
+        disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+        ...userMigrationSummary,
       });
       return {
         system: getSystemById(created.id),
         cloneMode: 'structure_only',
         deidentifySummary: null,
+        userMigrationSummary,
       };
     }
 
@@ -1827,8 +2000,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       let deidentifySummary = null;
       if (cleanMode === 'full_unmasked') {
         const nowIso = utcNowIso();
-        const devPasswordHash = hashPassword(devPassword);
-        // Revoke copied sessions and API tokens for security, reset cloned user passwords for target access,
+        const devPasswordHash =
+          cleanPwMode === 'temp_password_force_change' ? hashPassword(effectiveDevPassword) : null;
+        const selectedSet = Array.isArray(selectedUserIds)
+          ? new Set(selectedUserIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))
+          : null;
+        // Revoke copied sessions and API tokens for security, apply user selection & password policy,
         // and preserve all ledger data, names, contacts, and attachments intact.
         tgtDb.exec('BEGIN IMMEDIATE;');
         try {
@@ -1838,14 +2015,45 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           } catch {
             // table may not exist on legacy DBs
           }
-          tgtDb
-            .prepare(
-              `UPDATE users
-               SET password_hash = ?,
-                   admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN ? ELSE admin_password_hash END,
-                   has_default_password = 0`
-            )
-            .run(devPasswordHash, devPasswordHash);
+          const clonedUsers = tgtDb
+            .prepare('SELECT id, role, admin_role AS adminRole, is_disabled AS isDisabled FROM users ORDER BY id ASC')
+            .all();
+          // Keep at least one admin active so the target system is never locked out
+          const primaryAdminId =
+            clonedUsers.find(
+              (u) =>
+                (!selectedSet || selectedSet.has(Number(u.id))) &&
+                !u.isDisabled &&
+                (u.role === 'admin' || u.adminRole === 'admin')
+            )?.id ?? null;
+
+          const updateClonedUser = tgtDb.prepare(
+            `UPDATE users
+             SET password_hash = COALESCE(?, password_hash),
+                 admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN COALESCE(?, admin_password_hash) ELSE admin_password_hash END,
+                 has_default_password = 0,
+                 must_change_password = 1,
+                 is_disabled = ?,
+                 pending_admin_confirmation = ?
+             WHERE id = ?`
+          );
+          for (const u of clonedUsers) {
+            const isSelected = !selectedSet || selectedSet.has(Number(u.id));
+            if (!isSelected) {
+              // Disable unselected users rather than deleting them (preserves historical journal/audit FKs)
+              tgtDb.prepare('UPDATE users SET is_disabled = 1, pending_admin_confirmation = 0 WHERE id = ?').run(u.id);
+              continue;
+            }
+            const shouldPendingDisable =
+              Boolean(disableMigratedUntilConfirmed) && Number(u.id) !== Number(primaryAdminId);
+            updateClonedUser.run(
+              devPasswordHash,
+              devPasswordHash,
+              shouldPendingDisable || u.isDisabled ? 1 : 0,
+              shouldPendingDisable ? 1 : 0,
+              u.id
+            );
+          }
           const auditDetails = {
             sourceSlug: source.slug,
             sourceName: source.name,
@@ -1856,6 +2064,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             cloneMode: 'full_unmasked',
             deidentified: false,
             confirmUnmaskedData: true,
+            userPasswordMode: cleanPwMode,
+            disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
             attachmentsCopied,
             confirmedBy: actorUsername,
             confirmedAt: nowIso,
@@ -1903,9 +2113,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } else {
         deidentifySummary = deidentifySystemDatabase(tgtDb, {
           sourceName: source.name,
-          devPassword,
+          devPassword: effectiveDevPassword,
           actorUsername,
         });
+        // Apply user selection & pending-confirmation policy on de-identified clone as well
+        const selectedSet = Array.isArray(selectedUserIds)
+          ? new Set(selectedUserIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))
+          : null;
+        const clonedUsers = tgtDb
+          .prepare('SELECT id, role, admin_role AS adminRole, is_disabled AS isDisabled FROM users ORDER BY id ASC')
+          .all();
+        const primaryAdminId =
+          clonedUsers.find(
+            (u) =>
+              (!selectedSet || selectedSet.has(Number(u.id))) &&
+              !u.isDisabled &&
+              (u.role === 'admin' || u.adminRole === 'admin')
+          )?.id ?? null;
+        for (const u of clonedUsers) {
+          const isSelected = !selectedSet || selectedSet.has(Number(u.id));
+          if (!isSelected) {
+            tgtDb.prepare('UPDATE users SET is_disabled = 1 WHERE id = ?').run(u.id);
+          } else {
+            const shouldPendingDisable =
+              Boolean(disableMigratedUntilConfirmed) && Number(u.id) !== Number(primaryAdminId);
+            tgtDb
+              .prepare(
+                'UPDATE users SET must_change_password = 1, is_disabled = ?, pending_admin_confirmation = ? WHERE id = ?'
+              )
+              .run(shouldPendingDisable || u.isDisabled ? 1 : 0, shouldPendingDisable ? 1 : 0, u.id);
+          }
+        }
       }
 
       const registered = registerExistingSystemFile({
@@ -2760,6 +2998,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     setCatalogAdminDisabled,
     changeCatalogAdminPassword,
     listSystems,
+    listSystemUsers,
     getSystemBySlug,
     getSystemById,
     getSystemContext,
