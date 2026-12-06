@@ -495,6 +495,7 @@ export function createApp(dbOrCatalog, options = {}) {
     limit: '10mb',
   });
   const jsonAttachmentParser = express.json({ limit: '15mb' });
+  const statementJsonParser = express.json({ limit: '5mb' });
 
   async function runReceiptOcrForLedger({ buffer, ledgerId, user }) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
@@ -539,8 +540,6 @@ export function createApp(dbOrCatalog, options = {}) {
       parsed,
     };
   }
-
-  const statementJsonParser = express.json({ limit: '5mb' });
 
   const apiV1Deps = {
     express,
