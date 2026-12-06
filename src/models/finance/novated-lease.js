@@ -6,7 +6,7 @@
  * residual/pool accounts, and Australian FY/FBT tax & GST savings reports.
  */
 
-import { utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import {
   calculateLeaseTaxAndGstSavings,
@@ -407,10 +407,36 @@ export function createNovatedLease(db, ledger) {
           : null
         : existing.terminationDate;
 
+    const leaseStartDate =
+      body.leaseStartDate !== undefined
+        ? normalizeIsoDate(body.leaseStartDate) || existing.leaseStartDate
+        : existing.leaseStartDate;
+    const leaseEndDate =
+      body.leaseEndDate !== undefined
+        ? normalizeIsoDate(body.leaseEndDate) || existing.leaseEndDate
+        : existing.leaseEndDate;
+    const fbtBaseCost = round2(Number(body.fbtBaseCost ?? existing.fbtBaseCost));
+    const fbtTreatment =
+      body.fbtTreatment !== undefined && VALID_FBT_TREATMENTS.has(String(body.fbtTreatment).toLowerCase())
+        ? String(body.fbtTreatment).toLowerCase()
+        : existing.fbtTreatment;
+    const statutoryRate =
+      body.statutoryRate !== undefined
+        ? Number(body.statutoryRate)
+        : fbtTreatment === 'ev_exempt'
+          ? 0
+          : existing.statutoryRate || 0.2;
+    const annualEcmTarget =
+      body.annualEcmTarget !== undefined
+        ? round2(Number(body.annualEcmTarget))
+        : round2(fbtBaseCost * statutoryRate);
+
     db.prepare(`
       UPDATE novated_leases
       SET vehicle_label = ?, financier_name = ?, contract_ref = ?, status = ?,
-          termination_date = ?, monthly_lease_net = ?, monthly_lease_gst = ?,
+          lease_start_date = ?, lease_end_date = ?, termination_date = ?,
+          fbt_base_cost = ?, fbt_treatment = ?, statutory_rate = ?, annual_ecm_target = ?,
+          monthly_lease_net = ?, monthly_lease_gst = ?,
           residual_value_ex_gst = ?, residual_value_inc_gst = ?,
           residual_asset_account_id = ?, pool_liability_account_id = ?, updated_at = ?
       WHERE id = ? AND packaging_account_id = ?
@@ -419,7 +445,13 @@ export function createNovatedLease(db, ledger) {
       String(body.financierName ?? existing.financierName).trim(),
       String(body.contractRef ?? existing.contractRef).trim(),
       status,
+      leaseStartDate,
+      leaseEndDate,
       terminationDate,
+      fbtBaseCost,
+      fbtTreatment,
+      statutoryRate,
+      annualEcmTarget,
       round2(Number(body.monthlyLeaseNet ?? existing.monthlyLeaseNet)),
       round2(Number(body.monthlyLeaseGst ?? existing.monthlyLeaseGst)),
       round2(Number(body.residualValueExGst ?? existing.residualValueExGst)),
@@ -462,8 +494,7 @@ export function createNovatedLease(db, ledger) {
     const poolRefund = round2(Number(body.poolRefund || 0));
     const notes = String(body.notes || '').trim().slice(0, 500);
 
-    db.exec('BEGIN IMMEDIATE;');
-    try {
+    runInTransaction(db, () => {
       db.prepare(`
         UPDATE novated_leases
         SET status = ?, termination_date = ?,
@@ -506,11 +537,7 @@ export function createNovatedLease(db, ledger) {
           `${status === 'written_off' ? 'Write-off' : 'Early termination'} settlement: insurer $${insurerPayout.toFixed(2)}, payout $${contractPayout.toFixed(2)}, pool refund $${poolRefund.toFixed(2)}`,
         utcNowIso()
       );
-      db.exec('COMMIT;');
-    } catch (err) {
-      db.exec('ROLLBACK;');
-      throw err;
-    }
+    });
 
     return {
       settlement: {
@@ -549,8 +576,7 @@ export function createNovatedLease(db, ledger) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
-    db.exec('BEGIN IMMEDIATE;');
-    try {
+    runInTransaction(db, () => {
       for (const item of items) {
         const effectiveFrom = normalizeIsoDate(item.effectiveFrom || body.effectiveFrom);
         if (!effectiveFrom) throw new LedgerError('effectiveFrom (YYYY-MM-DD) is required.', 400);
@@ -580,11 +606,7 @@ export function createNovatedLease(db, ledger) {
           amountPerPay
         );
       }
-      db.exec('COMMIT;');
-    } catch (err) {
-      db.exec('ROLLBACK;');
-      throw err;
-    }
+    });
 
     return { account: getPackagingAccount(resolved.id, pkg.id) };
   }

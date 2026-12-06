@@ -5,7 +5,7 @@
  * assumption comparisons — strictly read-only against the authoritative ledger.
  */
 
-import { utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import {
   generateLoanSchedule,
@@ -583,8 +583,7 @@ export function createLoanAudit(db, ledger) {
 
     if (persist && !overrides) {
       const computedAt = utcNowIso();
-      db.exec('BEGIN IMMEDIATE;');
-      try {
+      runInTransaction(db, () => {
         db.prepare(
           'DELETE FROM loan_daily_schedules WHERE facility_id = ? AND schedule_date >= ? AND schedule_date <= ?'
         ).run(facility.id, s, e);
@@ -621,11 +620,7 @@ export function createLoanAudit(db, ledger) {
             computedAt
           );
         }
-        db.exec('COMMIT;');
-      } catch (err) {
-        db.exec('ROLLBACK;');
-        throw err;
-      }
+      });
     }
 
     return {

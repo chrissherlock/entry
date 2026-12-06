@@ -152,7 +152,6 @@ export function createInventory(db, ledger) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new LedgerError('Permission "journal.create" is required to record inventory purchases.', 403);
     }
-    const item = getInventoryItem(itemId, ledgerId);
     const validDate = validateDate(movementDate).slice(0, 10);
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
@@ -163,12 +162,14 @@ export function createInventory(db, ledger) {
       'Unit cost'
     );
     const totalCostCents = Math.round(qty * resolvedUnitCents);
-    const offsetAcc = findActiveAccount(db, item.ledgerId, offsetAccountId, 'Cash or AP Offset Account');
-    if (offsetAcc.type !== 'asset' && offsetAcc.type !== 'liability') {
-      throw new LedgerError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
-    }
 
     return runInTransaction(db, () => {
+      const item = getInventoryItem(itemId, ledgerId);
+      const offsetAcc = findActiveAccount(db, item.ledgerId, offsetAccountId, 'Cash or AP Offset Account');
+      if (offsetAcc.type !== 'asset' && offsetAcc.type !== 'liability') {
+        throw new LedgerError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
+      }
+
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validDate,
@@ -272,19 +273,19 @@ export function createInventory(db, ledger) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new LedgerError('Permission "journal.create" is required to record inventory sales/COGS.', 403);
     }
-    const item = getInventoryItem(itemId, ledgerId);
     const validDate = validateDate(movementDate).slice(0, 10);
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
       throw new LedgerError('Sale quantity must be greater than zero.', 400);
     }
 
-    const { cogsCents, nextQty, nextVal, nextUnit, nextLayers } = consumeInventoryCost(item, qty);
-    if (cogsCents <= 0) {
-      throw new LedgerError('Computed COGS is $0.00; record inventory purchases first.', 400);
-    }
-
     return runInTransaction(db, () => {
+      const item = getInventoryItem(itemId, ledgerId);
+      const { cogsCents, nextQty, nextVal, nextUnit, nextLayers } = consumeInventoryCost(item, qty);
+      if (cogsCents <= 0) {
+        throw new LedgerError('Computed COGS is $0.00; record inventory purchases first.', 400);
+      }
+
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validDate,
@@ -336,68 +337,68 @@ export function createInventory(db, ledger) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new LedgerError('Permission "journal.create" is required to record physical counts.', 403);
     }
-    const item = getInventoryItem(itemId, ledgerId);
     const validDate = validateDate(movementDate).slice(0, 10);
     const counted = Number(countedQuantity);
     if (!Number.isFinite(counted) || counted < 0) {
       throw new LedgerError('Counted quantity must be zero or greater.', 400);
     }
 
-    const delta = counted - item.quantityOnHand;
-    if (Math.abs(delta) < 1e-9) {
-      return { item, journalEntry: null, adjustmentCents: 0, quantityDelta: 0 };
-    }
-
-    const shrinkAccId = item.shrinkageAccountId || item.cogsAccountId;
-    let adjustmentCents = 0;
-    let nextQty = counted;
-    let nextVal = item.totalValueCents;
-    let nextUnit = item.unitCostCents;
-    let nextLayers = item.fifoLayers;
-    let lines = [];
-
-    if (delta < 0) {
-      // Shrinkage: Dr Inventory Shrinkage / Cr Inventory
-      const consumed = consumeInventoryCost(item, -delta);
-      adjustmentCents = consumed.cogsCents;
-      nextQty = consumed.nextQty;
-      nextVal = consumed.nextVal;
-      nextUnit = consumed.nextUnit;
-      nextLayers = consumed.nextLayers;
-      lines = [
-        { accountId: shrinkAccId, debit: formatCentsToDecimal(adjustmentCents), credit: '0' },
-        { accountId: item.inventoryAccountId, debit: '0', credit: formatCentsToDecimal(adjustmentCents) },
-      ];
-    } else {
-      // Overage: Dr Inventory / Cr Inventory Shrinkage
-      const hasExplicitCost =
-        (unitCostCents !== undefined && unitCostCents !== null && unitCostCents !== '') ||
-        (unitCost !== undefined && unitCost !== null && unitCost !== '');
-      let unitCents = 0;
-      if (hasExplicitCost) {
-        unitCents = parsePositiveCents(
-          unitCostCents !== undefined ? unitCostCents : unitCost,
-          'Overage unit cost'
-        );
-      } else if (item.unitCostCents > 0) {
-        unitCents = item.unitCostCents;
-      } else {
-        throw new LedgerError(
-          'Unit cost is required when recording an inventory count overage for an item with zero current unit cost.',
-          400
-        );
-      }
-      adjustmentCents = Math.round(delta * unitCents);
-      nextVal = item.totalValueCents + adjustmentCents;
-      nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-      nextLayers = [...item.fifoLayers, { qty: delta, unitCostCents: unitCents }];
-      lines = [
-        { accountId: item.inventoryAccountId, debit: formatCentsToDecimal(adjustmentCents), credit: '0' },
-        { accountId: shrinkAccId, debit: '0', credit: formatCentsToDecimal(adjustmentCents) },
-      ];
-    }
-
     return runInTransaction(db, () => {
+      const item = getInventoryItem(itemId, ledgerId);
+      const delta = counted - item.quantityOnHand;
+      if (Math.abs(delta) < 1e-9) {
+        return { item, journalEntry: null, adjustmentCents: 0, quantityDelta: 0 };
+      }
+
+      const shrinkAccId = item.shrinkageAccountId || item.cogsAccountId;
+      let adjustmentCents = 0;
+      let nextQty = counted;
+      let nextVal = item.totalValueCents;
+      let nextUnit = item.unitCostCents;
+      let nextLayers = item.fifoLayers;
+      let lines = [];
+
+      if (delta < 0) {
+        // Shrinkage: Dr Inventory Shrinkage / Cr Inventory
+        const consumed = consumeInventoryCost(item, -delta);
+        adjustmentCents = consumed.cogsCents;
+        nextQty = consumed.nextQty;
+        nextVal = consumed.nextVal;
+        nextUnit = consumed.nextUnit;
+        nextLayers = consumed.nextLayers;
+        lines = [
+          { accountId: shrinkAccId, debit: formatCentsToDecimal(adjustmentCents), credit: '0' },
+          { accountId: item.inventoryAccountId, debit: '0', credit: formatCentsToDecimal(adjustmentCents) },
+        ];
+      } else {
+        // Overage: Dr Inventory / Cr Inventory Shrinkage
+        const hasExplicitCost =
+          (unitCostCents !== undefined && unitCostCents !== null && unitCostCents !== '') ||
+          (unitCost !== undefined && unitCost !== null && unitCost !== '');
+        let unitCents = 0;
+        if (hasExplicitCost) {
+          unitCents = parsePositiveCents(
+            unitCostCents !== undefined ? unitCostCents : unitCost,
+            'Overage unit cost'
+          );
+        } else if (item.unitCostCents > 0) {
+          unitCents = item.unitCostCents;
+        } else {
+          throw new LedgerError(
+            'Unit cost is required when recording an inventory count overage for an item with zero current unit cost.',
+            400
+          );
+        }
+        adjustmentCents = Math.round(delta * unitCents);
+        nextVal = item.totalValueCents + adjustmentCents;
+        nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
+        nextLayers = [...item.fifoLayers, { qty: delta, unitCostCents: unitCents }];
+        lines = [
+          { accountId: item.inventoryAccountId, debit: formatCentsToDecimal(adjustmentCents), credit: '0' },
+          { accountId: shrinkAccId, debit: '0', credit: formatCentsToDecimal(adjustmentCents) },
+        ];
+      }
+
       const journalEntry = ledger.createJournalEntry(
         {
           entryDate: validDate,

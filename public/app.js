@@ -1622,11 +1622,9 @@ function renderEntryCard(entry) {
   const recordedTz = entry.createdByTimezone || 'UTC';
   const recordedTzName = entry.createdByTzName ? ` · ${entry.createdByTzName}` : '';
   const recordedLocal = entry.createdAtLocal || entry.createdAt;
-  const stampTooltip = `UTC: ${entry.createdAt}\nAuthor local: ${recordedLocal} (${recordedTz}${recordedTzName})`;
-  const originSuffix =
-    recordedTz !== tz
-      ? ` · Author local: ${recordedLocal.replace('T', ' ')} (${recordedTz})`
-      : ` (${recordedTz}${recordedTzName})`;
+  const immutablePostedAt = recordedLocal.replace('T', ' ');
+  const stampTooltip = `Recorded author local: ${immutablePostedAt} (${recordedTz}${recordedTzName})\nUTC: ${entry.createdAt}\nYour current TZ: ${formattedPostedAt} (${tz})`;
+  const originSuffix = ` (${recordedTz}${recordedTzName})`;
 
   const merchantBits = [];
   if (entry.merchant) merchantBits.push(entry.merchant);
@@ -1707,7 +1705,7 @@ function renderEntryCard(entry) {
           <span class="journal-entry-title">${escapeHtml(entry.description)}</span>
           ${merchantBadgeHtml}
           <span class="entry-posted-at" title="${escapeHtml(stampTooltip)}">
-            &nbsp;&middot;&nbsp;Posted ${escapeHtml(formattedPostedAt)} by <strong>${escapeHtml(authorLabel)}</strong>${escapeHtml(originSuffix)}
+            &nbsp;&middot;&nbsp;Posted ${escapeHtml(immutablePostedAt)} by <strong>${escapeHtml(authorLabel)}</strong>${escapeHtml(originSuffix)}
           </span>
         </div>
         <div class="journal-entry-meta">

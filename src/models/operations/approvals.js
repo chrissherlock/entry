@@ -244,18 +244,58 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
     }
   }
 
+  function getApprovalRequestById(requestId, ledgerId) {
+    const row = db
+      .prepare(`
+        SELECT
+          id, ledger_id AS ledgerId, entity_type AS entityType, entity_id AS entityId,
+          amount_cents AS amountCents, summary, payload_json AS payloadJson, status,
+          created_by_user_id AS createdByUserId, created_by_username AS createdByUsername,
+          approved_by_user_id AS approvedByUserId, approved_by_username AS approvedByUsername,
+          approved_at AS approvedAt, rejection_reason AS rejectionReason, created_at AS createdAt
+        FROM approval_requests
+        WHERE id = ? AND ledger_id = ?
+      `)
+      .get(Number(requestId), Number(ledgerId));
+    return row ? mapApprovalRow(row) : null;
+  }
+
   function approveRequest(requestId, ledgerId = null, actor = null) {
     const activeLedger = resolveActiveLedger(ledgerId);
-    const req = listApprovalRequests(activeLedger.id).find((r) => r.id === Number(requestId));
-    if (!req) throw new LedgerError('Approval request not found.', 404);
-    if (req.status !== 'pending_approval' && req.status !== 'draft') {
-      throw new LedgerError(`Approval request is already "${req.status}".`, 409);
-    }
-
-    assertCanApprove(req, actor);
 
     return runInTransaction(db, () => {
+      const req = getApprovalRequestById(requestId, activeLedger.id);
+      if (!req) throw new LedgerError('Approval request not found.', 404);
+      if (req.status !== 'pending_approval' && req.status !== 'draft') {
+        throw new LedgerError(`Approval request is already "${req.status}".`, 409);
+      }
+
+      assertCanApprove(req, actor);
+
       const nowIso = utcNowIso();
+      // Atomic conditional claim inside BEGIN IMMEDIATE prevents double-posting under concurrency
+      const claim = db.prepare(`
+        UPDATE approval_requests
+        SET status = 'posted',
+            approved_by_user_id = ?,
+            approved_by_username = ?,
+            approved_at = ?
+        WHERE id = ? AND ledger_id = ? AND status IN ('pending_approval', 'draft')
+      `).run(
+        actor?.id ? Number(actor.id) : null,
+        actor?.username || 'system',
+        nowIso,
+        req.id,
+        activeLedger.id
+      );
+      if (Number(claim.changes || 0) !== 1) {
+        const latest = getApprovalRequestById(req.id, activeLedger.id);
+        throw new LedgerError(
+          `Approval request is already "${latest?.status || 'processed'}".`,
+          409
+        );
+      }
+
       let postedEntityId = null;
       let postedEntry = null;
 
@@ -318,25 +358,14 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
         );
       }
 
-      db.prepare(`
-        UPDATE approval_requests
-        SET status = 'posted',
-            entity_id = ?,
-            approved_by_user_id = ?,
-            approved_by_username = ?,
-            approved_at = ?
-        WHERE id = ? AND ledger_id = ?
-      `).run(
-        postedEntityId,
-        actor?.id ? Number(actor.id) : null,
-        actor?.username || 'system',
-        nowIso,
-        req.id,
-        activeLedger.id
-      );
+      if (postedEntityId !== null) {
+        db.prepare(
+          'UPDATE approval_requests SET entity_id = ? WHERE id = ? AND ledger_id = ?'
+        ).run(postedEntityId, req.id, activeLedger.id);
+      }
 
       return {
-        request: listApprovalRequests(activeLedger.id).find((r) => r.id === req.id),
+        request: getApprovalRequestById(req.id, activeLedger.id),
         postedEntry,
       };
     });
@@ -344,34 +373,45 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
 
   function rejectRequest(requestId, { reason = '' } = {}, ledgerId = null, actor = null) {
     const activeLedger = resolveActiveLedger(ledgerId);
-    const req = listApprovalRequests(activeLedger.id).find((r) => r.id === Number(requestId));
-    if (!req) throw new LedgerError('Approval request not found.', 404);
-    if (req.status !== 'pending_approval' && req.status !== 'draft') {
-      throw new LedgerError(`Approval request is already "${req.status}".`, 409);
-    }
 
-    assertCanApprove(req, actor);
+    return runInTransaction(db, () => {
+      const req = getApprovalRequestById(requestId, activeLedger.id);
+      if (!req) throw new LedgerError('Approval request not found.', 404);
+      if (req.status !== 'pending_approval' && req.status !== 'draft') {
+        throw new LedgerError(`Approval request is already "${req.status}".`, 409);
+      }
 
-    db.prepare(`
-      UPDATE approval_requests
-      SET status = 'rejected',
-          approved_by_user_id = ?,
-          approved_by_username = ?,
-          approved_at = ?,
-          rejection_reason = ?
-      WHERE id = ? AND ledger_id = ?
-    `).run(
-      actor?.id ? Number(actor.id) : null,
-      actor?.username || 'system',
-      utcNowIso(),
-      String(reason || '').trim().slice(0, 300),
-      req.id,
-      activeLedger.id
-    );
+      assertCanApprove(req, actor);
 
-    return {
-      request: listApprovalRequests(activeLedger.id).find((r) => r.id === req.id),
-    };
+      const updateInfo = db.prepare(`
+        UPDATE approval_requests
+        SET status = 'rejected',
+            approved_by_user_id = ?,
+            approved_by_username = ?,
+            approved_at = ?,
+            rejection_reason = ?
+        WHERE id = ? AND ledger_id = ? AND status IN ('pending_approval', 'draft')
+      `).run(
+        actor?.id ? Number(actor.id) : null,
+        actor?.username || 'system',
+        utcNowIso(),
+        String(reason || '').trim().slice(0, 300),
+        req.id,
+        activeLedger.id
+      );
+
+      if (Number(updateInfo.changes || 0) !== 1) {
+        const latest = getApprovalRequestById(req.id, activeLedger.id);
+        throw new LedgerError(
+          `Approval request is already "${latest?.status || 'processed'}".`,
+          409
+        );
+      }
+
+      return {
+        request: getApprovalRequestById(req.id, activeLedger.id),
+      };
+    });
   }
 
   return {

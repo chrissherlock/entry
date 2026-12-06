@@ -1,6 +1,15 @@
 # Entry Architecture
 
-Entry is an API-first, double-entry bookkeeping and accounting application built with Node.js (ESM), Express, SQLite, and a zero-build vanilla JavaScript frontend.
+Entry is an **API-first accounting platform designed to serve as the financial system of record at the centre of an extensible Enterprise Resource Planning (ERP) ecosystem**, built with Node.js (ESM), Express, SQLite, and a zero-build vanilla JavaScript frontend.
+
+## 0. Architectural Charter (Financial System of Record)
+
+- **Financial Authority:** Entry owns the accounting domain: financial transactions, double-entry posting, sub-ledgers, tax treatment, financial periods, accounting controls, and financial reporting.
+- **Canonical Boundaries:**
+  1. **Entry Platform:** Application runtime, versioned `/api/v1/` contracts, authentication/RBAC, integration infrastructure, accounting engine, and shared services.
+  2. **Accounting Entity / Bookkeeping System:** Isolated financial boundary with its own SQLite database, Chart of Accounts, currencies, periods, tax configuration, and financial statements.
+  3. **Operational Modules & External Business Systems (Hybrid Model):** Entry supports both first-party modules and independently deployed external applications (sales, inventory, payroll, projects, specialist industry apps). Both integrate through documented, versioned APIs and transactional event contracts — external applications never share Entry's SQLite files directly and never circumvent Entry's accounting rules.
+- **No Shared Accounts:** Every bookkeeping system user represents a single named individual with strict Operational Duty vs. Administrative Duty separation (see `AGENTS.md`).
 
 ## 1. System Overview
 

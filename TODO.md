@@ -1,6 +1,26 @@
 # Comprehensive Accounting Program Roadmap (`TODO.md`)
 
-This roadmap catalogs the capabilities that separate Entry's current SMB accounting core from a complete commercial mid-market / ERP accounting suite (such as Xero, QuickBooks Advanced, MYOB, or NetSuite), along with targeted personal finance and shadow audit extensions. Items are grouped by domain and prioritized by accounting impact.
+Entry is an **API-first accounting platform and financial system of record** at the centre of an extensible ERP ecosystem.
+
+## Phased ERP Execution Roadmap (Tracked on GitHub Issues `#1`–`#29`)
+
+- **Phase 0 — Bugs, Concurrency Safety & Operational Hygiene:**
+  - [x] Fix P0–P2 bugs: `#6` (novated lease schedule 500), `#8` & `#9` (atomic approval/rejection), `#26` (inventory concurrency), `#1` & `#2` (immutable actor timezone on audit & journal entries), `#3` (Audit Trail Migrations filter), `#5` (edit novated lease vehicles), `#10` (MIT license metadata).
+  - [ ] `#7` Application logging, transaction safety, and visible UI error surfacing.
+  - [ ] `#11` Replace default `admin/admin` installer credentials with named Break-Glass first-run setup.
+- **Phase 1 — Financial Authority & Compliance Hardening:**
+  - [ ] `#17` Architecture charter, `#24` Entity/ledger/multi-entity boundaries, `#18` Canonical accounting command & posting boundary.
+  - [ ] `#14` GAAP/accounting-basis reporting specification, `#15` Jurisdiction tax preset test vectors, `#13` Multi-DB readiness, `#12` CSP tightening, `#16` WCAG 2.2 AAA audit.
+- **Phase 2 — API-First Integration Platform:**
+  - [ ] `#19` Versioned OpenAPI 3.1 contract, `#20` Integration identities & scoped permissions, `#21` Transactional event outbox & webhooks, `#25` Integration observability & recovery.
+- **Phase 3 — Shared ERP Foundations & Module Architecture:**
+  - [ ] `#23` Hybrid first-party & external module integration architecture, `#22` Shared business dimensions & master data, `#4` Operations tab UX redesign.
+- **Phase 4 — Industry-Neutral Operational Modules:**
+  - [ ] `#27` Complete commercial lifecycle (Quotes → Sales Orders → Fulfilment / PO → Goods Received → 3-Way Match).
+  - [ ] `#28` General-purpose inventory engine (multi-location, UoM, transfers, landed costs, batch/lot tracking).
+  - [ ] `#29` Projects, job costing, dimensional profitability, and cash-flow forecasting.
+- **Phase 5 — Ecosystem & Specialist Modules:**
+  - [ ] External & specialist applications integrating strictly via Entry's OpenAPI & Outbox contracts, plus multi-entity consolidation & importers.
 
 ---
 

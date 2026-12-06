@@ -1133,10 +1133,22 @@ function renderMigrationAuditDetailsHtml(details = {}) {
   `;
 }
 
+const MIGRATION_AUDIT_ACTIONS = new Set([
+  'migration.promote',
+  'config.package_apply',
+  'system.deidentify_clone',
+  'system.clone_unmasked',
+  'system.cloned_unmasked',
+]);
+
 function renderAuditTrail() {
   if (!hasPerm('audit.view')) return;
   const visible = auditFilter
-    ? auditLogs.filter((l) => l.targetType === auditFilter)
+    ? auditLogs.filter((l) =>
+        auditFilter === 'migration'
+          ? l.targetType === 'migration' || MIGRATION_AUDIT_ACTIONS.has(l.action)
+          : l.targetType === auditFilter
+      )
     : auditLogs;
 
   if (!visible.length) {
@@ -1161,7 +1173,8 @@ function renderAuditTrail() {
       const actorTz = log.actorTimezone || 'UTC';
       const actorTzName = log.actorTzName ? ` · ${log.actorTzName}` : '';
       const actorLocal = (log.createdAtLocal || log.createdAt).replace('T', ' ');
-      const tooltip = `UTC: ${log.createdAt}\nActor local: ${log.createdAtLocal || log.createdAt} (${actorTz}${actorTzName})`;
+      const viewerLocal = formatDateTimeInZone(log.createdAt, currentUser);
+      const tooltip = `Recorded actor local: ${actorLocal} (${actorTz}${actorTzName})\nUTC: ${log.createdAt}\nYour current TZ: ${viewerLocal}`;
 
       const duty = log.actorDuty || 'operator';
       const dutyBadge =
@@ -1177,9 +1190,9 @@ function renderAuditTrail() {
       return `
         <tr class="${isConsolidatedMigration ? 'audit-row-migration' : ''}">
           <td title="${escapeHtml(tooltip)}">
-            <div class="code">${escapeHtml(formatDateTimeInZone(log.createdAt, currentUser))}</div>
+            <div class="code">${escapeHtml(actorLocal)}</div>
             <div class="user-cell-username">
-              Actor: ${escapeHtml(actorLocal)} (${escapeHtml(actorTz)}${escapeHtml(actorTzName)})
+              ${escapeHtml(actorTz)}${escapeHtml(actorTzName)} · UTC: ${escapeHtml(log.createdAt)}
             </div>
           </td>
           <td>

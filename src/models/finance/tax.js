@@ -4,7 +4,7 @@
  * settlement journal entries.
  */
 
-import { defaultNormalBalanceForType, utcNowIso } from '../ledger/db.js';
+import { defaultNormalBalanceForType, runInTransaction, utcNowIso } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 
 export const TAX_JURISDICTION_PRESETS = {
@@ -519,8 +519,7 @@ export function createTaxEngine(db, ledger) {
       ? defaultPriceMode
       : preset.defaultPriceMode;
 
-    db.exec('BEGIN IMMEDIATE;');
-    try {
+    runInTransaction(db, () => {
       const collectedId = ensureTaxAccount(active.id, preset.collectedAccount, false);
       const paidId = preset.paidAccount ? ensureTaxAccount(active.id, preset.paidAccount, true) : null;
 
@@ -599,12 +598,7 @@ export function createTaxEngine(db, ledger) {
           );
         }
       }
-
-      db.exec('COMMIT;');
-    } catch (err) {
-      db.exec('ROLLBACK;');
-      throw err;
-    }
+    });
 
     return getTaxConfig(active.id);
   }

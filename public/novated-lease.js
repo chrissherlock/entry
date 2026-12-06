@@ -219,6 +219,7 @@ export function initNovatedLeaseUI({ getState, api, ledgerUrl, hasPerm, showToas
                     </div>
                   </div>
                   <div class="actions" style="margin-top: 0;">
+                    <button type="button" class="btn btn-ghost btn-sm" data-nl-edit-lease="${l.id}">Edit</button>
                     ${
                       l.status === 'active' || l.status === 'terminating'
                         ? `<button type="button" class="btn btn-ghost btn-sm" data-nl-settle="${l.id}">Write-Off / Terminate…</button>`
@@ -429,19 +430,38 @@ export function initNovatedLeaseUI({ getState, api, ledgerUrl, hasPerm, showToas
     }
   });
 
+  let editingLeaseId = null;
+
+  function resetVehicleFormMode() {
+    editingLeaseId = null;
+    els.addVehicleForm?.reset();
+    const submitBtn = els.addVehicleForm?.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.textContent = 'Save Vehicle';
+    const heading = els.addVehicleCard?.querySelector('h3, h4, strong');
+    if (heading && heading.dataset.origTitle) heading.textContent = heading.dataset.origTitle;
+  }
+
   els.addVehicleToggle?.addEventListener('click', () => {
+    resetVehicleFormMode();
     populateLedgerAccountSelects();
     els.addVehicleCard?.classList.toggle('hidden');
   });
-  els.cancelAddVehicle?.addEventListener('click', () => els.addVehicleCard?.classList.add('hidden'));
+  els.cancelAddVehicle?.addEventListener('click', () => {
+    resetVehicleFormMode();
+    els.addVehicleCard?.classList.add('hidden');
+  });
 
   els.addVehicleForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const acc = getActiveAccount();
     if (!acc) return;
+    const isEdit = Boolean(editingLeaseId);
+    const url = isEdit
+      ? ledgerUrl(`/api/v1/novated-leases/accounts/${acc.id}/vehicles/${editingLeaseId}`)
+      : ledgerUrl(`/api/v1/novated-leases/accounts/${acc.id}/vehicles`);
     try {
-      const res = await api(ledgerUrl(`/api/v1/novated-leases/accounts/${acc.id}/vehicles`), {
-        method: 'POST',
+      const res = await api(url, {
+        method: isEdit ? 'PATCH' : 'POST',
         body: JSON.stringify({
           vehicleLabel: els.vehLabel.value.trim(),
           financierName: els.vehFinancier.value.trim(),
@@ -458,22 +478,51 @@ export function initNovatedLeaseUI({ getState, api, ledgerUrl, hasPerm, showToas
         }),
       });
       accounts = accounts.map((a) => (a.id === acc.id ? res.account : a));
-      els.addVehicleForm.reset();
+      resetVehicleFormMode();
       els.addVehicleCard?.classList.add('hidden');
       renderWorkspace();
       await runTaxSavingsReport();
-      showToast('Added novated lease vehicle.', 'ok');
+      showToast(isEdit ? 'Updated novated lease vehicle.' : 'Added novated lease vehicle.', 'ok');
     } catch (err) {
       showToast(err.message, 'err');
     }
   });
 
   els.fleetCards?.addEventListener('click', async (e) => {
+    const editBtn = e.target.closest('[data-nl-edit-lease]');
     const settleBtn = e.target.closest('[data-nl-settle]');
     const delBtn = e.target.closest('[data-nl-del-lease]');
     const acc = getActiveAccount();
     if (!acc) return;
-    if (settleBtn) {
+    if (editBtn) {
+      const leaseId = Number(editBtn.dataset.nlEditLease);
+      const lease = acc.leases.find((l) => l.id === leaseId);
+      if (!lease) return;
+      editingLeaseId = leaseId;
+      populateLedgerAccountSelects();
+      if (els.vehLabel) els.vehLabel.value = lease.vehicleLabel || '';
+      if (els.vehFinancier) els.vehFinancier.value = lease.financierName || '';
+      if (els.vehStatus) els.vehStatus.value = lease.status || 'active';
+      if (els.vehStart) els.vehStart.value = lease.leaseStartDate || '';
+      if (els.vehEnd) els.vehEnd.value = lease.leaseEndDate || '';
+      if (els.vehFbtCost) els.vehFbtCost.value = String(lease.fbtBaseCost ?? '');
+      if (els.vehFbtTreatment) els.vehFbtTreatment.value = lease.fbtTreatment || 'statutory_fraction';
+      if (els.vehMonthlyNet) els.vehMonthlyNet.value = String(lease.monthlyLeaseNet ?? '');
+      if (els.vehMonthlyGst) els.vehMonthlyGst.value = String(lease.monthlyLeaseGst ?? '');
+      if (els.vehResidualInc) els.vehResidualInc.value = String(lease.residualValueIncGst ?? '');
+      if (els.vehResidualAcc) els.vehResidualAcc.value = lease.residualAssetAccountId ? String(lease.residualAssetAccountId) : '';
+      if (els.vehPoolAcc) els.vehPoolAcc.value = lease.poolLiabilityAccountId ? String(lease.poolLiabilityAccountId) : '';
+      const submitBtn = els.addVehicleForm?.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.textContent = 'Update Vehicle';
+      const heading = els.addVehicleCard?.querySelector('h3, h4, strong');
+      if (heading) {
+        if (!heading.dataset.origTitle) heading.dataset.origTitle = heading.textContent;
+        heading.textContent = `Edit Vehicle — ${lease.vehicleLabel}`;
+      }
+      els.addVehicleCard?.classList.remove('hidden');
+      els.addVehicleCard?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      els.vehLabel?.focus();
+    } else if (settleBtn) {
       settlingLeaseId = Number(settleBtn.dataset.nlSettle);
       const lease = acc.leases.find((l) => l.id === settlingLeaseId);
       if (els.settlementTitle) {

@@ -103,7 +103,33 @@ export function createAuditLog(db) {
     const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
     const cleanTarget = typeof targetType === 'string' ? targetType.trim().toLowerCase() : '';
 
-    const rows = cleanTarget
+    const MIGRATION_ACTIONS_SQL =
+      "('migration.promote', 'config.package_apply', 'system.deidentify_clone', 'system.clone_unmasked', 'system.cloned_unmasked')";
+    const rows = cleanTarget === 'migration'
+      ? db
+          .prepare(`
+            SELECT
+              id,
+              actor_user_id AS actorUserId,
+              actor_username AS actorUsername,
+              actor_duty AS actorDuty,
+              actor_role AS actorRole,
+              actor_timezone AS actorTimezone,
+              actor_tz_name AS actorTzName,
+              action,
+              target_type AS targetType,
+              target_id AS targetId,
+              target_label AS targetLabel,
+              details_json AS detailsJson,
+              created_at_local AS createdAtLocal,
+              created_at AS createdAt
+            FROM audit_logs
+            WHERE target_type = 'migration' OR action IN ${MIGRATION_ACTIONS_SQL}
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+          `)
+          .all(safeLimit)
+      : cleanTarget
       ? db
           .prepare(`
             SELECT
