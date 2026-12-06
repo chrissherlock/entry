@@ -13,8 +13,10 @@ Entry is an **API-first accounting platform and financial system of record** at 
   - [x] `#14` Accounting-basis & GAAP reporting specification + fixture tests (`2b763b8`), `#15` Jurisdiction tax preset test vectors + BAS void-reversal fix (`a101ce2`), `#13` Multi-DB `/livez` & `/readyz` readiness semantics (`3b868db`), `#12` CSP inline-style audit & tests (`9dc14c8`), `#16` WCAG 2.2 AAA audit scope & qualified claims (`3c676e9`).
 - **Phase 2 — API-First Integration Platform (Complete):**
   - [x] `#19` Versioned OpenAPI 3.1 contract at `docs/openapi/v1.json` & `/api/v1/openapi.json` (`d42a6c2`), `#20` Managed integration identities & resource-scoped permissions (`68aad03`), `#21` Transactional event outbox & HMAC-signed webhooks with retries/replay (`f6f751e`), `#25` Integration observability, correlation tracing & external-reference reconciliation (`9d66d19`).
-- **Phase 3 — Shared ERP Foundations & Module Architecture:**
-  - [ ] `#23` Hybrid first-party & external module integration architecture, `#22` Shared business dimensions & master data, `#4` Operations tab UX redesign.
+- **Phase 3 — Shared ERP Foundations & Module Architecture (Complete):**
+  - [x] `#23` Hybrid first-party & external module integration architecture (`ADR-0003`, module registry `/api/v1/modules`, `examples/sample-pos-module.mjs`, `2c57353`).
+  - [x] `#22` Shared business dimensions & master-data references (`projects`, `locations`, `external_references`, dimensional P&L `/api/v1/dimensions/*`, `c95cd70`).
+  - [x] `#4` Operations tab UX redesign into cohesive domain groups (**Period & Governance**, **Business Modules**, **Personal & Household**) with persistent context filter (`d4a6363`).
 - **Phase 4 — Industry-Neutral Operational Modules:**
   - [ ] `#27` Complete commercial lifecycle (Quotes → Sales Orders → Fulfilment / PO → Goods Received → 3-Way Match).
   - [ ] `#28` General-purpose inventory engine (multi-location, UoM, transfers, landed costs, batch/lot tracking).

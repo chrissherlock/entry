@@ -47,8 +47,8 @@ For manual installation, LAN configuration, custom data directories, service man
 * **[AGENTS.md](AGENTS.md)** — Persistent engineering, accounting-invariant, and security rules for contributors and coding agents.
 * **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** — Diagnosing errors with `X-Request-Id`, in-app System Diagnostics, `/livez` & `/readyz`, and macOS `launchd` logs.
 * **[OpenAPI 3.1 Contract (`docs/openapi/v1.json`)](docs/openapi/v1.json)** — Machine-readable `/api/v1/*` specification (also served live at `/api/v1/openapi.json`).
-* **[Architecture Decision Records (`docs/adr/`)](docs/adr/0001-financial-system-of-record-architecture.md)** — Financial System of Record charter (`ADR-0001`) and Entity/Ledger boundaries (`ADR-0002`).
-* **[Technical Specifications (`docs/specs/`)](docs/specs/canonical-accounting-commands.md)** — Canonical Accounting Commands, Event Outbox & Webhooks, Reporting Spec, Tax Presets, CSP Policy, and Accessibility Audit Record.
+* **[Architecture Decision Records (`docs/adr/`)](docs/adr/0001-financial-system-of-record-architecture.md)** — Financial System of Record charter (`ADR-0001`), Entity/Ledger boundaries (`ADR-0002`), and Hybrid Module Architecture (`ADR-0003`).
+* **[Technical Specifications (`docs/specs/`)](docs/specs/canonical-accounting-commands.md)** — Canonical Accounting Commands, Event Outbox & Webhooks, Shared Business Dimensions, Operations UX IA, Reporting Spec, Tax Presets, CSP Policy, and Accessibility Audit Record.
 - **[User Manual (`docs/manual/`)](docs/manual/index.html)** — Offline accountancy training guide & Tutorial DSL reference (also served live at `/manual`)
 - **[Architecture Docs (`dev-docs/`)](dev-docs/environment-lifecycle-and-promotion.md)** — DEV → TEST → PROD lifecycle & promotion design
 
