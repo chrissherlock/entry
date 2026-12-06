@@ -1495,6 +1495,11 @@ function ensureAuthTables(db, options = {}) {
       'ALTER TABLE users ADD COLUMN all_systems_access INTEGER NOT NULL DEFAULT 1 CHECK (all_systems_access IN (0, 1));'
     );
   }
+  if (!userColNamesAfterRole.has('all_apps_access')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN all_apps_access INTEGER NOT NULL DEFAULT 1 CHECK (all_apps_access IN (0, 1));'
+    );
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS user_ledger_access (
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1503,6 +1508,14 @@ function ensureAuthTables(db, options = {}) {
       PRIMARY KEY (user_id, ledger_id)
     );
     CREATE INDEX IF NOT EXISTS idx_user_ledger_access_ledger ON user_ledger_access(ledger_id);
+
+    CREATE TABLE IF NOT EXISTS user_app_access (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      app_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (user_id, app_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_app_access_key ON user_app_access(app_key);
   `);
 
   // Migrate existing audit_logs table if actor duty / role / timezone / local timestamp columns were added later

@@ -25,11 +25,15 @@ export function createLeaseApp({
   resolveAudit,
   requireAuth,
   requirePermission,
+  requireAppAccess,
   getLedgerId,
   inMemory = false,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const checkAppAccess = requireAppAccess
+    ? requireAppAccess('leases', 'Entry.Lease')
+    : (_req, _res, next) => next();
 
   function getLeaseContext(req) {
     const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
@@ -90,7 +94,9 @@ export function createLeaseApp({
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
-  router.get('/api/v1/status', requireAuth, (req, res) => {
+  router.use('/api/v1', requireAuth, checkAppAccess);
+
+  router.get('/api/v1/status', (req, res) => {
     const ctx = getLeaseContext(req);
     res.json({
       app: 'Entry.Lease',

@@ -62,7 +62,12 @@ export const DEFAULT_ERP_APPS = Object.freeze([
   },
 ]);
 
-export function createErpShellRouter({ express, apps = DEFAULT_ERP_APPS } = {}) {
+export function createErpShellRouter({
+  express,
+  apps = DEFAULT_ERP_APPS,
+  resolveUser = null,
+  canAccessApp = null,
+} = {}) {
   const router = express.Router();
 
   router.use('/erp-shared', express.static(SHARED_UI_DIR));
@@ -75,11 +80,19 @@ export function createErpShellRouter({ express, apps = DEFAULT_ERP_APPS } = {}) 
     res.redirect(302, '/');
   });
 
-  router.get('/api/v1/erp/apps', (_req, res) => {
+  router.get('/api/v1/erp/apps', (req, res) => {
+    const user = typeof resolveUser === 'function' ? resolveUser(req) : null;
+    const annotated = apps.map((app) => ({
+      ...app,
+      allowed: user && typeof canAccessApp === 'function'
+        ? Boolean(canAccessApp(user, app.key))
+        : true,
+    }));
     res.json({
       suite: 'Entry.ERP',
       financialAuthority: 'Entry (/api/v1)',
-      apps,
+      authenticated: Boolean(user),
+      apps: annotated,
     });
   });
 

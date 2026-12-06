@@ -25,11 +25,15 @@ export function createLoanApp({
   resolveAudit,
   requireAuth,
   requirePermission,
+  requireAppAccess,
   getLedgerId,
   inMemory = false,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const checkAppAccess = requireAppAccess
+    ? requireAppAccess('loans', 'Entry.Loan')
+    : (_req, _res, next) => next();
 
   function getLoanContext(req) {
     const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
@@ -64,7 +68,9 @@ export function createLoanApp({
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
-  router.get('/api/v1/status', requireAuth, (req, res) => {
+  router.use('/api/v1', requireAuth, checkAppAccess);
+
+  router.get('/api/v1/status', (req, res) => {
     const ctx = getLoanContext(req);
     res.json({
       app: 'Entry.Loan',

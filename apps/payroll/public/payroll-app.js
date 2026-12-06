@@ -21,6 +21,11 @@ async function init() {
       banner.innerHTML = '<span>Sign in to <strong>Entry</strong> first to view payroll runs.</span><a href="/">Sign in →</a>';
       return;
     }
+    if (statusRes.status === 403) {
+      const errBody = await statusRes.json().catch(() => ({}));
+      banner.innerHTML = `<span>${esc(errBody.error || 'Access to Entry.Pay is restricted for your account.')}</span><a href="/erp">Back to Entry.ERP →</a>`;
+      return;
+    }
     const status = await statusRes.json();
     banner.innerHTML = `
       <span>System: <strong>${esc(status.systemSlug)}</strong> · Isolated DB: <strong>Yes</strong> · Migrated rows: <strong>${esc(status.migration?.migratedRows ?? 0)}</strong></span>

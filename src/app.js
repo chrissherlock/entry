@@ -699,7 +699,39 @@ export function createApp(dbOrCatalog, options = {}) {
   );
 
   // Entry.ERP Single-Origin Portal Shell & Mounted Isolated Apps (ADR-0004)
-  app.use(createErpShellRouter({ express }));
+  const resolveErpSessionUser = (req) => {
+    if (req.user) return req.user;
+    try {
+      const cookies = parseCookies(req.headers.cookie || '');
+      const token = cookies[SESSION_COOKIE_NAME];
+      if (!token) return null;
+      return auth.getSessionUser(token) || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const requireAppAccess = (appKey, appLabel) => (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (!auth.userCanAccessApp(req.user, appKey)) {
+      return res.status(403).json({
+        error: `Your account does not have access to ${appLabel || appKey}. Ask a System Administrator to grant app access in Settings → Users.`,
+        code: 'APP_ACCESS_DENIED',
+        appKey,
+      });
+    }
+    return next();
+  };
+
+  app.use(
+    createErpShellRouter({
+      express,
+      resolveUser: resolveErpSessionUser,
+      canAccessApp: (user, appKey) => auth.userCanAccessApp(user, appKey),
+    })
+  );
 
   const erpAppOpts = {
     express,
@@ -712,6 +744,7 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveAudit: () => audit,
     requireAuth,
     requirePermission,
+    requireAppAccess,
     getLedgerId,
   };
   const leaseApp = createLeaseApp(erpAppOpts);

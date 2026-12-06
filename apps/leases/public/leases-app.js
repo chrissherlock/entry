@@ -1,6 +1,8 @@
 import { initTheme } from '/theme.js';
+import { mountErpNav } from '/erp-shared/erp-shell.js';
 
 initTheme();
+mountErpNav({ activeAppKey: 'leases', targetId: 'erp-nav-root' });
 
 const selectEl = document.getElementById('lease-account-select');
 const fleetEl = document.getElementById('lease-fleet-list');
@@ -59,6 +61,12 @@ async function loadAll() {
     const stRes = await fetch('/leases/api/v1/status', { credentials: 'same-origin' });
     if (stRes.status === 401) {
       window.location.replace('/');
+      return;
+    }
+    if (stRes.status === 403) {
+      const errBody = await stRes.json().catch(() => ({}));
+      showMsg(errBody.error || 'You do not have access to Entry.Lease. Contact a System Administrator.', true);
+      if (fleetEl) fleetEl.innerHTML = '<p class="muted">Access to Entry.Lease is restricted for your account.</p>';
       return;
     }
     const st = await stRes.json();

@@ -30,6 +30,14 @@ export const SESSION_COOKIE_NAME = 'entry_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 export const USER_ROLES = PREDEFINED_ROLES.map((r) => r.key);
 export const NAME_ORDERS = ['given_first', 'family_first'];
+export const ERP_APP_KEYS = ['entry', 'leases', 'loans', 'stock', 'payroll'];
+export const ERP_APP_LABELS = {
+  entry: 'Entry',
+  leases: 'Entry.Lease',
+  loans: 'Entry.Loan',
+  stock: 'Entry.Stock',
+  payroll: 'Entry.Pay',
+};
 
 const PREDEFINED_ROLE_ORDER = new Map(PREDEFINED_ROLES.map((r, i) => [r.key, i]));
 const PREDEFINED_ROLE_CATEGORY = new Map(PREDEFINED_ROLES.map((r) => [r.key, r.category || 'operations']));
@@ -320,7 +328,7 @@ function splitLegacyName(rawName) {
   };
 }
 
-function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = null) {
+function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = null, allowedAppKeys = []) {
   if (!row) return null;
   const useSystemRegional = Boolean(row.useSystemRegional);
   const effective = useSystemRegional && sysSettings ? sysSettings : row;
@@ -412,6 +420,18 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
     allSystemsAccess || !Array.isArray(allowedLedgerIds)
       ? []
       : allowedLedgerIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+  const allAppsAccess =
+    roleKey === 'admin' || activeDuty === 'admin'
+      ? true
+      : row.allAppsAccess === undefined
+        ? true
+        : Boolean(row.allAppsAccess);
+  const normalizedAppKeys =
+    allAppsAccess || !Array.isArray(allowedAppKeys)
+      ? []
+      : allowedAppKeys
+          .map((k) => String(k || '').trim().toLowerCase())
+          .filter((k) => ERP_APP_KEYS.includes(k));
 
   return {
     id: Number(row.id),
@@ -441,6 +461,8 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
     permissions,
     allSystemsAccess,
     allowedLedgerIds: normalizedLedgerIds,
+    allAppsAccess,
+    allowedAppKeys: normalizedAppKeys,
     isDisabled: Boolean(row.isDisabled),
     hasDefaultPassword: Boolean(row.hasDefaultPassword),
     mustChangePassword: Boolean(row.mustChangePassword),
@@ -851,9 +873,55 @@ export function createAuth(db) {
     return ledgerIds.map((id) => ledgerNameMap.get(id) || `#${id}`).join(', ');
   }
 
+  function getUserExplicitAppKeys(userId) {
+    return db
+      .prepare('SELECT app_key AS appKey FROM user_app_access WHERE user_id = ? ORDER BY app_key ASC')
+      .all(Number(userId))
+      .map((r) => String(r.appKey));
+  }
+
+  function normalizeAllowedAppKeys(rawKeys) {
+    if (!Array.isArray(rawKeys)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of rawKeys) {
+      const key = String(raw || '').trim().toLowerCase();
+      if (!ERP_APP_KEYS.includes(key)) {
+        throw new LedgerError(`Unknown Entry.ERP app key "${raw}".`, 400);
+      }
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(key);
+      }
+    }
+    return out;
+  }
+
+  function userCanAccessApp(user, appKey) {
+    if (!user) return false;
+    const key = String(appKey || '').trim().toLowerCase();
+    if (!ERP_APP_KEYS.includes(key)) return false;
+    if (user.role === 'admin' || user.activeDuty === 'admin' || user.allAppsAccess !== false) {
+      return true;
+    }
+    return Array.isArray(user.allowedAppKeys) && user.allowedAppKeys.includes(key);
+  }
+
+  function describeAppAccess(allAppsAccess, appKeys) {
+    if (allAppsAccess) return 'All Entry.ERP apps';
+    if (!appKeys || appKeys.length === 0) return 'No apps';
+    return appKeys.map((k) => ERP_APP_LABELS[k] || k).join(', ');
+  }
+
   function resolveUserRow(row, activeDutyOverride = null) {
     if (!row) return null;
-    return mapUser(row, getSystemSettings(), getUserExplicitLedgerIds(Number(row.id)), activeDutyOverride);
+    return mapUser(
+      row,
+      getSystemSettings(),
+      getUserExplicitLedgerIds(Number(row.id)),
+      activeDutyOverride,
+      getUserExplicitAppKeys(Number(row.id))
+    );
   }
 
   const selectUserById = db.prepare(`
@@ -880,6 +948,7 @@ export function createAuth(db) {
       ar.permissions_json AS adminRolePermissionsJson,
       (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
+      u.all_apps_access AS allAppsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.must_change_password AS mustChangePassword,
@@ -925,6 +994,7 @@ export function createAuth(db) {
       ar.permissions_json AS adminRolePermissionsJson,
       (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
+      u.all_apps_access AS allAppsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.must_change_password AS mustChangePassword,
@@ -970,6 +1040,7 @@ export function createAuth(db) {
       ar.permissions_json AS adminRolePermissionsJson,
       (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
+      u.all_apps_access AS allAppsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.must_change_password AS mustChangePassword,
@@ -1013,6 +1084,7 @@ export function createAuth(db) {
       ar.permissions_json AS adminRolePermissionsJson,
       (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
+      u.all_apps_access AS allAppsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.must_change_password AS mustChangePassword,
@@ -1059,6 +1131,7 @@ export function createAuth(db) {
       ar.permissions_json AS adminRolePermissionsJson,
       (u.admin_password_hash IS NOT NULL AND u.admin_password_hash != '') AS hasSeparateAdminPassword,
       u.all_systems_access AS allSystemsAccess,
+      u.all_apps_access AS allAppsAccess,
       u.is_disabled AS isDisabled,
       u.has_default_password AS hasDefaultPassword,
       u.must_change_password AS mustChangePassword,
@@ -1137,6 +1210,13 @@ export function createAuth(db) {
       ? []
       : normalizeAllowedLedgerIds(params.allowedLedgerIds);
 
+    const requestedAllApps =
+      params.allAppsAccess === undefined ? true : Boolean(params.allAppsAccess);
+    const effectiveAllApps = cleanRole === 'admin' ? true : requestedAllApps;
+    const cleanAllowedAppKeys = effectiveAllApps
+      ? []
+      : normalizeAllowedAppKeys(params.allowedAppKeys);
+
     const name = normalizeStructuredName(params);
     if (!name.givenName && !name.familyName) {
       name.givenName = cleanUsername;
@@ -1166,7 +1246,7 @@ export function createAuth(db) {
       const userId = runInTransaction(db, () => {
         const info = db
           .prepare(
-            'INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, admin_role, admin_password_hash, all_systems_access, all_apps_access, is_disabled, use_system_regional, country, timezone, locale, date_format, time_format, default_currency, theme, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
           )
           .run(
             cleanUsername,
@@ -1185,6 +1265,7 @@ export function createAuth(db) {
             cleanAdminRole,
             adminPasswordHash,
             effectiveAllSystems ? 1 : 0,
+            effectiveAllApps ? 1 : 0,
             useSystemRegional,
             sys.country,
             cleanTimezone,
@@ -1202,6 +1283,14 @@ export function createAuth(db) {
           );
           for (const lid of cleanAllowedLedgerIds) {
             insertAccess.run(insertedId, lid, createdAt);
+          }
+        }
+        if (!effectiveAllApps && cleanAllowedAppKeys.length > 0) {
+          const insertAppAccess = db.prepare(
+            'INSERT INTO user_app_access (user_id, app_key, created_at) VALUES (?, ?, ?)'
+          );
+          for (const appKey of cleanAllowedAppKeys) {
+            insertAppAccess.run(insertedId, appKey, createdAt);
           }
         }
         return insertedId;
@@ -1418,6 +1507,23 @@ export function createAuth(db) {
       nextAllowedLedgerIds = [];
     }
 
+    const hasAppAccessUpdate =
+      updates.allAppsAccess !== undefined || updates.allowedAppKeys !== undefined;
+    let nextAllAppsAccess =
+      updates.allAppsAccess !== undefined
+        ? Boolean(updates.allAppsAccess)
+        : existing.allAppsAccess;
+    let nextAllowedAppKeys =
+      updates.allowedAppKeys !== undefined
+        ? normalizeAllowedAppKeys(updates.allowedAppKeys)
+        : [...(existing.allowedAppKeys || [])];
+    if (nextRole === 'admin') {
+      nextAllAppsAccess = true;
+      nextAllowedAppKeys = [];
+    } else if (nextAllAppsAccess) {
+      nextAllowedAppKeys = [];
+    }
+
     const wasDedicatedMasterAdmin =
       ADMIN_ROLE_KEYS.has(existingRow.role) &&
       Boolean(existingRow.adminRole) &&
@@ -1493,6 +1599,12 @@ export function createAuth(db) {
       nextAllSystemsAccess !== existing.allSystemsAccess ||
       (!nextAllSystemsAccess && prevLedgerIdsKey !== nextLedgerIdsKey);
 
+    const prevAppKeysKey = (existing.allowedAppKeys || []).slice().sort().join(',');
+    const nextAppKeysKey = nextAllowedAppKeys.slice().sort().join(',');
+    const appAccessChanged =
+      nextAllAppsAccess !== existing.allAppsAccess ||
+      (!nextAllAppsAccess && prevAppKeysKey !== nextAppKeysKey);
+
     const changes = {};
     if (nextUsername !== existing.username) {
       changes.username = { from: existing.username, to: nextUsername };
@@ -1530,6 +1642,12 @@ export function createAuth(db) {
           ledgerNameMap
         ),
         to: describeSystemAccess(nextAllSystemsAccess, nextAllowedLedgerIds, ledgerNameMap),
+      };
+    }
+    if (appAccessChanged) {
+      changes.appAccess = {
+        from: describeAppAccess(existing.allAppsAccess, existing.allowedAppKeys),
+        to: describeAppAccess(nextAllAppsAccess, nextAllowedAppKeys),
       };
     }
     if (nextPasswordHash) {
@@ -1616,6 +1734,23 @@ export function createAuth(db) {
             );
             for (const lid of nextAllowedLedgerIds) {
               insertAccess.run(id, lid, nowIso);
+            }
+          }
+        }
+
+        if (hasAppAccessUpdate || nextRole === 'admin') {
+          db.prepare('UPDATE users SET all_apps_access = ? WHERE id = ?').run(
+            nextAllAppsAccess ? 1 : 0,
+            id
+          );
+          db.prepare('DELETE FROM user_app_access WHERE user_id = ?').run(id);
+          if (!nextAllAppsAccess && nextAllowedAppKeys.length > 0) {
+            const nowIso = utcNowIso();
+            const insertAppAccess = db.prepare(
+              'INSERT INTO user_app_access (user_id, app_key, created_at) VALUES (?, ?, ?)'
+            );
+            for (const appKey of nextAllowedAppKeys) {
+              insertAppAccess.run(id, appKey, nowIso);
             }
           }
         }
@@ -2356,6 +2491,7 @@ export function createAuth(db) {
     userCanAccessLedger,
     filterLedgersForUser,
     grantUserLedgerAccess,
+    userCanAccessApp,
     createServiceToken,
     listServiceTokens,
     revokeServiceToken,

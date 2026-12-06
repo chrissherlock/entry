@@ -172,6 +172,9 @@ const els = {
   newUserSystemMode: document.getElementById('new-user-system-mode'),
   newUserSystemAdminNote: document.getElementById('new-user-system-admin-note'),
   newUserSystemsList: document.getElementById('new-user-systems-list'),
+  newUserAppMode: document.getElementById('new-user-app-mode'),
+  newUserAppAdminNote: document.getElementById('new-user-app-admin-note'),
+  newUserAppsList: document.getElementById('new-user-apps-list'),
   editUserCard: document.getElementById('edit-user-card'),
   editUserForm: document.getElementById('edit-user-form'),
   editUserTitle: document.getElementById('edit-user-heading'),
@@ -213,6 +216,9 @@ const els = {
   editUserSystemMode: document.getElementById('edit-user-system-mode'),
   editUserSystemAdminNote: document.getElementById('edit-user-system-admin-note'),
   editUserSystemsList: document.getElementById('edit-user-systems-list'),
+  editUserAppMode: document.getElementById('edit-user-app-mode'),
+  editUserAppAdminNote: document.getElementById('edit-user-app-admin-note'),
+  editUserAppsList: document.getElementById('edit-user-apps-list'),
   cancelEditUserBtn: document.getElementById('cancel-edit-user'),
   usersTbody: document.getElementById('users-tbody'),
   // Roles & Permissions (RBAC)
@@ -657,13 +663,67 @@ function readSystemAccessPayload(roleEl, modeEl, listEl) {
   return { allSystemsAccess: false, allowedLedgerIds: ids };
 }
 
+const ERP_APP_OPTIONS = [
+  { key: 'entry', label: 'Entry', desc: 'Core Bookkeeping & GL' },
+  { key: 'leases', label: 'Entry.Lease', desc: 'Novated Leases & Fleet' },
+  { key: 'loans', label: 'Entry.Loan', desc: 'Home Loan & Offset Audit' },
+  { key: 'stock', label: 'Entry.Stock', desc: 'Perpetual Inventory' },
+  { key: 'payroll', label: 'Entry.Pay', desc: 'Payroll Register & Runs' },
+];
+
+function renderAppAccessCheckboxes(containerEl, selectedKeys = []) {
+  if (!containerEl) return;
+  const selected = new Set((selectedKeys || []).map((k) => String(k).toLowerCase()));
+  containerEl.innerHTML = ERP_APP_OPTIONS.map(
+    (app) => `
+      <label class="system-access-item">
+        <input
+          type="checkbox"
+          name="allowedAppKeys"
+          value="${app.key}"
+          ${selected.has(app.key) ? 'checked' : ''}
+        />
+        <span>
+          <strong>${escapeHtml(app.label)}</strong>
+          <span class="code muted">(${escapeHtml(app.desc)})</span>
+        </span>
+      </label>
+    `
+  ).join('');
+}
+
+function readAppAccessPayload(roleEl, modeEl, listEl) {
+  if (roleEl?.value === 'admin' || modeEl?.value !== 'selected') {
+    return { allAppsAccess: true, allowedAppKeys: [] };
+  }
+  const keys = [...listEl.querySelectorAll('input[name="allowedAppKeys"]:checked')].map((el) =>
+    String(el.value)
+  );
+  return { allAppsAccess: false, allowedAppKeys: keys };
+}
+
+function renderUserAppsBadges(u) {
+  if (u.role === 'admin' || u.allAppsAccess !== false) {
+    return '<span class="badge badge-income" title="Access to all Entry.ERP apps">All Apps</span>';
+  }
+  const keys = Array.isArray(u.allowedAppKeys) ? u.allowedAppKeys : [];
+  if (keys.length === 0) {
+    return '<span class="badge badge-expense">No Apps</span>';
+  }
+  const labelMap = new Map(ERP_APP_OPTIONS.map((a) => [a.key, a.label]));
+  return keys
+    .map((k) => `<span class="perm-pill">${escapeHtml(labelMap.get(k) || k)}</span>`)
+    .join(' ');
+}
+
 function renderUserSystemsCell(u) {
+  const appPart = `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">${renderUserAppsBadges(u)}</div>`;
   if (u.role === 'admin' || u.allSystemsAccess) {
-    return '<span class="badge badge-system">All Systems</span>';
+    return `<span class="badge badge-system">All Systems</span>${appPart}`;
   }
   const ids = Array.isArray(u.allowedLedgerIds) ? u.allowedLedgerIds : [];
   if (ids.length === 0) {
-    return '<span class="badge badge-expense">No Systems</span>';
+    return `<span class="badge badge-expense">No Systems</span>${appPart}`;
   }
   const nameMap = new Map(allLedgers.map((l) => [Number(l.id), l.name]));
   const names = ids.map((id) => nameMap.get(Number(id)) || `System #${id}`);
@@ -676,7 +736,7 @@ function renderUserSystemsCell(u) {
     extra > 0
       ? `<span class="perm-pill" title="${escapeHtml(names.join(', '))}">+${extra} more</span>`
       : '';
-  return `<div class="perm-pills" title="${escapeHtml(names.join(', '))}">${pills}${extraPill}</div>`;
+  return `<div class="perm-pills" title="${escapeHtml(names.join(', '))}">${pills}${extraPill}</div>${appPart}`;
 }
 
 function renderUsersTable() {
@@ -1632,6 +1692,12 @@ els.newUserRole?.addEventListener('change', () => {
     els.newUserSystemAdminNote,
     els.newUserSystemsList
   );
+  syncSystemAccessControl(
+    els.newUserRole,
+    els.newUserAppMode,
+    els.newUserAppAdminNote,
+    els.newUserAppsList
+  );
 });
 
 els.newUserSystemMode?.addEventListener('change', () => {
@@ -1643,12 +1709,27 @@ els.newUserSystemMode?.addEventListener('change', () => {
   );
 });
 
+els.newUserAppMode?.addEventListener('change', () => {
+  syncSystemAccessControl(
+    els.newUserRole,
+    els.newUserAppMode,
+    els.newUserAppAdminNote,
+    els.newUserAppsList
+  );
+});
+
 els.editUserRole?.addEventListener('change', () => {
   syncSystemAccessControl(
     els.editUserRole,
     els.editUserSystemMode,
     els.editUserSystemAdminNote,
     els.editUserSystemsList
+  );
+  syncSystemAccessControl(
+    els.editUserRole,
+    els.editUserAppMode,
+    els.editUserAppAdminNote,
+    els.editUserAppsList
   );
 });
 
@@ -1658,6 +1739,15 @@ els.editUserSystemMode?.addEventListener('change', () => {
     els.editUserSystemMode,
     els.editUserSystemAdminNote,
     els.editUserSystemsList
+  );
+});
+
+els.editUserAppMode?.addEventListener('change', () => {
+  syncSystemAccessControl(
+    els.editUserRole,
+    els.editUserAppMode,
+    els.editUserAppAdminNote,
+    els.editUserAppsList
   );
 });
 
@@ -1709,6 +1799,7 @@ els.createUserForm.addEventListener('submit', async (e) => {
     theme: String(fd.get('theme') || 'light'),
     allSystemsAccess: sysAccess.allSystemsAccess,
     allowedLedgerIds: sysAccess.allowedLedgerIds,
+    ...readAppAccessPayload(els.newUserRole, els.newUserAppMode, els.newUserAppsList),
   };
   if (tzVal) payload.timezone = tzVal;
 
@@ -1728,6 +1819,14 @@ els.createUserForm.addEventListener('submit', async (e) => {
       els.newUserSystemMode,
       els.newUserSystemAdminNote,
       els.newUserSystemsList
+    );
+    if (els.newUserAppMode) els.newUserAppMode.value = 'all';
+    renderAppAccessCheckboxes(els.newUserAppsList, []);
+    syncSystemAccessControl(
+      els.newUserRole,
+      els.newUserAppMode,
+      els.newUserAppAdminNote,
+      els.newUserAppsList
     );
     toggleMononymFields(
       false,
@@ -1900,6 +1999,17 @@ els.usersTbody.addEventListener('click', async (e) => {
       els.editUserSystemMode,
       els.editUserSystemAdminNote,
       els.editUserSystemsList
+    );
+    if (els.editUserAppMode) {
+      els.editUserAppMode.value =
+        target.role === 'admin' || target.allAppsAccess !== false ? 'all' : 'selected';
+    }
+    renderAppAccessCheckboxes(els.editUserAppsList, target.allowedAppKeys || []);
+    syncSystemAccessControl(
+      els.editUserRole,
+      els.editUserAppMode,
+      els.editUserAppAdminNote,
+      els.editUserAppsList
     );
     els.editUserCard.classList.remove('hidden');
     els.editUserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2197,6 +2307,7 @@ els.editUserForm.addEventListener('submit', async (e) => {
     theme: els.editUserTheme?.value || 'light',
     allSystemsAccess: sysAccess.allSystemsAccess,
     allowedLedgerIds: sysAccess.allowedLedgerIds,
+    ...readAppAccessPayload(els.editUserRole, els.editUserAppMode, els.editUserAppsList),
   };
 
   // If enabling Operational Duty on an Admin-only user, prompt via modal for the Operational password
@@ -2628,6 +2739,13 @@ async function bootstrap() {
         els.newUserSystemMode,
         els.newUserSystemAdminNote,
         els.newUserSystemsList
+      );
+      renderAppAccessCheckboxes(els.newUserAppsList, []);
+      syncSystemAccessControl(
+        els.newUserRole,
+        els.newUserAppMode,
+        els.newUserAppAdminNote,
+        els.newUserAppsList
       );
       const usersData = await api('/api/v1/users');
       users = usersData.users || [];
