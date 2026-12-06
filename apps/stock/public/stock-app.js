@@ -18,7 +18,7 @@ async function init() {
   try {
     const statusRes = await fetch('/stock/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
-      banner.innerHTML = '<span>Sign in to <strong>Entry</strong> first to view inventory items.</span><a href="/">Sign in →</a>';
+      banner.innerHTML = '<span>Sign in to <strong>Entry.Books</strong> first to view inventory items.</span><a href="/">Sign in →</a>';
       return;
     }
     if (statusRes.status === 403) {
@@ -28,15 +28,15 @@ async function init() {
     }
     const status = await statusRes.json();
     banner.innerHTML = `
-      <span>System: <strong>${esc(status.systemSlug)}</strong> · Isolated DB: <strong>Yes</strong> · Migrated rows: <strong>${esc(status.migration?.migratedRows ?? 0)}</strong></span>
-      <a href="/#operations">Open Legacy Workbench in Entry →</a>
+      <span>Active System: <strong>${esc(status.systemSlug)}</strong></span>
+      <a href="/#operations">Open Inventory Workbench in Entry.Books →</a>
     `;
 
     const res = await fetch('/stock/api/v1/items', { credentials: 'same-origin' });
     const data = await res.json();
     const items = data.items || [];
     if (items.length === 0) {
-      root.innerHTML = '<div class="card"><p class="muted">No inventory items yet. Create items via <code>POST /stock/api/v1/items</code> or in Entry Operations.</p></div>';
+      root.innerHTML = '<div class="card"><p class="muted">No inventory items yet. Add your first item in Entry.Books Operations.</p></div>';
       return;
     }
 

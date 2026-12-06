@@ -169,10 +169,10 @@ async function initPortal() {
       const statusLabel = !isAllowed
         ? 'No Access'
         : app.category === 'financial_core'
-          ? 'Financial Authority'
+          ? 'Core Bookkeeping'
           : isLive
-            ? 'Isolated App · Live'
-            : 'In Entry (Extraction Planned)';
+            ? 'Active'
+            : 'Coming Soon';
       return `<article class="stat-card" role="listitem" style="${!isAllowed ? 'opacity:0.65;' : ''}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <strong>${escapeHtml(app.name)}</strong>

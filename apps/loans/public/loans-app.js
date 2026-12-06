@@ -14,7 +14,7 @@ async function init() {
   try {
     const statusRes = await fetch('/loans/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
-      banner.innerHTML = '<span>Sign in to <strong>Entry</strong> first to view loan facilities.</span><a href="/">Sign in →</a>';
+      banner.innerHTML = '<span>Sign in to <strong>Entry.Books</strong> first to view loan facilities.</span><a href="/">Sign in →</a>';
       return;
     }
     if (statusRes.status === 403) {
@@ -24,15 +24,15 @@ async function init() {
     }
     const status = await statusRes.json();
     banner.innerHTML = `
-      <span>System: <strong>${esc(status.systemSlug)}</strong> · Isolated DB: <strong>Yes</strong> · Migrated rows: <strong>${esc(status.migration?.migratedRows ?? 0)}</strong></span>
-      <a href="/#operations">Open Legacy Workbench in Entry →</a>
+      <span>Active System: <strong>${esc(status.systemSlug)}</strong></span>
+      <a href="/#operations">Open Loan Workbench in Entry.Books →</a>
     `;
 
     const res = await fetch('/loans/api/v1/facilities', { credentials: 'same-origin' });
     const data = await res.json();
     const facilities = data.facilities || [];
     if (facilities.length === 0) {
-      root.innerHTML = '<div class="card"><p class="muted">No home loan facilities configured yet. Create one via <code>POST /loans/api/v1/facilities</code> or in Entry Operations.</p></div>';
+      root.innerHTML = '<div class="card"><p class="muted">No home loan facilities configured yet. Set up your first facility in Entry.Books Operations.</p></div>';
       return;
     }
 

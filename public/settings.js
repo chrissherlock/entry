@@ -664,7 +664,7 @@ function readSystemAccessPayload(roleEl, modeEl, listEl) {
 }
 
 const ERP_APP_OPTIONS = [
-  { key: 'entry', label: 'Entry', desc: 'Core Bookkeeping & GL' },
+  { key: 'entry', label: 'Entry.Books', desc: 'Double-Entry Bookkeeping & GL' },
   { key: 'leases', label: 'Entry.Lease', desc: 'Novated Leases & Fleet' },
   { key: 'loans', label: 'Entry.Loan', desc: 'Home Loan & Offset Audit' },
   { key: 'stock', label: 'Entry.Stock', desc: 'Perpetual Inventory' },

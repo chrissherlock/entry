@@ -18,7 +18,7 @@ async function init() {
   try {
     const statusRes = await fetch('/payroll/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
-      banner.innerHTML = '<span>Sign in to <strong>Entry</strong> first to view payroll runs.</span><a href="/">Sign in →</a>';
+      banner.innerHTML = '<span>Sign in to <strong>Entry.Books</strong> first to view payroll runs.</span><a href="/">Sign in →</a>';
       return;
     }
     if (statusRes.status === 403) {
@@ -28,19 +28,19 @@ async function init() {
     }
     const status = await statusRes.json();
     banner.innerHTML = `
-      <span>System: <strong>${esc(status.systemSlug)}</strong> · Isolated DB: <strong>Yes</strong> · Migrated rows: <strong>${esc(status.migration?.migratedRows ?? 0)}</strong></span>
-      <a href="/#operations">Open Legacy Workbench in Entry →</a>
+      <span>Active System: <strong>${esc(status.systemSlug)}</strong></span>
+      <a href="/#operations">Open Payroll Workbench in Entry.Books →</a>
     `;
 
     const res = await fetch('/payroll/api/v1/runs', { credentials: 'same-origin' });
     if (res.status === 403) {
-      root.innerHTML = '<div class="card"><p class="muted">Your current role does not hold <code>payroll.manage</code> permission.</p></div>';
+      root.innerHTML = '<div class="card"><p class="muted">Your current role does not have permission to view payroll runs.</p></div>';
       return;
     }
     const data = await res.json();
     const runs = data.runs || [];
     if (runs.length === 0) {
-      root.innerHTML = '<div class="card"><p class="muted">No payroll runs recorded yet. Post a pay run via <code>POST /payroll/api/v1/runs</code> or in Entry Operations.</p></div>';
+      root.innerHTML = '<div class="card"><p class="muted">No payroll runs recorded yet. Record your first pay run in Entry.Books Operations.</p></div>';
       return;
     }
 

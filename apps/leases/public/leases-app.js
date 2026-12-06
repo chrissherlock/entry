@@ -71,7 +71,7 @@ async function loadAll() {
     }
     const st = await stRes.json();
     if (statusEl) {
-      statusEl.textContent = `Isolated DB · ${st.systemSlug}`;
+      statusEl.textContent = st.systemSlug ? `System: ${st.systemSlug}` : '';
     }
 
     const res = await fetch('/leases/api/v1/accounts', { credentials: 'same-origin' });

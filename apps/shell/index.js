@@ -17,8 +17,8 @@ const SHARED_UI_DIR = path.resolve(__dirname, '..', '..', 'packages', 'shared-ui
 export const DEFAULT_ERP_APPS = Object.freeze([
   {
     key: 'entry',
-    name: 'Entry',
-    subtitle: 'Financial System of Record (GL, AR/AP, Tax, Periods, Reporting)',
+    name: 'Entry.Books',
+    subtitle: 'Double-Entry Bookkeeping, Ledgers, Tax & Financial Reporting',
     path: '/',
     category: 'financial_core',
     status: 'active',

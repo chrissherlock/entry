@@ -32,7 +32,7 @@ export const USER_ROLES = PREDEFINED_ROLES.map((r) => r.key);
 export const NAME_ORDERS = ['given_first', 'family_first'];
 export const ERP_APP_KEYS = ['entry', 'leases', 'loans', 'stock', 'payroll'];
 export const ERP_APP_LABELS = {
-  entry: 'Entry',
+  entry: 'Entry.Books',
   leases: 'Entry.Lease',
   loans: 'Entry.Loan',
   stock: 'Entry.Stock',
