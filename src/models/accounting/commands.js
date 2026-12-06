@@ -119,9 +119,19 @@ function assertNoArbitraryPostingLines(commandType, payload) {
   }
 }
 
+const COMMAND_TO_EVENT_TYPE = Object.freeze({
+  'invoice.issue': 'invoice.posted',
+  'receipt.record': 'payment.received',
+  'bill.record': 'bill.posted',
+  'bill.pay': 'bill.paid',
+  'inventory.event': 'inventory.valuation.changed',
+  'journal.post_external': 'journal.posted',
+  'journal.reverse': 'journal.reversed',
+});
+
 export function createAccountingCommands(
   db,
-  { ledger, receivables, payables, inventory, tax, audit }
+  { ledger, receivables, payables, inventory, tax, audit, outbox }
 ) {
   ensureCommandLogTable(db);
 
@@ -333,6 +343,30 @@ export function createAccountingCommands(
         );
 
       const commandId = Number(info.lastInsertRowid);
+      const eventType = COMMAND_TO_EVENT_TYPE[cleanType];
+      let outboxEvent = null;
+      if (outbox && eventType) {
+        outboxEvent = outbox.recordEvent({
+          ledgerId: activeLedger.id,
+          eventType,
+          correlationId: actor.requestId || '',
+          sourceSystem: cleanSource,
+          externalReference: cleanExtRef,
+          resourceType,
+          resourceId,
+          journalEntryId,
+          payload: {
+            commandId,
+            commandType: cleanType,
+            resourceType,
+            resourceId,
+            journalEntryId,
+            sourceSystem: cleanSource || null,
+            externalReference: cleanExtRef || null,
+            postedAt,
+          },
+        });
+      }
       if (audit && typeof audit.record === 'function') {
         audit.record({
           actor,
@@ -365,6 +399,7 @@ export function createAccountingCommands(
         resourceType,
         resourceId,
         journalEntryId,
+        eventId: outboxEvent?.eventId || null,
         postedAt,
         result,
       };

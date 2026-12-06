@@ -60,6 +60,7 @@ import { createNovatedLease } from '../finance/novated-lease.js';
 import { createTutorial } from '../tutorials/tutorial.js';
 import { createAccountingCommands } from '../accounting/commands.js';
 import { createIntegrationIdentities } from '../integrations/identities.js';
+import { createOutbox } from '../integrations/outbox.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -337,6 +338,7 @@ export function buildSystemContext(db) {
   const auth = createAuth(db);
   const audit = createAuditLog(db);
   const tutorial = createTutorial(db, ledger, auth);
+  const outbox = createOutbox(db, { ledger, audit });
   const accountingCommands = createAccountingCommands(db, {
     ledger,
     receivables,
@@ -344,6 +346,7 @@ export function buildSystemContext(db) {
     inventory,
     tax,
     audit,
+    outbox,
   });
   const integrationIdentities = createIntegrationIdentities(db, { auth });
   return {
@@ -367,6 +370,7 @@ export function buildSystemContext(db) {
     auth,
     audit,
     tutorial,
+    outbox,
     accountingCommands,
     integrationIdentities,
   };
