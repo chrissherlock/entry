@@ -4576,6 +4576,10 @@ els.authForm.addEventListener('submit', async (e) => {
       persistActiveLedger('');
     }
     els.authForm.reset();
+    if (!isEmbeddedInTutorial && !state.user?.mustChangePassword) {
+      window.location.assign('/erp');
+      return;
+    }
     await loadState(res.activeLedgerId || undefined);
     showAppView();
     showToast(`Signed in as ${state.user.displayName}.`, 'ok');
