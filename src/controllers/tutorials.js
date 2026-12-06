@@ -4,6 +4,11 @@
  * and reset endpoints.
  */
 
+import {
+  doesSystemMatchTutorial,
+  getTutorialSystemSpec,
+} from '../models/tutorials/tutorial-mazo.js';
+
 export function createTutorialsRouter(deps) {
   const {
     express,
@@ -32,10 +37,17 @@ export function createTutorialsRouter(deps) {
       res.status(404).json({ error: `Tutorial "${req.params.tutorialId}" not found in tutorials/.` });
       return;
     }
+    const spec = getTutorialSystemSpec(cur.key);
     if (isMultiDb) {
       if (!req.system?.isTutorial) {
         res.status(403).json({
           error: 'Interactive tutorial endpoints can only be used inside a dedicated Tutorial system.',
+        });
+        return;
+      }
+      if (spec && !doesSystemMatchTutorial(req.system, spec)) {
+        res.status(403).json({
+          error: `You are currently signed into "${req.system.name}". The "${cur.title}" tutorial requires its own dedicated tutorial database ("${spec.systemName}").`,
         });
         return;
       }
@@ -56,11 +68,11 @@ export function createTutorialsRouter(deps) {
   });
 
   router.get('/tutorial/:tutorialId/state', requireAuth, (req, res) => {
-    res.json({ tutorial: tutorial.getTutorialState(req.user) });
+    res.json({ tutorial: tutorial.getTutorialState(req.user, req.tutorialCurriculum.key) });
   });
 
   router.post('/tutorial/:tutorialId/start', requireAuth, (req, res) => {
-    const tutState = tutorial.startOrResume(req.user);
+    const tutState = tutorial.startOrResume(req.user, req.tutorialCurriculum.key);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     res.json({
       tutorial: tutState,
@@ -69,7 +81,7 @@ export function createTutorialsRouter(deps) {
   });
 
   router.post('/tutorial/:tutorialId/setup-step', requireAuth, (req, res) => {
-    const result = tutorial.completeSetupStep(req.user, req.body ?? {});
+    const result = tutorial.completeSetupStep(req.user, req.body ?? {}, req.tutorialCurriculum.key);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     if (!req.body?.verifyOnly && !req.body?.skip && result.stepId !== '0.1') {
       const actionMap = {
@@ -94,7 +106,7 @@ export function createTutorialsRouter(deps) {
   });
 
   router.post('/tutorial/:tutorialId/post-step', requireAuth, (req, res) => {
-    const result = tutorial.postStep(req.user, req.body ?? {});
+    const result = tutorial.postStep(req.user, req.body ?? {}, req.tutorialCurriculum.key);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     audit.record({
       actor: req.user,
@@ -115,12 +127,12 @@ export function createTutorialsRouter(deps) {
   });
 
   router.post('/tutorial/:tutorialId/quiz', requireAuth, (req, res) => {
-    const result = tutorial.submitQuiz(req.user, req.body ?? {});
+    const result = tutorial.submitQuiz(req.user, req.body ?? {}, req.tutorialCurriculum.key);
     res.json(result);
   });
 
   router.post('/tutorial/:tutorialId/replay-month', requireAuth, (req, res) => {
-    const tutState = tutorial.replayFromMonth(req.user, req.body?.month);
+    const tutState = tutorial.replayFromMonth(req.user, req.body?.month, req.tutorialCurriculum.key);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     audit.record({
       actor: req.user,
@@ -137,7 +149,7 @@ export function createTutorialsRouter(deps) {
   });
 
   router.post('/tutorial/:tutorialId/reset', requireAuth, (req, res) => {
-    const tutState = tutorial.resetTutorial(req.user);
+    const tutState = tutorial.resetTutorial(req.user, req.tutorialCurriculum.key);
     const refreshedUser = auth.getSessionUser(getSessionToken(req)) || req.user;
     audit.record({
       actor: req.user,

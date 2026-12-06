@@ -4,6 +4,10 @@
  */
 
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
+import {
+  doesSystemMatchTutorial,
+  getTutorialSystemSpec,
+} from '../models/tutorials/tutorial-mazo.js';
 
 export function createCatalogRouter(deps) {
   const {
@@ -344,23 +348,44 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/tutorial/provision', requireCatalogAuth, (req, res) => {
-    const adminUsername = String(req.body?.adminUsername || 'matthew').trim() || 'matthew';
+    const requestedTutorialId = String(req.body?.tutorialId || '').trim();
+    const spec = getTutorialSystemSpec(requestedTutorialId);
+    if (!spec) {
+      throw new LedgerError(`Tutorial "${requestedTutorialId}" was not found.`, 404);
+    }
+    const cur = spec.curriculum;
+    const adminUsername =
+      String(req.body?.adminUsername || spec.defaultAdminUsername || 'admin').trim() ||
+      spec.defaultAdminUsername ||
+      'admin';
     const adminPassword = String(req.body?.adminPassword || '').trim();
-    const givenName = String(req.body?.givenName || 'Matthew').trim() || 'Matthew';
-    const familyName = String(req.body?.familyName || 'Sherlock').trim();
+    const givenName =
+      String(req.body?.givenName || spec.defaultAdminGivenName || adminUsername).trim() ||
+      spec.defaultAdminGivenName ||
+      adminUsername;
+    const familyName =
+      req.body?.familyName !== undefined
+        ? String(req.body.familyName || '').trim()
+        : spec.defaultAdminFamilyName || '';
     const adminRole = String(req.body?.adminRole || 'admin').trim() || 'admin';
-    let sys = catalog.getSystemBySlug('tutorial-mazo-resells');
+
+    let sys =
+      catalog.getSystemBySlug(spec.systemSlug) ||
+      catalog
+        .listSystems({ includeArchived: true })
+        .find((s) => doesSystemMatchTutorial(s, spec)) ||
+      null;
     let created = false;
     if (!sys) {
       sys = catalog.createSystem(
         {
-          name: 'Tutorial: Mazo Resells (Year 1)',
-          currency: 'AUD',
-          fiscalYearStart: MAZO_FISCAL_YEAR_START,
-          fiscalYearEnd: MAZO_FISCAL_YEAR_END,
+          name: spec.systemName,
+          currency: spec.currency || 'AUD',
+          fiscalYearStart: spec.fiscalYearStart || MAZO_FISCAL_YEAR_START,
+          fiscalYearEnd: spec.fiscalYearEnd || MAZO_FISCAL_YEAR_END,
           accountingMethod: 'accrual',
-          description: 'Interactive 12-Month Accounting Tutorial — Mazo Resells',
-          accounts: MAZO_ACCOUNTS,
+          description: `Interactive 12-Month Accounting Tutorial — ${spec.title}`,
+          accounts: cur.accounts || MAZO_ACCOUNTS,
           initialAdmin: adminPassword
             ? { username: adminUsername, password: adminPassword, givenName, familyName, adminRole }
             : null,
@@ -376,11 +401,12 @@ export function createCatalogRouter(deps) {
     const adminUser =
       ctx.auth.listUsers().find((u) => u.hasAdminDuty || u.role === 'admin') ||
       ctx.auth.listUsers()[0];
-    ctx.tutorial.startOrResume(adminUser);
+    ctx.tutorial.startOrResume(adminUser, spec.id);
 
     res.json({
       ok: true,
       created,
+      tutorialId: spec.id,
       adminUsername: adminUser?.username || adminUsername,
       system: sys,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),

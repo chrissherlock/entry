@@ -1278,19 +1278,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               ? sysAccounts.find((a) => a.id === Number(item.accountId))
               : byCode.get(String(item.code || '').trim());
             if (!acc) return null;
-            return { accountId: acc.id, balance: item.balance ?? item.amount ?? '0' };
+            return {
+              accountId: acc.id,
+              ...(item.balanceCents !== undefined
+                ? { balanceCents: Number(item.balanceCents) }
+                : { amount: item.amount ?? item.balance ?? '0' }),
+            };
           })
           .filter(Boolean);
         if (resolved.length > 0) {
-          const adminUser = ctx.auth.listUsers()[0];
-          ctx.ledger.setOpeningBalances(
+          ctx.ledger.saveOpeningBalances(
             {
               entryDate: openingDate || fyStart || utcNowIso().slice(0, 10),
               description: openingDescription || 'Opening Balances',
               balances: resolved,
             },
             1,
-            adminUser
+            null
           );
         }
       }

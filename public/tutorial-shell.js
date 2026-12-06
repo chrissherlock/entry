@@ -43,6 +43,79 @@ let tutorial = null;
 function tutApiUrl(suffix) {
   return `/api/v1/tutorial/${encodeURIComponent(activeTutorialId || 'mazo_resells_y1')}/${suffix}`;
 }
+
+function getActiveTutorialSpec() {
+  const meta = dslMeta || {};
+  const id = meta.id || activeTutorialId || 'mazo_resells_y1';
+  const isMazo = id === 'mazo_resells_y1' || id === 'mazo';
+  const title = meta.title || (isMazo ? 'Mazo Resells — Year 1 (AUD)' : id);
+  const businessName = meta.businessName || meta.background?.businessName || (isMazo ? 'Mazo Resells' : title);
+  const founderName = meta.founderName || meta.background?.founderName || (isMazo ? 'Matthew Sherlock' : '');
+  const founderParts = founderName.trim().split(/\s+/).filter(Boolean);
+  const defaultAdminGivenName = meta.defaultAdminGivenName || founderParts[0] || (isMazo ? 'Matthew' : 'Learner');
+  const defaultAdminFamilyName =
+    meta.defaultAdminFamilyName !== undefined
+      ? meta.defaultAdminFamilyName
+      : founderParts.length > 1
+        ? founderParts.slice(1).join(' ')
+        : isMazo
+          ? 'Sherlock'
+          : '';
+  const defaultAdminUsername =
+    meta.defaultAdminUsername ||
+    (isMazo ? 'matthew' : defaultAdminGivenName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'learner');
+  const defaultOperationalPassword = meta.defaultOperationalPassword || (isMazo ? 'mazoresells' : 'tutorialpass');
+  const systemName = meta.systemName || (isMazo ? 'Tutorial: Mazo Resells (Year 1)' : `Tutorial: ${businessName}`);
+  const systemSlug =
+    meta.systemSlug ||
+    (isMazo ? 'tutorial-mazo-resells' : `tutorial-${id.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`);
+
+  return {
+    id,
+    isMazo,
+    title,
+    businessName,
+    founderName,
+    currency: meta.currency || 'AUD',
+    fiscalYearStart: meta.fiscalYearStart || '2026-07-01',
+    fiscalYearEnd: meta.fiscalYearEnd || '2027-06-30',
+    systemName,
+    systemSlug,
+    defaultAdminUsername,
+    defaultAdminGivenName,
+    defaultAdminFamilyName,
+    defaultOperationalPassword,
+    accountCount: Number(meta.accountCount || (isMazo ? 44 : 21)),
+  };
+}
+
+function doesSystemMatchActiveTutorial(sys) {
+  if (!sys) return false;
+  const spec = getActiveTutorialSpec();
+  const slug = String(sys.slug || '').trim().toLowerCase();
+  const name = String(sys.name || '').trim().toLowerCase();
+  const expectedSlug = spec.systemSlug.toLowerCase();
+  const expectedName = spec.systemName.toLowerCase();
+  const biz = spec.businessName.trim().toLowerCase();
+  const title = spec.title.trim().toLowerCase();
+
+  if (expectedSlug && (slug === expectedSlug || slug.startsWith(`${expectedSlug}-`))) {
+    return true;
+  }
+  if (spec.isMazo && /mazo\s*resells/i.test(name)) {
+    return true;
+  }
+  if (expectedName && name === expectedName) {
+    return true;
+  }
+  if (sys.isTutorial && biz && name.includes(biz)) {
+    return true;
+  }
+  if (sys.isTutorial && title && name.includes(title)) {
+    return true;
+  }
+  return false;
+}
 let ledgerAccounts = [];
 let viewingPhase = 'background'; // 'background' | 'setup' | 1..12
 let actionMode = 'auto'; // 'auto' | 'manual'
@@ -1748,9 +1821,7 @@ async function refreshAuthAndTutorial() {
       try {
         const pubSys = await api('/api/v1/auth/systems');
         existingMazoSystem =
-          (pubSys.systems || []).find(
-            (s) => s.isTutorial || /mazo\s*resells/i.test(String(s.name || ''))
-          ) || null;
+          (pubSys.systems || []).find((s) => doesSystemMatchActiveTutorial(s)) || null;
       } catch {
         // ignore
       }
@@ -1761,6 +1832,7 @@ async function refreshAuthAndTutorial() {
       return;
     }
     if (me.mode === 'catalog') {
+      const spec = getActiveTutorialSpec();
       currentUser = me.user;
       authMode = 'catalog';
       tutorial = null;
@@ -1768,52 +1840,53 @@ async function refreshAuthAndTutorial() {
       els.controlsBar?.classList.add('hidden');
       renderMonthStepper();
 
-      let existingMazo = null;
+      let existingTutSys = null;
       try {
         const sysList = await api('/api/v1/catalog/systems');
-        existingMazo = (sysList.systems || []).find(
-          (s) => !s.isArchived && (s.isTutorial || /mazo\s*resells/i.test(s.name))
+        existingTutSys = (sysList.systems || []).find(
+          (s) => !s.isArchived && doesSystemMatchActiveTutorial(s)
         );
       } catch {
         // ignore
       }
 
-      if (!existingMazo) {
-        // Step 0.2: Walk the user through creating the isolated Mazo Resells database in /systems/new!
+      if (!existingTutSys) {
+        // Step 0.2: Walk the user through creating the isolated tutorial database in /systems/new!
         els.progressText.textContent = 'Setup 0.2 · Create Tutorial DB';
         const framePath = els.appFrame?.contentWindow?.location?.pathname || '';
         if (framePath !== '/systems/new') {
           navigateFrame('/systems/new');
         }
+        const founderDisplay = spec.founderName || spec.defaultAdminGivenName;
         els.stageCard.innerHTML = `
           ${renderSetupBreadcrumbs('0.2')}
           <div class="tut-month-header">
             <div>
               <span class="tut-month-kicker">Setup · Step 0.2 of 5 · Catalog Administrator</span>
-              <h3 style="margin: 4px 0 0 0;">Create the "Mazo Resells" System Database</h3>
+              <h3 style="margin: 4px 0 0 0;">Create the "${escapeHtml(spec.businessName)}" System Database</h3>
             </div>
           </div>
           <div class="tut-story-box" style="margin-bottom: 12px;">
             <div class="tut-box-label">Walk Through the New System Wizard</div>
             <p style="margin: 0;">
-              You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Use the <strong>New Bookkeeping System Wizard</strong> in the right pane to create Matthew's isolated database:
+              You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Use the <strong>New Bookkeeping System Wizard</strong> in the right pane to create a brand-new, isolated tutorial database for <strong>${escapeHtml(spec.businessName)}</strong>:
             </p>
           </div>
           ${renderInteractiveSubSteps('catalog-0.2', [
             {
-              text: '**Step 1 (System Details):** Enter **Name:** `Tutorial: Mazo Resells (Year 1)`, **Currency:** `AUD`, **Method:** `Accrual`, **Fiscal Year:** `2026-07-01` to `2027-06-30`.',
-              targets: ['#wiz-name', '#wiz-currency', '#wiz-fy-start', '#wiz-fy-end', '#wiz-method'],
+              text: `**Step 1 (System Details):** Enter **Name:** \`${spec.systemName}\`, **Currency:** \`${spec.currency}\`, **Method:** \`Accrual\`, **Fiscal Year:** \`${spec.fiscalYearStart}\` to \`${spec.fiscalYearEnd}\`, and check **Tutorial System**.`,
+              targets: ['#wiz-name', '#wiz-currency', '#wiz-fy-start', '#wiz-fy-end', '#wiz-method', '#wiz-is-tutorial'],
             },
             {
-              text: '**Step 1 (Master System Admin):** Set up **Matthew Sherlock** (`matthew`) under **Master System Administrator (Admin Duties)** with an 8+ char Admin Duty password, then click **Next: Chart of Accounts →**.',
+              text: `**Step 1 (Master System Admin):** Set up **${founderDisplay}** (\`${spec.defaultAdminUsername}\`) under **Master System Administrator (Admin Duties)** with an 8+ char Admin Duty password, then click **Next: Chart of Accounts →**.`,
               targets: ['#wiz-admin-given', '#wiz-admin-family', '#wiz-admin-username', '#wiz-admin-password', '#wiz-admin-password-confirm', '[data-next-step="2"]'],
             },
             {
-              text: '**Step 2 (Chart of Accounts):** Leave the starter accounts as-is (we load all 44 AU accounts in Step 0.5) and click **Next: Opening Balances →**.',
+              text: `**Step 2 (Chart of Accounts):** Leave the starter accounts as-is (we load all ${spec.accountCount} accounts in Step 0.5) and click **Next: Opening Balances →**.`,
               targets: ['[data-next-step="3"]'],
             },
             {
-              text: '**Step 3 (Opening Balances):** Leave all opening balances at `$0.00` (Matthew starts fresh on 1 July!) and click **Next: Review & Create →**.',
+              text: `**Step 3 (Opening Balances):** Leave all opening balances at \`$0.00\` (this tutorial starts fresh on ${spec.fiscalYearStart}) and click **Next: Review & Create →**.`,
               targets: ['[data-next-step="4"]'],
             },
             {
@@ -1831,11 +1904,11 @@ async function refreshAuthAndTutorial() {
             </button>
           </div>
           <details style="margin-top: 12px; font-size: 13px;">
-            <summary class="muted" style="cursor: pointer;">Or quick-provision Mazo Resells with Matthew as Master System Admin</summary>
+            <summary class="muted" style="cursor: pointer;">Or quick-provision ${escapeHtml(spec.businessName)} with ${escapeHtml(founderDisplay)} as Master System Admin</summary>
             <div style="margin-top: 10px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
               <div class="field" style="margin: 0; min-width: 130px;">
                 <label for="tut-quick-admin-user" style="font-size: 12px;">Master Admin Username</label>
-                <input id="tut-quick-admin-user" type="text" value="matthew" placeholder="matthew" />
+                <input id="tut-quick-admin-user" type="text" value="${escapeHtml(spec.defaultAdminUsername)}" placeholder="${escapeHtml(spec.defaultAdminUsername)}" />
               </div>
               <div class="field" style="margin: 0; flex: 1; min-width: 170px;">
                 <label for="tut-quick-admin-pw" style="font-size: 12px;">Admin Duty Password (min 8 chars)</label>
@@ -1852,15 +1925,15 @@ async function refreshAuthAndTutorial() {
           try {
             const checkList = await api('/api/v1/catalog/systems');
             const found = (checkList.systems || []).find(
-              (s) => !s.isArchived && (s.isTutorial || /mazo\s*resells/i.test(s.name))
+              (s) => !s.isArchived && doesSystemMatchActiveTutorial(s)
             );
             if (!found) {
               if (errBox) {
                 errBox.innerHTML =
-                  '<strong>Not found yet:</strong> No system named <code>Tutorial: Mazo Resells (Year 1)</code> or <code>Mazo Resells</code> exists yet. Complete Steps 1–4 of the wizard on the right and click <strong>Create Bookkeeping System</strong>.';
+                  `<strong>Not found yet:</strong> No system named <code>${escapeHtml(spec.systemName)}</code> exists yet. Complete Steps 1–4 of the wizard on the right and click <strong>Create Bookkeeping System</strong>.`;
                 errBox.classList.remove('hidden');
               }
-              showToast('No Mazo Resells system found yet — finish Step 4 of the wizard.', 'err');
+              showToast(`No ${spec.businessName} system found yet — finish Step 4 of the wizard.`, 'err');
               return;
             }
             await refreshAuthAndTutorial();
@@ -1871,7 +1944,7 @@ async function refreshAuthAndTutorial() {
         document.getElementById('tut-open-wizard-btn')?.addEventListener('click', () => navigateFrame('/systems/new'));
         document.getElementById('tut-provision-only-btn')?.addEventListener('click', async (ev) => {
           const btn = ev.currentTarget;
-          const uname = (document.getElementById('tut-quick-admin-user')?.value || 'matthew').trim() || 'matthew';
+          const uname = (document.getElementById('tut-quick-admin-user')?.value || spec.defaultAdminUsername).trim() || spec.defaultAdminUsername;
           const pw = document.getElementById('tut-quick-admin-pw')?.value.trim() || '';
           if (pw.length < 8) {
             showToast('Enter an Admin Duty password of at least 8 characters.', 'err');
@@ -1882,31 +1955,38 @@ async function refreshAuthAndTutorial() {
           btn.textContent = 'Filling wizard fields…';
           try {
             await ensureFrameLoadedAt('/systems/new');
-            await playDemoInFrame([
-              { selector: '#wiz-name', action: 'type', label: 'System Name', value: 'Tutorial: Mazo Resells (Year 1)' },
-              { selector: '#wiz-currency', action: 'select', label: 'Currency', value: 'AUD', matchText: 'AUD' },
-              { selector: '#wiz-fy-start', action: 'date', label: 'Fiscal Year Start', value: '2026-07-01' },
-              { selector: '#wiz-fy-end', action: 'date', label: 'Fiscal Year End', value: '2027-06-30' },
+            const demoSteps = [
+              { selector: '#wiz-name', action: 'type', label: 'System Name', value: spec.systemName },
+              { selector: '#wiz-currency', action: 'select', label: 'Currency', value: spec.currency, matchText: spec.currency },
+              { selector: '#wiz-fy-start', action: 'date', label: 'Fiscal Year Start', value: spec.fiscalYearStart },
+              { selector: '#wiz-fy-end', action: 'date', label: 'Fiscal Year End', value: spec.fiscalYearEnd },
               { selector: '#wiz-method', action: 'select', label: 'Accounting Method', value: 'accrual', matchText: 'Accrual' },
               { selector: '#wiz-is-tutorial', action: 'check', label: 'Tutorial System', checked: true },
-              { selector: '#wiz-admin-given', action: 'type', label: 'Master Admin First Name', value: 'Matthew' },
-              { selector: '#wiz-admin-family', action: 'type', label: 'Master Admin Surname', value: 'Sherlock' },
+              { selector: '#wiz-admin-given', action: 'type', label: 'Master Admin First Name', value: spec.defaultAdminGivenName },
+            ];
+            if (spec.defaultAdminFamilyName) {
+              demoSteps.push({ selector: '#wiz-admin-family', action: 'type', label: 'Master Admin Surname', value: spec.defaultAdminFamilyName });
+            }
+            demoSteps.push(
               { selector: '#wiz-admin-username', action: 'type', label: 'Master Admin Username', value: uname },
               { selector: '#wiz-admin-role', action: 'select', label: 'Admin Role', value: 'admin', matchText: 'System Administrator' },
-              { selector: '#wiz-admin-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true },
-            ]);
+              { selector: '#wiz-admin-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true }
+            );
+            await playDemoInFrame(demoSteps);
             btn.textContent = 'Creating DB…';
-            await api('/api/v1/catalog/tutorial/provision', {
+            const provRes = await api('/api/v1/catalog/tutorial/provision', {
               method: 'POST',
               body: JSON.stringify({
+                tutorialId: spec.id,
                 adminUsername: uname,
-                givenName: 'Matthew',
-                familyName: 'Sherlock',
+                givenName: spec.defaultAdminGivenName,
+                familyName: spec.defaultAdminFamilyName,
                 adminRole: 'admin',
                 adminPassword: pw,
               }),
             });
-            showToast(`Created tutorial-mazo-resells.db with Master System Admin "${uname}"! Sign out of Catalog Admin and sign into Mazo Resells under Admin Duty.`, 'ok');
+            const createdFile = provRes?.system?.dbFilename || `${spec.systemSlug}.db`;
+            showToast(`Created ${createdFile} with Master System Admin "${uname}"! Sign out of Catalog Admin and sign into ${spec.systemName} under Admin Duty.`, 'ok');
             navigateFrame('/systems');
             await refreshAuthAndTutorial();
           } catch (err) {
@@ -1920,33 +2000,33 @@ async function refreshAuthAndTutorial() {
         return;
       }
 
-      // Step 0.3: System exists, still signed in as Catalog Admin -> explicitly instruct to SIGN OUT and log into Mazo Resells!
+      // Step 0.3: System exists, still signed in as Catalog Admin -> explicitly instruct to SIGN OUT and log into this tutorial's DB!
       els.progressText.textContent = 'Setup 0.3 · Sign Out & Log In';
       els.stageCard.innerHTML = `
         ${renderSetupBreadcrumbs('0.3')}
         <div class="tut-month-header">
           <div>
             <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Switch From Catalog Admin</span>
-            <h3 style="margin: 4px 0 0 0;">Sign Out of Catalog Admin &amp; Sign Into "${escapeHtml(existingMazo.name)}"</h3>
+            <h3 style="margin: 4px 0 0 0;">Sign Out of Catalog Admin &amp; Sign Into "${escapeHtml(existingTutSys.name)}"</h3>
           </div>
         </div>
         <div class="tut-story-box" style="margin-bottom: 12px;">
-          <div class="tut-box-label">Database Ready (${escapeHtml(existingMazo.dbFilename || '')})</div>
+          <div class="tut-box-label">Database Ready (${escapeHtml(existingTutSys.dbFilename || '')})</div>
           <p style="margin: 0;">
-            Great! Your isolated database <strong>${escapeHtml(existingMazo.name)}</strong> is created and listed in Catalog Admin. Because the Catalog Administrator only manages databases (and cannot post transactions inside a business), you now need to <strong>sign out of Catalog Admin</strong> and sign into <strong>${escapeHtml(existingMazo.name)}</strong>.
+            Great! Your isolated database <strong>${escapeHtml(existingTutSys.name)}</strong> is created and listed in Catalog Admin. Because the Catalog Administrator only manages databases (and cannot post transactions inside a business), you now need to <strong>sign out of Catalog Admin</strong> and sign into <strong>${escapeHtml(existingTutSys.name)}</strong>.
           </p>
         </div>
         ${renderInteractiveSubSteps('catalog-0.3', [
           {
-            text: 'Click **Sign Out** in the top-right of the Catalog Admin console (or click **Sign Out of Catalog Admin →** below).',
+            text: 'Click **Sign Out** in the top-right of the Catalog Admin console (or click **Sign Out →** below).',
             target: '#sys-logout-btn',
           },
           {
-            text: `On the Sign In card, select the **Bookkeeping System** tab, choose **${existingMazo.name}**, and select **Admin Duty**.`,
+            text: `On the Sign In card, select the **Bookkeeping System** tab, choose **${existingTutSys.name}**, and select **Admin Duty**.`,
             target: '',
           },
           {
-            text: 'Enter the Master System Admin username (`matthew`) & Admin Duty password from Step 0.2, then click **Sign In as Admin**!',
+            text: `Enter the Master System Admin username (\`${spec.defaultAdminUsername}\`) & Admin Duty password from Step 0.2, then click **Sign In as Admin**!`,
             target: '',
           },
         ])}
@@ -1975,11 +2055,12 @@ async function refreshAuthAndTutorial() {
       return;
     }
 
-    // In Database-Per-System mode, never pollute a user's real business DB with tutorial entries!
-    const isMazoSystem = Boolean(
-      me.system?.isTutorial || /mazo\s*resells/i.test(String(me.system?.name || ''))
+    // In Database-Per-System mode, never pollute a user's real business DB OR another tutorial's DB!
+    const activeSpec = getActiveTutorialSpec();
+    const isMatchingTutorialSystem = Boolean(
+      me.system?.isTutorial && doesSystemMatchActiveTutorial(me.system)
     );
-    if (me.multiDb && me.mode === 'system' && me.system && !isMazoSystem) {
+    if (me.multiDb && me.mode === 'system' && me.system && !isMatchingTutorialSystem) {
       currentUser = me.user;
       authMode = 'wrong_system';
       tutorial = null;
@@ -1995,9 +2076,9 @@ async function refreshAuthAndTutorial() {
           </div>
         </div>
         <div class="tut-story-box" style="margin-bottom: 12px;">
-          <div class="tut-box-label">Keep Your Real Books Clean</div>
+          <div class="tut-box-label">Dedicated Database Required</div>
           <p style="margin: 0;">
-            You are currently signed into <strong>${escapeHtml(me.system.name)}</strong> (<code>${escapeHtml(me.system.dbFilename || '')}</code>). To keep your real books untouched, the Mazo Resells tutorial runs in its own separate SQLite database (<code>tutorial-mazo-resells.db</code>).
+            You are currently signed into <strong>${escapeHtml(me.system.name)}</strong> (<code>${escapeHtml(me.system.dbFilename || '')}</code>). To keep each tutorial and your real books completely separate, <strong>${escapeHtml(activeSpec.title)}</strong> must run in its own dedicated SQLite database (<code>${escapeHtml(activeSpec.systemName)}</code>).
           </p>
         </div>
         ${renderInteractiveSubSteps('wrong-system', [
@@ -2006,7 +2087,7 @@ async function refreshAuthAndTutorial() {
             target: '#logout-btn',
           },
           {
-            text: 'Sign into **Catalog Admin** to create the Mazo Resells database — or sign directly into **Tutorial: Mazo Resells (Year 1)** if it already exists.',
+            text: `Sign into **Catalog Admin** to create the **${activeSpec.systemName}** database — or sign directly into **${activeSpec.systemName}** if it already exists.`,
             target: '',
           },
         ])}

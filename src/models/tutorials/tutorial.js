@@ -9,13 +9,8 @@ import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 import { COUNTRY_PRESETS } from '../../../public/regional.js';
 import {
   getTutorialCurriculumById,
-  MAZO_ACCOUNTS,
-  MAZO_FISCAL_YEAR_END,
-  MAZO_FISCAL_YEAR_START,
-  MAZO_MONTHS,
-  MAZO_QUIZZES,
-  MAZO_SETUP_STEPS,
-  MAZO_STEPS,
+  getTutorialSystemSpec,
+  MAZO_CURRICULUM,
   MAZO_TUTORIAL_KEY,
 } from './tutorial-mazo.js';
 
@@ -48,9 +43,15 @@ export function createTutorial(db, ledger, auth) {
     WHERE user_id = ? AND tutorial_key = ?
   `);
 
-  function getProgressRow(userId) {
-    let row = selectProgress.get(Number(userId), MAZO_TUTORIAL_KEY);
-    // In Database-Per-System mode, if IT Admin ran Setup Steps 0.1–0.4 and now Matthew signs in,
+  function resolveCurriculum(tutorialId = '') {
+    return getTutorialCurriculumById(tutorialId) || MAZO_CURRICULUM;
+  }
+
+  function getProgressRow(userId, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const tutorialKey = cur.key;
+    let row = selectProgress.get(Number(userId), tutorialKey);
+    // In Database-Per-System mode, if Admin ran Setup Steps 0.1–0.4 and now the operator signs in,
     // seamlessly inherit the existing tutorial progress row in this dedicated tutorial DB!
     if (!row) {
       const existingAny = db
@@ -63,7 +64,7 @@ export function createTutorial(db, ledger, auth) {
            ORDER BY updated_at DESC
            LIMIT 1`
         )
-        .get(MAZO_TUTORIAL_KEY);
+        .get(tutorialKey);
       if (existingAny) {
         const ledgerRow = db
           .prepare('SELECT id, name FROM ledgers WHERE id = ?')
@@ -81,7 +82,7 @@ export function createTutorial(db, ledger, auth) {
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
           ).run(
             Number(userId),
-            MAZO_TUTORIAL_KEY,
+            tutorialKey,
             Number(existingAny.ledgerId),
             Number(existingAny.currentStepIndex || 0),
             existingAny.completedStepsJson || '[]',
@@ -89,7 +90,7 @@ export function createTutorial(db, ledger, auth) {
             existingAny.passedQuizzesJson || '[]',
             utcNowIso()
           );
-          row = selectProgress.get(Number(userId), MAZO_TUTORIAL_KEY);
+          row = selectProgress.get(Number(userId), tutorialKey);
         }
       }
     }
@@ -127,7 +128,7 @@ export function createTutorial(db, ledger, auth) {
     );
   }
 
-  function ensureMazoAccounts(ledgerId) {
+  function ensureTutorialAccounts(ledgerId, cur = MAZO_CURRICULUM) {
     const existing = db
       .prepare('SELECT id, code FROM accounts WHERE ledger_id = ?')
       .all(Number(ledgerId));
@@ -139,7 +140,7 @@ export function createTutorial(db, ledger, auth) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
     `);
 
-    for (const acc of MAZO_ACCOUNTS) {
+    for (const acc of cur.accounts || []) {
       if (byCode.has(acc.code)) continue;
       const normalBalance = defaultNormalBalanceForType(acc.type, acc.isContra);
       const info = insertStmt.run(
@@ -160,17 +161,17 @@ export function createTutorial(db, ledger, auth) {
     return byCode;
   }
 
-  function createTutorialLedgerForUser(user) {
-    const baseName = 'Tutorial: Mazo Resells (Year 1)';
-    // In Database-Per-System mode, the dedicated tutorial DB already has its single primary ledger
-    // (named e.g. "Tutorial: Mazo Resells (Year 1)" or "Mazo Resells"). Reuse it instead of
-    // creating a duplicate second ledger inside the same DB!
+  function createTutorialLedgerForUser(user, cur = MAZO_CURRICULUM) {
+    const spec = getTutorialSystemSpec(cur.key);
+    const baseName = spec?.systemName || `Tutorial: ${cur.title}`;
+    // In Database-Per-System mode, the dedicated tutorial DB already has its single primary ledger.
+    // Reuse it instead of creating a duplicate second ledger inside the same DB!
     const allLedgers = db.prepare('SELECT id, name FROM ledgers ORDER BY id ASC').all();
     if (
       allLedgers.length === 1 &&
       /mazo\s*resells|^tutorial:/i.test(String(allLedgers[0].name || ''))
     ) {
-      ensureMazoAccounts(Number(allLedgers[0].id));
+      ensureTutorialAccounts(Number(allLedgers[0].id), cur);
       return Number(allLedgers[0].id);
     }
 
@@ -191,17 +192,18 @@ export function createTutorial(db, ledger, auth) {
         .prepare(`
           INSERT INTO ledgers (
             name, currency, fiscal_year_start_month, fiscal_year_start, fiscal_year_end, accounting_method, description, created_at
-          ) VALUES (?, 'AUD', 7, ?, ?, 'accrual', ?, ?)
+          ) VALUES (?, ?, 7, ?, ?, 'accrual', ?, ?)
         `)
         .run(
           candidate,
-          MAZO_FISCAL_YEAR_START,
-          MAZO_FISCAL_YEAR_END,
-          'Interactive 12-Month Accounting Tutorial — Mazo Resells (Australian Sneaker & Streetwear Resale)',
+          cur.currency || 'AUD',
+          cur.fiscalYearStart,
+          cur.fiscalYearEnd,
+          `Interactive 12-Month Accounting Tutorial — ${cur.title}`,
           utcNowIso()
         );
       const ledgerId = Number(info.lastInsertRowid);
-      ensureMazoAccounts(ledgerId);
+      ensureTutorialAccounts(ledgerId, cur);
       db.exec('COMMIT;');
       return ledgerId;
     } catch (err) {
@@ -265,20 +267,20 @@ export function createTutorial(db, ledger, auth) {
     };
   }
 
-  function buildCurriculumPayload(progressRow) {
+  function buildCurriculumPayload(progressRow, cur = MAZO_CURRICULUM) {
     const completedSet = new Set(progressRow?.completedSteps || []);
     const completedSetupSet = new Set(progressRow?.stepEntries?._setupDone || []);
     const passedQuizSet = new Set(progressRow?.passedQuizzes || []);
-    const accountByCode = progressRow ? ensureMazoAccounts(progressRow.ledgerId) : new Map();
-    const accountMetaByCode = new Map(MAZO_ACCOUNTS.map((a) => [a.code, a]));
+    const accountByCode = progressRow ? ensureTutorialAccounts(progressRow.ledgerId, cur) : new Map();
+    const accountMetaByCode = new Map((cur.accounts || []).map((a) => [a.code, a]));
 
-    const setupSteps = MAZO_SETUP_STEPS.map((s, idx) => ({
+    const setupSteps = (cur.setupSteps || []).map((s, idx) => ({
       index: idx,
       ...s,
       completed: completedSetupSet.has(s.id),
     }));
 
-    const steps = MAZO_STEPS.map((s, idx) => ({
+    const steps = (cur.steps || []).map((s, idx) => ({
       index: idx,
       id: s.id,
       month: s.month,
@@ -308,8 +310,8 @@ export function createTutorial(db, ledger, auth) {
 
     // Determine which quiz checkpoint is currently blocking progress (if any)
     let pendingQuizQuarter = null;
-    for (const q of MAZO_QUIZZES) {
-      const quarterSteps = MAZO_STEPS.filter((s) => s.quarter === q.quarter);
+    for (const q of cur.quizzes || []) {
+      const quarterSteps = (cur.steps || []).filter((s) => s.quarter === q.quarter);
       const allQuarterDone = quarterSteps.every((s) => completedSet.has(s.id));
       if (allQuarterDone && !passedQuizSet.has(q.quarter)) {
         pendingQuizQuarter = q.quarter;
@@ -318,21 +320,24 @@ export function createTutorial(db, ledger, auth) {
     }
 
     const nextStep = steps.find((s) => !s.completed) || null;
-    const isFinished = completedSet.size === MAZO_STEPS.length && passedQuizSet.has(4);
+    const allQuizzesPassed = (cur.quizzes || []).every((q) => passedQuizSet.has(q.quarter));
+    const isFinished = completedSet.size === (cur.steps || []).length && allQuizzesPassed;
 
     let scorecard = null;
-    if (progressRow && completedSet.has('12.6')) {
+    const closeStep = (cur.steps || []).find((s) => s.isYearEndClose);
+    if (progressRow && closeStep && completedSet.has(closeStep.id)) {
       scorecard = progressRow.stepEntries._scorecard || computeScorecardFromLedger(progressRow.ledgerId);
     }
 
     return {
-      tutorialKey: MAZO_TUTORIAL_KEY,
-      spotlightEnabled: getTutorialCurriculumById(MAZO_TUTORIAL_KEY)?.spotlightEnabled !== false,
+      tutorialKey: cur.key,
+      title: cur.title,
+      spotlightEnabled: cur.spotlightEnabled !== false,
       started: Boolean(progressRow),
       ledgerId: progressRow?.ledgerId ?? null,
-      totalSteps: MAZO_STEPS.length,
+      totalSteps: (cur.steps || []).length,
       completedCount: completedSet.size,
-      currentStepIndex: nextStep ? nextStep.index : MAZO_STEPS.length,
+      currentStepIndex: nextStep ? nextStep.index : (cur.steps || []).length,
       completedSteps: [...completedSet],
       passedQuizzes: [...passedQuizSet],
       pendingQuizQuarter,
@@ -340,9 +345,9 @@ export function createTutorial(db, ledger, auth) {
       scorecard,
       setupSteps,
       setupCompletedCount: completedSetupSet.size,
-      months: MAZO_MONTHS,
+      months: cur.months || [],
       steps,
-      quizzes: MAZO_QUIZZES.map((q) => ({
+      quizzes: (cur.quizzes || []).map((q) => ({
         quarter: q.quarter,
         afterMonth: q.afterMonth,
         topic: q.topic,
@@ -355,15 +360,17 @@ export function createTutorial(db, ledger, auth) {
     };
   }
 
-  function getTutorialState(user) {
-    const progressRow = getProgressRow(user.id);
-    return buildCurriculumPayload(progressRow);
+  function getTutorialState(user, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const progressRow = getProgressRow(user.id, cur.key);
+    return buildCurriculumPayload(progressRow, cur);
   }
 
-  function startOrResume(user) {
-    let progressRow = getProgressRow(user.id);
+  function startOrResume(user, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    let progressRow = getProgressRow(user.id, cur.key);
     if (!progressRow) {
-      const ledgerId = createTutorialLedgerForUser(user);
+      const ledgerId = createTutorialLedgerForUser(user, cur);
       if (auth && user.role !== 'admin' && !user.allSystemsAccess) {
         auth.grantUserLedgerAccess(user.id, ledgerId);
       }
@@ -371,15 +378,15 @@ export function createTutorial(db, ledger, auth) {
         INSERT INTO tutorial_progress (
           user_id, tutorial_key, ledger_id, current_step_index, completed_steps_json, step_entries_json, passed_quizzes_json, updated_at
         ) VALUES (?, ?, ?, 0, '[]', '{}', '[]', ?)
-      `).run(user.id, MAZO_TUTORIAL_KEY, ledgerId, utcNowIso());
-      progressRow = getProgressRow(user.id);
+      `).run(user.id, cur.key, ledgerId, utcNowIso());
+      progressRow = getProgressRow(user.id, cur.key);
     } else {
-      ensureMazoAccounts(progressRow.ledgerId);
+      ensureTutorialAccounts(progressRow.ledgerId, cur);
       if (auth && user.role !== 'admin' && !user.allSystemsAccess) {
         auth.grantUserLedgerAccess(user.id, progressRow.ledgerId);
       }
     }
-    return buildCurriculumPayload(progressRow);
+    return buildCurriculumPayload(progressRow, cur);
   }
 
   function validateManualLines(step, submittedLines, ledgerId) {
@@ -493,17 +500,19 @@ export function createTutorial(db, ledger, auth) {
     return { ok: errors.length === 0, errors };
   }
 
-  function postStep(user, { stepId, mode = 'auto', lines = null } = {}) {
-    const progressRow = getProgressRow(user.id);
+  function postStep(user, { stepId, mode = 'auto', lines = null } = {}, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const progressRow = getProgressRow(user.id, cur.key);
     if (!progressRow) {
-      throw new LedgerError('Start the Mazo Resells tutorial before posting steps.', 400);
+      throw new LedgerError(`Start the ${cur.title} tutorial before posting steps.`, 400);
     }
 
-    const stepIdx = MAZO_STEPS.findIndex((s) => s.id === String(stepId || '').trim());
+    const curSteps = cur.steps || [];
+    const stepIdx = curSteps.findIndex((s) => s.id === String(stepId || '').trim());
     if (stepIdx === -1) {
       throw new LedgerError(`Unknown tutorial step "${stepId}".`, 404);
     }
-    const step = MAZO_STEPS[stepIdx];
+    const step = curSteps[stepIdx];
     const completedSet = new Set(progressRow.completedSteps);
     const passedQuizSet = new Set(progressRow.passedQuizzes);
 
@@ -514,14 +523,14 @@ export function createTutorial(db, ledger, auth) {
         stepId: step.id,
         affectedAccountIds: [],
         quizRequired: null,
-        tutorial: buildCurriculumPayload(progressRow),
+        tutorial: buildCurriculumPayload(progressRow, cur),
       };
     }
 
     // Enforce chronological progression
-    const firstUncompletedIdx = MAZO_STEPS.findIndex((s) => !completedSet.has(s.id));
+    const firstUncompletedIdx = curSteps.findIndex((s) => !completedSet.has(s.id));
     if (firstUncompletedIdx !== stepIdx) {
-      const nextStep = MAZO_STEPS[firstUncompletedIdx];
+      const nextStep = curSteps[firstUncompletedIdx];
       throw new LedgerError(
         `Please complete Step ${nextStep.id} ("${nextStep.title}") first.`,
         400
@@ -537,7 +546,7 @@ export function createTutorial(db, ledger, auth) {
     }
 
     const ledgerId = progressRow.ledgerId;
-    const accountByCode = ensureMazoAccounts(ledgerId);
+    const accountByCode = ensureTutorialAccounts(ledgerId, cur);
 
     if (step.isYearEndClose) {
       // Capture pre-close P&L metrics before zeroing nominal accounts into Retained Earnings
@@ -545,7 +554,7 @@ export function createTutorial(db, ledger, auth) {
       const closeResult = ledger.closeFiscalYear(
         ledgerId,
         {
-          periodEnd: MAZO_FISCAL_YEAR_END,
+          periodEnd: cur.fiscalYearEnd,
           description: step.description,
         },
         user
@@ -566,7 +575,7 @@ export function createTutorial(db, ledger, auth) {
         progressRow.stepEntries[step.id] = closeResult.closingEntry.id;
       }
       progressRow.stepEntries._scorecard = scorecard;
-      progressRow.currentStepIndex = MAZO_STEPS.length;
+      progressRow.currentStepIndex = curSteps.length;
       saveProgress(progressRow);
 
       const affectedAccountIds = closeResult.closingEntry?.lines
@@ -580,7 +589,7 @@ export function createTutorial(db, ledger, auth) {
         affectedAccountIds,
         quizRequired: passedQuizSet.has(4) ? null : 4,
         scorecard,
-        tutorial: buildCurriculumPayload(progressRow),
+        tutorial: buildCurriculumPayload(progressRow, cur),
       };
     }
 
@@ -593,6 +602,8 @@ export function createTutorial(db, ledger, auth) {
       }
     }
 
+    const memoPrefix = cur.key === MAZO_TUTORIAL_KEY ? 'Mazo Tutorial' : 'Tutorial';
+    const descTag = cur.key === MAZO_TUTORIAL_KEY ? `Mazo ${step.id}` : `Step ${step.id}`;
     const journalLines = step.lines.map((l) => {
       const accountId = accountByCode.get(l.code);
       if (!accountId) {
@@ -602,14 +613,14 @@ export function createTutorial(db, ledger, auth) {
         accountId,
         debit: l.side === 'debit' ? (l.amountCents / 100).toFixed(2) : '',
         credit: l.side === 'credit' ? (l.amountCents / 100).toFixed(2) : '',
-        memo: `Mazo Tutorial ${step.id}`,
+        memo: `${memoPrefix} ${step.id}`,
       };
     });
 
     const entry = ledger.createJournalEntry(
       {
         entryDate: step.entryDate,
-        description: `[Mazo ${step.id}] ${step.description}`,
+        description: `[${descTag}] ${step.description}`,
         lines: journalLines,
       },
       ledgerId,
@@ -625,7 +636,7 @@ export function createTutorial(db, ledger, auth) {
 
     // Check if this completed the quarter and triggers a quiz checkpoint
     const updatedCompleted = new Set(progressRow.completedSteps);
-    const quarterSteps = MAZO_STEPS.filter((s) => s.quarter === step.quarter);
+    const quarterSteps = curSteps.filter((s) => s.quarter === step.quarter);
     const quarterComplete = quarterSteps.every((s) => updatedCompleted.has(s.id));
     const quizRequired =
       quarterComplete && !passedQuizSet.has(step.quarter) ? step.quarter : null;
@@ -636,17 +647,18 @@ export function createTutorial(db, ledger, auth) {
       entryId: entry.id,
       affectedAccountIds,
       quizRequired,
-      tutorial: buildCurriculumPayload(progressRow),
+      tutorial: buildCurriculumPayload(progressRow, cur),
     };
   }
 
-  function submitQuiz(user, { quarter, selectedKey } = {}) {
-    const progressRow = getProgressRow(user.id);
+  function submitQuiz(user, { quarter, selectedKey } = {}, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const progressRow = getProgressRow(user.id, cur.key);
     if (!progressRow) {
-      throw new LedgerError('Start the Mazo Resells tutorial first.', 400);
+      throw new LedgerError(`Start the ${cur.title} tutorial first.`, 400);
     }
     const qNum = Number(quarter);
-    const quiz = MAZO_QUIZZES.find((q) => q.quarter === qNum);
+    const quiz = (cur.quizzes || []).find((q) => q.quarter === qNum);
     if (!quiz) {
       throw new LedgerError('Invalid quiz quarter.', 400);
     }
@@ -669,22 +681,24 @@ export function createTutorial(db, ledger, auth) {
       correctKey: quiz.correctKey,
       explanation: quiz.explanation,
       badgeTitle: correct ? quiz.badgeTitle : null,
-      tutorial: buildCurriculumPayload(progressRow),
+      tutorial: buildCurriculumPayload(progressRow, cur),
     };
   }
 
-  function replayFromMonth(user, rawMonth) {
-    const progressRow = getProgressRow(user.id);
+  function replayFromMonth(user, rawMonth, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const progressRow = getProgressRow(user.id, cur.key);
     if (!progressRow) {
-      throw new LedgerError('Start the Mazo Resells tutorial first.', 400);
+      throw new LedgerError(`Start the ${cur.title} tutorial first.`, 400);
     }
     const month = Number(rawMonth);
     if (!Number.isInteger(month) || month < 1 || month > 12) {
       throw new LedgerError('Month must be between 1 and 12.', 400);
     }
 
+    const curSteps = cur.steps || [];
     const ledgerId = progressRow.ledgerId;
-    const stepsToClear = MAZO_STEPS.filter((s) => s.month >= month);
+    const stepsToClear = curSteps.filter((s) => s.month >= month);
     const clearIdSet = new Set(stepsToClear.map((s) => s.id));
     const entryIdsToDelete = [];
     for (const s of stepsToClear) {
@@ -717,7 +731,7 @@ export function createTutorial(db, ledger, auth) {
       }
       delete progressRow.stepEntries._scorecard;
       progressRow.passedQuizzes = progressRow.passedQuizzes.filter((q) => q < minQuarterToClear);
-      const firstStepIdx = MAZO_STEPS.findIndex((s) => s.month === month);
+      const firstStepIdx = curSteps.findIndex((s) => s.month === month);
       progressRow.currentStepIndex = firstStepIdx >= 0 ? firstStepIdx : 0;
       saveProgress(progressRow);
       db.exec('COMMIT;');
@@ -726,11 +740,11 @@ export function createTutorial(db, ledger, auth) {
       throw err;
     }
 
-    return buildCurriculumPayload(progressRow);
+    return buildCurriculumPayload(progressRow, cur);
   }
 
-  function verifySetupStep(stepId, progressRow) {
-    const step = MAZO_SETUP_STEPS.find((s) => s.id === stepId);
+  function verifySetupStep(stepId, progressRow, cur = MAZO_CURRICULUM) {
+    const step = (cur.setupSteps || []).find((s) => s.id === stepId);
     const expects = Array.isArray(step?.expects) ? step.expects : [];
     const errors = [];
 
@@ -780,7 +794,8 @@ export function createTutorial(db, ledger, auth) {
               .all(Number(progressRow.ledgerId))
               .map((a) => String(a.code))
           );
-          const missing = MAZO_ACCOUNTS.filter((a) => !existing.has(a.code));
+          const curAccounts = cur.accounts || [];
+          const missing = curAccounts.filter((a) => !existing.has(a.code));
           if (missing.length > 0) {
             const preview = missing
               .slice(0, 5)
@@ -788,7 +803,7 @@ export function createTutorial(db, ledger, auth) {
               .join(', ');
             const more = missing.length > 5 ? ` (+${missing.length - 5} more)` : '';
             errors.push(
-              `Missing ${missing.length} of ${MAZO_ACCOUNTS.length} required accounts: ${preview}${more}.`
+              `Missing ${missing.length} of ${curAccounts.length} required accounts: ${preview}${more}.`
             );
           }
         }
@@ -799,23 +814,24 @@ export function createTutorial(db, ledger, auth) {
     return errors;
   }
 
-  function completeSetupStep(user, { stepId, skip = false, verifyOnly = false } = {}) {
-    const step = MAZO_SETUP_STEPS.find((s) => s.id === String(stepId || '').trim());
+  function completeSetupStep(user, { stepId, skip = false, verifyOnly = false } = {}, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const step = (cur.setupSteps || []).find((s) => s.id === String(stepId || '').trim());
     if (!step) {
       throw new LedgerError(`Unknown setup step "${stepId}".`, 404);
     }
 
     // Ensure a progress row exists when starting setup (0.3+ or any setup step)
-    let progressRow = getProgressRow(user.id);
+    let progressRow = getProgressRow(user.id, cur.key);
     if (!progressRow) {
-      startOrResume(user);
-      progressRow = getProgressRow(user.id);
+      startOrResume(user, cur.key);
+      progressRow = getProgressRow(user.id, cur.key);
     }
 
     let message = `Completed Setup Step ${step.id}: ${step.title}`;
 
     if (verifyOnly) {
-      const errors = verifySetupStep(step.id, progressRow);
+      const errors = verifySetupStep(step.id, progressRow, cur);
       if (errors.length > 0) {
         const err = new LedgerError('Setup check failed — review the items below.', 400);
         err.validationErrors = errors;
@@ -867,7 +883,7 @@ export function createTutorial(db, ledger, auth) {
                   ...(needsRoleUpdate
                     ? {
                         role: targetRole,
-                        password: action.password || 'mazoresells',
+                        password: action.password || 'tutorialpass',
                         adminRole: existing.adminRole || (existing.role === 'admin' ? 'admin' : undefined),
                       }
                     : {}),
@@ -882,17 +898,17 @@ export function createTutorial(db, ledger, auth) {
               );
             }
             message = needsRoleUpdate
-              ? `Enabled Operational Duty (${targetRole}, password: "${action.password || 'mazoresells'}") on "${uname}" while preserving Admin Duty!`
+              ? `Enabled Operational Duty (${targetRole}, password: "${action.password || 'tutorialpass'}") on "${uname}" while preserving Admin Duty!`
               : `Verified user "${uname}" has Operational Duty (${targetRole}) access to this tutorial system.`;
           }
         } else {
           message = 'Skipped user creation (requires Admin role).';
         }
       } else if (action?.kind === 'provision_accounts') {
-        ensureMazoAccounts(progressRow.ledgerId);
-        message = `Provisioned all ${MAZO_ACCOUNTS.length} Chart of Accounts entries.`;
+        ensureTutorialAccounts(progressRow.ledgerId, cur);
+        message = `Provisioned all ${(cur.accounts || []).length} Chart of Accounts entries.`;
       } else {
-        ensureMazoAccounts(progressRow.ledgerId);
+        ensureTutorialAccounts(progressRow.ledgerId, cur);
       }
     }
 
@@ -909,17 +925,18 @@ export function createTutorial(db, ledger, auth) {
       ok: true,
       stepId: step.id,
       message,
-      tutorial: buildCurriculumPayload(progressRow),
+      tutorial: buildCurriculumPayload(progressRow, cur),
     };
   }
 
-  function resetTutorial(user) {
-    const progressRow = getProgressRow(user.id);
+  function resetTutorial(user, tutorialId = '') {
+    const cur = resolveCurriculum(tutorialId);
+    const progressRow = getProgressRow(user.id, cur.key);
     if (progressRow) {
       delete progressRow.stepEntries._setupDone;
       saveProgress(progressRow);
     }
-    return replayFromMonth(user, 1);
+    return replayFromMonth(user, 1, cur.key);
   }
 
   return {
