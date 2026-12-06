@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from '../auth/permissions.js';
+import { ensureFxSchema } from '../finance/fx-schema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
@@ -2253,5 +2254,6 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     }
   }
 
+  ensureFxSchema(db);
   return db;
 }

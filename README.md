@@ -65,6 +65,12 @@ npm test
 
 ---
 
+## Multi-Currency & FX (Phase 1)
+
+- **ISO-4217 Currency Registry:** Seeded `currencies` table supporting 0-, 2-, and 3-decimal minor units (`src/models/finance/fx-schema.js`).
+- **Currency-Aware Money Helpers:** Strict `Money` parsing, formatting, and same-currency arithmetic without floating-point drift (`src/models/ledger/money.js`, re-exported via `src/models/ledger/accounting-helpers.js`).
+- **Deterministic FX Rate Engine:** Integer nanounit (`10^9`) exchange rates (`spot`, `period_end`, `average`), CSV import, prior-date/inverse lookups, and `BigInt` banker's half-to-even conversion math (`src/models/finance/fx.js`, `src/controllers/fx.js`).
+
 ## License
 
 Licensed under the **MIT License** — see [LICENSE.md](LICENSE.md).

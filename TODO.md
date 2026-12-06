@@ -6,11 +6,13 @@ This roadmap catalogs the capabilities that separate Entry's current SMB account
 
 ## 1. Multi-Currency & Foreign Exchange (FX)
 
+> **Progress:** Phase 1 (Currency Registry, `Money` minor-unit helpers & `BigInt` FX Rate Engine) implemented (`src/models/finance/fx.js`, `src/models/ledger/money.js`, `src/controllers/fx.js`).
+
 - [ ] **Foreign Currency Accounts & Transactions**
   - [ ] Support per-account currency overrides (e.g., USD, EUR, GBP, NZD bank accounts, AR, and AP) alongside the ledger's base functional currency.
   - [ ] Store both transaction-currency amounts (`foreignAmountCents`, `currencyCode`, `exchangeRateMicros`) and base-currency equivalents (`debitCents` / `creditCents`) on journal lines.
 - [ ] **Exchange Rate Management**
-  - [ ] Add an `exchange_rates` table storing historical daily spot rates, period-end closing rates, and period-average rates.
+  - [x] Add an `exchange_rates` table storing historical daily spot rates, period-end closing rates, and period-average rates.
   - [ ] Support manual rate overrides per invoice, bill, or journal entry, plus optional automated rate sync.
 - [ ] **Realized & Unrealized FX Gains/Losses**
   - [ ] Automatically calculate and post **Realized FX Gain/Loss** when an invoice or bill is settled at a different rate than when it was booked.

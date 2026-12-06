@@ -81,6 +81,7 @@ Every account belongs to one of five **account types**, and each type has a **no
 ### Core App Assumptions & Invariants
 
 * **Exact Integer Cents — Never Floating-Point Dollars:** JavaScript floating-point math (`0.1 + 0.2 === 0.30000000000000004`) causes rounding drift. Every monetary amount in the database and models is stored as an exact integer in cents (`*Cents`, such as `debitCents`, `amountCents`, `totalCents`) parsed via `parseAmountToCents()` or `parsePositiveCents()`. Tax rates are stored as integer **basis points** (`rateBps`, where `1000` = 10.00% and `825` = 8.25%).
+* **Multi-Currency Foundation (Phase 1):** ISO-4217 currencies (0-, 2-, and 3-decimal minor units via `src/models/ledger/money.js`) and exchange rates (scaled integer nanounits `10^9` with `BigInt` half-to-even rounding in `src/models/finance/fx.js`) provide deterministic cross-architecture FX conversions without floating-point drift.
 * **Immutability of Posted Journal Entries:** You never `UPDATE` or `DELETE` a posted journal entry's financial lines. Mistakes are corrected by posting a **reversing (`reversal`) entry** via `voidJournalEntry()` that swaps every debit and credit so the net balance returns to zero while preserving the full audit trail. Reconciled entries locked inside a completed bank reconciliation cannot even be voided until that reconciliation is reopened.
 * **Entry Types & Adjusting Rules:** Journal entries carry an explicit `entry_type`: `opening`, `standard`, `adjusting`, `reversal`, or `closing`. Adjusting entries enforce textbook GAAP rules: they cannot touch Cash/Bank accounts and must include at least one Balance Sheet account and one Income Statement account.
 * **Accrual vs. Cash Basis, Fiscal Periods & Year-End Close:**
@@ -113,8 +114,8 @@ Every account belongs to one of five **account types**, and each type has a **no
 │   └── models/                # All SQLite queries & business rules, organized by domain
 │       ├── auth/              # Users, sessions, RBAC, password hashing/policy, audit logs
 │       ├── catalog/           # Multi-DB catalog, change packages, PII de-identification, migration
-│       ├── finance/           # Budgets & variance, financial reports, GST/VAT/Sales Tax engine
-│       ├── ledger/            # SQLite schema/migrations, core GL, integrity, periods, reconciliation, recurring
+│       ├── finance/           # Budgets & variance, financial reports, GST/VAT/Sales Tax, FX rate engine (`fx.js`)
+│       ├── ledger/            # SQLite schema/migrations, `money.js`, core GL, integrity, periods, reconciliation, recurring
 │       ├── ocr/               # PDF/Vision/Tesseract extraction & ledger-aware receipt parser
 │       ├── operations/        # Approvals (4-eyes), fixed assets, inventory, AP, AR, payroll
 │       └── tutorials/         # `.tutorial` DSL parser/serializer, Mazo Resells loader, progress runner
@@ -142,6 +143,7 @@ Every account belongs to one of five **account types**, and each type has a **no
 | Trial Balance, Balance Sheet, P&L, Cash Flow, or Equity report | `src/models/finance/reports.js` | Account taxonomy in `db.js` |
 | Budgets & budget-vs-actual variance | `src/models/finance/budgets.js` | Corresponding finance controller |
 | GST / VAT / Sales Tax codes, presets, or BAS/VAT returns | `src/models/finance/tax.js` | `src/models/ledger/db.js` (`tax_settings`, `tax_codes`) |
+| Multi-currency registry, `Money` helpers & FX rates | `src/models/finance/fx.js` or `src/models/ledger/money.js` | `src/models/finance/fx-schema.js`, `src/controllers/fx.js` |
 | Bank / credit card statement import & reconciliation | `src/models/ledger/reconciliation.js` | `src/security/file-hardening.js` |
 | Recurring templates & auto-reversing accruals | `src/models/ledger/recurring.js` | `src/models/ledger/periods.js` |
 | Monthly period open/soft-close/close & checklists | `src/models/ledger/periods.js` | `assertDateNotLocked()` in `ledger.js` |

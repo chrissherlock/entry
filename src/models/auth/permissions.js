@@ -125,6 +125,19 @@ export const PERMISSIONS = [
     label: 'Manage System Settings',
     description: 'Configure global default country, timezone, locale, date/time format, and currency.',
   },
+  // Multi-Currency & FX
+  {
+    key: 'fx.rates.manage',
+    label: 'Manage FX Rates & Currencies',
+    group: 'Multi-Currency & FX',
+    description: 'Manage registered currencies and record, import, or delete exchange rates.',
+  },
+  {
+    key: 'fx.revalue',
+    label: 'Run FX Revaluation',
+    group: 'Multi-Currency & FX',
+    description: 'Preview and post period-end unrealized FX revaluation adjustments.',
+  },
 ];
 
 export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
@@ -201,6 +214,8 @@ export const PREDEFINED_ROLES = [
       'systems.create',
       'systems.delete',
       'audit.view',
+      'fx.rates.manage',
+      'fx.revalue',
     ],
   },
   {
@@ -226,6 +241,8 @@ export const PREDEFINED_ROLES = [
       'systems.create',
       'systems.delete',
       'audit.view',
+      'fx.rates.manage',
+      'fx.revalue',
     ],
   },
   {
@@ -246,6 +263,8 @@ export const PREDEFINED_ROLES = [
       'opening_balances.manage',
       'period.lock',
       'audit.view',
+      'fx.rates.manage',
+      'fx.revalue',
     ],
   },
   {
@@ -291,7 +310,7 @@ export const PREDEFINED_ROLES = [
     description:
       'Operational bookkeeping: view books, post transactions, receive customer cash, post AR invoices, and void erroneous entries via reversing entries. Segregated from bank reconciliation and 4-eyes approvals.',
     isSystem: true,
-    permissions: ['ledger.view', 'journal.create', 'journal.void', 'cash.receive', 'ar.post'],
+    permissions: ['ledger.view', 'journal.create', 'journal.void', 'cash.receive', 'ar.post', 'fx.rates.manage'],
   },
   {
     key: 'clerk',

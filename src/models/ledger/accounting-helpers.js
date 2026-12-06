@@ -1,9 +1,27 @@
 /**
- * Shared monetary parsing, formatting, and active-account lookup helpers
- * used across sub-ledger domain models.
+ * Shared monetary parsing, formatting, currency-aware minor-unit helpers,
+ * and active-account lookup utilities used across sub-ledger domain models.
  */
 
 import { LedgerError, parseAmountToCents } from './ledger.js';
+
+export {
+  DEFAULT_CURRENCY_MINOR_UNITS,
+  normalizeCurrencyCode,
+  resolveMinorUnits,
+  parseAmountToMinorUnits,
+  assertPositiveMinorInt,
+  assertNonNegativeMinorInt,
+  parsePositiveMinor,
+  parseNonNegativeMinor,
+  formatMinorUnits,
+  createMoney,
+  assertSameCurrency,
+  addMoney,
+  subtractMoney,
+  negateMoney,
+  sumMoney,
+} from './money.js';
 
 export function parsePositiveCents(value, label) {
   const cents =
