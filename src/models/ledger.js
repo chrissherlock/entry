@@ -22,7 +22,11 @@ import {
 } from './db.js';
 import { actorHasPermission } from './permissions.js';
 
-import { assertBalancedLines, verifyLedgerIntegrity } from './accounting-integrity.js';
+import {
+  assertBalancedLines,
+  assertImmutableEntryMutationAllowed,
+  verifyLedgerIntegrity,
+} from './accounting-integrity.js';
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
 export const MAX_ATTACHMENTS_PER_ENTRY = 20;
 export const ALLOWED_ATTACHMENT_MIMES = [
@@ -2751,6 +2755,7 @@ export function createLedger(db, options = {}) {
       if (original.voidedByEntryId !== null) {
         throw new LedgerError('This journal entry has already been voided.', 409);
       }
+      assertImmutableEntryMutationAllowed(original, 'void');
 
       const originalLines = db
         .prepare(`

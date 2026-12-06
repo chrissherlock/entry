@@ -47,17 +47,6 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   app.disable('x-powered-by');
-
-  const isCatalog = Boolean(
-    dbOrCatalog && typeof dbOrCatalog === 'object' && 'catalogDb' in dbOrCatalog
-  );
-  app.get(
-    '/readyz',
-    buildReadinessMiddleware({
-      db: isCatalog ? null : dbOrCatalog || null,
-      catalog: isCatalog ? dbOrCatalog : null,
-    })
-  );
   const rawTrustProxy =
     options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
   if (rawTrustProxy !== undefined && rawTrustProxy !== '') {
@@ -74,6 +63,17 @@ export function createApp(dbOrCatalog, options = {}) {
     app.set('trust proxy', false);
   }
   app.use(createSecurityHeadersMiddleware(options.securityHeaders));
+
+  const isCatalog = Boolean(
+    dbOrCatalog && typeof dbOrCatalog === 'object' && 'catalogDb' in dbOrCatalog
+  );
+  app.get(
+    '/readyz',
+    buildReadinessMiddleware({
+      db: isCatalog ? null : dbOrCatalog || null,
+      catalog: isCatalog ? dbOrCatalog : null,
+    })
+  );
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
   const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
