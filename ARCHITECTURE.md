@@ -23,7 +23,7 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 | **Domain Routers** | RESTful `/api/v1/` endpoints grouped by accounting domain | `src/controllers/*.js` |
 | **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/models/ledger/ledger.js`, `src/models/auth/auth.js`, `src/models/auth/permissions.js` |
 | **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/models/ledger/db.js`, `src/models/catalog/catalog.js` |
-| **Frontend UI** | Accessible (WCAG 2.2 AAA) SPA, API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |
+| **Frontend UI** | Accessible SPA (WCAG 2.2 AAA contrast/target design targets; see `docs/specs/accessibility-audit.md`), API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |
 | **Tests** | Native `node:test` integration, accounting invariant, and hardening suites | `test/*.test.js` |
 
 ## 2. Database Modes: Single-DB vs. Multi-DB Catalog
@@ -69,4 +69,4 @@ Requests to `/api/v1/` pass through the middleware stack in strict order:
 
 * **`public/api-client.js`:** Wraps `window.fetch` to attach CSRF headers (`X-Requested-With`), `X-Entry-Include: state` for UI mutations, and automatic `Idempotency-Key` headers.
 * **`public/app.js`:** Coordinates global UI state via `applyStateFromResponse(data)` (`data?.state ?? data`) and delegates domain workflows to modular controllers (`budgets.js`, `reconcile.js`, `recurring.js`, `assets.js`, `payables.js`, `receivables.js`, `enterprise.js`, `tax.js`, `loan-audit.js`, `novated-lease.js`, `tokens-ui.js`, `settings.js`, etc.).
-* **Accessibility:** UI components maintain WCAG 2.2 Level AAA contrast (`>= 7:1` in Light and Dark themes), `44px` minimum interactive targets, keyboard navigation, and skip links.
+* **Accessibility:** UI components are engineered to WCAG 2.2 Level AAA contrast (`>= 7:1` in Light and Dark themes) and `44px` minimum interactive targets, with keyboard navigation and skip links (verified scope and caveats documented in `docs/specs/accessibility-audit.md`).

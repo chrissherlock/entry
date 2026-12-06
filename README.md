@@ -17,7 +17,7 @@
 - **Dual-Duty Security & 15 Specialized Roles (24 Permissions):** Separate **Admin Duty** vs. **Operational Duty** passwords and session scopes on a single account, 15 accounting-industry RBAC roles + custom roles, scoped Bearer API service tokens (`tokens.manage`), duty-tagged Audit Trail, and database-enforced **4-Eyes Approvals**.
 - **Month-End, Sub-Ledgers & Operations:** Bank/Credit Card Reconciliation (CSV/OFX), Monthly Fiscal Periods & Year-End Close, Accounts Payable (AP), Accounts Receivable (AR), Fixed Assets & Depreciation, Perpetual Inventory & COGS (FIFO / Weighted-Average), Payroll Register & CSV import, **Home Loan & Offset Daily Interest Audit**, and **Salary-Packaged Novated Leases & Tax Savings**.
 - **Interactive Tutorials Hub (`/tutorials`) & Offline Manual (`/manual`):** Split-screen guided courses — including **Mazo Resells (Small Business)** and **Personal Finances (Year 1)**, each running in its own isolated tutorial SQLite database — with a gliding red spotlight guide, visual auto-fill demonstrations, Try-It-Yourself validation, quarterly quizzes, and a declarative `.tutorial` DSL.
-- **WCAG 2.2 Level AAA & Themes:** Light, Dark, and timezone-aware Auto (Day / Night) themes with ≥ 7:1 contrast ratios and full keyboard navigation.
+- **Accessibility & Themes:** Light, Dark, and timezone-aware Auto (Day / Night) themes engineered to WCAG 2.2 Level AAA contrast (`>= 7:1`) and `44px` target-size design targets with keyboard navigation (see [Accessibility Audit Record](docs/specs/accessibility-audit.md)).
 
 ---
 
