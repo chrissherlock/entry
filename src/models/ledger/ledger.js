@@ -2399,12 +2399,22 @@ export function createLedger(db, options = {}) {
 
         const memo = typeof rawLine.memo === 'string' ? rawLine.memo.trim().slice(0, 200) : '';
         const departmentId = resolveValidatedDepartmentId(rawLine.departmentId, ledger.id);
+        const projectId =
+          rawLine.projectId !== undefined && rawLine.projectId !== null && rawLine.projectId !== ''
+            ? Number(rawLine.projectId)
+            : null;
+        const locationId =
+          rawLine.locationId !== undefined && rawLine.locationId !== null && rawLine.locationId !== ''
+            ? Number(rawLine.locationId)
+            : null;
         normalizedLines.push({
           accountId: Number(account.id),
           debitCents,
           creditCents,
           memo,
           departmentId,
+          projectId: Number.isInteger(projectId) && projectId > 0 ? projectId : null,
+          locationId: Number.isInteger(locationId) && locationId > 0 ? locationId : null,
         });
       }
 
@@ -2453,20 +2463,39 @@ export function createLedger(db, options = {}) {
         );
 
       const newEntryId = Number(entryInfo.lastInsertRowid);
-      const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
-      );
+      const jlCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+      const hasDimCols = jlCols.has('project_id') && jlCols.has('location_id');
+      const insertLine = hasDimCols
+        ? db.prepare(
+            'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, project_id, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          )
+        : db.prepare(
+            'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
+          );
 
       assertBalancedLines(normalizedLines);
       for (const line of normalizedLines) {
-        insertLine.run(
-          newEntryId,
-          line.accountId,
-          line.debitCents,
-          line.creditCents,
-          line.memo,
-          line.departmentId
-        );
+        if (hasDimCols) {
+          insertLine.run(
+            newEntryId,
+            line.accountId,
+            line.debitCents,
+            line.creditCents,
+            line.memo,
+            line.departmentId,
+            line.projectId,
+            line.locationId
+          );
+        } else {
+          insertLine.run(
+            newEntryId,
+            line.accountId,
+            line.debitCents,
+            line.creditCents,
+            line.memo,
+            line.departmentId
+          );
+        }
       }
 
       // Verify double-entry balance inside the same database transaction before commit
