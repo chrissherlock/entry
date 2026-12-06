@@ -380,6 +380,19 @@ AUD 57.50</div>
   <li><strong>Assumption Comparison (&ldquo;What-If&rdquo; Check):</strong> Investigating a small bank discrepancy? Expand <strong>Assumption Comparison</strong> to preview how switching Day-Count Basis (<code>365</code> vs. <code>actual_365_366</code>), Cutoff Mode (<code>Same Day</code> vs. <code>Next Business Day</code>), Offset Cap Mode, or Offset Ratio changes expected interest — completely non-destructively.</li>
 </ul>
 
+<hr />
+
+<h2 id="5-6-salary-packaged-novated-leases-and-tax-savings">5.6 Salary-Packaged Novated Leases &amp; Tax Savings</h2>
+
+<p>Salary-packaged novated leases (administered via SmartSalary, Maxxia, RemServ, or similar providers) combine pre-tax salary sacrifice, post-tax Employee Contribution Method (ECM) deductions, GST input tax credit pass-throughs, and running-cost budget pools. Open <strong>Operations &rarr; Novated Leases</strong> to track multi-vehicle leases, reconcile your packaging pool, handle write-offs or early terminations, and measure your true net tax and GST savings.</p>
+
+<ul>
+  <li><strong>Multi-Vehicle Fleet &amp; Residual Progress:</strong> Create a provider-agnostic <strong>Packaging Account</strong> (<code>weekly</code>, <code>fortnightly</code>, or <code>monthly</code> pay cycle) and add one or more vehicles with lifecycle states (<code>quoted</code>, <code>active</code>, <code>terminating</code>, <code>written_off</code>, <code>closed</code>). Link each vehicle to your General Ledger residual savings account (e.g. <code>1260 Car Residue Account</code>) and packaging pool account (e.g. <code>1310 SmartSalary Packaging Pool</code> or <code>2300</code>) to see live residual progress bars directly from posted ledger balances.</li>
+  <li><strong>Effective-Dated Deduction Schedules &amp; Quick Import:</strong> Record itemized pay-cycle components (<code>lease_finance</code>, <code>fuel</code>, <code>maintenance</code>, <code>rego_ctp</code>, <code>tyres</code>, <code>insurance</code>, <code>roadside</code>, <code>vmp_fee</code>, <code>admin_fee</code>, <code>post_tax</code> ECM) with <code>effective_from</code> and optional <code>effective_to</code> dates — or paste confirmation text from your provider to parse and import lines in one click.</li>
+  <li><strong>Write-Off &amp; Early Termination Settlements:</strong> Click <strong>Write-Off / Terminate&hellip;</strong> on any active vehicle to record the termination date, insurer payout, financier contract payout, and unused pool refund. Entry automatically caps open-ended deduction schedules for that vehicle at the termination date so forward pay-cycle projections immediately drop off.</li>
+  <li><strong>Pool Reconciliation &amp; Actual Tax/GST Savings Report:</strong> Compare payroll deductions collected against financier payments, running-cost disbursements, and reimbursements, then run the <strong>Actual Tax &amp; GST Savings Report</strong> by <strong>Australian Financial Year (1 Jul &ndash; 30 Jun)</strong> or <strong>FBT Year (1 Apr &ndash; 31 Mar)</strong> to see exact Income Tax + 2% Medicare Levy savings (progressive Stage 3 brackets), net GST credits captured, and true net benefit vs. after-tax ownership.</li>
+</ul>
+
           </div>
           <footer class="manual-chapter-footer">
             <a href="04-ap-ar-and-fixed-assets.html" class="btn btn-ghost btn-sm">&larr; 4. Suppliers (AP), Customers (AR) &amp; Assets</a>

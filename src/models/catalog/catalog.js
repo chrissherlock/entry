@@ -50,6 +50,7 @@ import { createPayroll } from '../operations/payroll.js';
 import { createTaxEngine } from '../finance/tax.js';
 import { createFx } from '../finance/fx.js';
 import { createLoanAudit } from '../finance/loan-audit.js';
+import { createNovatedLease } from '../finance/novated-lease.js';
 import { createTutorial } from '../tutorials/tutorial.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
@@ -324,6 +325,7 @@ export function buildSystemContext(db) {
   const tax = createTaxEngine(db, ledger);
   const fx = createFx(db, ledger);
   const loanAudit = createLoanAudit(db, ledger);
+  const novatedLease = createNovatedLease(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
   const tutorial = createTutorial(db, ledger, auth);
@@ -344,6 +346,7 @@ export function buildSystemContext(db) {
     tax,
     fx,
     loanAudit,
+    novatedLease,
     auth,
     audit,
     tutorial,

@@ -1,0 +1,184 @@
+/**
+ * Express router for Salary-Packaged Novated Leases & Tax Savings:
+ * packaging accounts, multi-vehicle fleet management, write-off/early
+ * termination settlements, effective-dated deduction schedules, confirmation
+ * text parsing, pool reconciliation events, and Australian FY/FBT tax & GST
+ * savings reports.
+ */
+
+export function createNovatedLeaseRouter(deps) {
+  const {
+    express,
+    ledger,
+    novatedLease,
+    audit,
+    requireAuth,
+    requirePermission,
+    getLedgerId,
+  } = deps;
+  const router = express.Router();
+
+  router.get('/novated-leases/accounts', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const active = ledger.resolveLedger(getLedgerId(req));
+    res.json({
+      accounts: novatedLease.listPackagingAccounts(active.id, req.query.asOfDate || null),
+    });
+  });
+
+  router.post(
+    '/novated-leases/accounts',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const account = novatedLease.createPackagingAccount(active.id, req.body ?? {});
+      audit?.record?.({
+        actor: req.user,
+        action: 'novated_lease.account_create',
+        targetType: 'system',
+        targetId: active.id,
+        targetLabel: `${account.employeeName} · ${account.providerName}`,
+        details: { accountId: account.id, payFrequency: account.payFrequency },
+      });
+      res.status(201).json({
+        account,
+        accounts: novatedLease.listPackagingAccounts(active.id),
+      });
+    }
+  );
+
+  router.delete(
+    '/novated-leases/accounts/:id',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.deletePackagingAccount(active.id, req.params.id);
+      res.json({ ...result, accounts: novatedLease.listPackagingAccounts(active.id) });
+    }
+  );
+
+  router.post(
+    '/novated-leases/accounts/:id/vehicles',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.createLease(active.id, req.params.id, req.body ?? {});
+      res.status(201).json(result);
+    }
+  );
+
+  router.patch(
+    '/novated-leases/accounts/:id/vehicles/:leaseId',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.updateLease(active.id, req.params.id, req.params.leaseId, req.body ?? {});
+      res.json(result);
+    }
+  );
+
+  router.post(
+    '/novated-leases/accounts/:id/vehicles/:leaseId/settlement',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.recordTerminationSettlement(
+        active.id,
+        req.params.id,
+        req.params.leaseId,
+        req.body ?? {}
+      );
+      audit?.record?.({
+        actor: req.user,
+        action: 'novated_lease.settlement',
+        targetType: 'system',
+        targetId: active.id,
+        targetLabel: `Lease #${req.params.leaseId} (${result.settlement.status})`,
+        details: result.settlement,
+      });
+      res.json(result);
+    }
+  );
+
+  router.delete(
+    '/novated-leases/accounts/:id/vehicles/:leaseId',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.deleteLease(active.id, req.params.id, req.params.leaseId);
+      res.json(result);
+    }
+  );
+
+  router.post(
+    '/novated-leases/accounts/:id/schedules',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.addScheduleItem(active.id, req.params.id, req.body ?? {});
+      res.status(201).json(result);
+    }
+  );
+
+  router.post(
+    '/novated-leases/accounts/:id/schedules/parse',
+    requireAuth,
+    requirePermission('ledger.view'),
+    (req, res) => {
+      const items = novatedLease.parseConfirmationReportText(req.body?.text || '');
+      res.json({ items });
+    }
+  );
+
+  router.delete(
+    '/novated-leases/accounts/:id/schedules/:scheduleId',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.deleteScheduleItem(active.id, req.params.id, req.params.scheduleId);
+      res.json(result);
+    }
+  );
+
+  router.post(
+    '/novated-leases/accounts/:id/events',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.addEvent(active.id, req.params.id, req.body ?? {});
+      res.status(201).json(result);
+    }
+  );
+
+  router.delete(
+    '/novated-leases/accounts/:id/events/:eventId',
+    requireAuth,
+    requirePermission('transactions.create'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.deleteEvent(active.id, req.params.id, req.params.eventId);
+      res.json(result);
+    }
+  );
+
+  router.get(
+    '/novated-leases/accounts/:id/tax-savings',
+    requireAuth,
+    requirePermission('ledger.view'),
+    (req, res) => {
+      const active = ledger.resolveLedger(getLedgerId(req));
+      const result = novatedLease.getTaxSavingsReport(active.id, req.params.id, req.query ?? {});
+      res.json(result);
+    }
+  );
+
+  return router;
+}

@@ -2131,6 +2131,9 @@
               <button type="button" class="seg-btn" data-ops-subtab="loan-audit" id="open-loan-audit-btn">
                 Loan &amp; Offset Audit
               </button>
+              <button type="button" class="seg-btn" data-ops-subtab="novated-leases" id="open-novated-leases-btn">
+                Novated Leases
+              </button>
             </div>
           </div>
 
@@ -3269,6 +3272,384 @@
               </div>
               <button type="submit" class="btn btn-primary btn-sm">+ Link Offset</button>
             </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Salary-Packaged Novated Leases & Tax Savings Sub-Panel -->
+    <div id="novated-leases-dialog" class="inline-subpanel hidden">
+      <div class="modal-head">
+        <div>
+          <h2>Salary-Packaged Novated Leases &amp; Tax Savings</h2>
+          <p class="muted">
+            Track multi-vehicle novated leases, effective-dated pay-cycle deductions, packaging pool balances, write-off settlements, and true Income Tax + GST savings.
+          </p>
+        </div>
+        <div class="actions" style="margin-top: 0;">
+          <select id="nl-account-select" aria-label="Select packaging account" style="min-width: 240px;"></select>
+          <button type="button" class="btn btn-primary btn-sm" id="nl-new-account-toggle">+ New Packaging Account</button>
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="nl-delete-account-btn">Delete</button>
+        </div>
+      </div>
+
+      <!-- Create Packaging Account -->
+      <div id="nl-new-account-card" class="card hidden" style="margin-bottom: 16px;">
+        <h3 style="margin-top: 0;">New Salary Packaging Account</h3>
+        <form id="nl-new-account-form" novalidate>
+          <div class="wizard-grid">
+            <div class="field">
+              <label for="nl-emp-name">Employee Name</label>
+              <input id="nl-emp-name" type="text" placeholder="e.g. Joumana" required />
+            </div>
+            <div class="field">
+              <label for="nl-employer-name">Employer (Optional)</label>
+              <input id="nl-employer-name" type="text" placeholder="e.g. NSW Health" />
+            </div>
+            <div class="field">
+              <label for="nl-provider-name">Packaging Provider</label>
+              <input id="nl-provider-name" type="text" placeholder="e.g. SmartSalary, Maxxia, RemServ" required />
+            </div>
+            <div class="field">
+              <label for="nl-account-ref">Account Ref (Optional)</label>
+              <input id="nl-account-ref" type="text" />
+            </div>
+            <div class="field">
+              <label for="nl-pay-freq">Pay Frequency</label>
+              <select id="nl-pay-freq">
+                <option value="fortnightly">Fortnightly (26/yr)</option>
+                <option value="weekly">Weekly (52/yr)</option>
+                <option value="monthly">Monthly (12/yr)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nl-admin-fee">Account Admin Fee Pre-Tax ($/pay)</label>
+              <input id="nl-admin-fee" type="number" step="0.01" min="0" value="0" />
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary btn-sm">Create Account</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="nl-cancel-new-account">Cancel</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="nl-empty-state" class="empty-state" style="padding: 28px;">
+        No salary packaging accounts yet. Click <strong>+ New Packaging Account</strong> above to get started.
+      </div>
+
+      <div id="nl-workspace" class="hidden">
+        <!-- Active Pay-Cycle KPIs -->
+        <div class="review-grid" style="margin-bottom: 16px;">
+          <div class="review-item">
+            <span class="stat-label">Active Pre-Tax Deduction</span>
+            <strong id="nl-kpi-pretax" class="money">—</strong>
+          </div>
+          <div class="review-item">
+            <span class="stat-label">Active Post-Tax (ECM)</span>
+            <strong id="nl-kpi-posttax" class="money">—</strong>
+          </div>
+          <div class="review-item">
+            <span class="stat-label">Total Package Deduction</span>
+            <strong id="nl-kpi-total-pay" class="money">—</strong>
+          </div>
+          <div class="review-item">
+            <span class="stat-label">Estimated Packaging Pool</span>
+            <strong id="nl-kpi-pool-bal" class="money">—</strong>
+          </div>
+        </div>
+
+        <!-- Fleet Overview -->
+        <div class="card" style="margin-bottom: 16px;">
+          <div class="card-header">
+            <h3 style="margin: 0;">Novated Lease Fleet &amp; Residual Progress</h3>
+            <button type="button" class="btn btn-primary btn-sm" id="nl-add-vehicle-toggle">+ Add Vehicle</button>
+          </div>
+
+          <div id="nl-add-vehicle-card" class="card hidden" style="margin-bottom: 14px; background: var(--surface-muted);">
+            <h4 style="margin-top: 0;">Add Novated Lease Vehicle</h4>
+            <form id="nl-add-vehicle-form" novalidate>
+              <div class="wizard-grid">
+                <div class="field">
+                  <label for="nl-veh-label">Vehicle Label</label>
+                  <input id="nl-veh-label" type="text" placeholder="e.g. 2025 Kia EV5" required />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-financier">Financier</label>
+                  <input id="nl-veh-financier" type="text" placeholder="e.g. Angle Auto / Macquarie" />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-status">Status</label>
+                  <select id="nl-veh-status">
+                    <option value="active">Active</option>
+                    <option value="quoted">Quoted</option>
+                    <option value="terminating">Terminating</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="nl-veh-fbt-treatment">FBT Treatment</label>
+                  <select id="nl-veh-fbt-treatment">
+                    <option value="statutory_fraction">Statutory Fraction (20% ECM)</option>
+                    <option value="ev_exempt">FBT-Exempt EV (0% FBT)</option>
+                    <option value="operating_cost">Operating Cost Method</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="nl-veh-start">Lease Start Date</label>
+                  <input id="nl-veh-start" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-end">Lease End Date</label>
+                  <input id="nl-veh-end" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-fbt-cost">FBT Base Value ($)</label>
+                  <input id="nl-veh-fbt-cost" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-residual-inc">Residual Value Inc. GST ($)</label>
+                  <input id="nl-veh-residual-inc" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-monthly-net">Monthly Finance Net ($ ex-GST)</label>
+                  <input id="nl-veh-monthly-net" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-monthly-gst">Monthly Finance GST ($)</label>
+                  <input id="nl-veh-monthly-gst" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-veh-residual-acc">Linked Residual Savings Account</label>
+                  <select id="nl-veh-residual-acc"></select>
+                </div>
+                <div class="field">
+                  <label for="nl-veh-pool-acc">Linked Packaging Pool Account</label>
+                  <select id="nl-veh-pool-acc"></select>
+                </div>
+              </div>
+              <div class="actions">
+                <button type="submit" class="btn btn-primary btn-sm">Add Vehicle</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="nl-cancel-add-vehicle">Cancel</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Write-Off / Early Termination Settlement Card -->
+          <div id="nl-settlement-card" class="card hidden" style="margin-bottom: 14px; background: var(--surface-muted);">
+            <h4 id="nl-settlement-title" style="margin-top: 0;">Record Termination / Write-Off Settlement</h4>
+            <form id="nl-settlement-form" novalidate>
+              <div class="wizard-grid">
+                <div class="field">
+                  <label for="nl-settle-status">Final Status</label>
+                  <select id="nl-settle-status">
+                    <option value="written_off">Written Off (Insurance Total Loss)</option>
+                    <option value="closed">Closed / Early Termination</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="nl-settle-date">Termination Date</label>
+                  <input id="nl-settle-date" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="nl-settle-insurer">Insurer Payout Received ($)</label>
+                  <input id="nl-settle-insurer" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-settle-contract">Financier Payout Figure ($)</label>
+                  <input id="nl-settle-contract" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-settle-pool-refund">Unused Pool Refund / Transfer ($)</label>
+                  <input id="nl-settle-pool-refund" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="nl-settle-notes">Settlement Notes</label>
+                  <input id="nl-settle-notes" type="text" placeholder="Claim ref / payout notes" />
+                </div>
+              </div>
+              <div class="actions">
+                <button type="submit" class="btn btn-primary btn-sm">Save Settlement &amp; Stop Forward Deductions</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="nl-settlement-cancel">Cancel</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="nl-fleet-cards" style="display: grid; gap: 12px;"></div>
+        </div>
+
+        <!-- Actual Tax & GST Savings Report -->
+        <div class="card" style="margin-bottom: 16px;">
+          <div class="card-header">
+            <div>
+              <h3 style="margin: 0;">Actual Tax &amp; GST Savings Report</h3>
+              <p class="muted" style="margin: 2px 0 0 0;">Compares Baseline (After-Tax Ownership) vs. Packaged Novated Lease using progressive AU tax brackets + 2% Medicare levy.</p>
+            </div>
+          </div>
+          <div class="form-row" style="align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px;">
+            <div class="field">
+              <label for="nl-tax-period-type">Period Basis</label>
+              <select id="nl-tax-period-type">
+                <option value="au_fy">Australian Financial Year (1 Jul – 30 Jun)</option>
+                <option value="fbt_year">FBT Year (1 Apr – 31 Mar)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nl-tax-year">Ending Year</label>
+              <input id="nl-tax-year" type="number" min="2024" max="2035" value="2027" style="width: 90px;" />
+            </div>
+            <div class="field">
+              <label for="nl-tax-gross">Gross Annual Salary ($)</label>
+              <input id="nl-tax-gross" type="number" step="1000" min="0" value="115000" style="width: 140px;" />
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="nl-tax-run-btn">Calculate Tax Savings</button>
+          </div>
+          <div id="nl-tax-output"></div>
+        </div>
+
+        <!-- Effective-Dated Schedules + Pool & Events -->
+        <div class="wizard-grid">
+          <div class="card">
+            <h3 style="margin-top: 0;">Effective-Dated Deduction Schedules</h3>
+            <div class="table-wrap" style="margin-bottom: 12px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Vehicle</th>
+                    <th>Component</th>
+                    <th>Tax</th>
+                    <th>Effective Window</th>
+                    <th class="num">$/Pay</th>
+                    <th class="num"></th>
+                  </tr>
+                </thead>
+                <tbody id="nl-sched-tbody"></tbody>
+              </table>
+            </div>
+            <form id="nl-sched-form" class="wizard-grid" novalidate>
+              <div class="field">
+                <label for="nl-sched-lease">Vehicle</label>
+                <select id="nl-sched-lease"></select>
+              </div>
+              <div class="field">
+                <label for="nl-sched-comp">Component</label>
+                <select id="nl-sched-comp">
+                  <option value="lease_finance">Lease Finance</option>
+                  <option value="fuel">Fuel / Charging</option>
+                  <option value="maintenance">Maintenance</option>
+                  <option value="rego_ctp">Rego &amp; CTP</option>
+                  <option value="tyres">Tyres</option>
+                  <option value="insurance">Insurance</option>
+                  <option value="roadside">Roadside</option>
+                  <option value="vmp_fee">VMP Fee</option>
+                  <option value="contribution_gst">Contribution GST</option>
+                  <option value="admin_fee">Admin Fee</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nl-sched-tax">Tax Type</label>
+                <select id="nl-sched-tax">
+                  <option value="pre_tax">Pre-Tax</option>
+                  <option value="post_tax">Post-Tax (ECM)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nl-sched-amount">Amount / Pay ($)</label>
+                <input id="nl-sched-amount" type="number" step="0.01" min="0" required />
+              </div>
+              <div class="field">
+                <label for="nl-sched-from">Effective From</label>
+                <input id="nl-sched-from" type="date" required />
+              </div>
+              <div class="field">
+                <label for="nl-sched-to">Effective To (Optional)</label>
+                <input id="nl-sched-to" type="date" />
+              </div>
+              <div class="field field-span-2">
+                <button type="submit" class="btn btn-primary btn-sm">+ Add Schedule Line</button>
+              </div>
+            </form>
+
+            <details style="margin-top: 12px;">
+              <summary style="cursor: pointer; font-weight: 600;">Paste Provider Confirmation Text (Quick Import)</summary>
+              <div class="wizard-grid" style="margin-top: 10px;">
+                <div class="field">
+                  <label for="nl-import-lease">Target Vehicle</label>
+                  <select id="nl-import-lease"></select>
+                </div>
+                <div class="field">
+                  <label for="nl-import-from">Effective From</label>
+                  <input id="nl-import-from" type="date" />
+                </div>
+                <div class="field field-span-2">
+                  <label for="nl-import-text">Paste lines (e.g. <code>Lease Finance 340.50</code>, <code>Post-tax ECM 185.00</code>)</label>
+                  <textarea id="nl-import-text" rows="3" placeholder="Lease Finance 340.50&#10;Fuel 95.00&#10;Post-tax ECM 185.00"></textarea>
+                </div>
+                <div class="field field-span-2">
+                  <button type="button" class="btn btn-primary btn-sm" id="nl-import-btn">Parse &amp; Import Lines</button>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-top: 0;">Pool &amp; Statement Reconciliation</h3>
+            <div id="nl-pool-summary" class="review-grid" style="margin-bottom: 12px;"></div>
+            <form id="nl-event-form" class="wizard-grid" novalidate>
+              <div class="field">
+                <label for="nl-ev-date">Date</label>
+                <input id="nl-ev-date" type="date" required />
+              </div>
+              <div class="field">
+                <label for="nl-ev-type">Event Type</label>
+                <select id="nl-ev-type">
+                  <option value="payroll_deduction">Payroll Deduction (Inflow)</option>
+                  <option value="financier_payment">Financier Payment (Outflow)</option>
+                  <option value="running_cost_disbursement">Running-Cost Disbursement</option>
+                  <option value="employee_reimbursement">Employee Reimbursement</option>
+                  <option value="pool_adjustment">Pool Adjustment</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nl-ev-lease">Vehicle</label>
+                <select id="nl-ev-lease"></select>
+              </div>
+              <div class="field">
+                <label for="nl-ev-pretax">Pre-Tax / Net ($)</label>
+                <input id="nl-ev-pretax" type="number" step="0.01" value="0" />
+              </div>
+              <div class="field">
+                <label for="nl-ev-posttax">Post-Tax ECM ($)</label>
+                <input id="nl-ev-posttax" type="number" step="0.01" value="0" />
+              </div>
+              <div class="field">
+                <label for="nl-ev-gst">GST Credit ($)</label>
+                <input id="nl-ev-gst" type="number" step="0.01" value="0" />
+              </div>
+              <div class="field field-span-2">
+                <label for="nl-ev-memo">Memo</label>
+                <input id="nl-ev-memo" type="text" placeholder="Pay run / SmartSalary statement ref" />
+              </div>
+              <div class="field field-span-2">
+                <button type="submit" class="btn btn-primary btn-sm">+ Record Event</button>
+              </div>
+            </form>
+            <div class="table-wrap" style="margin-top: 12px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th class="num">Pre-Tax</th>
+                    <th class="num">Post-Tax</th>
+                    <th class="num">GST</th>
+                    <th>Memo</th>
+                    <th class="num"></th>
+                  </tr>
+                </thead>
+                <tbody id="nl-events-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

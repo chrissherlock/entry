@@ -213,7 +213,7 @@ This roadmap catalogs the capabilities that separate Entry's current SMB account
 - [ ] **Tax-Deductible Giving & Donations** (`devdocs/plans/2026-12-04-tax-deductible-giving-implementation-plan.md`)
   - [ ] Add opt-in deductibility flags (`is_tax_deductible`), receipt references, and gift notes to cleanly separate endorsed DGR donations from non-deductible church giving and personal gifts.
   - [ ] Generate Australian Financial Year (`1 Jul – 30 Jun`) tax-deductible giving summaries grouped by recipient and receipt status.
-- [ ] **Salary-Packaged Novated Leases & Tax Savings** (`devdocs/plans/2026-12-06-novated-lease-tax-savings-implementation-plan.md`)
-  - [ ] Support provider-agnostic, multi-vehicle salary packaging accounts with effective-dated pre-tax and post-tax (ECM) deduction schedules and full vehicle lifecycle states (`quoted`, `active`, `terminating`, `written_off`, `closed`).
-  - [ ] Reconcile payroll deductions against provider disbursements, running-cost pools, residual savings buckets, and early-termination/write-off settlements.
-  - [ ] Compute actual net tax and GST savings comparing counterfactual after-tax ownership against the packaged lease using progressive tax brackets, Medicare levy, and GST input tax credits.
+- [x] **Salary-Packaged Novated Leases & Tax Savings** (`devdocs/plans/completed/2026-12-04-novated_lease_tax_savings_implementation_plan.md`) — *Implemented in `src/models/finance/novated-lease-*.js`, `src/controllers/novated-lease.js`, `public/novated-lease.js`, and `test/novated-lease.test.js`.*
+  - [x] Support provider-agnostic, multi-vehicle salary packaging accounts with effective-dated pre-tax and post-tax (ECM) deduction schedules and full vehicle lifecycle states (`quoted`, `active`, `terminating`, `written_off`, `closed`).
+  - [x] Reconcile payroll deductions against provider disbursements, running-cost pools, residual savings buckets, and early-termination/write-off settlements.
+  - [x] Compute actual net tax and GST savings comparing counterfactual after-tax ownership against the packaged lease using progressive tax brackets, Medicare levy, and GST input tax credits.
