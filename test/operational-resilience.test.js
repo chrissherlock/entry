@@ -11,7 +11,7 @@ import {
   evaluateReadiness,
   redactSensitiveFields,
   validateRuntimeConfig,
-} from '../src/security/operational-resilience.js';
+} from '../src/runtime.js';
 
 test('Phase 12: validateRuntimeConfig accepts safe defaults and rejects unsafe production flags', () => {
   const ok = validateRuntimeConfig({ NODE_ENV: 'production', PORT: '3000', ENTRY_TRUST_PROXY: '1' });

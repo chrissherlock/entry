@@ -9,7 +9,7 @@ import {
   assertBalancedLines,
   assertImmutableEntryMutationAllowed,
   verifyLedgerIntegrity,
-} from '../src/security/accounting-integrity.js';
+} from '../src/models/accounting-integrity.js';
 
 function createTempLedger() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p11-'));
