@@ -3062,7 +3062,6 @@ tr.tutorial-highlight td {
   background: var(--border);
 }
 
-
 /* ==========================================================================
    Dark Mode Theme ([data-theme="dark"]) — WCAG 2.2 AAA (>= 7:1 contrast)
    ========================================================================== */
@@ -3540,7 +3539,6 @@ tr.tutorial-highlight td {
   }
 }
 
-
 /* ==========================================================================
    WCAG 2.2 Level AAA Accessibility Enhancements
 - 1.4.6 Contrast (Enhanced): >= 7:1 normal text in Light & Dark modes
@@ -3767,7 +3765,6 @@ p,
   }
 }
 
-
 /* ==========================================================================
    Interactive Tutorial — Gliding & Pulsating Blurred Red Spotlight Circle
    ========================================================================== */
@@ -3841,7 +3838,6 @@ p,
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
-
 
 /* Step-by-step interactive sub-step checklist */
 .tut-substeps-list {
@@ -3923,7 +3919,6 @@ p,
   vertical-align: middle;
 }
 
-
 /* Clearly interactive user profile pill in topbar */
 .user-profile-link {
   padding: 4px 10px;
@@ -3943,7 +3938,6 @@ p,
   color: var(--muted);
   margin-left: 2px;
 }
-
 
 /* Distinct colours for Environment & Tutorial Systems in Sign-In dropdown (WCAG AAA >= 7:1) */
 #auth-system option.opt-prod {

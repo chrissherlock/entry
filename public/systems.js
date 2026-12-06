@@ -240,8 +240,6 @@ function renderSystemsTable() {
         : '';
       const entryCount = Number(s.entryCount || 0);
       const userCount = Number(s.userCount || 0);
-      const cannotArchive = false;
-      const cannotDelete = false;
       const methodLabel =
         (s.accountingMethod || 'accrual').charAt(0).toUpperCase() +
         (s.accountingMethod || 'accrual').slice(1);
@@ -278,8 +276,8 @@ function renderSystemsTable() {
         : '';
       const archiveItem = s.isArchived
         ? `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="false">Restore System</button>`
-        : `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="true" ${cannotArchive ? 'disabled title="At least one active system is required"' : ''}>Archive System</button>`;
-      const deleteItem = `<button type="button" class="sys-menu-item sys-menu-item-danger" data-delete-system="${s.id}" data-system-name="${escapeHtml(s.name)}" data-db-file="${escapeHtml(s.dbFilename)}" data-entry-count="${entryCount}" ${cannotDelete ? 'disabled title="At least one active system must remain"' : ''}>Delete System&hellip;</button>`;
+        : `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="true">Archive System</button>`;
+      const deleteItem = `<button type="button" class="sys-menu-item sys-menu-item-danger" data-delete-system="${s.id}" data-system-name="${escapeHtml(s.name)}" data-db-file="${escapeHtml(s.dbFilename)}" data-entry-count="${entryCount}">Delete System&hellip;</button>`;
 
       return `
         <tr class="${s.isArchived ? 'row-disabled' : ''}">

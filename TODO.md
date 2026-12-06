@@ -1,6 +1,6 @@
 # Comprehensive Accounting Program Roadmap (`TODO.md`)
 
-This roadmap catalogs the capabilities that separate Entry's current SMB accounting core from a complete commercial mid-market / ERP accounting suite (such as Xero, QuickBooks Advanced, MYOB, or NetSuite). Items are grouped by domain and prioritized by accounting impact.
+This roadmap catalogs the capabilities that separate Entry's current SMB accounting core from a complete commercial mid-market / ERP accounting suite (such as Xero, QuickBooks Advanced, MYOB, or NetSuite), along with targeted personal finance and shadow audit extensions. Items are grouped by domain and prioritized by accounting impact.
 
 ---
 
@@ -199,3 +199,21 @@ This roadmap catalogs the capabilities that separate Entry's current SMB account
   - [ ] Move long-running tasks (bulk OCR, large report PDFs, recurring billing runs, bank feed syncs, and backup exports) to a durable background job runner with progress tracking.
 - [ ] **Data Import & Migration Wizards**
   - [ ] Add guided CSV/JSON importers for migrating Chart of Accounts, opening balances, contacts, open invoices/bills, and historical transactions from Xero, QuickBooks, and MYOB.
+
+---
+
+## 14. Personal Finance, Household & Shadow Audit Extensions
+
+- [ ] **Home Loan & Offset Account Shadow Audit** (`devdocs/plans/2026-12-04-home-loan-offset-daily-interest-audit-module-plan.md`)
+  - [ ] Model home loan principal, linked offset account(s), variable interest rate history, and daily interest accrual (`(Principal - Offset) * Rate / 365`).
+  - [ ] Reconcile shadow-calculated daily accrued interest against monthly bank statements to surface discrepancies and verify offset savings.
+- [ ] **Optional Expense Business / Merchant Metadata** (`devdocs/plans/2026-12-04-optional-business-metadata-for-expenses-implementation-plan.md`)
+  - [ ] Add optional, nullable `merchant_name` and `receipt_ref` metadata on journal entry lines to track vendors, stores, and receipts without bloating the Chart of Accounts.
+  - [ ] Support merchant autocomplete suggestions and spend-by-merchant filtering/reporting.
+- [ ] **Tax-Deductible Giving & Donations** (`devdocs/plans/2026-12-04-tax-deductible-giving-implementation-plan.md`)
+  - [ ] Add opt-in deductibility flags (`is_tax_deductible`), receipt references, and gift notes to cleanly separate endorsed DGR donations from non-deductible church giving and personal gifts.
+  - [ ] Generate Australian Financial Year (`1 Jul – 30 Jun`) tax-deductible giving summaries grouped by recipient and receipt status.
+- [ ] **Salary-Packaged Novated Leases & Tax Savings** (`devdocs/plans/2026-12-06-novated-lease-tax-savings-implementation-plan.md`)
+  - [ ] Support provider-agnostic, multi-vehicle salary packaging accounts with effective-dated pre-tax and post-tax (ECM) deduction schedules and full vehicle lifecycle states (`quoted`, `active`, `terminating`, `written_off`, `closed`).
+  - [ ] Reconcile payroll deductions against provider disbursements, running-cost pools, residual savings buckets, and early-termination/write-off settlements.
+  - [ ] Compute actual net tax and GST savings comparing counterfactual after-tax ownership against the packaged lease using progressive tax brackets, Medicare levy, and GST input tax credits.

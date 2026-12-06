@@ -2224,10 +2224,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     fs.rmSync(`${dbPath}-shm`, { force: true });
     fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
 
-    catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-    recordCatalogAudit(actorUsername, 'system.delete', sys.slug, sys.name, {
-      dbFilename: sys.dbFilename,
-    });
+    catalogDb.exec('BEGIN');
+    try {
+      catalogDb
+        .prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id = ?')
+        .run(utcNowIso(), sys.id);
+      catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
+      recordCatalogAudit(actorUsername, 'system.delete', sys.slug, sys.name, {
+        dbFilename: sys.dbFilename,
+      });
+      catalogDb.exec('COMMIT');
+    } catch (err) {
+      catalogDb.exec('ROLLBACK');
+      throw err;
+    }
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
