@@ -441,6 +441,7 @@
               <select id="pw-clone-mode">
                 <option value="deidentified">De-Identified Data Clones (scrubs PII &amp; strips receipts, keeps balanced entries)</option>
                 <option value="structure_only">Structure-Only Clones (Config, CoA &amp; Tax only — zero transactions)</option>
+                <option value="full_unmasked">Full Unmasked Data Clones (NOT de-identified — keeps real PII &amp; receipts; audited)</option>
               </select>
             </div>
             <div class="field">
@@ -583,6 +584,7 @@
               <select id="sys-clone-env">
                 <option value="dev">Development (DEV)</option>
                 <option value="test">Testing / UAT (TEST)</option>
+                <option value="prod">Production (PROD)</option>
               </select>
             </div>
             <div class="field field-grow">
@@ -590,6 +592,7 @@
               <select id="sys-clone-mode">
                 <option value="deidentified">De-Identified Data Clone (pseudonymise PII, strip receipts, keep balanced entries)</option>
                 <option value="structure_only">Structure-Only Clone (config only, zero transactions)</option>
+                <option value="full_unmasked">Full Unmasked Data Clone (NOT de-identified — keeps real PII &amp; receipts; audited)</option>
               </select>
             </div>
           </div>
@@ -624,6 +627,46 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="sys-diff-close">Close</button>
         <button type="button" class="btn btn-primary" id="sys-diff-promote-btn">Auto-Backup &amp; Promote</button>
+      </div>
+    </dialog>
+
+    <!-- Confirm Unmasked (Non-De-Identified) Data Clone Modal -->
+    <dialog id="sys-unmasked-confirm-dialog" class="modal" style="max-width: 560px; width: 92vw;" aria-labelledby="unmasked-confirm-title">
+      <div class="modal-header">
+        <h2 id="unmasked-confirm-title">Confirm Unmasked Data Copy (Audited)</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="unmasked-confirm-close-x" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="toast toast-err" style="margin-bottom: 14px; display: block;">
+          <strong>Warning: Data will NOT be de-identified.</strong>
+          Real names, emails, contacts, journal descriptions, and receipt attachments will be copied verbatim.
+        </div>
+        <div class="offset-box" style="margin-bottom: 14px;">
+          <div class="offset-row">
+            <span class="muted">Source System</span>
+            <strong id="unmasked-confirm-source">—</strong>
+          </div>
+          <div class="offset-row" style="margin-top: 6px;">
+            <span class="muted">Target(s)</span>
+            <strong id="unmasked-confirm-target">—</strong>
+          </div>
+          <div class="offset-row" style="margin-top: 6px;">
+            <span class="muted">Audit Trail</span>
+            <strong>Recorded in Catalog, Source &amp; Target Audit Logs</strong>
+          </div>
+        </div>
+        <label class="toggle-inline" style="align-items: flex-start; gap: 10px;">
+          <input type="checkbox" id="unmasked-confirm-checkbox" style="margin-top: 3px;" />
+          <span>
+            I confirm that I want to copy <strong>unmasked data without de-identification</strong> and understand this action will be permanently recorded in the audit trail.
+          </span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="unmasked-confirm-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="unmasked-confirm-proceed" disabled>
+          Confirm &amp; Copy Unmasked Data
+        </button>
       </div>
     </dialog>
 

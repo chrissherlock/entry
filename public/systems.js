@@ -962,6 +962,59 @@ els.cloneEnv?.addEventListener('change', () => {
   }
 });
 
+function confirmUnmaskedClone({ sourceLabel, targetSummary }) {
+  const dialog = document.getElementById('sys-unmasked-confirm-dialog');
+  const sourceEl = document.getElementById('unmasked-confirm-source');
+  const targetEl = document.getElementById('unmasked-confirm-target');
+  const checkbox = document.getElementById('unmasked-confirm-checkbox');
+  const proceedBtn = document.getElementById('unmasked-confirm-proceed');
+  const cancelBtn = document.getElementById('unmasked-confirm-cancel');
+  const closeX = document.getElementById('unmasked-confirm-close-x');
+
+  if (!dialog || !checkbox || !proceedBtn) {
+    return Promise.resolve(
+      window.confirm(
+        `Copy UNMASKED data (NOT de-identified) from ${sourceLabel} to ${targetSummary}? This action will be permanently audited.`
+      )
+    );
+  }
+
+  if (sourceEl) sourceEl.textContent = sourceLabel || '—';
+  if (targetEl) targetEl.textContent = targetSummary || '—';
+  checkbox.checked = false;
+  proceedBtn.disabled = true;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (confirmed) => {
+      if (settled) return;
+      settled = true;
+      checkbox.removeEventListener('change', onCheck);
+      proceedBtn.removeEventListener('click', onProceed);
+      cancelBtn?.removeEventListener('click', onCancel);
+      closeX?.removeEventListener('click', onCancel);
+      dialog.removeEventListener('cancel', onCancel);
+      if (dialog.open) dialog.close();
+      resolve(confirmed);
+    };
+    const onCheck = () => {
+      proceedBtn.disabled = !checkbox.checked;
+    };
+    const onProceed = () => finish(true);
+    const onCancel = (ev) => {
+      if (ev?.type === 'cancel') ev.preventDefault();
+      finish(false);
+    };
+
+    checkbox.addEventListener('change', onCheck);
+    proceedBtn.addEventListener('click', onProceed);
+    cancelBtn?.addEventListener('click', onCancel);
+    closeX?.addEventListener('click', onCancel);
+    dialog.addEventListener('cancel', onCancel);
+    dialog.showModal();
+  });
+}
+
 els.cloneCancel?.addEventListener('click', () => els.cloneDialog?.close());
 els.cloneCancelX?.addEventListener('click', () => els.cloneDialog?.close());
 
@@ -969,6 +1022,17 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const sourceId = Number(els.cloneSourceId.value);
   if (!sourceId) return;
+  const cloneMode = els.cloneMode.value;
+  let confirmUnmaskedData = false;
+  if (cloneMode === 'full_unmasked') {
+    const src = allSystems.find((s) => Number(s.id) === sourceId);
+    const sourceLabel = src
+      ? `${src.name} (${(src.environment || 'prod').toUpperCase()})`
+      : `System #${sourceId}`;
+    const targetSummary = `${els.cloneName.value.trim() || 'Cloned System'} (${(els.cloneEnv.value || 'dev').toUpperCase()})`;
+    confirmUnmaskedData = await confirmUnmaskedClone({ sourceLabel, targetSummary });
+    if (!confirmUnmaskedData) return;
+  }
   els.cloneSubmit.disabled = true;
   els.cloneSubmit.textContent = 'Cloning…';
   try {
@@ -977,7 +1041,8 @@ els.cloneForm?.addEventListener('submit', async (e) => {
       body: JSON.stringify({
         name: els.cloneName.value.trim(),
         environment: els.cloneEnv.value,
-        cloneMode: els.cloneMode.value,
+        cloneMode,
+        confirmUnmaskedData,
         devPassword: els.clonePassword.value,
       }),
     });
@@ -987,9 +1052,12 @@ els.cloneForm?.addEventListener('submit', async (e) => {
     renderPipelinesPanel();
     els.cloneDialog.close();
     const s = data.deidentifySummary;
-    const detail = s
-      ? ` Scrubbed ${s.contactsScrubbed} contacts, ${s.usersScrubbed} users, stripped ${s.attachmentsStripped} attachments.`
-      : ' Structure-only clone ready.';
+    const detail =
+      cloneMode === 'full_unmasked'
+        ? ' Full unmasked data copied (NOT de-identified; recorded in audit trail).'
+        : s
+          ? ` Scrubbed ${s.contactsScrubbed} contacts, ${s.usersScrubbed} users, stripped ${s.attachmentsStripped} attachments.`
+          : ' Structure-only clone ready.';
     showFeedback(`Created "${data.system.name}" (${data.system.environment.toUpperCase()}).${detail}`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
@@ -1135,6 +1203,21 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
         }),
       });
     } else {
+      const cloneMode = els.pwCloneMode.value;
+      let confirmUnmaskedData = false;
+      if (cloneMode === 'full_unmasked') {
+        const src = allSystems.find((s) => String(s.id) === String(els.pwProdSource.value));
+        const srcEnv = (src?.environment || 'prod').toUpperCase();
+        const missing = ['DEV', 'TEST', 'PROD'].filter((ev) => ev !== srcEnv);
+        const sourceLabel = src ? `${src.name} (${srcEnv})` : 'Selected Source System';
+        const targetSummary = `${els.pwFromProdName.value.trim() || src?.name || 'Pipeline'} (${missing.join(' & ')})`;
+        confirmUnmaskedData = await confirmUnmaskedClone({ sourceLabel, targetSummary });
+        if (!confirmUnmaskedData) {
+          els.pipeWizSubmit.disabled = false;
+          els.pipeWizSubmit.textContent = origLabel;
+          return;
+        }
+      }
       data = await api('/api/v1/catalog/pipelines/provision', {
         method: 'POST',
         body: JSON.stringify({
@@ -1142,7 +1225,8 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           sourceSystemId: Number(els.pwProdSource.value),
           prodSystemId: Number(els.pwProdSource.value),
           name: els.pwFromProdName.value.trim(),
-          cloneMode: els.pwCloneMode.value,
+          cloneMode,
+          confirmUnmaskedData,
           sandboxPassword: els.pwSandboxPass.value,
         }),
       });

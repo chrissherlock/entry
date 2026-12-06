@@ -1516,6 +1516,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       sourceSystemId = null,
       prodSystemId = null,
       cloneMode = 'deidentified',
+      confirmUnmaskedData = false,
       sandboxPassword = '',
       currency = DEFAULT_CURRENCY,
       accountingMethod = DEFAULT_ACCOUNTING_METHOD,
@@ -1617,6 +1618,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Select an active bookkeeping system to provision a pipeline from.', 400);
     }
     const sourceEnv = normalizeEnvironment(source.environment || 'prod');
+    if (cloneMode === 'full_unmasked' && confirmUnmaskedData !== true) {
+      throw new LedgerError(
+        'Explicit confirmation is required to clone unmasked data without de-identification.',
+        400
+      );
+    }
     const rawBaseName = (typeof name === 'string' && name.trim()) || source.name;
     const cleanBase = rawBaseName.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() || rawBaseName;
 
@@ -1650,6 +1657,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             name: candidateName,
             environment: targetEnv,
             cloneMode,
+            confirmUnmaskedData,
             pipelineId: pipeline.id,
             devPassword:
               targetEnv === 'prod' && typeof prodAdminPassword === 'string' && prodAdminPassword.length >= 8
@@ -1668,6 +1676,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         sourceSlug: source.slug,
         createdSlugs: createdSystems.map((s) => ({ env: s.environment, slug: s.slug })),
         cloneMode,
+        deidentified: cloneMode !== 'full_unmasked',
+        confirmUnmaskedData: cloneMode === 'full_unmasked' ? true : undefined,
       });
       return {
         pipeline: listPipelines().find((p) => p.id === pipeline.id),
@@ -1692,6 +1702,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       name,
       environment = 'dev',
       cloneMode = 'deidentified',
+      confirmUnmaskedData = false,
       pipelineId = undefined,
       devPassword = 'dev-sandbox-password',
       devAdminUsername = 'admin',
@@ -1702,7 +1713,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!source) throw new LedgerError('Source bookkeeping system not found.', 404);
 
     const cleanEnv = normalizeEnvironment(environment);
-    const cleanMode = cloneMode === 'structure_only' ? 'structure_only' : 'deidentified';
+    const cleanMode =
+      cloneMode === 'structure_only'
+        ? 'structure_only'
+        : cloneMode === 'full_unmasked'
+          ? 'full_unmasked'
+          : 'deidentified';
+    if (cleanMode === 'full_unmasked' && confirmUnmaskedData !== true) {
+      throw new LedgerError(
+        'Explicit confirmation is required to clone unmasked data without de-identification.',
+        400
+      );
+    }
     const cleanName =
       typeof name === 'string' && name.trim()
         ? name.trim()
@@ -1763,14 +1785,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       };
     }
 
-    // De-identified data clone: flush WAL via checkpoint, copy DB file (NEVER copy attachments!), then scrub PII
+    // Full data clone (de-identified by default, or full_unmasked when explicitly confirmed & audited)
     const srcCtx = getSystemContext(source.slug);
     try {
       srcCtx.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     } catch {
       // ignore checkpoint error
     }
-    const { dbPath: srcDbPath } = getSystemPaths(source);
+    const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
     const slug = generateUniqueSlug(cleanName);
     const dbFilename = `${slug}.db`;
     const attachmentsDirname = path.join(slug, 'attachments');
@@ -1781,17 +1803,110 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let tgtDb = null;
     try {
       fs.copyFileSync(srcDbPath, tgtDbPath);
+      let attachmentsCopied = 0;
+      if (cleanMode === 'full_unmasked' && srcAttachmentsDir && fs.existsSync(srcAttachmentsDir)) {
+        for (const entry of fs.readdirSync(srcAttachmentsDir)) {
+          const fromPath = path.join(srcAttachmentsDir, entry);
+          const toPath = path.join(tgtAttachmentsDir, entry);
+          if (fs.statSync(fromPath).isFile()) {
+            fs.copyFileSync(fromPath, toPath);
+            attachmentsCopied += 1;
+          }
+        }
+      }
       tgtDb = createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir });
+      const cloneDesc =
+        cleanMode === 'full_unmasked'
+          ? `Unmasked (full data) ${cleanEnv.toUpperCase()} clone of ${source.name}`
+          : `De-identified ${cleanEnv.toUpperCase()} clone of ${source.name}`;
       // Update primary ledger name inside the cloned DB
       tgtDb
         .prepare('UPDATE ledgers SET name = ?, description = ? WHERE id = (SELECT id FROM ledgers ORDER BY id ASC LIMIT 1)')
-        .run(cleanName, `De-identified ${cleanEnv.toUpperCase()} clone of ${source.name}`);
+        .run(cleanName, cloneDesc);
 
-      const deidentifySummary = deidentifySystemDatabase(tgtDb, {
-        sourceName: source.name,
-        devPassword,
-        actorUsername,
-      });
+      let deidentifySummary = null;
+      if (cleanMode === 'full_unmasked') {
+        const nowIso = utcNowIso();
+        const devPasswordHash = hashPassword(devPassword);
+        // Revoke copied sessions and API tokens for security, reset cloned user passwords for target access,
+        // and preserve all ledger data, names, contacts, and attachments intact.
+        tgtDb.exec('BEGIN IMMEDIATE;');
+        try {
+          tgtDb.prepare('DELETE FROM sessions').run();
+          try {
+            tgtDb.prepare('DELETE FROM api_tokens').run();
+          } catch {
+            // table may not exist on legacy DBs
+          }
+          tgtDb
+            .prepare(
+              `UPDATE users
+               SET password_hash = ?,
+                   admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN ? ELSE admin_password_hash END,
+                   has_default_password = 0`
+            )
+            .run(devPasswordHash, devPasswordHash);
+          const auditDetails = {
+            sourceSlug: source.slug,
+            sourceName: source.name,
+            sourceEnvironment: source.environment || 'prod',
+            targetSlug: slug,
+            targetName: cleanName,
+            targetEnvironment: cleanEnv,
+            cloneMode: 'full_unmasked',
+            deidentified: false,
+            confirmUnmaskedData: true,
+            attachmentsCopied,
+            confirmedBy: actorUsername,
+            confirmedAt: nowIso,
+          };
+          tgtDb
+            .prepare(
+              `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
+               VALUES (NULL, ?, 'system', 'catalog_admin', 'system.clone_unmasked', 'system', '', ?, ?, ?)`
+            )
+            .run(
+              actorUsername,
+              `Unmasked (non-de-identified) clone created from "${source.name}" (${(source.environment || 'prod').toUpperCase()} → ${cleanEnv.toUpperCase()})`,
+              JSON.stringify(auditDetails),
+              nowIso
+            );
+          tgtDb.exec('COMMIT;');
+        } catch (err) {
+          tgtDb.exec('ROLLBACK;');
+          throw err;
+        }
+        // Also record an immutable audit trail entry on the source system DB
+        try {
+          srcCtx.db
+            .prepare(
+              `INSERT INTO audit_logs (actor_user_id, actor_username, actor_duty, actor_role, action, target_type, target_id, target_label, details_json, created_at)
+               VALUES (NULL, ?, 'system', 'catalog_admin', 'system.cloned_unmasked', 'system', '', ?, ?, ?)`
+            )
+            .run(
+              actorUsername,
+              `Unmasked data cloned to "${cleanName}" (${cleanEnv.toUpperCase()}) without de-identification`,
+              JSON.stringify({
+                targetSlug: slug,
+                targetName: cleanName,
+                targetEnvironment: cleanEnv,
+                cloneMode: 'full_unmasked',
+                deidentified: false,
+                confirmUnmaskedData: true,
+                attachmentsCopied,
+              }),
+              nowIso
+            );
+        } catch {
+          // non-fatal if source audit table unavailable
+        }
+      } else {
+        deidentifySummary = deidentifySystemDatabase(tgtDb, {
+          sourceName: source.name,
+          devPassword,
+          actorUsername,
+        });
+      }
 
       const registered = registerExistingSystemFile({
         slug,
@@ -1802,7 +1917,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         accountingMethod: source.accountingMethod,
         fiscalYearStart: source.fiscalYearStart,
         fiscalYearEnd: source.fiscalYearEnd,
-        description: `De-identified ${cleanEnv.toUpperCase()} clone of ${source.name}`,
+        description: cloneDesc,
         isArchived: false,
         isTutorial: false,
         environment: cleanEnv,
@@ -1814,16 +1929,29 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pruneContextCache();
       contextCache.set(slug, { ctx, lastAccess: Date.now() });
 
-      recordCatalogAudit(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
-        sourceSlug: source.slug,
-        environment: cleanEnv,
-        ...deidentifySummary,
-      });
+      if (cleanMode === 'full_unmasked') {
+        recordCatalogAudit(actorUsername, 'system.clone_unmasked', registered.slug, registered.name, {
+          sourceSlug: source.slug,
+          sourceEnvironment: source.environment || 'prod',
+          environment: cleanEnv,
+          cloneMode: 'full_unmasked',
+          deidentified: false,
+          confirmUnmaskedData: true,
+          attachmentsCopied,
+        });
+      } else {
+        recordCatalogAudit(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
+          sourceSlug: source.slug,
+          environment: cleanEnv,
+          ...deidentifySummary,
+        });
+      }
 
       return {
         system: registered,
-        cloneMode: 'deidentified',
+        cloneMode: cleanMode,
         deidentifySummary,
+        unmaskedAuditRecorded: cleanMode === 'full_unmasked',
       };
     } catch (err) {
       if (tgtDb) {

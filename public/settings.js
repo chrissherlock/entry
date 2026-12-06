@@ -44,6 +44,8 @@ const ACTION_META = {
   'migration.promote': { label: 'Migration Promotion', badge: 'equity' },
   'config.package_apply': { label: 'Config Applied', badge: 'asset' },
   'system.deidentify_clone': { label: 'De-Identified Clone', badge: 'system' },
+  'system.clone_unmasked': { label: 'Unmasked Clone (Audited)', badge: 'expense' },
+  'system.cloned_unmasked': { label: 'Unmasked Data Exported', badge: 'expense' },
   'period.status_change': { label: 'Period Status Changed', badge: 'liability' },
   'period.year_end_close': { label: 'Year-End Close', badge: 'equity' },
   'journal.void': { label: 'Entry Voided', badge: 'expense' },
@@ -893,6 +895,18 @@ function summarizeAuditDetails(action, details = {}) {
     if (details.currency) bits.push(details.currency);
     if (details.accountingMethod) bits.push(details.accountingMethod);
     return bits.length ? `Created system (${bits.join(', ')})` : 'Created bookkeeping system';
+  }
+  if (action === 'system.clone_unmasked' || action === 'system.cloned_unmasked') {
+    const bits = ['deidentified: false (confirmed)'];
+    if (details.sourceEnvironment && details.targetEnvironment) {
+      bits.push(`${String(details.sourceEnvironment).toUpperCase()} → ${String(details.targetEnvironment).toUpperCase()}`);
+    } else if (details.targetEnvironment) {
+      bits.push(`target: ${String(details.targetEnvironment).toUpperCase()}`);
+    }
+    if (details.attachmentsCopied !== undefined) {
+      bits.push(`${Number(details.attachmentsCopied)} attachment(s) copied`);
+    }
+    return bits.join(' · ');
   }
   if (action === 'system.archive') return 'Archived bookkeeping system';
   if (action === 'system.restore') return 'Restored bookkeeping system';
