@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry.Lease — Salary-Packaged Novated Leases</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/api-client.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">🚗</span>
+          <div>
+            <h1>Entry.Lease</h1>
+            <p class="subtitle">Isolated Novated Lease App · Connected to Entry Financial Authority</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <a href="/erp" class="btn btn-ghost btn-sm">⊞ Entry.ERP</a>
+          <a href="/" class="btn btn-ghost btn-sm">Entry Books</a>
+          <span id="lease-app-status" class="tz-pill">Isolated DB</span>
+          <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch Theme" title="Switch Theme"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" tabindex="-1" class="container">
+      <div id="lease-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Packaging Accounts &amp; Fleet</h2>
+            <p class="muted">
+              Data is stored in Entry.Lease's own isolated SQLite database (<code>apps/leases/&lt;system&gt;.db</code>) and automatically migrated from legacy Entry records.
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="lease-account-select" aria-label="Select packaging account"></select>
+            <button type="button" id="lease-new-account-btn" class="btn btn-primary btn-sm">+ New Packaging Account</button>
+          </div>
+        </div>
+
+        <form id="lease-new-account-form" class="hidden" novalidate style="margin-bottom:16px;">
+          <div class="form-row">
+            <div class="field"><label for="la-employee">Employee Name</label><input id="la-employee" required /></div>
+            <div class="field"><label for="la-employer">Employer</label><input id="la-employer" /></div>
+            <div class="field"><label for="la-provider">Provider</label><input id="la-provider" value="SmartSalary" /></div>
+            <div class="field">
+              <label for="la-freq">Pay Cycle</label>
+              <select id="la-freq">
+                <option value="fortnightly">Fortnightly</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Save Account</button>
+        </form>
+
+        <div id="lease-fleet-list" class="summary-grid"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/leases/leases-app.js"></script>
+  </body>
+</html>

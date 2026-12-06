@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry.ERP — App Launcher Portal</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/api-client.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">⊞</span>
+          <div>
+            <h1>Entry.ERP</h1>
+            <p class="subtitle">Financial Authority &amp; Connected Operational Apps</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <span id="erp-portal-system" class="tz-pill">Checking session...</span>
+          <a href="/" class="btn btn-primary btn-sm">Open Entry Books &rarr;</a>
+          <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch Theme" title="Switch Theme"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" tabindex="-1" class="container">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Connected Apps</h2>
+            <p class="muted">
+              Every app owns its operational workflow and isolated database, while <strong>Entry</strong> remains the sole financial system of record over <code>/api/v1/*</code>.
+            </p>
+          </div>
+          <span id="erp-health-badge" class="badge badge-asset">Checking health...</span>
+        </div>
+
+        <div id="erp-apps-grid" class="summary-grid" role="list" aria-label="Entry.ERP applications"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/erp-shared/erp-shell.js"></script>
+  </body>
+</html>

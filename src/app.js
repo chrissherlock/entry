@@ -16,6 +16,8 @@ import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
 
 import { createApiV1Router } from './controllers/index.js';
+import { createErpShellRouter } from '../apps/shell/index.js';
+import { createLeaseApp } from '../apps/leases/app.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
 import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
@@ -692,6 +694,25 @@ export function createApp(dbOrCatalog, options = {}) {
     enforceIdempotency,
     createApiV1Router(apiV1Deps)
   );
+
+  // Entry.ERP Single-Origin Portal Shell & Mounted Isolated Apps (ADR-0004)
+  app.use(createErpShellRouter({ express }));
+
+  const leaseApp = createLeaseApp({
+    express,
+    dataDir: options.erpDataDir || (isMultiDb ? catalog.dataDir : path.resolve(__dirname, 'data')),
+    inMemory: options.erpInMemory ?? (!isMultiDb && options.erpDataDir === undefined),
+    resolveSystemSlug: (req) => (isMultiDb ? req.system?.slug || 'default' : 'default'),
+    resolveSourceEntryDb: (req) =>
+      req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
+    resolveEntryLedger: () => ledger,
+    resolveAudit: () => audit,
+    requireAuth,
+    requirePermission,
+    getLedgerId,
+  });
+  app.use('/leases', leaseApp);
+  app.erpApps = { leaseApp };
 
   app.use('/api', (_req, res) => {
     res.status(404).json({

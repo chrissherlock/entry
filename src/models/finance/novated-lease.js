@@ -27,6 +27,9 @@ import {
 export function createNovatedLease(db, ledger) {
   function getAccountLiveBalance(ledgerId, accountId) {
     if (!accountId) return null;
+    if (typeof ledger?.getAccountLiveBalance === 'function') {
+      return ledger.getAccountLiveBalance(ledgerId, accountId);
+    }
     const acc = db
       .prepare('SELECT id, code, name, type, normal_balance AS normalBalance FROM accounts WHERE id = ? AND ledger_id = ?')
       .get(Number(accountId), Number(ledgerId));
