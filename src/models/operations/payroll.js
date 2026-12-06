@@ -76,7 +76,7 @@ export function parsePayrollCsv(csvText) {
   return rows;
 }
 
-export function createPayroll(db, ledger) {
+export function createPayroll(db, ledger, { entryDb = db } = {}) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);
   }
@@ -217,11 +217,11 @@ export function createPayroll(db, ledger) {
       return { ...l, netPayCents };
     });
 
-    const cashAcc = findActiveAccount(db, activeLedger.id, cashAccountId, 'Cash/Bank Account');
+    const cashAcc = findActiveAccount(entryDb, activeLedger.id, cashAccountId, 'Cash/Bank Account');
     if (cashAcc.type !== 'asset') {
       throw new LedgerError('Cash/Bank Account must be an Asset account.', 400);
     }
-    const wagesAcc = findActiveAccount(db, activeLedger.id, wagesExpenseAccountId, 'Wages & Salaries Expense');
+    const wagesAcc = findActiveAccount(entryDb, activeLedger.id, wagesExpenseAccountId, 'Wages & Salaries Expense');
     if (wagesAcc.type !== 'expense') {
       throw new LedgerError('Wages & Salaries Account must be an Expense account.', 400);
     }
@@ -232,13 +232,13 @@ export function createPayroll(db, ledger) {
     const payrollTaxExpAcc =
       totalEmployerContribCents > 0
         ? payrollTaxExpenseAccountId
-          ? findActiveAccount(db, activeLedger.id, payrollTaxExpenseAccountId, 'Payroll Tax / Benefits Expense')
+          ? findActiveAccount(entryDb, activeLedger.id, payrollTaxExpenseAccountId, 'Payroll Tax / Benefits Expense')
           : wagesAcc
         : null;
 
     const taxPayableAcc =
       totalTaxLiabCents > 0
-        ? findActiveAccount(db, activeLedger.id, taxPayableAccountId, 'Payroll Tax Payable Liability')
+        ? findActiveAccount(entryDb, activeLedger.id, taxPayableAccountId, 'Payroll Tax Payable Liability')
         : null;
     if (taxPayableAcc && taxPayableAcc.type !== 'liability') {
       throw new LedgerError('Payroll Tax Payable Account must be a Liability account.', 400);
@@ -247,7 +247,7 @@ export function createPayroll(db, ledger) {
     const superPayableAcc =
       totalSuperBenefitCents > 0
         ? superPayableAccountId
-          ? findActiveAccount(db, activeLedger.id, superPayableAccountId, 'Super / Benefits Payable Liability')
+          ? findActiveAccount(entryDb, activeLedger.id, superPayableAccountId, 'Super / Benefits Payable Liability')
           : taxPayableAcc
         : null;
     if (superPayableAcc && superPayableAcc.type !== 'liability') {

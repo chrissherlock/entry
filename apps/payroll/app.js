@@ -1,0 +1,112 @@
+/**
+ * Entry.Pay Express Sub-App (mounted at `/payroll`, or runnable standalone).
+ *
+ * Owns operational payroll runs and employee pay lines in its isolated SQLite
+ * database (`<dataDir>/apps/payroll/<slug>.db`), migrates legacy payroll rows
+ * losslessly on first open, and delegates all financial postings (wages,
+ * PAYG withholding, employer super, net pay disbursement) to Entry's
+ * authoritative ledger.
+ */
+
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPayroll, parsePayrollCsv } from '../../src/models/operations/payroll.js';
+import { openPayrollDatabase } from './db.js';
+import { migratePayrollFromEntryDb } from './migrate.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
+
+export function createPayrollApp({
+  express,
+  dataDir,
+  resolveSystemSlug,
+  resolveSourceEntryDb,
+  resolveEntryLedger,
+  resolveAudit,
+  requireAuth,
+  requirePermission,
+  getLedgerId,
+  inMemory = false,
+} = {}) {
+  const router = express.Router();
+  const dbCache = new Map();
+
+  function getPayrollContext(req) {
+    const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+    let entry = dbCache.get(slug);
+    const sourceEntryDb = resolveSourceEntryDb?.(req) || null;
+    if (!entry) {
+      const dbPath = inMemory
+        ? ':memory:'
+        : path.join(path.resolve(dataDir), 'apps', 'payroll', `${slug}.db`);
+      const payrollDb = openPayrollDatabase(dbPath);
+      const migration = migratePayrollFromEntryDb(sourceEntryDb, payrollDb);
+      entry = { slug, payrollDb, migration };
+      dbCache.set(slug, entry);
+    }
+
+    const entryLedger = resolveEntryLedger?.(req);
+    const service = createPayroll(entry.payrollDb, entryLedger, { entryDb: sourceEntryDb });
+    return { ...entry, service, ledger: entryLedger };
+  }
+
+  router.use(express.static(PUBLIC_DIR));
+
+  router.get('/', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  });
+
+  router.get('/api/v1/status', requireAuth, (req, res) => {
+    const ctx = getPayrollContext(req);
+    res.json({
+      app: 'Entry.Pay',
+      systemSlug: ctx.slug,
+      isolatedDatabase: true,
+      migration: ctx.migration,
+    });
+  });
+
+  router.get('/api/v1/runs', requireAuth, requirePermission('payroll.manage'), (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    res.json({
+      app: 'Entry.Pay',
+      runs: ctx.service.listPayrollRuns(active.id, req.user),
+    });
+  });
+
+  router.post('/api/v1/runs', requireAuth, requirePermission('payroll.manage'), (req, res) => {
+    const ctx = getPayrollContext(req);
+    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    const result = ctx.service.createPayrollRun(req.body ?? {}, active.id, req.user);
+    const audit = resolveAudit?.(req);
+    audit?.record?.({
+      actor: req.user,
+      action: 'payroll.run_create',
+      targetType: 'system',
+      targetId: active.id,
+      targetLabel: result.run?.description || `Payroll Run #${result.run?.id}`,
+      details: { app: 'Entry.Pay', runId: result.run?.id, journalEntryId: result.journalEntry?.id },
+    });
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/parse-csv', requireAuth, requirePermission('payroll.manage'), (req, res) => {
+    const lines = parsePayrollCsv(req.body?.csvText || '');
+    res.json({ lines });
+  });
+
+  router.closeAll = () => {
+    for (const { payrollDb } of dbCache.values()) {
+      try {
+        payrollDb.close();
+      } catch {
+        // ignore
+      }
+    }
+    dbCache.clear();
+  };
+
+  return router;
+}

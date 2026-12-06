@@ -21,13 +21,21 @@ import {
   VALID_ROUNDING_MODES,
 } from './loan-audit-engine.js';
 
-export function createLoanAudit(db, ledger) {
+export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
+  function lookupAccountMeta(accountId) {
+    if (!accountId || !entryDb) return { code: '', name: '' };
+    const row = entryDb
+      .prepare('SELECT code, name FROM accounts WHERE id = ?')
+      .get(Number(accountId));
+    return row ? { code: row.code || '', name: row.name || '' } : { code: '', name: '' };
+  }
+
   function requireAccountInLedger(ledgerId, accountId, label = 'Account') {
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError(`${label} is required.`, 400);
     }
-    const row = db
+    const row = entryDb
       .prepare('SELECT id, code, name, type FROM accounts WHERE id = ? AND ledger_id = ?')
       .get(id, Number(ledgerId));
     if (!row) {
@@ -38,19 +46,24 @@ export function createLoanAudit(db, ledger) {
 
   function mapFacility(row) {
     if (!row) return null;
+    const loanMeta = row.loanAccountCode ? { code: row.loanAccountCode, name: row.loanAccountName } : lookupAccountMeta(row.loanAccountId);
+    const ieMeta = row.interestExpenseAccountCode ? { code: row.interestExpenseAccountCode, name: row.interestExpenseAccountName } : lookupAccountMeta(row.interestExpenseAccountId);
+    const alMeta = row.accrualLiabilityAccountId
+      ? (row.accrualLiabilityAccountCode ? { code: row.accrualLiabilityAccountCode, name: row.accrualLiabilityAccountName } : lookupAccountMeta(row.accrualLiabilityAccountId))
+      : { code: '', name: '' };
     return {
       id: Number(row.id),
       ledgerId: Number(row.ledgerId),
       name: row.name,
       loanAccountId: Number(row.loanAccountId),
-      loanAccountCode: row.loanAccountCode || '',
-      loanAccountName: row.loanAccountName || '',
+      loanAccountCode: loanMeta.code || '',
+      loanAccountName: loanMeta.name || '',
       interestExpenseAccountId: Number(row.interestExpenseAccountId),
-      interestExpenseAccountCode: row.interestExpenseAccountCode || '',
-      interestExpenseAccountName: row.interestExpenseAccountName || '',
+      interestExpenseAccountCode: ieMeta.code || '',
+      interestExpenseAccountName: ieMeta.name || '',
       accrualLiabilityAccountId: row.accrualLiabilityAccountId ? Number(row.accrualLiabilityAccountId) : null,
-      accrualLiabilityAccountCode: row.accrualLiabilityAccountCode || '',
-      accrualLiabilityAccountName: row.accrualLiabilityAccountName || '',
+      accrualLiabilityAccountCode: alMeta.code || '',
+      accrualLiabilityAccountName: alMeta.name || '',
       interestMethod: row.interestMethod,
       capitalizationMode: row.capitalizationMode,
       dayCountBasis: row.dayCountBasis,
@@ -114,14 +127,8 @@ export function createLoanAudit(db, ledger) {
       f.ledger_id AS ledgerId,
       f.name,
       f.loan_account_id AS loanAccountId,
-      la.code AS loanAccountCode,
-      la.name AS loanAccountName,
       f.interest_expense_account_id AS interestExpenseAccountId,
-      iea.code AS interestExpenseAccountCode,
-      iea.name AS interestExpenseAccountName,
       f.accrual_liability_account_id AS accrualLiabilityAccountId,
-      ala.code AS accrualLiabilityAccountCode,
-      ala.name AS accrualLiabilityAccountName,
       f.interest_method AS interestMethod,
       f.capitalization_mode AS capitalizationMode,
       f.day_count_basis AS dayCountBasis,
@@ -132,9 +139,6 @@ export function createLoanAudit(db, ledger) {
       f.created_at AS createdAt,
       f.updated_at AS updatedAt
     FROM loan_facilities f
-    LEFT JOIN accounts la ON la.id = f.loan_account_id
-    LEFT JOIN accounts iea ON iea.id = f.interest_expense_account_id
-    LEFT JOIN accounts ala ON ala.id = f.accrual_liability_account_id
   `;
 
   function listRatePeriods(facilityId) {
@@ -154,16 +158,21 @@ export function createLoanAudit(db, ledger) {
     return db
       .prepare(`
         SELECT l.id, l.facility_id AS facilityId, l.offset_account_id AS offsetAccountId,
-               a.code AS offsetAccountCode, a.name AS offsetAccountName,
                l.offset_ratio AS offsetRatio, l.active_from AS activeFrom,
                l.active_to AS activeTo, l.is_primary AS isPrimary, l.notes
         FROM loan_offset_links l
-        LEFT JOIN accounts a ON a.id = l.offset_account_id
         WHERE l.facility_id = ?
         ORDER BY l.is_primary DESC, l.id ASC
       `)
       .all(Number(facilityId))
-      .map(mapOffsetLink);
+      .map((row) => {
+        const meta = lookupAccountMeta(row.offsetAccountId);
+        return mapOffsetLink({
+          ...row,
+          offsetAccountCode: meta.code,
+          offsetAccountName: meta.name,
+        });
+      });
   }
 
   function listStatements(facilityId) {
@@ -498,7 +507,7 @@ export function createLoanAudit(db, ledger) {
     const uniqueIds = [...new Set(accountIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
     if (uniqueIds.length === 0) return [];
     const placeholders = uniqueIds.map(() => '?').join(', ');
-    const rows = db
+    const rows = entryDb
       .prepare(`
         SELECT
           je.id AS entryId,

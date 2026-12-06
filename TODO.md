@@ -17,10 +17,10 @@ Entry is an **API-first accounting platform and financial system of record** at 
   - [x] `#23` Hybrid first-party & external module integration architecture (`ADR-0003`, module registry `/api/v1/modules`, `examples/sample-pos-module.mjs`, `2c57353`).
   - [x] `#22` Shared business dimensions & master-data references (`projects`, `locations`, `external_references`, dimensional P&L `/api/v1/dimensions/*`, `c95cd70`).
   - [x] `#4` Operations tab UX redesign into cohesive domain groups (**Period & Governance**, **Business Modules**, **Personal & Household**) with persistent context filter (`d4a6363`).
-- **Entry.ERP Shell & Satellite App Extraction (`ADR-0004` — In Progress):**
+- **Entry.ERP Shell & Satellite App Extraction (`ADR-0004` — Complete):**
   - [x] `Entry.ERP` portal & shared navigation shell (`apps/shell`, `packages/shared-ui`, `/erp`, `/api/v1/erp/apps`) + `⊞ Entry.ERP` topbar switcher.
   - [x] `Entry.Lease` (`/leases`, `apps/leases/`) extracted with isolated SQLite DB (`data/apps/leases/<slug>.db`), automatic lossless migration from legacy Entry tables, and read-only GL balance adapter.
-  - [ ] Extract `Entry.Loan` (`/loans`), `Entry.Stock` (`/stock`), and `Entry.Pay` (`/payroll`) with isolated SQLite DBs and lossless migration.
+  - [x] `Entry.Loan` (`/loans`, `apps/loans/`), `Entry.Stock` (`/stock`, `apps/stock/`), and `Entry.Pay` (`/payroll`, `apps/payroll/`) extracted with isolated SQLite DBs, automatic lossless migration, and Entry Financial Authority ledger delegation.
 - **Phase 4 — Industry-Neutral Operational Modules:**
   - [ ] `#27` Complete commercial lifecycle (Quotes → Sales Orders → Fulfilment / PO → Goods Received → 3-Way Match).
   - [ ] `#28` General-purpose inventory engine (multi-location, UoM, transfers, landed costs, batch/lot tracking).

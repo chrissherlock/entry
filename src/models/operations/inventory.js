@@ -15,9 +15,15 @@ import { actorHasPermission } from '../auth/permissions.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
-export function createInventory(db, ledger) {
+export function createInventory(db, ledger, { entryDb = db } = {}) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);
+  }
+
+  function lookupAccountMeta(accountId) {
+    if (!accountId || !entryDb) return { code: '', name: '' };
+    const row = entryDb.prepare('SELECT code, name FROM accounts WHERE id = ?').get(Number(accountId));
+    return row ? { code: row.code || '', name: row.name || '' } : { code: '', name: '' };
   }
 
   function mapInventoryItemRow(r) {
@@ -49,20 +55,28 @@ export function createInventory(db, ledger) {
       .prepare(`
         SELECT
           i.id, i.ledger_id AS ledgerId, i.sku, i.name, i.costing_method AS costingMethod,
-          i.inventory_account_id AS inventoryAccountId, inv.code AS invCode, inv.name AS invName,
-          i.cogs_account_id AS cogsAccountId, cg.code AS cogsCode, cg.name AS cogsName,
+          i.inventory_account_id AS inventoryAccountId,
+          i.cogs_account_id AS cogsAccountId,
           i.shrinkage_account_id AS shrinkageAccountId,
           i.quantity_on_hand AS quantityOnHand, i.total_value_cents AS totalValueCents,
           i.unit_cost_cents AS unitCostCents, i.fifo_layers_json AS fifoLayersJson,
           i.is_active AS isActive, i.created_at AS createdAt
         FROM inventory_items i
-        JOIN accounts inv ON inv.id = i.inventory_account_id
-        JOIN accounts cg ON cg.id = i.cogs_account_id
         WHERE i.ledger_id = ? AND i.is_active = 1
         ORDER BY i.sku ASC, i.id ASC
       `)
       .all(activeLedger.id);
-    return rows.map(mapInventoryItemRow);
+    return rows.map((r) => {
+      const inv = lookupAccountMeta(r.inventoryAccountId);
+      const cg = lookupAccountMeta(r.cogsAccountId);
+      return mapInventoryItemRow({
+        ...r,
+        invCode: inv.code,
+        invName: inv.name,
+        cogsCode: cg.code,
+        cogsName: cg.name,
+      });
+    });
   }
 
   function getInventoryItem(itemId, ledgerId = null) {
@@ -97,18 +111,18 @@ export function createInventory(db, ledger) {
       throw new LedgerError(`Costing method must be one of: ${COSTING_METHODS.join(', ')}.`, 400);
     }
 
-    const invAcc = findActiveAccount(db, activeLedger.id, inventoryAccountId, 'Inventory Asset Account');
+    const invAcc = findActiveAccount(entryDb, activeLedger.id, inventoryAccountId, 'Inventory Asset Account');
     if (invAcc.type !== 'asset') {
       throw new LedgerError('Inventory Account must be an Asset account.', 400);
     }
-    const cogsAcc = findActiveAccount(db, activeLedger.id, cogsAccountId, 'COGS Expense Account');
+    const cogsAcc = findActiveAccount(entryDb, activeLedger.id, cogsAccountId, 'COGS Expense Account');
     if (cogsAcc.type !== 'expense') {
       throw new LedgerError('COGS Account must be an Expense account.', 400);
     }
 
     let shrinkId = Number(cogsAcc.id);
     if (shrinkageAccountId) {
-      const shAcc = findActiveAccount(db, activeLedger.id, shrinkageAccountId, 'Inventory Shrinkage Account');
+      const shAcc = findActiveAccount(entryDb, activeLedger.id, shrinkageAccountId, 'Inventory Shrinkage Account');
       if (shAcc.type !== 'expense') {
         throw new LedgerError('Inventory Shrinkage Account must be an Expense account.', 400);
       }
@@ -165,7 +179,7 @@ export function createInventory(db, ledger) {
 
     return runInTransaction(db, () => {
       const item = getInventoryItem(itemId, ledgerId);
-      const offsetAcc = findActiveAccount(db, item.ledgerId, offsetAccountId, 'Cash or AP Offset Account');
+      const offsetAcc = findActiveAccount(entryDb, item.ledgerId, offsetAccountId, 'Cash or AP Offset Account');
       if (offsetAcc.type !== 'asset' && offsetAcc.type !== 'liability') {
         throw new LedgerError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
       }

@@ -18,6 +18,9 @@ import { createSystemLogger, generateRequestId, stripFilePathsFromText } from '.
 import { createApiV1Router } from './controllers/index.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
 import { createLeaseApp } from '../apps/leases/app.js';
+import { createLoanApp } from '../apps/loans/app.js';
+import { createStockApp } from '../apps/stock/app.js';
+import { createPayrollApp } from '../apps/payroll/app.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
 import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
@@ -698,7 +701,7 @@ export function createApp(dbOrCatalog, options = {}) {
   // Entry.ERP Single-Origin Portal Shell & Mounted Isolated Apps (ADR-0004)
   app.use(createErpShellRouter({ express }));
 
-  const leaseApp = createLeaseApp({
+  const erpAppOpts = {
     express,
     dataDir: options.erpDataDir || (isMultiDb ? catalog.dataDir : path.resolve(__dirname, 'data')),
     inMemory: options.erpInMemory ?? (!isMultiDb && options.erpDataDir === undefined),
@@ -710,9 +713,16 @@ export function createApp(dbOrCatalog, options = {}) {
     requireAuth,
     requirePermission,
     getLedgerId,
-  });
+  };
+  const leaseApp = createLeaseApp(erpAppOpts);
+  const loanApp = createLoanApp(erpAppOpts);
+  const stockApp = createStockApp(erpAppOpts);
+  const payrollApp = createPayrollApp(erpAppOpts);
   app.use('/leases', leaseApp);
-  app.erpApps = { leaseApp };
+  app.use('/loans', loanApp);
+  app.use('/stock', stockApp);
+  app.use('/payroll', payrollApp);
+  app.erpApps = { leaseApp, loanApp, stockApp, payrollApp };
 
   app.use('/api', (_req, res) => {
     res.status(404).json({
