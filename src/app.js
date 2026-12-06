@@ -63,20 +63,17 @@ export function createApp(dbOrCatalog, options = {}) {
     app.set('trust proxy', false);
   }
   app.use(createSecurityHeadersMiddleware(options.securityHeaders));
-
-  const isCatalog = Boolean(
-    dbOrCatalog && typeof dbOrCatalog === 'object' && 'catalogDb' in dbOrCatalog
-  );
-  app.get(
-    '/readyz',
-    buildReadinessMiddleware({
-      db: isCatalog ? null : dbOrCatalog || null,
-      catalog: isCatalog ? dbOrCatalog : null,
-    })
-  );
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
   const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
+
+  app.get(
+    '/readyz',
+    buildReadinessMiddleware({
+      db: isMultiDb ? null : dbOrCatalog || null,
+      catalog,
+    })
+  );
 
   const ctxStore = new AsyncLocalStorage();
   function makeCtxProxy(key) {
