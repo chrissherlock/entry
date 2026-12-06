@@ -1,3 +1,5 @@
+import { createSystemLogger } from '../middleware/logger.js';
+const authLogger = createSystemLogger({ service: 'entry' });
 /**
  * Express router for system/catalog discovery, authentication, session lifecycle,
  * and authenticated user profile, regional, and password settings.
@@ -152,6 +154,20 @@ export function createAuthRouter(deps) {
   });
 
   router.post('/auth/login', (req, res) => {
+    /* direct-login-failure-log */
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      if (res.statusCode >= 400) {
+        console.error(JSON.stringify({
+          timestamp: new Date().toISOString(),
+          event: 'auth.login.failed',
+          status: res.statusCode,
+          username: req.body?.username ?? null,
+          reason: body?.error || body?.message || body?.reason || body || null,
+        }));
+      }
+      return origJson(body);
+    };
     const body = req.body ?? {};
     if (isMultiDb) {
       if (body.mode === 'catalog') {

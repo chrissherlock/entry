@@ -13,6 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { createSystemLogger } from './middleware/logger.js';
+
 import { createApiV1Router } from './controllers/index.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
@@ -55,7 +57,13 @@ const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
 export function createApp(dbOrCatalog, options = {}) {
-  const app = express();
+const app = express();
+const systemLogger = createSystemLogger({ service: 'entry' });
+app.use((req, res, next) => {
+  const t0 = process.hrtime.bigint();
+  res.on('finish', () => systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6));
+  next();
+});
   app.disable('x-powered-by');
   const rawTrustProxy =
     options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
