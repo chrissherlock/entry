@@ -98,18 +98,21 @@ body {
 
 .topbar-inner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
 }
 
 .topbar-controls {
   display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .topbar-controls button,
@@ -892,9 +895,10 @@ select:disabled {
 .user-menu {
   display: inline-flex;
   align-items: flex-start;
-  gap: 8px;
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
 }
 
 .user-menu > .btn,

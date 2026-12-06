@@ -47,12 +47,14 @@ function renderEnvPill(system) {
   const label = env === 'prod' ? 'PROD' : env === 'test' ? 'TEST' : env === 'dev' ? 'DEV' : env.toUpperCase();
   const cls =
     env === 'prod'
-      ? 'env-pill env-pill-prod'
+      ? 'env-pill env-prod'
       : env === 'test'
-        ? 'env-pill env-pill-test'
+        ? 'env-pill env-test'
         : env === 'dev'
-          ? 'env-pill env-pill-dev'
-          : 'env-pill';
+          ? 'env-pill env-dev'
+          : env === 'tutorial'
+            ? 'env-pill env-tutorial'
+            : 'env-pill';
   return `<span class="${cls}">${escapeHtml(label)}</span>`;
 }
 
