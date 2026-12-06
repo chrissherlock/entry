@@ -123,7 +123,8 @@ export const PERMISSIONS = [
     key: 'settings.system',
     group: 'Administration',
     label: 'Manage System Settings',
-    description: 'Configure global default country, timezone, locale, date/time format, and currency.',
+    description:
+      'Configure global default country, timezone, locale, date/time format, currency, organisation logo, and API service tokens.',
   },
   // Multi-Currency & FX
   {
@@ -137,6 +138,21 @@ export const PERMISSIONS = [
     label: 'Run FX Revaluation',
     group: 'Multi-Currency & FX',
     description: 'Preview and post period-end unrealized FX revaluation adjustments.',
+  },
+  // Personal Finance & Shadow Audit
+  {
+    key: 'loan_audit.manage',
+    label: 'Manage Loan & Offset Audits',
+    group: 'Personal Finance & Shadow Audit',
+    description:
+      'Configure home loan facilities, interest rate histories, offset links, and bank statement interest reconciliations.',
+  },
+  {
+    key: 'novated_leases.manage',
+    label: 'Manage Novated Leases',
+    group: 'Personal Finance & Shadow Audit',
+    description:
+      'Manage salary packaging accounts, multi-vehicle novated leases, deduction schedules, settlements, and pool events.',
   },
 ];
 
@@ -216,6 +232,8 @@ export const PREDEFINED_ROLES = [
       'audit.view',
       'fx.rates.manage',
       'fx.revalue',
+      'loan_audit.manage',
+      'novated_leases.manage',
     ],
   },
   {
@@ -243,6 +261,8 @@ export const PREDEFINED_ROLES = [
       'audit.view',
       'fx.rates.manage',
       'fx.revalue',
+      'loan_audit.manage',
+      'novated_leases.manage',
     ],
   },
   {
@@ -265,6 +285,8 @@ export const PREDEFINED_ROLES = [
       'audit.view',
       'fx.rates.manage',
       'fx.revalue',
+      'loan_audit.manage',
+      'novated_leases.manage',
     ],
   },
   {
@@ -272,9 +294,9 @@ export const PREDEFINED_ROLES = [
     name: 'Cash & Treasury Manager',
     category: 'operations',
     description:
-      'Segregated treasury & cash verification role: reconcile bank and credit card accounts and approve AP payment runs. Cannot record customer cash receipts, post AR invoices, or create/void journal entries.',
+      'Segregated treasury & cash verification role: reconcile bank and credit card accounts, manage FX rates and loan/offset interest audits, and approve AP payment runs. Cannot record customer cash receipts, post AR invoices, or create/void journal entries.',
     isSystem: true,
-    permissions: ['ledger.view', 'bank.reconcile', 'ap.approve'],
+    permissions: ['ledger.view', 'bank.reconcile', 'ap.approve', 'fx.rates.manage', 'loan_audit.manage'],
   },
   {
     key: 'ap_specialist',
@@ -299,18 +321,27 @@ export const PREDEFINED_ROLES = [
     name: 'Payroll Administrator',
     category: 'operations',
     description:
-      'Dedicated payroll specialist: view books and import/post payroll runs. Strictly segregated from general journal creation, AP/AR sub-ledgers, bank reconciliation, and user administration.',
+      'Dedicated payroll specialist: view books, import/post payroll runs, and manage salary-packaged novated leases. Strictly segregated from general journal creation, AP/AR sub-ledgers, bank reconciliation, and user administration.',
     isSystem: true,
-    permissions: ['ledger.view', 'payroll.manage'],
+    permissions: ['ledger.view', 'payroll.manage', 'novated_leases.manage'],
   },
   {
     key: 'bookkeeper',
     name: 'Bookkeeper',
     category: 'operations',
     description:
-      'Operational bookkeeping: view books, post transactions, receive customer cash, post AR invoices, and void erroneous entries via reversing entries. Segregated from bank reconciliation and 4-eyes approvals.',
+      'Operational bookkeeping: view books, post transactions, receive customer cash, post AR invoices, manage FX rates, loan/offset audits, and novated leases, and void erroneous entries via reversing entries. Segregated from bank reconciliation and 4-eyes approvals.',
     isSystem: true,
-    permissions: ['ledger.view', 'journal.create', 'journal.void', 'cash.receive', 'ar.post', 'fx.rates.manage'],
+    permissions: [
+      'ledger.view',
+      'journal.create',
+      'journal.void',
+      'cash.receive',
+      'ar.post',
+      'fx.rates.manage',
+      'loan_audit.manage',
+      'novated_leases.manage',
+    ],
   },
   {
     key: 'clerk',

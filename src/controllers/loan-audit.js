@@ -25,7 +25,7 @@ export function createLoanAuditRouter(deps) {
   router.post(
     '/loan-audit/facilities',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const facility = loanAudit.createFacility(active.id, req.body ?? {});
@@ -54,7 +54,7 @@ export function createLoanAuditRouter(deps) {
   router.patch(
     '/loan-audit/facilities/:id',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const facility = loanAudit.updateFacility(active.id, req.params.id, req.body ?? {});
@@ -78,7 +78,7 @@ export function createLoanAuditRouter(deps) {
   router.delete(
     '/loan-audit/facilities/:id',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.deleteFacility(active.id, req.params.id);
@@ -97,7 +97,7 @@ export function createLoanAuditRouter(deps) {
   router.post(
     '/loan-audit/facilities/:id/rates',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.addRatePeriod(active.id, req.params.id, req.body ?? {});
@@ -116,7 +116,7 @@ export function createLoanAuditRouter(deps) {
   router.delete(
     '/loan-audit/facilities/:id/rates/:rateId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.deleteRatePeriod(active.id, req.params.id, req.params.rateId);
@@ -127,7 +127,7 @@ export function createLoanAuditRouter(deps) {
   router.post(
     '/loan-audit/facilities/:id/offsets',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.addOffsetLink(active.id, req.params.id, req.body ?? {});
@@ -138,7 +138,7 @@ export function createLoanAuditRouter(deps) {
   router.delete(
     '/loan-audit/facilities/:id/offsets/:linkId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.deleteOffsetLink(active.id, req.params.id, req.params.linkId);
@@ -185,7 +185,7 @@ export function createLoanAuditRouter(deps) {
   router.post(
     '/loan-audit/facilities/:id/statements',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.recordStatementAndReconcile(active.id, req.params.id, req.body ?? {});
@@ -210,7 +210,7 @@ export function createLoanAuditRouter(deps) {
   router.delete(
     '/loan-audit/facilities/:id/statements/:statementId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('loan_audit.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = loanAudit.deleteStatement(active.id, req.params.id, req.params.statementId);

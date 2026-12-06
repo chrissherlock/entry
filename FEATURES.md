@@ -43,10 +43,13 @@
 - **Dual-Duty Authentication & Strict Separation of Duties:**
   - A single user account can hold an **Operational Duty** role (e.g., `Business Owner`, `Controller`, `Bookkeeper`) and an **Admin Duty** role (e.g., `System Administrator`, `IT Administrator`, `Security Administrator`) with **two distinct passwords**.
   - Signing in under **Admin Duty** strips all operational permissions and routes strictly to `/settings`; signing in under **Operational Duty** strips all administrative permissions (`users.manage`, `roles.manage`, `settings.system`, etc.).
-- **15 Predefined Accounting-Industry Roles + Custom Roles:**
+- **15 Predefined Accounting-Industry Roles + 23 Granular Permissions + Custom Roles:**
   - *Administration:* `admin` (Super Administrator), `it_admin`, `security_admin`, `compliance_officer`.
-  - *Operations:* `owner` (Business Owner), `controller`, `accountant`, `treasurer`, `ap_specialist`, `ar_specialist`, `payroll_admin`, `bookkeeper`, `clerk`.
+  - *Operations:* `owner` (Business Owner), `controller`, `accountant`, `treasurer` (includes `fx.rates.manage` & `loan_audit.manage`), `ap_specialist`, `ar_specialist`, `payroll_admin` (includes `novated_leases.manage`), `bookkeeper`, `clerk`.
   - *Oversight:* `auditor`, `viewer` (Executive Read-Only).
+  - *Permission Groups:* Ledger & Transactions, Internal Controls (SoD), Chart of Accounts, Period Controls, Bookkeeping Systems, Audit & Compliance, Administration, **Multi-Currency & FX** (`fx.rates.manage`, `fx.revalue`), and **Personal Finance & Shadow Audit** (`loan_audit.manage`, `novated_leases.manage`).
+- **Scoped API Service Tokens & Public `/api/v1/` API:** Mint hashed bearer tokens bound to an explicit subset of permissions (with expiry, instant revocation, `Idempotency-Key` support, and sliding-window rate limiting) from **Settings → System**.
+- **Mandatory Catalog Password Reset & Empty-Catalog Guard:** Fresh installs require changing the default Catalog Admin password before unlocking the catalog; when 0 bookkeeping systems exist, the Sign-In card guides straight to Catalog Admin.
 - **Duty-Tagged Audit Trail:** Every audit log entry permanently records UTC + actor-local timestamps, timezone/DST state, actor role, and active duty (`Admin Duty`, `Operator`, or `System`).
 - **Colour-Coded Sign-In Dropdown & Default System:** Groups systems into **Production**, **Testing (UAT)**, **Development**, and **Tutorial** optgroups with distinct WCAG AAA colours and automatically pre-selects the Catalog Admin's pinned **★ Default** system.
 
@@ -64,6 +67,7 @@
   - Built-in presets for **Australia (10% GST + ATO BAS boxes `G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`)**, **New Zealand (15% GST)**, **United Kingdom (VAT + HMRC Boxes 1–7)**, **European Union (VAT)**, **Canada (GST/HST)**, **United States (Sales Tax)**, and **Custom** tax codes.
   - Supports Tax-Inclusive and Tax-Exclusive entry with exact integer-cent math and one-click **Tax / BAS Settlement** postings.
 - **12-Month Budgets & Variance Analysis:** Hierarchical sub-account roll-ups, actual vs. budget variance tracking, and copy-from-prior-year initialization.
+- **Multi-Currency & FX Engine (Phase 1):** Seeded ISO-4217 currency registry (0-, 2-, and 3-decimal minor units), integer nanounit (`10⁹`) exchange rate store (`spot`, `period_end`, `average`) with CSV import, prior-date/inverse lookups, and `BigInt` banker's half-to-even conversion (`/api/v1/currencies`, `/api/v1/fx/rates`).
 
 ---
 
@@ -83,7 +87,7 @@
 ![DEV to TEST to PROD Pipelines & Signed Releases](docs/screenshots/05-pipelines-and-releases.png)
 
 - **One-Click Pipeline Provisioning (`+ Set Up Pipeline`):**
-  - **From Existing PROD:** Automatically creates linked **DEV** and **TEST** sandboxes from Production (De-Identified or Structure-Only) with a shared sandbox password.
+  - **From Existing System (`DEV`, `TEST`, or `PROD`):** Start from any environment — Entry automatically creates the other two missing environments (e.g., starting from `DEV` creates linked `TEST` & `PROD`; starting from `PROD` creates linked `DEV` & `TEST`) using De-Identified or Structure-Only clones and wires all three into one governed pipeline.
   - **New from Scratch:** Spins up fresh **DEV**, **TEST**, and **PROD** databases linked into a single governed pipeline.
   - **Link Existing:** Connects standalone databases into a pipeline.
 - **PII De-Identified Cloning (`src/models/catalog/deidentify.js`):**
@@ -118,7 +122,7 @@
 
 ![Interactive Tutorials Hub](docs/screenshots/06-tutorials-hub.png)
 
-- **Dedicated Tutorials Library (`/tutorials`):** Browse and launch multiple hands-on accounting courses in isolated tutorial databases:
+- **Dedicated Tutorials Library (`/tutorials`):** Browse and launch multiple hands-on accounting courses, each strictly isolated in its own dedicated tutorial SQLite database:
   - **Mazo Resells — Year 1 (AUD):** 12-month Australian small-business journey (44 accounts, GST/BAS, inventory, consignment, payroll, boutique expansion, Year-End Close, and 4 quizzes).
   - **Personal Finances — Year 1 (AUD):** 12-month personal double-entry mastery (21 accounts, Net Worth, credit cards without double-counting, savings transfers, car loan principal vs. interest, ETF investing, emergency fund, and Year-End Net Worth Close).
 
@@ -138,4 +142,5 @@
 - **Light, Dark & Auto (Day / Night) Themes:** Defaults to Light Mode, supports Dark Mode and timezone-aware Auto Day/Night switching (`06:00–18:59` Light, `19:00–05:59` Dark) persisted per user.
 - **WCAG 2.2 Level AAA Compliance:** Automated contrast verification (≥ 7:1 in both Light and Dark modes), 44×44px target sizes, 3px high-visibility focus rings, skip-to-main-content links, ARIA live regions, roving tablist keyboard navigation, keyboard-operable split-pane resizer, `prefers-reduced-motion`, and `forced-colors` support.
 - **UTC Storage & Per-User Timezones:** All timestamps are stored strictly in UTC alongside immutable actor-local snapshots; every user can inherit system regional defaults or configure personal country, timezone, locale, date/time format, and currency overrides.
-- **Built-In Offline User Manual (`/manual`):** Full 6-chapter + Appendix A accountancy & software guide accessible offline from Entry's `?` help button.
+- **Built-In Offline User Manual (`/manual`):** Full 6-chapter + Appendix A accountancy & software guide accessible offline from Entry's `?` help button (including the Sign-In screen).
+- **Per-System Organisation Branding:** Upload a custom organisation logo (PNG/JPEG/WebP/GIF, magic-byte validated) per bookkeeping system in **Settings → System** to replace the default Entry mark (`⇄`) in the top header and Sign-In screen.

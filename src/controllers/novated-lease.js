@@ -28,7 +28,7 @@ export function createNovatedLeaseRouter(deps) {
   router.post(
     '/novated-leases/accounts',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const account = novatedLease.createPackagingAccount(active.id, req.body ?? {});
@@ -50,7 +50,7 @@ export function createNovatedLeaseRouter(deps) {
   router.delete(
     '/novated-leases/accounts/:id',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.deletePackagingAccount(active.id, req.params.id);
@@ -61,7 +61,7 @@ export function createNovatedLeaseRouter(deps) {
   router.post(
     '/novated-leases/accounts/:id/vehicles',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.createLease(active.id, req.params.id, req.body ?? {});
@@ -72,7 +72,7 @@ export function createNovatedLeaseRouter(deps) {
   router.patch(
     '/novated-leases/accounts/:id/vehicles/:leaseId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.updateLease(active.id, req.params.id, req.params.leaseId, req.body ?? {});
@@ -83,7 +83,7 @@ export function createNovatedLeaseRouter(deps) {
   router.post(
     '/novated-leases/accounts/:id/vehicles/:leaseId/settlement',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.recordTerminationSettlement(
@@ -107,7 +107,7 @@ export function createNovatedLeaseRouter(deps) {
   router.delete(
     '/novated-leases/accounts/:id/vehicles/:leaseId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.deleteLease(active.id, req.params.id, req.params.leaseId);
@@ -118,7 +118,7 @@ export function createNovatedLeaseRouter(deps) {
   router.post(
     '/novated-leases/accounts/:id/schedules',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.addScheduleItem(active.id, req.params.id, req.body ?? {});
@@ -139,7 +139,7 @@ export function createNovatedLeaseRouter(deps) {
   router.delete(
     '/novated-leases/accounts/:id/schedules/:scheduleId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.deleteScheduleItem(active.id, req.params.id, req.params.scheduleId);
@@ -150,7 +150,7 @@ export function createNovatedLeaseRouter(deps) {
   router.post(
     '/novated-leases/accounts/:id/events',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.addEvent(active.id, req.params.id, req.body ?? {});
@@ -161,7 +161,7 @@ export function createNovatedLeaseRouter(deps) {
   router.delete(
     '/novated-leases/accounts/:id/events/:eventId',
     requireAuth,
-    requirePermission('transactions.create'),
+    requirePermission('novated_leases.manage'),
     (req, res) => {
       const active = ledger.resolveLedger(getLedgerId(req));
       const result = novatedLease.deleteEvent(active.id, req.params.id, req.params.eventId);

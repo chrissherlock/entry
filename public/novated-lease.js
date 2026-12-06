@@ -156,7 +156,7 @@ export function initNovatedLeaseUI({ getState, api, ledgerUrl, hasPerm, showToas
           `<option value="${a.id}" ${Number(a.id) === Number(activeAccountId) ? 'selected' : ''}>${escapeHtml(a.employeeName)} — ${escapeHtml(a.providerName)} (${escapeHtml(a.payFrequency)})</option>`
       )
       .join('');
-    els.deleteAccountBtn?.classList.toggle('hidden', !hasPerm('transactions.create'));
+    els.deleteAccountBtn?.classList.toggle('hidden', !hasPerm('novated_leases.manage'));
     els.emptyState?.classList.add('hidden');
     els.workspace?.classList.remove('hidden');
   }

@@ -171,7 +171,7 @@ export function initLoanAuditUI({ getState, api, ledgerUrl, hasPerm, showToast, 
           `<option value="${f.id}" ${Number(f.id) === Number(activeFacilityId) ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.loanAccountCode || '')} ${escapeHtml(f.loanAccountName || '')})</option>`
       )
       .join('');
-    els.deleteFacilityBtn?.classList.toggle('hidden', !hasPerm('transactions.create'));
+    els.deleteFacilityBtn?.classList.toggle('hidden', !hasPerm('loan_audit.manage'));
     els.emptyState?.classList.add('hidden');
     els.workspace?.classList.remove('hidden');
   }

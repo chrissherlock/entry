@@ -32,7 +32,7 @@ Requests to `/api/v1/` pass through the middleware stack in strict order:
 3. **Sliding-Window Rate Limiting (`src/middleware/rate-limit.js`):** Enforces tiered limits for authentication routes, `/api/v1` reads, and `/api/v1` writes, emitting `RateLimit-*` and `Retry-After` headers.
 4. **Authentication & Context Resolution:** Accepts either an HTTP-only session cookie (with `X-Requested-With` CSRF protection) or an `Authorization: Bearer <token>` service token verified with `crypto.timingSafeEqual`.
 5. **Idempotency (`src/middleware/idempotency.js`):** Implements `draft-ietf-httpapi-idempotency-key-header` for mutating requests. Replays identical `(actor, method, path, key, bodyHash)` requests with `Idempotent-Replayed: true`, rejects payload mismatches with `422`, rejects malformed/overlong keys with `400`, and never caches `5xx` responses.
-6. **Domain Routers (`src/controllers/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `accounts`, `budgets`, `periods`, `reconciliations`, `tax`, `tokens`, `auth`, etc.).
+6. **Domain Routers (`src/controllers/index.js`):** Dispatches to domain-specific Express routers (`ledger`, `reports`, `budgets`, `periods`, `reconciliations`, `assets`, `payables`, `receivables`, `approvals`, `inventory`, `payroll`, `tax`, `fx`, `loan-audit`, `novated-lease`, `tokens`, `settings`, `catalog`, `tutorials`, `auth`).
 
 ## 4. API-First Response Contract
 
@@ -51,5 +51,5 @@ Requests to `/api/v1/` pass through the middleware stack in strict order:
 ## 6. Frontend Architecture (`public/`)
 
 * **`public/api-client.js`:** Wraps `window.fetch` to attach CSRF headers (`X-Requested-With`), `X-Entry-Include: state` for UI mutations, and automatic `Idempotency-Key` headers.
-* **`public/app.js`:** Coordinates global UI state via `applyStateFromResponse(data)` (`data?.state ?? data`) and delegates domain workflows to modular controllers (`budgets.js`, `reconcile.js`, `recurring.js`, `tax.js`, `tokens-ui.js`, `settings.js`, etc.).
+* **`public/app.js`:** Coordinates global UI state via `applyStateFromResponse(data)` (`data?.state ?? data`) and delegates domain workflows to modular controllers (`budgets.js`, `reconcile.js`, `recurring.js`, `assets.js`, `payables.js`, `receivables.js`, `enterprise.js`, `tax.js`, `loan-audit.js`, `novated-lease.js`, `tokens-ui.js`, `settings.js`, etc.).
 * **Accessibility:** UI components maintain WCAG 2.2 Level AAA contrast (`>= 7:1` in Light and Dark themes), `44px` minimum interactive targets, keyboard navigation, and skip links.
