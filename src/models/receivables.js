@@ -1,5 +1,10 @@
 import { normalizeUtcTimestamp, utcNowIso } from './db.js';
-import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
+import { LedgerError, validateDate } from './ledger.js';
+import {
+  findActiveAccount,
+  formatCentsToDecimal,
+  parsePositiveCents,
+} from './accounting-helpers.js';
 import { actorHasPermission } from './permissions.js';
 
 const PAYMENT_METHODS = ['bank_transfer', 'check', 'card', 'cash', 'other'];
@@ -24,51 +29,14 @@ function diffDaysYmd(laterYmd, earlierYmd) {
   return Math.floor((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y2, m2 - 1, d2)) / 86400000);
 }
 
-function parsePositiveCents(value, label) {
-  const cents =
-    typeof value === 'number' && Number.isInteger(value)
-      ? value
-      : parseAmountToCents(value);
-  if (!Number.isInteger(cents) || cents <= 0) {
-    throw new LedgerError(`${label} must be greater than zero.`, 400);
-  }
-  return cents;
-}
-
-function formatCentsToDecimal(cents) {
-  return (cents / 100).toFixed(2);
-}
-
 export function createReceivables(db, ledger, payables) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);
   }
 
-  function findAccount(ledgerId, accountId, label) {
-    const id = Number(accountId);
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new LedgerError(`Select a valid ${label}.`, 400);
-    }
-    const acc = db
-      .prepare(`
-        SELECT id, code, name, type, subtype, is_contra AS isContra,
-               cash_flow_bucket AS cashFlowBucket, is_system AS isSystem, is_active AS isActive
-        FROM accounts
-        WHERE id = ? AND ledger_id = ?
-      `)
-      .get(id, ledgerId);
-    if (!acc || acc.isSystem) {
-      throw new LedgerError(`Selected ${label} does not exist in this system.`, 400);
-    }
-    if (!acc.isActive) {
-      throw new LedgerError(`Selected ${label} "${acc.code} ${acc.name}" is archived.`, 400);
-    }
-    return acc;
-  }
-
   function resolveDefaultArAccount(ledgerId, requestedAccountId = null) {
     if (requestedAccountId !== null && requestedAccountId !== undefined && requestedAccountId !== '') {
-      const acc = findAccount(ledgerId, requestedAccountId, 'Accounts Receivable Account');
+      const acc = findActiveAccount(db, ledgerId, requestedAccountId, 'Accounts Receivable Account');
       if (acc.type !== 'asset') {
         throw new LedgerError('Accounts Receivable Account must be an Asset account.', 400);
       }
@@ -230,7 +198,7 @@ export function createReceivables(db, ledger, payables) {
     let totalCents = 0;
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i] || {};
-      const acc = findAccount(activeLedger.id, l.accountId, `Line ${i + 1} Revenue Account`);
+      const acc = findActiveAccount(db, activeLedger.id, l.accountId, `Line ${i + 1} Revenue Account`);
       if (acc.type !== 'income' && acc.type !== 'liability') {
         throw new LedgerError(
           `Line ${i + 1}: Invoice account must be an Income/Revenue or Deferred Revenue Liability account.`,
@@ -447,7 +415,7 @@ export function createReceivables(db, ledger, payables) {
 
     const activeLedger = resolveActiveLedger(ledgerId);
     const validPayDate = validateDate(paymentDate).slice(0, 10);
-    const depAcc = findAccount(activeLedger.id, depositAccountId, 'Deposit (Cash/Bank) Account');
+    const depAcc = findActiveAccount(db, activeLedger.id, depositAccountId, 'Deposit (Cash/Bank) Account');
     if (depAcc.type !== 'asset') {
       throw new LedgerError('Deposit Account must be a Cash/Bank Asset account.', 400);
     }
@@ -658,7 +626,7 @@ export function createReceivables(db, ledger, payables) {
       amountCents !== undefined ? amountCents : amount,
       'Credit memo amount'
     );
-    const returnsAcc = findAccount(
+    const returnsAcc = findActiveAccount(db, 
       activeLedger.id,
       returnsAccountId,
       'Sales Returns & Allowances / Revenue Account'
@@ -983,11 +951,11 @@ export function createReceivables(db, ledger, payables) {
     const asOfYmd = entryDate ? validateDate(entryDate).slice(0, 10) : utcNowIso().slice(0, 10);
     const asOfIsoEnd = `${asOfYmd}T23:59:59.999Z`;
 
-    const expAcc = findAccount(activeLedger.id, badDebtExpenseAccountId, 'Bad Debt Expense Account');
+    const expAcc = findActiveAccount(db, activeLedger.id, badDebtExpenseAccountId, 'Bad Debt Expense Account');
     if (expAcc.type !== 'expense') {
       throw new LedgerError('Bad Debt Expense Account must be an Expense account.', 400);
     }
-    const allowAcc = findAccount(
+    const allowAcc = findActiveAccount(db, 
       activeLedger.id,
       allowanceAccountId,
       'Allowance for Doubtful Accounts'

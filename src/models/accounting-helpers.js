@@ -39,7 +39,8 @@ export function findActiveAccount(db, ledgerId, accountId, label) {
   }
   const acc = db
     .prepare(`
-      SELECT id, code, name, type, subtype, is_system AS isSystem, is_active AS isActive
+      SELECT id, code, name, type, subtype, is_contra AS isContra,
+             cash_flow_bucket AS cashFlowBucket, is_system AS isSystem, is_active AS isActive
       FROM accounts
       WHERE id = ? AND ledger_id = ?
     `)

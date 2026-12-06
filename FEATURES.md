@@ -86,10 +86,10 @@
   - **From Existing PROD:** Automatically creates linked **DEV** and **TEST** sandboxes from Production (De-Identified or Structure-Only) with a shared sandbox password.
   - **New from Scratch:** Spins up fresh **DEV**, **TEST**, and **PROD** databases linked into a single governed pipeline.
   - **Link Existing:** Connects standalone databases into a pipeline.
-- **PII De-Identified Cloning (`src/deidentify.js`):**
+- **PII De-Identified Cloning (`src/models/deidentify.js`):**
   - Deterministically pseudonymises Contacts (`Vendor 001` / `Customer 001`), Payroll Employees (`Employee 001`), and Users (`Sandbox User 001`), wipes active sessions, resets credentials to a sandbox password, redacts emails/phones/names in free text, and strips all binary receipt/PDF attachments — while preserving **100% of double-entry balance invariants**.
   - Also supports **Structure-Only Cloning** (configuration only, zero transactions).
-- **Signed Change Packages & Staged Governance (`src/change-packages.js`):**
+- **Signed Change Packages & Staged Governance (`src/models/change-packages.js`):**
   - Snapshots portable configuration only (Chart of Accounts, Tax Settings & Codes, Roles, Regional Settings, Departments, Recurring Templates) — **never overwrites Production transactions**.
   - Fingerprinted with canonical **SHA-256** and **HMAC-SHA256** signatures; exportable/importable as `.entrypkg.json` with tamper rejection.
   - **3-Step Progress Tracker (`1. DEV ✓ → 2. Verified in TEST ✓ → 3. Live in PROD ✓`):** Enforces **Dry-Run Diff Preview**, **automatic pre-promotion `.zip` backups**, and mandatory **TEST Verification Sign-Off** before Production promotion unlocks.

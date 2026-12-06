@@ -8,7 +8,7 @@ Entry is an API-first, double-entry bookkeeping and accounting application built
 |---|---|---|
 | **HTTP & Middleware** | Proxy hygiene, security headers, rate limiting, auth/token resolution, idempotency | `src/app.js`, `src/middleware/` |
 | **Domain Routers** | RESTful `/api/v1/` endpoints grouped by accounting domain | `src/controllers/*.js` |
-| **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/models/ledger.js`, `src/models/auth.js`, `src/rbac.js`, `src/tokens.js` |
+| **Core Accounting & Auth** | Double-entry ledger engine, RBAC, dual-duty SoD, service tokens, audit trail | `src/models/ledger.js`, `src/models/auth.js`, `src/models/permissions.js`, `src/controllers/tokens.js` |
 | **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/models/db.js`, `src/models/catalog.js` |
 | **Frontend UI** | Accessible (WCAG 2.2 AAA) SPA, API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |
 | **Tests** | Native `node:test` integration, accounting invariant, and hardening suites | `test/*.test.js` |

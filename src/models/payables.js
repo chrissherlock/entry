@@ -1,5 +1,10 @@
 import { normalizeUtcTimestamp, utcNowIso } from './db.js';
-import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
+import { LedgerError, validateDate } from './ledger.js';
+import {
+  findActiveAccount,
+  formatCentsToDecimal,
+  parsePositiveCents,
+} from './accounting-helpers.js';
 import { actorHasPermission } from './permissions.js';
 
 export const CONTACT_TYPES = ['vendor', 'customer', 'both'];
@@ -19,50 +24,14 @@ function diffDaysYmd(laterYmd, earlierYmd) {
   return Math.floor((t1 - t2) / 86400000);
 }
 
-function parsePositiveCents(value, label) {
-  const cents =
-    typeof value === 'number' && Number.isInteger(value)
-      ? value
-      : parseAmountToCents(value);
-  if (!Number.isInteger(cents) || cents <= 0) {
-    throw new LedgerError(`${label} must be greater than zero.`, 400);
-  }
-  return cents;
-}
-
-function formatCentsToDecimal(cents) {
-  return (cents / 100).toFixed(2);
-}
-
 export function createPayables(db, ledger) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);
   }
 
-  function findAccount(ledgerId, accountId, label) {
-    const id = Number(accountId);
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new LedgerError(`Select a valid ${label}.`, 400);
-    }
-    const acc = db
-      .prepare(`
-        SELECT id, code, name, type, subtype, is_system AS isSystem, is_active AS isActive
-        FROM accounts
-        WHERE id = ? AND ledger_id = ?
-      `)
-      .get(id, ledgerId);
-    if (!acc || acc.isSystem) {
-      throw new LedgerError(`Selected ${label} does not exist in this system.`, 400);
-    }
-    if (!acc.isActive) {
-      throw new LedgerError(`Selected ${label} "${acc.code} ${acc.name}" is archived.`, 400);
-    }
-    return acc;
-  }
-
   function resolveDefaultApAccount(ledgerId, requestedAccountId = null) {
     if (requestedAccountId !== null && requestedAccountId !== undefined && requestedAccountId !== '') {
-      const acc = findAccount(ledgerId, requestedAccountId, 'Accounts Payable Account');
+      const acc = findActiveAccount(db, ledgerId, requestedAccountId, 'Accounts Payable Account');
       if (acc.type !== 'liability') {
         throw new LedgerError('Accounts Payable Account must be a Liability account.', 400);
       }
@@ -323,7 +292,7 @@ export function createPayables(db, ledger) {
     let totalCents = 0;
     for (let i = 0; i < rawLines.length; i++) {
       const l = rawLines[i] || {};
-      const acc = findAccount(ledgerId, l.accountId, `Line ${i + 1} Account`);
+      const acc = findActiveAccount(db, ledgerId, l.accountId, `Line ${i + 1} Account`);
       if (acc.type !== 'expense' && acc.type !== 'asset') {
         throw new LedgerError(`Line ${i + 1}: Bill/PO account must be an Expense or Asset account.`, 400);
       }
@@ -793,7 +762,7 @@ export function createPayables(db, ledger) {
 
     const activeLedger = resolveActiveLedger(ledgerId);
     const validPayDate = validateDate(paymentDate).slice(0, 10);
-    const payAcc = findAccount(activeLedger.id, paymentAccountId, 'Payment (Cash/Bank) Account');
+    const payAcc = findActiveAccount(db, activeLedger.id, paymentAccountId, 'Payment (Cash/Bank) Account');
     if (payAcc.type !== 'asset' && payAcc.type !== 'liability') {
       throw new LedgerError('Payment Account must be a Cash/Bank Asset or Credit Card Liability account.', 400);
     }
