@@ -891,10 +891,17 @@ select:disabled {
 
 .user-menu {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding-left: 10px;
   border-left: 1px solid var(--border);
+}
+
+.user-menu > .btn,
+.user-menu > .icon-btn,
+.user-menu .user-profile-link {
+  height: 44px;
+  box-sizing: border-box;
 }
 
 .user-name {
