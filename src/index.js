@@ -1,3 +1,11 @@
+/**
+ * Process entrypoint for the Entry bookkeeping server.
+ *
+ * Validates startup environment configuration, opens or migrates the SQLite
+ * catalog at `DATA_DIR`, starts the HTTP listener, and binds `SIGINT`/`SIGTERM`
+ * to graceful shutdown.
+ */
+
 import path from 'node:path';
 import { DEFAULT_DATA_DIR } from './models/catalog.js';
 import { openOrMigrateCatalog } from './models/migrate-to-catalog.js';

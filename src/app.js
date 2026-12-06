@@ -1,3 +1,13 @@
+/**
+ * Express application factory (`createApp`) supporting both single-SQLite-DB
+ * and multi-database catalog modes.
+ *
+ * Wires the HTTP security pipeline (proxy trust, security headers, `/readyz`,
+ * CSRF/origin checks, rate limits, auth lockout, and idempotency), scopes
+ * per-request domain models via `AsyncLocalStorage` proxies, and mounts the
+ * versioned `/api/v1` controller router and static assets.
+ */
+
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -480,27 +490,11 @@ export function createApp(dbOrCatalog, options = {}) {
     };
   }
 
-  /* ---------------- Auth Routes (Public) ---------------- */
-
-  /* ---------------- Catalog Administration Routes (Catalog Admins Only) ---------------- */
-
-  // Catalog Admin helper to provision (or unarchive) the dedicated Mazo Resells Tutorial DB
-  // Never silently switches the active session — the user explicitly signs out of Catalog Admin
-  // and signs into the new tutorial system with the System Admin credentials they chose.
-
-  /* ---------------- System Settings, Users, Roles & Audit Routes (RBAC Protected) ---------------- */
-
-  /* ---------------- Protected Ledger Routes (RBAC Protected) ---------------- */
-
-  /* ---------------- Receipt Image / PDF Attachments (RBAC Protected) ---------------- */
-
   const rawAttachmentParser = express.raw({
     type: ['image/*', 'application/pdf', 'application/octet-stream'],
     limit: '10mb',
   });
   const jsonAttachmentParser = express.json({ limit: '15mb' });
-
-  /* ---------------- Receipt OCR & Auto-Itemization Routes ---------------- */
 
   async function runReceiptOcrForLedger({ buffer, ledgerId, user }) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
@@ -546,33 +540,7 @@ export function createApp(dbOrCatalog, options = {}) {
     };
   }
 
-  /* ---------------- Financial Statements & Reporting Routes (Phase 2) ---------------- */
-
-  /* ---------------- Budgeting Routes (Phase 4) ---------------- */
-
-  /* ---------------- Adjusting Entries, Auto-Reversals & Recurring Templates (Phase 5) ---------------- */
-
-  /* ---------------- Bank & Credit Card Reconciliation Routes (Phase 3) ---------------- */
-
   const statementJsonParser = express.json({ limit: '5mb' });
-
-  /* ---------------- Period Locking & Year-End Close Routes (RBAC Protected) ---------------- */
-
-  /* ---------------- Monthly Fiscal Periods & Closing Checklist (Phase 6) ---------------- */
-
-  /* ---------------- Fixed Assets, Depreciation & Amortization Schedules (Phase 7) ---------------- */
-
-  /* ---------------- Contacts & Accounts Payable (AP) Sub-Ledger (Phase 8) ---------------- */
-
-  /* ---------------- Accounts Receivable (AR) Sub-Ledger & Statements (Phase 9) ---------------- */
-
-  /* ---------------- Enterprise Controls, 4-Eyes Approvals, Inventory & Payroll (Phase 10) ---------------- */
-
-  /* ---------------- International Tax & GST/VAT/BAS Routes ---------------- */
-
-  /* ---------------- Interactive Tutorial Routes (DSL-Driven) ---------------- */
-
-  // Dynamic :tutorialId alias (supports /api/tutorial/mazo/* and any tutorials/*.tutorial id)
 
   const apiV1Deps = {
     express,

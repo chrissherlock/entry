@@ -1,3 +1,12 @@
+/**
+ * Process lifecycle and operational resilience utilities shared by `index.js`
+ * and `app.js`.
+ *
+ * Provides startup environment validation, recursive sensitive-field redaction
+ * for logging, `/readyz` SQLite/catalog readiness probes, and idempotent HTTP
+ * and database graceful shutdown.
+ */
+
 const SENSITIVE_KEY_RE =
   /(pass(word|phrase)?|secret|token|cookie|authorization|api[_-]?key|hmac|private[_-]?key)/i;
 
