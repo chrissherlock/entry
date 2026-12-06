@@ -23,10 +23,9 @@
     if (!banner) {
       banner = document.createElement('div');
       banner.id = 'entry-global-error-banner';
+      banner.className = 'entry-global-error-banner hidden';
       banner.setAttribute('role', 'alert');
       banner.setAttribute('aria-live', 'assertive');
-      banner.style.cssText =
-        'position:fixed;bottom:16px;right:16px;z-index:99999;max-width:460px;background:#7f1d1d;color:#fef2f2;border:1px solid #ef4444;border-radius:10px;padding:12px 14px;box-shadow:0 10px 25px rgba(0,0,0,0.3);font-family:system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.4;display:none;';
       document.body.appendChild(banner);
     }
     return banner;
@@ -38,7 +37,7 @@
     banner.textContent = '';
 
     const titleRow = document.createElement('div');
-    titleRow.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:10px;';
+    titleRow.className = 'entry-error-banner-row';
 
     const textWrap = document.createElement('div');
     const strong = document.createElement('strong');
@@ -46,13 +45,13 @@
     textWrap.appendChild(strong);
 
     const msgEl = document.createElement('div');
-    msgEl.style.marginTop = '4px';
+    msgEl.className = 'entry-error-banner-msg';
     msgEl.textContent = message || 'An unexpected error occurred.';
     textWrap.appendChild(msgEl);
 
     if (requestId || code) {
       const metaEl = document.createElement('div');
-      metaEl.style.cssText = 'margin-top:4px;font-size:11px;opacity:0.9;font-family:ui-monospace,SFMono-Regular,monospace;';
+      metaEl.className = 'entry-error-banner-meta';
       const parts = [];
       if (code) parts.push(`Code: ${code}`);
       if (requestId) parts.push(`Request ID: ${requestId}`);
@@ -63,23 +62,21 @@
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
+    closeBtn.className = 'entry-error-banner-close';
     closeBtn.textContent = '×';
     closeBtn.setAttribute('aria-label', 'Dismiss error');
-    closeBtn.style.cssText =
-      'background:transparent;border:none;color:#fef2f2;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;';
     closeBtn.addEventListener('click', () => {
-      banner.style.display = 'none';
+      banner.classList.add('hidden');
     });
     titleRow.appendChild(closeBtn);
     banner.appendChild(titleRow);
 
     const actions = document.createElement('div');
-    actions.style.cssText = 'margin-top:8px;display:flex;gap:8px;';
+    actions.className = 'entry-error-banner-actions';
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
+    copyBtn.className = 'entry-error-banner-copy';
     copyBtn.textContent = 'Copy Error Details';
-    copyBtn.style.cssText =
-      'background:#991b1b;color:#fff;border:1px solid #fca5a5;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;';
     copyBtn.addEventListener('click', async () => {
       const details = JSON.stringify(
         {
@@ -105,7 +102,7 @@
     });
     actions.appendChild(copyBtn);
     banner.appendChild(actions);
-    banner.style.display = 'block';
+    banner.classList.remove('hidden');
   }
   window.entryShowErrorBanner = showErrorBanner;
 

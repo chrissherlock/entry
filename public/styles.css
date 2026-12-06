@@ -4966,3 +4966,62 @@ p,
   background: rgba(148, 163, 184, 0.18);
   color: var(--text);
 }
+
+/* Global API Error Banner (#7 / #12 — externalized from api-client.js) */
+.entry-global-error-banner {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 99999;
+  max-width: 460px;
+  background: #7f1d1d;
+  color: #fef2f2;
+  border: 1px solid #ef4444;
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.entry-global-error-banner.hidden {
+  display: none;
+}
+.entry-error-banner-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.entry-error-banner-msg {
+  margin-top: 4px;
+}
+.entry-error-banner-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.9;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.entry-error-banner-close {
+  background: transparent;
+  border: none;
+  color: #fef2f2;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.entry-error-banner-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+.entry-error-banner-copy {
+  background: #991b1b;
+  color: #fff;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
