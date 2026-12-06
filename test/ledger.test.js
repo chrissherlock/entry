@@ -21,7 +21,9 @@ import { createPeriods } from '../src/models/periods.js';
 import { createAssets } from '../src/models/assets.js';
 import { createPayables } from '../src/models/payables.js';
 import { createReceivables } from '../src/models/receivables.js';
-import { createEnterprise, detectSodWarnings } from '../src/models/enterprise.js';
+import { createApprovals, detectSodWarnings } from '../src/models/approvals.js';
+import { createInventory } from '../src/models/inventory.js';
+import { createPayroll } from '../src/models/payroll.js';
 import { calculateTaxBreakdown, createTaxEngine } from '../src/models/tax.js';
 import { createTutorial } from '../src/models/tutorial.js';
 import {
@@ -4702,7 +4704,9 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   const auth = createAuth(db);
   const payables = createPayables(db, ledger);
   const receivables = createReceivables(db, ledger, payables);
-  const enterprise = createEnterprise(db, ledger, payables, receivables);
+  const approvals = createApprovals(db, ledger, payables, receivables);
+  const inventory = createInventory(db, ledger);
+  const payroll = createPayroll(db, ledger);
   const admin = auth.listUsers().find((u) => u.role === 'admin');
   const controller = auth.createUser({
     username: 'p10ctrl',
@@ -4730,7 +4734,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   assert.ok(detectSodWarnings(['cash.receive', 'bank.reconcile']).length >= 1);
 
   // Per-ledger enterprise controls toggle
-  const cfg = enterprise.updateControlsConfig(
+  const cfg = approvals.updateControlsConfig(
     active.id,
     {
       approvalEnabled: true,
@@ -4749,7 +4753,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   const generalExp = ledger.listAccounts(active.id).find((a) => a.code === '5000');
 
   // 4-Eyes Approval: admin submits -> admin CANNOT self-approve -> controller CAN approve
-  const req = enterprise.submitApprovalRequest(
+  const req = approvals.submitApprovalRequest(
     {
       entityType: 'journal_entry',
       amountCents: 75000,
@@ -4770,7 +4774,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
 
   // Self-approval blocked (403)
   assert.throws(
-    () => enterprise.approveRequest(req.id, active.id, admin),
+    () => approvals.approveRequest(req.id, active.id, admin),
     (err) => err instanceof LedgerError && err.status === 403
   );
 
@@ -4782,7 +4786,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   });
 
   // Second authorized user (controller) approves -> entry posts to GL!
-  const approved = enterprise.approveRequest(req.id, active.id, controller);
+  const approved = approvals.approveRequest(req.id, active.id, controller);
   assert.equal(approved.request.status, 'posted');
   assert.equal(approved.request.approvedByUserId, controller.id);
   assert.ok(approved.postedEntry.id > 0);
@@ -4802,7 +4806,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   );
 
   // FIFO: Buy 10 @ $10, Buy 10 @ $20, Sell 12 -> COGS = 10*$10 + 2*$20 = $140
-  const fifoItem = enterprise.createInventoryItem(
+  const fifoItem = inventory.createInventoryItem(
     {
       sku: 'FIFO-01',
       name: 'Espresso Machine',
@@ -4814,19 +4818,19 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     active.id,
     admin
   );
-  enterprise.recordInventoryPurchase(
+  inventory.recordInventoryPurchase(
     fifoItem.id,
     { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
     active.id,
     admin
   );
-  enterprise.recordInventoryPurchase(
+  inventory.recordInventoryPurchase(
     fifoItem.id,
     { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
     active.id,
     admin
   );
-  const fifoSale = enterprise.recordInventorySale(
+  const fifoSale = inventory.recordInventorySale(
     fifoItem.id,
     { movementDate: '2026-06-04', quantity: 12 },
     active.id,
@@ -4837,7 +4841,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   assert.equal(fifoSale.item.totalValueCents, 16000); // 8 * $20 = $160.00
 
   // Weighted Average: Buy 10 @ $10, Buy 10 @ $20 (avg $15), Sell 4 ($60 COGS), Count 14 (-2 shrinkage = $30)
-  const avgItem = enterprise.createInventoryItem(
+  const avgItem = inventory.createInventoryItem(
     {
       sku: 'AVG-01',
       name: 'Coffee Beans 1kg',
@@ -4849,26 +4853,26 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     active.id,
     admin
   );
-  enterprise.recordInventoryPurchase(
+  inventory.recordInventoryPurchase(
     avgItem.id,
     { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
     active.id,
     admin
   );
-  enterprise.recordInventoryPurchase(
+  inventory.recordInventoryPurchase(
     avgItem.id,
     { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
     active.id,
     admin
   );
-  const avgSale = enterprise.recordInventorySale(
+  const avgSale = inventory.recordInventorySale(
     avgItem.id,
     { movementDate: '2026-06-04', quantity: 4 },
     active.id,
     admin
   );
   assert.equal(avgSale.cogsCents, 6000); // 4 * $15 = $60.00
-  const countAdj = enterprise.recordPhysicalCount(
+  const countAdj = inventory.recordPhysicalCount(
     avgItem.id,
     { movementDate: '2026-06-30', countedQuantity: 14 },
     active.id,
@@ -4903,7 +4907,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     'John Smith, 3000.00, 150.00, 600.00, 330.00',
   ].join('\n');
 
-  const prRes = enterprise.createPayrollRun(
+  const prRes = payroll.createPayrollRun(
     {
       payPeriodStart: '2026-06-01',
       payPeriodEnd: '2026-06-14',
@@ -4946,12 +4950,12 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
 
   // Bookkeeper cannot view or post payroll (403), while Owner and Controller can
   assert.throws(
-    () => enterprise.listPayrollRuns(active.id, bookkeeper),
+    () => payroll.listPayrollRuns(active.id, bookkeeper),
     (err) => err instanceof LedgerError && err.status === 403
   );
   assert.throws(
     () =>
-      enterprise.createPayrollRun(
+      payroll.createPayrollRun(
         {
           payPeriodStart: '2026-06-15',
           payPeriodEnd: '2026-06-28',
@@ -4965,8 +4969,8 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
       ),
     (err) => err instanceof LedgerError && err.status === 403
   );
-  assert.equal(enterprise.listPayrollRuns(active.id, owner).length, 1);
-  assert.equal(enterprise.listPayrollRuns(active.id, controller).length, 1);
+  assert.equal(payroll.listPayrollRuns(active.id, owner).length, 1);
+  assert.equal(payroll.listPayrollRuns(active.id, controller).length, 1);
 
   db.close();
 });

@@ -111,7 +111,9 @@ export function createApp(dbOrCatalog, options = {}) {
   const assets = makeCtxProxy('assets');
   const payables = makeCtxProxy('payables');
   const receivables = makeCtxProxy('receivables');
-  const enterprise = makeCtxProxy('enterprise');
+  const approvals = makeCtxProxy('approvals');
+  const inventory = makeCtxProxy('inventory');
+  const payroll = makeCtxProxy('payroll');
   const tax = makeCtxProxy('tax');
   const auth = makeCtxProxy('auth');
   const audit = makeCtxProxy('audit');
@@ -554,7 +556,9 @@ export function createApp(dbOrCatalog, options = {}) {
     assets,
     payables,
     receivables,
-    enterprise,
+    approvals,
+    inventory,
+    payroll,
     tax,
     auth,
     audit,

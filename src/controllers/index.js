@@ -10,7 +10,9 @@ import { createPeriodsRouter } from './periods.js';
 import { createAssetsRouter } from './assets.js';
 import { createPayablesRouter } from './payables.js';
 import { createReceivablesRouter } from './receivables.js';
-import { createEnterpriseRouter } from './enterprise.js';
+import { createApprovalsRouter } from './approvals.js';
+import { createInventoryRouter } from './inventory.js';
+import { createPayrollRouter } from './payroll.js';
 import { createTaxRouter } from './tax.js';
 import { createTutorialsRouter } from './tutorials.js';
 
@@ -33,7 +35,9 @@ export function createApiV1Router(deps) {
   router.use(createAssetsRouter(deps));
   router.use(createPayablesRouter(deps));
   router.use(createReceivablesRouter(deps));
-  router.use(createEnterpriseRouter(deps));
+  router.use(createApprovalsRouter(deps));
+  router.use(createInventoryRouter(deps));
+  router.use(createPayrollRouter(deps));
   router.use(createTaxRouter(deps));
   router.use(createTutorialsRouter(deps));
 

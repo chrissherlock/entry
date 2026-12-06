@@ -38,7 +38,9 @@ import { createPeriods } from './periods.js';
 import { createAssets } from './assets.js';
 import { createPayables } from './payables.js';
 import { createReceivables } from './receivables.js';
-import { createEnterprise } from './enterprise.js';
+import { createApprovals } from './approvals.js';
+import { createInventory } from './inventory.js';
+import { createPayroll } from './payroll.js';
 import { createTaxEngine } from './tax.js';
 import { createTutorial } from './tutorial.js';
 import { deidentifySystemDatabase } from './deidentify.js';
@@ -308,7 +310,9 @@ export function buildSystemContext(db) {
   const assets = createAssets(db, ledger);
   const payables = createPayables(db, ledger);
   const receivables = createReceivables(db, ledger, payables);
-  const enterprise = createEnterprise(db, ledger, payables, receivables);
+  const approvals = createApprovals(db, ledger, payables, receivables);
+  const inventory = createInventory(db, ledger);
+  const payroll = createPayroll(db, ledger);
   const tax = createTaxEngine(db, ledger);
   const auth = createAuth(db);
   const audit = createAuditLog(db);
@@ -324,7 +328,9 @@ export function buildSystemContext(db) {
     assets,
     payables,
     receivables,
-    enterprise,
+    approvals,
+    inventory,
+    payroll,
     tax,
     auth,
     audit,
