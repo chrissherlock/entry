@@ -1,0 +1,29 @@
+# Supported Tax Jurisdictions, Presets & Test Vectors (`#15`)
+
+## 1. Supported Jurisdictions & Verification Status
+
+| Jurisdiction | Tax System | Default Presets | Status | Authoritative Guidance Reference |
+|---|---|---|---|---|
+| **Australia (`AU`)** | GST / BAS | `GST` (10%), `FRE` (0% GST-Free), `INP` (0% Input-Taxed), `EXP` (0% Export), `CAP` (10% Capital) | **Verified** | ATO *GST and BAS reporting* (1/11th inclusive GST extraction; G1, 1A, 1B summary boxes) |
+| **United Kingdom (`UK`)** | VAT | `STD` (20% Standard), `RED` (5% Reduced), `ZERO` (0% Zero-Rated), `EXEMPT` (0% Exempt) | **Verified** | HMRC *VAT Notice 700* (VAT fraction 1/6th for 20% inclusive; 1/21st for 5% inclusive) |
+| **United States (`US`)** | State/Local Sales Tax | Configurable exclusive rates (e.g., `SALES` 8.25%, `EXEMPT` 0%) | **Verified (single-rate per code)** | State sales tax exclusive calculation on net taxable sales |
+| **Custom / Other** | User-Defined Tax Codes | User-configured `rateBps` (0–10000), inclusive or exclusive, recoverable/non-recoverable | **Configurable (unverified for statutory filing)** | Operator-configured |
+
+### Explicit Scope Limits
+- Entry computes line-level indirect taxes in **integer cents** using standard half-up rounding (`Math.round`).
+- Multi-jurisdiction US nexus lookups (state + county + city district auto-determination by postal code) and direct electronic filing (ATO SBR, HMRC MTD API) are **not** included.
+- **Effective-Date Immutability:** Updating a tax code's rate (`updateTaxCode`) applies to *future* transactions only; historical posted journal lines retain the exact tax amount and tax code recorded on their original transaction date.
+
+---
+
+## 2. Dated Test Vectors (`test/tax-presets-vectors.test.js`)
+
+| Vector | Jurisdiction | Effective Date | Inputs | Expected Net | Expected Tax | Expected Gross |
+|---|---|---|---|---|---|---|
+| `AU-01` | AU GST (`GST` 10% inclusive) | `2026-07-15` | Sale `$110.00` inclusive | `$100.00` | `$10.00` (1A) | `$110.00` (G1) |
+| `AU-02` | AU GST (`GST` 10% exclusive) | `2026-07-20` | Purchase `$250.00` exclusive | `$250.00` | `$25.00` (1B) | `$275.00` |
+| `AU-03` | AU Rounding & Reversal | `2026-08-01` | Inclusive `$10.00` (10% -> `$0.91` GST) + void reversal | `$0.00` net | `$0.00` net | `$0.00` net |
+| `UK-01` | UK VAT (`STD` 20% inclusive) | `2026-07-15` | Sale `£120.00` inclusive | `£100.00` | `£20.00` | `£120.00` |
+| `UK-02` | UK VAT (`RED` 5% exclusive) | `2026-07-18` | Sale `£200.00` exclusive | `£200.00` | `£10.00` | `£210.00` |
+| `US-01` | US Sales Tax (8.25% exclusive) | `2026-07-15` | Sale `$100.00` exclusive | `$100.00` | `$8.25` | `$108.25` |
+| `EFF-01` | Effective-Date Rate Change | `2026-07-01` vs `2026-10-01` | Post at 10% in Q1, change rate to 12.5%, post in Q2 | Q1 retains 10% (`$10.00`), Q2 uses 12.5% (`$12.50`) | — | — |

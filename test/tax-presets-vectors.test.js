@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDatabase } from '../src/models/ledger/db.js';
+import { buildSystemContext } from '../src/models/catalog/catalog.js';
+
+function setupLedgerAccounts(ledger) {
+  const accounts = ledger.listAccounts(1);
+  const cash = accounts.find((a) => a.type === 'asset');
+  const revenue = accounts.find((a) => a.type === 'income');
+  const expense = accounts.find((a) => a.type === 'expense');
+  return { cash, revenue, expense };
+}
+
+test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, reversal, and BAS period totals', () => {
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  try {
+    const { ledger, tax } = buildSystemContext(db);
+    const admin = { id: 1, username: 'admin', role: 'admin', activeDuty: 'operator' };
+    const { cash, revenue, expense } = setupLedgerAccounts(ledger);
+
+    tax.applyJurisdictionPreset(1, { jurisdiction: 'AU' }, admin);
+    const codes = tax.listTaxCodes(1);
+    const gst = codes.find((c) => c.code === 'GST');
+    assert.ok(gst && gst.rateBps === 1000);
+
+    // AU-01: $110.00 GST-inclusive sale -> $100.00 net + $10.00 GST collected
+    const sale1 = tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'income',
+        entryDate: '2026-07-15',
+        description: 'AU-01 Taxable Sale',
+        taxCodeId: gst.id,
+        priceMode: 'inclusive',
+        amount: '110.00',
+        primaryAccountId: revenue.id,
+        counterpartyAccountId: cash.id,
+      },
+      admin
+    );
+    assert.equal(sale1.breakdown.netCents, 10000);
+    assert.equal(sale1.breakdown.taxCents, 1000);
+    assert.equal(sale1.breakdown.grossCents, 11000);
+
+    // AU-02: $250.00 GST-exclusive purchase -> $250.00 net + $25.00 GST paid
+    const purch1 = tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'expense',
+        entryDate: '2026-07-20',
+        description: 'AU-02 Taxable Purchase',
+        taxCodeId: gst.id,
+        priceMode: 'exclusive',
+        amount: '250.00',
+        primaryAccountId: expense.id,
+        counterpartyAccountId: cash.id,
+      },
+      admin
+    );
+    assert.equal(purch1.breakdown.netCents, 25000);
+    assert.equal(purch1.breakdown.taxCents, 2500);
+    assert.equal(purch1.breakdown.grossCents, 27500);
+
+    // AU-03: Rounding on $10.00 inclusive (10/110 = 0.9090 -> $0.91 GST) then voided -> net 0
+    const saleRound = tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'income',
+        entryDate: '2026-08-01',
+        description: 'AU-03 Rounding & Reversal',
+        taxCodeId: gst.id,
+        priceMode: 'inclusive',
+        amount: '10.00',
+        primaryAccountId: revenue.id,
+        counterpartyAccountId: cash.id,
+      },
+      admin
+    );
+    assert.equal(saleRound.breakdown.taxCents, 91);
+    assert.equal(saleRound.breakdown.netCents, 909);
+    ledger.voidJournalEntry(saleRound.entry.id, 'Refunded sale', 1, admin, {
+      reversalDate: '2026-08-02',
+    });
+
+    // Q1 BAS report: Collected = $10.00 (1000), Paid = $25.00 (2500), Net = -$15.00 refund (-1500)
+    const bas = tax.generateTaxReturnReport(1, { startDate: '2026-07-01', endDate: '2026-09-30' });
+    assert.equal(bas.summary.taxCollectedCents, 1000);
+    assert.equal(bas.summary.taxPaidCents, 2500);
+    assert.equal(bas.summary.netTaxPayableCents, -1500);
+  } finally {
+    db.close();
+  }
+});
+
+test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date rate-change immutability', () => {
+  const dbUk = createDatabase(':memory:', { seedDefaultAdmin: true });
+  const dbUs = createDatabase(':memory:', { seedDefaultAdmin: true });
+  try {
+    const admin = { id: 1, username: 'admin', role: 'admin', activeDuty: 'operator' };
+
+    // UK VAT (20% inclusive + 5% exclusive)
+    const uk = buildSystemContext(dbUk);
+    const ukAcc = setupLedgerAccounts(uk.ledger);
+    uk.tax.applyJurisdictionPreset(1, { jurisdiction: 'GB' }, admin);
+    const ukCodes = uk.tax.listTaxCodes(1);
+    const std20 = ukCodes.find((c) => c.rateBps === 2000);
+    const red5 = ukCodes.find((c) => c.rateBps === 500);
+    assert.ok(std20 && red5);
+
+    const ukSale1 = uk.tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'income',
+        entryDate: '2026-07-15',
+        description: 'UK-01 Standard 20% inclusive',
+        taxCodeId: std20.id,
+        priceMode: 'inclusive',
+        amount: '120.00',
+        primaryAccountId: ukAcc.revenue.id,
+        counterpartyAccountId: ukAcc.cash.id,
+      },
+      admin
+    );
+    assert.equal(ukSale1.breakdown.netCents, 10000);
+    assert.equal(ukSale1.breakdown.taxCents, 2000);
+
+    const ukSale2 = uk.tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'income',
+        entryDate: '2026-07-18',
+        description: 'UK-02 Reduced 5% exclusive',
+        taxCodeId: red5.id,
+        priceMode: 'exclusive',
+        amount: '200.00',
+        primaryAccountId: ukAcc.revenue.id,
+        counterpartyAccountId: ukAcc.cash.id,
+      },
+      admin
+    );
+    assert.equal(ukSale2.breakdown.taxCents, 1000);
+    assert.equal(ukSale2.breakdown.grossCents, 21000);
+
+    // US Sales Tax (8.25% exclusive) + EFF-01 rate-change immutability
+    const us = buildSystemContext(dbUs);
+    const usAcc = setupLedgerAccounts(us.ledger);
+    us.tax.applyJurisdictionPreset(1, { jurisdiction: 'US' }, admin);
+    const createdCfg = us.tax.createTaxCode(
+      1,
+      {
+        code: 'TX825',
+        name: 'Texas Sales Tax 8.25%',
+        ratePercent: 8.25,
+        appliesTo: 'sales',
+        isRecoverable: false,
+      },
+      admin
+    );
+    const stateCode = createdCfg.codes.find((c) => c.code === 'TX825');
+    assert.ok(stateCode && stateCode.rateBps === 825);
+
+    const usQ1 = us.tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'income',
+        entryDate: '2026-07-15',
+        description: 'US-01 Q1 sale at 8.25%',
+        taxCodeId: stateCode.id,
+        priceMode: 'exclusive',
+        amount: '100.00',
+        primaryAccountId: usAcc.revenue.id,
+        counterpartyAccountId: usAcc.cash.id,
+      },
+      admin
+    );
+    assert.equal(usQ1.breakdown.taxCents, 825);
+
+    // Update rate for Q2 to 10.00%
+    us.tax.updateTaxCode(1, stateCode.id, { ratePercent: 10 }, admin);
+
+    const usQ2 = us.tax.createTaxedTransaction(
+      1,
+      {
+        kind: 'income',
+        entryDate: '2026-10-15',
+        description: 'EFF-01 Q2 sale at 10.00%',
+        taxCodeId: stateCode.id,
+        priceMode: 'exclusive',
+        amount: '100.00',
+        primaryAccountId: usAcc.revenue.id,
+        counterpartyAccountId: usAcc.cash.id,
+      },
+      admin
+    );
+    assert.equal(usQ2.breakdown.taxCents, 1000);
+
+    // Historical Q1 return MUST still reflect original 8.25% ($8.25), NOT 10.00%
+    const q1Report = us.tax.generateTaxReturnReport(1, { startDate: '2026-07-01', endDate: '2026-09-30' });
+    const q2Report = us.tax.generateTaxReturnReport(1, { startDate: '2026-10-01', endDate: '2026-12-31' });
+    assert.equal(q1Report.summary.taxCollectedCents, 825);
+    assert.equal(q2Report.summary.taxCollectedCents, 1000);
+  } finally {
+    dbUk.close();
+    dbUs.close();
+  }
+});

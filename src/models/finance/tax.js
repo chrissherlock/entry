@@ -952,7 +952,6 @@ export function createTaxEngine(db, ledger) {
         JOIN journal_entries je ON je.id = jl.entry_id
         JOIN accounts a ON a.id = jl.account_id
         WHERE je.ledger_id = ?
-          AND je.voided_by_entry_id IS NULL
           AND je.entry_type != 'closing'
           AND je.entry_date >= ?
           AND je.entry_date <= ?
