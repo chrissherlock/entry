@@ -114,13 +114,21 @@
   <figcaption>Figure 7.2 &mdash; Linked DEV / TEST / PROD pipeline stages, SHA-256 signed change packages, and promotion history.</figcaption>
 </figure>
 
-<h3 id="setting-up-a-pipeline">Setting Up a Pipeline</h3>
+<h3 id="setting-up-a-pipeline">Setting Up a Pipeline (Deferring PROD Until Tested)</h3>
 <p>Click <strong>+ Set Up Pipeline</strong> and choose one of three starting modes:</p>
 <ol>
-  <li><strong>From Existing System (DEV, TEST, or PROD):</strong> Pick any existing bookkeeping system as your starting point. Entry automatically creates the two missing sibling environments (for example, starting from <code>DEV</code> creates linked <code>TEST</code> and <code>PROD</code> systems; starting from <code>PROD</code> creates linked <code>DEV</code> and <code>TEST</code> clones) and wires all three into one governed pipeline.</li>
-  <li><strong>New from Scratch:</strong> Provisions a fresh <code>DEV</code>, <code>TEST</code>, and <code>PROD</code> trio in one step.</li>
-  <li><strong>Link Existing:</strong> Connects three already-existing systems into a single pipeline.</li>
+  <li><strong>From Existing System (DEV, TEST, or PROD):</strong> Pick any existing bookkeeping system as your starting point. A live 3-row preview shows which stage is kept as-is, which stage(s) will be created now, and which are deferred. When starting from <code>DEV</code> or <code>TEST</code>, <strong>Create PROD now</strong> is <em>unchecked by default</em> so you can build and verify in <code>DEV</code> &amp; <code>TEST</code> first — then click <strong>+ Create PROD from TEST&hellip;</strong> directly on the pipeline card once testing is complete.</li>
+  <li><strong>New from Scratch:</strong> Provisions a fresh <code>DEV</code> &amp; <code>TEST</code> pipeline (with an optional <em>Also create Production (PROD) now</em> toggle) and collects the full individual profile of the <strong>Super Administrator (Break-Glass)</strong> — Personal Details, Email, Appearance, and named Username (no shared accounts).</li>
+  <li><strong>Link Existing:</strong> Connects existing systems into a single pipeline.</li>
 </ol>
+
+<h3 id="selective-user-migration">Selective User Migration, Forced Password Change &amp; Pending Confirmation</h3>
+<p>When cloning a system or provisioning new stages from an existing system, Entry lets you control exactly how user accounts carry over:</p>
+<ul>
+  <li><strong>Users to Migrate Checklist:</strong> Choose which individual users from the source system should be migrated into the target database (unselected users on data clones are <em>disabled</em> rather than deleted so historical foreign keys stay intact).</li>
+  <li><strong>Migrated User Password Policy:</strong> Choose whether to keep migrated users' existing password hashes or assign a temporary onboarding password — in both cases, migrated users are flagged with <code>must_change_password</code> and prompted to set a new password on first sign-in.</li>
+  <li><strong>Disable Until Confirmed by Target Admin:</strong> Tick <em>Disable migrated users until confirmed by an Admin in the target system</em> to keep newly migrated accounts blocked (<code>Pending Confirmation</code>) until an existing Admin in the target system reviews and clicks <strong>Confirm &amp; Enable</strong> under <strong>Settings &rarr; Users</strong>.</li>
+</ul>
 
 <figure class="manual-figure">
   <img src="../screenshots/08-pipeline-setup-modal.jpg" alt="Set Up DEV to TEST to PROD Pipeline modal starting from an existing DEV system" loading="lazy" />
