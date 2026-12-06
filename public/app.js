@@ -436,8 +436,6 @@ function applyEmptyCatalogState(hasSystems) {
     systemModeBtn.disabled = systemsEmpty;
     systemModeBtn.setAttribute('aria-disabled', systemsEmpty ? 'true' : 'false');
     systemModeBtn.classList.toggle('disabled', systemsEmpty);
-    systemModeBtn.style.opacity = systemsEmpty ? '0.45' : '';
-    systemModeBtn.style.pointerEvents = systemsEmpty ? 'none' : '';
   }
   if (noticeEl) {
     noticeEl.classList.toggle('hidden', !systemsEmpty);

@@ -2215,21 +2215,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function deleteSystem(id, actorUsername = 'admin') {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
-    const total = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
-    if (total <= 1) {
-      throw new LedgerError('Cannot delete the only bookkeeping system.', 400);
-    }
-    if (!sys.isArchived) {
-      const activeCount = Number(
-        catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE is_archived = 0').get().count
-      );
-      if (activeCount <= 1) {
-        throw new LedgerError(
-          'Cannot delete the only active bookkeeping system. Restore another system first.',
-          400
-        );
-      }
-    }
 
     closeSystemContext(sys.slug);
 

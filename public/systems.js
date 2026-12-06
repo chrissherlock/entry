@@ -240,8 +240,8 @@ function renderSystemsTable() {
         : '';
       const entryCount = Number(s.entryCount || 0);
       const userCount = Number(s.userCount || 0);
-      const cannotArchive = !s.isArchived && activeCount <= 1;
-      const cannotDelete = totalCount <= 1 || (!s.isArchived && activeCount <= 1);
+      const cannotArchive = false;
+      const cannotDelete = false;
       const methodLabel =
         (s.accountingMethod || 'accrual').charAt(0).toUpperCase() +
         (s.accountingMethod || 'accrual').slice(1);
