@@ -1,3 +1,9 @@
+/**
+ * Catalog bootstrap and automatic migration from a legacy single-file
+ * `ledger.db` into per-system SQLite databases under `systems/` while
+ * retaining a pre-split backup.
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDatabase } from '../ledger/db.js';

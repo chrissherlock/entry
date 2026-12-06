@@ -1,3 +1,8 @@
+/**
+ * Annual and monthly ledger budget CRUD management, prior-year P&L seeding,
+ * and budget-vs-actual variance reporting with sub-account roll-ups.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents, validateDate } from '../ledger/ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';

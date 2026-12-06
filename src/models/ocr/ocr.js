@@ -1,3 +1,9 @@
+/**
+ * Receipt text and bounding-box extraction across PDF text layers,
+ * compiled macOS Apple Vision helpers, and Tesseract TSV output, with
+ * 2D visual row reconstruction.
+ */
+
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

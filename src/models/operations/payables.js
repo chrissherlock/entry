@@ -1,3 +1,9 @@
+/**
+ * Vendor and customer contact management, purchase orders and bill
+ * conversion, vendor bills, bill payments, and accounts payable aging
+ * reporting.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {

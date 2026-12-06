@@ -1,3 +1,9 @@
+/**
+ * Core general ledger engine managing bookkeeping systems, hierarchical chart
+ * of accounts, cost centers/departments, opening balances, immutable journal
+ * entries, attachments, period locks, and fiscal year-end close.
+ */
+
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

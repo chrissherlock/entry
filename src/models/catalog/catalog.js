@@ -1,3 +1,9 @@
+/**
+ * Multi-database catalog management, catalog admin authentication, system
+ * lifecycle and cloning, DEV/TEST/PROD pipelines, signed change packages,
+ * promotion workflows, and PKZIP backup/restore archives.
+ */
+
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';

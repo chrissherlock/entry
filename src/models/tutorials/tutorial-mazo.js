@@ -1,3 +1,8 @@
+/**
+ * Loads and exposes the Mazo Resells (Year 1) tutorial curriculum and
+ * provides curriculum lookup and discovery helpers across `tutorials/`.
+ */
+
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTutorialFile, loadTutorialsDirectory } from './tutorial-dsl.js';

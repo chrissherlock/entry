@@ -1,3 +1,9 @@
+/**
+ * Fixed asset register management with straight-line monthly depreciation
+ * and asset disposals, alongside prepaid expense and deferred revenue
+ * amortization schedules.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {

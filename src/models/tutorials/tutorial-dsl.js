@@ -1,3 +1,8 @@
+/**
+ * Parser, compile-time validator, serializer, and file/directory loader
+ * for declarative `.tutorial` curriculum scripts.
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 

@@ -1,3 +1,9 @@
+/**
+ * Interactive tutorial progress tracker and step runner, managing setup
+ * verification, manual and auto journal entry posting, quarterly quizzes,
+ * month replay, and year-end scorecard calculation.
+ */
+
 import { defaultNormalBalanceForType, utcNowIso } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 import { COUNTRY_PRESETS } from '../../../public/regional.js';

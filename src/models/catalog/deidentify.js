@@ -1,3 +1,9 @@
+/**
+ * Deterministic PII scrubbing and sandbox credential reset for cloned
+ * system databases, pseudonymising contacts, employees, users, and free
+ * text while stripping attachments and preserving ledger invariants.
+ */
+
 import { hashPassword } from '../auth/password.js';
 import { utcNowIso } from '../ledger/db.js';
 

@@ -1,3 +1,9 @@
+/**
+ * Authentication, session management, role-based access control (RBAC),
+ * separation-of-duties enforcement, regional/system settings, user profiles,
+ * and scoped API service tokens.
+ */
+
 import crypto from 'node:crypto';
 import { DEFAULT_TIMEZONE, normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';

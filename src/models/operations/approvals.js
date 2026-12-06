@@ -1,3 +1,9 @@
+/**
+ * Enterprise control settings, segregation-of-duties (SoD) conflict checks,
+ * and four-eyes approval request submission, approval, and rejection
+ * workflows across accounting entities.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { parseNonNegativeCents } from '../ledger/accounting-helpers.js';

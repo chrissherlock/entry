@@ -1,3 +1,9 @@
+/**
+ * Indirect tax configuration, jurisdiction presets, integer-cent tax
+ * calculations, taxed transaction posting, tax return reports, and tax
+ * settlement journal entries.
+ */
+
 import { defaultNormalBalanceForType, utcNowIso } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 

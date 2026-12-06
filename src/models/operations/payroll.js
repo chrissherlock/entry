@@ -1,3 +1,9 @@
+/**
+ * Payroll CSV parsing and payroll run recording, computing gross wages,
+ * employer taxes, tax withholdings, superannuation/benefits, and net pay
+ * with balanced general ledger postings.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {

@@ -1,3 +1,8 @@
+/**
+ * Password hashing and constant-time verification using per-user salts
+ * and Node's crypto.scryptSync.
+ */
+
 import crypto from 'node:crypto';
 
 const SCRYPT_KEYLEN = 64;

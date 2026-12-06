@@ -1,3 +1,8 @@
+/**
+ * Scheduled auto-reversing accrual tracking and fixed or formula-driven
+ * recurring journal entry templates with idempotent execution history.
+ */
+
 import {
   DEFAULT_TIMEZONE,
   formatLocalTimestampWithOffset,

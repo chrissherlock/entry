@@ -1,3 +1,9 @@
+/**
+ * Bank and credit card statement parsing (CSV and OFX/QFX), automated
+ * transaction matching, cleared-line tracking, adjustment posting, and
+ * reconciliation completion or reopening.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';

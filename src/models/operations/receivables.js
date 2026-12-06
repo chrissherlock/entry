@@ -1,3 +1,9 @@
+/**
+ * Accounts receivable workflows covering customer invoices, voids,
+ * payment allocations, credit memos, AR aging, bad-debt allowance
+ * adjustments, and customer statements.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {

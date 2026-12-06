@@ -1,3 +1,8 @@
+/**
+ * Password strength and policy validation, enforcing length bounds,
+ * username similarity checks, and weak-password rejection.
+ */
+
 const MAX_PASSWORD_LENGTH = 128;
 
 const COMMON_WEAK_PASSWORDS = new Set([

@@ -1,3 +1,9 @@
+/**
+ * Financial reporting engine generating unadjusted, adjusted, and post-closing
+ * trial balances, classified balance sheets, multi-step or single-step income
+ * statements, indirect cash flow statements, and equity roll-forward reports.
+ */
+
 import {
   ACCOUNT_SUBTYPE_LABELS,
   inferDefaultAccountTaxonomy,

@@ -1,3 +1,9 @@
+/**
+ * Perpetual inventory item tracking and stock movement posting under
+ * weighted-average or FIFO costing for purchases, sales/COGS, and
+ * physical count adjustments.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {

@@ -1,3 +1,8 @@
+/**
+ * Audit log recording and querying for user, role, period, and ledger
+ * actions, capturing actor duty/timezone context and UTC/local timestamps.
+ */
+
 import {
   DEFAULT_TIMEZONE,
   formatLocalTimestampWithOffset,

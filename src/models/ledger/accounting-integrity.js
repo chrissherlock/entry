@@ -1,3 +1,8 @@
+/**
+ * Double-entry line balance validation, immutability guards for posted and
+ * reversing journal entries, and full-ledger integrity verification checks.
+ */
+
 function buildIntegrityError(message, status = 400) {
   const err = new Error(message);
   err.status = status;

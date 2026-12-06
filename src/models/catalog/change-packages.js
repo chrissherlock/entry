@@ -1,3 +1,9 @@
+/**
+ * Canonical serialization, SHA-256/HMAC integrity signing and verification,
+ * natural-key configuration snapshot extraction, dry-run diffing, and
+ * transactional configuration promotion across bookkeeping systems.
+ */
+
 import crypto from 'node:crypto';
 import { LedgerError } from '../ledger/ledger.js';
 import { utcNowIso } from '../ledger/db.js';

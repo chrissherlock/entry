@@ -1,3 +1,8 @@
+/**
+ * Permission catalog, predefined role definitions across administration,
+ * accounting operations, and oversight, and actor permission checks.
+ */
+
 export const PERMISSIONS = [
   // Ledger & Transactions
   {

@@ -1,3 +1,8 @@
+/**
+ * Monthly fiscal period lifecycle management (open, soft-closed, closed)
+ * and period-end closing task checklists with dependency enforcement.
+ */
+
 import { normalizeUtcTimestamp, utcNowIso } from './db.js';
 import { LedgerError } from './ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';

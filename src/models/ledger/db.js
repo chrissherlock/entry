@@ -1,3 +1,8 @@
+/**
+ * SQLite schema initialization, additive migrations, transaction helpers,
+ * UTC/local timestamp formatting, and account taxonomy/default seeding.
+ */
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
