@@ -41,6 +41,7 @@ For manual installation, LAN configuration, custom data directories, service man
 - **[INSTALL.md](INSTALL.md)** — Installation, service management, and configuration
 * **[ARCHITECTURE.md](ARCHITECTURE.md)** — System architecture, storage modes, `/api/v1/` middleware pipeline, and frontend module layout.
 * **[SECURITY.md](SECURITY.md)** — Authentication, dual-duty Separation of Duties, RBAC, scoped service tokens, rate limiting, and HTTP security controls.
+* **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute to the project.
 * **[AGENTS.md](AGENTS.md)** — Persistent engineering, accounting-invariant, and security rules for contributors and coding agents.
 - **[User Manual (`docs/manual/`)](docs/manual/index.html)** — Offline accountancy training guide & Tutorial DSL reference (also served live at `/manual`)
 - **[Architecture Docs (`dev-docs/`)](dev-docs/environment-lifecycle-and-promotion.md)** — DEV → TEST → PROD lifecycle & promotion design
