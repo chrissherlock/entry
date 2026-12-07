@@ -2209,21 +2209,17 @@
           <div class="card-header ops-header-stack">
             <div class="ops-header-top">
               <div>
-                <h2>Operations &amp; Accounting Workflows</h2>
+                <h2>Operations &amp; Accounting Controls</h2>
                 <p class="muted">
-                  Cohesive workflows grouped by domain: Period &amp; Governance, Business Modules, and Personal Finance.
+                  Core bookkeeping workflows: Period Close, 4-Eyes Approvals, Tax / BAS, and Fixed Assets.
+                  Looking for Payroll, Inventory, Loans, or Leases? Switch apps from <a href="/erp">Entry.ERP</a>.
                 </p>
-              </div>
-              <div class="segmented ops-context-filter" role="group" aria-label="Filter operations workflows by context">
-                <button type="button" class="seg-btn active" data-ops-context="all">All Workflows</button>
-                <button type="button" class="seg-btn" data-ops-context="business">Business / SMB</button>
-                <button type="button" class="seg-btn" data-ops-context="personal">Personal Finance</button>
               </div>
             </div>
 
             <div class="ops-nav-groups" role="tablist" aria-label="Operations workflows">
               <div class="ops-nav-group" data-ops-group-context="all">
-                <span class="ops-nav-group-label">Period &amp; Governance</span>
+                <span class="ops-nav-group-label">Core Bookkeeping Controls</span>
                 <div class="segmented">
                   <button type="button" class="seg-btn active" data-ops-subtab="periods" id="open-period-btn" role="tab">
                     Fiscal Periods &amp; Close
@@ -2234,32 +2230,8 @@
                   <button type="button" class="seg-btn" data-ops-subtab="tax" id="open-tax-btn" role="tab">
                     Tax &amp; GST / BAS
                   </button>
-                </div>
-              </div>
-
-              <div class="ops-nav-group" data-ops-group-context="business">
-                <span class="ops-nav-group-label">Business Modules</span>
-                <div class="segmented">
                   <button type="button" class="seg-btn" data-ops-subtab="assets" id="open-assets-btn" role="tab">
                     Fixed Assets &amp; Schedules
-                  </button>
-                  <button type="button" class="seg-btn" data-ops-subtab="inventory" id="open-inventory-btn" role="tab">
-                    Inventory &amp; COGS
-                  </button>
-                  <button type="button" class="seg-btn" data-ops-subtab="payroll" id="open-payroll-btn" role="tab">
-                    Payroll Register
-                  </button>
-                </div>
-              </div>
-
-              <div class="ops-nav-group" data-ops-group-context="personal">
-                <span class="ops-nav-group-label">Personal &amp; Household</span>
-                <div class="segmented">
-                  <button type="button" class="seg-btn" data-ops-subtab="loan-audit" id="open-loan-audit-btn" role="tab">
-                    Loan &amp; Offset Audit
-                  </button>
-                  <button type="button" class="seg-btn" data-ops-subtab="novated-leases" id="open-novated-leases-btn" role="tab">
-                    Novated Leases
                   </button>
                 </div>
               </div>
@@ -2692,7 +2664,7 @@
           <h2 id="enterprise-dialog-title">Enterprise Controls, Inventory &amp; Payroll</h2>
           <p class="muted">
             Configure per-ledger 4-Eyes Approval Controls (<code>created_by != approved_by</code>),
-            Perpetual Inventory/COGS (Weighted-Average &amp; FIFO), and Payroll Register &amp; CSV Import.
+            Manage 4-Eyes transaction approval thresholds and review pending journal entries before posting.
           </p>
         </div>
         <button type="button" class="modal-close" id="close-enterprise-dialog" aria-label="Close">
@@ -2700,15 +2672,9 @@
         </button>
       </div>
 
-      <div class="segmented" style="margin-bottom: 14px;" role="tablist">
+      <div class="segmented hidden" style="margin-bottom: 14px;" role="tablist">
         <button type="button" class="seg-btn active" data-ent-tab="approvals" id="tab-ent-approvals">
           4-Eyes Approvals &amp; Controls
-        </button>
-        <button type="button" class="seg-btn" data-ent-tab="inventory" id="tab-ent-inventory">
-          Inventory &amp; COGS
-        </button>
-        <button type="button" class="seg-btn" data-ent-tab="payroll" id="tab-ent-payroll">
-          Payroll Register
         </button>
       </div>
 

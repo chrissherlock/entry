@@ -2,67 +2,292 @@ import { mountErpNav } from '/erp-shared/erp-shell.js';
 
 mountErpNav({ activeAppKey: 'stock', targetId: 'erp-nav-root' });
 
-function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+const feedbackEl = document.getElementById('stock-feedback');
+const itemsTbody = document.getElementById('stock-items-tbody');
+const itemForm = document.getElementById('stock-item-form');
+const moveForm = document.getElementById('stock-move-form');
+const movementsCard = document.getElementById('stock-movements-card');
+const movementsTitle = document.getElementById('stock-movements-title');
+const movementsTbody = document.getElementById('stock-movements-tbody');
+
+const els = {
+  statSkus: document.getElementById('stock-stat-skus'),
+  statQty: document.getElementById('stock-stat-qty'),
+  statValue: document.getElementById('stock-stat-value'),
+  sku: document.getElementById('si-sku'),
+  name: document.getElementById('si-name'),
+  method: document.getElementById('si-method'),
+  invAcc: document.getElementById('si-inv-acc'),
+  cogsAcc: document.getElementById('si-cogs-acc'),
+  shrinkAcc: document.getElementById('si-shrink-acc'),
+  moveType: document.getElementById('sm-type'),
+  moveItem: document.getElementById('sm-item'),
+  moveDate: document.getElementById('sm-date'),
+  moveQtyLabel: document.getElementById('sm-qty-label'),
+  moveQty: document.getElementById('sm-qty'),
+  moveCostWrap: document.getElementById('sm-cost-wrap'),
+  moveCost: document.getElementById('sm-cost'),
+  moveOffsetWrap: document.getElementById('sm-offset-wrap'),
+  moveOffsetAcc: document.getElementById('sm-offset-acc'),
+  moveNotes: document.getElementById('sm-notes'),
+};
+
+let items = [];
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[ch]));
+  }[c]));
 }
 
 function fmtMoney(cents) {
-  return `$${(Number(cents || 0) / 100).toFixed(2)}`;
+  return `$${(Number(cents || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function showMsg(msg, isErr = false) {
+  if (!feedbackEl) return;
+  feedbackEl.textContent = msg;
+  feedbackEl.className = `toast ${isErr ? 'toast-err' : 'toast-ok'}`;
+}
+
+function populateSelect(sel, accounts, { optional = false, preferPattern = null } = {}) {
+  if (!sel) return;
+  const opts = [];
+  if (optional) opts.push('<option value="">(Use COGS account)</option>');
+  for (const a of accounts) {
+    opts.push(`<option value="${a.id}">${esc(a.code)} · ${esc(a.name)}</option>`);
+  }
+  sel.innerHTML = opts.join('') || '<option value="">No matching accounts</option>';
+  if (preferPattern) {
+    const match = accounts.find((a) => preferPattern.test(`${a.code} ${a.name}`));
+    if (match) sel.value = String(match.id);
+  }
+}
+
+function syncMovementFields() {
+  const type = els.moveType.value;
+  const isPurchase = type === 'purchase';
+  const isCount = type === 'count';
+  els.moveCostWrap.classList.toggle('hidden', !isPurchase);
+  els.moveOffsetWrap.classList.toggle('hidden', !isPurchase);
+  els.moveQtyLabel.textContent = isCount ? 'Counted Qty On Hand' : 'Quantity';
+}
+
+function renderItems() {
+  let totalQty = 0;
+  let totalVal = 0;
+  for (const item of items) {
+    totalQty += Number(item.quantityOnHand || 0);
+    totalVal += Number(item.totalValueCents || 0);
+  }
+  els.statSkus.textContent = String(items.length);
+  els.statQty.textContent = totalQty.toLocaleString();
+  els.statValue.textContent = fmtMoney(totalVal);
+
+  els.moveItem.innerHTML = items.length
+    ? items.map((i) => `<option value="${i.id}">${esc(i.sku)} · ${esc(i.name)} (${i.quantityOnHand} on hand)</option>`).join('')
+    : '<option value="">Create an item first</option>';
+
+  if (!items.length) {
+    itemsTbody.innerHTML = '<tr><td colspan="8" class="muted">No inventory items yet. Click <strong>+ New Item</strong> to get started.</td></tr>';
+    return;
+  }
+
+  itemsTbody.innerHTML = items
+    .map(
+      (item) => `
+      <tr>
+        <td><code>${esc(item.sku)}</code></td>
+        <td><strong>${esc(item.name)}</strong></td>
+        <td><span class="badge badge-asset">${item.costingMethod === 'fifo' ? 'FIFO' : 'Weighted Avg'}</span></td>
+        <td class="num">${Number(item.quantityOnHand).toLocaleString()}</td>
+        <td class="num money">${fmtMoney(item.unitCostCents)}</td>
+        <td class="num money"><strong>${fmtMoney(item.totalValueCents)}</strong></td>
+        <td>${esc(item.inventoryAccountCode)} ${esc(item.inventoryAccountName)}</td>
+        <td><button type="button" class="btn btn-ghost btn-sm" data-view-movements="${item.id}">Movements</button></td>
+      </tr>
+    `
+    )
+    .join('');
+}
+
+async function loadItems() {
+  const res = await fetch('/stock/api/v1/items', { credentials: 'same-origin' });
+  if (res.status === 401) {
+    window.location.replace('/');
+    return;
+  }
+  if (res.status === 403) {
+    const body = await res.json().catch(() => ({}));
+    showMsg(body.error || 'Access to Entry.Stock is restricted.', true);
+    itemsTbody.innerHTML = '<tr><td colspan="8" class="muted">Access to Entry.Stock is restricted for your account.</td></tr>';
+    return;
+  }
+  const data = await res.json();
+  items = data.items || [];
+  renderItems();
+}
+
+async function openMovements(itemId) {
+  const item = items.find((i) => Number(i.id) === Number(itemId));
+  if (!item) return;
+  movementsTitle.textContent = `Movements · ${item.sku} (${item.name})`;
+  movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">Loading movements…</td></tr>';
+  movementsCard.classList.remove('hidden');
+
+  const res = await fetch(`/stock/api/v1/items/${itemId}/movements`, { credentials: 'same-origin' });
+  const data = await res.json();
+  const rows = data.movements || [];
+  if (!rows.length) {
+    movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">No movements recorded for this item yet.</td></tr>';
+    return;
+  }
+  movementsTbody.innerHTML = rows
+    .map(
+      (m) => `
+      <tr>
+        <td>${esc(m.movementDate)}</td>
+        <td><span class="badge ${m.movementType === 'purchase' ? 'badge-income' : 'badge-expense'}">${esc(m.movementType)}</span></td>
+        <td class="num">${m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}</td>
+        <td class="num money">${fmtMoney(m.unitCostCents)}</td>
+        <td class="num money">${fmtMoney(m.totalCostCents)}</td>
+        <td>${m.journalEntryId ? `<a href="/#journal">Entry #${esc(m.journalEntryId)}</a>` : '—'}</td>
+        <td>${esc(m.notes)}</td>
+      </tr>
+    `
+    )
+    .join('');
 }
 
 async function init() {
-  const banner = document.getElementById('status-banner');
-  const root = document.getElementById('items-root');
+  els.moveDate.value = new Date().toISOString().slice(0, 10);
+  syncMovementFields();
   try {
     const statusRes = await fetch('/stock/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
-      banner.innerHTML = '<span>Sign in to <strong>Entry.Books</strong> first to view inventory items.</span><a href="/">Sign in →</a>';
+      window.location.replace('/');
       return;
     }
     if (statusRes.status === 403) {
-      const errBody = await statusRes.json().catch(() => ({}));
-      banner.innerHTML = `<span>${esc(errBody.error || 'Access to Entry.Stock is restricted for your account.')}</span><a href="/erp">Back to Entry.ERP →</a>`;
-      return;
-    }
-    const status = await statusRes.json();
-    banner.innerHTML = `
-      <span>Active System: <strong>${esc(status.systemSlug)}</strong></span>
-      <a href="/#operations">Open Inventory Workbench in Entry.Books →</a>
-    `;
-
-    const res = await fetch('/stock/api/v1/items', { credentials: 'same-origin' });
-    const data = await res.json();
-    const items = data.items || [];
-    if (items.length === 0) {
-      root.innerHTML = '<div class="card"><p class="muted">No inventory items yet. Add your first item in Entry.Books Operations.</p></div>';
+      const body = await statusRes.json().catch(() => ({}));
+      showMsg(body.error || 'Access to Entry.Stock is restricted.', true);
       return;
     }
 
-    root.innerHTML = `
-      <section class="card">
-        <table>
-          <thead><tr><th>SKU</th><th>Item</th><th>Method</th><th>On Hand</th><th>Unit Cost</th><th>Total Value</th><th>Inventory GL</th></tr></thead>
-          <tbody>
-            ${items.map((item) => `
-              <tr>
-                <td><code>${esc(item.sku)}</code></td>
-                <td>${esc(item.name)}</td>
-                <td>${esc(item.costingMethod)}</td>
-                <td>${esc(item.quantityOnHand)}</td>
-                <td>${fmtMoney(item.unitCostCents)}</td>
-                <td>${fmtMoney(item.totalValueCents)}</td>
-                <td>${esc(item.inventoryAccountCode)} ${esc(item.inventoryAccountName)}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </section>
-    `;
+    const accRes = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
+    const accData = await accRes.json().catch(() => ({}));
+    const accounts = (accData.accounts || []).filter((a) => !a.isArchived);
+    const assets = accounts.filter((a) => a.type === 'asset');
+    const expenses = accounts.filter((a) => a.type === 'expense');
+    const offsetAccounts = accounts.filter((a) => a.type === 'asset' || a.type === 'liability');
+
+    populateSelect(els.invAcc, assets, { preferPattern: /inventory|stock|merchandise/i });
+    populateSelect(els.cogsAcc, expenses, { preferPattern: /cogs|cost of goods|cost of sales/i });
+    populateSelect(els.shrinkAcc, expenses, { optional: true, preferPattern: /shrink|spoil|adjustment/i });
+    populateSelect(els.moveOffsetAcc, offsetAccounts, { preferPattern: /cash|bank|payable/i });
+
+    await loadItems();
   } catch (err) {
-    banner.textContent = `Unable to load Entry.Stock: ${err.message}`;
+    showMsg(err.message || 'Unable to load Entry.Stock', true);
   }
 }
+
+document.getElementById('stock-toggle-item-btn')?.addEventListener('click', () => {
+  moveForm.classList.add('hidden');
+  itemForm.classList.toggle('hidden');
+});
+document.getElementById('stock-cancel-item-btn')?.addEventListener('click', () => itemForm.classList.add('hidden'));
+document.getElementById('stock-toggle-move-btn')?.addEventListener('click', () => {
+  itemForm.classList.add('hidden');
+  moveForm.classList.toggle('hidden');
+});
+document.getElementById('stock-cancel-move-btn')?.addEventListener('click', () => moveForm.classList.add('hidden'));
+document.getElementById('stock-close-movements-btn')?.addEventListener('click', () => movementsCard.classList.add('hidden'));
+els.moveType?.addEventListener('change', syncMovementFields);
+
+itemsTbody?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-view-movements]');
+  if (btn) openMovements(btn.dataset.viewMovements);
+});
+
+itemForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const res = await fetch('/stock/api/v1/items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        sku: els.sku.value.trim(),
+        name: els.name.value.trim(),
+        costingMethod: els.method.value,
+        inventoryAccountId: Number(els.invAcc.value),
+        cogsAccountId: Number(els.cogsAcc.value),
+        shrinkageAccountId: els.shrinkAcc.value ? Number(els.shrinkAcc.value) : null,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to create inventory item');
+    itemForm.reset();
+    itemForm.classList.add('hidden');
+    showMsg(`Created item ${data.item?.sku}.`);
+    await loadItems();
+  } catch (err) {
+    showMsg(err.message, true);
+  }
+});
+
+moveForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const itemId = Number(els.moveItem.value);
+    if (!itemId) throw new Error('Select an inventory item.');
+    const type = els.moveType.value;
+    const endpoint =
+      type === 'purchase'
+        ? `/stock/api/v1/items/${itemId}/purchase`
+        : type === 'sale'
+          ? `/stock/api/v1/items/${itemId}/sale`
+          : `/stock/api/v1/items/${itemId}/count`;
+
+    const body =
+      type === 'purchase'
+        ? {
+            movementDate: els.moveDate.value,
+            quantity: Number(els.moveQty.value),
+            unitCost: els.moveCost.value,
+            offsetAccountId: Number(els.moveOffsetAcc.value),
+            notes: els.moveNotes.value.trim(),
+          }
+        : type === 'sale'
+          ? {
+              movementDate: els.moveDate.value,
+              quantity: Number(els.moveQty.value),
+              notes: els.moveNotes.value.trim(),
+            }
+          : {
+              movementDate: els.moveDate.value,
+              countedQuantity: Number(els.moveQty.value),
+              notes: els.moveNotes.value.trim(),
+            };
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      credentials: 'same-origin',
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to post stock movement');
+    moveForm.classList.add('hidden');
+    els.moveQty.value = '';
+    els.moveCost.value = '';
+    els.moveNotes.value = '';
+    showMsg(`Stock movement posted${data.journalEntry?.id ? ` (Journal Entry #${data.journalEntry.id})` : ''}.`);
+    await loadItems();
+  } catch (err) {
+    showMsg(err.message, true);
+  }
+});
 
 init();

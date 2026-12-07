@@ -125,7 +125,8 @@ export function createLoanApp({
     const result = ctx.service.computeSchedule(active.id, req.params.id, {
       startDate: req.body?.startDate,
       endDate: req.body?.endDate,
-      persist: true,
+      persist: req.body?.persist !== false,
+      overrides: req.body?.overrides || null,
     });
     res.json(result);
   });

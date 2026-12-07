@@ -12,10 +12,186 @@
     <div id="erp-nav-root"></div>
 
     <main id="main-content" tabindex="-1" class="container">
-      <div id="status-banner" class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
-        Loading loan facilities…
+      <div id="loan-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <section class="card" style="margin-bottom: 18px;">
+        <div class="card-header">
+          <div>
+            <h2>Loan Facilities</h2>
+            <p class="muted">Reconstruct daily loan &amp; offset balances from Entry.Books and verify bank interest charges to the cent.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="loan-facility-select" aria-label="Select loan facility"></select>
+            <button type="button" id="loan-new-facility-btn" class="btn btn-primary btn-sm">+ New Loan Facility</button>
+          </div>
+        </div>
+
+        <form id="loan-facility-form" class="hidden" novalidate style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:14px;">
+          <h3 style="margin:0 0 10px;">Create Home Loan Facility</h3>
+          <div class="form-row">
+            <div class="field field-grow"><label for="lf-name">Facility Name</label><input id="lf-name" placeholder="e.g. Main Residence Variable Loan" required /></div>
+            <div class="field"><label for="lf-loan-acc">Loan Liability Account</label><select id="lf-loan-acc" required></select></div>
+            <div class="field"><label for="lf-int-acc">Interest Expense Account</label><select id="lf-int-acc" required></select></div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="lf-daycount">Day Count Basis</label>
+              <select id="lf-daycount">
+                <option value="365">365 days</option>
+                <option value="366">366 days</option>
+                <option value="actual_365_366">Actual / 365-366</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lf-cutoff">Balance Cutoff</label>
+              <select id="lf-cutoff">
+                <option value="same_day">Same Day</option>
+                <option value="next_business_day">Next Business Day</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lf-rounding">Rounding</label>
+              <select id="lf-rounding">
+                <option value="half_up_cent">Half-Up Cent</option>
+                <option value="unrounded_sum">Unrounded Daily Sum</option>
+              </select>
+            </div>
+            <div class="field"><label for="lf-tol">Variance Tolerance (cents)</label><input id="lf-tol" type="number" min="0" value="2" /></div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="loan-cancel-facility-btn" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Facility</button>
+          </div>
+        </form>
+
+        <div id="loan-empty-state" class="muted">Loading loan facilities…</div>
+      </section>
+
+      <div id="loan-workspace" class="hidden">
+        <div class="summary-grid" style="margin-bottom: 18px;">
+          <section class="card">
+            <div class="card-header"><h3>Interest Rate Periods</h3></div>
+            <form id="loan-rate-form" novalidate style="margin-bottom:10px;">
+              <div class="form-row">
+                <div class="field"><label for="lr-date">Effective Date</label><input id="lr-date" type="date" required /></div>
+                <div class="field"><label for="lr-pct">Annual Rate (%)</label><input id="lr-pct" type="number" step="0.001" min="0" max="100" placeholder="6.150" required /></div>
+                <div class="field">
+                  <label for="lr-type">Type</label>
+                  <select id="lr-type">
+                    <option value="variable">Variable</option>
+                    <option value="fixed">Fixed</option>
+                    <option value="split">Split</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">+ Add Rate Period</button>
+            </form>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead><tr><th>Effective</th><th class="num">Rate %</th><th>Type</th></tr></thead>
+                <tbody id="loan-rates-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header"><h3>Linked Offset Accounts</h3></div>
+            <form id="loan-offset-form" novalidate style="margin-bottom:10px;">
+              <div class="form-row">
+                <div class="field field-grow"><label for="lo-acc">Offset Asset Account</label><select id="lo-acc" required></select></div>
+                <div class="field"><label for="lo-ratio">Ratio (0–1)</label><input id="lo-ratio" type="number" step="0.05" min="0" max="1" value="1.0" required /></div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">+ Link Offset Account</button>
+            </form>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead><tr><th>Account</th><th class="num">Offset %</th></tr></thead>
+                <tbody id="loan-offsets-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="card" style="margin-bottom: 18px;">
+          <div class="card-header">
+            <div>
+              <h2>Daily Interest Schedule &amp; What-If Audit</h2>
+              <p class="muted">Calculate expected daily interest from Entry.Books balances or test alternate bank assumptions.</p>
+            </div>
+          </div>
+          <form id="loan-recompute-form" novalidate style="margin-bottom:14px;">
+            <div class="form-row">
+              <div class="field"><label for="ls-start">Start Date</label><input id="ls-start" type="date" required /></div>
+              <div class="field"><label for="ls-end">End Date</label><input id="ls-end" type="date" required /></div>
+              <div class="field">
+                <label for="ls-whatif-day">What-If Day Count (optional)</label>
+                <select id="ls-whatif-day">
+                  <option value="">Use facility default</option>
+                  <option value="365">365 days</option>
+                  <option value="366">366 days</option>
+                  <option value="actual_365_366">Actual / 365-366</option>
+                </select>
+              </div>
+              <div class="field" style="align-self:flex-end;">
+                <button type="submit" class="btn btn-primary btn-sm">Run Daily Audit</button>
+              </div>
+            </div>
+          </form>
+          <div id="loan-schedule-summary" class="muted" style="margin-bottom:10px;"></div>
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th class="num">Rate %</th>
+                  <th class="num">Closing Loan</th>
+                  <th class="num">Qualifying Offset</th>
+                  <th class="num">Net Principal</th>
+                  <th class="num">Daily Interest</th>
+                  <th class="num">Cumulative</th>
+                </tr>
+              </thead>
+              <tbody id="loan-schedule-tbody">
+                <tr><td colspan="7" class="muted">Choose a date range and click <strong>Run Daily Audit</strong>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>Bank Statements &amp; Variance Reconciliation</h2>
+              <p class="muted">Compare bank-charged interest against your expected daily calculation.</p>
+            </div>
+          </div>
+          <form id="loan-statement-form" novalidate style="margin-bottom:14px;">
+            <div class="form-row">
+              <div class="field"><label for="st-start">Period Start</label><input id="st-start" type="date" required /></div>
+              <div class="field"><label for="st-end">Period End</label><input id="st-end" type="date" required /></div>
+              <div class="field"><label for="st-actual">Bank Interest Charged ($)</label><input id="st-actual" type="number" step="0.01" min="0" required /></div>
+              <div class="field"><label for="st-fees">Fees ($)</label><input id="st-fees" type="number" step="0.01" min="0" value="0.00" /></div>
+              <div class="field field-grow"><label for="st-notes">Notes</label><input id="st-notes" placeholder="Statement reference" /></div>
+              <div class="field" style="align-self:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Reconcile Statement</button></div>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th class="num">Expected</th>
+                  <th class="num">Bank Charged</th>
+                  <th class="num">Variance</th>
+                  <th>Status</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody id="loan-statements-tbody"></tbody>
+            </table>
+          </div>
+        </section>
       </div>
-      <div id="facilities-root"></div>
     </main>
 
     <script type="module" src="/loans/loans-app.js"></script>

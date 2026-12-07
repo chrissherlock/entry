@@ -12,10 +12,117 @@
     <div id="erp-nav-root"></div>
 
     <main id="main-content" tabindex="-1" class="container">
-      <div id="status-banner" class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
-        Loading payroll runs…
-      </div>
-      <div id="runs-root"></div>
+      <div id="pay-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <section class="summary-grid" aria-label="Payroll summary">
+        <article class="stat-card"><span class="stat-label">Payroll Runs</span><strong id="pay-stat-runs" class="stat-value">0</strong></article>
+        <article class="stat-card"><span class="stat-label">Total Gross Wages</span><strong id="pay-stat-gross" class="stat-value money">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Tax Withheld</span><strong id="pay-stat-tax" class="stat-value money">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Super &amp; Benefits</span><strong id="pay-stat-super" class="stat-value money">$0.00</strong></article>
+        <article class="stat-card"><span class="stat-label">Total Net Paid</span><strong id="pay-stat-net" class="stat-value money">$0.00</strong></article>
+      </section>
+
+      <section class="card" style="margin-bottom: 18px;">
+        <div class="card-header">
+          <div>
+            <h2>Record Payroll Run</h2>
+            <p class="muted">Enter employee pay lines or import from CSV. Balanced wage, tax, and super entries post directly to Entry.Books.</p>
+          </div>
+          <button type="button" id="pay-toggle-csv-btn" class="btn btn-ghost btn-sm">Import CSV</button>
+        </div>
+
+        <div id="pay-csv-box" class="hidden" style="margin-bottom: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 10px;">
+          <label for="pay-csv-text">Paste Payroll CSV (<code>Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits</code>)</label>
+          <textarea id="pay-csv-text" rows="4" style="width:100%;margin-top:6px;" placeholder="Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits&#10;Jane Smith, 3500.00, 0.00, 720.00, 402.50"></textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;">
+            <button type="button" id="pay-parse-csv-btn" class="btn btn-primary btn-sm">Parse CSV into Lines</button>
+            <button type="button" id="pay-clear-csv-btn" class="btn btn-ghost btn-sm">Close</button>
+          </div>
+        </div>
+
+        <form id="pay-run-form" novalidate>
+          <div class="form-row">
+            <div class="field"><label for="pay-start">Period Start</label><input id="pay-start" type="date" required /></div>
+            <div class="field"><label for="pay-end">Period End</label><input id="pay-end" type="date" required /></div>
+            <div class="field"><label for="pay-date">Pay Date</label><input id="pay-date" type="date" required /></div>
+            <div class="field field-grow"><label for="pay-desc">Description</label><input id="pay-desc" placeholder="e.g. Fortnightly Payroll" /></div>
+          </div>
+
+          <div class="form-row">
+            <div class="field"><label for="pay-cash-acc">Cash / Bank Account</label><select id="pay-cash-acc" required></select></div>
+            <div class="field"><label for="pay-wages-acc">Wages Expense Account</label><select id="pay-wages-acc" required></select></div>
+            <div class="field"><label for="pay-emptax-acc">Employer Tax Expense (optional)</label><select id="pay-emptax-acc"></select></div>
+            <div class="field"><label for="pay-taxliab-acc">PAYG / Tax Payable</label><select id="pay-taxliab-acc"></select></div>
+            <div class="field"><label for="pay-superliab-acc">Super / Benefits Payable</label><select id="pay-superliab-acc"></select></div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 8px;">
+            <strong>Employee Lines</strong>
+            <button type="button" id="pay-add-line-btn" class="btn btn-ghost btn-sm">+ Add Employee Line</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Employee Name</th>
+                  <th class="num">Gross ($)</th>
+                  <th class="num">Employer Tax ($)</th>
+                  <th class="num">Tax Withheld ($)</th>
+                  <th class="num">Super / Benefits ($)</th>
+                  <th class="num">Net Pay</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="pay-lines-tbody"></tbody>
+              <tfoot>
+                <tr>
+                  <th>Totals</th>
+                  <th class="num money" id="pay-live-gross">$0.00</th>
+                  <th class="num money" id="pay-live-emptax">$0.00</th>
+                  <th class="num money" id="pay-live-withheld">$0.00</th>
+                  <th class="num money" id="pay-live-super">$0.00</th>
+                  <th class="num money" id="pay-live-net">$0.00</th>
+                  <th></th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Post Payroll Run</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Payroll History</h2>
+            <p class="muted">Posted pay runs and their linked Entry.Books journal entries.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Pay Date</th>
+                <th>Period</th>
+                <th>Description</th>
+                <th class="num">Employees</th>
+                <th class="num">Gross</th>
+                <th class="num">Tax Withheld</th>
+                <th class="num">Super</th>
+                <th class="num">Net Pay</th>
+                <th>Journal Entry</th>
+              </tr>
+            </thead>
+            <tbody id="pay-runs-tbody">
+              <tr><td colspan="9" class="muted">Loading payroll runs…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <script type="module" src="/payroll/payroll-app.js"></script>

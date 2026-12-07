@@ -188,16 +188,52 @@ export function createLeaseApp({
     }
   );
 
+  router.delete(
+    '/api/v1/accounts/:id/schedules/:scheduleId',
+    requireAuth,
+    requirePermission('novated_leases.manage'),
+    (req, res) => {
+      const ctx = getLeaseContext(req);
+      const active = ctx.ledger.resolveLedger(getLedgerId(req));
+      const result = ctx.service.deleteScheduleItem(active.id, req.params.id, req.params.scheduleId);
+      res.json(result);
+    }
+  );
+
+  router.post(
+    '/api/v1/accounts/:id/events',
+    requireAuth,
+    requirePermission('novated_leases.manage'),
+    (req, res) => {
+      const ctx = getLeaseContext(req);
+      const active = ctx.ledger.resolveLedger(getLedgerId(req));
+      const result = ctx.service.addEvent(active.id, req.params.id, req.body ?? {});
+      res.status(201).json(result);
+    }
+  );
+
+  router.post(
+    '/api/v1/accounts/:id/vehicles/:leaseId/settle',
+    requireAuth,
+    requirePermission('novated_leases.manage'),
+    (req, res) => {
+      const ctx = getLeaseContext(req);
+      const active = ctx.ledger.resolveLedger(getLedgerId(req));
+      const result = ctx.service.recordTerminationSettlement(active.id, req.params.id, req.params.leaseId, req.body ?? {});
+      res.json(result);
+    }
+  );
+
   router.get('/api/v1/accounts/:id/tax-report', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ctx = getLeaseContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const report = ctx.service.generateTaxSavingsReport(active.id, req.params.id, {
+    const data = ctx.service.getTaxSavingsReport(active.id, req.params.id, {
       periodType: req.query.periodType || 'fy',
       periodYear: req.query.periodYear ? Number(req.query.periodYear) : undefined,
-      grossAnnualSalary: req.query.grossAnnualSalary ? Number(req.query.grossAnnualSalary) : 0,
-      hasPrivateHospitalCover: req.query.hasPrivateHospitalCover !== '0',
+      grossAnnualIncome: req.query.grossAnnualIncome ? Number(req.query.grossAnnualIncome) : 110000,
+      includeMedicareLevy: req.query.includeMedicareLevy !== '0' && req.query.includeMedicareLevy !== 'false',
     });
-    res.json({ report });
+    res.json(data);
   });
 
   router.closeAll = () => {
