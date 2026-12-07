@@ -55,18 +55,96 @@
         </aside>
         <article class="card">
           <div class="manual-body">
-            <h1>erp.leasing — Commercial &amp; Equipment Leasing</h1>
-            <p><strong>erp.leasing</strong> (<code>/leasing</code>, or runnable as an independent Express service via <code>node apps/leasing/server.js</code>) manages generic <strong>LESSOR</strong> and <strong>LESSEE</strong> single and master equipment leases with its own database and transactional outbox posting all financial consequences into <strong>Entry.Books</strong>.</p>
+            <h1>11. Entry Leasing Module (<code>erp.leasing</code>) — Commercial, Equipment &amp; Novated Leasing</h1>
+            <p><strong><code>erp.leasing</code></strong> (<code>/leasing</code>, accessible via the mode switcher inside <strong>Entry.Lease</strong> or runnable as a standalone Express service via <code>node apps/leasing/server.js</code>) is a complete operational and contract-lifecycle leasing subledger supporting <strong>Lessee</strong>, <strong>Lessor</strong>, and <strong>Novating Employer</strong> workflows on its own isolated SQLite database, posting all financial consequences into <strong>Entry.Books</strong> over an idempotent transactional outbox.</p>
 
-            <h2>1. Generic Contract &amp; Asset Model</h2>
+            <hr />
+
+            <h2>11.1 System Boundary &amp; Lease Structures</h2>
             <ul>
-              <li><strong>Roles &amp; Types:</strong> Supports both <code>LESSOR</code> and <code>LESSEE</code> across <em>Finance</em>, <em>Operating</em>, <em>Service</em>, and <em>Novated</em> leases, including Master Leases with child schedules.</li>
-              <li><strong>Assets &amp; Protection:</strong> Track unit cost, capitalized soft costs, delivery/acceptance dates, locations, ownership markings, waivers, and lien filings.</li>
-              <li><strong>Flexible Schedules &amp; Loss Values:</strong> Configure monthly/quarterly/semiannual/annual level or stepped schedules (advance or arrears) plus time-indexed stipulated loss and termination value schedules.</li>
+              <li><strong>Strict Separation of Concerns:</strong> <code>erp.leasing</code> owns contracts, schedules, assets, credit reviews, AASB 16 / ASC 842 measurement tables, compliance docs, delinquency aging, securitization pools, novated deeds/pools, and RBAC approvals. <strong>Entry.Pay</strong> executes employer payroll deductions, and <strong>Entry.Books</strong> remains the sole Financial Authority for double-entry journals, period locks, tax/BAS, and financial statements.</li>
+              <li><strong>Supported Lease Structures:</strong> Tax-Oriented True Leases (Direct &amp; Leveraged), Conditional Sale / Hire-Purchase, Operating / Service Leases, TRAC Motor Vehicle Leases, <strong>Novated Leases (<code>NOVATED_PACKAGING</code>)</strong>, Synthetic Leases, and <strong>Master Leases with child Equipment Schedules</strong>.</li>
+              <li><strong>Multi-Party Counterparty Roles:</strong> Links contracts and schedules to up to 14 distinct party roles (<code>LESSOR</code>, <code>LESSEE</code>, <code>NOVATING_EMPLOYER</code>, <code>PACKAGING_PROVIDER</code>, <code>VENDOR</code>, <code>GUARANTOR</code>, <code>BROKER_ADVISER</code>, <code>EQUITY_PARTICIPANT</code>, <code>DEBT_PARTICIPANT</code>, <code>OWNER_TRUSTEE</code>, <code>INDENTURE_TRUSTEE</code>, <code>SERVICER</code>, <code>BACKUP_SERVICER</code>, <code>LOCKBOX_AGENT</code>).</li>
             </ul>
 
-            <h2>2. Financial Outbox &amp; Posting to Entry.Books</h2>
-            <p>Lifecycle actions (<em>accepted/commenced</em>, <em>schedule posted</em>, <em>modified/rate adjusted</em>, <em>casualty/early termination</em>, <em>expired/disposed</em>) are queued in the local <strong>Financial Outbox Queue</strong>. Click <strong>Post Pending Events to Entry.Books</strong> to dispatch pending events with guaranteed idempotency — Entry.Books validates open periods, posts balanced double-entry journals, and returns the resulting Journal Entry number.</p>
+            <hr />
+
+            <h2>11.2 Multi-Standard Accounting Engine (AASB 16 / IFRS 16 vs. ASC 842)</h2>
+            <p>Each contract or entity can be measured under <strong>AASB 16 / IFRS 16</strong> (Australia &amp; International) or <strong>ASC 842</strong> (US GAAP) via <code>POST /leasing/api/v1/contracts/:id/classify</code> and <code>POST /leasing/api/v1/contracts/:id/cpi-reset</code>:</p>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr><th>Dimension</th><th>AASB 16 / IFRS 16</th><th>ASC 842 (US GAAP)</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Lessee Model</strong></td>
+                    <td><strong>Single Model (<code>ROU_SINGLE</code>):</strong> Recognizes ROU Asset &amp; Lease Liability with front-loaded Interest + straight-line ROU Depreciation.</td>
+                    <td><strong>Dual Model:</strong> <code>FINANCE</code> (front-loaded) vs. <code>OPERATING</code> (single straight-line lease expense with ROU amortization plug).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Recognition Exemptions</strong></td>
+                    <td>Short-Term (&le; 12 months) <em>and</em> Low-Value Assets (&le; USD $5,000 new).</td>
+                    <td>Short-Term (&le; 12 months, no reasonably certain purchase option).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>CPI / Index Rent Resets</strong></td>
+                    <td><strong>Remeasures</strong> Lease Liability &amp; ROU Asset and queues <code>LEASE_MODIFIED_OR_REMEASURED</code>.</td>
+                    <td><strong>No remeasurement:</strong> posts incremental delta as variable lease expense.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Lessor Model</strong></td>
+                    <td><code>FINANCE</code> vs. <code>OPERATING</code>.</td>
+                    <td><code>SALES_TYPE</code>, <code>DIRECT_FINANCING</code>, vs. <code>OPERATING</code>.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <hr />
+
+            <h2>11.3 Pricing, Valuation &amp; Tax Guardrails</h2>
+            <ul>
+              <li><strong>Lessee Lease-vs.-Borrow-to-Buy NPV (<code>/api/v1/analytics/lease-vs-buy</code>):</strong> Computes the Adjusted Discount Rate <code>ADR = (1 &minus; Marginal Tax Rate &times; Debt Displacement Rate) &times; Borrowing Rate</code>, Net Advantage to Leasing (NPV), tax-holiday/NOL periods, and a 3-point discount-rate sensitivity grid.</li>
+              <li><strong>Lessor Yield &amp; SLV / TV Generator (<code>/api/v1/analytics/lessor-yield</code>):</strong> Solves pre-tax and after-tax IRR and generates period-by-period <strong>Stipulated Loss Value (SLV %)</strong> and <strong>Termination Value (TV %)</strong> tables.</li>
+              <li><strong>US True-Lease Tax Guardrails (<code>/api/v1/analytics/true-lease-check</code>):</strong> Validates Rev. Proc. 75-21 / 75-28 / 76-30 / 79-48 criteria (&ge; 20% lessor equity, &ge; 20% residual, &ge; 20% &amp; &ge; 1 year remaining useful life, no bargain purchase/put/guarantee/limited-use property) and flags <strong>IRC &sect;467</strong> uneven rent outside the 90%&ndash;110% band.</li>
+            </ul>
+
+            <hr />
+
+            <h2>11.4 Leasing RBAC &amp; Segregation of Duties (SoD)</h2>
+            <p>For multi-user corporate books, <code>erp.leasing</code> enforces 10 specialized roles (<code>LEASING_ADMIN</code>, <code>LEASING_ORIGINATOR</code>, <code>CREDIT_UNDERWRITER</code>, <code>CREDIT_COMMITTEE_APPROVER</code>, <code>LEASE_ADMINISTRATOR</code>, <code>LEASE_ACCOUNTANT</code>, <code>COLLECTIONS_SPECIALIST</code>, <code>NOVATED_PACKAGING_ADMIN</code>, <code>LEASING_AUDITOR</code>, <code>LEASING_VIEWER</code>) plus <code>BOOK_OWNER</code> for single-user personal books:</p>
+            <ul>
+              <li><strong>Origination vs. Credit Approval:</strong> The user who drafts a contract cannot self-approve its credit review (<code>SOD_SELF_APPROVAL_BLOCKED</code>).</li>
+              <li><strong>Tiered Dollar Authority:</strong> Credit approvals above an approver's configured dollar limit are blocked (<code>APPROVAL_LIMIT_EXCEEDED</code>).</li>
+              <li><strong>Operations vs. Accounting Gate:</strong> Only <code>LEASE_ACCOUNTANT</code> (or <code>LEASING_ADMIN</code>) can approve AASB 16 / ASC 842 classifications, CPI remeasurements, and dispatch outbox events to <strong>Entry.Books</strong>.</li>
+              <li><strong>Independent Audit Function:</strong> <code>LEASING_AUDITOR</code> cannot hold operational write roles (<code>SOD_AUDITOR_CONFLICT</code>), is read-only on operational tables (<code>AUDITOR_READ_ONLY</code>), and logs independent reviews in <code>lease_approval_logs</code>.</li>
+              <li><strong>Novated Scope Isolation:</strong> <code>NOVATED_PACKAGING_ADMIN</code> is restricted strictly to <code>arrangement_type = 'NOVATED'</code> leases (<code>NOVATED_SCOPE_VIOLATION</code> on commercial leases).</li>
+            </ul>
+
+            <hr />
+
+            <h2>11.5 Servicing, Compliance, Delinquency &amp; Securitization</h2>
+            <ul>
+              <li><strong>Compliance &amp; 30-Day Insurance Suspense Alerts:</strong> Track UCC-1, Australian PPSR, Physical Damage &amp; Liability Insurance, Landlord Waivers, Acceptance Certificates, and Deeds of Novation. Query <code>GET /leasing/api/v1/compliance/expiring?withinDays=30</code> for upcoming renewals.</li>
+              <li><strong>Delinquency Aging &amp; Non-Accrual:</strong> Track billed payment lines across <code>0&ndash;30</code>, <code>31&ndash;60</code>, <code>61&ndash;90</code>, <code>90+</code> (auto-flagged for non-accrual), and <code>180+</code> buckets via <code>GET /leasing/api/v1/collections/aging</code>.</li>
+              <li><strong>Securitization Pools:</strong> Register Term, Conduit, and Forward-Funded SPC pools with cutoff dates and subordination percentages via <code>POST /leasing/api/v1/securitization/pools</code>.</li>
+            </ul>
+
+            <hr />
+
+            <h2>11.6 Novated Lease Extension (<code>NOVATED_PACKAGING</code>)</h2>
+            <p>When a contract uses <code>arrangement_type = 'NOVATED'</code>, <code>erp.leasing</code> layers Australian salary-packaging workflows onto the core vehicle lease:</p>
+            <ul>
+              <li><strong>Deeds of Novation:</strong> Link employer, packaging provider, employee reference, and editable <code>residual_value_inc_gst</code> (allowing <code>$0</code> at draft time).</li>
+              <li><strong>Effective-Dated Pay-Cycle Schedules:</strong> Track weekly/fortnightly/monthly <strong>pre-tax</strong> and <strong>post-tax (ECM)</strong> deductions with FBT method (<code>ECM_STATUTORY</code>, <code>EV_FBT_EXEMPT</code>, <code>OPERATING_COST</code>) and GST credit eligibility.</li>
+              <li><strong>Running-Cost Packaging Pool &amp; Reversion:</strong> Record deduction inflows (<code>LEASE_NOVATED_DEDUCTION_POSTED</code>) and disbursements (<code>LEASE_PACKAGING_POOL_DISBURSED</code>) with live running pool balances. When employment ends, <strong>Deed Reversion</strong> (<code>LEASE_NOVATION_REVERTED</code>) transitions the deed to <code>REVERTED</code> while the underlying vehicle finance lease continues uninterrupted as a direct <code>LESSEE</code> lease.</li>
+            </ul>
+
+            <hr />
+
+            <h2>11.7 Authoritative Financial Outbox &amp; Entry.Books Integration</h2>
+            <p>All 11 financial lifecycle events (<code>LEASE_COMMENCED</code>, <code>LEASE_RENT_BILLED</code>, <code>LEASE_PERIOD_ACCRUAL</code>, <code>LEASE_PAYMENT_SETTLED</code>, <code>LEASE_MODIFIED_OR_REMEASURED</code>, <code>LEASE_CASUALTY_OR_TERMINATED</code>, <code>LEASE_RESIDUAL_DISPOSED</code>, <code>LEASE_CREDIT_ADJUSTMENT</code>, <code>LEASE_NOVATED_DEDUCTION_POSTED</code>, <code>LEASE_PACKAGING_POOL_DISBURSED</code>, <code>LEASE_NOVATION_REVERTED</code>) are queued in the local <strong>Financial Outbox Queue</strong> and dispatched with guaranteed <code>Idempotency-Key</code> and <code>X-Request-Id</code> headers to <strong>Entry.Books</strong> (<code>POST /api/v1/ledger-events</code>).</p>
           </div>
           <footer class="manual-chapter-footer">
             <a href="mod-leases.html" class="btn btn-ghost btn-sm">&larr; 10. Entry.Lease</a>
