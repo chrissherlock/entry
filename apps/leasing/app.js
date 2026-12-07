@@ -15,6 +15,7 @@ import expressPkg from 'express';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { getLocalConfig, mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 import { openLeasingDatabase } from './db.js';
+import { migrateLegacyNovatedFileIfExists } from './migrate-novated.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
 import { LeasingRbacError } from './rbac.js';
@@ -58,10 +59,19 @@ export function createLeasingRouter({
     const slug = String(resolveSystemSlug?.(req) || 'standalone').trim().toLowerCase();
     let entry = dbCache.get(slug);
     if (!entry) {
+      const baseDataDir = path.resolve(dataDir || path.resolve(__dirname, '..', '..', 'data'));
       const targetPath = inMemory
         ? ':memory:'
-        : dbPath || path.join(path.resolve(dataDir || path.resolve(__dirname, '..', '..', 'data')), 'apps', 'leasing', `${slug}.db`);
+        : dbPath || path.join(baseDataDir, 'apps', 'leasing', `${slug}.db`);
       const leasingDb = openLeasingDatabase(targetPath);
+      if (!inMemory && slug && slug !== 'standalone') {
+        try {
+          migrateLegacyNovatedFileIfExists(path.join(baseDataDir, 'apps', 'leases', `${slug}.db`), leasingDb);
+          migrateLegacyNovatedFileIfExists(path.join(baseDataDir, 'systems', `${slug}.db`), leasingDb);
+        } catch {
+          // Non-fatal: legacy migration best-effort
+        }
+      }
       entry = {
         slug,
         leasingDb,
