@@ -70,6 +70,28 @@ export function createReportsRouter(deps) {
     );
   });
 
+  router.get('/merchants', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json({
+      merchants: ledger.listMerchantSuggestions(ledgerId, {
+        prefix: req.query.q || req.query.prefix || '',
+        limit: req.query.limit,
+      }),
+    });
+  });
+
+  router.get('/reports/expenses-by-business', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      ledger.getExpensesByBusiness(ledgerId, {
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        accountId: req.query.accountId,
+        merchantCategory: req.query.merchantCategory,
+      })
+    );
+  });
+
   router.get('/reports/budget-variance', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ledgerId = getLedgerId(req);
     res.json(

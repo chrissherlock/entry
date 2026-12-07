@@ -2369,6 +2369,15 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   if (!jlTaxCols.has('tax_code_id')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_id INTEGER REFERENCES tax_codes(id) ON DELETE SET NULL;');
   }
+  if (!jlTaxCols.has('merchant_name')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN merchant_name TEXT DEFAULT NULL;');
+  }
+  if (!jlTaxCols.has('merchant_category')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN merchant_category TEXT DEFAULT NULL;');
+  }
+  if (!jlTaxCols.has('receipt_ref')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN receipt_ref TEXT DEFAULT NULL;');
+  }
   if (!jlTaxCols.has('tax_rate_bps')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
   }

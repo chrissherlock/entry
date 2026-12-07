@@ -2206,7 +2206,10 @@ export function createLedger(db, options = {}) {
           jl.reconciliation_id AS reconciliationId,
           jl.department_id AS departmentId,
           d.code AS departmentCode,
-          d.name AS departmentName
+          d.name AS departmentName,
+          jl.merchant_name AS merchantName,
+          jl.merchant_category AS merchantCategory,
+          jl.receipt_ref AS receiptRef
         FROM journal_lines jl
         JOIN accounts a ON a.id = jl.account_id
         LEFT JOIN departments d ON d.id = jl.department_id
@@ -2227,6 +2230,9 @@ export function createLedger(db, options = {}) {
         departmentId: line.departmentId !== null && line.departmentId !== undefined ? Number(line.departmentId) : null,
         departmentCode: line.departmentCode || '',
         departmentName: line.departmentName || '',
+        merchantName: line.merchantName ?? null,
+        merchantCategory: line.merchantCategory ?? null,
+        receiptRef: line.receiptRef ?? null,
       }));
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
@@ -2407,6 +2413,14 @@ export function createLedger(db, options = {}) {
           rawLine.locationId !== undefined && rawLine.locationId !== null && rawLine.locationId !== ''
             ? Number(rawLine.locationId)
             : null;
+        const normalizeOptText = (v, max = 120) => {
+          if (typeof v !== 'string') return null;
+          const trimmed = v.trim().slice(0, max);
+          return trimmed.length ? trimmed : null;
+        };
+        const merchantName = normalizeOptText(rawLine.merchantName ?? rawLine.merchant_name, 120);
+        const merchantCategory = normalizeOptText(rawLine.merchantCategory ?? rawLine.merchant_category, 80);
+        const receiptRef = normalizeOptText(rawLine.receiptRef ?? rawLine.receipt_ref, 80);
         normalizedLines.push({
           accountId: Number(account.id),
           debitCents,
@@ -2415,6 +2429,9 @@ export function createLedger(db, options = {}) {
           departmentId,
           projectId: Number.isInteger(projectId) && projectId > 0 ? projectId : null,
           locationId: Number.isInteger(locationId) && locationId > 0 ? locationId : null,
+          merchantName,
+          merchantCategory,
+          receiptRef,
         });
       }
 
@@ -2465,17 +2482,40 @@ export function createLedger(db, options = {}) {
       const newEntryId = Number(entryInfo.lastInsertRowid);
       const jlCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
       const hasDimCols = jlCols.has('project_id') && jlCols.has('location_id');
-      const insertLine = hasDimCols
+      const hasMerchantCols = jlCols.has('merchant_name') && jlCols.has('merchant_category') && jlCols.has('receipt_ref');
+      const insertLine = hasDimCols && hasMerchantCols
         ? db.prepare(
-            'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, project_id, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, project_id, location_id, merchant_name, merchant_category, receipt_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
           )
-        : db.prepare(
-            'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
-          );
+        : hasDimCols
+          ? db.prepare(
+              'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, project_id, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )
+          : hasMerchantCols
+            ? db.prepare(
+                'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, merchant_name, merchant_category, receipt_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+              )
+            : db.prepare(
+                'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
+              );
 
       assertBalancedLines(normalizedLines);
       for (const line of normalizedLines) {
-        if (hasDimCols) {
+        if (hasDimCols && hasMerchantCols) {
+          insertLine.run(
+            newEntryId,
+            line.accountId,
+            line.debitCents,
+            line.creditCents,
+            line.memo,
+            line.departmentId,
+            line.projectId,
+            line.locationId,
+            line.merchantName,
+            line.merchantCategory,
+            line.receiptRef
+          );
+        } else if (hasDimCols) {
           insertLine.run(
             newEntryId,
             line.accountId,
@@ -2485,6 +2525,18 @@ export function createLedger(db, options = {}) {
             line.departmentId,
             line.projectId,
             line.locationId
+          );
+        } else if (hasMerchantCols) {
+          insertLine.run(
+            newEntryId,
+            line.accountId,
+            line.debitCents,
+            line.creditCents,
+            line.memo,
+            line.departmentId,
+            line.merchantName,
+            line.merchantCategory,
+            line.receiptRef
           );
         } else {
           insertLine.run(
@@ -3879,6 +3931,103 @@ export function createLedger(db, options = {}) {
     return { itemAccounts, merchantAccounts };
   }
 
+  function listMerchantSuggestions(ledgerId = 1, { prefix = '', limit = 30 } = {}) {
+    const ledger = resolveLedger(ledgerId);
+    const cleanPrefix = String(prefix || '').trim().toLowerCase();
+    const lim = Math.max(1, Math.min(100, Number(limit) || 30));
+    const rows = db
+      .prepare(`
+        SELECT merchantName, COUNT(*) AS usageCount, MAX(entryDate) AS lastUsedAt
+        FROM (
+          SELECT TRIM(jl.merchant_name) AS merchantName, je.entry_date AS entryDate
+          FROM journal_lines jl
+          JOIN journal_entries je ON je.id = jl.entry_id
+          WHERE je.ledger_id = ? AND je.voided_by_entry_id IS NULL
+            AND jl.merchant_name IS NOT NULL AND TRIM(jl.merchant_name) != ''
+          UNION ALL
+          SELECT TRIM(je.merchant) AS merchantName, je.entry_date AS entryDate
+          FROM journal_entries je
+          WHERE je.ledger_id = ? AND je.voided_by_entry_id IS NULL
+            AND je.merchant IS NOT NULL AND TRIM(je.merchant) != ''
+        )
+        GROUP BY LOWER(merchantName)
+        ORDER BY usageCount DESC, lastUsedAt DESC, merchantName ASC
+      `)
+      .all(ledger.id, ledger.id);
+    const filtered = cleanPrefix
+      ? rows.filter((r) => String(r.merchantName).toLowerCase().startsWith(cleanPrefix))
+      : rows;
+    return filtered.slice(0, lim).map((r) => ({
+      merchantName: r.merchantName,
+      usageCount: Number(r.usageCount),
+      lastUsedAt: normalizeUtcTimestamp(r.lastUsedAt),
+    }));
+  }
+
+  function getExpensesByBusiness(
+    ledgerId = 1,
+    { startDate = '', endDate = '', accountId = null, merchantCategory = '' } = {}
+  ) {
+    const ledger = resolveLedger(ledgerId);
+    const conditions = [
+      'je.ledger_id = ?',
+      'je.voided_by_entry_id IS NULL',
+      "a.type = 'expense'",
+    ];
+    const params = [ledger.id];
+    if (startDate) {
+      conditions.push('substr(je.entry_date, 1, 10) >= ?');
+      params.push(String(startDate).slice(0, 10));
+    }
+    if (endDate) {
+      conditions.push('substr(je.entry_date, 1, 10) <= ?');
+      params.push(String(endDate).slice(0, 10));
+    }
+    if (accountId !== null && accountId !== undefined && accountId !== '') {
+      conditions.push('jl.account_id = ?');
+      params.push(Number(accountId));
+    }
+    if (merchantCategory && String(merchantCategory).trim()) {
+      conditions.push('LOWER(COALESCE(jl.merchant_category, \'\')) = LOWER(?)');
+      params.push(String(merchantCategory).trim());
+    }
+
+    const rows = db
+      .prepare(`
+        SELECT
+          COALESCE(NULLIF(TRIM(jl.merchant_name), ''), NULLIF(TRIM(je.merchant), ''), 'Unspecified Business') AS merchantName,
+          COALESCE(MAX(NULLIF(TRIM(jl.merchant_category), '')), '') AS merchantCategory,
+          COUNT(*) AS lineCount,
+          SUM(jl.debit_cents) AS totalDebitCents,
+          SUM(jl.credit_cents) AS totalCreditCents,
+          SUM(jl.debit_cents - jl.credit_cents) AS netCents
+        FROM journal_lines jl
+        JOIN journal_entries je ON je.id = jl.entry_id
+        JOIN accounts a ON a.id = jl.account_id
+        WHERE ${conditions.join(' AND ')}
+        GROUP BY LOWER(COALESCE(NULLIF(TRIM(jl.merchant_name), ''), NULLIF(TRIM(je.merchant), ''), 'Unspecified Business'))
+        ORDER BY netCents DESC, merchantName ASC
+      `)
+      .all(...params);
+
+    const businesses = rows.map((r) => ({
+      merchantName: r.merchantName,
+      merchantCategory: r.merchantCategory || null,
+      lineCount: Number(r.lineCount),
+      totalDebitCents: Number(r.totalDebitCents),
+      totalCreditCents: Number(r.totalCreditCents),
+      netCents: Number(r.netCents),
+    }));
+
+    return {
+      ledgerId: ledger.id,
+      startDate: startDate ? String(startDate).slice(0, 10) : null,
+      endDate: endDate ? String(endDate).slice(0, 10) : null,
+      totalNetCents: businesses.reduce((sum, b) => sum + b.netCents, 0),
+      businesses,
+    };
+  }
+
   return {
     verifyIntegrity: (ledgerId = 1) => verifyLedgerIntegrity(db, ledgerId),
     resolveLedger,
@@ -3903,6 +4052,8 @@ export function createLedger(db, options = {}) {
     getEntryAttachment,
     deleteEntryAttachment,
     getCategorizationHistory,
+    listMerchantSuggestions,
+    getExpensesByBusiness,
     voidJournalEntry,
     listJournalEntries,
     getAccountLedger,
