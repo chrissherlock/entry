@@ -2378,6 +2378,15 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   if (!jlTaxCols.has('receipt_ref')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN receipt_ref TEXT DEFAULT NULL;');
   }
+  if (!jlTaxCols.has('is_tax_deductible')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN is_tax_deductible INTEGER DEFAULT NULL CHECK (is_tax_deductible IN (0, 1));');
+  }
+  if (!jlTaxCols.has('gift_receipt_ref')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN gift_receipt_ref TEXT DEFAULT NULL;');
+  }
+  if (!jlTaxCols.has('gift_notes')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN gift_notes TEXT DEFAULT NULL;');
+  }
   if (!jlTaxCols.has('tax_rate_bps')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
   }

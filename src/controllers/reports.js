@@ -92,6 +92,17 @@ export function createReportsRouter(deps) {
     );
   });
 
+  router.get('/reports/giving', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    res.json(
+      ledger.getTaxDeductibleGivingReport(ledgerId, {
+        financialYear: req.query.fy || req.query.financialYear || '',
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+      })
+    );
+  });
+
   router.get('/reports/budget-variance', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ledgerId = getLedgerId(req);
     res.json(

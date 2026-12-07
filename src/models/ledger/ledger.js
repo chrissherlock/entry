@@ -2209,7 +2209,10 @@ export function createLedger(db, options = {}) {
           d.name AS departmentName,
           jl.merchant_name AS merchantName,
           jl.merchant_category AS merchantCategory,
-          jl.receipt_ref AS receiptRef
+          jl.receipt_ref AS receiptRef,
+          jl.is_tax_deductible AS isTaxDeductible,
+          jl.gift_receipt_ref AS giftReceiptRef,
+          jl.gift_notes AS giftNotes
         FROM journal_lines jl
         JOIN accounts a ON a.id = jl.account_id
         LEFT JOIN departments d ON d.id = jl.department_id
@@ -2233,6 +2236,12 @@ export function createLedger(db, options = {}) {
         merchantName: line.merchantName ?? null,
         merchantCategory: line.merchantCategory ?? null,
         receiptRef: line.receiptRef ?? null,
+        isTaxDeductible:
+          line.isTaxDeductible === null || line.isTaxDeductible === undefined
+            ? null
+            : Boolean(line.isTaxDeductible),
+        giftReceiptRef: line.giftReceiptRef ?? null,
+        giftNotes: line.giftNotes ?? null,
       }));
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
@@ -2421,6 +2430,18 @@ export function createLedger(db, options = {}) {
         const merchantName = normalizeOptText(rawLine.merchantName ?? rawLine.merchant_name, 120);
         const merchantCategory = normalizeOptText(rawLine.merchantCategory ?? rawLine.merchant_category, 80);
         const receiptRef = normalizeOptText(rawLine.receiptRef ?? rawLine.receipt_ref, 80);
+        const rawDeductible =
+          rawLine.isTaxDeductible !== undefined ? rawLine.isTaxDeductible : rawLine.is_tax_deductible;
+        let isTaxDeductible = null;
+        if (rawDeductible === true || rawDeductible === 1 || rawDeductible === '1' || rawDeductible === 'true') {
+          isTaxDeductible = 1;
+        } else if (rawDeductible === false || rawDeductible === 0 || rawDeductible === '0' || rawDeductible === 'false') {
+          isTaxDeductible = 0;
+        } else if (String(account.code || '').trim() === '5720' && rawDeductible === undefined) {
+          isTaxDeductible = 1;
+        }
+        const giftReceiptRef = normalizeOptText(rawLine.giftReceiptRef ?? rawLine.gift_receipt_ref, 80);
+        const giftNotes = normalizeOptText(rawLine.giftNotes ?? rawLine.gift_notes, 300);
         normalizedLines.push({
           accountId: Number(account.id),
           debitCents,
@@ -2432,6 +2453,9 @@ export function createLedger(db, options = {}) {
           merchantName,
           merchantCategory,
           receiptRef,
+          isTaxDeductible,
+          giftReceiptRef,
+          giftNotes,
         });
       }
 
@@ -2483,71 +2507,30 @@ export function createLedger(db, options = {}) {
       const jlCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
       const hasDimCols = jlCols.has('project_id') && jlCols.has('location_id');
       const hasMerchantCols = jlCols.has('merchant_name') && jlCols.has('merchant_category') && jlCols.has('receipt_ref');
-      const insertLine = hasDimCols && hasMerchantCols
-        ? db.prepare(
-            'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, project_id, location_id, merchant_name, merchant_category, receipt_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-          )
-        : hasDimCols
-          ? db.prepare(
-              'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, project_id, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-            )
-          : hasMerchantCols
-            ? db.prepare(
-                'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id, merchant_name, merchant_category, receipt_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-              )
-            : db.prepare(
-                'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
-              );
+      const hasGivingCols = jlCols.has('is_tax_deductible') && jlCols.has('gift_receipt_ref') && jlCols.has('gift_notes');
+
+      const insertCols = ['entry_id', 'account_id', 'debit_cents', 'credit_cents', 'memo', 'department_id'];
+      if (hasDimCols) insertCols.push('project_id', 'location_id');
+      if (hasMerchantCols) insertCols.push('merchant_name', 'merchant_category', 'receipt_ref');
+      if (hasGivingCols) insertCols.push('is_tax_deductible', 'gift_receipt_ref', 'gift_notes');
+      const insertLine = db.prepare(
+        `INSERT INTO journal_lines (${insertCols.join(', ')}) VALUES (${insertCols.map(() => '?').join(', ')})`
+      );
 
       assertBalancedLines(normalizedLines);
       for (const line of normalizedLines) {
-        if (hasDimCols && hasMerchantCols) {
-          insertLine.run(
-            newEntryId,
-            line.accountId,
-            line.debitCents,
-            line.creditCents,
-            line.memo,
-            line.departmentId,
-            line.projectId,
-            line.locationId,
-            line.merchantName,
-            line.merchantCategory,
-            line.receiptRef
-          );
-        } else if (hasDimCols) {
-          insertLine.run(
-            newEntryId,
-            line.accountId,
-            line.debitCents,
-            line.creditCents,
-            line.memo,
-            line.departmentId,
-            line.projectId,
-            line.locationId
-          );
-        } else if (hasMerchantCols) {
-          insertLine.run(
-            newEntryId,
-            line.accountId,
-            line.debitCents,
-            line.creditCents,
-            line.memo,
-            line.departmentId,
-            line.merchantName,
-            line.merchantCategory,
-            line.receiptRef
-          );
-        } else {
-          insertLine.run(
-            newEntryId,
-            line.accountId,
-            line.debitCents,
-            line.creditCents,
-            line.memo,
-            line.departmentId
-          );
-        }
+        const vals = [
+          newEntryId,
+          line.accountId,
+          line.debitCents,
+          line.creditCents,
+          line.memo,
+          line.departmentId,
+        ];
+        if (hasDimCols) vals.push(line.projectId, line.locationId);
+        if (hasMerchantCols) vals.push(line.merchantName, line.merchantCategory, line.receiptRef);
+        if (hasGivingCols) vals.push(line.isTaxDeductible, line.giftReceiptRef, line.giftNotes);
+        insertLine.run(...vals);
       }
 
       // Verify double-entry balance inside the same database transaction before commit
@@ -4028,6 +4011,160 @@ export function createLedger(db, options = {}) {
     };
   }
 
+  function getAustralianFinancialYear(dateIso) {
+    const clean = String(dateIso || '').slice(0, 10);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const startYear = month >= 7 ? year : year - 1;
+    const endYear = startYear + 1;
+    return {
+      startYear,
+      endYear,
+      code: `${startYear}-${String(endYear).slice(-2)}`,
+      label: `FY ${startYear}–${String(endYear).slice(-2)}`,
+      startDate: `${startYear}-07-01`,
+      endDate: `${endYear}-06-30`,
+    };
+  }
+
+  function getTaxDeductibleGivingReport(
+    ledgerId = 1,
+    { financialYear = '', startDate = '', endDate = '' } = {}
+  ) {
+    const ledger = resolveLedger(ledgerId);
+    let resolvedStart = startDate ? String(startDate).slice(0, 10) : '';
+    let resolvedEnd = endDate ? String(endDate).slice(0, 10) : '';
+    let fyLabel = null;
+    if (financialYear) {
+      const m = /^(\d{4})/.exec(String(financialYear).trim());
+      if (m) {
+        const sy = Number(m[1]);
+        const ey = sy + 1;
+        resolvedStart = `${sy}-07-01`;
+        resolvedEnd = `${ey}-06-30`;
+        fyLabel = `FY ${sy}–${String(ey).slice(-2)}`;
+      }
+    }
+
+    const conditions = [
+      'je.ledger_id = ?',
+      'je.voided_by_entry_id IS NULL',
+      `(jl.is_tax_deductible IS NOT NULL OR a.code IN ('5710', '5720', '5730'))`,
+    ];
+    const params = [ledger.id];
+    if (resolvedStart) {
+      conditions.push('substr(je.entry_date, 1, 10) >= ?');
+      params.push(resolvedStart);
+    }
+    if (resolvedEnd) {
+      conditions.push('substr(je.entry_date, 1, 10) <= ?');
+      params.push(resolvedEnd);
+    }
+
+    const rows = db
+      .prepare(`
+        SELECT
+          jl.id AS lineId,
+          je.id AS entryId,
+          substr(je.entry_date, 1, 10) AS entryDate,
+          je.description,
+          a.code AS accountCode,
+          a.name AS accountName,
+          jl.debit_cents AS debitCents,
+          jl.credit_cents AS creditCents,
+          jl.is_tax_deductible AS isTaxDeductible,
+          COALESCE(NULLIF(TRIM(jl.merchant_name), ''), NULLIF(TRIM(je.merchant), ''), je.description, 'Unspecified Recipient') AS recipientName,
+          COALESCE(NULLIF(TRIM(jl.gift_receipt_ref), ''), NULLIF(TRIM(jl.receipt_ref), ''), NULLIF(TRIM(je.receipt_number), ''), '') AS receiptRef,
+          COALESCE(jl.gift_notes, '') AS giftNotes
+        FROM journal_lines jl
+        JOIN journal_entries je ON je.id = jl.entry_id
+        JOIN accounts a ON a.id = jl.account_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY je.entry_date ASC, jl.id ASC
+      `)
+      .all(...params);
+
+    const deductibleLines = [];
+    const nonDeductibleLines = [];
+    const byRecipientMap = new Map();
+    const byFyMap = new Map();
+    let missingReceiptCount = 0;
+
+    for (const r of rows) {
+      const fy = getAustralianFinancialYear(r.entryDate);
+      const netCents = Number(r.debitCents) - Number(r.creditCents);
+      const isDed = r.isTaxDeductible === 1 || (r.isTaxDeductible === null && r.accountCode === '5720');
+      const hasReceipt = Boolean(r.receiptRef || r.giftNotes);
+      const item = {
+        lineId: Number(r.lineId),
+        entryId: Number(r.entryId),
+        entryDate: r.entryDate,
+        financialYear: fy?.label || '',
+        accountCode: r.accountCode,
+        accountName: r.accountName,
+        recipientName: r.recipientName,
+        netCents,
+        isTaxDeductible: isDed,
+        receiptRef: r.receiptRef || null,
+        giftNotes: r.giftNotes || null,
+        hasReceipt,
+      };
+
+      if (isDed) {
+        deductibleLines.push(item);
+        if (!hasReceipt && netCents > 0) missingReceiptCount++;
+        const recKey = r.recipientName.toLowerCase();
+        const curRec = byRecipientMap.get(recKey) || {
+          recipientName: r.recipientName,
+          netCents: 0,
+          giftCount: 0,
+          missingReceiptCount: 0,
+        };
+        curRec.netCents += netCents;
+        curRec.giftCount += 1;
+        if (!hasReceipt && netCents > 0) curRec.missingReceiptCount += 1;
+        byRecipientMap.set(recKey, curRec);
+
+        const fyKey = fy?.code || 'unknown';
+        const curFy = byFyMap.get(fyKey) || {
+          code: fyKey,
+          label: fy?.label || 'Unknown',
+          deductibleNetCents: 0,
+          nonDeductibleNetCents: 0,
+        };
+        curFy.deductibleNetCents += netCents;
+        byFyMap.set(fyKey, curFy);
+      } else {
+        nonDeductibleLines.push(item);
+        const fyKey = fy?.code || 'unknown';
+        const curFy = byFyMap.get(fyKey) || {
+          code: fyKey,
+          label: fy?.label || 'Unknown',
+          deductibleNetCents: 0,
+          nonDeductibleNetCents: 0,
+        };
+        curFy.nonDeductibleNetCents += netCents;
+        byFyMap.set(fyKey, curFy);
+      }
+    }
+
+    return {
+      ledgerId: ledger.id,
+      financialYear: fyLabel,
+      startDate: resolvedStart || null,
+      endDate: resolvedEnd || null,
+      deductibleTotalCents: deductibleLines.reduce((s, x) => s + x.netCents, 0),
+      nonDeductibleTotalCents: nonDeductibleLines.reduce((s, x) => s + x.netCents, 0),
+      missingReceiptCount,
+      byFinancialYear: [...byFyMap.values()].sort((a, b) => b.code.localeCompare(a.code)),
+      byRecipient: [...byRecipientMap.values()].sort((a, b) => b.netCents - a.netCents),
+      deductibleLines,
+      nonDeductibleLines,
+    };
+  }
+
   return {
     verifyIntegrity: (ledgerId = 1) => verifyLedgerIntegrity(db, ledgerId),
     resolveLedger,
@@ -4054,6 +4191,8 @@ export function createLedger(db, options = {}) {
     getCategorizationHistory,
     listMerchantSuggestions,
     getExpensesByBusiness,
+    getAustralianFinancialYear,
+    getTaxDeductibleGivingReport,
     voidJournalEntry,
     listJournalEntries,
     getAccountLedger,
