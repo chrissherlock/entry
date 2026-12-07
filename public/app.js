@@ -420,8 +420,8 @@ function setAuthDuty(duty) {
     }
     if (els.authHint) {
       els.authHint.textContent = isAdminDuty
-        ? 'Admin Duty: manage users, roles, and system settings using your Administrative password.'
-        : 'Operational Duty: view books and post transactions using your Operational password.';
+        ? 'Admin Duty: manage ERP users, roles, module grants, and settings using your Administrative password.'
+        : 'Operational Duty: use your assigned Entry.ERP applications using your Operational password.';
     }
   }
   els.authError?.classList.add('hidden');
@@ -462,15 +462,15 @@ function setAuthLoginMode(mode, { focus = false } = {}) {
   els.authDutyWrap?.classList.toggle('hidden', isCatalog);
   if (els.authHint) {
     els.authHint.textContent = isCatalog
-      ? 'Sign in with your Catalog Administrator credentials (catalog.db) to create, back up, archive, or delete bookkeeping systems.'
+      ? 'Sign in with your Catalog Administrator credentials to create ERP systems, provision module databases, manage pipelines, and inspect diagnostics.'
       : authDuty === 'admin'
-        ? 'Admin Duty: manage users, roles, and system settings using your Administrative password.'
-        : 'Operational Duty: view books and post transactions using your Operational password.';
+        ? 'Admin Duty: manage ERP users, roles, module grants, and settings using your Administrative password.'
+        : 'Operational Duty: use your assigned Entry.ERP applications using your Operational password.';
   }
   if (els.authUsernameLabel) {
     els.authUsernameLabel.textContent = isCatalog
       ? 'Catalog Admin Username'
-      : 'System Username or Email';
+      : 'ERP Username or Email';
   }
   if (els.authPasswordLabel) {
     els.authPasswordLabel.textContent = isCatalog
