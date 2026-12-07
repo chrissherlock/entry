@@ -10,6 +10,7 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 > - [ADR-0002: Accounting Entity, Ledger & Multi-Entity Boundaries](docs/adr/0002-accounting-entity-and-ledger-boundaries.md) (`#24`)
 > - [ADR-0003: Hybrid Module & External Application Architecture](docs/adr/0003-hybrid-module-and-external-app-architecture.md) (`#23`)
 > - [ADR-0004: Entry.ERP Single-Origin Express Shell & App Extraction](docs/adr/0004-entry-erp-shell-and-app-extraction.md)
+> - **[Master Plan: Unifying `erp.books`, Satellite Services, Identity & Configuration](devdocs/architecture/master-plan-unifying-erp-books.md)** *(Implemented & Verified)*
 
 - **Financial Authority:** Entry owns the accounting domain: financial transactions, double-entry posting, sub-ledgers, tax treatment, financial periods, accounting controls, and financial reporting.
 - **Canonical Boundaries:**
@@ -23,7 +24,9 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 | Layer | Responsibility | Key Paths |
 |---|---|---|
 | **HTTP & Middleware** | Proxy hygiene, security headers, rate limiting, auth/token resolution, idempotency | `src/app.js`, `src/middleware/` |
-| **Domain Routers** | RESTful `/api/v1/` endpoints, OpenAPI 3.1 (`/api/v1/openapi.json`), canonical commands, integrations, outbox & diagnostics | `src/controllers/*.js`, `docs/openapi/v1.json` |
+| **Shared Identity & Config** | Dedicated `<dataDir>/identity.db` SSO store (`erp1.*` HMAC-SHA256 context tokens), per-app entitlements (`user_app_access`), standardized `/health` & `/api/v1/config` | `packages/shared-identity/`, `packages/shared-config/`, `src/models/auth/auth.js` |
+| **Satellite Operational Apps** | Isolated per-app SQLite DBs (`data/apps/<app>/<slug>.db` or `data/leasing.sqlite`), transactional outbox -> `POST /api/v1/ledger-events`, unified topbar & Workspace Hub sidebar | `apps/shell/`, `apps/leases/`, `apps/loans/`, `apps/stock/`, `apps/payroll/`, `apps/leasing/`, `packages/shared-ui/erp-shell.js` |
+| **Domain Routers** | RESTful `/api/v1/` endpoints, OpenAPI 3.1 (`/api/v1/openapi.json`), canonical commands, authoritative ledger-events inbox (`POST /api/v1/ledger-events`), identity context, provisioning & central diagnostics | `src/controllers/*.js`, `src/models/accounting/ledger-events.js`, `docs/openapi/v1.json` |
 | **Core Accounting & Auth** | Double-entry ledger engine, canonical command boundary, RBAC, dual-duty SoD, integration identities, transactional outbox, observability, audit trail | `src/models/ledger/ledger.js`, `src/models/accounting/commands.js`, `src/models/integrations/`, `src/models/auth/auth.js` |
 | **Persistence & Catalog** | SQLite schema/migrations, multi-DB catalog, DEV/TEST/PROD pipelines, zip backups | `src/models/ledger/db.js`, `src/models/catalog/catalog.js` |
 | **Frontend UI** | Accessible SPA (WCAG 2.2 AAA contrast/target design targets; see `docs/specs/accessibility-audit.md`), API client wrapper, domain dialogs, Tutorial DSL | `public/app.js`, `public/api-client.js`, `public/*.js` |

@@ -7,8 +7,8 @@ Use this guide when an action appears to do nothing, a form fails to save, or th
 ## 1. Quick Triage Checklist
 
 1. **Check the UI Error Banner & Request ID:** Any `5xx` API failure automatically displays a global alert banner with the HTTP status, error code, `requestId` (`X-Request-Id`), and a **Copy Error Details** button.
-2. **Use In-App System Diagnostics (Admins):** Open **Settings & Administration → Audit Trail → System Diagnostics & Error Logs** (`GET /api/v1/diagnostics`, requires `audit.view`) to view resolved log paths, search recent errors by `requestId`, and export a sanitized diagnostic JSON bundle.
-3. **Check Health & Multi-DB Readiness:** Query `GET /livez` (process liveness), `GET /readyz` (catalog + bounded per-system probes), or `GET /readyz?system=<slug>` (targeted bookkeeping system health).
+2. **Use Central Diagnostics & Error Logs:** Open **Entry.ERP (`/erp`) → Diagnostics & Logs** (`GET /api/v1/erp/diagnostics`) or **Settings → Audit Trail → System Diagnostics** (`GET /api/v1/diagnostics`, requires `audit.view`) to view module `/health` status across `Entry.Books`, `Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, and `erp.leasing`, inspect resolved log paths (`~/Library/Logs/entry.err.log`, `~/Library/Logs/entry.out.log`), search recent errors by `requestId`, and export a sanitized diagnostic JSON bundle.
+3. **Check Health & Multi-DB Readiness:** Query `GET /livez` (process liveness), `GET /readyz` (catalog + bounded per-system probes), `GET /readyz?system=<slug>` (targeted bookkeeping system health), or `GET /<module>/health` (`/leases/health`, `/loans/health`, `/stock/health`, `/payroll/health`, `/leasing/health`).
 4. **Check the server error log:** Inspect the `launchd` error log (`~/Library/Logs/entry.err.log`) for the matching `requestId` and stack trace.
 
 ---
@@ -71,6 +71,16 @@ launchctl kickstart -k "gui/$(id -u)/com.entry.bookkeeping"
 
 * **Cause:** A newly created bookkeeping system database was initialized without running an upgrade migration that was only applied to existing databases.
 * **Fix:** Restart the service (`launchctl kickstart -k "gui/$(id -u)/com.entry.bookkeeping"`) to trigger startup schema checks, or verify that base system initialization runs all idempotent `PRAGMA table_info(...)` and `CREATE TABLE IF NOT EXISTS` migrations.
+
+### `403 APP_ACCESS_DENIED` on a Satellite App (`/leases`, `/loans`, `/stock`, `/payroll`, `/leasing`)
+
+* **Cause:** The signed-in user's account has `allAppsAccess: false` and does not include that app key in `user_app_access`.
+* **Fix:** Sign in under **Admin Duty**, open **Settings → Users**, edit the user, and enable the required app under **Entry.ERP App Access** (or set to **All Entry.ERP apps**).
+
+### Standalone `erp.leasing` Outbox Events Stuck in `pending` or `failed`
+
+* **Diagnosis:** Query `GET /leasing/api/v1/outbox` (or inspect the **Financial Outbox Queue** table at `/leasing`) to see `lastError`, `attempts`, and `requestId`. Verify `erpBooksBaseUrl` in `GET /leasing/api/v1/config` points to your running `Entry.Books` instance and that `POST /api/v1/ledger-events` accepts the caller's credentials and open accounting period.
+* **Fix:** Correct the configuration or period lock, then trigger `POST /leasing/api/v1/outbox/dispatch` (or click **Post Pending Events to Entry.Books**). Idempotency keys guarantee safe replay with zero duplicate journal entries.
 
 ### Firefox Console Warning: `Security Error: Content at http://localhost:3000/ may not load or link to file:///.`
 

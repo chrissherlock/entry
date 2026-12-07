@@ -41,6 +41,11 @@ If you discover a security vulnerability in Entry:
 
 ## 3. Role-Based Access Control (RBAC) & Separation of Duties (SoD)
 
+### Shared Identity & Per-App Entitlements (`Entry.ERP`)
+- **Unified Context Tokens (`packages/shared-identity/index.js`):** `<dataDir>/identity.db` stores shared SSO credentials and issues HMAC-SHA256 signed `erp1.*` context tokens (verified via `crypto.timingSafeEqual` with bounded TTLs) carrying `userId`, `activeEntityId`, `activeLedgerId`, `activeSystemSlug`, `duty`, `roles`, and `allowedAppKeys` across `Entry.Books` and standalone satellite Express services (such as `erp.leasing`).
+- **Per-App Access Enforcement (`user_app_access` & `requireAppAccess`):** Administrators control per-user access to `Entry.Books`, `Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, and `erp.leasing` from **Settings → Users** (logged as diff-based `appAccess` audit entries). Every satellite `/api/v1/*` route enforces `requireAppAccess(appKey)`, returning `403 APP_ACCESS_DENIED` for unauthorized users, and `GET /api/v1/erp/apps` annotates per-user entitlements.
+- **Authoritative Financial Event Boundary (`POST /api/v1/ledger-events`):** Satellite services never write directly to `Entry.Books` SQLite tables. Financial events require `journal.create` permission, mandatory `Idempotency-Key` headers (deduplicated in `ledger_events_inbox` with payload-mismatch rejection), and `X-Request-Id` correlation.
+
 ### Roles & Granular Permissions
 - **Predefined & Custom Roles:** System roles are stored in the `roles` table and enforced via foreign keys on `users`. Predefined roles are protected from mutation/deletion, while administrators can create, update (with audit diffs), and delete (when unused) custom roles with explicit permission sets.
 - **Permission Enforcement:** Protected endpoints check authentication (`requireAuth`), explicit permissions (`requirePermission(...)`), and per-ledger access (`userCanAccessLedger` / `allowedLedgerIds` / `allSystemsAccess`).
