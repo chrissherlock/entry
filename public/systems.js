@@ -19,6 +19,7 @@ const els = {
     pipelines: document.getElementById('panel-cat-pipelines'),
     admins: document.getElementById('panel-cat-admins'),
     defaults: document.getElementById('panel-cat-defaults'),
+    diagnostics: document.getElementById('panel-cat-diagnostics'),
   },
   // Pipelines & Promotions tab
   pipeOpenWizardBtn: document.getElementById('pipe-open-wizard-btn'),
@@ -310,6 +311,7 @@ function renderSystemsTable() {
                   ${setupPipelineItem}
                   ${defaultItem}
                   ${cloneItem}
+                  <button type="button" class="sys-menu-item" role="menuitem" data-manage-modules="${s.id}">Manage Modules&hellip;</button>
                   ${setupPipelineItem || defaultItem || cloneItem ? '<div class="sys-menu-divider"></div>' : ''}
                   ${envRow}
                   ${tutItem}
@@ -468,6 +470,12 @@ els.tbody?.addEventListener('click', async (e) => {
   const clickedMenuBtn = e.target.closest('.sys-menu-item');
   if (clickedMenuBtn) {
     clickedMenuBtn.closest('details.sys-manage-menu')?.removeAttribute('open');
+  }
+
+  const manageModulesBtn = e.target.closest('button[data-manage-modules]');
+  if (manageModulesBtn) {
+    openManageModulesModal(Number(manageModulesBtn.dataset.manageModules));
+    return;
   }
 
   const setupDevTestBtn = e.target.closest('button[data-setup-dev-test]');
@@ -1918,6 +1926,108 @@ async function bootstrap() {
 }
 
 // Close Manage ▾ menus when clicking outside or pressing Escape (and keep only one open at a time)
+const manageModulesDialog = document.getElementById('sys-manage-modules-dialog');
+const manageModulesForm = document.getElementById('sys-manage-modules-form');
+
+function openManageModulesModal(systemId) {
+  const sys = systems.find((s) => Number(s.id) === Number(systemId));
+  if (!sys || !manageModulesDialog) return;
+  document.getElementById('manage-modules-system-id').value = String(sys.id);
+  document.getElementById('manage-modules-system-name').textContent = sys.name;
+  const enabled = new Set(Array.isArray(sys.enabledModules) ? sys.enabledModules : ['leases', 'loans', 'stock', 'payroll']);
+  for (const cb of manageModulesDialog.querySelectorAll('input[name="catModKey"]')) {
+    cb.checked = enabled.has(cb.value);
+  }
+  manageModulesDialog.showModal();
+}
+
+document.getElementById('manage-modules-close-x')?.addEventListener('click', () => manageModulesDialog?.close());
+document.getElementById('manage-modules-cancel')?.addEventListener('click', () => manageModulesDialog?.close());
+
+manageModulesForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const sysId = Number(document.getElementById('manage-modules-system-id').value);
+  const enabledModules = [...manageModulesDialog.querySelectorAll('input[name="catModKey"]:checked')].map((cb) => cb.value);
+  try {
+    const data = await api(`/api/v1/catalog/systems/${sysId}/modules`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabledModules }),
+    });
+    systems = data.systems || systems;
+    renderSystemsTable();
+    manageModulesDialog?.close();
+    showFeedback(`Updated enabled modules for ${data.system?.name || 'system'}.`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+let lastCatalogDiagnostics = null;
+async function loadCatalogDiagnostics(reqId = '') {
+  try {
+    const qs = reqId ? `?requestId=${encodeURIComponent(reqId)}` : '';
+    const data = await api(`/api/v1/catalog/diagnostics${qs}`);
+    lastCatalogDiagnostics = data;
+    const dbgEl = document.getElementById('cat-debug-logging-toggle');
+    if (dbgEl) dbgEl.checked = Boolean(data.debugLogging);
+    const errPathEl = document.getElementById('cat-diag-err-path');
+    if (errPathEl) errPathEl.textContent = data.logLocations?.errorLog || '~/Library/Logs/entry.err.log';
+    const outPathEl = document.getElementById('cat-diag-out-path');
+    if (outPathEl) outPathEl.textContent = data.logLocations?.outputLog || '~/Library/Logs/entry.out.log';
+    const gridEl = document.getElementById('cat-diag-modules-grid');
+    if (gridEl) {
+      gridEl.innerHTML = (data.modules || [])
+        .map((m) => `<article class="stat-card"><strong>${escapeHtml(m.name)}</strong><div style="margin-top:6px;"><span class="badge badge-income">${escapeHtml(m.status)}</span></div></article>`)
+        .join('');
+    }
+    const tbody = document.getElementById('cat-diag-errors-tbody');
+    if (tbody) {
+      const errs = data.recentErrors || [];
+      tbody.innerHTML = errs.length
+        ? errs
+            .map((er) => `<tr><td>${escapeHtml(er.timestamp)}</td><td><span class="badge badge-liability">${escapeHtml(er.level || 'error')}</span></td><td><code>${escapeHtml(er.requestId)}</code></td><td>${escapeHtml(er.event || er.path)}</td><td>${escapeHtml(er.message)}</td></tr>`)
+            .join('')
+        : '<tr><td colspan="5" class="muted">No recent errors recorded.</td></tr>';
+    }
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+}
+
+document.querySelector('[data-cat-tab="diagnostics"]')?.addEventListener('click', () => loadCatalogDiagnostics());
+document.getElementById('cat-diag-refresh-btn')?.addEventListener('click', () => loadCatalogDiagnostics(document.getElementById('cat-diag-reqid')?.value?.trim() || ''));
+document.getElementById('cat-diag-filter-btn')?.addEventListener('click', () => loadCatalogDiagnostics(document.getElementById('cat-diag-reqid')?.value?.trim() || ''));
+document.getElementById('cat-debug-save-btn')?.addEventListener('click', async () => {
+  try {
+    const debugLogging = Boolean(document.getElementById('cat-debug-logging-toggle')?.checked);
+    await api('/api/v1/catalog/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ debugLogging }),
+    });
+    showFeedback(`Debug logging ${debugLogging ? 'enabled' : 'disabled'}.`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+document.getElementById('cat-diag-copy-err')?.addEventListener('click', () => {
+  navigator.clipboard?.writeText(document.getElementById('cat-diag-err-path')?.textContent || '').catch(() => {});
+  showFeedback('Error log path copied.', 'ok');
+});
+document.getElementById('cat-diag-copy-out')?.addEventListener('click', () => {
+  navigator.clipboard?.writeText(document.getElementById('cat-diag-out-path')?.textContent || '').catch(() => {});
+  showFeedback('Output log path copied.', 'ok');
+});
+document.getElementById('cat-diag-export-btn')?.addEventListener('click', () => {
+  if (!lastCatalogDiagnostics) return;
+  const blob = new Blob([JSON.stringify(lastCatalogDiagnostics, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `entry-erp-catalog-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
 document.addEventListener('click', (e) => {
   const insideMenu = e.target.closest('details.sys-manage-menu');
   for (const menu of document.querySelectorAll('details.sys-manage-menu[open]')) {

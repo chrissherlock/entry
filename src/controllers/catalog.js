@@ -59,6 +59,47 @@ export function createCatalogRouter(deps) {
     });
   });
 
+  router.patch('/catalog/systems/:id/modules', requireCatalogAuth, (req, res) => {
+    const system = catalog.setSystemModules(
+      req.params.id,
+      req.body?.enabledModules ?? [],
+      req.catalogUser.username
+    );
+    res.json({
+      system,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  router.get('/catalog/diagnostics', requireCatalogAuth, (req, res) => {
+    const settings = catalog.getCatalogSettings();
+    const searchRequestId = String(req.query.requestId || '').trim();
+    const recentErrors =
+      typeof deps.systemLogger?.getRecentErrors === 'function'
+        ? deps.systemLogger.getRecentErrors()
+        : [];
+    const filteredErrors = searchRequestId
+      ? recentErrors.filter((e) => String(e.requestId || '').includes(searchRequestId))
+      : recentErrors;
+    res.json({
+      service: 'Entry.ERP Catalog',
+      debugLogging: Boolean(settings.debugLogging),
+      logLocations: {
+        errorLog: '~/Library/Logs/entry.err.log',
+        outputLog: '~/Library/Logs/entry.out.log',
+      },
+      modules: [
+        { key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' },
+        { key: 'leases', name: 'Entry.Lease', healthPath: '/leases/health', status: 'ok' },
+        { key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' },
+        { key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' },
+        { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
+      ],
+      recentErrors: filteredErrors.slice(0, 50),
+    });
+  });
+
   router.patch('/catalog/systems/:id/archive', requireCatalogAuth, (req, res) => {
     const updated = catalog.setSystemArchived(
       req.params.id,

@@ -72,6 +72,9 @@
           <button type="button" class="tab" data-cat-tab="defaults" role="tab" aria-selected="false">
             Global Defaults
           </button>
+          <button type="button" class="tab" data-cat-tab="diagnostics" role="tab" aria-selected="false">
+            Debugging &amp; Diagnostics
+          </button>
         </nav>
 
         <!-- MANDATORY PASSWORD RESET SCREEN -->
@@ -404,6 +407,72 @@
                 <button type="submit" class="btn btn-primary">Save Global Defaults</button>
               </div>
             </form>
+          </div>
+        </section>
+
+        <!-- TAB 4: Debugging & Platform Diagnostics -->
+        <section id="panel-cat-diagnostics" class="panel hidden" role="tabpanel">
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header">
+              <div>
+                <h2>Platform Debugging &amp; Module Health</h2>
+                <p class="muted">
+                  Toggle verbose server debugging, verify health across all Entry.ERP modules, inspect log locations, and export a sanitized diagnostic bundle.
+                </p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" id="cat-diag-refresh-btn" class="btn btn-ghost btn-sm">Refresh</button>
+                <button type="button" id="cat-diag-export-btn" class="btn btn-primary btn-sm">Export Bundle</button>
+              </div>
+            </div>
+
+            <div class="system-access-box" style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <label class="toggle-inline" style="gap: 10px;">
+                <input type="checkbox" id="cat-debug-logging-toggle" />
+                <span><strong>Enable Debug / Verbose Server Logging</strong> <span class="muted">(persisted in catalog settings)</span></span>
+              </label>
+              <button type="button" id="cat-debug-save-btn" class="btn btn-primary btn-sm">Save Debug Setting</button>
+            </div>
+
+            <div id="cat-diag-modules-grid" class="summary-grid" style="margin-bottom: 14px;"></div>
+
+            <div class="system-access-box" style="margin-bottom: 14px; display: grid; gap: 10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <span><strong>Error Log:</strong> <code id="cat-diag-err-path">~/Library/Logs/entry.err.log</code></span>
+                <button type="button" id="cat-diag-copy-err" class="btn btn-ghost btn-sm">Copy Path</button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <span><strong>Output Log:</strong> <code id="cat-diag-out-path">~/Library/Logs/entry.out.log</code></span>
+                <button type="button" id="cat-diag-copy-out" class="btn btn-ghost btn-sm">Copy Path</button>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
+              <input
+                type="search"
+                id="cat-diag-reqid"
+                placeholder="Filter by Request ID (e.g. req_...)"
+                style="flex:1;min-width:240px;max-width:380px;"
+              />
+              <button type="button" id="cat-diag-filter-btn" class="btn btn-ghost btn-sm">Filter</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th>Time (UTC)</th>
+                    <th>Level</th>
+                    <th>Request ID</th>
+                    <th>Event / Path</th>
+                    <th>Message</th>
+                  </tr>
+                </thead>
+                <tbody id="cat-diag-errors-tbody">
+                  <tr><td colspan="5" class="muted">No recent errors recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
       </main>
@@ -820,6 +889,34 @@
           Confirm &amp; Copy Unmasked Data
         </button>
       </div>
+    </dialog>
+
+    <!-- Manage Enabled Modules Modal -->
+    <dialog id="sys-manage-modules-dialog" class="modal" style="max-width: 560px; width: 92vw;" aria-labelledby="manage-modules-title">
+      <form id="sys-manage-modules-form" method="dialog" novalidate>
+        <div class="modal-header">
+          <h2 id="manage-modules-title">Manage Enabled Modules</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="manage-modules-close-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="manage-modules-system-id" />
+          <p class="muted" style="margin-top:0;">
+            Choose which Entry.ERP operational modules are enabled for <strong id="manage-modules-system-name">this system</strong>.
+            <strong>Entry.Books</strong> is always enabled as the financial foundation. Disabling a module hides it without deleting its data.
+          </p>
+          <div class="system-access-box" style="display:grid;gap:10px;">
+            <label class="toggle-inline"><input type="checkbox" checked disabled /> <span><strong>Entry.Books</strong> <span class="muted">(Always enabled · Financial Foundation)</span></span></label>
+            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="leases" /> <span><strong>Entry.Lease</strong> <span class="muted">(Novated &amp; Commercial Leasing)</span></span></label>
+            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="loans" /> <span><strong>Entry.Loan</strong> <span class="muted">(Home Loan &amp; Offset Interest Audit)</span></span></label>
+            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="stock" /> <span><strong>Entry.Stock</strong> <span class="muted">(Perpetual Inventory &amp; Costing)</span></span></label>
+            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="payroll" /> <span><strong>Entry.Pay</strong> <span class="muted">(Payroll Register &amp; Pay Runs)</span></span></label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="manage-modules-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Enabled Modules</button>
+        </div>
+      </form>
     </dialog>
 
   <script src="/api-client.js"></script>

@@ -842,9 +842,28 @@ export function createApp(dbOrCatalog, options = {}) {
     }
   };
 
+  const isModuleEnabledForRequest = (req, appKey) => {
+    const key = String(appKey || '').toLowerCase();
+    if (key === 'entry') return true;
+    const normalized = key === 'leasing' ? 'leases' : key;
+    if (!isMultiDb) return true;
+    const slug = req.system?.slug || null;
+    if (!slug) return true;
+    const sys = catalog.getSystemBySlug(slug);
+    if (!sys || !Array.isArray(sys.enabledModules)) return true;
+    return sys.enabledModules.includes(normalized);
+  };
+
   const requireAppAccess = (appKey, appLabel) => (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (!isModuleEnabledForRequest(req, appKey)) {
+      return res.status(403).json({
+        error: `${appLabel || appKey} is not enabled for this bookkeeping system. Enable it in Catalog Admin (/systems).`,
+        code: 'MODULE_DISABLED',
+        appKey,
+      });
     }
     if (!auth.userCanAccessApp(req.user, appKey)) {
       return res.status(403).json({
@@ -861,6 +880,7 @@ export function createApp(dbOrCatalog, options = {}) {
       express,
       resolveUser: resolveErpSessionUser,
       canAccessApp: (user, appKey) => auth.userCanAccessApp(user, appKey),
+      isModuleEnabled: isModuleEnabledForRequest,
     })
   );
 

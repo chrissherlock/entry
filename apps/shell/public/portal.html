@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Entry.ERP — Applications &amp; Workspace Hub</title>
+    <title>Entry.ERP — Applications</title>
     <link rel="stylesheet" href="/styles.css" />
     <script src="/api-client.js"></script>
   </head>
@@ -11,99 +11,25 @@
     <a href="#main-content" class="skip-link">Skip to main content</a>
     <div id="erp-nav-root"></div>
 
-    <main id="main-content" tabindex="-1" class="container" style="display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px;align-items:start;">
-      <aside aria-label="Workspace Hub Sidebar" class="card" style="padding:14px;">
-        <h3 style="margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:0.05em;" class="muted">Workspace Hub</h3>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;">
-          <button type="button" class="btn btn-primary btn-sm" id="hub-nav-apps" style="justify-content:flex-start;">⊞ Applications</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="hub-nav-config" style="justify-content:flex-start;">⚙ Module Configuration</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="hub-nav-diagnostics" style="justify-content:flex-start;">🩺 Diagnostics &amp; Logs</button>
+    <main id="main-content" tabindex="-1" class="container">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Applications</h2>
+            <p class="muted">
+              Choose an application below to get started. Everything stays seamlessly connected to <strong>Entry.Books</strong>.
+            </p>
+          </div>
+          <span id="erp-health-badge" class="badge badge-asset">Checking status...</span>
         </div>
 
-        <hr style="border:none;border-top:1px solid var(--border);margin:10px 0;" />
-
-        <div style="margin-bottom:12px;">
-          <label for="hub-entity-input" style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Active Entity Context</label>
-          <input id="hub-entity-input" type="text" placeholder="default" style="width:100%;" />
-          <button type="button" id="hub-save-context-btn" class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;">Apply Context</button>
-        </div>
-
-        <hr style="border:none;border-top:1px solid var(--border);margin:10px 0;" />
-
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <a href="/systems/new" class="btn btn-ghost btn-sm" style="justify-content:flex-start;">+ New Bookkeeping System</a>
-          <button type="button" id="hub-provision-btn" class="btn btn-ghost btn-sm" style="justify-content:flex-start;">Initialize All Module DBs</button>
-          <a href="/settings" class="btn btn-ghost btn-sm" style="justify-content:flex-start;">Users &amp; App Access</a>
-          <a href="/systems" class="btn btn-ghost btn-sm" style="justify-content:flex-start;">Catalog Administration</a>
-        </div>
-      </aside>
-
-      <div>
-        <div id="hub-feedback" class="toast hidden" role="status" aria-live="polite"></div>
-
-        <section id="hub-panel-apps" class="card">
-          <div class="card-header">
-            <div>
-              <h2>Applications</h2>
-              <p class="muted">
-                Choose an application below to get started. Your books, leases, loans, inventory, and payroll stay seamlessly connected in <strong>Entry.Books</strong>.
-              </p>
-            </div>
-            <span id="erp-health-badge" class="badge badge-asset">Checking status...</span>
-          </div>
-          <div id="erp-apps-grid" class="summary-grid" role="list" aria-label="Entry.ERP applications"></div>
-        </section>
-
-        <section id="hub-panel-config" class="card hidden">
-          <div class="card-header">
-            <div>
-              <h2>Per-Module Local Configuration</h2>
-              <p class="muted">Each application owns and validates its own local settings.</p>
-            </div>
-            <select id="hub-config-module-select" aria-label="Choose module to configure">
-              <option value="leases">Entry.Lease (/leases)</option>
-              <option value="loans">Entry.Loan (/loans)</option>
-              <option value="stock">Entry.Stock (/stock)</option>
-              <option value="payroll">Entry.Pay (/payroll)</option>
-              <option value="leasing">erp.leasing (/leasing)</option>
-            </select>
-          </div>
-          <form id="hub-config-form" novalidate>
-            <label for="hub-config-json" style="font-size:13px;font-weight:600;display:block;margin-bottom:6px;">Module Settings (JSON)</label>
-            <textarea id="hub-config-json" rows="10" style="width:100%;font-family:monospace;"></textarea>
-            <div style="margin-top:10px;display:flex;justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary btn-sm">Save Module Configuration</button>
-            </div>
-          </form>
-        </section>
-
-        <section id="hub-panel-diagnostics" class="card hidden">
-          <div class="card-header">
-            <div>
-              <h2>Central Diagnostics &amp; Module Health</h2>
-              <p class="muted">Check module readiness, inspect server log locations, search by Request ID, or export a diagnostic bundle.</p>
-            </div>
-            <button type="button" id="hub-export-diag-btn" class="btn btn-ghost btn-sm">Export Bundle</button>
-          </div>
-          <div id="hub-diag-logs" class="muted" style="margin-bottom:12px;font-size:13px;"></div>
-          <div id="hub-diag-modules" class="summary-grid" style="margin-bottom:14px;"></div>
-          <form id="hub-diag-search-form" class="form-row" style="margin-bottom:12px;">
-            <div class="field field-grow">
-              <label for="hub-diag-reqid">Search by Request ID</label>
-              <input id="hub-diag-reqid" placeholder="e.g. req_..." />
-            </div>
-            <div class="field" style="align-self:flex-end;">
-              <button type="submit" class="btn btn-primary btn-sm">Search</button>
-            </div>
-          </form>
-          <div class="table-wrap">
-            <table class="ledger-table">
-              <thead><tr><th>Timestamp</th><th>Request ID</th><th>Event</th><th>Message</th></tr></thead>
-              <tbody id="hub-diag-errors-tbody"><tr><td colspan="4" class="muted">No recent errors recorded.</td></tr></tbody>
-            </table>
-          </div>
-        </section>
-      </div>
+        <div
+          id="erp-apps-grid"
+          role="list"
+          aria-label="Entry.ERP applications"
+          style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;"
+        ></div>
+      </section>
     </main>
 
     <script type="module" src="/erp-shared/erp-shell.js"></script>

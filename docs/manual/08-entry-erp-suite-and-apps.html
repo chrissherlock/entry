@@ -58,22 +58,19 @@
 
         <article class="card">
           <div class="manual-body">
-<h1 id="chapter-8-entry-erp-suite">Chapter 8: Entry.ERP Suite, Standalone Apps &amp; Workspace Hub</h1>
+<h1 id="chapter-8-entry-erp-suite">Chapter 8: Entry.ERP Suite &amp; App Launcher</h1>
 
-<p><strong>Entry.ERP</strong> brings your core bookkeeping (<strong>Entry.Books</strong>) and specialized operational apps together into one unified workspace. When you sign in under Operational Duty, Entry opens straight into the <strong>Entry.ERP Workspace Hub (<code>/erp</code>)</strong> so you can launch any application your account is entitled to use.</p>
+<p><strong>Entry.ERP</strong> brings your core bookkeeping (<strong>Entry.Books</strong>) and specialized operational apps together into one calm, unified App Launcher. When you sign in under Operational Duty, Entry opens straight into <strong>Entry.ERP (<code>/erp</code>)</strong> so you can launch any application enabled for your bookkeeping system and granted to your account.</p>
 
 <hr />
 
-<h2 id="8-1-workspace-hub-and-sidebar">8.1 The Workspace Hub &amp; Persistent Sidebar (<code>/erp</code>)</h2>
+<h2 id="8-1-workspace-hub-and-sidebar">8.1 The Entry.ERP App Launcher (<code>/erp</code>)</h2>
 
-<p>The left-hand <strong>Workspace Hub Sidebar</strong> on <code>/erp</code> gives you one central place to manage your workspace across all applications:</p>
+<p>The <code>/erp</code> launcher is intentionally focused on everyday work &mdash; it shows only the applications enabled for your active bookkeeping system:</p>
 
 <ul>
-  <li><strong>Applications:</strong> Displays all applications in the suite with clear status badges (<em>Core Bookkeeping</em>, <em>Active</em>, or <em>No Access</em> if restricted by your administrator).</li>
-  <li><strong>Module Configuration:</strong> Configure local settings for each individual app (<strong>Entry.Lease</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Pay</strong>, and <strong>erp.leasing</strong>) without leaving the hub.</li>
-  <li><strong>Diagnostics &amp; Logs:</strong> View live health status across every application, inspect server log locations (<code>~/Library/Logs/entry.err.log</code> and <code>entry.out.log</code>), search recent errors by <code>Request ID</code>, and export a sanitized diagnostic bundle.</li>
-  <li><strong>Active Entity Context:</strong> Switch the active entity context propagated across connected applications.</li>
-  <li><strong>Quick Provisioning &amp; Admin Links:</strong> Jump directly to <strong>+ New Bookkeeping System</strong> (<code>/systems/new</code>), <strong>Initialize All Module DBs</strong>, <strong>Users &amp; App Access</strong> (<code>/settings</code>), and <strong>Catalog Administration</strong> (<code>/systems</code>).</li>
+  <li><strong>Clean Application Cards:</strong> Displays <strong>Entry.Books</strong> (<em>Core Bookkeeping</em>) alongside any enabled operational modules (<strong>Entry.Lease</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Pay</strong>) with clear status badges (<em>Active</em> or <em>No Access</em> if restricted by your System Administrator).</li>
+  <li><strong>Clean Separation of Duties:</strong> Enabling or disabling modules per bookkeeping system and inspecting server-level debugging &amp; diagnostics live in <strong>Catalog Administration</strong> (<code>/systems</code>), while per-user app access and roles live in <strong>Settings &rarr; Users</strong> (<code>/settings</code>).</li>
 </ul>
 
 <hr />
@@ -127,13 +124,8 @@
       </tr>
       <tr>
         <td><strong>Entry.Lease</strong></td>
-        <td><code>/leases</code></td>
-        <td>Salary-Packaged Novated Leases &amp; Tax Savings: packaging accounts, multi-vehicle fleet add/edit (with diff-based audit logging and live residual GL balances), deduction schedules, and Australian FY/FBT tax &amp; GST savings reports.</td>
-      </tr>
-      <tr>
-        <td><strong>erp.leasing</strong></td>
-        <td><code>/leasing</code></td>
-        <td>Commercial &amp; Equipment Leasing supporting both <strong>LESSOR</strong> and <strong>LESSEE</strong> master and single contracts, asset schedules, casualty/stipulated loss schedules, and an idempotent outbox queue posting financial events into Entry.Books.</td>
+        <td><code>/leases</code> &amp; <code>/leasing</code></td>
+        <td>Unified Leasing Workbench with a top mode switcher covering both <strong>Salary-Packaged Novated Leases</strong> (packaging accounts, fleet management, deduction schedules, and FY/FBT tax &amp; GST savings) and <strong>Commercial &amp; Equipment Leasing</strong> (<code>LESSOR</code> / <code>LESSEE</code> master and single contracts, asset schedules, casualty schedules, and outbox posting to Entry.Books).</td>
       </tr>
     </tbody>
   </table>

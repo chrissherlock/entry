@@ -520,6 +520,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   if (!catSetCols.has('package_signing_secret')) {
     catalogDb.exec("ALTER TABLE catalog_settings ADD COLUMN package_signing_secret TEXT NOT NULL DEFAULT ''");
   }
+  if (!catSetCols.has('debug_logging')) {
+    catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN debug_logging INTEGER NOT NULL DEFAULT 0 CHECK (debug_logging IN (0, 1))');
+  }
+  const sysColsForModules = new Set(
+    catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
+  );
+  if (!sysColsForModules.has('enabled_modules_json')) {
+    catalogDb.exec(`ALTER TABLE systems ADD COLUMN enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll"]'`);
+  }
 
   // Ensure default catalog settings row exists
   catalogDb
@@ -610,11 +619,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const row = catalogDb
       .prepare(
         `SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat,
-                default_currency AS defaultCurrency, updated_at AS updatedAt
+                default_currency AS defaultCurrency, debug_logging AS debugLogging, updated_at AS updatedAt
          FROM catalog_settings WHERE id = 1`
       )
       .get();
-    return mapCatalogSettings(row);
+    return {
+      ...mapCatalogSettings(row),
+      debugLogging: Boolean(row?.debugLogging),
+    };
   }
 
   function updateCatalogSettings(updates = {}, actorUsername = 'admin') {
@@ -631,11 +643,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         updates.defaultCurrency !== undefined
           ? validateCurrencyCode(updates.defaultCurrency)
           : cur.defaultCurrency,
+      debugLogging:
+        updates.debugLogging !== undefined ? Boolean(updates.debugLogging) : Boolean(cur.debugLogging),
     };
     catalogDb
       .prepare(
         `UPDATE catalog_settings
-         SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, updated_at = ?
+         SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, debug_logging = ?, updated_at = ?
          WHERE id = 1`
       )
       .run(
@@ -645,6 +659,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         next.dateFormat,
         next.timeFormat,
         next.defaultCurrency,
+        next.debugLogging ? 1 : 0,
         utcNowIso()
       );
     recordCatalogAudit(actorUsername, 'catalog.settings_update', '', 'Global Defaults', next);
@@ -1104,6 +1119,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pipelineId: row.pipelineId ? Number(row.pipelineId) : null,
       pipelineName: row.pipelineName || '',
       isDefault: defId !== null && Number(row.id) === Number(defId),
+      enabledModules: (() => {
+        try {
+          const parsed = JSON.parse(row.enabledModulesJson || '["leases","loans","stock","payroll"]');
+          return Array.isArray(parsed)
+            ? parsed.filter((m) => ['leases', 'loans', 'stock', 'payroll'].includes(m))
+            : ['leases', 'loans', 'stock', 'payroll'];
+        } catch {
+          return ['leases', 'loans', 'stock', 'payroll'];
+        }
+      })(),
       createdAt: row.createdAt,
     };
     if (includeStats) {
@@ -1133,6 +1158,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
            s.currency, s.accounting_method AS accountingMethod, s.fiscal_year_start AS fiscalYearStart,
            s.fiscal_year_end AS fiscalYearEnd, s.description, s.is_archived AS isArchived,
            s.is_tutorial AS isTutorial, s.environment, s.pipeline_id AS pipelineId,
+           s.enabled_modules_json AS enabledModulesJson,
            COALESCE(p.name, '') AS pipelineName, s.created_at AS createdAt
     FROM systems s
     LEFT JOIN system_pipelines p ON p.id = s.pipeline_id
@@ -1599,6 +1625,36 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(path.join(systemsDir, slug), { recursive: true, force: true });
       throw err;
     }
+  }
+
+  function setSystemModules(idOrSlug, enabledModules, actorUsername = 'admin') {
+    const sys =
+      Number.isInteger(Number(idOrSlug)) && Number(idOrSlug) > 0
+        ? getSystemById(Number(idOrSlug))
+        : getSystemBySlug(String(idOrSlug || ''));
+    if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
+    const VALID = ['leases', 'loans', 'stock', 'payroll'];
+    if (!Array.isArray(enabledModules)) {
+      throw new LedgerError('enabledModules must be an array of module keys.', 400);
+    }
+    const clean = [];
+    for (const raw of enabledModules) {
+      const key = String(raw || '').trim().toLowerCase();
+      if (!VALID.includes(key)) {
+        throw new LedgerError(`Unknown optional module "${raw}". Allowed: ${VALID.join(', ')}.`, 400);
+      }
+      if (!clean.includes(key)) clean.push(key);
+    }
+    const prev = sys.enabledModules || [];
+    catalogDb
+      .prepare('UPDATE systems SET enabled_modules_json = ? WHERE id = ?')
+      .run(JSON.stringify(clean), sys.id);
+    const updated = getSystemById(sys.id);
+    recordCatalogAudit(actorUsername, 'system.modules_update', updated.slug, updated.name, {
+      from: prev,
+      to: clean,
+    });
+    return updated;
   }
 
   function setSystemArchived(id, isArchived, actorUsername = 'admin') {
@@ -3283,6 +3339,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     closeSystemContext,
     registerExistingSystemFile,
     createSystem,
+    setSystemModules,
     setSystemArchived,
     setSystemTutorial,
     setSystemEnvironment,

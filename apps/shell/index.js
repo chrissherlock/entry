@@ -60,15 +60,6 @@ export const DEFAULT_ERP_APPS = Object.freeze([
     status: 'active',
     storageMode: 'isolated-sqlite-db',
   },
-  {
-    key: 'leasing',
-    name: 'erp.leasing',
-    subtitle: 'Commercial & Equipment Leasing (Lessor / Lessee Contracts & Outbox)',
-    path: '/leasing',
-    category: 'operational_app',
-    status: 'active',
-    storageMode: 'standalone-sqlite-db',
-  },
 ]);
 
 export function createErpShellRouter({
@@ -76,6 +67,7 @@ export function createErpShellRouter({
   apps = DEFAULT_ERP_APPS,
   resolveUser = null,
   canAccessApp = null,
+  isModuleEnabled = null,
 } = {}) {
   const router = express.Router();
 
@@ -91,7 +83,14 @@ export function createErpShellRouter({
 
   router.get('/api/v1/erp/apps', (req, res) => {
     const user = typeof resolveUser === 'function' ? resolveUser(req) : null;
-    const annotated = apps.map((app) => ({
+    const enabledApps = apps.filter((app) => {
+      if (app.key === 'entry') return true;
+      if (typeof isModuleEnabled === 'function') {
+        return Boolean(isModuleEnabled(req, app.key));
+      }
+      return true;
+    });
+    const annotated = enabledApps.map((app) => ({
       ...app,
       allowed: user && typeof canAccessApp === 'function'
         ? Boolean(canAccessApp(user, app.key))
