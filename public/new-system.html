@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>New Bookkeeping System — Entry</title>
+    <title>New ERP System — Entry.ERP</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -28,7 +28,7 @@
             <span class="brand-mark" aria-hidden="true">⊞</span>
             <div>
               <h1>Entry.ERP</h1>
-              <p class="subtitle">New Bookkeeping System</p>
+              <p class="subtitle">New ERP System &amp; Module Databases</p>
             </div>
           </a>
           <div class="topbar-controls">
@@ -71,8 +71,8 @@
         <nav aria-label="Breadcrumb" class="breadcrumb">
           <ol class="breadcrumb-list">
             <li><a href="/">Entry</a></li>
-            <li><a href="/systems">Systems</a></li>
-            <li aria-current="page">New Bookkeeping System</li>
+            <li><a href="/systems">ERP Systems</a></li>
+            <li aria-current="page">New ERP System</li>
           </ol>
         </nav>
         <!-- Creation Mode Switcher (Catalog Admin mode) -->
@@ -164,9 +164,9 @@
         <section id="step-1" class="card wizard-panel">
           <div class="card-header">
             <div>
-              <h2>Step 1: System Details</h2>
+              <h2>Step 1: ERP System Details &amp; Modules</h2>
               <p class="muted">
-                Configure the core settings for your new double-entry bookkeeping system.
+                Configure the core settings and choose which isolated module databases to create together for this new ERP System.
               </p>
             </div>
           </div>
@@ -246,6 +246,32 @@
                 <span>Mark as a <strong>Tutorial System</strong> (highlighted in a distinct colour in the Sign-In dropdown)</span>
               </label>
             </div>
+          </div>
+
+          <div id="wiz-erp-modules-section" class="offset-box" style="margin-top: 18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+              <div>
+                <h3 style="margin: 0 0 4px 0; font-size: 15px;">ERP Modules &amp; Databases to Provision</h3>
+                <p class="muted" style="margin: 0; font-size: 13px;">
+                  Every module runs in its own isolated SQLite database linked to this ERP's immutable <code>erp_guid</code>.
+                </p>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-ghost btn-sm" id="wiz-mod-select-all">Select All Modules</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="wiz-mod-books-only">Books Only</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:10px;margin-top:10px;">
+              <label class="toggle-inline"><input type="checkbox" checked disabled /> <span><strong>Entry.Books</strong> <span class="muted">(Mandatory Financial Authority)</span></span></label>
+              <label class="toggle-inline"><input type="checkbox" name="wizModKey" value="leases" checked /> <span><strong>Entry.Lease</strong> <span class="muted">(Novated &amp; Commercial)</span></span></label>
+              <label class="toggle-inline"><input type="checkbox" name="wizModKey" value="loans" checked /> <span><strong>Entry.Loan</strong> <span class="muted">(Home Loan &amp; Offset)</span></span></label>
+              <label class="toggle-inline"><input type="checkbox" name="wizModKey" value="stock" checked /> <span><strong>Entry.Stock</strong> <span class="muted">(Inventory &amp; COGS)</span></span></label>
+              <label class="toggle-inline"><input type="checkbox" name="wizModKey" value="payroll" checked /> <span><strong>Entry.Pay</strong> <span class="muted">(Payroll &amp; Pay Runs)</span></span></label>
+            </div>
+            <label class="toggle-inline" style="margin-top:12px;">
+              <input type="checkbox" id="wiz-provision-now" checked />
+              <span><strong>Create &amp; initialize all selected module SQLite databases immediately</strong> (<code>erp.db</code> + <code>books.db</code> + selected modules)</span>
+            </label>
           </div>
 
           <div id="wiz-master-admin-section" class="offset-box" style="margin-top: 18px;">

@@ -315,6 +315,7 @@ function renderSystemsTable() {
           <td>${statusBadge}</td>
           <td class="num" style="white-space: nowrap;">
             <div class="row-actions" style="justify-content: flex-end;">
+              <button type="button" class="btn btn-ghost btn-sm" data-manage-modules="${s.id}" title="Inspect &amp; provision module SQLite databases for this ERP">Modules</button>
               ${backupLink}
               <details class="sys-manage-menu">
                 <summary class="btn btn-ghost btn-sm">Manage &#9662;</summary>
@@ -1940,20 +1941,138 @@ async function bootstrap() {
 const manageModulesDialog = document.getElementById('sys-manage-modules-dialog');
 const manageModulesForm = document.getElementById('sys-manage-modules-form');
 
-function openManageModulesModal(systemId) {
-  const sys = systems.find((s) => Number(s.id) === Number(systemId));
+function renderManageModulesInspection(inspection) {
+  const guidEl = document.getElementById('manage-modules-erp-guid');
+  const erpFileEl = document.getElementById('manage-modules-erp-db-file');
+  const erpBadgeEl = document.getElementById('manage-modules-erp-db-badge');
+  const tbody = document.getElementById('manage-modules-tbody');
+  if (!tbody || !inspection) return;
+
+  if (guidEl) guidEl.textContent = inspection.erpGuid ? `ERP GUID: ${inspection.erpGuid}` : '';
+  if (erpFileEl) erpFileEl.textContent = inspection.erpDb?.filename || 'erps/<erp_guid>/erp.db';
+  if (erpBadgeEl) {
+    erpBadgeEl.textContent = inspection.erpDb?.provisioned
+      ? `Provisioned · ${formatBytes(inspection.erpDb.sizeBytes)}`
+      : 'Will initialize on open';
+    erpBadgeEl.className = `badge ${inspection.erpDb?.provisioned ? 'badge-income' : 'badge-liability'}`;
+  }
+
+  tbody.innerHTML = (inspection.modules || [])
+    .map((m) => {
+      const isBooks = m.moduleType === 'books';
+      const checked = isBooks || m.status === 'active';
+      const statusPill = m.provisioned
+        ? `<span class="badge badge-income">Provisioned &middot; ${escapeHtml(formatBytes(m.sizeBytes))}</span>`
+        : `<span class="badge badge-liability">Not yet created</span>`;
+      const actionCell = isBooks
+        ? `<span class="muted" style="font-size:12px;">Mandatory Core</span>`
+        : !m.provisioned
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-provision-module="${escapeHtml(m.moduleType)}">Create DB</button>`
+          : `<span class="muted" style="font-size:12px;">Ready</span>`;
+      return `<tr>
+        <td style="text-align:center;">
+          <input type="checkbox" ${isBooks ? 'checked disabled' : `name="catModKey" value="${escapeHtml(m.moduleType)}" ${checked ? 'checked' : ''}`} aria-label="Enable ${escapeHtml(m.displayName)}" />
+        </td>
+        <td>
+          <strong>${escapeHtml(m.displayName)}</strong>
+          <div class="code muted" style="font-size:11px;" title="${escapeHtml(m.moduleGuid)}">MOD:${escapeHtml(String(m.moduleGuid || '').slice(0, 8))}</div>
+        </td>
+        <td>
+          <div class="code" style="font-size:12px;">${escapeHtml(m.dbFilename)}</div>
+          <div style="margin-top:3px;">${statusPill}</div>
+        </td>
+        <td style="text-align:right;white-space:nowrap;">${actionCell}</td>
+      </tr>`;
+    })
+    .join('');
+}
+
+async function openManageModulesModal(systemId) {
+  const sys = allSystems.find((s) => Number(s.id) === Number(systemId));
   if (!sys || !manageModulesDialog) return;
   document.getElementById('manage-modules-system-id').value = String(sys.id);
   document.getElementById('manage-modules-system-name').textContent = sys.name;
-  const enabled = new Set(Array.isArray(sys.enabledModules) ? sys.enabledModules : ['leases', 'loans', 'stock', 'payroll']);
-  for (const cb of manageModulesDialog.querySelectorAll('input[name="catModKey"]')) {
-    cb.checked = enabled.has(cb.value);
+  const fb = document.getElementById('manage-modules-feedback');
+  if (fb) {
+    fb.className = 'hidden';
+    fb.textContent = '';
   }
+  const tbody = document.getElementById('manage-modules-tbody');
+  if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="muted">Inspecting module databases&hellip;</td></tr>';
   manageModulesDialog.showModal();
+  try {
+    const inspection = await api(`/api/v1/catalog/systems/${sys.id}/modules`);
+    renderManageModulesInspection(inspection);
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'toast toast-err';
+    }
+  }
 }
 
 document.getElementById('manage-modules-close-x')?.addEventListener('click', () => manageModulesDialog?.close());
 document.getElementById('manage-modules-cancel')?.addEventListener('click', () => manageModulesDialog?.close());
+
+document.getElementById('manage-modules-tbody')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-provision-module]');
+  if (!btn) return;
+  const sysId = Number(document.getElementById('manage-modules-system-id').value);
+  const modType = btn.dataset.provisionModule;
+  const fb = document.getElementById('manage-modules-feedback');
+  btn.disabled = true;
+  try {
+    const data = await api(`/api/v1/catalog/systems/${sysId}/modules/provision`, {
+      method: 'POST',
+      body: JSON.stringify({ moduleTypes: [modType] }),
+    });
+    if (Array.isArray(data.systems)) {
+      allSystems = data.systems;
+      renderSystemsTable();
+    }
+    renderManageModulesInspection(data);
+    if (fb) {
+      fb.textContent = `Provisioned database for ${modType}.`;
+      fb.className = 'toast toast-ok';
+    }
+  } catch (err) {
+    btn.disabled = false;
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'toast toast-err';
+    }
+  }
+});
+
+document.getElementById('manage-modules-provision-all')?.addEventListener('click', async () => {
+  const sysId = Number(document.getElementById('manage-modules-system-id').value);
+  const checkedMods = [...manageModulesDialog.querySelectorAll('input[name="catModKey"]:checked')].map((cb) => cb.value);
+  const fb = document.getElementById('manage-modules-feedback');
+  try {
+    await api(`/api/v1/catalog/systems/${sysId}/modules`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabledModules: checkedMods }),
+    });
+    const data = await api(`/api/v1/catalog/systems/${sysId}/modules/provision`, {
+      method: 'POST',
+      body: JSON.stringify({ moduleTypes: checkedMods }),
+    });
+    if (Array.isArray(data.systems)) {
+      allSystems = data.systems;
+      renderSystemsTable();
+    }
+    renderManageModulesInspection(data);
+    if (fb) {
+      fb.textContent = `Provisioned all ${checkedMods.length} enabled module databases.`;
+      fb.className = 'toast toast-ok';
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'toast toast-err';
+    }
+  }
+});
 
 manageModulesForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1964,10 +2083,12 @@ manageModulesForm?.addEventListener('submit', async (e) => {
       method: 'PATCH',
       body: JSON.stringify({ enabledModules }),
     });
-    systems = data.systems || systems;
+    if (Array.isArray(data.systems)) {
+      allSystems = data.systems;
+    }
     renderSystemsTable();
     manageModulesDialog?.close();
-    showFeedback(`Updated enabled modules for ${data.system?.name || 'system'}.`, 'ok');
+    showFeedback(`Updated enabled modules for ${data.system?.name || 'ERP system'}.`, 'ok');
   } catch (err) {
     showFeedback(err.message, 'err');
   }

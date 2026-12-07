@@ -61,7 +61,7 @@
 
         <nav class="tabs" role="tablist" aria-label="Catalog Administration Sections">
           <button type="button" class="tab active" data-cat-tab="systems" role="tab" aria-selected="true">
-            Bookkeeping Systems
+            ERP Systems
           </button>
           <button type="button" class="tab" data-cat-tab="pipelines" role="tab" aria-selected="false">
             Pipelines &amp; Promotions
@@ -108,22 +108,22 @@
           </div>
         </section>
 
-        <!-- TAB 1: Bookkeeping Systems -->
+        <!-- TAB 1: ERP Systems -->
         <section id="panel-cat-systems" class="panel" role="tabpanel">
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>Bookkeeping Systems (Separate SQLite Databases)</h2>
+                <h2>ERP Systems (Linked Module Database Groups)</h2>
                 <p class="muted">
-                  Each system lives in its own isolated SQLite database file with its own users, roles, Chart of Accounts, and attachments.
+                  Each ERP System is a self-contained group of isolated SQLite databases linked by an immutable <code>erp_guid</code>: <strong>erp.db</strong> (users, roles &amp; global settings), <strong>Entry.Books</strong> (mandatory financial authority), and each attached operational module.
                 </p>
               </div>
               <div class="actions">
-                <button type="button" class="btn btn-ghost btn-sm" id="sys-reset-tutorials-btn" title="Delete all databases marked as Tutorial Systems without touching real bookkeeping systems">
+                <button type="button" class="btn btn-ghost btn-sm" id="sys-reset-tutorials-btn" title="Delete all databases marked as Tutorial Systems without touching real ERP systems">
                   Reset Tutorial DBs
                 </button>
                 <a href="/systems/new" class="btn btn-primary btn-sm" id="sys-new-btn">
-                  + New System
+                  + New ERP System
                 </a>
               </div>
             </div>
@@ -891,30 +891,56 @@
       </div>
     </dialog>
 
-    <!-- Manage Enabled Modules Modal -->
-    <dialog id="sys-manage-modules-dialog" class="modal" style="max-width: 560px; width: 92vw;" aria-labelledby="manage-modules-title">
+    <!-- Manage ERP Module Databases Modal -->
+    <dialog id="sys-manage-modules-dialog" class="modal" style="max-width: 720px; width: 94vw;" aria-labelledby="manage-modules-title">
       <form id="sys-manage-modules-form" method="dialog" novalidate>
         <div class="modal-header">
-          <h2 id="manage-modules-title">Manage Enabled Modules</h2>
+          <div>
+            <h2 id="manage-modules-title" style="margin:0;">ERP Module Databases</h2>
+            <p class="muted" style="margin:4px 0 0;font-size:12px;">
+              <strong id="manage-modules-system-name">ERP System</strong>
+              &middot; <span id="manage-modules-erp-guid" class="code"></span>
+            </p>
+          </div>
           <button type="button" class="btn btn-ghost btn-sm" id="manage-modules-close-x" aria-label="Close">&times;</button>
         </div>
         <div class="modal-body">
           <input type="hidden" id="manage-modules-system-id" />
-          <p class="muted" style="margin-top:0;">
-            Choose which Entry.ERP operational modules are enabled for <strong id="manage-modules-system-name">this system</strong>.
-            <strong>Entry.Books</strong> is always enabled as the financial foundation. Disabling a module hides it without deleting its data.
-          </p>
-          <div class="system-access-box" style="display:grid;gap:10px;">
-            <label class="toggle-inline"><input type="checkbox" checked disabled /> <span><strong>Entry.Books</strong> <span class="muted">(Always enabled · Financial Foundation)</span></span></label>
-            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="leases" /> <span><strong>Entry.Lease</strong> <span class="muted">(Novated &amp; Commercial Leasing)</span></span></label>
-            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="loans" /> <span><strong>Entry.Loan</strong> <span class="muted">(Home Loan &amp; Offset Interest Audit)</span></span></label>
-            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="stock" /> <span><strong>Entry.Stock</strong> <span class="muted">(Perpetual Inventory &amp; Costing)</span></span></label>
-            <label class="toggle-inline"><input type="checkbox" name="catModKey" value="payroll" /> <span><strong>Entry.Pay</strong> <span class="muted">(Payroll Register &amp; Pay Runs)</span></span></label>
+          <div id="manage-modules-erp-db-box" class="system-access-box" style="margin-bottom:12px;padding:10px 12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>ERP Governance DB</strong> <span class="muted">(Users, Roles, Grants &amp; Global ERP Settings)</span>
+              <div id="manage-modules-erp-db-file" class="code muted" style="font-size:12px;margin-top:2px;"></div>
+            </div>
+            <span id="manage-modules-erp-db-badge" class="badge badge-income">Ready</span>
           </div>
+
+          <p class="muted" style="margin:0 0 10px;font-size:13px;">
+            Toggle which modules are attached to this ERP and provision individual module SQLite databases (or all enabled module databases at once). Disabling a module hides it without deleting its database.
+          </p>
+
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th style="width:44px;text-align:center;">On</th>
+                  <th>Module &amp; GUID</th>
+                  <th>SQLite Database</th>
+                  <th style="text-align:right;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="manage-modules-tbody"></tbody>
+            </table>
+          </div>
+          <p id="manage-modules-feedback" class="hidden" style="margin:10px 0 0;font-size:13px;"></p>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-ghost" id="manage-modules-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Enabled Modules</button>
+        <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="manage-modules-provision-all">
+            Provision All Enabled DBs
+          </button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-ghost" id="manage-modules-cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Enabled Modules</button>
+          </div>
         </div>
       </form>
     </dialog>

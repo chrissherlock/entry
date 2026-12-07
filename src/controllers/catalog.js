@@ -59,14 +59,34 @@ export function createCatalogRouter(deps) {
     });
   });
 
+  router.get('/catalog/systems/:id/modules', requireCatalogAuth, (req, res) => {
+    const inspection = catalog.inspectErpModuleDatabases(req.params.id);
+    res.json(inspection);
+  });
+
   router.patch('/catalog/systems/:id/modules', requireCatalogAuth, (req, res) => {
     const system = catalog.setSystemModules(
       req.params.id,
       req.body?.enabledModules ?? [],
       req.catalogUser.username
     );
+    const inspection = catalog.inspectErpModuleDatabases(system.id);
     res.json({
       system,
+      ...inspection,
+      systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
+      auditLogs: catalog.listCatalogAuditLogs(50),
+    });
+  });
+
+  router.post('/catalog/systems/:id/modules/provision', requireCatalogAuth, (req, res) => {
+    const inspection = catalog.provisionErpModules(
+      req.params.id,
+      Array.isArray(req.body?.moduleTypes) ? req.body.moduleTypes : null,
+      req.catalogUser.username
+    );
+    res.status(201).json({
+      ...inspection,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       auditLogs: catalog.listCatalogAuditLogs(50),
     });

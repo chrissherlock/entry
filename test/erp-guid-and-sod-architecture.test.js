@@ -205,6 +205,56 @@ test('Entry.ERP Foundational Architecture: erp_guid, erp_modules, per-ERP erp.db
     assert.equal(byType.get('books'), 'active');
     assert.equal(byType.get('loans'), 'active');
     assert.equal(byType.get('leases'), 'disabled');
+
+    // 8. Verify Catalog Admin module DB inspection & explicit on-demand provisioning APIs
+    const catLogin = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'catalog',
+        username: 'sysadmin',
+        password: 'CatalogPassword123!',
+      }),
+    });
+    assert.equal(catLogin.status, 200);
+    const catCookie = catLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+    // Create a new ERP selecting only ['leases'] with immediate provisioning
+    const createSelectiveRes = await fetch(`${base}/api/v1/catalog/systems`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: catCookie },
+      body: JSON.stringify({
+        name: 'Selective ERP',
+        currency: 'AUD',
+        enabledModules: ['leases'],
+        provisionModulesNow: true,
+      }),
+    });
+    assert.equal(createSelectiveRes.status, 201);
+    const selectiveSys = (await createSelectiveRes.json()).system;
+
+    const inspectRes = await fetch(`${base}/api/v1/catalog/systems/${selectiveSys.id}/modules`, {
+      headers: { Cookie: catCookie },
+    });
+    assert.equal(inspectRes.status, 200);
+    const inspectBody = await inspectRes.json();
+    assert.equal(inspectBody.erpDb.provisioned, true);
+    const modByType = new Map(inspectBody.modules.map((m) => [m.moduleType, m]));
+    assert.equal(modByType.get('books').provisioned, true);
+    assert.equal(modByType.get('leases').provisioned, true);
+    assert.equal(modByType.get('stock').provisioned, false);
+
+    // Provision 'stock' on demand via Catalog Admin API
+    const provRes = await fetch(`${base}/api/v1/catalog/systems/${selectiveSys.id}/modules/provision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: catCookie },
+      body: JSON.stringify({ moduleTypes: ['stock'] }),
+    });
+    assert.equal(provRes.status, 201);
+    const provBody = await provRes.json();
+    const provStock = provBody.modules.find((m) => m.moduleType === 'stock');
+    assert.equal(provStock.provisioned, true);
+    assert.equal(provStock.status, 'active');
   } finally {
     server.close();
     app.erpApps?.leaseApp?.closeAll?.();

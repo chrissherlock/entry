@@ -70,6 +70,11 @@ import {
   ERP_MODULE_TYPES,
   openErpDatabase,
 } from '../erp/erp-db.js';
+import { openLeaseDatabase } from '../../../apps/leases/db.js';
+import { openLoanDatabase } from '../../../apps/loans/db.js';
+import { openStockDatabase } from '../../../apps/stock/db.js';
+import { openPayrollDatabase } from '../../../apps/payroll/db.js';
+import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -1468,6 +1473,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       isTutorial = false,
       environment = 'prod',
       pipelineId = null,
+      enabledModules = null,
+      provisionModulesNow = true,
     } = {},
     actorUsername = 'admin'
   ) {
@@ -1777,12 +1784,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pruneContextCache();
       contextCache.set(slug, { ctx, lastAccess: Date.now() });
 
+      let finalRegistered = registered;
+      if (Array.isArray(enabledModules)) {
+        finalRegistered = setSystemModules(registered.id, enabledModules, actorUsername);
+      }
+      if (provisionModulesNow !== false) {
+        try {
+          provisionErpModules(finalRegistered.id, null, actorUsername);
+        } catch {
+          // Non-fatal: module DBs can still be provisioned on demand
+        }
+      }
+
       recordCatalogAudit(actorUsername, 'system.create', slug, cleanName, {
-        currency: registered.currency,
+        erpGuid: finalRegistered.erpGuid,
+        currency: finalRegistered.currency,
         dbFilename,
+        enabledModules: finalRegistered.enabledModules,
       });
 
-      return registered;
+      return getSystemById(finalRegistered.id);
     } catch (err) {
       try {
         db.close();
@@ -1835,6 +1856,122 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       to: clean,
     });
     return updated;
+  }
+
+  function inspectErpModuleDatabases(idOrSlug) {
+    const sys =
+      Number.isInteger(Number(idOrSlug)) && Number(idOrSlug) > 0
+        ? getSystemById(Number(idOrSlug))
+        : getSystemBySlug(String(idOrSlug || ''));
+    if (!sys) throw new LedgerError('ERP system not found.', 404);
+
+    const { dbPath: booksDbPath, erpDbPath } = getSystemPaths(sys);
+    const statFile = (filePath) => {
+      if (!filePath) return { provisioned: false, sizeBytes: 0 };
+      try {
+        const st = fs.statSync(filePath);
+        return { provisioned: st.isFile(), sizeBytes: st.size };
+      } catch {
+        return { provisioned: false, sizeBytes: 0 };
+      }
+    };
+
+    const erpStat = statFile(erpDbPath);
+    const mods = listErpModules(sys.erpGuid).map((m) => {
+      const targetPath =
+        m.moduleType === 'books'
+          ? booksDbPath
+          : path.join(resolvedDataDir, 'apps', m.moduleType, `${sys.slug}.db`);
+      const relDisplay =
+        m.moduleType === 'books'
+          ? `systems/${sys.dbFilename}`
+          : `apps/${m.moduleType}/${sys.slug}.db`;
+      const st = statFile(targetPath);
+      return {
+        ...m,
+        dbFilename: relDisplay,
+        provisioned: st.provisioned,
+        sizeBytes: st.sizeBytes,
+      };
+    });
+
+    return {
+      systemId: sys.id,
+      slug: sys.slug,
+      name: sys.name,
+      erpGuid: sys.erpGuid,
+      erpDb: {
+        filename: sys.erpDbFilename,
+        provisioned: erpStat.provisioned,
+        sizeBytes: erpStat.sizeBytes,
+      },
+      modules: mods,
+    };
+  }
+
+  function provisionErpModules(idOrSlug, moduleTypes = null, actorUsername = 'admin') {
+    const sys =
+      Number.isInteger(Number(idOrSlug)) && Number(idOrSlug) > 0
+        ? getSystemById(Number(idOrSlug))
+        : getSystemBySlug(String(idOrSlug || ''));
+    if (!sys) throw new LedgerError('ERP system not found.', 404);
+
+    // Ensure erp.db is initialized as part of provisioning
+    getSystemContext(sys.slug);
+
+    const VALID = ['leases', 'loans', 'stock', 'payroll'];
+    const openers = {
+      leases: openLeaseDatabase,
+      loans: openLoanDatabase,
+      stock: openStockDatabase,
+      payroll: openPayrollDatabase,
+    };
+
+    let targets;
+    if (Array.isArray(moduleTypes) && moduleTypes.length > 0) {
+      targets = moduleTypes
+        .map((m) => String(m || '').trim().toLowerCase())
+        .filter((m) => VALID.includes(m));
+      // Ensure explicitly provisioned modules are also marked enabled
+      const merged = [...new Set([...(sys.enabledModules || []), ...targets])];
+      if (merged.length !== (sys.enabledModules || []).length) {
+        setSystemModules(sys.id, merged, actorUsername);
+      }
+    } else {
+      targets = (sys.enabledModules || []).filter((m) => VALID.includes(m));
+    }
+
+    const provisionedTypes = [];
+    for (const modType of targets) {
+      const opener = openers[modType];
+      if (!opener) continue;
+      const dbFile = path.join(resolvedDataDir, 'apps', modType, `${sys.slug}.db`);
+      fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+      const d = opener(dbFile);
+      try {
+        d.close();
+      } catch {
+        // ignore
+      }
+      if (modType === 'leases') {
+        const leasingFile = path.join(resolvedDataDir, 'apps', 'leasing', `${sys.slug}.db`);
+        fs.mkdirSync(path.dirname(leasingFile), { recursive: true });
+        const ld = openLeasingDatabase(leasingFile);
+        try {
+          ld.close();
+        } catch {
+          // ignore
+        }
+      }
+      provisionedTypes.push(modType);
+    }
+
+    recordCatalogAudit(actorUsername, 'system.modules_provision', sys.slug, sys.name, {
+      erpGuid: sys.erpGuid,
+      provisionedModules: provisionedTypes,
+    });
+
+    return inspectErpModuleDatabases(sys.id);
   }
 
   function setSystemArchived(id, isArchived, actorUsername = 'admin') {
@@ -3523,6 +3660,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     registerExistingSystemFile,
     createSystem,
     setSystemModules,
+    inspectErpModuleDatabases,
+    provisionErpModules,
     setSystemArchived,
     setSystemTutorial,
     setSystemEnvironment,

@@ -861,6 +861,11 @@ els.createBtn.addEventListener('click', async () => {
     };
   }
 
+  if (isCatalogMode) {
+    payload.enabledModules = [...document.querySelectorAll('input[name="wizModKey"]:checked')].map((cb) => cb.value);
+    payload.provisionModulesNow = document.getElementById('wiz-provision-now')?.checked !== false;
+  }
+
   els.createBtn.disabled = true;
   els.createBtn.textContent = 'Creating...';
 
@@ -1076,4 +1081,11 @@ async function bootstrap() {
 
 initA11y();
 initTheme();
+document.getElementById('wiz-mod-select-all')?.addEventListener('click', () => {
+  for (const cb of document.querySelectorAll('input[name="wizModKey"]')) cb.checked = true;
+});
+document.getElementById('wiz-mod-books-only')?.addEventListener('click', () => {
+  for (const cb of document.querySelectorAll('input[name="wizModKey"]')) cb.checked = false;
+});
+
 bootstrap();
