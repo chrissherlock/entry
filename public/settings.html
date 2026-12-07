@@ -1070,19 +1070,19 @@
                 </p>
               </div>
               <div style="display:flex;gap:8px;align-items:center;">
-                <button type="button" id="diag-refresh-btn" class="btn-secondary">Refresh</button>
-                <button type="button" id="diag-export-btn" class="btn-primary">Export Sanitized Bundle</button>
+                <button type="button" id="diag-refresh-btn" class="btn btn-ghost btn-sm">Refresh</button>
+                <button type="button" id="diag-export-btn" class="btn btn-primary btn-sm">Export Sanitized Bundle</button>
               </div>
             </div>
 
-            <div class="system-access-box" style="margin-bottom: 14px; display: grid; gap: 8px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div class="system-access-box" style="margin-bottom: 14px; display: grid; gap: 10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
                 <span><strong>Error Log:</strong> <code id="diag-err-log-path">—</code></span>
-                <button type="button" id="diag-copy-err-log" class="btn-secondary btn-sm">Copy Path</button>
+                <button type="button" id="diag-copy-err-log" class="btn btn-ghost btn-sm">Copy Path</button>
               </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
                 <span><strong>Output Log:</strong> <code id="diag-out-log-path">—</code></span>
-                <button type="button" id="diag-copy-out-log" class="btn-secondary btn-sm">Copy Path</button>
+                <button type="button" id="diag-copy-out-log" class="btn btn-ghost btn-sm">Copy Path</button>
               </div>
             </div>
 
@@ -1091,9 +1091,9 @@
                 type="search"
                 id="diag-request-id-filter"
                 placeholder="Filter by Request ID or message (e.g. req_...)"
-                style="max-width:340px;"
+                style="flex:1;min-width:240px;max-width:380px;"
               />
-              <button type="button" id="diag-filter-btn" class="btn-secondary">Filter</button>
+              <button type="button" id="diag-filter-btn" class="btn btn-ghost btn-sm">Filter</button>
             </div>
 
             <div class="table-wrap">

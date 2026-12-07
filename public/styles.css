@@ -2503,7 +2503,8 @@ select:disabled {
 .system-access-box {
   margin-top: 12px;
   padding: 14px 16px;
-  background: var(--bg-soft, #f8fafc);
+  background: var(--surface-subtle);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 10px;
 }
