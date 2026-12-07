@@ -1,0 +1,11 @@
+# Novated Leases (`NOVATED_PACKAGING`) User & Migration Guide
+
+## 1. Personal / Household Book (`LESSEE`, `BOOK_OWNER` Mode)
+1. Create a vehicle lease contract with `arrangementType: "NOVATED"`.
+2. Attach a **Deed of Novation** (`POST /leasing/api/v1/contracts/:id/novated-deed`) linking the employer (`NOVATING_EMPLOYER`), packaging provider (`PACKAGING_PROVIDER`), and editable `residualValueIncGstCents` (may start at `0` at draft time).
+3. Add effective-dated **Pay-Cycle Deduction Schedules** (`POST /leasing/api/v1/novated-deeds/:id/schedules`) with weekly/fortnightly/monthly **pre-tax** and **post-tax (ECM)** amounts and FBT method (`ECM_STATUTORY`, `EV_FBT_EXEMPT`, `OPERATING_COST`).
+4. Post **Packaging Pool Transactions** (`POST /leasing/api/v1/novated-deeds/:id/pool`) for `DEDUCTION_INFLOW` and running-cost disbursements (`FINANCE_PAYMENT`, `FUEL`, `REGO`, `INSURANCE`, `SERVICING`, `TYRES`, `ADMIN_FEE`), emitting `LEASE_NOVATED_DEDUCTION_POSTED` / `LEASE_PACKAGING_POOL_DISBURSED` to `erp.books`.
+5. On job change, execute **Deed Reversion** (`POST /leasing/api/v1/novated-deeds/:id/revert`) — the deed transitions to `REVERTED`, `LEASE_NOVATION_REVERTED` is emitted, and the underlying vehicle lease continues uninterrupted as a direct `LESSEE` finance lease.
+
+## 2. Employer Book (`NOVATING_EMPLOYER`)
+Assign HR/Payroll staff the `NOVATED_PACKAGING_ADMIN` role to manage employee Deeds of Novation, coordinate fortnightly deductions with `Entry.Pay`, and execute clean reversions when employees depart without granting access to non-novated commercial equipment leases.

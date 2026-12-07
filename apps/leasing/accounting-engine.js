@@ -1,0 +1,408 @@
+/**
+ * Multi-Standard Lease Accounting Engine (`AASB16_IFRS16`, `ASC842`, `FAS13`),
+ * Pricing & Valuation Calculators (Lease-vs.-Borrow-to-Buy NPV, Lessor IRR/SSFM/MISF,
+ * SLV/TV tables), and US True-Lease Tax Guardrails (Rev. Proc. 75-21 & IRC §467).
+ */
+
+function roundCents(val) {
+  return Math.round(Number(val) || 0);
+}
+
+function addMonthsIso(dateIso, months) {
+  const clean = String(dateIso || '2026-07-01').slice(0, 10);
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1 + months, d || 1));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function presentValueOfAnnuity(paymentCents, periodicRate, periods, inAdvance = false) {
+  const n = Math.max(0, Number(periods) || 0);
+  const pmt = Number(paymentCents) || 0;
+  if (n === 0 || pmt === 0) return 0;
+  if (periodicRate === 0) return roundCents(pmt * n);
+  let pv = 0;
+  for (let t = 1; t <= n; t++) {
+    const exp = inAdvance ? t - 1 : t;
+    pv += pmt / Math.pow(1 + periodicRate, exp);
+  }
+  return roundCents(pv);
+}
+
+/**
+ * Classifies a lease and builds its full period-by-period accounting schedule
+ * under AASB 16 / IFRS 16 or ASC 842 (or legacy FAS 13).
+ */
+export function classifyAndMeasureLease({
+  accountingStandard = 'AASB16_IFRS16',
+  role = 'LESSEE',
+  termMonths = 36,
+  economicLifeMonths = 60,
+  fairMarketValueCents = 0,
+  monthlyPaymentCents = 100000,
+  discountRateAnnual = 0.06,
+  paymentTiming = 'ARREARS',
+  startDate = '2026-07-01',
+  prepaymentsCents = 0,
+  initialDirectCostsCents = 0,
+  restorationProvisionCents = 0,
+  leaseIncentivesCents = 0,
+  purchaseOptionCents = 0,
+  purchaseOptionReasonablyCertain = false,
+  residualGuaranteeCents = 0,
+  electShortTermExemption = false,
+  electLowValueExemption = false,
+  newAssetValueUsdCents = 5000000,
+} = {}) {
+  const std = String(accountingStandard || 'AASB16_IFRS16').toUpperCase();
+  const n = Math.max(1, Number(termMonths) || 12);
+  const r = (Number(discountRateAnnual) || 0) / 12;
+  const inAdvance = String(paymentTiming || 'ARREARS').toUpperCase() === 'ADVANCE';
+
+  // Recognition exemptions
+  if (role === 'LESSEE') {
+    if (electShortTermExemption && n <= 12 && !purchaseOptionReasonablyCertain) {
+      return {
+        accountingStandard: std,
+        classification: 'EXEMPT_SHORT_TERM',
+        exempt: true,
+        pvMlpCents: 0,
+        initialLiabilityCents: 0,
+        initialRouAssetCents: 0,
+        schedule: Array.from({ length: n }, (_, idx) => ({
+          periodNo: idx + 1,
+          periodDate: addMonthsIso(startDate, idx),
+          openingLiabilityCents: 0,
+          interestExpenseCents: 0,
+          leasePaymentCents: roundCents(monthlyPaymentCents),
+          closingLiabilityCents: 0,
+          openingRouAssetCents: 0,
+          rouAmortizationCents: 0,
+          closingRouAssetCents: 0,
+          straightLineExpenseCents: roundCents(monthlyPaymentCents),
+          lessorUnearnedIncomeAmortCents: 0,
+        })),
+      };
+    }
+    if (std === 'AASB16_IFRS16' && electLowValueExemption && Number(newAssetValueUsdCents) <= 500000) {
+      return {
+        accountingStandard: std,
+        classification: 'EXEMPT_LOW_VALUE',
+        exempt: true,
+        pvMlpCents: 0,
+        initialLiabilityCents: 0,
+        initialRouAssetCents: 0,
+        schedule: Array.from({ length: n }, (_, idx) => ({
+          periodNo: idx + 1,
+          periodDate: addMonthsIso(startDate, idx),
+          openingLiabilityCents: 0,
+          interestExpenseCents: 0,
+          leasePaymentCents: roundCents(monthlyPaymentCents),
+          closingLiabilityCents: 0,
+          openingRouAssetCents: 0,
+          rouAmortizationCents: 0,
+          closingRouAssetCents: 0,
+          straightLineExpenseCents: roundCents(monthlyPaymentCents),
+          lessorUnearnedIncomeAmortCents: 0,
+        })),
+      };
+    }
+  }
+
+  const pvPayments = presentValueOfAnnuity(monthlyPaymentCents, r, n, inAdvance);
+  const terminalCents =
+    (purchaseOptionReasonablyCertain ? Number(purchaseOptionCents || 0) : 0) +
+    Number(residualGuaranteeCents || 0);
+  const pvTerminal = terminalCents > 0 ? roundCents(terminalCents / Math.pow(1 + r, n)) : 0;
+  const initialLiabilityCents = pvPayments + pvTerminal;
+  const initialRouAssetCents = Math.max(
+    0,
+    initialLiabilityCents +
+      roundCents(prepaymentsCents) +
+      roundCents(initialDirectCostsCents) +
+      roundCents(restorationProvisionCents) -
+      roundCents(leaseIncentivesCents)
+  );
+
+  // Determine classification
+  const termRatio = economicLifeMonths > 0 ? n / economicLifeMonths : 0;
+  const pvRatio = fairMarketValueCents > 0 ? initialLiabilityCents / fairMarketValueCents : 0;
+  const meetsFinanceCriteria =
+    purchaseOptionReasonablyCertain || termRatio >= 0.75 || pvRatio >= 0.9;
+
+  let classification;
+  if (role === 'LESSOR') {
+    if (std === 'ASC842') {
+      classification = meetsFinanceCriteria
+        ? fairMarketValueCents > 0 && initialLiabilityCents >= fairMarketValueCents
+          ? 'SALES_TYPE'
+          : 'DIRECT_FINANCING'
+        : 'OPERATING';
+    } else {
+      classification = meetsFinanceCriteria ? 'FINANCE' : 'OPERATING';
+    }
+  } else {
+    if (std === 'AASB16_IFRS16') {
+      classification = 'ROU_SINGLE';
+    } else {
+      classification = meetsFinanceCriteria ? 'FINANCE' : 'OPERATING';
+    }
+  }
+
+  const totalCashOut = roundCents(monthlyPaymentCents) * n + roundCents(prepaymentsCents) - roundCents(leaseIncentivesCents) + roundCents(initialDirectCostsCents);
+  const straightLinePerPeriod = roundCents(totalCashOut / n);
+  const straightLineRouDepr = roundCents(initialRouAssetCents / n);
+
+  const schedule = [];
+  let liab = initialLiabilityCents;
+  let rou = initialRouAssetCents;
+
+  for (let t = 1; t <= n; t++) {
+    const pmt = roundCents(monthlyPaymentCents) + (t === n ? roundCents(terminalCents) : 0);
+    const interest = inAdvance && t === 1 ? 0 : roundCents(liab * r);
+    let nextLiab = liab + interest - pmt;
+    if (t === n) nextLiab = 0;
+    const principalReduction = liab - nextLiab;
+
+    let rouAmort;
+    let slExpense;
+    if (std === 'ASC842' && classification === 'OPERATING' && role === 'LESSEE') {
+      // ASC 842 Operating Lease: single straight-line expense; ROU amortization = SL expense - interest
+      slExpense = t === n ? rou + interest : straightLinePerPeriod;
+      rouAmort = t === n ? rou : Math.max(0, slExpense - interest);
+    } else {
+      // AASB 16 Single Model OR ASC 842 Finance Lease: straight-line ROU depreciation + front-loaded interest
+      rouAmort = t === n ? rou : straightLineRouDepr;
+      slExpense = interest + rouAmort;
+    }
+
+    const nextRou = Math.max(0, rou - rouAmort);
+    schedule.push({
+      periodNo: t,
+      periodDate: addMonthsIso(startDate, t - 1),
+      openingLiabilityCents: liab,
+      interestExpenseCents: interest,
+      leasePaymentCents: pmt,
+      closingLiabilityCents: Math.max(0, nextLiab),
+      openingRouAssetCents: rou,
+      rouAmortizationCents: rouAmort,
+      closingRouAssetCents: nextRou,
+      straightLineExpenseCents: slExpense,
+      lessorUnearnedIncomeAmortCents: role === 'LESSOR' ? interest : 0,
+      principalReductionCents: principalReduction,
+    });
+    liab = Math.max(0, nextLiab);
+    rou = nextRou;
+  }
+
+  return {
+    accountingStandard: std,
+    classification,
+    exempt: false,
+    pvMlpCents: initialLiabilityCents,
+    initialLiabilityCents,
+    initialRouAssetCents,
+    schedule,
+  };
+}
+
+/**
+ * Handles CPI / Index-linked rent resets differently per standard:
+ * - AASB 16 / IFRS 16: remeasures Lease Liability & ROU Asset for remaining periods.
+ * - ASC 842: does NOT remeasure; incremental delta posts as variable lease expense.
+ */
+export function applyCpiRentReset({
+  accountingStandard = 'AASB16_IFRS16',
+  currentLiabilityCents,
+  currentRouAssetCents,
+  remainingPeriods,
+  oldMonthlyPaymentCents,
+  newMonthlyPaymentCents,
+  discountRateAnnual = 0.06,
+}) {
+  const std = String(accountingStandard || 'AASB16_IFRS16').toUpperCase();
+  const deltaPerPeriod = roundCents(newMonthlyPaymentCents) - roundCents(oldMonthlyPaymentCents);
+  if (std === 'ASC842') {
+    return {
+      accountingStandard: std,
+      remeasured: false,
+      liabilityAdjustmentCents: 0,
+      newLiabilityCents: roundCents(currentLiabilityCents),
+      newRouAssetCents: roundCents(currentRouAssetCents),
+      variableLeaseExpenseDeltaPerPeriodCents: deltaPerPeriod,
+    };
+  }
+  const r = (Number(discountRateAnnual) || 0) / 12;
+  const newLiab = presentValueOfAnnuity(newMonthlyPaymentCents, r, remainingPeriods, false);
+  const adj = newLiab - roundCents(currentLiabilityCents);
+  return {
+    accountingStandard: std,
+    remeasured: true,
+    liabilityAdjustmentCents: adj,
+    newLiabilityCents: newLiab,
+    newRouAssetCents: Math.max(0, roundCents(currentRouAssetCents) + adj),
+    variableLeaseExpenseDeltaPerPeriodCents: 0,
+  };
+}
+
+/**
+ * Lessee Lease-vs.-Borrow-to-Buy NPV & Adjusted Discount Rate (ADR) Engine
+ * (Nevitt Ch. 6, Contino Ch. 9).
+ */
+export function calculateLeaseVsBorrowToBuy({
+  equipmentCostCents,
+  monthlyLeasePaymentCents,
+  termMonths = 36,
+  residualValueCents = 0,
+  borrowingRateAnnual = 0.08,
+  marginalTaxRate = 0.3,
+  debtDisplacementRate = 1.0,
+  taxHolidayPeriods = 0,
+} = {}) {
+  const cost = Number(equipmentCostCents) || 0;
+  const pmt = Number(monthlyLeasePaymentCents) || 0;
+  const n = Math.max(1, Number(termMonths) || 36);
+  const mtr = Math.max(0, Math.min(0.6, Number(marginalTaxRate) || 0));
+  const ddr = Math.max(0, Math.min(1, Number(debtDisplacementRate) || 1));
+  const br = Math.max(0, Number(borrowingRateAnnual) || 0);
+
+  const adrAnnual = (1 - mtr * ddr) * br;
+  const adrMonthly = adrAnnual / 12;
+
+  // Cash flows of leasing relative to buying:
+  // t=0: +equipmentCost saved; t=1..n: -afterTaxLeasePayment - lostDepreciationTaxShield; t=n: -afterTaxResidual
+  const monthlyDepr = cost / n;
+  let npvCents = cost;
+  for (let t = 1; t <= n; t++) {
+    const effTaxRate = t <= Number(taxHolidayPeriods || 0) ? 0 : mtr;
+    const afterTaxLeaseOut = pmt * (1 - effTaxRate);
+    const lostDeprShield = monthlyDepr * effTaxRate;
+    const cf = -(afterTaxLeaseOut + lostDeprShield);
+    npvCents += cf / Math.pow(1 + adrMonthly, t);
+  }
+  const afterTaxResidual = (Number(residualValueCents) || 0) * (1 - mtr);
+  npvCents -= afterTaxResidual / Math.pow(1 + adrMonthly, n);
+
+  return {
+    adjustedDiscountRateAnnual: Number(adrAnnual.toFixed(6)),
+    netAdvantageToLeasingCents: roundCents(npvCents),
+    recommendation: npvCents >= 0 ? 'LEASE' : 'BORROW_TO_BUY',
+    sensitivity: [-0.02, 0, 0.02].map((shift) => {
+      const shiftedAdr = Math.max(0.001, adrAnnual + shift) / 12;
+      let val = cost;
+      for (let t = 1; t <= n; t++) {
+        const effTax = t <= Number(taxHolidayPeriods || 0) ? 0 : mtr;
+        val += -(pmt * (1 - effTax) + monthlyDepr * effTax) / Math.pow(1 + shiftedAdr, t);
+      }
+      val -= afterTaxResidual / Math.pow(1 + shiftedAdr, n);
+      return {
+        discountRateAnnual: Number(Math.max(0.001, adrAnnual + shift).toFixed(4)),
+        netAdvantageToLeasingCents: roundCents(val),
+      };
+    }),
+  };
+}
+
+/**
+ * Lessor Yield (IRR / SSFM) and Stipulated Loss Value (SLV) / Termination Value (TV)
+ * Table Generator (Nevitt Ch. 18).
+ */
+export function calculateLessorYieldAndSlv({
+  equipmentCostCents,
+  monthlyLeasePaymentCents,
+  termMonths = 36,
+  residualValueCents = 0,
+  taxRate = 0.3,
+} = {}) {
+  const cost = Math.max(1, Number(equipmentCostCents) || 1);
+  const pmt = Number(monthlyLeasePaymentCents) || 0;
+  const n = Math.max(1, Number(termMonths) || 36);
+  const res = Number(residualValueCents) || 0;
+
+  // Bisection solver for monthly pre-tax IRR
+  let lo = -0.05;
+  let hi = 0.25;
+  const npvAt = (r) => {
+    let v = -cost;
+    for (let t = 1; t <= n; t++) {
+      v += pmt / Math.pow(1 + r, t);
+    }
+    v += res / Math.pow(1 + r, n);
+    return v;
+  };
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (npvAt(mid) > 0) lo = mid;
+    else hi = mid;
+  }
+  const monthlyIrr = (lo + hi) / 2;
+  const preTaxIrrAnnual = monthlyIrr * 12;
+  const afterTaxIrrAnnual = preTaxIrrAnnual * (1 - Math.max(0, Math.min(0.6, Number(taxRate) || 0)));
+
+  // Build SLV % and Termination Value % schedule by period
+  const slvTable = [];
+  let unrecovered = cost;
+  for (let t = 1; t <= n; t++) {
+    const interest = unrecovered * monthlyIrr;
+    const principal = pmt - interest;
+    unrecovered = Math.max(res, unrecovered - principal);
+    const slvCents = roundCents(unrecovered * 1.04); // 4% tax-recapture/casualty buffer
+    const tvCents = roundCents(unrecovered * 1.015); // 1.5% early-termination buffer
+    slvTable.push({
+      periodNo: t,
+      unrecoveredInvestmentCents: roundCents(unrecovered),
+      slvCents,
+      slvPct: Number(((slvCents / cost) * 100).toFixed(2)),
+      terminationValueCents: tvCents,
+      terminationValuePct: Number(((tvCents / cost) * 100).toFixed(2)),
+    });
+  }
+
+  return {
+    preTaxIrrAnnual: Number(preTaxIrrAnnual.toFixed(6)),
+    afterTaxIrrAnnual: Number(afterTaxIrrAnnual.toFixed(6)),
+    slvTable,
+  };
+}
+
+/**
+ * US True-Lease Tax Guardrails (Rev. Proc. 75-21 / 75-28 / 76-30 / 79-48) &
+ * IRC §467 Uneven Rent (90%–110%) Check.
+ */
+export function evaluateUsTrueLeaseGuardrails({
+  lessorEquityPct = 20,
+  projectedResidualPct = 20,
+  remainingUsefulLifePct = 20,
+  remainingUsefulLifeYears = 1,
+  bargainPurchaseOption = false,
+  lessorPutOption = false,
+  lesseeInvestmentOrDebtGuarantee = false,
+  limitedUseProperty = false,
+  annualRents = [],
+} = {}) {
+  const failures = [];
+  if (Number(lessorEquityPct) < 20) failures.push('Lessor at-risk equity must be >= 20% (Rev. Proc. 75-21).');
+  if (Number(projectedResidualPct) < 20) failures.push('Projected residual value must be >= 20% of original cost.');
+  if (Number(remainingUsefulLifePct) < 20 || Number(remainingUsefulLifeYears) < 1) {
+    failures.push('Remaining useful life at end of term must be >= 20% and >= 1 year.');
+  }
+  if (bargainPurchaseOption) failures.push('Bargain purchase option disqualifies true-lease treatment.');
+  if (lessorPutOption) failures.push('Lessor put option disqualifies true-lease treatment.');
+  if (lesseeInvestmentOrDebtGuarantee) failures.push('Lessee investment or debt guarantee disqualifies true-lease treatment.');
+  if (limitedUseProperty) failures.push('Limited-use property fails Rev. Proc. 76-30.');
+
+  let irc467UnevenRentFlag = false;
+  if (Array.isArray(annualRents) && annualRents.length >= 2) {
+    const avg = annualRents.reduce((s, v) => s + Number(v || 0), 0) / annualRents.length;
+    if (avg > 0) {
+      const low = avg * 0.9;
+      const high = avg * 1.1;
+      irc467UnevenRentFlag = annualRents.some((v) => Number(v) < low || Number(v) > high);
+    }
+  }
+
+  return {
+    trueLeasePass: failures.length === 0,
+    irc467UnevenRentFlag,
+    failures,
+  };
+}

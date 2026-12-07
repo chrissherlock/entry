@@ -1,0 +1,595 @@
+/**
+ * Enterprise Leasing Domain Service (`apps/leasing/enterprise-service.js`):
+ * - RBAC & SoD role assignments & approval logs
+ * - Credit underwriting & watch-list reviews
+ * - AASB 16 / IFRS 16 & ASC 842 classification, schedule persistence & CPI resets
+ * - Compliance documents (UCC-1, PPSR, Insurance 30-day suspense alerts)
+ * - Delinquency aging (`0-30`, `31-60`, `61-90`, `90+`, `180+`) & Securitization pools
+ * - Novated Lease Extension (`NOVATED_PACKAGING`): Deeds of Novation, pre-tax/post-tax ECM
+ *   schedules, running-cost packaging pool ledger, and Deed Reversion (`LEASE_NOVATION_REVERTED`).
+ */
+
+import crypto from 'node:crypto';
+import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { createLeasingRbac } from './rbac.js';
+import {
+  applyCpiRentReset,
+  calculateLeaseVsBorrowToBuy,
+  calculateLessorYieldAndSlv,
+  classifyAndMeasureLease,
+  evaluateUsTrueLeaseGuardrails,
+} from './accounting-engine.js';
+
+function getContractOrThrow(db, contractId) {
+  const row = db.prepare('SELECT * FROM lease_contracts WHERE id = ?').get(Number(contractId));
+  if (!row) throw new LedgerError(`Lease contract #${contractId} not found.`, 404);
+  return row;
+}
+
+function enqueueOutbox(db, {
+  contractId,
+  eventType,
+  entityId = 'default',
+  ledgerId = 1,
+  effectiveDate,
+  externalRef = '',
+  description = '',
+  payload = {},
+  idempotencyKey = '',
+  requestId = '',
+}) {
+  const key = idempotencyKey || `leasing:${eventType}:${contractId}:${crypto.randomUUID()}`;
+  const info = db
+    .prepare(
+      `INSERT INTO outbox_events (
+         idempotency_key, contract_id, event_type, entity_id, ledger_id,
+         effective_date, external_ref, description, payload_json, status, request_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+    )
+    .run(
+      key,
+      contractId ? Number(contractId) : null,
+      String(eventType),
+      String(entityId || 'default'),
+      Number(ledgerId || 1),
+      String(effectiveDate || new Date().toISOString().slice(0, 10)),
+      String(externalRef || `LEASE-${contractId || 0}`),
+      String(description || eventType),
+      JSON.stringify(payload || {}),
+      String(requestId || '')
+    );
+  return db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(Number(info.lastInsertRowid));
+}
+
+export function createLeasingEnterpriseService(db) {
+  const rbac = createLeasingRbac(db);
+
+  function updateContractMetadata(contractId, updates = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASING_ADMIN', 'LEASING_ORIGINATOR', 'LEASE_ADMINISTRATOR', 'NOVATED_PACKAGING_ADMIN'],
+      contract: c,
+      action: 'CONTRACT_UPDATE',
+    });
+    const nextArrangement = updates.arrangementType || c.arrangement_type || 'STANDARD';
+    const nextStructure = updates.structureType || c.structure_type || 'TRUE_DIRECT';
+    const nextStd = updates.accountingStandard || c.accounting_standard || 'AASB16_IFRS16';
+    const nextCreatedBy = updates.createdBy || c.created_by || userId;
+    db.prepare(
+      `UPDATE lease_contracts
+       SET arrangement_type = ?, structure_type = ?, accounting_standard = ?, created_by = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+       WHERE id = ?`
+    ).run(nextArrangement, nextStructure, nextStd, nextCreatedBy, c.id);
+    return getContractOrThrow(db, c.id);
+  }
+
+  // --- Credit Reviews & Approval (SoD Guardrails #1 & #2) ---
+  function submitCreditReview(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['CREDIT_UNDERWRITER', 'CREDIT_COMMITTEE_APPROVER', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'CREDIT_SUBMIT',
+    });
+    const grade = String(input.creditGrade || 'GOOD').toUpperCase();
+    const watchList = ['SPECIAL_MENTION', 'SUBSTANDARD', 'DOUBTFUL'].includes(grade) ? 1 : Number(Boolean(input.watchListFlag));
+    const info = db
+      .prepare(
+        `INSERT INTO lease_credit_reviews (
+           contract_id, lessee_entity_id, review_date, credit_grade, watch_list_flag,
+           requested_amount_cents, notes
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        c.id,
+        String(input.lesseeEntityId || c.entity_id || 'default'),
+        String(input.reviewDate || new Date().toISOString().slice(0, 10)),
+        grade,
+        watchList,
+        Math.max(0, Math.round(Number(input.requestedAmountCents || 0))),
+        String(input.notes || '')
+      );
+    return db.prepare('SELECT * FROM lease_credit_reviews WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function approveCreditReview(reviewId, { decision = 'APPROVED', reason = '' } = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const review = db.prepare('SELECT * FROM lease_credit_reviews WHERE id = ?').get(Number(reviewId));
+    if (!review) throw new LedgerError(`Credit review #${reviewId} not found.`, 404);
+    const c = getContractOrThrow(db, review.contract_id);
+    const authInfo = rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['CREDIT_COMMITTEE_APPROVER'],
+      contract: c,
+      action: 'CREDIT_APPROVE',
+      amountCents: review.requested_amount_cents,
+    });
+    const cleanDecision = String(decision || 'APPROVED').toUpperCase() === 'REJECTED' ? 'REJECTED' : 'APPROVED';
+    db.prepare(
+      `UPDATE lease_credit_reviews
+       SET decision = ?, committee_approved_by = ?, committee_approved_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+       WHERE id = ?`
+    ).run(cleanDecision, String(userId), review.id);
+
+    rbac.recordApprovalLog({
+      aggregateType: 'lease_credit_review',
+      aggregateId: review.id,
+      action: 'CREDIT_APPROVE',
+      actorUserId: userId,
+      actorRole: authInfo.roleKey,
+      approvalAmountCents: review.requested_amount_cents,
+      decision: cleanDecision,
+      reason,
+    });
+    return db.prepare('SELECT * FROM lease_credit_reviews WHERE id = ?').get(review.id);
+  }
+
+  // --- Independent Audit Review (SoD Guardrail #4) ---
+  function recordAuditReview(contractId, { auditGrade = 'SATISFACTORY', notes = '' } = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    const authInfo = rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASING_AUDITOR'],
+      contract: c,
+      action: 'AUDIT_REVIEW',
+    });
+    return rbac.recordApprovalLog({
+      aggregateType: 'lease_contract',
+      aggregateId: c.id,
+      action: 'AUDIT_REVIEW',
+      actorUserId: userId,
+      actorRole: authInfo.roleKey,
+      decision: 'RECORDED',
+      reason: `[${auditGrade}] ${notes}`.trim(),
+    });
+  }
+
+  // --- AASB 16 / ASC 842 Classification, Schedule Persistence & CPI Resets (SoD Guardrail #3) ---
+  function classifyContract(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    const authInfo = rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'CLASSIFICATION_APPROVE',
+    });
+    const measured = classifyAndMeasureLease({
+      ...input,
+      accountingStandard: input.accountingStandard || c.accounting_standard || 'AASB16_IFRS16',
+      role: input.role || c.role || 'LESSEE',
+    });
+
+    const info = db
+      .prepare(
+        `INSERT INTO lease_classifications (
+           contract_id, accounting_standard, classification, economic_life_months,
+           fair_market_value_cents, discount_rate_annual, discount_rate_type,
+           pv_mlp_cents, initial_rou_asset_cents, initial_direct_costs_cents,
+           lease_incentives_cents, approved_by, approved_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`
+      )
+      .run(
+        c.id,
+        measured.accountingStandard,
+        measured.classification,
+        Number(input.economicLifeMonths || 60),
+        Math.round(Number(input.fairMarketValueCents || 0)),
+        Number(input.discountRateAnnual || 0.06),
+        String(input.discountRateType || 'IBR').toUpperCase(),
+        measured.pvMlpCents,
+        measured.initialRouAssetCents,
+        Math.round(Number(input.initialDirectCostsCents || 0)),
+        Math.round(Number(input.leaseIncentivesCents || 0)),
+        String(userId)
+      );
+    const classId = Number(info.lastInsertRowid);
+
+    db.prepare('DELETE FROM lease_accounting_schedules WHERE contract_id = ?').run(c.id);
+    const insRow = db.prepare(
+      `INSERT INTO lease_accounting_schedules (
+         contract_id, classification_id, accounting_standard, period_no, period_date,
+         opening_liability_cents, interest_expense_cents, lease_payment_cents,
+         closing_liability_cents, opening_rou_asset_cents, rou_amortization_cents,
+         closing_rou_asset_cents, straight_line_expense_cents, lessor_unearned_income_amort_cents
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const row of measured.schedule) {
+      insRow.run(
+        c.id,
+        classId,
+        measured.accountingStandard,
+        row.periodNo,
+        row.periodDate,
+        row.openingLiabilityCents,
+        row.interestExpenseCents,
+        row.leasePaymentCents,
+        row.closingLiabilityCents,
+        row.openingRouAssetCents,
+        row.rouAmortizationCents,
+        row.closingRouAssetCents,
+        row.straightLineExpenseCents,
+        row.lessorUnearnedIncomeAmortCents
+      );
+    }
+
+    rbac.recordApprovalLog({
+      aggregateType: 'lease_classification',
+      aggregateId: classId,
+      action: 'CLASSIFICATION_APPROVE',
+      actorUserId: userId,
+      actorRole: authInfo.roleKey,
+      approvalAmountCents: measured.initialLiabilityCents,
+      decision: 'APPROVED',
+      reason: `${measured.accountingStandard} -> ${measured.classification}`,
+    });
+
+    return {
+      classificationId: classId,
+      ...measured,
+    };
+  }
+
+  function applyContractCpiReset(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'CLASSIFICATION_APPROVE',
+    });
+    const res = applyCpiRentReset({
+      ...input,
+      accountingStandard: input.accountingStandard || c.accounting_standard || 'AASB16_IFRS16',
+    });
+    if (res.remeasured) {
+      enqueueOutbox(db, {
+        contractId: c.id,
+        eventType: 'LEASE_MODIFIED_OR_REMEASURED',
+        entityId: c.entity_id,
+        ledgerId: c.ledger_id,
+        effectiveDate: input.effectiveDate || new Date().toISOString().slice(0, 10),
+        description: `CPI remeasurement for ${c.title}`,
+        payload: res,
+      });
+    }
+    return res;
+  }
+
+  // --- Compliance Docs & 30-Day Insurance Suspense Alerts ---
+  function addComplianceDoc(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ADMINISTRATOR', 'LEASING_ADMIN', 'NOVATED_PACKAGING_ADMIN'],
+      contract: c,
+      action: 'COMPLIANCE_DOC_ADD',
+    });
+    const info = db
+      .prepare(
+        `INSERT INTO lease_compliance_docs (
+           contract_id, doc_type, reference_no, jurisdiction, effective_date, expiry_date, status, notes
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        c.id,
+        String(input.docType || 'INSURANCE_PD').toUpperCase(),
+        String(input.referenceNo || ''),
+        String(input.jurisdiction || 'AU'),
+        input.effectiveDate || null,
+        input.expiryDate || null,
+        String(input.status || 'VERIFIED').toUpperCase(),
+        String(input.notes || '')
+      );
+    return db.prepare('SELECT * FROM lease_compliance_docs WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function listExpiringComplianceDocs({ withinDays = 30, asOfDate = new Date().toISOString().slice(0, 10) } = {}) {
+    const baseMs = Date.parse(`${String(asOfDate).slice(0, 10)}T00:00:00Z`);
+    const cutoffIso = new Date(baseMs + Number(withinDays || 30) * 86400000).toISOString().slice(0, 10);
+    return db
+      .prepare(
+        `SELECT d.*, c.title AS contractTitle, c.contract_number AS contractNumber
+         FROM lease_compliance_docs d
+         JOIN lease_contracts c ON c.id = d.contract_id
+         WHERE d.expiry_date IS NOT NULL AND d.expiry_date <= ?
+         ORDER BY d.expiry_date ASC`
+      )
+      .all(cutoffIso);
+  }
+
+  // --- Delinquency Aging & Securitization Pools ---
+  function addPaymentLine(contractId, input = {}) {
+    const c = getContractOrThrow(db, contractId);
+    const info = db
+      .prepare(
+        `INSERT INTO lease_payment_lines (
+           contract_id, period_no, rent_type, due_date, amount_due_cents, executory_cost_cents, tax_cents, status, paid_date
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        c.id,
+        Number(input.periodNo || 1),
+        String(input.rentType || 'BASE').toUpperCase(),
+        String(input.dueDate),
+        Math.max(0, Math.round(Number(input.amountDueCents || 0))),
+        Math.max(0, Math.round(Number(input.executoryCostCents || 0))),
+        Math.max(0, Math.round(Number(input.taxCents || 0))),
+        String(input.status || 'BILLED').toUpperCase(),
+        input.paidDate || null
+      );
+    return db.prepare('SELECT * FROM lease_payment_lines WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function getDelinquencyAging({ asOfDate = new Date().toISOString().slice(0, 10) } = {}) {
+    const asOfMs = Date.parse(`${String(asOfDate).slice(0, 10)}T00:00:00Z`);
+    const rows = db
+      .prepare(
+        `SELECT l.*, c.title AS contractTitle
+         FROM lease_payment_lines l
+         JOIN lease_contracts c ON c.id = l.contract_id
+         WHERE l.status IN ('BILLED', 'OVERDUE') AND l.paid_date IS NULL`
+      )
+      .all();
+    const buckets = { '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0, '180+': 0 };
+    const nonAccrualContractIds = new Set();
+    for (const r of rows) {
+      const dueMs = Date.parse(`${String(r.due_date).slice(0, 10)}T00:00:00Z`);
+      const daysPastDue = Math.floor((asOfMs - dueMs) / 86400000);
+      if (daysPastDue <= 0) continue;
+      const amt = Number(r.amount_due_cents || 0);
+      if (daysPastDue <= 30) buckets['0-30'] += amt;
+      else if (daysPastDue <= 60) buckets['31-60'] += amt;
+      else if (daysPastDue <= 90) buckets['61-90'] += amt;
+      else if (daysPastDue < 180) {
+        buckets['90+'] += amt;
+        nonAccrualContractIds.add(Number(r.contract_id));
+      } else {
+        buckets['180+'] += amt;
+        nonAccrualContractIds.add(Number(r.contract_id));
+      }
+    }
+    return {
+      asOfDate,
+      buckets,
+      nonAccrualContractIds: [...nonAccrualContractIds],
+    };
+  }
+
+  function createSecuritizationPool(input = {}) {
+    const info = db
+      .prepare(
+        `INSERT INTO lease_securitization_pools (pool_code, spc_entity_id, pool_type, cutoff_date, subordination_pct, status)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        String(input.poolCode || `POOL-${Date.now()}`),
+        String(input.spcEntityId || 'SPC-1'),
+        String(input.poolType || 'TERM').toUpperCase(),
+        String(input.cutoffDate || new Date().toISOString().slice(0, 10)),
+        Number(input.subordinationPct ?? 10),
+        String(input.status || 'OPEN').toUpperCase()
+      );
+    return db.prepare('SELECT * FROM lease_securitization_pools WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  // --- Novated Lease Extension (`NOVATED_PACKAGING`) ---
+  function createNovatedDeed(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    if (String(c.arrangement_type || '').toUpperCase() !== 'NOVATED') {
+      db.prepare("UPDATE lease_contracts SET arrangement_type = 'NOVATED' WHERE id = ?").run(c.id);
+      c.arrangement_type = 'NOVATED';
+    }
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract: c,
+      action: 'NOVATED_DEED_CREATE',
+    });
+    const info = db
+      .prepare(
+        `INSERT INTO novated_deeds (
+           contract_id, employer_entity_id, packaging_provider_entity_id, employee_ref,
+           deed_start_date, deed_end_date, residual_value_inc_gst_cents, status
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
+      )
+      .run(
+        c.id,
+        String(input.employerEntityId || ''),
+        String(input.packagingProviderEntityId || ''),
+        String(input.employeeRef || ''),
+        String(input.deedStartDate || new Date().toISOString().slice(0, 10)),
+        input.deedEndDate || null,
+        Math.max(0, Math.round(Number(input.residualValueIncGstCents || 0)))
+      );
+    return db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function addPackagingSchedule(deedId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
+    if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
+    const c = getContractOrThrow(db, deed.contract_id);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'NOVATED_SCHEDULE_ADD',
+    });
+    const info = db
+      .prepare(
+        `INSERT INTO packaging_deduction_schedules (
+           deed_id, effective_from, effective_to, pay_frequency,
+           pre_tax_amount_cents, post_tax_ecm_amount_cents, fbt_method, gst_credit_eligible
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        deed.id,
+        String(input.effectiveFrom || deed.deed_start_date),
+        input.effectiveTo || null,
+        String(input.payFrequency || 'FORTNIGHTLY').toUpperCase(),
+        Math.max(0, Math.round(Number(input.preTaxAmountCents || 0))),
+        Math.max(0, Math.round(Number(input.postTaxEcmAmountCents || 0))),
+        String(input.fbtMethod || 'ECM_STATUTORY').toUpperCase(),
+        input.gstCreditEligible === false ? 0 : 1
+      );
+    return db.prepare('SELECT * FROM packaging_deduction_schedules WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function postPackagingPoolTransaction(deedId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
+    if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
+    const c = getContractOrThrow(db, deed.contract_id);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'NOVATED_POOL_POST',
+    });
+    const txType = String(input.txType || 'DEDUCTION_INFLOW').toUpperCase();
+    const gross = Math.max(0, Math.round(Number(input.grossAmountCents || 0)));
+    const gst = Math.max(0, Math.round(Number(input.gstAmountCents || 0)));
+    const net = input.netAmountCents !== undefined ? Math.round(Number(input.netAmountCents)) : gross - gst;
+
+    const lastRow = db
+      .prepare('SELECT running_pool_balance_cents AS bal FROM packaging_pool_transactions WHERE deed_id = ? ORDER BY id DESC LIMIT 1')
+      .get(deed.id);
+    const prevBal = Number(lastRow?.bal || 0);
+    const isInflow = txType === 'DEDUCTION_INFLOW' || txType === 'REFUND';
+    const nextBal = isInflow ? prevBal + gross : prevBal - gross;
+
+    const info = db
+      .prepare(
+        `INSERT INTO packaging_pool_transactions (
+           deed_id, tx_date, tx_type, gross_amount_cents, gst_amount_cents,
+           net_amount_cents, running_pool_balance_cents, external_ref
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        deed.id,
+        String(input.txDate || new Date().toISOString().slice(0, 10)),
+        txType,
+        gross,
+        gst,
+        net,
+        nextBal,
+        String(input.externalRef || '')
+      );
+    const tx = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(Number(info.lastInsertRowid));
+
+    const eventType = isInflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED';
+    const outboxEvent = enqueueOutbox(db, {
+      contractId: c.id,
+      eventType,
+      entityId: c.entity_id,
+      ledgerId: c.ledger_id,
+      effectiveDate: tx.tx_date,
+      description: `${txType} for novated deed #${deed.id}`,
+      payload: { deedId: deed.id, txType, grossAmountCents: gross, gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: nextBal },
+    });
+
+    return { transaction: tx, runningPoolBalanceCents: nextBal, outboxEvent };
+  }
+
+  function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
+    if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
+    const c = getContractOrThrow(db, deed.contract_id);
+    const authInfo = rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['NOVATED_PACKAGING_ADMIN', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract: c,
+      action: 'DEED_REVERT',
+    });
+
+    db.prepare(
+      `UPDATE novated_deeds SET status = 'REVERTED', reversion_date = ? WHERE id = ?`
+    ).run(String(reversionDate).slice(0, 10), deed.id);
+
+    // Underlying vehicle finance lease continues uninterrupted as a direct LESSEE finance lease
+    db.prepare(
+      `UPDATE lease_contracts SET role = 'LESSEE', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
+    ).run(c.id);
+
+    rbac.recordApprovalLog({
+      aggregateType: 'novated_deed',
+      aggregateId: deed.id,
+      action: 'DEED_REVERT',
+      actorUserId: userId,
+      actorRole: authInfo.roleKey,
+      decision: 'APPROVED',
+      reason,
+    });
+
+    const outboxEvent = enqueueOutbox(db, {
+      contractId: c.id,
+      eventType: 'LEASE_NOVATION_REVERTED',
+      entityId: c.entity_id,
+      ledgerId: c.ledger_id,
+      effectiveDate: String(reversionDate).slice(0, 10),
+      description: `Deed of Novation #${deed.id} reverted to direct lessee lease`,
+      payload: { deedId: deed.id, contractId: c.id, reversionDate, reason },
+    });
+
+    return {
+      deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
+      contract: getContractOrThrow(db, c.id),
+      outboxEvent,
+    };
+  }
+
+  return {
+    rbac,
+    updateContractMetadata,
+    submitCreditReview,
+    approveCreditReview,
+    recordAuditReview,
+    classifyContract,
+    applyContractCpiReset,
+    addComplianceDoc,
+    listExpiringComplianceDocs,
+    addPaymentLine,
+    getDelinquencyAging,
+    createSecuritizationPool,
+    createNovatedDeed,
+    addPackagingSchedule,
+    postPackagingPoolTransaction,
+    revertNovatedDeed,
+    analytics: {
+      calculateLeaseVsBorrowToBuy,
+      calculateLessorYieldAndSlv,
+      evaluateUsTrueLeaseGuardrails,
+    },
+  };
+}
