@@ -2,7 +2,7 @@
 
 - **Status:** Accepted & Implemented
 - **Date:** 2026-12-08
-- **Supersedes / Extends:** [ADR-0004](ADR-0004-entry-erp-suite-and-module-isolation.md)
+- **Supersedes / Extends:** [ADR-0004](0004-entry-erp-shell-and-app-extraction.md)
 
 ## Context
 
