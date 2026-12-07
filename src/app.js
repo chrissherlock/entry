@@ -187,6 +187,10 @@ export function createApp(dbOrCatalog, options = {}) {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });
 
+  app.get('/erp/settings', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
+  });
+
   app.get('/tutorials', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'tutorials.html'));
   });
@@ -734,15 +738,22 @@ export function createApp(dbOrCatalog, options = {}) {
   app.get('/api/v1/identity/context', requireAuth, (req, res) => {
     const activeLedger = ledger.resolveLedger(getLedgerId(req));
     const slug = isMultiDb ? req.system?.slug || 'default' : 'default';
-    const activeEntityId = String(req.headers['x-entity-id'] || slug);
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    const erpStore = req.ctx?.erpStore || null;
+    const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
+    const activeEntityId = String(req.headers['x-entity-id'] || erpGuid || slug);
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
     const context = {
       userId: req.user.id,
       username: req.user.username,
       displayName: req.user.formattedName || req.user.displayName || req.user.username,
+      erpGuid,
       activeEntityId,
       activeLedgerId: Number(activeLedger.id),
       activeSystemSlug: slug,
       duty: req.user.activeDuty || 'operator',
+      isErpAdmin: grants ? Boolean(grants.isErpAdmin) : Boolean(req.user.hasAdminDuty || req.user.role === 'admin'),
+      moduleGrants: grants ? grants.modules : null,
       roles: [req.user.role, ...(req.user.adminRole ? [req.user.adminRole] : [])].filter(Boolean),
       allAppsAccess: req.user.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
@@ -755,21 +766,135 @@ export function createApp(dbOrCatalog, options = {}) {
     const body = req.body ?? {};
     const activeLedger = ledger.resolveLedger(body.activeLedgerId || getLedgerId(req));
     const slug = String(body.activeSystemSlug || (isMultiDb ? req.system?.slug || 'default' : 'default'));
-    const activeEntityId = String(body.activeEntityId || slug);
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    const erpStore = req.ctx?.erpStore || null;
+    const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
+    const activeEntityId = String(body.activeEntityId || erpGuid || slug);
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
     const context = {
       userId: req.user.id,
       username: req.user.username,
       displayName: req.user.formattedName || req.user.displayName || req.user.username,
+      erpGuid,
       activeEntityId,
       activeLedgerId: Number(activeLedger.id),
       activeSystemSlug: slug,
       duty: req.user.activeDuty || 'operator',
+      isErpAdmin: grants ? Boolean(grants.isErpAdmin) : Boolean(req.user.hasAdminDuty || req.user.role === 'admin'),
+      moduleGrants: grants ? grants.modules : null,
       roles: [req.user.role, ...(req.user.adminRole ? [req.user.adminRole] : [])].filter(Boolean),
       allAppsAccess: req.user.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
     const contextToken = sharedIdentity.issueContextToken(context);
     res.json({ context, contextToken, requestId: req.requestId || '' });
+  });
+
+  // Entry.ERP Control Plane APIs (backed by per-ERP erp.db)
+  const requireErpAdminDuty = (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (req.user.activeDuty !== 'admin') {
+      return res.status(403).json({
+        error: 'Entry.ERP Administration requires an active Admin Duty session (Separation of Duties).',
+        code: 'ADMIN_DUTY_REQUIRED',
+      });
+    }
+    const erpStore = req.ctx?.erpStore || null;
+    const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
+    const isErpAdmin = grants
+      ? Boolean(grants.isErpAdmin)
+      : actorHasPermission(req.user, 'users.manage') || actorHasPermission(req.user, 'settings.system');
+    if (!isErpAdmin) {
+      return res.status(403).json({
+        error: 'ERP Administrator privileges are required for this action.',
+        code: 'ERP_ADMIN_REQUIRED',
+      });
+    }
+    return next();
+  };
+
+  app.get('/api/v1/erp/settings', requireAuth, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
+    res.json({
+      erpGuid,
+      metadata: erpStore ? erpStore.getErpMetadata() : { erpGuid, slug: req.system?.slug || 'default', name: req.system?.name || 'Entry.ERP' },
+      globalSettings: erpStore ? erpStore.getGlobalSettings() : auth.getSystemSettings(),
+      modules: isMultiDb && erpGuid ? catalog.listErpModules(erpGuid) : [],
+    });
+  });
+
+  app.patch('/api/v1/erp/settings', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
+    if (!erpStore) {
+      const { systemSettings } = auth.updateSystemSettingsWithDiff(req.body ?? {});
+      return res.json({ erpGuid, globalSettings: systemSettings });
+    }
+    const globalSettings = erpStore.updateGlobalSettings(req.body ?? {}, req.user);
+    return res.json({ erpGuid, globalSettings });
+  });
+
+  app.get('/api/v1/erp/users/:id/grants', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
+    }
+    const grants = erpStore.getUserGrants(userId);
+    return res.json({ erpGuid: req.system?.erpGuid || '', grants });
+  });
+
+  app.patch('/api/v1/erp/users/:id/grants', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
+    }
+    const body = req.body ?? {};
+    const grants = erpStore.setUserGrants(
+      userId,
+      {
+        isErpAdmin: body.isErpAdmin,
+        modules: body.modules,
+      },
+      req.user
+    );
+    // Keep Entry.Books legacy user_app_access synchronized with operational module grants
+    try {
+      const allowedAppKeys = [];
+      for (const [modType, spec] of Object.entries(grants.modules || {})) {
+        if (spec.operationalRole !== 'none' || spec.isModuleAdmin) {
+          allowedAppKeys.push(modType === 'books' ? 'entry' : modType);
+        }
+      }
+      auth.updateUser(userId, {
+        allAppsAccess: false,
+        allowedAppKeys: allowedAppKeys.length ? allowedAppKeys : ['entry'],
+      });
+    } catch {
+      // ignore if user row update has constraints
+    }
+    return res.json({ erpGuid: req.system?.erpGuid || '', grants });
+  });
+
+  app.get('/api/v1/erp/audit-logs', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const limit = Number(req.query.limit || 50);
+    res.json({
+      erpGuid: req.system?.erpGuid || '',
+      auditLogs: erpStore ? erpStore.listErpAuditLogs(limit) : [],
+    });
   });
 
   // Provisioning hook: initialize isolated satellite SQLite databases for a system slug
@@ -854,20 +979,33 @@ export function createApp(dbOrCatalog, options = {}) {
     return sys.enabledModules.includes(normalized);
   };
 
+  const canUserAccessErpApp = (user, appKey, req) => {
+    if (!user) return false;
+    const erpStore = req?.ctx?.erpStore || null;
+    if (erpStore) {
+      const duty = user.activeDuty === 'admin' ? 'admin' : 'operator';
+      return erpStore.canAccessModule(user.id, appKey, duty);
+    }
+    return auth.userCanAccessApp(user, appKey);
+  };
+
   const requireAppAccess = (appKey, appLabel) => (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
+    if (req.system?.erpGuid) {
+      res.setHeader('X-ERP-Id', req.system.erpGuid);
+    }
     if (!isModuleEnabledForRequest(req, appKey)) {
       return res.status(403).json({
-        error: `${appLabel || appKey} is not enabled for this bookkeeping system. Enable it in Catalog Admin (/systems).`,
+        error: `${appLabel || appKey} is not enabled for this ERP system. Enable it in Catalog Admin (/systems).`,
         code: 'MODULE_DISABLED',
         appKey,
       });
     }
-    if (!auth.userCanAccessApp(req.user, appKey)) {
+    if (!canUserAccessErpApp(req.user, appKey, req)) {
       return res.status(403).json({
-        error: `Your account does not have access to ${appLabel || appKey}. Ask a System Administrator to grant app access in Settings → Users.`,
+        error: `Your account does not have ${req.user.activeDuty === 'admin' ? 'Module Admin' : 'operational'} access to ${appLabel || appKey}. Ask an ERP Administrator to update your module grants in Entry.ERP Administration (/erp/settings).`,
         code: 'APP_ACCESS_DENIED',
         appKey,
       });
@@ -879,7 +1017,15 @@ export function createApp(dbOrCatalog, options = {}) {
     createErpShellRouter({
       express,
       resolveUser: resolveErpSessionUser,
-      canAccessApp: (user, appKey) => auth.userCanAccessApp(user, appKey),
+      resolveErpContext: (req, user) => {
+        const erpStore = req?.ctx?.erpStore || null;
+        return {
+          erpGuid: isMultiDb ? req?.system?.erpGuid || '' : '',
+          erpName: isMultiDb ? req?.system?.name || '' : '',
+          grants: erpStore && user ? erpStore.getUserGrants(user.id) : null,
+        };
+      },
+      canAccessApp: canUserAccessErpApp,
       isModuleEnabled: isModuleEnabledForRequest,
     })
   );

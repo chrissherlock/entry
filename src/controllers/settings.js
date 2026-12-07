@@ -169,12 +169,30 @@ export function createSettingsRouter(deps) {
     });
   });
 
-  router.get('/users', requireAuth, requirePermission('users.manage'), (_req, res) => {
-    res.json({ users: auth.listUsers() });
+  router.get('/users', requireAuth, requirePermission('users.manage'), (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const users = auth.listUsers().map((u) => ({
+      ...u,
+      ...(erpStore ? { erpGrants: erpStore.getUserGrants(u.id) } : {}),
+    }));
+    res.json({ users });
   });
 
   router.post('/users', requireAuth, requirePermission('users.manage'), (req, res) => {
     const user = auth.createUser(req.body ?? {});
+    const erpStore = req.ctx?.erpStore || null;
+    if (erpStore) {
+      if (req.body?.erpGrants && typeof req.body.erpGrants === 'object') {
+        erpStore.setUserGrants(user.id, req.body.erpGrants, req.user);
+      } else {
+        erpStore.syncUserGrantsFromAppAccess(user.id, {
+          allAppsAccess: user.allAppsAccess,
+          allowedAppKeys: user.allowedAppKeys,
+          role: user.role,
+          hasAdminDuty: user.hasAdminDuty,
+        });
+      }
+    }
     const ledgerNameMap = new Map(ledger.listLedgers().map((l) => [Number(l.id), l.name]));
     const systemAccessSummary = user.allSystemsAccess
       ? 'All systems'
@@ -210,6 +228,24 @@ export function createSettingsRouter(deps) {
       req.body ?? {},
       req.user.id
     );
+    const erpStore = req.ctx?.erpStore || null;
+    if (erpStore) {
+      if (req.body?.erpGrants && typeof req.body.erpGrants === 'object') {
+        erpStore.setUserGrants(updated.id, req.body.erpGrants, req.user);
+      } else if (
+        req.body?.allAppsAccess !== undefined ||
+        req.body?.allowedAppKeys !== undefined ||
+        req.body?.role !== undefined ||
+        req.body?.hasAdminDuty !== undefined
+      ) {
+        erpStore.syncUserGrantsFromAppAccess(updated.id, {
+          allAppsAccess: updated.allAppsAccess,
+          allowedAppKeys: updated.allowedAppKeys,
+          role: updated.role,
+          hasAdminDuty: updated.hasAdminDuty,
+        });
+      }
+    }
     const currentUser = updated.id === req.user.id ? updated : req.user;
 
     if (Object.keys(changes).length > 0) {

@@ -64,6 +64,12 @@ import { createOutbox } from '../integrations/outbox.js';
 import { createIntegrationObservability } from '../integrations/observability.js';
 import { createModuleRegistry } from '../integrations/modules.js';
 import { createDimensions } from '../accounting/dimensions.js';
+import {
+  createErpStore,
+  ERP_MODULE_LABELS,
+  ERP_MODULE_TYPES,
+  openErpDatabase,
+} from '../erp/erp-db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -529,6 +535,94 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   if (!sysColsForModules.has('enabled_modules_json')) {
     catalogDb.exec(`ALTER TABLE systems ADD COLUMN enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll"]'`);
   }
+  if (!sysColsForModules.has('erp_guid')) {
+    catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_guid TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!sysColsForModules.has('erp_db_filename')) {
+    catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_db_filename TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!sysColsForModules.has('erp_migrated')) {
+    catalogDb.exec('ALTER TABLE systems ADD COLUMN erp_migrated INTEGER NOT NULL DEFAULT 0 CHECK (erp_migrated IN (0, 1))');
+  }
+
+  catalogDb.exec(`
+    CREATE TABLE IF NOT EXISTS erp_modules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      module_guid TEXT NOT NULL UNIQUE,
+      erp_guid TEXT NOT NULL,
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll')),
+      display_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+      db_filename TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
+  `);
+
+  function ensureSystemErpRegistration(sysRow) {
+    if (!sysRow || !sysRow.id) return;
+    let erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+    let erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
+    if (!erpGuid) {
+      erpGuid = crypto.randomUUID();
+      erpDbFilename = `erps/${erpGuid}/erp.db`;
+      catalogDb
+        .prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
+        .run(erpGuid, erpDbFilename, sysRow.id);
+    } else if (!erpDbFilename) {
+      erpDbFilename = `erps/${erpGuid}/erp.db`;
+      catalogDb
+        .prepare('UPDATE systems SET erp_db_filename = ? WHERE id = ?')
+        .run(erpDbFilename, sysRow.id);
+    }
+
+    let enabledSet;
+    try {
+      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
+      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+    } catch {
+      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+    }
+
+    const existingMods = new Set(
+      catalogDb
+        .prepare('SELECT module_type AS moduleType FROM erp_modules WHERE erp_guid = ?')
+        .all(erpGuid)
+        .map((r) => r.moduleType)
+    );
+    const nowTs = utcNowIso();
+    const insertMod = catalogDb.prepare(
+      `INSERT INTO erp_modules (module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const modType of ERP_MODULE_TYPES) {
+      if (existingMods.has(modType)) continue;
+      const modGuid = crypto.randomUUID();
+      const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
+      const modDbFile =
+        modType === 'books'
+          ? String(sysRow.db_filename || sysRow.dbFilename || '')
+          : `erps/${erpGuid}/modules/${modType}.db`;
+      insertMod.run(
+        modGuid,
+        erpGuid,
+        modType,
+        ERP_MODULE_LABELS[modType] || modType,
+        status,
+        modDbFile,
+        nowTs,
+        nowTs
+      );
+    }
+  }
+
+  // Backfill erp_guid + erp_modules for any existing systems on startup
+  for (const row of catalogDb
+    .prepare('SELECT id, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
+    .all()) {
+    ensureSystemErpRegistration(row);
+  }
 
   // Ensure default catalog settings row exists
   catalogDb
@@ -561,6 +655,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     for (const [key, entry] of contextCache.entries()) {
       if (now - entry.lastAccess > CONTEXT_IDLE_TTL_MS) {
         try {
+          entry.ctx.erpStore?.close?.();
           entry.ctx.db.close();
         } catch {
           // ignore
@@ -573,6 +668,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (!oldestKey) break;
       const oldest = contextCache.get(oldestKey);
       try {
+        oldest?.ctx?.erpStore?.close?.();
         oldest?.ctx?.db?.close();
       } catch {
         // ignore
@@ -582,9 +678,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function getSystemPaths(sysRow) {
+    const erpGuid = sysRow.erpGuid || sysRow.erp_guid || '';
+    const erpDbRel = sysRow.erpDbFilename || sysRow.erp_db_filename || (erpGuid ? `erps/${erpGuid}/erp.db` : '');
     return {
       dbPath: path.join(systemsDir, sysRow.dbFilename),
       attachmentsDir: path.join(systemsDir, sysRow.attachmentsDirname),
+      erpDir: erpGuid ? path.join(resolvedDataDir, 'erps', erpGuid) : '',
+      erpDbPath: erpDbRel ? path.join(resolvedDataDir, erpDbRel) : '',
     };
   }
 
@@ -1097,11 +1197,42 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return sys.id;
   }
 
+  function listErpModules(erpGuid) {
+    const clean = String(erpGuid || '').trim();
+    if (!clean) return [];
+    return catalogDb
+      .prepare(
+        `SELECT id, module_guid AS moduleGuid, erp_guid AS erpGuid, module_type AS moduleType,
+                display_name AS displayName, status, db_filename AS dbFilename,
+                created_at AS createdAt, updated_at AS updatedAt
+         FROM erp_modules
+         WHERE erp_guid = ?
+         ORDER BY CASE module_type WHEN 'books' THEN 0 WHEN 'leases' THEN 1 WHEN 'loans' THEN 2 WHEN 'stock' THEN 3 WHEN 'payroll' THEN 4 ELSE 9 END ASC`
+      )
+      .all(clean)
+      .map((r) => ({
+        id: Number(r.id),
+        moduleGuid: r.moduleGuid,
+        erpGuid: r.erpGuid,
+        moduleType: r.moduleType,
+        displayName: r.displayName,
+        status: r.status,
+        dbFilename: r.dbFilename,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      }));
+  }
+
   function mapSystemRow(row, { includeStats = false, defaultSystemId = undefined } = {}) {
     if (!row) return null;
     const defId = defaultSystemId !== undefined ? defaultSystemId : getDefaultSystemId();
+    const erpGuid = row.erpGuid || '';
+    const modules = erpGuid ? listErpModules(erpGuid) : [];
     const base = {
       id: Number(row.id),
+      erpGuid,
+      erpDbFilename: row.erpDbFilename || (erpGuid ? `erps/${erpGuid}/erp.db` : ''),
+      erpMigrated: Boolean(row.erpMigrated),
       slug: row.slug,
       name: row.name,
       dbFilename: row.dbFilename,
@@ -1129,6 +1260,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           return ['leases', 'loans', 'stock', 'payroll'];
         }
       })(),
+      modules,
       createdAt: row.createdAt,
     };
     if (includeStats) {
@@ -1154,7 +1286,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   const SYSTEM_SELECT_SQL = `
-    SELECT s.id, s.slug, s.name, s.db_filename AS dbFilename, s.attachments_dirname AS attachmentsDirname,
+    SELECT s.id, s.erp_guid AS erpGuid, s.erp_db_filename AS erpDbFilename, s.erp_migrated AS erpMigrated,
+           s.slug, s.name, s.db_filename AS dbFilename, s.attachments_dirname AS attachmentsDirname,
            s.currency, s.accounting_method AS accountingMethod, s.fiscal_year_start AS fiscalYearStart,
            s.fiscal_year_end AS fiscalYearEnd, s.description, s.is_archived AS isArchived,
            s.is_tutorial AS isTutorial, s.environment, s.pipeline_id AS pipelineId,
@@ -1192,6 +1325,33 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return mapSystemRow(row);
   }
 
+  function getSystemByErpGuid(erpGuid) {
+    const clean = String(erpGuid || '').trim();
+    if (!clean) return null;
+    const row = catalogDb.prepare(`${SYSTEM_SELECT_SQL} WHERE s.erp_guid = ?`).get(clean);
+    return mapSystemRow(row);
+  }
+
+  function attachErpStoreToContext(ctx, sys) {
+    if (!ctx || !sys || ctx.erpStore) return ctx;
+    const { erpDbPath } = getSystemPaths(sys);
+    if (erpDbPath) {
+      const erpDb = openErpDatabase(erpDbPath);
+      ctx.erpStore = createErpStore(erpDb, {
+        erpGuid: sys.erpGuid,
+        systemSlug: sys.slug,
+        systemName: sys.name,
+        booksDb: ctx.db,
+        modules: sys.modules,
+      });
+      if (!sys.erpMigrated) {
+        catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
+        sys.erpMigrated = true;
+      }
+    }
+    return ctx;
+  }
+
   function getSystemContext(slug) {
     const sys = getSystemBySlug(slug);
     if (!sys) {
@@ -1203,12 +1363,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       contextCache.delete(sys.slug);
       contextCache.set(sys.slug, entry);
       entry.ctx.system = sys;
+      attachErpStoreToContext(entry.ctx, sys);
       return entry.ctx;
     }
     pruneContextCache();
     const { dbPath, attachmentsDir } = getSystemPaths(sys);
     const db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
     const ctx = buildSystemContext(db);
+    attachErpStoreToContext(ctx, sys);
     ctx.system = sys;
     contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
     return ctx;
@@ -1219,6 +1381,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const entry = contextCache.get(clean);
     if (entry) {
       try {
+        entry.ctx.erpStore?.close?.();
         entry.ctx.db.close();
       } catch {
         // ignore
@@ -1279,7 +1442,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         cleanPipelineId,
         utcNowIso()
       );
-    return getSystemById(Number(info.lastInsertRowid));
+    const newId = Number(info.lastInsertRowid);
+    ensureSystemErpRegistration({
+      id: newId,
+      db_filename: dbFilename,
+      enabled_modules_json: '["leases","loans","stock","payroll"]',
+    });
+    return getSystemById(newId);
   }
 
   function createSystem(
@@ -1603,6 +1772,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pipelineId: pipelineId ? Number(pipelineId) : null,
       });
 
+      attachErpStoreToContext(ctx, registered);
       ctx.system = registered;
       pruneContextCache();
       contextCache.set(slug, { ctx, lastAccess: Date.now() });
@@ -1649,8 +1819,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb
       .prepare('UPDATE systems SET enabled_modules_json = ? WHERE id = ?')
       .run(JSON.stringify(clean), sys.id);
+    if (sys.erpGuid) {
+      const ts = utcNowIso();
+      const updateMod = catalogDb.prepare(
+        'UPDATE erp_modules SET status = ?, updated_at = ? WHERE erp_guid = ? AND module_type = ?'
+      );
+      for (const modType of VALID) {
+        updateMod.run(clean.includes(modType) ? 'active' : 'disabled', ts, sys.erpGuid, modType);
+      }
+    }
     const updated = getSystemById(sys.id);
     recordCatalogAudit(actorUsername, 'system.modules_update', updated.slug, updated.name, {
+      erpGuid: updated.erpGuid,
       from: prev,
       to: clean,
     });
@@ -2493,6 +2673,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
 
       const ctx = buildSystemContext(tgtDb);
+      attachErpStoreToContext(ctx, registered);
       ctx.system = registered;
       pruneContextCache();
       contextCache.set(slug, { ctx, lastAccess: Date.now() });
@@ -3335,6 +3516,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     listSystemUsers,
     getSystemBySlug,
     getSystemById,
+    getSystemByErpGuid,
+    listErpModules,
     getSystemContext,
     closeSystemContext,
     registerExistingSystemFile,

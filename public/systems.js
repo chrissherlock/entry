@@ -286,15 +286,26 @@ function renderSystemsTable() {
         : `<button type="button" class="sys-menu-item" data-archive-system="${s.id}" data-next-archived="true">Archive System</button>`;
       const deleteItem = `<button type="button" class="sys-menu-item sys-menu-item-danger" data-delete-system="${s.id}" data-system-name="${escapeHtml(s.name)}" data-db-file="${escapeHtml(s.dbFilename)}" data-entry-count="${entryCount}">Delete System&hellip;</button>`;
 
+      const erpGuidShort = s.erpGuid ? s.erpGuid.slice(0, 8) : '';
+      const activeModules = Array.isArray(s.modules) && s.modules.length
+        ? s.modules.filter((m) => m.status === 'active').map((m) => m.displayName.replace(/^Entry\./, ''))
+        : ['Books', ...(s.enabledModules || []).map((k) => ({ leases: 'Lease', loans: 'Loan', stock: 'Stock', payroll: 'Pay' }[k] || k))];
+      const moduleChips = activeModules
+        .map((label) => `<span class="badge badge-system" style="font-size:11px;padding:1px 6px;">${escapeHtml(label)}</span>`)
+        .join(' ');
       return `
         <tr class="${s.isArchived ? 'row-disabled' : ''}">
           <td>
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
               <strong>${escapeHtml(s.name)}</strong>
               ${envPill}${defaultTag}${pipeTag}
+              ${erpGuidShort ? `<span class="code muted" style="font-size:11px;" title="ERP GUID: ${escapeHtml(s.erpGuid)}">ERP:${escapeHtml(erpGuidShort)}</span>` : ''}
             </div>
             <div class="user-cell-username">
               <span class="code">${escapeHtml(s.dbFilename)}</span> (${escapeHtml(formatBytes(s.dbSizeBytes))}) &middot; ${userCount} user${userCount === 1 ? '' : 's'} &middot; ${entryCount} ${entryCount === 1 ? 'entry' : 'entries'}
+            </div>
+            <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+              <span class="muted" style="font-size:11px;">Modules:</span> ${moduleChips}
             </div>
           </td>
           <td style="white-space: nowrap;">

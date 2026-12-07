@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Settings — Entry</title>
+    <title>Entry.ERP Administration — Global Settings, Users &amp; Module Access</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -29,8 +29,8 @@
           <a href="/erp" class="brand brand-link">
             <span class="brand-mark" aria-hidden="true">⊞</span>
             <div>
-              <h1>Entry.ERP</h1>
-              <p class="subtitle">Settings &amp; User Access</p>
+              <h1>Entry.ERP Administration</h1>
+              <p class="subtitle">Global ERP Settings, Users, Roles &amp; Module Access</p>
             </div>
           </a>
           <div class="topbar-controls">
@@ -71,8 +71,8 @@
       <main id="main-content" tabindex="-1" class="container">
         <nav aria-label="Breadcrumb" class="breadcrumb">
           <ol class="breadcrumb-list">
-            <li><a href="/">Entry Ledger</a></li>
-            <li aria-current="page">Settings &amp; Administration</li>
+            <li><a href="/erp">Entry.ERP</a></li>
+            <li aria-current="page">ERP Administration &amp; Settings</li>
           </ol>
         </nav>
         <!-- Settings Tabs -->
@@ -1503,6 +1503,50 @@
       <option value="OP"></option>
       <option value="OSB"></option>
     </datalist>
+
+    <dialog id="erp-module-grants-dialog" class="modal-dialog" aria-labelledby="erp-grants-title" style="max-width:640px;width:92%;">
+      <form id="erp-module-grants-form" method="dialog" style="padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+          <div>
+            <h2 id="erp-grants-title" style="margin:0;font-size:18px;">ERP &amp; Module Grants</h2>
+            <p id="erp-grants-subtitle" class="muted" style="margin:4px 0 0;font-size:13px;"></p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="erp-grants-close-btn">Close</button>
+        </div>
+
+        <input type="hidden" id="erp-grants-user-id" />
+
+        <div class="system-access-box" style="margin-bottom:14px;padding:12px;border-radius:8px;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+            <input type="checkbox" id="erp-grants-is-erp-admin" />
+            <span>ERP Administrator (Admin Duty)</span>
+          </label>
+          <p class="muted" style="margin:6px 0 0 24px;font-size:12px;">
+            Allows this user (when signed in under Admin Duty) to manage Users, Roles, Module Grants, Global ERP Settings, and the ERP Audit Trail for this ERP System.
+          </p>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:14px;">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Operational Role (Operator Duty)</th>
+                <th style="text-align:center;">Module Admin (Admin Duty)</th>
+              </tr>
+            </thead>
+            <tbody id="erp-grants-modules-tbody"></tbody>
+          </table>
+        </div>
+
+        <p id="erp-grants-feedback" class="hidden" style="margin:0 0 12px;font-size:13px;"></p>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="erp-grants-cancel-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">Save ERP Grants</button>
+        </div>
+      </form>
+    </dialog>
 
   <script src="/api-client.js"></script>
     <script type="module" src="/settings.js"></script>

@@ -791,6 +791,7 @@ function renderUsersTable() {
             <div class="row-actions">
               <button type="button" class="btn btn-ghost btn-sm" data-view-user="${u.id}">View</button>
               <button type="button" class="btn btn-ghost btn-sm" data-edit-user="${u.id}">Edit</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-erp-grants="${u.id}" title="Configure ERP Admin &amp; per-module Operational/Admin grants">Module Grants&hellip;</button>
               ${toggleBtn}
             </div>
           </td>
@@ -1947,6 +1948,14 @@ els.usersTbody.addEventListener('click', async (e) => {
     return;
   }
 
+  const grantsBtn = e.target.closest('button[data-erp-grants]');
+  if (grantsBtn) {
+    const id = Number(grantsBtn.dataset.erpGrants);
+    const target = users.find((u) => u.id === id);
+    if (target) openErpGrantsDialog(target);
+    return;
+  }
+
   const editBtn = e.target.closest('button[data-edit-user]');
   if (editBtn) {
     document.getElementById('view-user-card')?.classList.add('hidden');
@@ -2788,6 +2797,106 @@ initTheme({
       // Theme already persisted in localStorage
     }
   },
+});
+
+const ERP_GRANTS_MODULES = [
+  { key: 'books', label: 'Entry.Books (Core Financial Authority)' },
+  { key: 'leases', label: 'Entry.Lease (Novated & Commercial Leasing)' },
+  { key: 'loans', label: 'Entry.Loan (Home Loan & Offset Audit)' },
+  { key: 'stock', label: 'Entry.Stock (Perpetual Inventory & COGS)' },
+  { key: 'payroll', label: 'Entry.Pay (Payroll & Pay Runs)' },
+];
+
+async function openErpGrantsDialog(targetUser) {
+  const dlg = document.getElementById('erp-module-grants-dialog');
+  const titleEl = document.getElementById('erp-grants-title');
+  const subEl = document.getElementById('erp-grants-subtitle');
+  const idInput = document.getElementById('erp-grants-user-id');
+  const erpAdminChk = document.getElementById('erp-grants-is-erp-admin');
+  const tbody = document.getElementById('erp-grants-modules-tbody');
+  const fb = document.getElementById('erp-grants-feedback');
+  if (!dlg || !tbody) return;
+
+  titleEl.textContent = `ERP & Module Grants — ${targetUser.formattedName || targetUser.displayName || targetUser.username}`;
+  subEl.textContent = `Username: ${targetUser.username}`;
+  idInput.value = String(targetUser.id);
+  fb.className = 'hidden';
+  fb.textContent = '';
+
+  let grants = targetUser.erpGrants || null;
+  try {
+    const data = await api(`/api/v1/erp/users/${targetUser.id}/grants`);
+    grants = data.grants || grants;
+  } catch (err) {
+    fb.textContent = err.message;
+    fb.className = 'feedback err';
+  }
+
+  erpAdminChk.checked = Boolean(grants?.isErpAdmin);
+  const roleOptions = ['none', 'viewer', 'operator', 'approver', 'owner'];
+  const roleLabels = { none: 'No Access', viewer: 'Viewer (Read-Only)', operator: 'Operator', approver: 'Approver', owner: 'Owner' };
+
+  tbody.innerHTML = ERP_GRANTS_MODULES.map((m) => {
+    const g = grants?.modules?.[m.key] || { operationalRole: 'none', isModuleAdmin: false };
+    const opts = roleOptions
+      .map((r) => `<option value="${r}" ${g.operationalRole === r ? 'selected' : ''}>${roleLabels[r]}</option>`)
+      .join('');
+    return `<tr>
+      <td><strong>${escapeHtml(m.label)}</strong></td>
+      <td>
+        <select data-grant-op-role="${m.key}" style="width:100%;">${opts}</select>
+      </td>
+      <td style="text-align:center;">
+        <input type="checkbox" data-grant-mod-admin="${m.key}" ${g.isModuleAdmin ? 'checked' : ''} aria-label="Module Admin for ${escapeHtml(m.label)}" />
+      </td>
+    </tr>`;
+  }).join('');
+
+  dlg.showModal();
+}
+
+document.getElementById('erp-grants-close-btn')?.addEventListener('click', () => {
+  document.getElementById('erp-module-grants-dialog')?.close();
+});
+document.getElementById('erp-grants-cancel-btn')?.addEventListener('click', () => {
+  document.getElementById('erp-module-grants-dialog')?.close();
+});
+document.getElementById('erp-module-grants-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const dlg = document.getElementById('erp-module-grants-dialog');
+  const userId = Number(document.getElementById('erp-grants-user-id')?.value || 0);
+  const isErpAdmin = Boolean(document.getElementById('erp-grants-is-erp-admin')?.checked);
+  const fb = document.getElementById('erp-grants-feedback');
+  if (!userId) return;
+
+  const modules = {};
+  for (const m of ERP_GRANTS_MODULES) {
+    const opSel = dlg.querySelector(`select[data-grant-op-role="${m.key}"]`);
+    const admChk = dlg.querySelector(`input[data-grant-mod-admin="${m.key}"]`);
+    modules[m.key] = {
+      operationalRole: opSel?.value || 'none',
+      isModuleAdmin: Boolean(admChk?.checked),
+    };
+  }
+
+  try {
+    await api(`/api/v1/erp/users/${userId}/grants`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isErpAdmin, modules }),
+    });
+    dlg?.close();
+    showFeedback('Saved ERP & Module Grants.', 'ok');
+    const refreshed = await api('/api/v1/users');
+    if (Array.isArray(refreshed.users)) {
+      users = refreshed.users;
+      renderUsers();
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'feedback err';
+    }
+  }
 });
 
 bootstrap();

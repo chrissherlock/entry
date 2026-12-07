@@ -66,6 +66,7 @@ export function createErpShellRouter({
   express,
   apps = DEFAULT_ERP_APPS,
   resolveUser = null,
+  resolveErpContext = null,
   canAccessApp = null,
   isModuleEnabled = null,
 } = {}) {
@@ -83,6 +84,7 @@ export function createErpShellRouter({
 
   router.get('/api/v1/erp/apps', (req, res) => {
     const user = typeof resolveUser === 'function' ? resolveUser(req) : null;
+    const erpCtx = typeof resolveErpContext === 'function' ? resolveErpContext(req, user) : null;
     const enabledApps = apps.filter((app) => {
       if (app.key === 'entry') return true;
       if (typeof isModuleEnabled === 'function') {
@@ -90,14 +92,25 @@ export function createErpShellRouter({
       }
       return true;
     });
-    const annotated = enabledApps.map((app) => ({
-      ...app,
-      allowed: user && typeof canAccessApp === 'function'
-        ? Boolean(canAccessApp(user, app.key))
-        : true,
-    }));
+    const annotated = enabledApps.map((app) => {
+      const modKey = app.key === 'entry' ? 'books' : app.key;
+      const grant = erpCtx?.grants?.modules?.[modKey] || null;
+      return {
+        ...app,
+        moduleGuid: grant?.moduleGuid || '',
+        allowed: user && typeof canAccessApp === 'function'
+          ? Boolean(canAccessApp(user, app.key, req))
+          : true,
+        operationalRole: grant?.operationalRole || (user ? 'operator' : 'none'),
+        isModuleAdmin: Boolean(grant?.isModuleAdmin),
+      };
+    });
     res.json({
       suite: 'Entry.ERP',
+      erpGuid: erpCtx?.erpGuid || '',
+      erpName: erpCtx?.erpName || '',
+      isErpAdmin: Boolean(erpCtx?.grants?.isErpAdmin),
+      activeDuty: user?.activeDuty || 'operator',
       financialAuthority: 'Entry (/api/v1)',
       authenticated: Boolean(user),
       apps: annotated,

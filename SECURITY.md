@@ -102,6 +102,7 @@ Entry applies defensive HTTP headers across responses via `createSecurityHeaders
 
 ### Audit Trail
 - **Comprehensive Action Logging:** Privileged and accounting mutations record structured audit entries (`audit_logs`) capturing actor identity, `actorDuty` (`operator` vs. `admin`), `actorRole`, UTC timestamp, and the actor's local timezone/offset snapshot, while redacting sensitive secrets such as passwords and raw tokens.
+- **3-Tier Dual-Duty Separation of Duties (`ADR-0005`):** Platform **Catalog Admins** (`catalog.db`) are isolated from ERP accounts. Inside each ERP (`data/erps/<erp_guid>/erp.db`), **ERP Admins** (`is_erp_admin` in Admin Duty), **Module Admins** (`is_module_admin` per `module_guid` in Admin Duty), and **Module Operators** (`operational_role` in Operational Duty) are strictly separated and enforced server-side (`ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_REQUIRED`, `MODULE_DISABLED`, `APP_ACCESS_DENIED`).
 
 ---
 

@@ -76,3 +76,13 @@ Requests to `/api/v1/` pass through the middleware stack in strict order:
 * **`public/api-client.js`:** Wraps `window.fetch` to attach CSRF headers (`X-Requested-With`), `X-Entry-Include: state` for UI mutations, and automatic `Idempotency-Key` headers.
 * **`public/app.js`:** Coordinates global UI state via `applyStateFromResponse(data)` (`data?.state ?? data`) and delegates domain workflows to modular controllers (`budgets.js`, `reconcile.js`, `recurring.js`, `assets.js`, `payables.js`, `receivables.js`, `enterprise.js`, `tax.js`, `loan-audit.js`, `novated-lease.js`, `tokens-ui.js`, `settings.js`, etc.).
 * **Accessibility:** UI components are engineered to WCAG 2.2 Level AAA contrast (`>= 7:1` in Light and Dark themes) and `44px` minimum interactive targets, with keyboard navigation and skip links (verified scope and caveats documented in `docs/specs/accessibility-audit.md`).
+
+---
+
+## 7. Entry.ERP 3-Tier Foundation (`ADR-0005`)
+
+Every **ERP System** is a self-contained group of related modules linked by an immutable **`erp_guid` (UUIDv4)** revolving around **Entry.Books** as the sole financial authority:
+
+* **Tier 1 — Catalog Admin (`/systems`, `catalog.db`):** Platform plane owned by Catalog Admins. Registers ERP Systems (`erp_guid`, `erp_db_filename`) and attached modules (`erp_modules` table keyed by `module_guid` → `erp_guid`), manages DEV ↔ TEST ↔ PROD pipelines, and controls global `debugLogging` and platform diagnostics (`GET /api/v1/catalog/diagnostics`).
+* **Tier 2 — Entry.ERP Control Plane (`/erp` & `/erp/settings`, `data/erps/<erp_guid>/erp.db`):** Implemented in `src/models/erp/erp-db.js`. Owns per-ERP global settings (`erp_settings`), ERP Admin grants (`user_erp_grants`), granular per-module grants (`user_module_grants`: `operational_role` + `is_module_admin`), and the ERP governance audit trail (`erp_audit_logs`), with automatic lossless startup migration from legacy `Entry.Books` databases.
+* **Tier 3 — Isolated Modules (`books`, `leases`, `loans`, `stock`, `payroll`):** Each module owns its own isolated SQLite database and communicates across strict versioned `/api/v1/*` boundaries carrying `X-ERP-Id: <erp_guid>`, `X-Request-Id`, and `Idempotency-Key`.

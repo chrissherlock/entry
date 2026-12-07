@@ -39,7 +39,13 @@ async function fetchSessionAndApps() {
   ]);
   const me = meRes ? await meRes.json().catch(() => ({})) : {};
   const appsPayload = appsRes ? await appsRes.json().catch(() => ({})) : {};
-  return { me, apps: appsPayload.apps || [] };
+  return {
+    me,
+    apps: appsPayload.apps || [],
+    erpGuid: appsPayload.erpGuid || '',
+    isErpAdmin: Boolean(appsPayload.isErpAdmin),
+    activeDuty: appsPayload.activeDuty || me?.user?.activeDuty || 'operator',
+  };
 }
 
 function renderEnvPill(system) {
@@ -164,8 +170,9 @@ async function initPortal() {
   await mountErpNav({ activeAppKey: 'erp', targetId: 'erp-nav-root' });
 
   const healthBadge = document.getElementById('erp-health-badge');
-  const { me, apps } = await fetchSessionAndApps();
+  const { me, apps, erpGuid, isErpAdmin, activeDuty } = await fetchSessionAndApps();
   const isAuth = Boolean(me.authenticated && me.user);
+  const isAdminDuty = isAuth && activeDuty === 'admin';
 
   try {
     const readyRes = await fetch('/readyz');
@@ -182,46 +189,68 @@ async function initPortal() {
     return;
   }
 
-  grid.innerHTML = apps
-    .map((app) => {
-      const isLive = app.status === 'active';
-      const isAllowed = !isAuth || app.allowed !== false;
-      const badgeClass = !isAllowed
-        ? 'badge-expense'
-        : app.category === 'financial_core'
-          ? 'badge-asset'
-          : isLive
-            ? 'badge-income'
-            : 'badge-liability';
-      const statusLabel = !isAllowed
-        ? 'No Access'
-        : app.category === 'financial_core'
-          ? 'Core Bookkeeping'
-          : isLive
-            ? 'Active'
-            : 'Coming Soon';
-      return `<article class="stat-card" role="listitem" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;${!isAllowed ? 'opacity:0.65;' : ''}">
-        <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-            <strong style="font-size:16px;">${escapeHtml(app.name)}</strong>
-            <span class="badge ${badgeClass}" style="white-space:nowrap;">${escapeHtml(statusLabel)}</span>
+  const adminBannerCard =
+    isAdminDuty && isErpAdmin
+      ? `<article class="stat-card" role="listitem" style="grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-color:var(--accent, #2563eb);">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:16px;">Entry.ERP Administration</strong>
+              <span class="badge badge-asset">Admin Duty</span>
+              ${erpGuid ? `<span class="code muted" style="font-size:11px;">ERP:${escapeHtml(erpGuid.slice(0, 8))}</span>` : ''}
+            </div>
+            <p class="muted" style="margin:6px 0 0;font-size:13px;">Manage users, roles, per-module operational &amp; admin grants, global ERP settings, and audit logs for this ERP system.</p>
           </div>
-          <p class="muted" style="margin:8px 0 0;font-size:13px;line-height:1.45;">${escapeHtml(app.subtitle)}</p>
-        </div>
-        <div>
-          ${
-            isAllowed
-              ? `<a href="${escapeHtml(app.path)}" class="btn ${isLive ? 'btn-primary' : 'btn-ghost'} btn-sm">
-                  Open ${escapeHtml(app.name)} &rarr;
-                </a>`
-              : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Ask a System Administrator to grant access in Settings → Users">
-                  Access Restricted
-                </button>`
-          }
-        </div>
-      </article>`;
-    })
-    .join('');
+          <a href="/erp/settings" class="btn btn-primary btn-sm">Open ERP Administration &rarr;</a>
+        </article>`
+      : '';
+
+  grid.innerHTML =
+    adminBannerCard +
+    apps
+      .map((app) => {
+        const isLive = app.status === 'active';
+        const isAllowed = !isAuth || app.allowed !== false;
+        const badgeClass = !isAllowed
+          ? 'badge-expense'
+          : isAdminDuty && app.isModuleAdmin
+            ? 'badge-asset'
+            : app.category === 'financial_core'
+              ? 'badge-asset'
+              : isLive
+                ? 'badge-income'
+                : 'badge-liability';
+        const statusLabel = !isAllowed
+          ? 'No Access'
+          : isAdminDuty && app.isModuleAdmin
+            ? 'Module Admin'
+            : app.category === 'financial_core'
+              ? 'Core Bookkeeping'
+              : isLive
+                ? 'Active'
+                : 'Coming Soon';
+        const actionLabel = isAdminDuty && app.isModuleAdmin ? `Configure ${app.name} →` : `Open ${app.name} →`;
+        return `<article class="stat-card" role="listitem" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;${!isAllowed ? 'opacity:0.65;' : ''}">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <strong style="font-size:16px;">${escapeHtml(app.name)}</strong>
+              <span class="badge ${badgeClass}" style="white-space:nowrap;">${escapeHtml(statusLabel)}</span>
+            </div>
+            <p class="muted" style="margin:8px 0 0;font-size:13px;line-height:1.45;">${escapeHtml(app.subtitle)}</p>
+          </div>
+          <div>
+            ${
+              isAllowed
+                ? `<a href="${escapeHtml(app.path)}" class="btn ${isLive ? 'btn-primary' : 'btn-ghost'} btn-sm">
+                    ${escapeHtml(actionLabel)}
+                  </a>`
+                : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Ask an ERP Administrator to update your module grants in Entry.ERP Administration">
+                    Access Restricted
+                  </button>`
+            }
+          </div>
+        </article>`;
+      })
+      .join('');
 }
 
 initPortal();

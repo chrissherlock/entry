@@ -133,18 +133,23 @@
 
 <hr />
 
-<h2 id="8-4-centralized-user-management-and-app-access">8.4 Centralized User Management &amp; Per-App Access</h2>
+<h2 id="8-4-centralized-user-management-and-app-access">8.4 Entry.ERP Administration, Global Settings &amp; Granular Module Grants</h2>
 
-<p>Users sign in once with their personal account — you never have to maintain duplicate passwords across apps. Administrators control which applications each user can open from <strong>Settings &rarr; Users</strong>:</p>
+<p>Each ERP System owns its own dedicated governance database (<code>erp.db</code>, linked to the ERP's immutable <code>erp_guid</code>) for <strong>Global ERP Settings</strong>, <strong>Users</strong>, <strong>Roles &amp; Permissions</strong>, <strong>Per-Module Grants</strong>, and the <strong>ERP Audit Trail</strong>. Users sign in once with their personal account and separate <strong>Operational Duty</strong> from <strong>Admin Duty</strong>:</p>
 
 <ol>
-  <li>Sign in under <strong>Admin Duty</strong> and open <strong>Settings &rarr; Users</strong> (<code>/settings</code>).</li>
-  <li>When creating or editing a user, find the <strong>Entry.ERP App Access</strong> section.</li>
-  <li>Choose <strong>All Entry.ERP apps (including future)</strong>, or choose <strong>Selected apps only</strong> and tick the exact apps that person needs (for example, granting a warehouse clerk access to <strong>Entry.Stock</strong> only, or a payroll officer access to <strong>Entry.Pay</strong>).</li>
-  <li>Click <strong>Save Changes</strong>. Every change to a user's app access is permanently recorded in the <strong>Audit Trail</strong>.</li>
+  <li>Sign in under <strong>Admin Duty</strong> and open <strong>Entry.ERP Administration</strong> (<code>/erp/settings</code>, or click <strong>Open ERP Administration &rarr;</strong> on <code>/erp</code>).</li>
+  <li>Under <strong>Users</strong>, click <strong>Module Grants&hellip;</strong> on any user to open the <strong>ERP &amp; Module Grants</strong> matrix.</li>
+  <li>Choose whether the user is an <strong>ERP Administrator</strong> (can manage users, roles, global ERP settings, and audit logs in Admin Duty), and for each module (<strong>Entry.Books</strong>, <strong>Entry.Lease</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Pay</strong>) assign:
+    <ul>
+      <li>An <strong>Operational Role</strong> (<em>No Access</em>, <em>Viewer</em>, <em>Operator</em>, <em>Approver</em>, or <em>Owner</em>) active in <strong>Operational Duty</strong>.</li>
+      <li>A <strong>Module Admin</strong> checkbox active in <strong>Admin Duty</strong> for configuring that specific module without granting ERP-wide user administration.</li>
+    </ul>
+  </li>
+  <li>Click <strong>Save ERP Grants</strong>. Every change is permanently recorded in the ERP Audit Trail.</li>
 </ol>
 
-<blockquote><p><strong>Security Note:</strong> App access is enforced both in the <code>/erp</code> launcher and on every application endpoint. If a user tries to open a restricted app directly by URL, access is blocked immediately until an administrator grants entitlement.</p></blockquote>
+<blockquote><p><strong>Security Note (3-Tier Separation of Duties):</strong> Catalog Admins (<code>/systems</code>) provision ERP Systems and attach modules; ERP Admins (<code>/erp/settings</code>) manage users, roles, and global ERP settings; Module Admins configure their assigned modules; and Operators perform day-to-day work. Every boundary is enforced on the server (<code>ADMIN_DUTY_REQUIRED</code>, <code>ERP_ADMIN_REQUIRED</code>, <code>MODULE_DISABLED</code>, and <code>APP_ACCESS_DENIED</code>).</p></blockquote>
           </div>
           <footer class="manual-chapter-footer">
             <a href="07-catalog-and-system-administration.html" class="btn btn-ghost btn-sm">&larr; 7. Catalog &amp; System Administration</a>
