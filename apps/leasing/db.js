@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureLocalConfigTable } from '../../packages/shared-config/index.js';
+import { runMigrations } from '../../src/models/shared/migrations.js';
+import { APP_VERSION } from '../../src/models/shared/compatibility.js';
 
 export function ensureLeasingSchema(db) {
   ensureLocalConfigTable(db);
@@ -125,7 +127,242 @@ export function ensureLeasingSchema(db) {
       ON lease_contracts(entity_id, ledger_id, status);
     CREATE INDEX IF NOT EXISTS idx_leasing_outbox_status
       ON outbox_events(status, next_retry_at, id);
+
+    CREATE TABLE IF NOT EXISTS lease_parties (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      schedule_id INTEGER REFERENCES lease_schedules(id) ON DELETE SET NULL,
+      party_entity_id TEXT NOT NULL,
+      party_name TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL CHECK (role IN (
+        'LESSOR', 'LESSEE', 'NOVATING_EMPLOYER', 'PACKAGING_PROVIDER',
+        'VENDOR', 'GUARANTOR', 'BROKER_ADVISER', 'EQUITY_PARTICIPANT',
+        'DEBT_PARTICIPANT', 'OWNER_TRUSTEE', 'INDENTURE_TRUSTEE',
+        'SERVICER', 'BACKUP_SERVICER', 'LOCKBOX_AGENT'
+      )),
+      share_pct REAL NOT NULL DEFAULT 100,
+      guaranty_type TEXT NOT NULL DEFAULT '',
+      guaranty_cap_cents INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_payment_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      schedule_id INTEGER REFERENCES lease_schedules(id) ON DELETE SET NULL,
+      period_no INTEGER NOT NULL,
+      rent_type TEXT NOT NULL DEFAULT 'BASE' CHECK (rent_type IN ('SUPPLEMENTAL', 'INTERIM', 'BASE', 'RENEWAL', 'CONTINGENT', 'FEE')),
+      due_date TEXT NOT NULL,
+      amount_due_cents INTEGER NOT NULL CHECK (amount_due_cents >= 0),
+      executory_cost_cents INTEGER NOT NULL DEFAULT 0,
+      tax_cents INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED', 'BILLED', 'PAID', 'OVERDUE', 'WRITTEN_OFF')),
+      paid_date TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_classifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      schedule_id INTEGER REFERENCES lease_schedules(id) ON DELETE SET NULL,
+      accounting_standard TEXT NOT NULL DEFAULT 'AASB16_IFRS16' CHECK (accounting_standard IN ('AASB16_IFRS16', 'ASC842', 'FAS13')),
+      classification TEXT NOT NULL CHECK (classification IN (
+        'ROU_SINGLE', 'FINANCE', 'OPERATING', 'SALES_TYPE', 'DIRECT_FINANCING',
+        'EXEMPT_SHORT_TERM', 'EXEMPT_LOW_VALUE'
+      )),
+      economic_life_months INTEGER NOT NULL DEFAULT 60,
+      fair_market_value_cents INTEGER NOT NULL DEFAULT 0,
+      discount_rate_annual REAL NOT NULL DEFAULT 0.06,
+      discount_rate_type TEXT NOT NULL DEFAULT 'IBR' CHECK (discount_rate_type IN ('IMPLICIT', 'IBR', 'RISK_FREE')),
+      pv_mlp_cents INTEGER NOT NULL DEFAULT 0,
+      initial_rou_asset_cents INTEGER NOT NULL DEFAULT 0,
+      initial_direct_costs_cents INTEGER NOT NULL DEFAULT 0,
+      lease_incentives_cents INTEGER NOT NULL DEFAULT 0,
+      booked_residual_cents INTEGER NOT NULL DEFAULT 0,
+      unguaranteed_residual_cents INTEGER NOT NULL DEFAULT 0,
+      tax_true_lease_pass INTEGER NOT NULL DEFAULT 1 CHECK (tax_true_lease_pass IN (0, 1)),
+      irc_467_flag INTEGER NOT NULL DEFAULT 0 CHECK (irc_467_flag IN (0, 1)),
+      macrs_or_ato_class TEXT NOT NULL DEFAULT '',
+      approved_by TEXT,
+      approved_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_accounting_schedules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      classification_id INTEGER REFERENCES lease_classifications(id) ON DELETE CASCADE,
+      accounting_standard TEXT NOT NULL DEFAULT 'AASB16_IFRS16',
+      period_no INTEGER NOT NULL,
+      period_date TEXT NOT NULL,
+      opening_liability_cents INTEGER NOT NULL DEFAULT 0,
+      interest_expense_cents INTEGER NOT NULL DEFAULT 0,
+      lease_payment_cents INTEGER NOT NULL DEFAULT 0,
+      closing_liability_cents INTEGER NOT NULL DEFAULT 0,
+      opening_rou_asset_cents INTEGER NOT NULL DEFAULT 0,
+      rou_amortization_cents INTEGER NOT NULL DEFAULT 0,
+      closing_rou_asset_cents INTEGER NOT NULL DEFAULT 0,
+      straight_line_expense_cents INTEGER NOT NULL DEFAULT 0,
+      lessor_unearned_income_amort_cents INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_options (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      option_type TEXT NOT NULL CHECK (option_type IN (
+        'PURCHASE_FMV', 'PURCHASE_FIXED', 'RENEWAL_FMV', 'RENEWAL_FIXED',
+        'EARLY_TERMINATION', 'ROFR', 'UPGRADE', 'PUT'
+      )),
+      reasonably_certain_flag INTEGER NOT NULL DEFAULT 0 CHECK (reasonably_certain_flag IN (0, 1)),
+      notice_start_days INTEGER NOT NULL DEFAULT 180,
+      notice_end_days INTEGER NOT NULL DEFAULT 90,
+      exercise_price_cents INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'EXERCISED', 'EXPIRED', 'WAIVED')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_compliance_docs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      doc_type TEXT NOT NULL CHECK (doc_type IN (
+        'UCC1', 'PPSR', 'INSURANCE_PD', 'INSURANCE_LIAB', 'LANDLORD_WAIVER',
+        'ACCEPTANCE_CERT', 'DEED_OF_NOVATION', 'RESOLUTION', 'LEGAL_OPINION', 'TRAC_CERT'
+      )),
+      reference_no TEXT NOT NULL DEFAULT '',
+      jurisdiction TEXT NOT NULL DEFAULT 'AU',
+      effective_date TEXT,
+      expiry_date TEXT,
+      status TEXT NOT NULL DEFAULT 'VERIFIED' CHECK (status IN ('PENDING', 'VERIFIED', 'EXPIRING', 'EXPIRED')),
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_credit_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      lessee_entity_id TEXT NOT NULL DEFAULT 'default',
+      review_date TEXT NOT NULL,
+      credit_grade TEXT NOT NULL DEFAULT 'GOOD' CHECK (credit_grade IN ('EXCELLENT', 'GOOD', 'SPECIAL_MENTION', 'SUBSTANDARD', 'DOUBTFUL')),
+      audit_grade TEXT NOT NULL DEFAULT '',
+      watch_list_flag INTEGER NOT NULL DEFAULT 0 CHECK (watch_list_flag IN (0, 1)),
+      requested_amount_cents INTEGER NOT NULL DEFAULT 0,
+      committee_approved_by TEXT,
+      committee_approved_at TEXT,
+      decision TEXT NOT NULL DEFAULT 'PENDING' CHECK (decision IN ('PENDING', 'APPROVED', 'REJECTED')),
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_role_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id TEXT NOT NULL DEFAULT 'default',
+      user_id TEXT NOT NULL,
+      role_key TEXT NOT NULL CHECK (role_key IN (
+        'LEASING_ADMIN', 'LEASING_ORIGINATOR', 'CREDIT_UNDERWRITER',
+        'CREDIT_COMMITTEE_APPROVER', 'LEASE_ADMINISTRATOR', 'LEASE_ACCOUNTANT',
+        'COLLECTIONS_SPECIALIST', 'NOVATED_PACKAGING_ADMIN', 'LEASING_AUDITOR',
+        'LEASING_VIEWER', 'BOOK_OWNER'
+      )),
+      approval_limit_cents INTEGER NOT NULL DEFAULT 0,
+      granted_by TEXT NOT NULL DEFAULT 'system',
+      granted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      revoked_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_approval_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      aggregate_type TEXT NOT NULL,
+      aggregate_id TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN (
+        'CREDIT_APPROVE', 'CLASSIFICATION_APPROVE', 'FUNDING_RELEASE',
+        'WRITE_OFF_APPROVE', 'OUTBOX_DISPATCH', 'AUDIT_REVIEW', 'DEED_REVERT'
+      )),
+      actor_user_id TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      approval_amount_cents INTEGER NOT NULL DEFAULT 0,
+      decision TEXT NOT NULL CHECK (decision IN ('APPROVED', 'REJECTED', 'RECORDED')),
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS lease_securitization_pools (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pool_code TEXT NOT NULL UNIQUE,
+      spc_entity_id TEXT NOT NULL DEFAULT '',
+      pool_type TEXT NOT NULL DEFAULT 'TERM' CHECK (pool_type IN ('TERM', 'CONDUIT', 'FORWARD_FUNDED')),
+      cutoff_date TEXT NOT NULL,
+      subordination_pct REAL NOT NULL DEFAULT 10,
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'SEALED', 'AMORTIZING', 'CLOSED')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS novated_deeds (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      employer_entity_id TEXT NOT NULL DEFAULT '',
+      packaging_provider_entity_id TEXT NOT NULL DEFAULT '',
+      employee_ref TEXT NOT NULL DEFAULT '',
+      deed_start_date TEXT NOT NULL,
+      deed_end_date TEXT,
+      reversion_date TEXT,
+      residual_value_inc_gst_cents INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERTED', 'TERMINATED')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS packaging_deduction_schedules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      deed_id INTEGER NOT NULL REFERENCES novated_deeds(id) ON DELETE CASCADE,
+      effective_from TEXT NOT NULL,
+      effective_to TEXT,
+      pay_frequency TEXT NOT NULL DEFAULT 'FORTNIGHTLY' CHECK (pay_frequency IN ('WEEKLY', 'FORTNIGHTLY', 'MONTHLY')),
+      pre_tax_amount_cents INTEGER NOT NULL DEFAULT 0,
+      post_tax_ecm_amount_cents INTEGER NOT NULL DEFAULT 0,
+      fbt_method TEXT NOT NULL DEFAULT 'ECM_STATUTORY' CHECK (fbt_method IN ('ECM_STATUTORY', 'EV_FBT_EXEMPT', 'OPERATING_COST')),
+      gst_credit_eligible INTEGER NOT NULL DEFAULT 1 CHECK (gst_credit_eligible IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS packaging_pool_transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      deed_id INTEGER NOT NULL REFERENCES novated_deeds(id) ON DELETE CASCADE,
+      tx_date TEXT NOT NULL,
+      tx_type TEXT NOT NULL CHECK (tx_type IN (
+        'DEDUCTION_INFLOW', 'FINANCE_PAYMENT', 'FUEL', 'REGO', 'INSURANCE',
+        'SERVICING', 'TYRES', 'ADMIN_FEE', 'REFUND'
+      )),
+      gross_amount_cents INTEGER NOT NULL DEFAULT 0,
+      gst_amount_cents INTEGER NOT NULL DEFAULT 0,
+      net_amount_cents INTEGER NOT NULL DEFAULT 0,
+      running_pool_balance_cents INTEGER NOT NULL DEFAULT 0,
+      external_ref TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
   `);
+
+  // Additive columns on lease_contracts for existing databases
+  const lcCols = new Set(db.prepare('PRAGMA table_info(lease_contracts)').all().map((c) => c.name));
+  if (!lcCols.has('structure_type')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN structure_type TEXT NOT NULL DEFAULT 'TRUE_DIRECT';");
+  }
+  if (!lcCols.has('arrangement_type')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN arrangement_type TEXT NOT NULL DEFAULT 'STANDARD';");
+  }
+  if (!lcCols.has('accounting_standard')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN accounting_standard TEXT NOT NULL DEFAULT 'AASB16_IFRS16';");
+  }
+  if (!lcCols.has('governing_law')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN governing_law TEXT NOT NULL DEFAULT 'AU';");
+  }
+  if (!lcCols.has('hell_or_high_water')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN hell_or_high_water INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!lcCols.has('created_by')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN created_by TEXT NOT NULL DEFAULT 'system';");
+  }
+  if (!lcCols.has('book_mode')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN book_mode TEXT NOT NULL DEFAULT 'COMMERCIAL';");
+  }
 }
 
 export function openLeasingDatabase(dbPath) {
@@ -139,5 +376,12 @@ export function openLeasingDatabase(dbPath) {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   ensureLeasingSchema(db);
+  runMigrations(db, {
+    dbName: 'leasing',
+    dbPath,
+    appVersion: APP_VERSION,
+    minSupported: 1,
+    migrations: [{ version: 1, name: 'baseline_leasing_schema', up: () => {} }],
+  });
   return db;
 }

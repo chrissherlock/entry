@@ -16,6 +16,8 @@ import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { getLocalConfig, mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 import { openLeasingDatabase } from './db.js';
 import { createLeasingService } from './service.js';
+import { createLeasingEnterpriseService } from './enterprise-service.js';
+import { LeasingRbacError } from './rbac.js';
 import { dispatchLeasingOutbox } from './outbox-dispatcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,7 +62,12 @@ export function createLeasingRouter({
         ? ':memory:'
         : dbPath || path.join(path.resolve(dataDir || path.resolve(__dirname, '..', '..', 'data')), 'apps', 'leasing', `${slug}.db`);
       const leasingDb = openLeasingDatabase(targetPath);
-      entry = { slug, leasingDb, service: createLeasingService(leasingDb) };
+      entry = {
+        slug,
+        leasingDb,
+        service: createLeasingService(leasingDb),
+        enterprise: createLeasingEnterpriseService(leasingDb),
+      };
       dbCache.set(slug, entry);
     }
     return entry;
@@ -202,6 +209,14 @@ export function createLeasingRouter({
   router.post('/api/v1/outbox/dispatch', async (req, res, next) => {
     try {
       const ctx = getLeasingContext(req);
+      const actorId = req.headers['x-leasing-actor'] || req.user?.username || 'system';
+      const bookId = req.headers['x-entity-id'] || 'default';
+      ctx.enterprise.rbac.assertAuthorized({
+        userId: actorId,
+        bookId,
+        allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+        action: 'OUTBOX_DISPATCH',
+      });
       const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
       const erpBooksBaseUrl =
         req.body?.erpBooksBaseUrl ||
@@ -225,6 +240,142 @@ export function createLeasingRouter({
     } catch (err) {
       next(err);
     }
+  });
+
+  // --- Enterprise Leasing RBAC, Accounting, Analytics, Compliance & Novated Routes ---
+  const actorCtx = (req) => ({
+    userId: String(req.headers['x-leasing-actor'] || req.user?.username || 'system'),
+    bookId: String(req.headers['x-entity-id'] || req.body?.bookId || 'default'),
+  });
+
+  router.post('/api/v1/roles', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const assigned = ctx.enterprise.rbac.assignRole({
+      ...(req.body ?? {}),
+      grantedBy: actorCtx(req).userId,
+    });
+    res.status(201).json({ assignment: assigned });
+  });
+
+  router.get('/api/v1/approvals', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json({ logs: ctx.enterprise.rbac.listApprovalLogs(req.query.limit || 100) });
+  });
+
+  router.patch('/api/v1/contracts/:id/metadata', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const contract = ctx.enterprise.updateContractMetadata(req.params.id, req.body ?? {}, actorCtx(req));
+    res.json({ contract });
+  });
+
+  router.post('/api/v1/contracts/:id/credit-reviews', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const review = ctx.enterprise.submitCreditReview(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ review });
+  });
+
+  router.post('/api/v1/credit-reviews/:id/approve', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const review = ctx.enterprise.approveCreditReview(req.params.id, req.body ?? {}, actorCtx(req));
+    res.json({ review });
+  });
+
+  router.post('/api/v1/contracts/:id/audit-review', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const log = ctx.enterprise.recordAuditReview(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ log });
+  });
+
+  router.post('/api/v1/contracts/:id/classify', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.classifyContract(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/contracts/:id/cpi-reset', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.applyContractCpiReset(req.params.id, req.body ?? {}, actorCtx(req));
+    res.json(result);
+  });
+
+  router.post('/api/v1/contracts/:id/compliance-docs', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const doc = ctx.enterprise.addComplianceDoc(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ doc });
+  });
+
+  router.get('/api/v1/compliance/expiring', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const docs = ctx.enterprise.listExpiringComplianceDocs({
+      withinDays: req.query.withinDays || 30,
+      asOfDate: req.query.asOfDate || new Date().toISOString().slice(0, 10),
+    });
+    res.json({ docs });
+  });
+
+  router.post('/api/v1/contracts/:id/payment-lines', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const line = ctx.enterprise.addPaymentLine(req.params.id, req.body ?? {});
+    res.status(201).json({ line });
+  });
+
+  router.get('/api/v1/collections/aging', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.getDelinquencyAging({ asOfDate: req.query.asOfDate }));
+  });
+
+  router.post('/api/v1/securitization/pools', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const pool = ctx.enterprise.createSecuritizationPool(req.body ?? {});
+    res.status(201).json({ pool });
+  });
+
+  router.post('/api/v1/contracts/:id/novated-deed', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const deed = ctx.enterprise.createNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ deed });
+  });
+
+  router.post('/api/v1/novated-deeds/:id/schedules', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const schedule = ctx.enterprise.addPackagingSchedule(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ schedule });
+  });
+
+  router.post('/api/v1/novated-deeds/:id/pool', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.postPackagingPoolTransaction(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/novated-deeds/:id/revert', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.revertNovatedDeed(req.params.id, req.body ?? {}, actorCtx(req));
+    res.json(result);
+  });
+
+  router.post('/api/v1/analytics/lease-vs-buy', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.analytics.calculateLeaseVsBorrowToBuy(req.body ?? {}));
+  });
+
+  router.post('/api/v1/analytics/lessor-yield', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.analytics.calculateLessorYieldAndSlv(req.body ?? {}));
+  });
+
+  router.post('/api/v1/analytics/true-lease-check', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.analytics.evaluateUsTrueLeaseGuardrails(req.body ?? {}));
+  });
+
+  router.use((err, req, res, next) => {
+    if (err instanceof LeasingRbacError) {
+      return res.status(err.status).json({
+        error: { code: err.code, message: err.message, requestId: req.requestId || '' },
+      });
+    }
+    return next(err);
   });
 
   router.closeAll = () => {
