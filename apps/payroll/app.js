@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { createPayroll, parsePayrollCsv } from '../../src/models/operations/payroll.js';
 import { openPayrollDatabase } from './db.js';
 import { migratePayrollFromEntryDb } from './migrate.js';
+import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -62,6 +63,17 @@ export function createPayrollApp({
   });
 
   router.use('/api/v1', requireAuth, checkAppAccess);
+
+  mountStandardModuleEndpoints(router, {
+    appKey: 'payroll',
+    appName: 'Entry.Pay',
+    getContext: getPayrollContext,
+    getDb: (ctx) => ctx.payrollDb,
+    defaults: { defaultPayCycle: 'fortnightly', defaultSuperRatePct: 11.5, defaultCurrency: 'AUD' },
+    allowedKeys: ['defaultPayCycle', 'defaultSuperRatePct', 'defaultCurrency', 'erpBooksBaseUrl'],
+    requireAuth,
+    requirePermission,
+  });
 
   router.get('/api/v1/status', (req, res) => {
     const ctx = getPayrollContext(req);

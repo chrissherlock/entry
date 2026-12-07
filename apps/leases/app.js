@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createNovatedLease } from '../../src/models/finance/novated-lease.js';
 import { openLeaseDatabase } from './db.js';
 import { migrateLeasesFromEntryDb } from './migrate.js';
+import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -95,6 +96,17 @@ export function createLeaseApp({
   });
 
   router.use('/api/v1', requireAuth, checkAppAccess);
+
+  mountStandardModuleEndpoints(router, {
+    appKey: 'leases',
+    appName: 'Entry.Lease',
+    getContext: getLeaseContext,
+    getDb: (ctx) => ctx.leaseDb,
+    defaults: { defaultProvider: 'SmartSalary', defaultPayFrequency: 'fortnightly', defaultFbtTreatment: 'statutory_fraction' },
+    allowedKeys: ['defaultProvider', 'defaultPayFrequency', 'defaultFbtTreatment', 'erpBooksBaseUrl'],
+    requireAuth,
+    requirePermission,
+  });
 
   router.get('/api/v1/status', (req, res) => {
     const ctx = getLeaseContext(req);

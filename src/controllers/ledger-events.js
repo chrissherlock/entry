@@ -1,0 +1,81 @@
+/**
+ * HTTP Controller for Authoritative Ledger Events (`/api/v1/ledger-events`).
+ */
+
+import { Router } from 'express';
+import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
+
+export function createLedgerEventsRouter({
+  resolveDb,
+  ledger,
+  audit,
+  requireAuth,
+  requirePermission,
+  getLedgerId,
+}) {
+  const router = Router();
+
+  router.get('/ledger-events/types', requireAuth, (_req, res) => {
+    res.json({ eventTypes: SUPPORTED_LEDGER_EVENT_TYPES });
+  });
+
+  router.get('/ledger-events', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const db = resolveDb(req);
+    const svc = createLedgerEventsService(db, ledger);
+    const events = svc.listLedgerEvents({
+      ledgerId: getLedgerId(req),
+      sourceSystem: req.query.sourceSystem || '',
+      requestId: req.query.requestId || '',
+      limit: req.query.limit || 50,
+    });
+    res.json({ events });
+  });
+
+  router.post('/ledger-events', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const db = resolveDb(req);
+    const svc = createLedgerEventsService(db, ledger);
+    const body = req.body ?? {};
+    const idempotencyKey =
+      req.headers['idempotency-key'] || body.idempotencyKey || '';
+    const entityId =
+      body.entityId || req.headers['x-entity-id'] || req.context?.activeEntityId || 'default';
+    const targetLedgerId =
+      body.ledgerId || req.headers['x-ledger-id'] || getLedgerId(req);
+
+    const result = svc.processLedgerEvent({
+      idempotencyKey,
+      eventType: body.eventType,
+      sourceSystem: body.sourceSystem || 'external',
+      entityId,
+      ledgerId: targetLedgerId,
+      effectiveDate: body.effectiveDate,
+      externalRef: body.externalRef,
+      description: body.description,
+      payload: body.payload ?? {},
+      requestId: req.requestId || '',
+      actor: req.user,
+    });
+
+    if (!result.idempotentReplay) {
+      audit?.record?.({
+        actor: req.user,
+        action: 'ledger_event.posted',
+        targetType: 'journal_entry',
+        targetId: result.journalEntryId,
+        targetLabel: `${body.sourceSystem || 'external'} · ${result.eventType}`,
+        details: {
+          eventId: result.eventId,
+          eventType: result.eventType,
+          sourceSystem: body.sourceSystem || 'external',
+          entityId,
+          externalRef: body.externalRef || '',
+          requestId: req.requestId || '',
+        },
+      });
+    }
+
+    res.status(result.idempotentReplay ? 200 : 201).json(result);
+  });
+
+  return router;
+}

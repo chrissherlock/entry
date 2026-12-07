@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>erp.leasing — Commercial &amp; Equipment Leasing</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/api-client.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div id="erp-nav-root"></div>
+
+    <main id="main-content" tabindex="-1" class="container">
+      <div id="lsg-feedback" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <section class="card" style="margin-bottom: 18px;">
+        <div class="card-header">
+          <div>
+            <h2>Lease Contracts (Lessor &amp; Lessee)</h2>
+            <p class="muted">Manage single and master equipment leases, schedules, casualty values, and financial postings to Entry.Books.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="lsg-new-contract-btn" class="btn btn-primary btn-sm">+ New Contract</button>
+            <button type="button" id="lsg-dispatch-btn" class="btn btn-ghost btn-sm">Post Pending Events to Entry.Books</button>
+          </div>
+        </div>
+
+        <form id="lsg-contract-form" class="hidden" novalidate style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:14px;">
+          <h3 style="margin:0 0 10px;">New Lease Contract</h3>
+          <div class="form-row">
+            <div class="field field-grow"><label for="lc-title">Contract Title</label><input id="lc-title" placeholder="e.g. Master Fleet Equipment Lease 2026" required /></div>
+            <div class="field"><label for="lc-num">Contract #</label><input id="lc-num" placeholder="ML-2026-001" /></div>
+            <div class="field"><label for="lc-counterparty">Counterparty</label><input id="lc-counterparty" placeholder="Lessor / Lessee Name" /></div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="lc-role">Role</label>
+              <select id="lc-role">
+                <option value="LESSEE">LESSEE</option>
+                <option value="LESSOR">LESSOR</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lc-type">Lease Type</label>
+              <select id="lc-type">
+                <option value="finance">Finance Lease</option>
+                <option value="operating">Operating Lease</option>
+                <option value="service">Service Lease</option>
+                <option value="novated">Novated / Salary-Packaged</option>
+              </select>
+            </div>
+            <div class="field"><label for="lc-start">Primary Start</label><input id="lc-start" type="date" /></div>
+            <div class="field"><label for="lc-end">Maturity Date</label><input id="lc-end" type="date" /></div>
+            <div class="field">
+              <label for="lc-po-type">Purchase Option</label>
+              <select id="lc-po-type">
+                <option value="none">None</option>
+                <option value="fmv">Fair Market Value</option>
+                <option value="fixed_price">Fixed Price</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="lsg-cancel-contract-btn" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Contract</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Contract</th>
+                <th>Role</th>
+                <th>Type</th>
+                <th>Counterparty</th>
+                <th>Status</th>
+                <th>Term</th>
+                <th>Emit Financial Event</th>
+              </tr>
+            </thead>
+            <tbody id="lsg-contracts-tbody">
+              <tr><td colspan="7" class="muted">Loading lease contracts…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Financial Outbox Queue</h2>
+            <p class="muted">Structured lease events queued for idempotent posting into Entry.Books.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Date</th>
+                <th>Reference</th>
+                <th>Status</th>
+                <th>Entry.Books Journal</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody id="lsg-outbox-tbody">
+              <tr><td colspan="6" class="muted">Loading outbox…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/leasing/leasing-app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,357 @@
+/**
+ * Shared Identity & Unified Context Envelope (`packages/shared-identity/index.js`).
+ *
+ * Provides a dedicated shared SQLite user/session store (`<dataDir>/identity.db`)
+ * plus HMAC-SHA256 signed context tokens carrying:
+ *   { userId, username, activeEntityId, activeLedgerId, activeSystemSlug,
+ *     duty, roles, allAppsAccess, allowedAppKeys }
+ * so `erp.books` and standalone Express satellite services (such as `erp.leasing`)
+ * share one consistent authentication and entity/ledger scoping boundary.
+ */
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { hashPassword, verifyPassword } from '../../src/models/auth/password.js';
+import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+
+export const SHARED_SESSION_COOKIE = 'erp_shared_session';
+export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value || '')).digest('hex');
+}
+
+function base64UrlEncode(bufOrStr) {
+  return Buffer.from(bufOrStr)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function base64UrlDecode(str) {
+  const padded = String(str).replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  return Buffer.from(padded + '='.repeat(padLen), 'base64').toString('utf8');
+}
+
+export function ensureIdentitySchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS shared_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      email TEXT NOT NULL DEFAULT '',
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      roles_json TEXT NOT NULL DEFAULT '["owner"]',
+      all_apps_access INTEGER NOT NULL DEFAULT 1 CHECK (all_apps_access IN (0, 1)),
+      allowed_apps_json TEXT NOT NULL DEFAULT '[]',
+      default_entity_id TEXT NOT NULL DEFAULT 'default',
+      default_ledger_id INTEGER NOT NULL DEFAULT 1,
+      is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS shared_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES shared_users(id) ON DELETE CASCADE,
+      active_entity_id TEXT NOT NULL DEFAULT 'default',
+      active_ledger_id INTEGER NOT NULL DEFAULT 1,
+      active_system_slug TEXT NOT NULL DEFAULT 'default',
+      duty TEXT NOT NULL DEFAULT 'operator' CHECK (duty IN ('operator', 'admin')),
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_shared_sessions_user ON shared_sessions(user_id);
+  `);
+}
+
+export function openIdentityDatabase(dbPath) {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  }
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  ensureIdentitySchema(db);
+  return db;
+}
+
+export function createSharedIdentity(db, { signingSecret = '' } = {}) {
+  const secret =
+    String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim() ||
+    crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
+
+  function mapUser(row) {
+    if (!row) return null;
+    let roles = ['owner'];
+    let allowedAppKeys = [];
+    try { roles = JSON.parse(row.rolesJson || '["owner"]'); } catch { /* ignore */ }
+    try { allowedAppKeys = JSON.parse(row.allowedAppsJson || '[]'); } catch { /* ignore */ }
+    return {
+      userId: Number(row.id),
+      username: row.username,
+      email: row.email || '',
+      displayName: row.displayName || row.username,
+      roles: Array.isArray(roles) ? roles : ['owner'],
+      allAppsAccess: Boolean(row.allAppsAccess),
+      allowedAppKeys: Array.isArray(allowedAppKeys) ? allowedAppKeys : [],
+      defaultEntityId: row.defaultEntityId || 'default',
+      defaultLedgerId: Number(row.defaultLedgerId || 1),
+      isDisabled: Boolean(row.isDisabled),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  function issueContextToken(claims, ttlSeconds = 3600) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const payload = {
+      userId: claims.userId,
+      username: claims.username,
+      displayName: claims.displayName || claims.username,
+      activeEntityId: String(claims.activeEntityId || 'default'),
+      activeLedgerId: Number(claims.activeLedgerId || 1),
+      activeSystemSlug: String(claims.activeSystemSlug || 'default'),
+      duty: claims.duty === 'admin' ? 'admin' : 'operator',
+      roles: Array.isArray(claims.roles) ? claims.roles : ['owner'],
+      allAppsAccess: claims.allAppsAccess !== false,
+      allowedAppKeys: Array.isArray(claims.allowedAppKeys) ? claims.allowedAppKeys : [],
+      iat: nowSec,
+      exp: nowSec + Math.max(60, Number(ttlSeconds || 3600)),
+    };
+    const encoded = base64UrlEncode(JSON.stringify(payload));
+    const sig = base64UrlEncode(crypto.createHmac('sha256', secret).update(encoded).digest());
+    return `erp1.${encoded}.${sig}`;
+  }
+
+  function verifyContextToken(token) {
+    if (typeof token !== 'string' || !token.startsWith('erp1.')) return null;
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [, encoded, sig] = parts;
+    const expected = base64UrlEncode(crypto.createHmac('sha256', secret).update(encoded).digest());
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    try {
+      const payload = JSON.parse(base64UrlDecode(encoded));
+      if (!payload || typeof payload !== 'object') return null;
+      if (payload.exp && Math.floor(Date.now() / 1000) > Number(payload.exp)) return null;
+      return payload;
+    } catch {
+      return null;
+    }
+  }
+
+  function upsertUser({
+    username,
+    email = '',
+    displayName = '',
+    password,
+    roles = ['owner'],
+    allAppsAccess = true,
+    allowedAppKeys = [],
+    defaultEntityId = 'default',
+    defaultLedgerId = 1,
+    isDisabled = false,
+  } = {}) {
+    const cleanUsername = String(username || '').trim();
+    if (!cleanUsername) throw new Error('Username is required.');
+    const now = utcNowIso();
+    return withTransaction(db, () => {
+      const existing = db
+        .prepare('SELECT id, password_hash AS passwordHash FROM shared_users WHERE username = ?')
+        .get(cleanUsername);
+      const pwHash = password
+        ? hashPassword(password)
+        : existing?.passwordHash || hashPassword(crypto.randomBytes(16).toString('hex'));
+
+      if (existing) {
+        db.prepare(`
+          UPDATE shared_users
+          SET email = ?, display_name = ?, password_hash = ?, roles_json = ?,
+              all_apps_access = ?, allowed_apps_json = ?, default_entity_id = ?,
+              default_ledger_id = ?, is_disabled = ?, updated_at = ?
+          WHERE id = ?
+        `).run(
+          String(email || '').trim(),
+          String(displayName || cleanUsername).trim(),
+          pwHash,
+          JSON.stringify(Array.isArray(roles) ? roles : ['owner']),
+          allAppsAccess ? 1 : 0,
+          JSON.stringify(Array.isArray(allowedAppKeys) ? allowedAppKeys : []),
+          String(defaultEntityId || 'default'),
+          Number(defaultLedgerId || 1),
+          isDisabled ? 1 : 0,
+          now,
+          existing.id
+        );
+        return getUserById(existing.id);
+      }
+
+      const info = db.prepare(`
+        INSERT INTO shared_users (
+          username, email, display_name, password_hash, roles_json,
+          all_apps_access, allowed_apps_json, default_entity_id, default_ledger_id,
+          is_disabled, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        cleanUsername,
+        String(email || '').trim(),
+        String(displayName || cleanUsername).trim(),
+        pwHash,
+        JSON.stringify(Array.isArray(roles) ? roles : ['owner']),
+        allAppsAccess ? 1 : 0,
+        JSON.stringify(Array.isArray(allowedAppKeys) ? allowedAppKeys : []),
+        String(defaultEntityId || 'default'),
+        Number(defaultLedgerId || 1),
+        isDisabled ? 1 : 0,
+        now,
+        now
+      );
+      return getUserById(Number(info.lastInsertRowid));
+    });
+  }
+
+  function getUserById(id) {
+    const row = db
+      .prepare(`
+        SELECT id, username, email, display_name AS displayName, roles_json AS rolesJson,
+               all_apps_access AS allAppsAccess, allowed_apps_json AS allowedAppsJson,
+               default_entity_id AS defaultEntityId, default_ledger_id AS defaultLedgerId,
+               is_disabled AS isDisabled, created_at AS createdAt, updated_at AS updatedAt
+        FROM shared_users WHERE id = ?
+      `)
+      .get(Number(id));
+    return mapUser(row);
+  }
+
+  function listUsers() {
+    return db
+      .prepare(`
+        SELECT id, username, email, display_name AS displayName, roles_json AS rolesJson,
+               all_apps_access AS allAppsAccess, allowed_apps_json AS allowedAppsJson,
+               default_entity_id AS defaultEntityId, default_ledger_id AS defaultLedgerId,
+               is_disabled AS isDisabled, created_at AS createdAt, updated_at AS updatedAt
+        FROM shared_users ORDER BY username ASC
+      `)
+      .all()
+      .map(mapUser);
+  }
+
+  function authenticate({ username, password, entityId, ledgerId, systemSlug = 'default', duty = 'operator' } = {}) {
+    const row = db
+      .prepare('SELECT id, password_hash AS passwordHash, is_disabled AS isDisabled FROM shared_users WHERE username = ?')
+      .get(String(username || '').trim());
+    if (!row || row.isDisabled) return null;
+    if (!verifyPassword(String(password || ''), row.passwordHash)) return null;
+
+    const user = getUserById(row.id);
+    const activeEntityId = String(entityId || user.defaultEntityId || 'default');
+    const activeLedgerId = Number(ledgerId || user.defaultLedgerId || 1);
+    const activeSystemSlug = String(systemSlug || 'default');
+    const cleanDuty = duty === 'admin' ? 'admin' : 'operator';
+
+    const rawToken = `shs_${crypto.randomBytes(24).toString('hex')}`;
+    const expiresAt = new Date(Date.now() + DEFAULT_SESSION_TTL_MS).toISOString();
+
+    withTransaction(db, () => {
+      db.prepare(`
+        INSERT INTO shared_sessions (
+          token_hash, user_id, active_entity_id, active_ledger_id, active_system_slug, duty, expires_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(sha256Hex(rawToken), user.userId, activeEntityId, activeLedgerId, activeSystemSlug, cleanDuty, expiresAt, utcNowIso());
+    });
+
+    const context = {
+      userId: user.userId,
+      username: user.username,
+      displayName: user.displayName,
+      activeEntityId,
+      activeLedgerId,
+      activeSystemSlug,
+      duty: cleanDuty,
+      roles: user.roles,
+      allAppsAccess: user.allAppsAccess,
+      allowedAppKeys: user.allowedAppKeys,
+    };
+
+    return {
+      sessionToken: rawToken,
+      contextToken: issueContextToken(context),
+      context,
+      expiresAt,
+    };
+  }
+
+  function resolveSession(rawToken) {
+    if (!rawToken) return null;
+    const row = db
+      .prepare(`
+        SELECT s.user_id AS userId, s.active_entity_id AS activeEntityId,
+               s.active_ledger_id AS activeLedgerId, s.active_system_slug AS activeSystemSlug,
+               s.duty, s.expires_at AS expiresAt
+        FROM shared_sessions s
+        WHERE s.token_hash = ?
+      `)
+      .get(sha256Hex(rawToken));
+    if (!row) return null;
+    if (Date.parse(row.expiresAt) < Date.now()) {
+      db.prepare('DELETE FROM shared_sessions WHERE token_hash = ?').run(sha256Hex(rawToken));
+      return null;
+    }
+    const user = getUserById(row.userId);
+    if (!user || user.isDisabled) return null;
+    return {
+      userId: user.userId,
+      username: user.username,
+      displayName: user.displayName,
+      activeEntityId: row.activeEntityId,
+      activeLedgerId: Number(row.activeLedgerId),
+      activeSystemSlug: row.activeSystemSlug,
+      duty: row.duty,
+      roles: user.roles,
+      allAppsAccess: user.allAppsAccess,
+      allowedAppKeys: user.allowedAppKeys,
+    };
+  }
+
+  function switchContext(rawToken, { activeEntityId, activeLedgerId, activeSystemSlug } = {}) {
+    const current = resolveSession(rawToken);
+    if (!current) return null;
+    const nextEntity = activeEntityId !== undefined ? String(activeEntityId) : current.activeEntityId;
+    const nextLedger = activeLedgerId !== undefined ? Number(activeLedgerId) : current.activeLedgerId;
+    const nextSlug = activeSystemSlug !== undefined ? String(activeSystemSlug) : current.activeSystemSlug;
+    withTransaction(db, () => {
+      db.prepare(`
+        UPDATE shared_sessions
+        SET active_entity_id = ?, active_ledger_id = ?, active_system_slug = ?
+        WHERE token_hash = ?
+      `).run(nextEntity, nextLedger, nextSlug, sha256Hex(rawToken));
+    });
+    const updated = { ...current, activeEntityId: nextEntity, activeLedgerId: nextLedger, activeSystemSlug: nextSlug };
+    return {
+      context: updated,
+      contextToken: issueContextToken(updated),
+    };
+  }
+
+  return {
+    upsertUser,
+    getUserById,
+    listUsers,
+    authenticate,
+    resolveSession,
+    switchContext,
+    issueContextToken,
+    verifyContextToken,
+  };
+}

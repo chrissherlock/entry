@@ -21,6 +21,14 @@ import { createLeaseApp } from '../apps/leases/app.js';
 import { createLoanApp } from '../apps/loans/app.js';
 import { createStockApp } from '../apps/stock/app.js';
 import { createPayrollApp } from '../apps/payroll/app.js';
+import { createLeasingRouter } from '../apps/leasing/app.js';
+import { createLedgerEventsRouter } from './controllers/ledger-events.js';
+import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
+import { openLeaseDatabase } from '../apps/leases/db.js';
+import { openLoanDatabase } from '../apps/loans/db.js';
+import { openStockDatabase } from '../apps/stock/db.js';
+import { openPayrollDatabase } from '../apps/payroll/db.js';
+import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
 import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
@@ -698,7 +706,130 @@ export function createApp(dbOrCatalog, options = {}) {
     createApiV1Router(apiV1Deps)
   );
 
-  // Entry.ERP Single-Origin Portal Shell & Mounted Isolated Apps (ADR-0004)
+  // Entry.ERP Single-Origin Portal Shell, Shared Identity & Mounted Isolated Apps (ADR-0004 & Master Plan)
+  const erpDataDir = options.erpDataDir || (isMultiDb ? catalog.dataDir : path.resolve(__dirname, 'data'));
+  const erpInMemory = options.erpInMemory ?? (!isMultiDb && options.erpDataDir === undefined);
+  const sharedIdentityDb = openIdentityDatabase(
+    erpInMemory ? ':memory:' : path.join(path.resolve(erpDataDir), 'identity.db')
+  );
+  const sharedIdentity = createSharedIdentity(sharedIdentityDb, {
+    signingSecret: options.identitySecret,
+  });
+
+  // Mount authoritative POST /api/v1/ledger-events on erp.books
+  app.use(
+    '/api/v1',
+    createLedgerEventsRouter({
+      resolveDb: (req) =>
+        req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
+      ledger,
+      audit,
+      requireAuth,
+      requirePermission,
+      getLedgerId,
+    })
+  );
+
+  // Unified Identity & Context Envelope endpoints
+  app.get('/api/v1/identity/context', requireAuth, (req, res) => {
+    const activeLedger = ledger.resolveLedger(getLedgerId(req));
+    const slug = isMultiDb ? req.system?.slug || 'default' : 'default';
+    const activeEntityId = String(req.headers['x-entity-id'] || slug);
+    const context = {
+      userId: req.user.id,
+      username: req.user.username,
+      displayName: req.user.formattedName || req.user.displayName || req.user.username,
+      activeEntityId,
+      activeLedgerId: Number(activeLedger.id),
+      activeSystemSlug: slug,
+      duty: req.user.activeDuty || 'operator',
+      roles: [req.user.role, ...(req.user.adminRole ? [req.user.adminRole] : [])].filter(Boolean),
+      allAppsAccess: req.user.allAppsAccess !== false,
+      allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
+    };
+    const contextToken = sharedIdentity.issueContextToken(context);
+    res.json({ context, contextToken, requestId: req.requestId || '' });
+  });
+
+  app.post('/api/v1/identity/context', requireAuth, (req, res) => {
+    const body = req.body ?? {};
+    const activeLedger = ledger.resolveLedger(body.activeLedgerId || getLedgerId(req));
+    const slug = String(body.activeSystemSlug || (isMultiDb ? req.system?.slug || 'default' : 'default'));
+    const activeEntityId = String(body.activeEntityId || slug);
+    const context = {
+      userId: req.user.id,
+      username: req.user.username,
+      displayName: req.user.formattedName || req.user.displayName || req.user.username,
+      activeEntityId,
+      activeLedgerId: Number(activeLedger.id),
+      activeSystemSlug: slug,
+      duty: req.user.activeDuty || 'operator',
+      roles: [req.user.role, ...(req.user.adminRole ? [req.user.adminRole] : [])].filter(Boolean),
+      allAppsAccess: req.user.allAppsAccess !== false,
+      allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
+    };
+    const contextToken = sharedIdentity.issueContextToken(context);
+    res.json({ context, contextToken, requestId: req.requestId || '' });
+  });
+
+  // Provisioning hook: initialize isolated satellite SQLite databases for a system slug
+  app.post('/api/v1/erp/provision', requireAuth, (req, res) => {
+    const rawSlug = String(req.body?.systemSlug || (isMultiDb ? req.system?.slug || 'default' : 'default'))
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '-');
+    const modules = Array.isArray(req.body?.modules) && req.body.modules.length
+      ? req.body.modules
+      : ['leases', 'loans', 'stock', 'payroll', 'leasing'];
+    const initialized = [];
+    if (!erpInMemory) {
+      const openers = {
+        leases: openLeaseDatabase,
+        loans: openLoanDatabase,
+        stock: openStockDatabase,
+        payroll: openPayrollDatabase,
+        leasing: openLeasingDatabase,
+      };
+      for (const mod of modules) {
+        const opener = openers[mod];
+        if (!opener) continue;
+        const dbFile = path.join(path.resolve(erpDataDir), 'apps', mod, `${rawSlug}.db`);
+        const d = opener(dbFile);
+        d.close();
+        initialized.push({ module: mod, ready: true });
+      }
+    } else {
+      for (const mod of modules) initialized.push({ module: mod, ready: true, inMemory: true });
+    }
+    res.status(201).json({ systemSlug: rawSlug, initialized, requestId: req.requestId || '' });
+  });
+
+  // Central Diagnostics aggregation across erp.books and registered modules
+  app.get('/api/v1/erp/diagnostics', requireAuth, (req, res) => {
+    const searchRequestId = String(req.query.requestId || '').trim();
+    const recentErrors = systemLogger.getRecentErrors ? systemLogger.getRecentErrors() : [];
+    const filteredErrors = searchRequestId
+      ? recentErrors.filter((e) => String(e.requestId || '').includes(searchRequestId))
+      : recentErrors;
+    res.json({
+      service: 'Entry.ERP',
+      requestId: req.requestId || '',
+      logLocations: {
+        errorLog: '~/Library/Logs/entry.err.log',
+        outputLog: '~/Library/Logs/entry.out.log',
+      },
+      modules: [
+        { key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' },
+        { key: 'leases', name: 'Entry.Lease', healthPath: '/leases/health', status: 'ok' },
+        { key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' },
+        { key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' },
+        { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
+        { key: 'leasing', name: 'erp.leasing', healthPath: '/leasing/health', status: 'ok' },
+      ],
+      recentErrors: filteredErrors.slice(0, 50),
+    });
+  });
+
   const resolveErpSessionUser = (req) => {
     if (req.user) return req.user;
     try {
@@ -735,8 +866,8 @@ export function createApp(dbOrCatalog, options = {}) {
 
   const erpAppOpts = {
     express,
-    dataDir: options.erpDataDir || (isMultiDb ? catalog.dataDir : path.resolve(__dirname, 'data')),
-    inMemory: options.erpInMemory ?? (!isMultiDb && options.erpDataDir === undefined),
+    dataDir: erpDataDir,
+    inMemory: erpInMemory,
     resolveSystemSlug: (req) => (isMultiDb ? req.system?.slug || 'default' : 'default'),
     resolveSourceEntryDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
@@ -745,17 +876,30 @@ export function createApp(dbOrCatalog, options = {}) {
     requireAuth,
     requirePermission,
     requireAppAccess,
+    verifyContextToken: (token) => sharedIdentity.verifyContextToken(token),
     getLedgerId,
   };
   const leaseApp = createLeaseApp(erpAppOpts);
   const loanApp = createLoanApp(erpAppOpts);
   const stockApp = createStockApp(erpAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
+  const leasingApp = createLeasingRouter(erpAppOpts);
   app.use('/leases', leaseApp);
   app.use('/loans', loanApp);
   app.use('/stock', stockApp);
   app.use('/payroll', payrollApp);
-  app.erpApps = { leaseApp, loanApp, stockApp, payrollApp };
+  app.use('/leasing', leasingApp);
+  app.erpApps = {
+    leaseApp,
+    loanApp,
+    stockApp,
+    payrollApp,
+    leasingApp,
+    sharedIdentity,
+    closeIdentityDb: () => {
+      try { sharedIdentityDb.close(); } catch { /* ignore */ }
+    },
+  };
 
   app.use('/api', (_req, res) => {
     res.status(404).json({

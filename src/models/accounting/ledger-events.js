@@ -1,0 +1,317 @@
+/**
+ * Authoritative Ledger Events Inbox (`src/models/accounting/ledger-events.js`).
+ *
+ * Implements the `erp.books` side of the Transactional Outbox -> Financial
+ * Posting contract (Master Plan Section 3B & Section 4.5).
+ *
+ * Satellite services (such as standalone `erp.leasing`) submit business events
+ * with mandatory `Idempotency-Key`, `X-Request-Id`, `entityId`, and `ledgerId`.
+ * `erp.books` validates period locks, applies double-entry accounting rules,
+ * posts balanced journal entries inside `withTransaction`, and records the
+ * deduplicated posting result in `ledger_events_inbox`.
+ */
+
+import crypto from 'node:crypto';
+import { withTransaction, utcNowIso } from '../ledger/db.js';
+import { LedgerError, validateDate } from '../ledger/ledger.js';
+import { formatCentsToDecimal, parsePositiveCents } from '../ledger/accounting-helpers.js';
+
+export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
+  'lease.accepted',
+  'lease.commenced',
+  'lease.schedule_posted',
+  'lease.modified',
+  'lease.rate_adjusted',
+  'lease.casualty_settled',
+  'lease.terminated_early',
+  'lease.expired',
+  'lease.asset_disposed',
+  'operational.expense',
+  'operational.revenue',
+  'operational.transfer',
+]);
+
+export function ensureLedgerEventsSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ledger_events_inbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      event_type TEXT NOT NULL,
+      source_system TEXT NOT NULL DEFAULT 'external',
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL,
+      external_ref TEXT NOT NULL DEFAULT '',
+      request_id TEXT NOT NULL DEFAULT '',
+      payload_hash TEXT NOT NULL,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ledger_events_inbox_lookup
+      ON ledger_events_inbox(ledger_id, event_type, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ledger_events_inbox_req
+      ON ledger_events_inbox(request_id);
+  `);
+}
+
+function stablePayloadHash(obj) {
+  return crypto.createHash('sha256').update(JSON.stringify(obj ?? {})).digest('hex');
+}
+
+export function createLedgerEventsService(db, ledger) {
+  ensureLedgerEventsSchema(db);
+
+  function resolveAccountByIdOrFallback(ledgerId, accountId, preferredTypes, namePattern, label) {
+    const accounts = ledger.listAccounts(ledgerId).filter((a) => !a.isArchived);
+    if (accountId) {
+      const found = accounts.find((a) => Number(a.id) === Number(accountId));
+      if (!found) {
+        throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${ledgerId}.`, 400);
+      }
+      return found;
+    }
+    const candidates = accounts.filter((a) => preferredTypes.includes(a.type));
+    const matched = (namePattern && candidates.find((a) => namePattern.test(`${a.code} ${a.name}`))) || candidates[0];
+    if (!matched) {
+      throw new LedgerError(`No active ${preferredTypes.join('/')} account available in ledger #${ledgerId} for ${label}.`, 400);
+    }
+    return matched;
+  }
+
+  function buildPostingLinesForEvent(ledgerId, eventType, payload = {}) {
+    const amountCents = parsePositiveCents(
+      payload.amountCents !== undefined ? payload.amountCents : payload.amount,
+      'Event amount'
+    );
+    const amountDec = formatCentsToDecimal(amountCents);
+    const role = String(payload.role || 'LESSEE').toUpperCase();
+
+    if (eventType === 'lease.accepted' || eventType === 'lease.commenced') {
+      if (role === 'LESSOR') {
+        const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /receivable|lease/i, 'Lease Receivable Account');
+        const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'income'], /equipment|asset|cash|revenue/i, 'Leased Asset / Clearing Account');
+        return [
+          { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+          { accountId: creditAcc.id, debit: '0', credit: amountDec },
+        ];
+      }
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /right|rou|lease|vehicle|equipment/i, 'ROU Asset Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['liability'], /lease|loan|payable/i, 'Lease Liability Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'lease.schedule_posted') {
+      if (role === 'LESSOR') {
+        const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|receivable/i, 'Cash / Receivable Account');
+        const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /lease|rent|revenue|income/i, 'Lease Revenue Account');
+        return [
+          { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+          { accountId: creditAcc.id, debit: '0', credit: amountDec },
+        ];
+      }
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'liability'], /lease|rent|vehicle|expense/i, 'Lease Expense / Liability Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Cash / Payable Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (
+      eventType === 'lease.modified' ||
+      eventType === 'lease.rate_adjusted' ||
+      eventType === 'lease.casualty_settled' ||
+      eventType === 'lease.terminated_early' ||
+      eventType === 'lease.expired' ||
+      eventType === 'lease.asset_disposed'
+    ) {
+      const debitAcc = resolveAccountByIdOrFallback(
+        ledgerId,
+        payload.debitAccountId,
+        ['liability', 'asset', 'expense'],
+        /lease|cash|bank|loss|expense/i,
+        'Settlement Debit Account'
+      );
+      const creditAcc = resolveAccountByIdOrFallback(
+        ledgerId,
+        payload.creditAccountId,
+        ['asset', 'liability', 'income'],
+        /cash|bank|lease|gain|asset/i,
+        'Settlement Credit Account'
+      );
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'operational.revenue') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|receivable/i, 'Cash / AR Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /sales|revenue|income/i, 'Revenue Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'asset'], /expense|cost|asset/i, 'Debit Account');
+    const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Credit Account');
+    return [
+      { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+      { accountId: creditAcc.id, debit: '0', credit: amountDec },
+    ];
+  }
+
+  function processLedgerEvent({
+    idempotencyKey,
+    eventType,
+    sourceSystem = 'external',
+    entityId = 'default',
+    ledgerId = null,
+    effectiveDate,
+    externalRef = '',
+    description = '',
+    payload = {},
+    requestId = '',
+    actor = null,
+  } = {}) {
+    const cleanKey = String(idempotencyKey || '').trim();
+    if (!cleanKey) {
+      throw new LedgerError('Idempotency-Key header is required for POST /api/v1/ledger-events.', 400);
+    }
+    const cleanType = String(eventType || '').trim().toLowerCase();
+    if (!SUPPORTED_LEDGER_EVENT_TYPES.includes(cleanType)) {
+      throw new LedgerError(
+        `Unsupported eventType "${eventType}". Supported types: ${SUPPORTED_LEDGER_EVENT_TYPES.join(', ')}.`,
+        400
+      );
+    }
+
+    const resolvedLedger = ledger.resolveLedger(ledgerId);
+    const validDate = validateDate(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
+    const cleanSource = String(sourceSystem || 'external').trim().slice(0, 80);
+    const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
+    const cleanRef = String(externalRef || '').trim().slice(0, 120);
+    const hash = stablePayloadHash({
+      eventType: cleanType,
+      sourceSystem: cleanSource,
+      entityId: cleanEntity,
+      ledgerId: resolvedLedger.id,
+      effectiveDate: validDate,
+      externalRef: cleanRef,
+      payload,
+    });
+
+    const existing = db
+      .prepare(`
+        SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
+               event_type AS eventType, request_id AS requestId, created_at AS createdAt
+        FROM ledger_events_inbox
+        WHERE idempotency_key = ?
+      `)
+      .get(cleanKey);
+
+    if (existing) {
+      if (existing.payloadHash !== hash) {
+        throw new LedgerError(
+          `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
+          409
+        );
+      }
+      return {
+        eventId: Number(existing.id),
+        eventType: existing.eventType,
+        journalEntryId: Number(existing.journalEntryId),
+        status: 'posted',
+        idempotentReplay: true,
+        requestId: requestId || existing.requestId,
+        createdAt: existing.createdAt,
+      };
+    }
+
+    return withTransaction(db, () => {
+      const lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
+      const cleanDesc =
+        String(description || '').trim().slice(0, 200) ||
+        `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
+
+      const journalEntry = ledger.createJournalEntry(
+        {
+          entryDate: validDate,
+          description: cleanDesc,
+          entryType: 'standard',
+          lines,
+        },
+        resolvedLedger.id,
+        actor
+      );
+
+      const now = utcNowIso();
+      const info = db
+        .prepare(`
+          INSERT INTO ledger_events_inbox (
+            idempotency_key, event_type, source_system, entity_id, ledger_id,
+            external_ref, request_id, payload_hash, journal_entry_id, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          cleanKey,
+          cleanType,
+          cleanSource,
+          cleanEntity,
+          resolvedLedger.id,
+          cleanRef,
+          String(requestId || ''),
+          hash,
+          Number(journalEntry.id),
+          now
+        );
+
+      return {
+        eventId: Number(info.lastInsertRowid),
+        eventType: cleanType,
+        journalEntryId: Number(journalEntry.id),
+        status: 'posted',
+        idempotentReplay: false,
+        requestId: String(requestId || ''),
+        createdAt: now,
+      };
+    });
+  }
+
+  function listLedgerEvents({ ledgerId = null, sourceSystem = '', requestId = '', limit = 50 } = {}) {
+    const resolvedLedger = ledger.resolveLedger(ledgerId);
+    const clauses = ['ledger_id = ?'];
+    const params = [resolvedLedger.id];
+    if (sourceSystem) {
+      clauses.push('source_system = ?');
+      params.push(String(sourceSystem).trim());
+    }
+    if (requestId) {
+      clauses.push('request_id = ?');
+      params.push(String(requestId).trim());
+    }
+    const max = Math.min(200, Math.max(1, Number(limit || 50)));
+    params.push(max);
+    return db
+      .prepare(`
+        SELECT id AS eventId, idempotency_key AS idempotencyKey, event_type AS eventType,
+               source_system AS sourceSystem, entity_id AS entityId, ledger_id AS ledgerId,
+               external_ref AS externalRef, request_id AS requestId,
+               journal_entry_id AS journalEntryId, created_at AS createdAt
+        FROM ledger_events_inbox
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY id DESC
+        LIMIT ?
+      `)
+      .all(...params);
+  }
+
+  return {
+    processLedgerEvent,
+    listLedgerEvents,
+  };
+}

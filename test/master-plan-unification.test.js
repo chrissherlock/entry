@@ -1,0 +1,330 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createCatalog } from '../src/models/catalog/catalog.js';
+import { createApp } from '../src/app.js';
+import { withTransaction } from '../src/models/ledger/db.js';
+import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
+import { createStandaloneLeasingApp } from '../apps/leasing/app.js';
+import { openLeasingDatabase } from '../apps/leasing/db.js';
+
+test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Config/Provisioning/Diagnostics, and Standalone erp.leasing -> erp.books API Outbox', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-plan-'));
+  const identitySecret = 'test-shared-identity-secret-2026';
+
+  // 1. Verify nested withTransaction / SAVEPOINT safety on standalone leasing DB (zero ERR_SQLITE_ERROR)
+  const txTestDb = openLeasingDatabase(':memory:');
+  const nestedResult = withTransaction(txTestDb, () => {
+    txTestDb.prepare("INSERT INTO lease_contracts (title, role, lease_type) VALUES ('Outer', 'LESSEE', 'finance')").run();
+    withTransaction(txTestDb, () => {
+      txTestDb.prepare("INSERT INTO lease_contracts (title, role, lease_type) VALUES ('Inner', 'LESSOR', 'operating')").run();
+    });
+    assert.throws(() => {
+      withTransaction(txTestDb, () => {
+        txTestDb.prepare("INSERT INTO lease_contracts (title, role, lease_type) VALUES ('RolledBack', 'LESSEE', 'finance')").run();
+        throw new Error('forced inner rollback');
+      });
+    }, /forced inner rollback/);
+    return txTestDb.prepare('SELECT COUNT(*) AS c FROM lease_contracts').get().c;
+  });
+  assert.equal(nestedResult, 2);
+  txTestDb.close();
+
+  // 2. Verify Shared Identity DB (Phase 2)
+  const standaloneIdentityDb = openIdentityDatabase(path.join(tmpDir, 'shared-id-check.db'));
+  const standaloneIdentity = createSharedIdentity(standaloneIdentityDb, { signingSecret: identitySecret });
+  const shUser = standaloneIdentity.upsertUser({
+    username: 'sso.alice',
+    displayName: 'Alice SSO',
+    password: 'StrongPassword#2026!',
+    roles: ['owner'],
+    defaultEntityId: 'entity-au-01',
+    defaultLedgerId: 1,
+  });
+  const authResult = standaloneIdentity.authenticate({
+    username: 'sso.alice',
+    password: 'StrongPassword#2026!',
+    entityId: 'entity-au-01',
+    ledgerId: 1,
+  });
+  assert.ok(authResult && authResult.contextToken.startsWith('erp1.'));
+  const verifiedClaims = standaloneIdentity.verifyContextToken(authResult.contextToken);
+  assert.equal(verifiedClaims.userId, shUser.userId);
+  assert.equal(verifiedClaims.activeEntityId, 'entity-au-01');
+  assert.equal(verifiedClaims.activeLedgerId, 1);
+  standaloneIdentityDb.close();
+
+  // 3. Spin up erp.books (Entry) server + a completely SEPARATE standalone erp.leasing Express server on its own port
+  const catalog = createCatalog(tmpDir, {
+    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+  });
+  const sys = catalog.createSystem(
+    {
+      name: 'Unified ERP Books',
+      slug: 'unified-prod',
+      environment: 'prod',
+      adminUser: {
+        username: 'admin.erp',
+        givenName: 'ERP',
+        familyName: 'Admin',
+        password: 'AdminPassword123!',
+        adminRole: 'admin',
+      },
+    },
+    'sysadmin'
+  );
+  const ctx = catalog.getSystemContext(sys.slug);
+  ctx.auth.createUser({
+    username: 'ops.unified',
+    givenName: 'Chris',
+    familyName: 'Unified',
+    password: 'OpsPassword123!',
+    role: 'owner',
+    allSystemsAccess: true,
+  });
+
+  const erpBooksApp = createApp(catalog, { erpDataDir: tmpDir, identitySecret });
+  const erpBooksServer = erpBooksApp.listen(0);
+  const erpBooksBase = `http://127.0.0.1:${erpBooksServer.address().port}`;
+
+  // Standalone erp.leasing Express server with its OWN isolated leasing.sqlite DB!
+  const standaloneLeasingDbPath = path.join(tmpDir, 'leasing.sqlite');
+  const leasingApp = createStandaloneLeasingApp({
+    dbPath: standaloneLeasingDbPath,
+    verifyContextToken: (token) => erpBooksApp.erpApps.sharedIdentity.verifyContextToken(token),
+    requireAuth: (_req, res) => res.status(401).json({ error: 'Shared identity token required' }),
+  });
+  const leasingServer = leasingApp.listen(0);
+  const leasingBase = `http://127.0.0.1:${leasingServer.address().port}`;
+
+  try {
+    // Sign in to erp.books
+    const loginRes = await fetch(`${erpBooksBase}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'ops.unified',
+        password: 'OpsPassword123!',
+        duty: 'operator',
+        systemSlug: sys.slug,
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+    const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+    // Obtain unified context envelope & signed context token (Phase 2)
+    const ctxRes = await fetch(`${erpBooksBase}/api/v1/identity/context`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ activeEntityId: 'entity-au-hq', activeLedgerId: 1 }),
+    });
+    assert.equal(ctxRes.status, 200);
+    const ctxBody = await ctxRes.json();
+    assert.equal(ctxBody.context.activeEntityId, 'entity-au-hq');
+    assert.ok(ctxBody.contextToken.startsWith('erp1.'));
+
+    // Verify Phase 3: Provisioning hook, /health, local /config, and Central Diagnostics
+    const provRes = await fetch(`${erpBooksBase}/api/v1/erp/provision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ systemSlug: sys.slug }),
+    });
+    assert.equal(provRes.status, 201);
+    const provBody = await provRes.json();
+    assert.equal(provBody.initialized.length, 5);
+
+    for (const mod of ['leases', 'loans', 'stock', 'payroll', 'leasing']) {
+      const hRes = await fetch(`${erpBooksBase}/${mod}/health`);
+      assert.equal(hRes.status, 200);
+      assert.equal((await hRes.json()).status, 'ok');
+    }
+
+    const cfgPut = await fetch(`${erpBooksBase}/stock/api/v1/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ defaultCostingMethod: 'fifo' }),
+    });
+    assert.equal(cfgPut.status, 200);
+    assert.equal((await cfgPut.json()).config.defaultCostingMethod, 'fifo');
+
+    const diagRes = await fetch(`${erpBooksBase}/api/v1/erp/diagnostics`, { headers: { Cookie: cookie } });
+    assert.equal(diagRes.status, 200);
+    const diagBody = await diagRes.json();
+    assert.equal(diagBody.logLocations.errorLog, '~/Library/Logs/entry.err.log');
+    assert.ok(diagBody.modules.length >= 6);
+
+    // Verify Phase 1 error contract: missing Idempotency-Key returns 400 + requestId + no file:/// leak
+    const badEvtRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ eventType: 'lease.commenced', payload: { amountCents: 1000 } }),
+    });
+    assert.equal(badEvtRes.status, 400);
+    assert.ok(badEvtRes.headers.get('x-request-id'));
+    const badEvtText = await badEvtRes.text();
+    assert.doesNotMatch(badEvtText, /file:\/\/\//);
+
+    // Verify Phase 4: Standalone erp.leasing Express server (on its own port!) authenticated via shared contextToken
+    const lsgHealth = await fetch(`${leasingBase}/health`);
+    assert.equal(lsgHealth.status, 200);
+    assert.equal((await lsgHealth.json()).app, 'leasing');
+
+    const lsgHeaders = {
+      'Content-Type': 'application/json',
+      'X-Entry-Identity': ctxBody.contextToken,
+      'X-Entity-Id': 'entity-au-hq',
+      'X-Ledger-Id': '1',
+    };
+
+    // Create Master Lease contract in standalone erp.leasing
+    const createContractRes = await fetch(`${leasingBase}/api/v1/contracts`, {
+      method: 'POST',
+      headers: lsgHeaders,
+      body: JSON.stringify({
+        title: 'Master Equipment Lease 2026',
+        contractNumber: 'ML-2026-01',
+        role: 'LESSEE',
+        leaseType: 'finance',
+        isMasterLease: true,
+        counterpartyName: 'Macquarie Equipment Finance',
+        primaryStartDate: '2026-01-01',
+        maturityDate: '2029-01-01',
+        purchaseOptionType: 'fixed_price',
+        purchaseOptionCents: 500000,
+      }),
+    });
+    assert.equal(createContractRes.status, 201);
+    const { contract } = await createContractRes.json();
+    assert.equal(contract.entityId, 'entity-au-hq');
+    assert.ok(fs.existsSync(standaloneLeasingDbPath));
+
+    // Add Asset, Schedule, and Casualty/Stipulated Loss Schedule
+    assert.equal(
+      (await fetch(`${leasingBase}/api/v1/contracts/${contract.id}/assets`, {
+        method: 'POST',
+        headers: lsgHeaders,
+        body: JSON.stringify({
+          assetTag: 'EQ-100',
+          description: 'Commercial Espresso Machine',
+          unitCostCents: 1500000,
+          softCostsCents: 150000,
+          location: 'Sydney HQ',
+        }),
+      })).status,
+      201
+    );
+    assert.equal(
+      (await fetch(`${leasingBase}/api/v1/contracts/${contract.id}/schedules`, {
+        method: 'POST',
+        headers: lsgHeaders,
+        body: JSON.stringify({
+          effectiveFrom: '2026-01-01',
+          frequency: 'monthly',
+          timing: 'advance',
+          paymentStructure: 'level',
+          amountCents: 55000,
+        }),
+      })).status,
+      201
+    );
+    assert.equal(
+      (await fetch(`${leasingBase}/api/v1/contracts/${contract.id}/loss-schedules`, {
+        method: 'POST',
+        headers: lsgHeaders,
+        body: JSON.stringify({
+          periodNumber: 12,
+          effectiveDate: '2026-12-31',
+          stipulatedLossValueCents: 1100000,
+          terminationValueCents: 1050000,
+          insuranceOffsetCents: 1000000,
+        }),
+      })).status,
+      201
+    );
+
+    // Emit financial events into erp.leasing's local transactional outbox
+    const idemCommence = 'idem-leasing-commence-001';
+    const emit1 = await fetch(`${leasingBase}/api/v1/contracts/${contract.id}/events`, {
+      method: 'POST',
+      headers: { ...lsgHeaders, 'Idempotency-Key': idemCommence },
+      body: JSON.stringify({
+        eventType: 'lease.commenced',
+        effectiveDate: '2026-01-01',
+        amountCents: 1650000,
+      }),
+    });
+    assert.equal(emit1.status, 201);
+
+    const emit2 = await fetch(`${leasingBase}/api/v1/contracts/${contract.id}/events`, {
+      method: 'POST',
+      headers: lsgHeaders,
+      body: JSON.stringify({
+        eventType: 'lease.schedule_posted',
+        effectiveDate: '2026-01-15',
+        amountCents: 55000,
+      }),
+    });
+    assert.equal(emit2.status, 201);
+
+    // Dispatch outbox EXCLUSIVELY over HTTP to erp.books (/api/v1/ledger-events)
+    const dispatchRes = await fetch(`${leasingBase}/api/v1/outbox/dispatch`, {
+      method: 'POST',
+      headers: { ...lsgHeaders, Cookie: cookie },
+      body: JSON.stringify({ erpBooksBaseUrl: erpBooksBase }),
+    });
+    assert.equal(dispatchRes.status, 200);
+    const dispatchBody = await dispatchRes.json();
+    assert.equal(dispatchBody.processed, 2);
+    assert.equal(dispatchBody.posted, 2);
+    assert.equal(dispatchBody.failed, 0);
+    const jeId1 = dispatchBody.results[0].journalEntryId;
+    assert.ok(jeId1 > 0);
+
+    // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry
+    const replayRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': idemCommence },
+      body: JSON.stringify({
+        eventType: 'lease.commenced',
+        sourceSystem: 'erp.leasing',
+        entityId: 'entity-au-hq',
+        ledgerId: 1,
+        effectiveDate: '2026-01-01',
+        externalRef: 'ML-2026-01',
+        description: 'Master Equipment Lease 2026 · lease.commenced',
+        payload: {
+          role: 'LESSEE',
+          leaseType: 'finance',
+          contractId: contract.id,
+          contractNumber: 'ML-2026-01',
+          amountCents: 1650000,
+        },
+      }),
+    });
+    assert.ok(replayRes.status === 200 || replayRes.status === 201, `Expected 200/201 replay, got ${replayRes.status}`);
+    const replayBody = await replayRes.json();
+    assert.equal(replayBody.journalEntryId, jeId1);
+
+    // Verify journal entries exist in erp.books authoritative ledger
+    const eventsListRes = await fetch(`${erpBooksBase}/api/v1/ledger-events?sourceSystem=erp.leasing`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(eventsListRes.status, 200);
+    const eventsList = await eventsListRes.json();
+    assert.equal(eventsList.events.length, 2);
+  } finally {
+    leasingServer.close();
+    leasingApp.closeAll?.();
+    erpBooksServer.close();
+    erpBooksApp.erpApps?.leaseApp?.closeAll?.();
+    erpBooksApp.erpApps?.loanApp?.closeAll?.();
+    erpBooksApp.erpApps?.stockApp?.closeAll?.();
+    erpBooksApp.erpApps?.payrollApp?.closeAll?.();
+    erpBooksApp.erpApps?.leasingApp?.closeAll?.();
+    erpBooksApp.erpApps?.closeIdentityDb?.();
+    catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

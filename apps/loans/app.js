@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createLoanAudit } from '../../src/models/finance/loan-audit.js';
 import { openLoanDatabase } from './db.js';
 import { migrateLoansFromEntryDb } from './migrate.js';
+import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -69,6 +70,17 @@ export function createLoanApp({
   });
 
   router.use('/api/v1', requireAuth, checkAppAccess);
+
+  mountStandardModuleEndpoints(router, {
+    appKey: 'loans',
+    appName: 'Entry.Loan',
+    getContext: getLoanContext,
+    getDb: (ctx) => ctx.loanDb,
+    defaults: { defaultDayCountBasis: '365', defaultCutoffMode: 'same_day', defaultVarianceToleranceCents: 2 },
+    allowedKeys: ['defaultDayCountBasis', 'defaultCutoffMode', 'defaultVarianceToleranceCents', 'erpBooksBaseUrl'],
+    requireAuth,
+    requirePermission,
+  });
 
   router.get('/api/v1/status', (req, res) => {
     const ctx = getLoanContext(req);

@@ -118,25 +118,35 @@
     const method = String(
       init?.method || (typeof input !== 'string' ? input?.method : '') || 'GET'
     ).toUpperCase();
+    const pathname = url.startsWith('http')
+      ? (() => { try { return new URL(url).pathname; } catch { return ''; } })()
+      : url.split('?')[0];
+    const isSameOrigin =
+      url.startsWith('/') || url.startsWith(window.location.origin + '/');
     const isSameOriginApi =
-      url.startsWith('/api/v1/') || url.startsWith(window.location.origin + '/api/v1/');
+      isSameOrigin && (/^\/api\/v1\//.test(pathname) || /^\/[a-z0-9_-]+\/api\/v1\//.test(pathname));
 
     let fetchPromise;
-    if (isSameOriginApi && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+    if (isSameOriginApi) {
       const headers = new Headers(
         init?.headers || (typeof input !== 'string' ? input?.headers : undefined) || {}
       );
-      if (!headers.has('X-Requested-With')) {
-        headers.set('X-Requested-With', 'fetch');
+      try {
+        const activeLedger = localStorage.getItem('entry.activeLedgerId');
+        const activeEntity = localStorage.getItem('entry.activeEntityId');
+        if (activeLedger && !headers.has('X-Ledger-Id')) headers.set('X-Ledger-Id', activeLedger);
+        if (activeEntity && !headers.has('X-Entity-Id')) headers.set('X-Entity-Id', activeEntity);
+      } catch {
+        // ignore storage errors
       }
-      if (!headers.has('X-Entry-Include')) {
-        headers.set('X-Entry-Include', 'state');
-      }
-      if (method === 'POST' && !headers.has('Idempotency-Key')) {
-        const pathname = url.startsWith('http')
-          ? new URL(url).pathname
-          : url.split('?')[0];
-        if (!IDEMPOTENCY_EXCLUDED.has(pathname)) {
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        if (!headers.has('X-Requested-With')) {
+          headers.set('X-Requested-With', 'fetch');
+        }
+        if (pathname.startsWith('/api/v1/') && !headers.has('X-Entry-Include')) {
+          headers.set('X-Entry-Include', 'state');
+        }
+        if (method === 'POST' && !headers.has('Idempotency-Key') && !IDEMPOTENCY_EXCLUDED.has(pathname)) {
           headers.set('Idempotency-Key', generateIdempotencyKey());
         }
       }

@@ -60,6 +60,15 @@ export const DEFAULT_ERP_APPS = Object.freeze([
     status: 'active',
     storageMode: 'isolated-sqlite-db',
   },
+  {
+    key: 'leasing',
+    name: 'erp.leasing',
+    subtitle: 'Commercial & Equipment Leasing (Lessor / Lessee Contracts & Outbox)',
+    path: '/leasing',
+    category: 'operational_app',
+    status: 'active',
+    storageMode: 'standalone-sqlite-db',
+  },
 ]);
 
 export function createErpShellRouter({

@@ -1,0 +1,392 @@
+/**
+ * Standalone `erp.leasing` Domain Service (`apps/leasing/service.js`).
+ *
+ * Manages generic LESSOR & LESSEE contracts (single & master leases), assets,
+ * schedules, casualty/termination values, and atomic local transactional outbox
+ * event enqueueing inside `withTransaction`.
+ */
+
+import crypto from 'node:crypto';
+import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { LedgerError } from '../../src/models/ledger/ledger.js';
+
+export function createLeasingService(db) {
+  function mapContract(row) {
+    if (!row) return null;
+    const assets = db
+      .prepare(`
+        SELECT id, contract_id AS contractId, asset_tag AS assetTag, description,
+               serial_number AS serialNumber, location, unit_cost_cents AS unitCostCents,
+               quantity, soft_costs_cents AS softCostsCents, delivery_date AS deliveryDate,
+               acceptance_date AS acceptanceDate, ownership_marking AS ownershipMarking,
+               waiver_ref AS waiverRef, lien_filing_ref AS lienFilingRef, status, created_at AS createdAt
+        FROM lease_assets WHERE contract_id = ? ORDER BY id ASC
+      `)
+      .all(row.id);
+
+    const schedules = db
+      .prepare(`
+        SELECT id, contract_id AS contractId, asset_id AS assetId, effective_from AS effectiveFrom,
+               effective_to AS effectiveTo, frequency, timing, payment_structure AS paymentStructure,
+               amount_cents AS amountCents, rate_adjustment_clause AS rateAdjustmentClause,
+               tax_adjustment_clause AS taxAdjustmentClause, grace_period_days AS gracePeriodDays,
+               late_fee_pct AS lateFeePct, novated_pre_tax_cents AS novatedPreTaxCents,
+               novated_post_tax_cents AS novatedPostTaxCents, fbt_treatment AS fbtTreatment
+        FROM lease_schedules WHERE contract_id = ? ORDER BY effective_from ASC, id ASC
+      `)
+      .all(row.id);
+
+    const lossSchedules = db
+      .prepare(`
+        SELECT id, contract_id AS contractId, period_number AS periodNumber,
+               effective_date AS effectiveDate,
+               stipulated_loss_value_cents AS stipulatedLossValueCents,
+               termination_value_cents AS terminationValueCents,
+               insurance_offset_cents AS insuranceOffsetCents
+        FROM lease_loss_schedules WHERE contract_id = ? ORDER BY period_number ASC, id ASC
+      `)
+      .all(row.id);
+
+    return {
+      ...row,
+      id: Number(row.id),
+      ledgerId: Number(row.ledgerId),
+      isMasterLease: Boolean(row.isMasterLease),
+      rofrEnabled: Boolean(row.rofrEnabled),
+      subleaseAllowed: Boolean(row.subleaseAllowed),
+      assets,
+      schedules,
+      lossSchedules,
+    };
+  }
+
+  function getContract(id) {
+    const row = db
+      .prepare(`
+        SELECT id, entity_id AS entityId, ledger_id AS ledgerId, role, lease_type AS leaseType,
+               is_master_lease AS isMasterLease, parent_master_id AS parentMasterId,
+               contract_number AS contractNumber, title, counterparty_name AS counterpartyName,
+               status, currency, interim_start_date AS interimStartDate,
+               primary_start_date AS primaryStartDate, maturity_date AS maturityDate,
+               commitment_fee_cents AS commitmentFeeCents,
+               nonutilization_fee_cents AS nonutilizationFeeCents,
+               purchase_option_type AS purchaseOptionType,
+               purchase_option_cents AS purchaseOptionCents,
+               renewal_option_notes AS renewalOptionNotes, rofr_enabled AS rofrEnabled,
+               upgrade_rights_notes AS upgradeRightsNotes, sublease_allowed AS subleaseAllowed,
+               lessor_put_notes AS lessorPutNotes, default_remedies_notes AS defaultRemediesNotes,
+               created_at AS createdAt, updated_at AS updatedAt
+        FROM lease_contracts WHERE id = ?
+      `)
+      .get(Number(id));
+    if (!row) throw new LedgerError(`Lease contract #${id} not found.`, 404);
+    return mapContract(row);
+  }
+
+  function listContracts({ entityId = null, ledgerId = null } = {}) {
+    const clauses = [];
+    const params = [];
+    if (entityId) {
+      clauses.push('entity_id = ?');
+      params.push(String(entityId));
+    }
+    if (ledgerId) {
+      clauses.push('ledger_id = ?');
+      params.push(Number(ledgerId));
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db
+      .prepare(`
+        SELECT id, entity_id AS entityId, ledger_id AS ledgerId, role, lease_type AS leaseType,
+               is_master_lease AS isMasterLease, parent_master_id AS parentMasterId,
+               contract_number AS contractNumber, title, counterparty_name AS counterpartyName,
+               status, currency, interim_start_date AS interimStartDate,
+               primary_start_date AS primaryStartDate, maturity_date AS maturityDate,
+               commitment_fee_cents AS commitmentFeeCents,
+               nonutilization_fee_cents AS nonutilizationFeeCents,
+               purchase_option_type AS purchaseOptionType,
+               purchase_option_cents AS purchaseOptionCents,
+               renewal_option_notes AS renewalOptionNotes, rofr_enabled AS rofrEnabled,
+               upgrade_rights_notes AS upgradeRightsNotes, sublease_allowed AS subleaseAllowed,
+               lessor_put_notes AS lessorPutNotes, default_remedies_notes AS defaultRemediesNotes,
+               created_at AS createdAt, updated_at AS updatedAt
+        FROM lease_contracts ${where}
+        ORDER BY id DESC
+      `)
+      .all(...params);
+    return rows.map(mapContract);
+  }
+
+  function createContract(body = {}) {
+    const title = String(body.title || '').trim();
+    if (!title) throw new LedgerError('Contract title is required.', 400);
+    const role = String(body.role || 'LESSEE').toUpperCase();
+    if (!['LESSOR', 'LESSEE'].includes(role)) {
+      throw new LedgerError('role must be LESSOR or LESSEE.', 400);
+    }
+    const leaseType = String(body.leaseType || 'finance').toLowerCase();
+    if (!['finance', 'operating', 'service', 'novated'].includes(leaseType)) {
+      throw new LedgerError('leaseType must be finance, operating, service, or novated.', 400);
+    }
+    const now = utcNowIso();
+    const id = withTransaction(db, () => {
+      const info = db
+        .prepare(`
+          INSERT INTO lease_contracts (
+            entity_id, ledger_id, role, lease_type, is_master_lease, parent_master_id,
+            contract_number, title, counterparty_name, status, currency,
+            interim_start_date, primary_start_date, maturity_date,
+            commitment_fee_cents, nonutilization_fee_cents,
+            purchase_option_type, purchase_option_cents,
+            renewal_option_notes, rofr_enabled, upgrade_rights_notes,
+            sublease_allowed, lessor_put_notes, default_remedies_notes,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          String(body.entityId || 'default'),
+          Number(body.ledgerId || 1),
+          role,
+          leaseType,
+          body.isMasterLease ? 1 : 0,
+          body.parentMasterId ? Number(body.parentMasterId) : null,
+          String(body.contractNumber || '').trim(),
+          title,
+          String(body.counterpartyName || '').trim(),
+          String(body.currency || 'AUD').trim().toUpperCase(),
+          body.interimStartDate || null,
+          body.primaryStartDate || null,
+          body.maturityDate || null,
+          Number(body.commitmentFeeCents || 0),
+          Number(body.nonutilizationFeeCents || 0),
+          body.purchaseOptionType || 'none',
+          Number(body.purchaseOptionCents || 0),
+          String(body.renewalOptionNotes || ''),
+          body.rofrEnabled ? 1 : 0,
+          String(body.upgradeRightsNotes || ''),
+          body.subleaseAllowed ? 1 : 0,
+          String(body.lessorPutNotes || ''),
+          String(body.defaultRemediesNotes || ''),
+          now,
+          now
+        );
+      return Number(info.lastInsertRowid);
+    });
+    return getContract(id);
+  }
+
+  function addAsset(contractId, body = {}) {
+    const contract = getContract(contractId);
+    const description = String(body.description || '').trim();
+    if (!description) throw new LedgerError('Asset description is required.', 400);
+    withTransaction(db, () => {
+      db.prepare(`
+        INSERT INTO lease_assets (
+          contract_id, asset_tag, description, serial_number, location,
+          unit_cost_cents, quantity, soft_costs_cents, delivery_date, acceptance_date,
+          ownership_marking, waiver_ref, lien_filing_ref, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        contract.id,
+        String(body.assetTag || ''),
+        description,
+        String(body.serialNumber || ''),
+        String(body.location || ''),
+        Number(body.unitCostCents || 0),
+        Number(body.quantity || 1),
+        Number(body.softCostsCents || 0),
+        body.deliveryDate || null,
+        body.acceptanceDate || null,
+        String(body.ownershipMarking || ''),
+        String(body.waiverRef || ''),
+        String(body.lienFilingRef || ''),
+        body.status || 'ordered',
+        utcNowIso()
+      );
+    });
+    return getContract(contract.id);
+  }
+
+  function addSchedule(contractId, body = {}) {
+    const contract = getContract(contractId);
+    if (!body.effectiveFrom) throw new LedgerError('effectiveFrom is required.', 400);
+    withTransaction(db, () => {
+      db.prepare(`
+        INSERT INTO lease_schedules (
+          contract_id, asset_id, effective_from, effective_to, frequency, timing,
+          payment_structure, amount_cents, rate_adjustment_clause, tax_adjustment_clause,
+          grace_period_days, late_fee_pct, novated_pre_tax_cents, novated_post_tax_cents,
+          fbt_treatment, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        contract.id,
+        body.assetId ? Number(body.assetId) : null,
+        body.effectiveFrom,
+        body.effectiveTo || null,
+        body.frequency || 'monthly',
+        body.timing || 'advance',
+        body.paymentStructure || 'level',
+        Number(body.amountCents || 0),
+        String(body.rateAdjustmentClause || ''),
+        String(body.taxAdjustmentClause || ''),
+        Number(body.gracePeriodDays ?? 5),
+        Number(body.lateFeePct || 0),
+        Number(body.novatedPreTaxCents || 0),
+        Number(body.novatedPostTaxCents || 0),
+        String(body.fbtTreatment || ''),
+        utcNowIso()
+      );
+    });
+    return getContract(contract.id);
+  }
+
+  function addLossSchedule(contractId, body = {}) {
+    const contract = getContract(contractId);
+    withTransaction(db, () => {
+      db.prepare(`
+        INSERT INTO lease_loss_schedules (
+          contract_id, period_number, effective_date,
+          stipulated_loss_value_cents, termination_value_cents, insurance_offset_cents
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        contract.id,
+        Number(body.periodNumber || 1),
+        body.effectiveDate || utcNowIso().slice(0, 10),
+        Number(body.stipulatedLossValueCents || 0),
+        Number(body.terminationValueCents || 0),
+        Number(body.insuranceOffsetCents || 0)
+      );
+    });
+    return getContract(contract.id);
+  }
+
+  function enqueueOutboxEvent(contract, {
+    eventType,
+    effectiveDate,
+    description = '',
+    payload = {},
+    idempotencyKey = '',
+    requestId = '',
+  }) {
+    const key = String(idempotencyKey || '').trim() || `leasing-${contract.id}-${eventType}-${crypto.randomUUID()}`;
+    const effDate = effectiveDate || utcNowIso().slice(0, 10);
+    const fullPayload = {
+      ...payload,
+      role: contract.role,
+      leaseType: contract.leaseType,
+      contractId: contract.id,
+      contractNumber: contract.contractNumber,
+    };
+    const info = db
+      .prepare(`
+        INSERT INTO outbox_events (
+          idempotency_key, contract_id, event_type, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status,
+          request_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+      `)
+      .run(
+        key,
+        contract.id,
+        eventType,
+        contract.entityId,
+        contract.ledgerId,
+        effDate,
+        contract.contractNumber || `LEASE-${contract.id}`,
+        description || `${contract.title} · ${eventType}`,
+        JSON.stringify(fullPayload),
+        String(requestId || ''),
+        utcNowIso()
+      );
+    return Number(info.lastInsertRowid);
+  }
+
+  function transitionAndEmitEvent(contractId, {
+    nextStatus = null,
+    eventType,
+    effectiveDate,
+    amountCents,
+    debitAccountId = null,
+    creditAccountId = null,
+    description = '',
+    extraPayload = {},
+    idempotencyKey = '',
+    requestId = '',
+  } = {}) {
+    const contract = getContract(contractId);
+    if (!Number.isInteger(Number(amountCents)) || Number(amountCents) <= 0) {
+      throw new LedgerError('Positive amountCents is required to emit a financial event.', 400);
+    }
+    return withTransaction(db, () => {
+      if (nextStatus) {
+        db.prepare('UPDATE lease_contracts SET status = ?, updated_at = ? WHERE id = ?').run(
+          nextStatus,
+          utcNowIso(),
+          contract.id
+        );
+      }
+      const outboxEventId = enqueueOutboxEvent(contract, {
+        eventType,
+        effectiveDate,
+        description,
+        idempotencyKey,
+        requestId,
+        payload: {
+          ...extraPayload,
+          amountCents: Number(amountCents),
+          debitAccountId: debitAccountId ? Number(debitAccountId) : undefined,
+          creditAccountId: creditAccountId ? Number(creditAccountId) : undefined,
+        },
+      });
+      return {
+        contract: getContract(contract.id),
+        outboxEventId,
+      };
+    });
+  }
+
+  function listOutboxEvents({ status = null, limit = 50 } = {}) {
+    const max = Math.min(200, Math.max(1, Number(limit || 50)));
+    const rows = status
+      ? db
+          .prepare(`
+            SELECT id, idempotency_key AS idempotencyKey, contract_id AS contractId,
+                   event_type AS eventType, entity_id AS entityId, ledger_id AS ledgerId,
+                   effective_date AS effectiveDate, external_ref AS externalRef,
+                   description, payload_json AS payloadJson, status, attempts,
+                   next_retry_at AS nextRetryAt, last_error AS lastError,
+                   journal_entry_id AS journalEntryId, request_id AS requestId,
+                   posted_at AS postedAt, created_at AS createdAt
+            FROM outbox_events WHERE status = ? ORDER BY id DESC LIMIT ?
+          `)
+          .all(status, max)
+      : db
+          .prepare(`
+            SELECT id, idempotency_key AS idempotencyKey, contract_id AS contractId,
+                   event_type AS eventType, entity_id AS entityId, ledger_id AS ledgerId,
+                   effective_date AS effectiveDate, external_ref AS externalRef,
+                   description, payload_json AS payloadJson, status, attempts,
+                   next_retry_at AS nextRetryAt, last_error AS lastError,
+                   journal_entry_id AS journalEntryId, request_id AS requestId,
+                   posted_at AS postedAt, created_at AS createdAt
+            FROM outbox_events ORDER BY id DESC LIMIT ?
+          `)
+          .all(max);
+    return rows.map((r) => ({
+      ...r,
+      id: Number(r.id),
+      payload: (() => { try { return JSON.parse(r.payloadJson); } catch { return {}; } })(),
+    }));
+  }
+
+  return {
+    createContract,
+    listContracts,
+    getContract,
+    addAsset,
+    addSchedule,
+    addLossSchedule,
+    transitionAndEmitEvent,
+    listOutboxEvents,
+  };
+}

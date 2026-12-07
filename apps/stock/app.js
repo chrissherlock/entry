@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createInventory } from '../../src/models/operations/inventory.js';
 import { openStockDatabase } from './db.js';
 import { migrateStockFromEntryDb } from './migrate.js';
+import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -61,6 +62,17 @@ export function createStockApp({
   });
 
   router.use('/api/v1', requireAuth, checkAppAccess);
+
+  mountStandardModuleEndpoints(router, {
+    appKey: 'stock',
+    appName: 'Entry.Stock',
+    getContext: getStockContext,
+    getDb: (ctx) => ctx.stockDb,
+    defaults: { defaultCostingMethod: 'weighted_average', defaultCurrency: 'AUD', allowNegativeStock: false },
+    allowedKeys: ['defaultCostingMethod', 'defaultCurrency', 'allowNegativeStock', 'erpBooksBaseUrl'],
+    requireAuth,
+    requirePermission,
+  });
 
   router.get('/api/v1/status', (req, res) => {
     const ctx = getStockContext(req);
