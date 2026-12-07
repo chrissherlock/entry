@@ -1120,6 +1120,112 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return target;
   }
 
+  function updateCatalogAdmin(
+    targetId,
+    { username, displayName, password, isDisabled } = {},
+    actingUserId,
+    actorUsername = 'admin',
+    currentRawToken = ''
+  ) {
+    const id = Number(targetId);
+    const existing = catalogDb
+      .prepare(
+        `SELECT id, username, display_name AS displayName, is_disabled AS isDisabled
+         FROM catalog_users WHERE id = ?`
+      )
+      .get(id);
+    if (!existing) throw new LedgerError('Catalog Administrator not found.', 404);
+
+    let nextUsername = existing.username;
+    if (username !== undefined) {
+      const cleanUsername = typeof username === 'string' ? username.trim() : '';
+      if (cleanUsername.length < 3 || cleanUsername.length > 80 || /\s/.test(cleanUsername)) {
+        throw new LedgerError('Username must be 3–80 characters with no spaces.', 400);
+      }
+      nextUsername = cleanUsername;
+    }
+
+    let nextDisplay = existing.displayName;
+    if (displayName !== undefined) {
+      nextDisplay = String(displayName || '').trim().slice(0, 120) || nextUsername;
+    }
+
+    let passwordChanged = false;
+    let nextPasswordHash = null;
+    if (password !== undefined && password !== '') {
+      if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+        throw new LedgerError('Password must be 8–128 characters long.', 400);
+      }
+      nextPasswordHash = hashPassword(password);
+      passwordChanged = true;
+    }
+
+    let nextDisabled = Boolean(existing.isDisabled);
+    if (isDisabled !== undefined) {
+      nextDisabled = Boolean(isDisabled);
+      if (id === Number(actingUserId) && nextDisabled) {
+        throw new LedgerError('You cannot disable your own Catalog Administrator account.', 400);
+      }
+      if (nextDisabled) {
+        const otherActive = Number(
+          catalogDb
+            .prepare('SELECT COUNT(*) AS count FROM catalog_users WHERE is_disabled = 0 AND id != ?')
+            .get(id).count
+        );
+        if (otherActive === 0) {
+          throw new LedgerError('At least one active Catalog Administrator is required.', 400);
+        }
+      }
+    }
+
+    try {
+      if (passwordChanged) {
+        catalogDb
+          .prepare(
+            `UPDATE catalog_users
+             SET username = ?, display_name = ?, password_hash = ?, has_default_password = 0, is_disabled = ?
+             WHERE id = ?`
+          )
+          .run(nextUsername, nextDisplay, nextPasswordHash, nextDisabled ? 1 : 0, id);
+      } else {
+        catalogDb
+          .prepare(
+            `UPDATE catalog_users
+             SET username = ?, display_name = ?, is_disabled = ?
+             WHERE id = ?`
+          )
+          .run(nextUsername, nextDisplay, nextDisabled ? 1 : 0, id);
+      }
+    } catch (err) {
+      if (String(err?.message).includes('UNIQUE constraint failed')) {
+        throw new LedgerError('That Catalog Administrator username already exists.', 409);
+      }
+      throw err;
+    }
+
+    if (nextDisabled) {
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE user_id = ?').run(id);
+    } else if (passwordChanged) {
+      if (id === Number(actingUserId) && currentRawToken) {
+        catalogDb
+          .prepare('DELETE FROM catalog_sessions WHERE user_id = ? AND token_hash != ?')
+          .run(id, hashToken(currentRawToken));
+      } else {
+        catalogDb.prepare('DELETE FROM catalog_sessions WHERE user_id = ?').run(id);
+      }
+    }
+
+    const updated = listCatalogAdmins().find((u) => u.id === id);
+    const changes = {};
+    if (existing.username !== updated.username) changes.username = { from: existing.username, to: updated.username };
+    if (existing.displayName !== updated.displayName) changes.displayName = { from: existing.displayName, to: updated.displayName };
+    if (Boolean(existing.isDisabled) !== updated.isDisabled) changes.isDisabled = { from: Boolean(existing.isDisabled), to: updated.isDisabled };
+    if (passwordChanged) changes.passwordChanged = true;
+
+    recordCatalogAudit(actorUsername, 'catalog.admin_update', updated.username, updated.displayName, changes);
+    return updated;
+  }
+
   function changeCatalogAdminPassword(userId, { currentPassword, newPassword } = {}, currentRawToken = '') {
     if (typeof currentPassword !== 'string' || !currentPassword) {
       throw new LedgerError('Current password is required.', 400);
@@ -3647,6 +3753,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     logoutCatalogAdmin,
     listCatalogAdmins,
     createCatalogAdmin,
+    updateCatalogAdmin,
     setCatalogAdminDisabled,
     changeCatalogAdminPassword,
     listSystems,

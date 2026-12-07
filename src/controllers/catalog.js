@@ -386,14 +386,28 @@ export function createCatalogRouter(deps) {
   });
 
   router.patch('/catalog/admins/:id', requireCatalogAuth, (req, res) => {
-    const admin = catalog.setCatalogAdminDisabled(
-      req.params.id,
-      Boolean(req.body?.isDisabled),
-      req.catalogUser.id,
-      req.catalogUser.username
-    );
+    const body = req.body ?? {};
+    const hasProfileUpdates =
+      body.username !== undefined ||
+      body.displayName !== undefined ||
+      (body.password !== undefined && body.password !== '');
+    const admin = hasProfileUpdates
+      ? catalog.updateCatalogAdmin(
+          req.params.id,
+          body,
+          req.catalogUser.id,
+          req.catalogUser.username,
+          req.rawSessionToken
+        )
+      : catalog.setCatalogAdminDisabled(
+          req.params.id,
+          Boolean(body.isDisabled),
+          req.catalogUser.id,
+          req.catalogUser.username
+        );
     res.json({
       admin,
+      ...(Number(admin.id) === Number(req.catalogUser.id) ? { user: admin } : {}),
       admins: catalog.listCatalogAdmins(),
       auditLogs: catalog.listCatalogAuditLogs(50),
     });

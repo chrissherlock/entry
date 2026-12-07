@@ -255,6 +255,38 @@ test('Entry.ERP Foundational Architecture: erp_guid, erp_modules, per-ERP erp.db
     const provStock = provBody.modules.find((m) => m.moduleType === 'stock');
     assert.equal(provStock.provisioned, true);
     assert.equal(provStock.status, 'active');
+
+    // 9. Verify modifying the default Catalog Administrator (username, displayName, password)
+    const adminsRes = await fetch(`${base}/api/v1/catalog/admins`, { headers: { Cookie: catCookie } });
+    assert.equal(adminsRes.status, 200);
+    const defaultCatAdmin = (await adminsRes.json()).admins.find((a) => a.username === 'sysadmin');
+    assert.ok(defaultCatAdmin, 'Expected default catalog admin');
+
+    const editCatAdminRes = await fetch(`${base}/api/v1/catalog/admins/${defaultCatAdmin.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: catCookie },
+      body: JSON.stringify({
+        username: 'chris.catalog',
+        displayName: 'Chris Sherlock (Catalog)',
+        password: 'NewCatalogPassword456!',
+      }),
+    });
+    assert.equal(editCatAdminRes.status, 200);
+    const editCatBody = await editCatAdminRes.json();
+    assert.equal(editCatBody.admin.username, 'chris.catalog');
+    assert.equal(editCatBody.admin.displayName, 'Chris Sherlock (Catalog)');
+
+    // Verify new credentials work for Catalog Admin login
+    const reloginRes = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'catalog',
+        username: 'chris.catalog',
+        password: 'NewCatalogPassword456!',
+      }),
+    });
+    assert.equal(reloginRes.status, 200);
   } finally {
     server.close();
     app.erpApps?.leaseApp?.closeAll?.();

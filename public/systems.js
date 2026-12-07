@@ -378,7 +378,12 @@ function renderAdminsTable() {
           </td>
           <td>${statusBadge}</td>
           <td class="code">${escapeHtml(formatDateTimeInZone(a.createdAt, catalogSettings))}</td>
-          <td class="num">${toggleBtn}</td>
+          <td class="num">
+            <div class="row-actions" style="justify-content: flex-end;">
+              <button type="button" class="btn btn-ghost btn-sm" data-edit-admin="${a.id}">Edit</button>
+              ${toggleBtn}
+            </div>
+          </td>
         </tr>
       `;
     })
@@ -651,6 +656,14 @@ els.createAdminForm?.addEventListener('submit', async (e) => {
 });
 
 els.adminsTbody?.addEventListener('click', async (e) => {
+  const editBtn = e.target.closest('button[data-edit-admin]');
+  if (editBtn) {
+    const id = Number(editBtn.dataset.editAdmin);
+    const target = allAdmins.find((a) => Number(a.id) === id);
+    if (target) openEditCatalogAdminModal(target);
+    return;
+  }
+
   const btn = e.target.closest('button[data-toggle-admin]');
   if (!btn) return;
   const id = Number(btn.dataset.toggleAdmin);
@@ -2171,6 +2184,56 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     for (const menu of document.querySelectorAll('details.sys-manage-menu[open]')) {
       menu.removeAttribute('open');
+    }
+  }
+});
+
+const editCatalogAdminDialog = document.getElementById('cat-edit-admin-dialog');
+const editCatalogAdminForm = document.getElementById('cat-edit-admin-form');
+
+function openEditCatalogAdminModal(admin) {
+  if (!editCatalogAdminDialog || !admin) return;
+  document.getElementById('cat-edit-admin-id').value = String(admin.id);
+  document.getElementById('cat-edit-admin-username').value = admin.username || '';
+  document.getElementById('cat-edit-admin-display').value = admin.displayName || '';
+  document.getElementById('cat-edit-admin-password').value = '';
+  const fb = document.getElementById('cat-edit-admin-feedback');
+  if (fb) {
+    fb.className = 'hidden';
+    fb.textContent = '';
+  }
+  editCatalogAdminDialog.showModal();
+}
+
+document.getElementById('cat-edit-admin-close-x')?.addEventListener('click', () => editCatalogAdminDialog?.close());
+document.getElementById('cat-edit-admin-cancel')?.addEventListener('click', () => editCatalogAdminDialog?.close());
+
+editCatalogAdminForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = Number(document.getElementById('cat-edit-admin-id').value);
+  const username = document.getElementById('cat-edit-admin-username').value.trim();
+  const displayName = document.getElementById('cat-edit-admin-display').value.trim();
+  const password = document.getElementById('cat-edit-admin-password').value;
+  const fb = document.getElementById('cat-edit-admin-feedback');
+  const payload = { username, displayName };
+  if (password) payload.password = password;
+  try {
+    const data = await api(`/api/v1/catalog/admins/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    allAdmins = data.admins || allAdmins;
+    if (data.user && Number(data.user.id) === Number(catalogUser?.id)) {
+      catalogUser = data.user;
+      if (els.userName) els.userName.textContent = catalogUser.displayName || catalogUser.username;
+    }
+    renderAdminsTable();
+    editCatalogAdminDialog?.close();
+    showFeedback(`Updated Catalog Administrator "${data.admin?.username || username}".`, 'ok');
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'toast toast-err';
     }
   }
 });
