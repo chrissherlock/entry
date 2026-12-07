@@ -70,6 +70,12 @@ import {
   ERP_MODULE_TYPES,
   openErpDatabase,
 } from '../erp/erp-db.js';
+import { runMigrations, getSchemaVersion } from '../shared/migrations.js';
+import {
+  APP_VERSION,
+  ARCHIVE_FORMAT_VERSION,
+  MODULE_MANIFESTS,
+} from '../shared/compatibility.js';
 import { openLeaseDatabase } from '../../../apps/leases/db.js';
 import { openLoanDatabase } from '../../../apps/loans/db.js';
 import { openStockDatabase } from '../../../apps/stock/db.js';
@@ -628,6 +634,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     .all()) {
     ensureSystemErpRegistration(row);
   }
+
+  runMigrations(catalogDb, {
+    dbName: 'catalog',
+    dbPath: catalogDbPath,
+    appVersion: APP_VERSION,
+    minSupported: 1,
+    migrations: [{ version: 1, name: 'baseline_catalog_schema', up: () => {} }],
+  });
 
   // Ensure default catalog settings row exists
   catalogDb
@@ -3472,11 +3486,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const attachmentEntries = collectDirectoryEntries(attachmentsDir, 'attachments');
 
       const manifest = {
-        format: 'entry-system-backup-v1',
+        format: 'entry-system-backup-v2',
+        archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
+        appVersion: APP_VERSION,
+        erpGuid: sys.erpGuid || '',
         exportedAt: utcNowIso(),
+        databases: {
+          books: { schemaVersion: getSchemaVersion(ctx.db) || MODULE_MANIFESTS.books.dbSchemaVersion },
+          erp: { schemaVersion: ctx.erpStore?.db ? getSchemaVersion(ctx.erpStore.db) : MODULE_MANIFESTS.erp.dbSchemaVersion },
+        },
         system: {
           slug: sys.slug,
           name: sys.name,
+          erpGuid: sys.erpGuid || '',
           dbFilename: sys.dbFilename,
           currency: sys.currency,
           accountingMethod: sys.accountingMethod,
@@ -3530,7 +3552,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('The .db file inside the backup is not a valid SQLite 3 database.', 400);
     }
 
-    // Optional manifest.json
+    // Optional manifest.json + compatibility version guard
     let manifest = null;
     const manifestBytes = entries.get('manifest.json');
     if (manifestBytes) {
@@ -3538,6 +3560,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         manifest = JSON.parse(manifestBytes.toString('utf8'));
       } catch {
         manifest = null;
+      }
+    }
+    if (manifest && typeof manifest === 'object') {
+      if (
+        manifest.archiveFormatVersion !== undefined &&
+        Number(manifest.archiveFormatVersion) > ARCHIVE_FORMAT_VERSION
+      ) {
+        throw new LedgerError(
+          `This backup was created by a newer version of Entry.ERP (archiveFormatVersion ${manifest.archiveFormatVersion}, max supported ${ARCHIVE_FORMAT_VERSION}). Upgrade Entry.ERP before restoring.`,
+          409
+        );
+      }
+      if (manifest.databases && typeof manifest.databases === 'object') {
+        for (const [dbKey, meta] of Object.entries(manifest.databases)) {
+          const maxSupported = MODULE_MANIFESTS[dbKey]?.dbSchemaVersion;
+          if (maxSupported && Number(meta?.schemaVersion || 0) > maxSupported) {
+            throw new LedgerError(
+              `This backup was created by a newer version of Entry.ERP (${dbKey} schema v${meta.schemaVersion} > supported v${maxSupported}). Upgrade Entry.ERP before restoring.`,
+              409
+            );
+          }
+        }
       }
     }
 

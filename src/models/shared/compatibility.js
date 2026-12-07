@@ -1,0 +1,167 @@
+/**
+ * Module Manifests, Semver Contract Matching, and Platform Compatibility Matrix
+ * (Multi-Database Versioning & Compatibility Matrix Plan).
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkgPath = path.resolve(__dirname, '..', '..', '..', 'package.json');
+
+export const APP_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return pkg.version || '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+})();
+
+export const ARCHIVE_FORMAT_VERSION = 2;
+export const CHANGE_PACKAGE_FORMAT_VERSION = 1;
+export const SUPPORTED_LEDGER_EVENT_VERSIONS = Object.freeze([1]);
+
+export const MODULE_MANIFESTS = Object.freeze({
+  catalog: Object.freeze({
+    moduleType: 'catalog',
+    displayName: 'Catalog Admin',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'catalog-api': '1.0' },
+    requires: {},
+  }),
+  erp: Object.freeze({
+    moduleType: 'erp',
+    displayName: 'Entry.ERP Control Plane',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'erp-identity': '1.0', 'erp-grants': '1.0' },
+    requires: {},
+  }),
+  books: Object.freeze({
+    moduleType: 'books',
+    displayName: 'Entry.Books',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'books-api': '1.0', 'ledger-events': '1.0' },
+    requires: { 'erp-identity': '^1.0' },
+  }),
+  leases: Object.freeze({
+    moduleType: 'leases',
+    displayName: 'Entry.Lease',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'leases-api': '1.0' },
+    requires: { 'erp-identity': '^1.0', 'books-api': '^1.0', 'ledger-events': '^1.0' },
+  }),
+  loans: Object.freeze({
+    moduleType: 'loans',
+    displayName: 'Entry.Loan',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'loans-api': '1.0' },
+    requires: { 'erp-identity': '^1.0', 'books-api': '^1.0' },
+  }),
+  stock: Object.freeze({
+    moduleType: 'stock',
+    displayName: 'Entry.Stock',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'stock-api': '1.0' },
+    requires: { 'erp-identity': '^1.0', 'books-api': '^1.0', 'ledger-events': '^1.0' },
+  }),
+  payroll: Object.freeze({
+    moduleType: 'payroll',
+    displayName: 'Entry.Pay',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'payroll-api': '1.0' },
+    requires: { 'erp-identity': '^1.0', 'books-api': '^1.0', 'ledger-events': '^1.0' },
+  }),
+});
+
+function parseVersionTuple(v) {
+  const parts = String(v || '0.0.0')
+    .replace(/^[^\d]*/, '')
+    .split('.')
+    .map((n) => Number.parseInt(n, 10) || 0);
+  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+}
+
+export function satisfiesSemverRange(version, range) {
+  const cleanRange = String(range || '').trim();
+  if (!cleanRange || cleanRange === '*') return true;
+  const [vMaj, vMin, vPat] = parseVersionTuple(version);
+  if (cleanRange.startsWith('^')) {
+    const [rMaj, rMin, rPat] = parseVersionTuple(cleanRange.slice(1));
+    if (vMaj !== rMaj) return false;
+    if (vMin !== rMin) return vMin > rMin;
+    return vPat >= rPat;
+  }
+  if (cleanRange.startsWith('>=')) {
+    const [rMaj, rMin, rPat] = parseVersionTuple(cleanRange.slice(2));
+    if (vMaj !== rMaj) return vMaj > rMaj;
+    if (vMin !== rMin) return vMin > rMin;
+    return vPat >= rPat;
+  }
+  const [rMaj, rMin, rPat] = parseVersionTuple(cleanRange);
+  return vMaj === rMaj && vMin === rMin && vPat === rPat;
+}
+
+export function evaluateCompatibilityMatrix(manifests = Object.values(MODULE_MANIFESTS)) {
+  const providedContracts = new Map();
+  for (const m of manifests) {
+    for (const [contract, ver] of Object.entries(m.provides || {})) {
+      providedContracts.set(contract, { version: ver, provider: m.moduleType });
+    }
+  }
+
+  const checks = [];
+  let compatible = true;
+
+  for (const m of manifests) {
+    const reqEntries = Object.entries(m.requires || {});
+    const moduleIssues = [];
+    for (const [contract, requiredRange] of reqEntries) {
+      const prov = providedContracts.get(contract);
+      if (!prov) {
+        moduleIssues.push(`Missing required contract "${contract}" (${requiredRange})`);
+      } else if (!satisfiesSemverRange(prov.version, requiredRange)) {
+        moduleIssues.push(
+          `Contract "${contract}" v${prov.version} does not satisfy ${requiredRange}`
+        );
+      }
+    }
+    const ok = moduleIssues.length === 0;
+    if (!ok) compatible = false;
+    checks.push({
+      moduleType: m.moduleType,
+      displayName: m.displayName,
+      moduleVersion: m.moduleVersion,
+      dbSchemaVersion: m.dbSchemaVersion,
+      minSupportedDbSchemaVersion: m.minSupportedDbSchemaVersion,
+      provides: m.provides || {},
+      requires: m.requires || {},
+      status: ok ? 'compatible' : 'incompatible',
+      issues: moduleIssues,
+    });
+  }
+
+  return {
+    compatible,
+    appVersion: APP_VERSION,
+    archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
+    changePackageFormatVersion: CHANGE_PACKAGE_FORMAT_VERSION,
+    supportedLedgerEventVersions: [...SUPPORTED_LEDGER_EVENT_VERSIONS],
+    checks,
+  };
+}

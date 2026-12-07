@@ -12,6 +12,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
+import { runMigrations } from '../shared/migrations.js';
+import { APP_VERSION } from '../shared/compatibility.js';
 
 export const ERP_MODULE_TYPES = ['books', 'leases', 'loans', 'stock', 'payroll'];
 export const ERP_MODULE_LABELS = {
@@ -94,6 +96,14 @@ export function openErpDatabase(erpDbPath) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+
+  runMigrations(db, {
+    dbName: 'erp',
+    dbPath: erpDbPath,
+    appVersion: APP_VERSION,
+    minSupported: 1,
+    migrations: [{ version: 1, name: 'baseline_erp_schema', up: () => {} }],
+  });
 
   return db;
 }

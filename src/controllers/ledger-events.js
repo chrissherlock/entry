@@ -4,6 +4,7 @@
 
 import { Router } from 'express';
 import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
+import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
 
 export function createLedgerEventsRouter({
   resolveDb,
@@ -35,6 +36,13 @@ export function createLedgerEventsRouter({
     const db = resolveDb(req);
     const svc = createLedgerEventsService(db, ledger);
     const body = req.body ?? {};
+    const eventVersion = body.eventVersion !== undefined ? Number(body.eventVersion) : 1;
+    if (!SUPPORTED_LEDGER_EVENT_VERSIONS.includes(eventVersion)) {
+      return res.status(400).json({
+        error: `Unsupported ledger eventVersion "${body.eventVersion}". Supported versions: ${SUPPORTED_LEDGER_EVENT_VERSIONS.join(', ')}.`,
+        code: 'UNSUPPORTED_EVENT_VERSION',
+      });
+    }
     const idempotencyKey =
       req.headers['idempotency-key'] || body.idempotencyKey || '';
     const entityId =

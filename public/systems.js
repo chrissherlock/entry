@@ -2125,6 +2125,32 @@ async function loadCatalogDiagnostics(reqId = '') {
         .map((m) => `<article class="stat-card"><strong>${escapeHtml(m.name)}</strong><div style="margin-top:6px;"><span class="badge badge-income">${escapeHtml(m.status)}</span></div></article>`)
         .join('');
     }
+    const compatBadge = document.getElementById('cat-compat-badge');
+    const compatTbody = document.getElementById('cat-compat-tbody');
+    if (data.compatibility && compatTbody) {
+      if (compatBadge) {
+        compatBadge.textContent = data.compatibility.compatible
+          ? `All Compatible (App v${data.compatibility.appVersion})`
+          : 'Compatibility Issue Detected';
+        compatBadge.className = `badge ${data.compatibility.compatible ? 'badge-income' : 'badge-expense'}`;
+      }
+      const fmtMap = (obj) =>
+        Object.entries(obj || {})
+          .map(([k, v]) => `${k}@${v}`)
+          .join(', ') || '—';
+      compatTbody.innerHTML = (data.compatibility.checks || [])
+        .map(
+          (c) => `<tr>
+            <td><strong>${escapeHtml(c.displayName)}</strong></td>
+            <td class="code">v${escapeHtml(c.moduleVersion)}</td>
+            <td class="code">v${escapeHtml(c.dbSchemaVersion)} (min v${escapeHtml(c.minSupportedDbSchemaVersion)})</td>
+            <td class="code" style="font-size:12px;">${escapeHtml(fmtMap(c.provides))}</td>
+            <td class="code" style="font-size:12px;">${escapeHtml(fmtMap(c.requires))}</td>
+            <td><span class="badge ${c.status === 'compatible' ? 'badge-income' : 'badge-expense'}">${escapeHtml(c.status)}</span></td>
+          </tr>`
+        )
+        .join('');
+    }
     const tbody = document.getElementById('cat-diag-errors-tbody');
     if (tbody) {
       const errs = data.recentErrors || [];

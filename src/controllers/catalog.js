@@ -4,6 +4,7 @@
  */
 
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
+import { evaluateCompatibilityMatrix } from '../models/shared/compatibility.js';
 import {
   doesSystemMatchTutorial,
   getTutorialSystemSpec,
@@ -109,6 +110,7 @@ export function createCatalogRouter(deps) {
         errorLog: '~/Library/Logs/entry.err.log',
         outputLog: '~/Library/Logs/entry.out.log',
       },
+      compatibility: evaluateCompatibilityMatrix(),
       modules: [
         { key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' },
         { key: 'leases', name: 'Entry.Lease', healthPath: '/leases/health', status: 'ok' },

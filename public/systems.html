@@ -436,6 +436,30 @@
 
             <div id="cat-diag-modules-grid" class="summary-grid" style="margin-bottom: 14px;"></div>
 
+            <div style="margin-bottom: 16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                <h3 style="margin:0;font-size:15px;">Version &amp; Compatibility Matrix</h3>
+                <span id="cat-compat-badge" class="badge badge-income">Compatible</span>
+              </div>
+              <div class="table-wrap">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Module</th>
+                      <th>Version</th>
+                      <th>DB Schema</th>
+                      <th>Provides</th>
+                      <th>Requires</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cat-compat-tbody">
+                    <tr><td colspan="6" class="muted">Loading compatibility matrix&hellip;</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="system-access-box" style="margin-bottom: 14px; display: grid; gap: 10px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
                 <span><strong>Error Log:</strong> <code id="cat-diag-err-path">~/Library/Logs/entry.err.log</code></span>
