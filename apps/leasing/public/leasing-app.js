@@ -10,7 +10,6 @@ mountErpNav({
 
 const feedbackEl = document.getElementById('lsg-feedback');
 const contractsTbody = document.getElementById('lsg-contracts-tbody');
-const outboxTbody = document.getElementById('lsg-outbox-tbody');
 const contractForm = document.getElementById('lsg-contract-form');
 
 function esc(v) {
@@ -27,10 +26,7 @@ function showMsg(msg, isErr = false) {
 
 async function loadAll() {
   try {
-    const [cRes, oRes] = await Promise.all([
-      fetch('/leasing/api/v1/contracts', { credentials: 'same-origin' }),
-      fetch('/leasing/api/v1/outbox', { credentials: 'same-origin' }),
-    ]);
+    const cRes = await fetch('/leasing/api/v1/contracts', { credentials: 'same-origin' });
     if (cRes.status === 401) {
       window.location.replace('/');
       return;
@@ -41,9 +37,7 @@ async function loadAll() {
       return;
     }
     const cData = await cRes.json();
-    const oData = await oRes.json();
     const contracts = cData.contracts || [];
-    const outbox = oData.events || [];
 
     contractsTbody.innerHTML = contracts.length
       ? contracts
@@ -62,21 +56,6 @@ async function loadAll() {
           )
           .join('')
       : '<tr><td colspan="7" class="muted">No lease contracts yet. Click <strong>+ New Contract</strong> to create one.</td></tr>';
-
-    outboxTbody.innerHTML = outbox.length
-      ? outbox
-          .map(
-            (e) => `<tr>
-            <td><code>${esc(e.eventType)}</code></td>
-            <td>${esc(e.effectiveDate)}</td>
-            <td>${esc(e.externalRef)}</td>
-            <td><span class="badge ${e.status === 'posted' ? 'badge-income' : e.status === 'failed' ? 'badge-expense' : 'badge-liability'}">${esc(e.status)}</span></td>
-            <td>${e.journalEntryId ? `<a href="/#journal">Entry #${esc(e.journalEntryId)}</a>` : '—'}</td>
-            <td class="muted">${esc(e.lastError)}</td>
-          </tr>`
-          )
-          .join('')
-      : '<tr><td colspan="6" class="muted">No outbox events queued yet.</td></tr>';
   } catch (err) {
     showMsg(err.message, true);
   }
@@ -129,25 +108,13 @@ contractsTbody?.addEventListener('click', async (e) => {
       }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || data.error || 'Failed to enqueue event');
-    showMsg(`Queued ${btn.dataset.eventType} in local outbox (#${data.outboxEventId}).`);
-    await loadAll();
-  } catch (err) {
-    showMsg(err.message, true);
-  }
-});
-
-document.getElementById('lsg-dispatch-btn')?.addEventListener('click', async () => {
-  try {
-    const res = await fetch('/leasing/api/v1/outbox/dispatch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ erpBooksBaseUrl: window.location.origin }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || data.error || 'Dispatch failed');
-    showMsg(`Dispatched ${data.processed} event(s): ${data.posted} posted, ${data.failed} failed.`);
+    if (!res.ok) throw new Error(data.error?.message || data.error || 'Failed to record lease event');
+    const postedCount = Number(data.dispatch?.posted || 0);
+    showMsg(
+      postedCount > 0
+        ? 'Rent recorded and automatically posted to Entry.Books.'
+        : 'Rent recorded — syncing automatically to Entry.Books.'
+    );
     await loadAll();
   } catch (err) {
     showMsg(err.message, true);

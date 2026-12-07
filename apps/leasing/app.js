@@ -30,7 +30,7 @@ const DEFAULT_LEASING_CONFIG = {
   defaultEntityId: 'default',
   defaultLedgerId: 1,
   defaultRole: 'LESSEE',
-  autoDispatchOutbox: false,
+  autoDispatchOutbox: true,
 };
 
 const ALLOWED_CONFIG_KEYS = [
@@ -179,32 +179,54 @@ export function createLeasingRouter({
     res.status(201).json({ contract });
   });
 
-  router.post('/api/v1/contracts/:id/events', (req, res) => {
-    const ctx = getLeasingContext(req);
-    const body = req.body ?? {};
-    const statusMap = {
-      'lease.accepted': 'accepted',
-      'lease.commenced': 'active',
-      'lease.modified': 'modified',
-      'lease.rate_adjusted': 'modified',
-      'lease.casualty_settled': 'casualty_settled',
-      'lease.terminated_early': 'terminated_early',
-      'lease.expired': 'expired',
-      'lease.asset_disposed': 'expired',
-    };
-    const result = ctx.service.transitionAndEmitEvent(req.params.id, {
-      nextStatus: statusMap[body.eventType] || null,
-      eventType: body.eventType,
-      effectiveDate: body.effectiveDate,
-      amountCents: body.amountCents,
-      debitAccountId: body.debitAccountId,
-      creditAccountId: body.creditAccountId,
-      description: body.description,
-      extraPayload: body.payload || {},
-      idempotencyKey: req.headers['idempotency-key'] || body.idempotencyKey || '',
-      requestId: req.requestId,
-    });
-    res.status(201).json(result);
+  router.post('/api/v1/contracts/:id/events', async (req, res, next) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const body = req.body ?? {};
+      const statusMap = {
+        'lease.accepted': 'accepted',
+        'lease.commenced': 'active',
+        'lease.modified': 'modified',
+        'lease.rate_adjusted': 'modified',
+        'lease.casualty_settled': 'casualty_settled',
+        'lease.terminated_early': 'terminated_early',
+        'lease.expired': 'expired',
+        'lease.asset_disposed': 'expired',
+      };
+      const result = ctx.service.transitionAndEmitEvent(req.params.id, {
+        nextStatus: statusMap[body.eventType] || null,
+        eventType: body.eventType,
+        effectiveDate: body.effectiveDate,
+        amountCents: body.amountCents,
+        debitAccountId: body.debitAccountId,
+        creditAccountId: body.creditAccountId,
+        description: body.description,
+        extraPayload: body.payload || {},
+        idempotencyKey: req.headers['idempotency-key'] || body.idempotencyKey || '',
+        requestId: req.requestId,
+      });
+
+      const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
+      let dispatch = null;
+      if (localCfg.autoDispatchOutbox !== false && body.autoDispatch !== false && (req.headers.cookie || req.headers.authorization || localCfg.apiToken)) {
+        try {
+          const erpBooksBaseUrl =
+            body.erpBooksBaseUrl ||
+            (req.get('host') ? `${req.protocol}://${req.get('host')}` : localCfg.erpBooksBaseUrl);
+          const authHeaders = {};
+          if (localCfg.apiToken) authHeaders.Authorization = `Bearer ${localCfg.apiToken}`;
+          else if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+          else if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+          dispatch = await dispatchLeasingOutbox(ctx.leasingDb, { erpBooksBaseUrl, authHeaders });
+        } catch {
+          // Non-fatal: event remains safely queued in outbox_events for automatic retry
+        }
+      }
+
+      res.status(201).json({ ...result, dispatch });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/api/v1/outbox', (req, res) => {

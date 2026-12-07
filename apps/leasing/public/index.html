@@ -28,7 +28,6 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="lsg-new-contract-btn" class="btn btn-primary btn-sm">+ New Contract</button>
-            <button type="button" id="lsg-dispatch-btn" class="btn btn-ghost btn-sm">Post Pending Events to Entry.Books</button>
           </div>
         </div>
 
@@ -83,37 +82,11 @@
                 <th>Counterparty</th>
                 <th>Status</th>
                 <th>Term</th>
-                <th>Emit Financial Event</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="lsg-contracts-tbody">
               <tr><td colspan="7" class="muted">Loading lease contracts…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2>Financial Outbox Queue</h2>
-            <p class="muted">Structured lease events queued for idempotent posting into Entry.Books.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>Event</th>
-                <th>Date</th>
-                <th>Reference</th>
-                <th>Status</th>
-                <th>Entry.Books Journal</th>
-                <th>Error</th>
-              </tr>
-            </thead>
-            <tbody id="lsg-outbox-tbody">
-              <tr><td colspan="6" class="muted">Loading outbox…</td></tr>
             </tbody>
           </table>
         </div>
