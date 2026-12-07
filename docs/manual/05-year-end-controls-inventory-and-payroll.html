@@ -36,6 +36,7 @@
             <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link active" aria-current="page">5. Year-End, Teams, Inventory &amp; Payroll</a>
             <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
             <a href="07-catalog-and-system-administration.html" class="manual-nav-link">7. Catalog &amp; System Administration</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link">8. Entry.ERP Suite &amp; Standalone Apps</a>
             <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Interactive Tutorials &amp; DSL</a>
           </nav>
         </aside>
@@ -177,7 +178,7 @@
 
 <h3 id="5-3-1-perpetual-inventory-cogs-inventory-cogs-tab">5.3.1 Perpetual Inventory &amp; COGS (<code>Inventory &amp; COGS</code> Tab)</h3>
 
-<p>In fast food, you buy stock in bulk (boxes of frozen patties, cartons of cups) and use it up as you sell burgers.</p>
+<p><em>(Open <strong>Entry.Stock</strong> from <strong>&#8862; Entry.ERP</strong> or visit <code>/stock</code>.)</em> In fast food, you buy stock in bulk (boxes of frozen patties, cartons of cups) and use it up as you sell burgers.</p>
 
 <ul>
   <li><strong>Purchase (<code>+ Stock</code>):</strong> Buying 100 patties at <code>AUD 2.00</code> each does <strong>not</strong> immediately hit Expenses — value flows into an <strong>Asset</strong> (<code>Dr Merchandise Inventory AUD 200 / Cr Checking AUD 200</code>).</li>
@@ -186,9 +187,9 @@
   <li><strong>Physical Count (<code>Count</code>):</strong> At month-end you count the fridge and find 2 fewer boxes than the computer says (spoilage or waste). Enter the actual counted quantity — Entry automatically posts an adjusting entry (<code>Dr Inventory Shrinkage / Cr Inventory</code>) so your books match reality!</li>
 </ul>
 
-<h3 id="5-3-2-payroll-register-csv-import-payroll-register-tab">5.3.2 Payroll Register &amp; CSV Import (<code>Payroll Register</code> Tab)</h3>
+<h3 id="5-3-2-payroll-register-csv-import-payroll-register-tab">5.3.2 Payroll Register &amp; CSV Import (<code>Entry.Pay</code> at <code>/payroll</code>)</h3>
 
-<p><em>(Requires the <strong><code>payroll.manage</code></strong> permission — available to <code>owner</code>, <code>controller</code>, and <code>admin</code>.)</em></p>
+<p><em>(Open <strong>Entry.Pay</strong> from <strong>&#8862; Entry.ERP</strong> or visit <code>/payroll</code>. Requires the <strong><code>payroll.manage</code></strong> permission and <strong>Entry.Pay</strong> app access.)</em></p>
 
 <p>When you hire a friend for a busy weekend shift, payroll is more than just net cash paid into their bank account:</p>
 
@@ -336,7 +337,7 @@ AUD 57.50</div>
 
 <h2 id="5-5-home-loan-and-offset-daily-interest-audit">5.5 Home Loan &amp; Offset Daily Interest Audit</h2>
 
-<p>Most mortgage lenders only print a single lump-sum monthly interest charge on your bank statement — making it difficult to verify whether daily interest accruals actually reflected every repayment, redraw, offset deposit, mid-month rate change, or leap-year day-count rule. Entry's <strong>Loan &amp; Offset Audit</strong> workbench (under <strong>Operations &rarr; Loan &amp; Offset Audit</strong>) provides a <strong>non-destructive shadow calculation and statement reconciliation layer</strong> built directly on top of your authoritative General Ledger.</p>
+<p>Most mortgage lenders only print a single lump-sum monthly interest charge on your bank statement — making it difficult to verify whether daily interest accruals actually reflected every repayment, redraw, offset deposit, mid-month rate change, or leap-year day-count rule. Open <strong>Entry.Loan (<code>/loans</code>)</strong> from <strong>&#8862; Entry.ERP</strong> for a <strong>non-destructive shadow calculation and statement reconciliation layer</strong> built directly on top of your authoritative Entry.Books General Ledger.</p>
 
 <div class="callout callout-note">
   <strong>Read-Only Against Your Ledger:</strong> Shadow schedules reconstruct daily balances from your posted journal entries on the linked loan and offset accounts, and <strong>never mutate or overwrite</strong> historical ledger transactions.
@@ -345,7 +346,7 @@ AUD 57.50</div>
 <h3 id="5-5-1-configuring-a-loan-facility">5.5.1 Configuring a Loan Facility, Rate History &amp; Offset Links</h3>
 
 <ol>
-  <li>Open <strong>Operations &rarr; Loan &amp; Offset Audit</strong> and click <strong>+ New Loan Facility</strong>.</li>
+  <li>Open <strong>Entry.Loan (<code>/loans</code>)</strong> and click <strong>+ New Loan Facility</strong>.</li>
   <li>Link your General Ledger accounts:
     <ul>
       <li><strong>Loan Liability Account:</strong> e.g. <code>2200 Home Loan</code> (credit-normal principal balance).</li>
@@ -388,9 +389,7 @@ AUD 57.50</div>
 
 <h2 id="5-6-salary-packaged-novated-leases-and-tax-savings">5.6 Salary-Packaged Novated Leases &amp; Tax Savings</h2>
 
-<p>The <strong>Operations</strong> workspace organizes tools into three cohesive domain groups — <strong>Period &amp; Governance</strong> (Fiscal Periods &amp; Close, 4-Eyes Approvals, Tax &amp; GST / BAS), <strong>Business Modules</strong> (Fixed Assets &amp; Schedules, Inventory &amp; COGS, Payroll Register), and <strong>Personal &amp; Household</strong> (Loan &amp; Offset Audit, Novated Leases) — with a persistent <strong>All Workflows / Business SMB / Personal Finance</strong> context filter in the header so you only see the workflows relevant to your ledger.</p>
-
-<p>Salary-packaged novated leases (administered via SmartSalary, Maxxia, RemServ, or similar providers) combine pre-tax salary sacrifice, post-tax Employee Contribution Method (ECM) deductions, GST input tax credit pass-throughs, and running-cost budget pools. Open <strong>Operations &rarr; Personal &amp; Household &rarr; Novated Leases</strong> to track multi-vehicle leases, reconcile your packaging pool, handle write-offs or early terminations, and measure your true net tax and GST savings.</p>
+<p>Salary-packaged novated leases (administered via SmartSalary, Maxxia, RemServ, or similar providers) combine pre-tax salary sacrifice, post-tax Employee Contribution Method (ECM) deductions, GST input tax credit pass-throughs, and running-cost budget pools. Open <strong>Entry.Lease (<code>/leases</code>)</strong> from <strong>&#8862; Entry.ERP</strong> to track multi-vehicle leases, edit existing vehicles with full diff-based audit logging, manage deduction schedules, and measure your true net tax and GST savings. For commercial and equipment leasing (supporting both <strong>LESSOR</strong> and <strong>LESSEE</strong> master/single contracts), see <strong><code>erp.leasing</code> (<code>/leasing</code>)</strong> in <em>Chapter 8</em>.</p>
 
 <ul>
   <li><strong>Multi-Vehicle Fleet, Editing &amp; Residual Progress:</strong> Create a provider-agnostic <strong>Packaging Account</strong> (<code>weekly</code>, <code>fortnightly</code>, or <code>monthly</code> pay cycle) and add one or more vehicles with lifecycle states (<code>quoted</code>, <code>active</code>, <code>terminating</code>, <code>written_off</code>, <code>closed</code>). Click <strong>Edit</strong> on any existing vehicle card to update its label, lease dates, FBT base cost, FBT treatment, statutory rate, or ECM target — every field change is recorded with a before/after diff (<code>novated_lease.vehicle_update</code>) in <strong>Settings &rarr; Audit Trail</strong>. Link each vehicle to your General Ledger residual savings account (e.g. <code>1260 Car Residue Account</code>) and packaging pool account (e.g. <code>1310 SmartSalary Packaging Pool</code> or <code>2300</code>) to see live residual progress bars directly from posted ledger balances.</li>

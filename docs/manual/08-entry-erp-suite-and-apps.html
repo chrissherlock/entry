@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>8. Entry.ERP Suite, Standalone Apps &amp; Workspace Hub — Entry.ERP Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#8862;</span>
+          <div>
+            <h1>Entry.ERP Manual</h1>
+            <p class="subtitle">Practical Accountancy &amp; Software Guide</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/erp" class="btn btn-ghost btn-sm">&#8862; Entry.ERP</a>
+          <a href="/" class="btn btn-primary btn-sm">&larr; Back to Entry.Books</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Chapters</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview &amp; Contents</a>
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">1. Accountancy &amp; Flows of Value</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">2. Getting Started &amp; Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">3. Reports, Budgets &amp; Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">4. Suppliers (AP), Customers (AR) &amp; Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">5. Year-End, Controls, Inventory &amp; Payroll</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">7. Catalog &amp; System Administration</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link active" aria-current="page">8. Entry.ERP Suite &amp; Standalone Apps</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Interactive Tutorials &amp; DSL</a>
+          </nav>
+        </aside>
+
+        <article class="card">
+          <div class="manual-body">
+<h1 id="chapter-8-entry-erp-suite">Chapter 8: Entry.ERP Suite, Standalone Apps &amp; Workspace Hub</h1>
+
+<p><strong>Entry.ERP</strong> brings your core bookkeeping (<strong>Entry.Books</strong>) and specialized operational apps together into one unified workspace. When you sign in under Operational Duty, Entry opens straight into the <strong>Entry.ERP Workspace Hub (<code>/erp</code>)</strong> so you can launch any application your account is entitled to use.</p>
+
+<hr />
+
+<h2 id="8-1-workspace-hub-and-sidebar">8.1 The Workspace Hub &amp; Persistent Sidebar (<code>/erp</code>)</h2>
+
+<p>The left-hand <strong>Workspace Hub Sidebar</strong> on <code>/erp</code> gives you one central place to manage your workspace across all applications:</p>
+
+<ul>
+  <li><strong>Applications:</strong> Displays all applications in the suite with clear status badges (<em>Core Bookkeeping</em>, <em>Active</em>, or <em>No Access</em> if restricted by your administrator).</li>
+  <li><strong>Module Configuration:</strong> Configure local settings for each individual app (<strong>Entry.Lease</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Pay</strong>, and <strong>erp.leasing</strong>) without leaving the hub.</li>
+  <li><strong>Diagnostics &amp; Logs:</strong> View live health status across every application, inspect server log locations (<code>~/Library/Logs/entry.err.log</code> and <code>entry.out.log</code>), search recent errors by <code>Request ID</code>, and export a sanitized diagnostic bundle.</li>
+  <li><strong>Active Entity Context:</strong> Switch the active entity context propagated across connected applications.</li>
+  <li><strong>Quick Provisioning &amp; Admin Links:</strong> Jump directly to <strong>+ New Bookkeeping System</strong> (<code>/systems/new</code>), <strong>Initialize All Module DBs</strong>, <strong>Users &amp; App Access</strong> (<code>/settings</code>), and <strong>Catalog Administration</strong> (<code>/systems</code>).</li>
+</ul>
+
+<hr />
+
+<h2 id="8-2-unified-topbar">8.2 Unified Top Bar Across All Applications</h2>
+
+<p>Every application in Entry.ERP shares the same top navigation bar:</p>
+
+<ul>
+  <li><strong>Left:</strong> The active application's icon, title (e.g. <strong>Entry.Books</strong>, <strong>Entry.Pay</strong>, <strong>Entry.Stock</strong>), and subtitle.</li>
+  <li><strong>Right:</strong>
+    <ul>
+      <li>Your <strong>User Profile Box</strong> showing your name, environment pill (<code>PROD</code>, <code>TEST</code>, or <code>DEV</code>), active duty (<code>Operator</code> or <code>Admin Duty</code>), and timezone — with your <strong>Active Bookkeeping System</strong> pill tucked directly underneath.</li>
+      <li><strong><code>&#8862; Entry.ERP</code></strong> (or <strong>Entry.Books &rarr;</strong> when already on <code>/erp</code>) to switch apps in one click.</li>
+      <li><strong>Help Manual (<code>?</code>)</strong>, <strong>Theme Toggle</strong> (Light / Dark / Auto), <strong>My Settings (<code>&#9881;</code>)</strong>, and <strong>Sign Out</strong>.</li>
+    </ul>
+  </li>
+</ul>
+
+<hr />
+
+<h2 id="8-3-applications-directory">8.3 Applications in Entry.ERP</h2>
+
+<p>Every operational application manages its own day-to-day workflow while keeping <strong>Entry.Books</strong> as the single authoritative General Ledger for all financial postings, tax rules, period locks, and financial statements.</p>
+
+<div class="table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr><th>Application</th><th>URL</th><th>What It Does</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Entry.Books</strong></td>
+        <td><code>/</code></td>
+        <td>Core double-entry bookkeeping: Transactions, Chart of Accounts, Journal Ledger, Reports, Payables (AP), Receivables (AR), and core Operations controls (<strong>Fiscal Periods &amp; Close</strong>, <strong>4-Eyes Approvals</strong>, <strong>Tax &amp; GST / BAS</strong>, and <strong>Fixed Assets &amp; Schedules</strong>).</td>
+      </tr>
+      <tr>
+        <td><strong>Entry.Pay</strong></td>
+        <td><code>/payroll</code></td>
+        <td>Payroll Register, CSV paste &amp; import, dynamic employee pay lines with live Gross/Tax/Super/Net totals, and automatic balanced payroll postings to Entry.Books.</td>
+      </tr>
+      <tr>
+        <td><strong>Entry.Stock</strong></td>
+        <td><code>/stock</code></td>
+        <td>Perpetual Inventory &amp; Costing (Weighted-Average and FIFO): SKU setup, stock purchases, sales/COGS, physical count adjustments, and per-item movement history.</td>
+      </tr>
+      <tr>
+        <td><strong>Entry.Loan</strong></td>
+        <td><code>/loans</code></td>
+        <td>Home Loan &amp; Offset Daily Interest Audit: loan facilities, rate periods, linked offset accounts, daily interest audit with What-If overrides, and bank statement variance reconciliation.</td>
+      </tr>
+      <tr>
+        <td><strong>Entry.Lease</strong></td>
+        <td><code>/leases</code></td>
+        <td>Salary-Packaged Novated Leases &amp; Tax Savings: packaging accounts, multi-vehicle fleet add/edit (with diff-based audit logging and live residual GL balances), deduction schedules, and Australian FY/FBT tax &amp; GST savings reports.</td>
+      </tr>
+      <tr>
+        <td><strong>erp.leasing</strong></td>
+        <td><code>/leasing</code></td>
+        <td>Commercial &amp; Equipment Leasing supporting both <strong>LESSOR</strong> and <strong>LESSEE</strong> master and single contracts, asset schedules, casualty/stipulated loss schedules, and an idempotent outbox queue posting financial events into Entry.Books.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<hr />
+
+<h2 id="8-4-centralized-user-management-and-app-access">8.4 Centralized User Management &amp; Per-App Access</h2>
+
+<p>Users sign in once with their personal account — you never have to maintain duplicate passwords across apps. Administrators control which applications each user can open from <strong>Settings &rarr; Users</strong>:</p>
+
+<ol>
+  <li>Sign in under <strong>Admin Duty</strong> and open <strong>Settings &rarr; Users</strong> (<code>/settings</code>).</li>
+  <li>When creating or editing a user, find the <strong>Entry.ERP App Access</strong> section.</li>
+  <li>Choose <strong>All Entry.ERP apps (including future)</strong>, or choose <strong>Selected apps only</strong> and tick the exact apps that person needs (for example, granting a warehouse clerk access to <strong>Entry.Stock</strong> only, or a payroll officer access to <strong>Entry.Pay</strong>).</li>
+  <li>Click <strong>Save Changes</strong>. Every change to a user's app access is permanently recorded in the <strong>Audit Trail</strong>.</li>
+</ol>
+
+<blockquote><p><strong>Security Note:</strong> App access is enforced both in the <code>/erp</code> launcher and on every application endpoint. If a user tries to open a restricted app directly by URL, access is blocked immediately until an administrator grants entitlement.</p></blockquote>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="07-catalog-and-system-administration.html" class="btn btn-ghost btn-sm">&larr; 7. Catalog &amp; System Administration</a>
+            <a href="appendix-tutorial-guide.html" class="btn btn-primary btn-sm">Appendix A: Interactive Tutorials &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

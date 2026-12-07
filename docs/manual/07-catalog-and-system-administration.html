@@ -37,6 +37,7 @@
             <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">5. Year-End, Teams, Inventory &amp; Payroll</a>
             <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">6. Cheat Sheet, Glossary &amp; Practice Lab</a>
             <a href="07-catalog-and-system-administration.html" class="manual-nav-link active" aria-current="page">7. Catalog &amp; System Administration</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link">8. Entry.ERP Suite &amp; Standalone Apps</a>
             <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Interactive Tutorials &amp; DSL</a>
           </nav>
         </aside>
@@ -194,16 +195,17 @@
 <h2 id="7-6-diagnostics-and-api-platform">7.6 System Diagnostics &amp; API-First Integration Platform</h2>
 
 <ul>
-  <li><strong>System Diagnostics &amp; Error Logs (<code>Settings &rarr; Audit Trail</code>):</strong> Administrators with <code>audit.view</code> can inspect resolved server log paths (with one-click Copy buttons), filter recent errors by <code>X-Request-Id</code> (shown on the UI error banner), and export a sanitized JSON diagnostic bundle with credentials and secrets redacted.</li>
+  <li><strong>Central Diagnostics &amp; Module Health (<code>/erp</code> &rarr; Diagnostics &amp; Logs):</strong> Monitor live <code>/health</code> status across <strong>Entry.Books</strong>, <strong>Entry.Lease</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Pay</strong>, and <strong><code>erp.leasing</code></strong>, inspect server log locations (<code>~/Library/Logs/entry.err.log</code> and <code>entry.out.log</code>), search recent errors by <code>X-Request-Id</code>, and export a sanitized JSON diagnostic bundle.</li>
+  <li><strong>Per-App User Entitlements &amp; Module Provisioning:</strong> Manage per-user access to every Entry.ERP application from <strong>Settings &rarr; Users &rarr; Entry.ERP App Access</strong> (audited in <code>audit_logs</code>), and initialize isolated module databases for any system directly from the <strong>Workspace Hub Sidebar</strong> (<code>/erp</code>).</li>
   <li><strong>Health &amp; Multi-DB Readiness Probes:</strong> Monitor process liveness at <code>GET /livez</code>, platform and per-system readiness at <code>GET /readyz</code>, or a specific bookkeeping system at <code>GET /readyz?system=&lt;slug&gt;</code>.</li>
-  <li><strong>OpenAPI 3.1 Contract &amp; Canonical Accounting Commands:</strong> External business applications integrate strictly via <code>/api/v1/*</code> (documented at <code>GET /api/v1/openapi.json</code>) and submit business events through <code>POST /api/v1/accounting/commands</code> without bypassing Entry's accounting rules or touching SQLite files directly.</li>
+  <li><strong>Authoritative Financial Event Boundary &amp; OpenAPI 3.1 Contract:</strong> Satellite services and external applications integrate strictly via <code>/api/v1/*</code> (documented at <code>GET /api/v1/openapi.json</code>) and submit idempotent business events through <code>POST /api/v1/ledger-events</code> or <code>POST /api/v1/accounting/commands</code> without bypassing Entry.Books' accounting rules or touching SQLite files directly.</li>
   <li><strong>Managed Integration Identities, Outbox Webhooks &amp; Observability:</strong> Provision least-privilege <code>int:&lt;slug&gt;</code> principals (<code>/api/v1/integrations</code>) with credential rotation and revocation, subscribe to HMAC-SHA256 signed transactional outbox webhooks (<code>/api/v1/webhooks/subscriptions</code>, <code>/api/v1/outbox/*</code>) with operator replay, and trace or reconcile external references via <code>/api/v1/integrations/trace</code>, <code>/reconcile</code>, and <code>/metrics</code>.</li>
 </ul>
 
           </div>
           <footer class="manual-chapter-footer">
             <a href="06-appendices-and-practice-lab.html" class="btn btn-ghost btn-sm">&larr; 6. Cheat Sheet, Glossary &amp; Practice Lab</a>
-            <a href="appendix-tutorial-guide.html" class="btn btn-primary btn-sm">Appendix A: Interactive Tutorials &amp; DSL &rarr;</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="btn btn-primary btn-sm">8. Entry.ERP Suite &amp; Standalone Apps &rarr;</a>
           </footer>
         </article>
       </div>
