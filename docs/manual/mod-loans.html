@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry.Loan — Home Loan &amp; Offset Audit — Entry.ERP Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#127968;</span>
+          <div>
+            <h1>Entry.ERP Manual</h1>
+            <p class="subtitle">Part III &middot; Entry.Loan (Home Loan &amp; Offset Audit)</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/loans" class="btn btn-primary btn-sm">Open Entry.Loan &rarr;</a>
+        </div>
+      </div>
+    </header>
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Part I · Entry.ERP</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview & Contents</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link">1. Entry.ERP Workspace Hub</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part II · Entry.Books</p>
+          <nav class="manual-nav-list">
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">2. Accountancy & Flows</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">3. Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">4. Reports & Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">5. AP, AR & Fixed Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">6. Year-End & Controls</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part III · Modules</p>
+          <nav class="manual-nav-list">
+            <a href="mod-payroll.html" class="manual-nav-link">7. Entry.Pay (Payroll)</a>
+            <a href="mod-stock.html" class="manual-nav-link">8. Entry.Stock (Inventory)</a>
+            <a href="mod-loans.html" class="manual-nav-link active" aria-current="page">9. Entry.Loan (Loan Audit)</a>
+            <a href="mod-leases.html" class="manual-nav-link">10. Entry.Lease (Novated)</a>
+            <a href="mod-leasing.html" class="manual-nav-link">11. erp.leasing (Commercial)</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part IV · Admin & Reference</p>
+          <nav class="manual-nav-list">
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">12. Catalog & User Admin</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">13. Cheat Sheet & Glossary</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Tutorials & DSL</a>
+          </nav>
+        </aside>
+        <article class="card">
+          <div class="manual-body">
+            <h1>Entry.Loan — Home Loan &amp; Offset Daily Interest Audit</h1>
+            <p><strong>Entry.Loan</strong> (<code>/loans</code>) reconstructs daily loan principal and linked offset balances read-only from <strong>Entry.Books</strong> so you can independently verify bank interest charges to the cent without ever mutating your ledger.</p>
+
+            <h2>1. Setting Up a Loan Facility</h2>
+            <ol>
+              <li>Open <strong>Entry.Loan</strong> from <strong>&#8862; Entry.ERP</strong> and click <strong>+ New Loan Facility</strong>.</li>
+              <li>Select your <strong>Loan Liability Account</strong> and <strong>Interest Expense Account</strong> from Entry.Books.</li>
+              <li>Choose your lender's calculation rules: <strong>Day Count Basis</strong> (<code>365</code>, <code>366</code>, or <code>Actual / 365-366</code>), <strong>Balance Cutoff</strong> (<code>Same Day</code> or <code>Next Business Day</code>), <strong>Rounding</strong>, and <strong>Variance Tolerance (cents)</strong>.</li>
+            </ol>
+
+            <h2>2. Rate Periods &amp; Offset Links</h2>
+            <ul>
+              <li><strong>Interest Rate Periods:</strong> Add your initial annual interest rate and any subsequent rate changes — mid-month rate changes take effect automatically on their exact effective date.</li>
+              <li><strong>Linked Offset Accounts:</strong> Link one or more Asset accounts from Entry.Books with an offset ratio (<code>1.0</code> for 100% offset, or partial offset ratios).</li>
+            </ul>
+
+            <h2>3. Daily Audit, What-If &amp; Statement Reconciliation</h2>
+            <p>Choose a date range and click <strong>Run Daily Audit</strong> to inspect closing loan balance, qualifying offset, net principal, daily interest, and cumulative period interest. Use the <strong>What-If Day Count</strong> selector to preview alternate bank assumptions non-destructively, then record your monthly bank statement under <strong>Bank Statements &amp; Variance Reconciliation</strong> to classify each period as <strong>Matched</strong> or <strong>Variance Flagged</strong>.</p>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="mod-stock.html" class="btn btn-ghost btn-sm">&larr; 8. Entry.Stock</a>
+            <a href="mod-leases.html" class="btn btn-primary btn-sm">10. Entry.Lease (Novated Leases) &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

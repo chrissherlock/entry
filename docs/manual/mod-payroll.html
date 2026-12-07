@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry.Pay — Payroll &amp; Pay Runs — Entry.ERP Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#128188;</span>
+          <div>
+            <h1>Entry.ERP Manual</h1>
+            <p class="subtitle">Part III &middot; Entry.Pay (Payroll &amp; Pay Runs)</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/payroll" class="btn btn-primary btn-sm">Open Entry.Pay &rarr;</a>
+        </div>
+      </div>
+    </header>
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Part I · Entry.ERP</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview & Contents</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link">1. Entry.ERP Workspace Hub</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part II · Entry.Books</p>
+          <nav class="manual-nav-list">
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">2. Accountancy & Flows</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">3. Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">4. Reports & Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">5. AP, AR & Fixed Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">6. Year-End & Controls</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part III · Modules</p>
+          <nav class="manual-nav-list">
+            <a href="mod-payroll.html" class="manual-nav-link active" aria-current="page">7. Entry.Pay (Payroll)</a>
+            <a href="mod-stock.html" class="manual-nav-link">8. Entry.Stock (Inventory)</a>
+            <a href="mod-loans.html" class="manual-nav-link">9. Entry.Loan (Loan Audit)</a>
+            <a href="mod-leases.html" class="manual-nav-link">10. Entry.Lease (Novated)</a>
+            <a href="mod-leasing.html" class="manual-nav-link">11. erp.leasing (Commercial)</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part IV · Admin & Reference</p>
+          <nav class="manual-nav-list">
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">12. Catalog & User Admin</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">13. Cheat Sheet & Glossary</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Tutorials & DSL</a>
+          </nav>
+        </aside>
+        <article class="card">
+          <div class="manual-body">
+            <h1>Entry.Pay — Payroll Register &amp; Pay Runs</h1>
+            <p><strong>Entry.Pay</strong> (<code>/payroll</code>) manages employee payroll runs, CSV imports, PAYG tax withholdings, superannuation/employer taxes, and net pay calculations, while posting balanced multi-line journal entries directly into <strong>Entry.Books</strong>.</p>
+
+            <h2>1. Access &amp; Permissions</h2>
+            <ul>
+              <li>Requires the <strong><code>payroll.manage</code></strong> role permission (included in <code>owner</code>, <code>controller</code>, and <code>payroll_admin</code>) and <strong>Entry.Pay</strong> app access under <strong>Settings &rarr; Users &rarr; Entry.ERP App Access</strong>.</li>
+            </ul>
+
+            <h2>2. Recording a Payroll Run</h2>
+            <ol>
+              <li>Open <strong>Entry.Pay</strong> from <strong>&#8862; Entry.ERP</strong> (or navigate to <code>/payroll</code>).</li>
+              <li>Set the <strong>Period Start</strong>, <strong>Period End</strong>, <strong>Pay Date</strong>, and an optional <strong>Description</strong>.</li>
+              <li>Confirm the linked <strong>Entry.Books</strong> GL accounts: <em>Cash / Bank</em>, <em>Wages Expense</em>, optional <em>Employer Tax Expense</em>, <em>PAYG / Tax Payable</em>, and <em>Super / Benefits Payable</em>.</li>
+              <li>Add employee rows manually (<strong>+ Add Employee Line</strong>) or click <strong>Import CSV</strong> and paste rows in the format <code>Employee, Gross, Employer Tax, Tax Withheld, Super/Benefits</code>.</li>
+              <li>Review the live totals row (Gross, Employer Tax, Tax Withheld, Super, and Net Pay) and click <strong>Post Payroll Run</strong>.</li>
+            </ol>
+
+            <h2>3. How Payroll Flows into Entry.Books</h2>
+            <p>Posting a run creates one balanced journal entry in <strong>Entry.Books</strong>: debiting <em>Wages Expense</em> (and <em>Employer Tax / Super Expense</em>) and crediting <em>Cash / Bank</em> for Net Pay, <em>Tax Payable</em> for PAYG withheld, and <em>Super Payable</em> for employer super. Every posted run in <strong>Payroll History</strong> links directly to its Entry.Books journal entry number.</p>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="btn btn-ghost btn-sm">&larr; 6. Year-End Close &amp; Controls</a>
+            <a href="mod-stock.html" class="btn btn-primary btn-sm">8. Entry.Stock (Inventory &amp; COGS) &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

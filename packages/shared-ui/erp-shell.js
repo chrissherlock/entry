@@ -11,12 +11,13 @@ import { applyTheme, initTheme } from '/theme.js';
 initTheme();
 
 const APP_BRANDS = {
-  erp: { mark: '⊞', title: 'Entry.ERP', subtitle: 'Bookkeeping & business applications' },
-  entry: { mark: '⇄', title: 'Entry.Books', subtitle: 'Double-entry bookkeeping' },
-  leases: { mark: '🚗', title: 'Entry.Lease', subtitle: 'Salary-packaged novated leases & tax savings' },
-  loans: { mark: '🏠', title: 'Entry.Loan', subtitle: 'Home loan & offset daily interest audit' },
-  stock: { mark: '📦', title: 'Entry.Stock', subtitle: 'Perpetual inventory & costing' },
-  payroll: { mark: '💼', title: 'Entry.Pay', subtitle: 'Payroll register & pay runs' },
+  erp: { mark: '⊞', title: 'Entry.ERP', subtitle: 'Bookkeeping & business applications', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  entry: { mark: '⇄', title: 'Entry.Books', subtitle: 'Double-entry bookkeeping', manualPath: '/manual/02-getting-started-and-daily-bookkeeping.html' },
+  leases: { mark: '🚗', title: 'Entry.Lease', subtitle: 'Salary-packaged novated leases & tax savings', manualPath: '/manual/mod-leases.html' },
+  loans: { mark: '🏠', title: 'Entry.Loan', subtitle: 'Home loan & offset daily interest audit', manualPath: '/manual/mod-loans.html' },
+  stock: { mark: '📦', title: 'Entry.Stock', subtitle: 'Perpetual inventory & costing', manualPath: '/manual/mod-stock.html' },
+  payroll: { mark: '💼', title: 'Entry.Pay', subtitle: 'Payroll register & pay runs', manualPath: '/manual/mod-payroll.html' },
+  leasing: { mark: '📄', title: 'erp.leasing', subtitle: 'Commercial & equipment leasing', manualPath: '/manual/mod-leasing.html' },
 };
 
 const MANUAL_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
@@ -120,7 +121,7 @@ export async function mountErpNav({
                 ? `<a href="/" class="btn btn-primary btn-sm">Entry.Books &rarr;</a>`
                 : `<a href="/erp" class="btn btn-ghost btn-sm" title="Open Entry.ERP App Launcher">⊞ Entry.ERP</a>`
             }
-            <a href="/manual" class="icon-btn" aria-label="User Manual &amp; Accountancy Guide" title="User Manual &amp; Accountancy Guide">
+            <a href="${escapeHtml(brand.manualPath || '/manual/')}" class="icon-btn" aria-label="User Manual — ${escapeHtml(brandTitle)}" title="User Manual — ${escapeHtml(brandTitle)}">
               ${MANUAL_ICON_SVG}
             </a>
             <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch Theme" title="Switch Theme"></button>

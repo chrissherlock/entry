@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Entry.Stock — Perpetual Inventory &amp; COGS — Entry.ERP Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#128230;</span>
+          <div>
+            <h1>Entry.ERP Manual</h1>
+            <p class="subtitle">Part III &middot; Entry.Stock (Perpetual Inventory &amp; COGS)</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/stock" class="btn btn-primary btn-sm">Open Entry.Stock &rarr;</a>
+        </div>
+      </div>
+    </header>
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Part I · Entry.ERP</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview & Contents</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link">1. Entry.ERP Workspace Hub</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part II · Entry.Books</p>
+          <nav class="manual-nav-list">
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">2. Accountancy & Flows</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">3. Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">4. Reports & Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">5. AP, AR & Fixed Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">6. Year-End & Controls</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part III · Modules</p>
+          <nav class="manual-nav-list">
+            <a href="mod-payroll.html" class="manual-nav-link">7. Entry.Pay (Payroll)</a>
+            <a href="mod-stock.html" class="manual-nav-link active" aria-current="page">8. Entry.Stock (Inventory)</a>
+            <a href="mod-loans.html" class="manual-nav-link">9. Entry.Loan (Loan Audit)</a>
+            <a href="mod-leases.html" class="manual-nav-link">10. Entry.Lease (Novated)</a>
+            <a href="mod-leasing.html" class="manual-nav-link">11. erp.leasing (Commercial)</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part IV · Admin & Reference</p>
+          <nav class="manual-nav-list">
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">12. Catalog & User Admin</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">13. Cheat Sheet & Glossary</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Tutorials & DSL</a>
+          </nav>
+        </aside>
+        <article class="card">
+          <div class="manual-body">
+            <h1>Entry.Stock — Perpetual Inventory &amp; Costing</h1>
+            <p><strong>Entry.Stock</strong> (<code>/stock</code>) tracks operational stock quantities, FIFO cost layers, and weighted-average unit costs, while posting inventory valuation, Cost of Goods Sold (COGS), and shrinkage adjustments directly into <strong>Entry.Books</strong>.</p>
+
+            <h2>1. Creating Inventory Items (SKUs)</h2>
+            <ol>
+              <li>Open <strong>Entry.Stock</strong> from <strong>&#8862; Entry.ERP</strong> and click <strong>+ New Item</strong>.</li>
+              <li>Enter a unique <strong>SKU</strong>, <strong>Item Name</strong>, and choose a costing method:
+                <ul>
+                  <li><strong>Weighted-Average:</strong> Blends all units on hand into a single moving-average unit cost.</li>
+                  <li><strong>FIFO (First-In, First-Out):</strong> Expensing the oldest purchased cost layers first as stock is sold.</li>
+                </ul>
+              </li>
+              <li>Link the <strong>Inventory Asset</strong>, <strong>COGS Expense</strong>, and optional <strong>Shrinkage Expense</strong> accounts from <strong>Entry.Books</strong>.</li>
+            </ol>
+
+            <h2>2. Recording Stock Movements</h2>
+            <ul>
+              <li><strong>Purchase (Receive Stock):</strong> Debits Inventory Asset and credits Cash/Bank or Accounts Payable in Entry.Books while adding a new cost layer.</li>
+              <li><strong>Sale (Record COGS):</strong> Automatically calculates COGS under FIFO or Weighted-Average, debiting COGS Expense and crediting Inventory Asset.</li>
+              <li><strong>Physical Count Adjustment:</strong> Enter the actual counted quantity on hand; Entry.Stock posts the exact shrinkage or adjustment entry to Entry.Books.</li>
+            </ul>
+
+            <h2>3. Movement History &amp; Configuration</h2>
+            <p>Click <strong>Movements</strong> on any SKU row to inspect every purchase, sale, and count adjustment alongside its linked Entry.Books journal entry. Default costing method and currency settings can be adjusted from <strong>&#8862; Entry.ERP &rarr; Module Configuration</strong>.</p>
+          </div>
+          <footer class="manual-chapter-footer">
+            <a href="mod-payroll.html" class="btn btn-ghost btn-sm">&larr; 7. Entry.Pay</a>
+            <a href="mod-loans.html" class="btn btn-primary btn-sm">9. Entry.Loan (Loan &amp; Offset Audit) &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
