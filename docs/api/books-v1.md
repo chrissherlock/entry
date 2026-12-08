@@ -1,0 +1,195 @@
+# `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`)
+
+> **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
+
+---
+
+## 1. Conventions, Authentication & Headers
+
+### Authentication
+- **Session Cookie (`entry_session`):** Issued by `POST /api/v1/auth/login` with Dual-Duty Separation of Duties (`duty: "operator"` vs. `duty: "admin"`, or `mode: "catalog"` for Catalog Admins).
+- **Scoped Service Token (`Authorization: Bearer <token>`):** Minted under Admin Duty (`POST /api/v1/tokens`) with explicit permission scopes, optional expiry, and instant revocation.
+
+### Standard Headers
+| Header | Direction | Purpose |
+| :--- | :--- | :--- |
+| `X-Request-Id` | Request / Response | Correlation ID propagated across logs and error payloads. Auto-generated if omitted. |
+| `X-ERP-Id` | Response / Cross-Module | Immutable UUIDv4 `erp_guid` identifying the active ERP System (`ADR-0005`). |
+| `Idempotency-Key` | Request (Mutating `POST`) | Required on `/api/v1/ledger-events` and supported on `/api/v1/*` writes (1–255 printable ASCII chars; 24h TTL; replays matching payloads with `Idempotent-Replayed: true`, rejects payload mismatch with `422`). |
+| `X-Ledger-Id` | Request | Optional target ledger ID inside the active system (defaults to `1`). |
+| `X-Requested-With` | Request | CSRF protection header (`fetch`) for cookie-authenticated browser mutations. |
+| `X-Entry-Include` | Request | Set `state` on UI mutations to include refreshed ledger summary state in the response. |
+
+### Error Envelope
+All non-`2xx` API responses return structured JSON with correlation metadata (and never leak host `file:///` paths):
+```json
+{
+  "error": "Human-readable message",
+  "code": "MACHINE_ERROR_CODE",
+  "requestId": "req_..."
+}
+```
+Common authorization codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_REQUIRED`, `MODULE_DISABLED`, `APP_ACCESS_DENIED`, `UNSUPPORTED_EVENT_VERSION`.
+
+---
+
+## 2. Health, Readiness & OpenAPI
+
+- `GET /livez` — Process liveness probe (`200 OK`).
+- `GET /readyz` — Platform & multi-DB readiness probe (`?system=<slug>` to target a specific ERP).
+- `GET /api/v1/openapi.json` — Live OpenAPI 3.1 specification.
+
+---
+
+## 3. Authentication, First-Run Setup & Identity Context
+
+- `GET /api/v1/auth/setup-status` — Check whether first-run setup is required.
+- `POST /api/v1/auth/setup` — Complete initial setup using the one-time setup token.
+- `GET /api/v1/auth/systems` — List active ERP systems for sign-in (with environment tier & default indicator).
+- `GET /api/v1/auth/systems/:slug/logo` — Retrieve a system's organisation logo.
+- `POST /api/v1/auth/login` — Sign in (`{ username, password, duty: "operator"|"admin", systemSlug }` or `{ mode: "catalog", username, password }`).
+- `POST /api/v1/auth/logout` — Revoke current session cookie.
+- `GET /api/v1/auth/me` — Current session user, active duty, permissions, and active ERP system.
+- `PATCH /api/v1/auth/me/profile` — Update own display profile & theme (`light` | `dark` | `auto`).
+- `PATCH /api/v1/auth/me/regional` — Update own country, timezone, locale, date/time format, and currency overrides.
+- `POST /api/v1/auth/me/password` — Rotate own password (revoking other sessions).
+- `GET /api/v1/identity/context`, `POST /api/v1/identity/context` — Issue signed cross-module identity context envelope (`erpGuid`, `activeEntityId`, `activeLedgerId`, `duty`, `isErpAdmin`, `moduleGrants`).
+
+---
+
+## 4. Core Ledger: Accounts, Departments, Opening Balances & Journal Entries
+
+### State & Chart of Accounts
+- `GET /api/v1/state` — Consolidated ledger state snapshot (`ledger.view`).
+- `GET /api/v1/accounts` — List Chart of Accounts with hierarchy, taxonomy, and live balances (`ledger.view`).
+- `GET /api/v1/accounts/:id/ledger` — Chronological Account Ledger Register with running balance & counterparties (`ledger.view`).
+- `POST /api/v1/accounts` — Create account (`accounts.manage`).
+- `PATCH /api/v1/accounts/:id` — Update or archive account (`accounts.manage`).
+- `DELETE /api/v1/accounts/:id` — Delete unused account (`accounts.manage`).
+
+### Departments & Opening Balances
+- `GET /api/v1/departments`, `POST /api/v1/departments`, `PATCH /api/v1/departments/:id`, `DELETE /api/v1/departments/:id` — Manage Cost Centers / Departments.
+- `GET /api/v1/opening-balances`, `PUT /api/v1/opening-balances` — Read or save opening balances (`opening_balances.manage`).
+
+### Journal Entries, Receipts & Optional Line Metadata
+- `GET /api/v1/entries` — List journal entries (supports date range, search, account, and department filters; `ledger.view`).
+- `POST /api/v1/entries` — Create a balanced double-entry journal entry (`journal.create`). Each line supports optional metadata:
+  - Business/Merchant metadata: `merchantName`, `merchantCategory`, `receiptRef` (trimmed; blank normalizes to `null`).
+  - Tax-Deductible Giving metadata: `isTaxDeductible` (defaults `true` on `5720` DGR), `giftReceiptRef`, `giftNotes`.
+  - Dimensions: `departmentId`, `projectId`, `locationId`.
+- `POST /api/v1/entries/itemized` — Create an itemized expense entry with receipt line items (`journal.create`).
+- `POST /api/v1/entries/:id/void` — Post an immutable reversing entry (`journal.void`).
+- `POST /api/v1/entries/:id/attachments`, `GET /api/v1/attachments/:id`, `DELETE /api/v1/attachments/:id` — Magic-byte validated PNG/JPEG/WebP/GIF/PDF receipt attachments.
+- `POST /api/v1/ocr/receipt` — Offline local OCR extraction for receipts (`journal.create`).
+
+---
+
+## 5. Authoritative Financial Boundaries (Commands & Ledger Events)
+
+Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp.leasing`) and external integrations post financial consequences exclusively through these versioned boundaries:
+
+### Canonical Accounting Commands
+- `GET /api/v1/accounting/commands/contracts` — Discover supported command schemas.
+- `GET /api/v1/accounting/commands` — Inspect submitted accounting commands.
+- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `inventory.event`, `journal.post_external`, `journal.reverse`).
+
+### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`)
+- `GET /api/v1/ledger-events/types` — List supported event types (including all 11 `erp.leasing` lifecycle & novated events).
+- `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
+- `POST /api/v1/ledger-events` — Validate `eventVersion` (currently `[1]`), period locks, and `Idempotency-Key`, then post a balanced journal entry atomically (`journal.create`).
+
+---
+
+## 6. Financial Statements, Merchant Spend & Giving Reports
+
+All report endpoints require `ledger.view`:
+- `GET /api/v1/reports/trial-balance` (`?asOf=&mode=`)
+- `GET /api/v1/reports/balance-sheet` (`?asOf=&compareAsOf=`)
+- `GET /api/v1/reports/income-statement` (`?startDate=&endDate=&format=&compareStartDate=&compareEndDate=&departmentId=`)
+- `GET /api/v1/reports/cash-flow` (`?startDate=&endDate=`)
+- `GET /api/v1/reports/equity` (`?startDate=&endDate=`)
+- `GET /api/v1/merchants` (`?q=&limit=`) — Autocomplete merchant suggestions ordered by usage count & recency.
+- `GET /api/v1/reports/expenses-by-business` (`?startDate=&endDate=&accountId=&merchantCategory=`) — Expense totals grouped by business/merchant.
+- `GET /api/v1/reports/giving` (`?fy=2026-27&startDate=&endDate=`) — Australian Financial Year (`1 Jul – 30 Jun`) Tax-Deductible Giving report separating DGR donations from non-deductible giving and flagging missing receipts.
+
+---
+
+## 7. Tax / GST / BAS & Multi-Currency FX
+
+### Indirect Tax Engine
+- `GET /api/v1/tax/config` — Active jurisdiction, tax settings, and tax codes (`ledger.view`).
+- `POST /api/v1/tax/preset` — Apply jurisdiction preset (`AU`, `NZ`, `UK`, `EU`, `CA`, `US`; `accounts.manage`).
+- `PATCH /api/v1/tax/settings` — Update tax registration, reporting basis, and control accounts (`accounts.manage`).
+- `POST /api/v1/tax/codes`, `PATCH /api/v1/tax/codes/:id` — Create or update tax codes (`accounts.manage`).
+- `POST /api/v1/tax/transactions` — Post tax-inclusive or tax-exclusive transaction (`journal.create`).
+- `GET /api/v1/reports/tax-return` — Generate GST/BAS (`G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`) or VAT return (`ledger.view`).
+- `POST /api/v1/tax/settle` — Post Tax / BAS settlement journal entry (`journal.create`).
+
+### Multi-Currency & FX
+- `GET /api/v1/currencies`, `PUT /api/v1/currencies/:code` — Manage ISO-4217 currencies (`ledger.view` / `fx.rates.manage`).
+- `GET /api/v1/fx/rates`, `POST /api/v1/fx/rates`, `POST /api/v1/fx/rates/import`, `DELETE /api/v1/fx/rates/:id` — Manage nanounit exchange rates (`fx.rates.manage`).
+- `GET /api/v1/fx/rates/lookup`, `POST /api/v1/fx/convert` — Lookup prior-date/inverse rates and perform `BigInt` banker's rounding conversion (`ledger.view`).
+
+---
+
+## 8. Payables (AP), Receivables (AR) & Bank Reconciliation
+
+### Contacts & Accounts Payable (AP)
+- `GET /api/v1/contacts`, `POST /api/v1/contacts`, `PATCH /api/v1/contacts/:id`, `DELETE /api/v1/contacts/:id`
+- `GET /api/v1/purchase-orders`, `POST /api/v1/purchase-orders`, `POST /api/v1/purchase-orders/:id/approve`, `POST /api/v1/purchase-orders/:id/convert-to-bill`
+- `GET /api/v1/bills`, `POST /api/v1/bills`, `POST /api/v1/bills/:id/void`
+- `GET /api/v1/bill-payments`, `POST /api/v1/bill-payments`
+- `GET /api/v1/reports/ap-aging`
+
+### Accounts Receivable (AR)
+- `GET /api/v1/invoices`, `POST /api/v1/invoices`, `POST /api/v1/invoices/:id/void`
+- `GET /api/v1/invoice-payments`, `POST /api/v1/invoice-payments`
+- `GET /api/v1/credit-memos`, `POST /api/v1/credit-memos`
+- `GET /api/v1/reports/ar-aging`, `GET /api/v1/contacts/:id/statement`
+
+### Bank & Credit Card Reconciliation
+- `GET /api/v1/reconciliations`, `POST /api/v1/reconciliations`, `GET /api/v1/reconciliations/:id`
+- `PATCH /api/v1/reconciliations/:id/items`, `POST /api/v1/reconciliations/:id/import-statement`, `POST /api/v1/reconciliations/:id/finalize`, `POST /api/v1/reconciliations/:id/reopen`, `DELETE /api/v1/reconciliations/:id`
+
+---
+
+## 9. Fiscal Periods, Recurring, Fixed Assets, Budgets & 4-Eyes Approvals
+
+- **Fiscal Periods & Close:** `GET /api/v1/fiscal-periods`, `GET /api/v1/fiscal-periods/:id`, `PATCH /api/v1/fiscal-periods/:id/status`, `POST /api/v1/fiscal-periods/:id/tasks`, `PATCH /api/v1/closing-tasks/:id`, `DELETE /api/v1/closing-tasks/:id`, `PUT /api/v1/period/lock`, `GET /api/v1/fiscal-close/preview`, `POST /api/v1/fiscal-close`.
+- **Recurring & Auto-Reversals:** `GET /api/v1/recurring-templates`, `POST /api/v1/recurring-templates`, `PATCH /api/v1/recurring-templates/:id`, `DELETE /api/v1/recurring-templates/:id`, `POST /api/v1/recurring-templates/:id/run`, `GET /api/v1/reversals/pending`, `POST /api/v1/reversals/run`.
+- **Fixed Assets & Amortization:** `GET /api/v1/fixed-assets`, `POST /api/v1/fixed-assets`, `DELETE /api/v1/fixed-assets/:id`, `POST /api/v1/fixed-assets/:id/depreciate`, `POST /api/v1/fixed-assets/:id/dispose`, `GET /api/v1/amortization-schedules`, `POST /api/v1/amortization-schedules`, `DELETE /api/v1/amortization-schedules/:id`, `POST /api/v1/amortization-schedules/:id/post`.
+- **Budgets:** `GET /api/v1/budgets`, `POST /api/v1/budgets`, `GET /api/v1/budgets/:id`, `PUT /api/v1/budgets/:id`, `DELETE /api/v1/budgets/:id`.
+- **4-Eyes Approvals & Controls:** `GET /api/v1/enterprise/controls`, `PUT /api/v1/enterprise/controls`, `GET /api/v1/approvals`, `POST /api/v1/approvals`, `POST /api/v1/approvals/:id/approve`, `POST /api/v1/approvals/:id/reject`.
+
+---
+
+## 10. Dimensions, Service Tokens, Integrations, Webhooks & Outbox
+
+- **Shared Business Dimensions:** `GET/POST/PATCH /api/v1/dimensions/projects`, `GET/POST/PATCH /api/v1/dimensions/locations`, `GET/POST /api/v1/dimensions/external-references`, `GET /api/v1/dimensions/summary`.
+- **Service Tokens & Integration Identities:** `GET/POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`, `GET/POST /api/v1/integrations`, `POST /api/v1/integrations/:id/rotate`, `POST /api/v1/integrations/:id/revoke` (`tokens.manage`).
+- **Observability, Webhooks & Outbox:** `GET /api/v1/integrations/trace`, `POST /api/v1/integrations/reconcile`, `GET /api/v1/integrations/metrics`, `GET/POST /api/v1/webhooks/subscriptions`, `POST /api/v1/webhooks/subscriptions/:id/rotate-secret`, `GET /api/v1/outbox/events`, `GET /api/v1/outbox/deliveries`, `POST /api/v1/outbox/events/:id/replay`, `POST /api/v1/outbox/dispatch`.
+- **Module Registry:** `GET /api/v1/modules`, `POST /api/v1/modules`, `PATCH /api/v1/modules/:moduleKey/status`.
+
+---
+
+## 11. Entry.ERP Administration & Catalog Admin Control Planes
+
+### Entry.ERP Administration (`erp.db`, Admin Duty + `is_erp_admin`)
+- `GET /api/v1/erp/apps` — Enabled & entitled applications for the active ERP.
+- `GET /api/v1/erp/settings`, `PATCH /api/v1/erp/settings` — Global ERP Settings (`entityName`, currency, regional defaults, fiscal year).
+- `GET /api/v1/erp/users/:id/grants`, `PATCH /api/v1/erp/users/:id/grants` — Manage `isErpAdmin` and per-module `{ operationalRole, isModuleAdmin }` matrix.
+- `GET /api/v1/erp/audit-logs` — ERP governance audit trail.
+- `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/:id` — User directory & Dual-Duty accounts (`users.manage`).
+- `GET /api/v1/roles`, `POST /api/v1/roles`, `PATCH /api/v1/roles/:key`, `DELETE /api/v1/roles/:key` — RBAC roles & permissions (`roles.manage`).
+- `GET /api/v1/system-settings`, `PATCH /api/v1/system-settings`, `POST/DELETE /api/v1/system-settings/logo` — System regional settings & branding (`settings.system`).
+- `GET /api/v1/audit-logs`, `GET /api/v1/diagnostics` — Ledger audit trail & diagnostics (`audit.view`).
+
+### Catalog Administration (`catalog.db`, Catalog Admin Session Only)
+- `GET /api/v1/catalog/systems`, `POST /api/v1/catalog/systems`, `DELETE /api/v1/catalog/systems/:id`
+- `GET /api/v1/catalog/systems/:id/modules`, `PATCH /api/v1/catalog/systems/:id/modules`, `POST /api/v1/catalog/systems/:id/modules/provision`
+- `GET /api/v1/catalog/systems/:id/backup`, `POST /api/v1/catalog/systems/restore`, `POST /api/v1/catalog/systems/:id/clone`
+- `PATCH /api/v1/catalog/systems/:id/archive`, `/environment`, `/pipeline`, `/tutorial`, `PATCH /api/v1/catalog/default-system`
+- `GET/POST/DELETE /api/v1/catalog/pipelines`, `POST /api/v1/catalog/pipelines/provision`
+- `GET/POST /api/v1/catalog/packages`, `GET /api/v1/catalog/packages/:id/export`, `POST /api/v1/catalog/packages/import`, `POST /api/v1/catalog/packages/:id/diff`, `POST /api/v1/catalog/packages/:id/verify-test`, `POST /api/v1/catalog/packages/:id/apply`
+- `GET/POST /api/v1/catalog/admins`, `PATCH /api/v1/catalog/admins/:id`, `POST /api/v1/catalog/me/password`
+- `GET /api/v1/catalog/defaults`, `PATCH /api/v1/catalog/settings`, `GET /api/v1/catalog/diagnostics`
