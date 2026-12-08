@@ -803,6 +803,19 @@ function renderUsersTable() {
 
 /* ---------------- Roles & Permissions (RBAC) ---------------- */
 
+function getRoleGroupAccent(groupName) {
+  const g = String(groupName || '').toLowerCase();
+  if (g.includes('ledger') || g.includes('transaction')) return '#10b981';
+  if (g.includes('control') || g.includes('sod')) return '#f59e0b';
+  if (g.includes('chart') || g.includes('account')) return '#6366f1';
+  if (g.includes('period')) return '#8b5cf6';
+  if (g.includes('system')) return '#06b6d4';
+  if (g.includes('audit') || g.includes('compliance')) return '#14b8a6';
+  if (g.includes('admin')) return '#f43f5e';
+  if (g.includes('currency') || g.includes('fx')) return '#0ea5e9';
+  return '#3b82f6';
+}
+
 function renderPermissionCheckboxes(selectedPermissions = []) {
   if (!els.rolePermissionsGrid) return;
   const selected = new Set(selectedPermissions);
@@ -812,30 +825,36 @@ function renderPermissionCheckboxes(selectedPermissions = []) {
     byGroup.get(perm.group).push(perm);
   }
 
+  els.rolePermissionsGrid.classList.add('token-perm-grid');
   const html = [];
   for (const [group, items] of byGroup.entries()) {
+    const accent = getRoleGroupAccent(group);
+    const checkedCount = items.filter((p) => selected.has(p.key)).length;
     const rows = items
       .map(
         (p) => `
-        <label class="perm-check-item">
+        <label class="token-perm-item">
           <input
             type="checkbox"
             name="rolePermission"
             value="${escapeHtml(p.key)}"
             ${selected.has(p.key) ? 'checked' : ''}
           />
-          <span class="perm-check-label">
-            <strong>${escapeHtml(p.label)}</strong>
-            <span>${escapeHtml(p.description)}</span>
+          <span class="token-perm-label">
+            <span class="token-perm-name">${escapeHtml(p.label)}</span>
+            <span class="muted" style="font-size: 11px;">${escapeHtml(p.description)}</span>
           </span>
         </label>
       `
       )
       .join('');
     html.push(`
-      <div class="perm-group-box">
-        <div class="perm-group-title">${escapeHtml(group)}</div>
-        ${rows}
+      <div class="token-perm-card ${checkedCount > 0 ? 'has-selected' : ''}" style="--tok-accent: ${accent};">
+        <div class="token-perm-card-head">
+          <span class="token-perm-card-title">${escapeHtml(group)}</span>
+          <span class="token-perm-count">${checkedCount}/${items.length}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;">${rows}</div>
       </div>
     `);
   }

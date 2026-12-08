@@ -5233,3 +5233,117 @@ p,
   border: 1px solid var(--border);
   color: var(--text);
 }
+
+/* Global App-Wide Visual Polish — Accent KPI Cards, App Launcher Tiles, Tab Icons */
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.tab.active .tab-icon {
+  opacity: 1;
+}
+
+.tab-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.stat-card {
+  position: relative;
+  border-top: 3px solid var(--stat-accent, transparent);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.stat-card.stat-accent-assets { --stat-accent: #10b981; }
+.stat-card.stat-accent-liabilities { --stat-accent: #f59e0b; }
+.stat-card.stat-accent-equity { --stat-accent: #6366f1; }
+.stat-card.stat-accent-income { --stat-accent: #3b82f6; }
+
+.stat-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.stat-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--stat-accent, #3b82f6) 15%, transparent);
+  color: var(--stat-accent, #3b82f6);
+  flex-shrink: 0;
+}
+
+.stat-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.erp-app-card {
+  border-top: 3px solid var(--app-accent, #3b82f6);
+  border-radius: 12px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.erp-app-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--app-accent, #3b82f6);
+  box-shadow: 0 8px 22px -12px color-mix(in srgb, var(--app-accent, #3b82f6) 45%, transparent);
+}
+
+.erp-app-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--app-accent, #3b82f6) 16%, transparent);
+  color: var(--app-accent, #3b82f6);
+  flex-shrink: 0;
+}
+
+.erp-app-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.ledger-table tbody tr {
+  transition: background 0.1s ease;
+}
+
+.ledger-table tbody tr:hover {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 6%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab,
+  .stat-card,
+  .erp-app-card,
+  .token-perm-card,
+  .token-perm-item,
+  .ledger-table tbody tr {
+    transition: none;
+  }
+  .erp-app-card:hover {
+    transform: none;
+  }
+}
