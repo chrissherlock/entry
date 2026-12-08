@@ -396,13 +396,19 @@
                 </div>
               </div>
 
-              <fieldset class="field" style="margin-top: 12px;">
-                <legend>Allowed Permissions</legend>
+              <fieldset class="field" style="border: none; padding: 0; margin: 16px 0 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px;">
+                  <legend style="padding: 0; font-weight: 600; font-size: 14px;">Allowed Permissions</legend>
+                  <div style="display: flex; gap: 8px;">
+                    <button type="button" id="api-token-select-all-btn" class="btn btn-ghost btn-sm">Select All</button>
+                    <button type="button" id="api-token-clear-all-btn" class="btn btn-ghost btn-sm">Clear All</button>
+                  </div>
+                </div>
                 <div
                   id="api-token-permissions-list"
-                  class="system-access-grid"
                   role="group"
                   aria-label="Service token permissions"
+                  style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px;"
                 ></div>
               </fieldset>
 

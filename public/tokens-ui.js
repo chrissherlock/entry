@@ -87,23 +87,50 @@ async function initServiceTokensPanel() {
       }
       permsContainer.innerHTML = [...grouped.entries()]
         .map(
-          ([groupName, items]) => `
-            <div style="grid-column: 1 / -1; font-weight: 600; font-size: 12px; color: var(--muted); margin-top: 8px; text-transform: uppercase; letter-spacing: 0.04em;">
-              ${escapeText(groupName)}
+          ([groupName, items], idx) => `
+            <div style="background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border);">
+                <span style="font-weight: 700; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;">
+                  ${escapeText(groupName)}
+                </span>
+                <button type="button" class="btn btn-ghost btn-sm" data-token-group-toggle="${idx}" style="min-height: 28px; padding: 2px 8px; font-size: 11px;">Toggle</button>
+              </div>
+              <div data-token-group-box="${idx}" style="display: flex; flex-direction: column; gap: 4px;">
+                ${items
+                  .map(
+                    (p) => `
+                      <label class="toggle-inline" style="align-items: flex-start; gap: 10px; padding: 6px 4px; min-height: 44px; cursor: pointer;" title="${escapeText(p.description || p.key)}">
+                        <input type="checkbox" name="permissions" value="${escapeText(p.key)}" style="margin-top: 3px; flex-shrink: 0;" />
+                        <span style="display: flex; flex-direction: column; line-height: 1.3;">
+                          <span style="font-size: 13px; font-weight: 500;">${escapeText(p.label || p.key)}</span>
+                          <code style="font-size: 11px; color: var(--muted);">${escapeText(p.key)}</code>
+                        </span>
+                      </label>
+                    `
+                  )
+                  .join('')}
+              </div>
             </div>
-            ${items
-              .map(
-                (p) => `
-                  <label class="toggle-inline" style="min-height: 44px;" title="${escapeText(p.description || p.key)}">
-                    <input type="checkbox" name="permissions" value="${escapeText(p.key)}" />
-                    <span>${escapeText(p.label || p.key)} <code style="font-size: 11px;">${escapeText(p.key)}</code></span>
-                  </label>
-                `
-              )
-              .join('')}
           `
         )
         .join('');
+
+      permsContainer.addEventListener('click', (e) => {
+        const toggleBtn = e.target.closest('button[data-token-group-toggle]');
+        if (!toggleBtn) return;
+        const box = permsContainer.querySelector(`[data-token-group-box="${toggleBtn.dataset.tokenGroupToggle}"]`);
+        if (!box) return;
+        const boxes = [...box.querySelectorAll('input[type="checkbox"]')];
+        const allChecked = boxes.length > 0 && boxes.every((cb) => cb.checked);
+        for (const cb of boxes) cb.checked = !allChecked;
+      });
+
+      document.getElementById('api-token-select-all-btn')?.addEventListener('click', () => {
+        for (const cb of permsContainer.querySelectorAll('input[name="permissions"]')) cb.checked = true;
+      });
+      document.getElementById('api-token-clear-all-btn')?.addEventListener('click', () => {
+        for (const cb of permsContainer.querySelectorAll('input[name="permissions"]')) cb.checked = false;
+      });
     }
     renderTokens(tokensData.tokens);
   } catch {
