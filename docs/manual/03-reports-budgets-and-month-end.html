@@ -295,6 +295,28 @@
 
 <hr />
 
+<h2 id="3-7-control-accounts-and-subledger-reconciliation">3.7 Control Accounts &amp; Subledger Reconciliation</h2>
+
+<p>When you attach specialized <strong>Entry.ERP</strong> modules such as <strong>Entry.Lease</strong>, key General Ledger accounts — for example <code>1650 Right-of-Use Asset</code>, <code>2450 Lease Liability</code>, and <code>1260 Novated Packaging Pool</code> — are marked as <strong>Control Accounts</strong> owned by that module.</p>
+
+<h3 id="3-7-1-why-control-accounts-are-protected">3.7.1 Why Control Accounts Are Protected</h3>
+
+<ul>
+  <li><strong>Preventing GL-to-Subledger Drift:</strong> Routine manual journal entries and direct manual voids against a control account are blocked by default (<code>CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN</code> / <code>CONTROL_ACCOUNT_REVERSAL_FORBIDDEN</code>). Instead, record operational changes inside the owning module (e.g., <strong>Entry.Lease</strong>), which posts balanced, idempotent events automatically.</li>
+  <li><strong>Admin Duty Governance:</strong> Only an <strong>Admin Duty</strong> session may designate or unassign a Control Account, assign its owning module, or toggle <strong>Allow Manual Override</strong> in <strong>Chart of Accounts → Edit Account</strong>. Enabling Control Account status on an account with an existing non-zero balance requires explicit confirmation.</li>
+  <li><strong>Audited Manual Overrides:</strong> For legitimate opening balances, external auditor adjustments, migrations, or emergency corrections, an authorized user holding <code>books:control_account_override</code> (Owner, Financial Controller, Senior Accountant, or Admin) may enable the <strong>Control Account Override</strong> toggle on the General Journal form, choose an override category, and record a mandatory justification (at least 10 characters). Every override stamps permanent attribution on the journal entry and logs to the ERP governance audit trail.</li>
+</ul>
+
+<h3 id="3-7-2-running-the-control-account-tie-out-report">3.7.2 Running the Control Account Tie-Out Report</h3>
+
+<ol>
+  <li>Open <strong>Reports → Control Account Tie-Out</strong> and select your <strong>As-Of Date</strong>.</li>
+  <li>Review each control account's <strong>GL Balance</strong>, <strong>Subledger Balance</strong> (fetched live from the owning module's reconciliation endpoint), <strong>Pending Outbox</strong> events, and <strong>Variance</strong>.</li>
+  <li>Verify status badges: <code>IN_BALANCE</code> (<code>$0.00</code> variance), <code>PENDING_OUTBOX</code> (events queued for dispatch), <code>OUT_OF_BALANCE</code> (investigate manual overrides via the drill-down drawer), or <code>MODULE_UNREACHABLE</code>.</li>
+</ol>
+
+<hr />
+
 <h3 id="try-it-in-entry-chapter-3-lab">Try It in Entry (Chapter 3 Lab)</h3>
 
 <ol>

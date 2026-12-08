@@ -4,12 +4,16 @@
  * variance reports.
  */
 
+import { computeControlAccountTieOut } from '../models/ledger/control-accounts.js';
+
 export function createReportsRouter(deps) {
   const {
     express,
     ledger,
     reports,
     budgets,
+    resolveDb,
+    fetchSubledgerBalances,
     requireAuth,
     requirePermission,
     getLedgerId,
@@ -114,6 +118,30 @@ export function createReportsRouter(deps) {
       })
     );
   });
+
+  router.get(
+    '/reports/control-account-tie-out',
+    requireAuth,
+    requirePermission('ledger.view'),
+    async (req, res, next) => {
+      try {
+        const ledgerId = getLedgerId(req);
+        const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+        const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
+        const report = await computeControlAccountTieOut(db, {
+          ledgerId,
+          asOfDate,
+          fetchSubledgerBalances:
+            typeof fetchSubledgerBalances === 'function'
+              ? (moduleKey, date) => fetchSubledgerBalances(req, moduleKey, date, ledgerId)
+              : null,
+        });
+        res.json(report);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   return router;
 }

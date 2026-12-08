@@ -50,10 +50,14 @@ export function createLedgerEventsRouter({
     const targetLedgerId =
       body.ledgerId || req.headers['x-ledger-id'] || getLedgerId(req);
 
+    const sourceModuleGuid =
+      req.headers['x-module-guid'] || body.sourceModuleGuid || null;
+
     const result = svc.processLedgerEvent({
       idempotencyKey,
       eventType: body.eventType,
       sourceSystem: body.sourceSystem || 'external',
+      sourceModuleGuid,
       entityId,
       ledgerId: targetLedgerId,
       effectiveDate: body.effectiveDate,

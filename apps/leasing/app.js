@@ -56,7 +56,7 @@ export function createLeasingRouter({
   const dbCache = new Map();
 
   function getLeasingContext(req) {
-    const slug = String(resolveSystemSlug?.(req) || 'standalone').trim().toLowerCase();
+    const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'standalone').trim().toLowerCase();
     let entry = dbCache.get(slug);
     if (!entry) {
       const baseDataDir = path.resolve(dataDir || path.resolve(__dirname, '..', '..', 'data'));
@@ -400,6 +400,25 @@ export function createLeasingRouter({
     const ctx = getLeasingContext(req);
     res.json(ctx.enterprise.analytics.evaluateUsTrueLeaseGuardrails(req.body ?? {}));
   });
+
+  // Standardized Tier 3 Subledger Control Account Reconciliation Endpoint (v1.1.0)
+  router.get('/api/v1/reconciliation/control-balances', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const entityId = req.query.entityId || req.headers['x-entity-id'] || null;
+    const ledgerId = req.query.ledgerId || req.headers['x-ledger-id'] || null;
+    const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+    res.json(
+      ctx.enterprise.getControlBalances({
+        asOfDate,
+        entityId,
+        ledgerId,
+        moduleGuid,
+      })
+    );
+  });
+
+  router.getLeasingContextForSlug = (slug) => getLeasingContext({ _forcedSlug: slug });
 
   router.use((err, req, res, next) => {
     if (err instanceof LeasingRbacError) {

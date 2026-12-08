@@ -1,12 +1,13 @@
-# `erp.leasing` — REST API & Ledger Events Reference (`/leasing/api/v1/*`)
+# `erp.leasing` — REST API & Ledger Events Reference (`/leasing/api/v1/*`, `leases-api 1.1` / `control-reconciliation 1.1`)
 
-## Core Contract & Outbox Endpoints
+## Core Contract, Outbox & Reconciliation Endpoints
 - `GET /leasing/health` — Readiness & service metadata
 - `GET /leasing/api/v1/contracts`, `POST /leasing/api/v1/contracts`, `GET /leasing/api/v1/contracts/:id`
 - `PATCH /leasing/api/v1/contracts/:id/metadata` — Update `arrangementType`, `structureType`, `accountingStandard`
 - `POST /leasing/api/v1/contracts/:id/assets`, `POST /leasing/api/v1/contracts/:id/schedules`, `POST /leasing/api/v1/contracts/:id/loss-schedules`
 - `POST /leasing/api/v1/contracts/:id/events` — Transition lifecycle & enqueue outbox event
-- `GET /leasing/api/v1/outbox`, `POST /leasing/api/v1/outbox/dispatch`
+- `GET /leasing/api/v1/outbox`, `POST /leasing/api/v1/outbox/dispatch` — Dispatches pending events with `sourceSystem: "entry.lease"` and optional `X-Module-Guid`; non-retryable `403 CONTROL_ACCOUNT_OWNER_MISMATCH` responses immediately transition the outbox row to `status: "dead_letter"` (`next_retry_at = NULL`).
+- `GET /leasing/api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD` — Standardized `control-reconciliation 1.1` endpoint returning live subledger balances for `LEASE_LIABILITY`, `ROU_ASSET`, and `NOVATED_PACKAGING_POOL` alongside pending outbox event counts and amounts for `Entry.Books` Control Account Tie-Out (`ADR-0006`).
 
 ## RBAC, Credit & Audit Endpoints
 - `POST /leasing/api/v1/roles` — Assign leasing role (`LEASING_ORIGINATOR`, `CREDIT_COMMITTEE_APPROVER`, `LEASE_ACCOUNTANT`, `NOVATED_PACKAGING_ADMIN`, `LEASING_AUDITOR`, `BOOK_OWNER`, etc.) with optional `approvalLimitCents`

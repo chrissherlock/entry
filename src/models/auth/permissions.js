@@ -31,6 +31,13 @@ export const PERMISSIONS = [
     description: 'Approve or reject pending journal entries submitted by another user.',
   },
   {
+    key: 'books:control_account_override',
+    group: 'Internal Controls (SoD)',
+    label: 'Control Account Manual Override',
+    description:
+      'Execute strictly audited manual overrides on subledger-owned Control Accounts for opening balances, auditor adjustments, or migration reconciliations.',
+  },
+  {
     key: 'cash.receive',
     group: 'Internal Controls (SoD)',
     label: 'Receive Customer Cash',
@@ -225,6 +232,7 @@ export const PREDEFINED_ROLES = [
       'journal.create',
       'journal.void',
       'journal.approve',
+      'books:control_account_override',
       'cash.receive',
       'ar.post',
       'ap.approve',
@@ -255,6 +263,7 @@ export const PREDEFINED_ROLES = [
       'journal.create',
       'journal.void',
       'journal.approve',
+      'books:control_account_override',
       'ap.approve',
       'bank.reconcile',
       'payroll.manage',
@@ -284,6 +293,7 @@ export const PREDEFINED_ROLES = [
       'journal.create',
       'journal.void',
       'journal.approve',
+      'books:control_account_override',
       'bank.reconcile',
       'ar.post',
       'accounts.manage',

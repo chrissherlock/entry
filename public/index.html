@@ -633,6 +633,40 @@
               </table>
             </div>
 
+            <div id="custom-control-override-panel" class="hidden" style="margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2, rgba(255,255,255,0.03));">
+              <label class="toggle-inline" style="font-weight: 600;">
+                <input type="checkbox" id="custom-control-override-toggle" />
+                <span>Enable Control Account Override (Audited)</span>
+              </label>
+              <p class="muted" style="margin: 4px 0 0; font-size: 0.85rem;">
+                Control accounts are managed by their owning subledger and locked by default. Enable an audited override only for opening balances, auditor adjustments, or migration reconciliations.
+              </p>
+              <div id="custom-control-override-fields" class="form-row hidden" style="margin-top: 10px;">
+                <div class="field">
+                  <label for="custom-override-category">Override Category</label>
+                  <select id="custom-override-category">
+                    <option value="">Select category...</option>
+                    <option value="OPENING_BALANCE">Opening Balance</option>
+                    <option value="AUDITOR_ADJUSTMENT">Auditor Adjustment</option>
+                    <option value="MIGRATION_RECONCILIATION">Migration Reconciliation</option>
+                  </select>
+                </div>
+                <div class="field field-grow">
+                  <label for="custom-override-reason">Mandatory Override Reason (min 10 characters)</label>
+                  <input id="custom-override-reason" type="text" maxlength="500" placeholder="Explain why this manual control account override is required..." />
+                </div>
+              </div>
+            </div>
+
+            <div id="custom-tx-error-banner" class="hidden" role="alert" style="margin: 10px 0; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(239,68,68,0.45); background: rgba(239,68,68,0.1); color: inherit; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+              <div>
+                <strong id="custom-tx-error-title">Journal Entry Rejected</strong>
+                <div id="custom-tx-error-msg" style="margin-top: 4px; font-size: 0.9rem;"></div>
+                <div id="custom-tx-error-meta" class="muted" style="margin-top: 4px; font-size: 0.8rem;"></div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="custom-tx-copy-error">Copy Error Details</button>
+            </div>
+
             <div class="actions">
               <button type="submit" class="btn btn-primary" id="custom-tx-submit">
                 Post Journal Entry
@@ -1403,6 +1437,7 @@
             <button type="button" class="seg-btn" data-report-type="trial-balance">Trial Balance</button>
             <button type="button" class="seg-btn" data-report-type="budget-variance">Budget vs. Actual</button>
             <button type="button" class="seg-btn" data-report-type="tax-return" id="report-tab-tax">Tax / BAS Return</button>
+            <button type="button" class="seg-btn" data-report-type="control-account-tie-out" id="report-tab-control-tie-out">Control Account Tie-Out</button>
           </div>
 
           <div class="journal-filter-bar no-print" id="report-controls">
@@ -3942,6 +3977,36 @@
             <span>Active (allow postings)</span>
           </label>
         </div>
+        <fieldset id="edit-acc-control-fieldset" style="margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px;">
+          <legend style="padding: 0 6px; font-weight: 600; font-size: 0.9rem;">Control Account Governance (Admin Duty)</legend>
+          <p class="muted" id="edit-acc-control-note" style="margin: 0 0 8px; font-size: 0.82rem;">
+            Control accounts restrict direct manual journals and tie out to their owning Tier 3 subledger module.
+          </p>
+          <div class="form-row" style="gap: 16px; align-items: center;">
+            <label class="toggle-inline">
+              <input type="checkbox" id="edit-acc-is-control" />
+              <span>Control Account</span>
+            </label>
+            <label class="toggle-inline">
+              <input type="checkbox" id="edit-acc-allow-override" checked />
+              <span>Allow Audited Manual Overrides</span>
+            </label>
+          </div>
+          <div class="form-row" id="edit-acc-owner-module-wrap" style="margin-top: 8px;">
+            <div class="field field-grow">
+              <label for="edit-acc-owner-module">Owning Subledger Module</label>
+              <select id="edit-acc-owner-module">
+                <option value="">None</option>
+                <option value="entry.lease">Entry.Lease (entry.lease)</option>
+                <option value="entry.loan">Entry.Loan (entry.loan)</option>
+                <option value="entry.stock">Entry.Stock (entry.stock)</option>
+                <option value="entry.pay">Entry.Pay (entry.pay)</option>
+                <option value="entry.books.ar">Entry.Books AR (entry.books.ar)</option>
+                <option value="entry.books.ap">Entry.Books AP (entry.books.ap)</option>
+              </select>
+            </div>
+          </div>
+        </fieldset>
         <div class="actions">
           <button type="submit" class="btn btn-primary" id="save-edit-account-btn">
             Save Account

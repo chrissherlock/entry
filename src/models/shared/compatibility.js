@@ -46,9 +46,9 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'books',
     displayName: 'Entry.Books',
     moduleVersion: APP_VERSION,
-    dbSchemaVersion: 1,
+    dbSchemaVersion: 2,
     minSupportedDbSchemaVersion: 1,
-    provides: { 'books-api': '1.0', 'ledger-events': '1.0' },
+    provides: { 'books-api': '1.1', 'ledger-events': '1.0' },
     requires: { 'erp-identity': '^1.0' },
   }),
   leases: Object.freeze({
@@ -57,7 +57,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleVersion: APP_VERSION,
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
-    provides: { 'leases-api': '1.0' },
+    provides: { 'leases-api': '1.1', 'control-reconciliation': '1.1' },
     requires: { 'erp-identity': '^1.0', 'books-api': '^1.0', 'ledger-events': '^1.0' },
   }),
   loans: Object.freeze({

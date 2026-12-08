@@ -569,6 +569,187 @@ export function createLeasingEnterpriseService(db) {
     };
   }
 
+  function getControlBalances({
+    asOfDate = new Date().toISOString().slice(0, 10),
+    entityId = null,
+    ledgerId = null,
+    moduleGuid = null,
+  } = {}) {
+    const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const clauses = ["status IN ('active', 'accepted', 'modified')"];
+    const params = [];
+    if (entityId) {
+      clauses.push('entity_id = ?');
+      params.push(String(entityId));
+    }
+    if (ledgerId !== null && ledgerId !== undefined && ledgerId !== '') {
+      clauses.push('ledger_id = ?');
+      params.push(Number(ledgerId));
+    }
+
+    const activeContracts = db
+      .prepare(`SELECT id, role, entity_id, ledger_id FROM lease_contracts WHERE ${clauses.join(' AND ')}`)
+      .all(...params);
+
+    let leaseLiabilityCents = 0;
+    let rouAssetCents = 0;
+
+    for (const c of activeContracts) {
+      const latestSched = db
+        .prepare(
+          `SELECT closing_liability_cents AS closingLiabilityCents,
+                  closing_rou_asset_cents AS closingRouAssetCents
+           FROM lease_accounting_schedules
+           WHERE contract_id = ? AND period_date <= ?
+           ORDER BY period_date DESC, period_no DESC
+           LIMIT 1`
+        )
+        .get(c.id, cleanDate);
+
+      if (latestSched) {
+        leaseLiabilityCents += Number(latestSched.closingLiabilityCents || 0);
+        rouAssetCents += Number(latestSched.closingRouAssetCents || 0);
+      } else {
+        // Fallback: latest classification initial values or posted/pending commencement outbox events
+        const latestClass = db
+          .prepare(
+            `SELECT pv_mlp_cents AS pvMlpCents, initial_rou_asset_cents AS initialRouAssetCents
+             FROM lease_classifications
+             WHERE contract_id = ?
+             ORDER BY id DESC LIMIT 1`
+          )
+          .get(c.id);
+        if (latestClass) {
+          leaseLiabilityCents += Number(latestClass.pvMlpCents || 0);
+          rouAssetCents += Number(latestClass.initialRouAssetCents || 0);
+        } else if (String(c.role || 'LESSEE').toUpperCase() === 'LESSEE') {
+          const commEvents = db
+            .prepare(
+              `SELECT event_type, payload_json
+               FROM outbox_events
+               WHERE contract_id = ? AND effective_date <= ?
+                 AND LOWER(event_type) IN ('lease.commenced', 'lease_commenced', 'lease.accepted')`
+            )
+            .all(c.id, cleanDate);
+          for (const ev of commEvents) {
+            try {
+              const p = JSON.parse(ev.payload_json || '{}');
+              const amt = Number(p.amountCents || Math.round(Number(p.amount || 0) * 100) || 0);
+              if (amt > 0) {
+                leaseLiabilityCents += amt;
+                rouAssetCents += amt;
+              }
+            } catch {
+              // ignore malformed payload
+            }
+          }
+        }
+      }
+    }
+
+    // Novated packaging pool net balance as of cleanDate
+    const poolRows = db
+      .prepare(
+        `SELECT t.deed_id, t.running_pool_balance_cents AS bal
+         FROM packaging_pool_transactions t
+         JOIN novated_deeds d ON d.id = t.deed_id
+         JOIN lease_contracts c ON c.id = d.contract_id
+         WHERE t.tx_date <= ?
+           ${entityId ? 'AND c.entity_id = ?' : ''}
+           ${ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? 'AND c.ledger_id = ?' : ''}
+         ORDER BY t.deed_id ASC, t.tx_date DESC, t.id DESC`
+      )
+      .all(
+        cleanDate,
+        ...(entityId ? [String(entityId)] : []),
+        ...(ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? [Number(ledgerId)] : [])
+      );
+    const seenDeeds = new Set();
+    let novatedPoolCents = 0;
+    for (const pr of poolRows) {
+      if (seenDeeds.has(pr.deed_id)) continue;
+      seenDeeds.add(pr.deed_id);
+      novatedPoolCents += Number(pr.bal || 0);
+    }
+
+    // Pending outbox events as of cleanDate
+    const outboxClauses = ["status IN ('pending', 'failed')", 'effective_date <= ?'];
+    const outboxParams = [cleanDate];
+    if (entityId) {
+      outboxClauses.push('entity_id = ?');
+      outboxParams.push(String(entityId));
+    }
+    if (ledgerId !== null && ledgerId !== undefined && ledgerId !== '') {
+      outboxClauses.push('ledger_id = ?');
+      outboxParams.push(Number(ledgerId));
+    }
+    const pendingEvents = db
+      .prepare(
+        `SELECT id, event_type AS eventType, payload_json AS payloadJson
+         FROM outbox_events
+         WHERE ${outboxClauses.join(' AND ')}`
+      )
+      .all(...outboxParams);
+
+    let pendingLeaseCount = 0;
+    let pendingLeaseNetCents = 0;
+    let pendingNovatedCount = 0;
+    let pendingNovatedNetCents = 0;
+
+    for (const ev of pendingEvents) {
+      let amt = 0;
+      try {
+        const p = JSON.parse(ev.payloadJson || '{}');
+        amt = Number(p.amountCents || Math.round(Number(p.amount || 0) * 100) || 0);
+      } catch {
+        // ignore
+      }
+      const et = String(ev.eventType || '').toUpperCase();
+      if (et.includes('NOVATED') || et.includes('PACKAGING')) {
+        pendingNovatedCount += 1;
+        pendingNovatedNetCents += amt;
+      } else {
+        pendingLeaseCount += 1;
+        pendingLeaseNetCents += amt;
+      }
+    }
+
+    return {
+      asOfDate: cleanDate,
+      moduleKey: 'entry.lease',
+      moduleGuid: moduleGuid || null,
+      balances: [
+        {
+          controlAccountRole: 'LEASE_LIABILITY',
+          subledgerBalanceCents: leaseLiabilityCents,
+          subledgerBalance: Number((leaseLiabilityCents / 100).toFixed(2)),
+          activeContractCount: activeContracts.length,
+          pendingOutboxCount: pendingLeaseCount,
+          pendingOutboxNetCents: pendingLeaseNetCents,
+          pendingOutboxNetAmount: Number((pendingLeaseNetCents / 100).toFixed(2)),
+        },
+        {
+          controlAccountRole: 'ROU_ASSET',
+          subledgerBalanceCents: rouAssetCents,
+          subledgerBalance: Number((rouAssetCents / 100).toFixed(2)),
+          activeContractCount: activeContracts.length,
+          pendingOutboxCount: pendingLeaseCount,
+          pendingOutboxNetCents: pendingLeaseNetCents,
+          pendingOutboxNetAmount: Number((pendingLeaseNetCents / 100).toFixed(2)),
+        },
+        {
+          controlAccountRole: 'NOVATED_PACKAGING_POOL',
+          subledgerBalanceCents: novatedPoolCents,
+          subledgerBalance: Number((novatedPoolCents / 100).toFixed(2)),
+          activeContractCount: seenDeeds.size,
+          pendingOutboxCount: pendingNovatedCount,
+          pendingOutboxNetCents: pendingNovatedNetCents,
+          pendingOutboxNetAmount: Number((pendingNovatedNetCents / 100).toFixed(2)),
+        },
+      ],
+    };
+  }
+
   return {
     rbac,
     updateContractMetadata,
@@ -586,6 +767,7 @@ export function createLeasingEnterpriseService(db) {
     addPackagingSchedule,
     postPackagingPoolTransaction,
     revertNovatedDeed,
+    getControlBalances,
     analytics: {
       calculateLeaseVsBorrowToBuy,
       calculateLessorYieldAndSlv,

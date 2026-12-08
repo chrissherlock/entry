@@ -202,6 +202,8 @@ Entry is an **API-first accounting platform and financial system of record** at 
 
 ## 12. Audit, Compliance & Enterprise Governance
 
+- [x] **Control Account Enforcement & Subledger Tie-Out (`ADR-0006`)**
+  - [x] Forward-only `books.db` v2 migration with control account metadata (`is_control_account`, `owner_module_key`, `owner_module_guid`, `allow_manual_override`), journal provenance & override attribution, Admin Duty CoA locks, `books:control_account_override` RBAC, dead-lettered cross-module outbox rejection, and `GET /api/v1/reports/control-account-tie-out`.
 - [ ] **Tamper-Evident Audit Log**
   - [ ] Add cryptographic hash chaining (`prev_hash` + `row_hash`) to `audit_logs` so any out-of-band SQLite tampering is mathematically detectable.
 - [ ] **Document Retention & Compliance**

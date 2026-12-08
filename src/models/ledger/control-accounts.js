@@ -1,0 +1,941 @@
+/**
+ * Entry.Books Control Account Enforcement & Subledger Tie-Out Service
+ * (`src/models/ledger/control-accounts.js`).
+ *
+ * Implements:
+ * - Phase 1: Forward-only schema migration (`books.db` v2) & default control account seeding
+ * - Phase 2: Channel-aware journal posting guards (`validateControlAccountLines`,
+ *            `verifySubledgerAccountOwnership`, `authorizeControlOverride`,
+ *            `assertReversalOrigin`) with deterministic error codes
+ * - Phase 3: Dual-Duty governance helpers (`books:control_account_override` & Admin Duty checks)
+ * - Phase 4: Subledger Tie-Out reconciliation (`computeControlAccountTieOut`)
+ */
+
+import { actorHasPermission } from '../auth/permissions.js';
+
+export const CONTROL_ACCOUNT_ERROR_CODES = Object.freeze({
+  MANUAL_POSTING_FORBIDDEN: 'CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN',
+  OWNER_MISMATCH: 'CONTROL_ACCOUNT_OWNER_MISMATCH',
+  OVERRIDE_FORBIDDEN: 'CONTROL_OVERRIDE_FORBIDDEN',
+  OVERRIDE_REASON_REQUIRED: 'CONTROL_OVERRIDE_REASON_REQUIRED',
+  REVERSAL_FORBIDDEN: 'CONTROL_ACCOUNT_REVERSAL_FORBIDDEN',
+  ADMIN_DUTY_REQUIRED: 'ADMIN_DUTY_REQUIRED',
+  NON_ZERO_BALANCE_CONFIRMATION_REQUIRED: 'CONTROL_ACCOUNT_CONFIRMATION_REQUIRED',
+});
+
+export const ALLOWED_SOURCE_CHANNELS = Object.freeze([
+  'MANUAL_UI',
+  'SUBLEDGER_API',
+  'SYSTEM_CLOSE',
+  'MIGRATION',
+]);
+
+export const ALLOWED_OVERRIDE_CATEGORIES = Object.freeze([
+  'OPENING_BALANCE',
+  'AUDITOR_ADJUSTMENT',
+  'MIGRATION_RECONCILIATION',
+]);
+
+export const CANONICAL_OWNER_MODULES = Object.freeze({
+  'entry.lease': { key: 'entry.lease', moduleType: 'leases', label: 'Entry.Lease' },
+  'entry.loan': { key: 'entry.loan', moduleType: 'loans', label: 'Entry.Loan' },
+  'entry.stock': { key: 'entry.stock', moduleType: 'stock', label: 'Entry.Stock' },
+  'entry.pay': { key: 'entry.pay', moduleType: 'payroll', label: 'Entry.Pay' },
+  'entry.books.ar': { key: 'entry.books.ar', moduleType: 'books', label: 'Entry.Books (AR)' },
+  'entry.books.ap': { key: 'entry.books.ap', moduleType: 'books', label: 'Entry.Books (AP)' },
+});
+
+const MODULE_KEY_ALIASES = Object.freeze({
+  'entry.lease': 'entry.lease',
+  'erp.leasing': 'entry.lease',
+  leasing: 'entry.lease',
+  leases: 'entry.lease',
+  lease: 'entry.lease',
+  'entry.loan': 'entry.loan',
+  'erp.loans': 'entry.loan',
+  loans: 'entry.loan',
+  loan: 'entry.loan',
+  'entry.stock': 'entry.stock',
+  'erp.stock': 'entry.stock',
+  stock: 'entry.stock',
+  inventory: 'entry.stock',
+  'entry.pay': 'entry.pay',
+  'erp.payroll': 'entry.pay',
+  payroll: 'entry.pay',
+  pay: 'entry.pay',
+  'entry.books.ar': 'entry.books.ar',
+  ar: 'entry.books.ar',
+  'entry.books.ap': 'entry.books.ap',
+  ap: 'entry.books.ap',
+});
+
+export function normalizeOwnerModuleKey(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return null;
+  return MODULE_KEY_ALIASES[clean] || clean;
+}
+
+export function getOwnerModuleLabel(moduleKey) {
+  const norm = normalizeOwnerModuleKey(moduleKey);
+  if (!norm) return 'Owning Module';
+  return CANONICAL_OWNER_MODULES[norm]?.label || norm;
+}
+
+export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
+  'entry.lease': [
+    {
+      role: 'ROU_ASSET',
+      match: /right[-\s]?of[-\s]?use|\brou\b.*asset/i,
+      types: ['asset'],
+      defaultAccount: {
+        code: '1650',
+        name: 'Right-of-Use (ROU) Asset',
+        type: 'asset',
+        subtype: 'ppe',
+        isContra: 0,
+        normalBalance: 'debit',
+        cashFlowBucket: 'investing',
+        isNonCash: 0,
+      },
+    },
+    {
+      role: 'ACCUM_ROU_AMORTIZATION',
+      match: /accum.*rou|rou.*amort/i,
+      types: ['asset'],
+      defaultAccount: {
+        code: '1655',
+        name: 'Accumulated ROU Amortization',
+        type: 'asset',
+        subtype: 'ppe',
+        isContra: 1,
+        normalBalance: 'credit',
+        cashFlowBucket: 'operating',
+        isNonCash: 1,
+      },
+    },
+    {
+      role: 'LEASE_LIABILITY',
+      match: /lease\s+liabilit/i,
+      types: ['liability'],
+      defaultAccount: {
+        code: '2450',
+        name: 'Lease Liability',
+        type: 'liability',
+        subtype: 'long_term_liability',
+        isContra: 0,
+        normalBalance: 'credit',
+        cashFlowBucket: 'financing',
+        isNonCash: 0,
+      },
+    },
+    {
+      role: 'NOVATED_PACKAGING_POOL',
+      match: /novated\s+(packaging|pool|clearing)/i,
+      types: ['asset', 'liability'],
+      defaultAccount: {
+        code: '1260',
+        name: 'Novated Packaging Pool',
+        type: 'asset',
+        subtype: 'current_asset',
+        isContra: 0,
+        normalBalance: 'debit',
+        cashFlowBucket: 'operating',
+        isNonCash: 0,
+      },
+    },
+  ],
+  'entry.loan': [
+    {
+      role: 'LOAN_PRINCIPAL',
+      match: /loan\s+principal|mortgage\s+principal/i,
+      types: ['liability', 'asset'],
+    },
+  ],
+  'entry.stock': [
+    {
+      role: 'INVENTORY_ASSET',
+      match: /\binventory\s+asset\b|^merchandise\s+inventory$/i,
+      types: ['asset'],
+    },
+  ],
+  'entry.pay': [
+    {
+      role: 'PAYROLL_CLEARING',
+      match: /payroll\s+clearing|payg.*clearing|superannuation\s+clearing|novated\s+deduction\s+clearing/i,
+      types: ['liability'],
+    },
+  ],
+});
+
+/**
+ * Infers the control account reconciliation role (e.g. LEASE_LIABILITY, ROU_ASSET,
+ * NOVATED_PACKAGING_POOL) for a given account row.
+ */
+export function inferControlAccountRole(account) {
+  const owner = normalizeOwnerModuleKey(account?.ownerModuleKey || account?.owner_module_key);
+  const patterns = MODULE_CONTROL_ACCOUNT_PATTERNS[owner] || [];
+  const haystack = `${account?.code || ''} ${account?.name || ''}`;
+  for (const p of patterns) {
+    if (p.match.test(haystack)) {
+      return p.role;
+    }
+  }
+  return 'GENERAL_CONTROL';
+}
+
+/**
+ * Phase 1 forward-only SQLite migration (`books.db` v2):
+ * Adds control account governance columns to `accounts`, provenance & override
+ * metadata columns to `journal_entries`, integrity triggers, indexes, and
+ * safely backfills existing `entry.lease` control accounts without touching
+ * historical posted journals.
+ */
+export function applyControlAccountMigrationV2(db) {
+  const accCols = new Set(db.prepare('PRAGMA table_info(accounts)').all().map((c) => c.name));
+  if (!accCols.has('is_control_account')) {
+    db.exec(
+      'ALTER TABLE accounts ADD COLUMN is_control_account INTEGER NOT NULL DEFAULT 0 CHECK (is_control_account IN (0, 1));'
+    );
+  }
+  if (!accCols.has('owner_module_key')) {
+    db.exec('ALTER TABLE accounts ADD COLUMN owner_module_key TEXT DEFAULT NULL;');
+  }
+  if (!accCols.has('owner_module_guid')) {
+    db.exec('ALTER TABLE accounts ADD COLUMN owner_module_guid TEXT DEFAULT NULL;');
+  }
+  if (!accCols.has('allow_manual_override')) {
+    db.exec(
+      'ALTER TABLE accounts ADD COLUMN allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1));'
+    );
+  }
+
+  // Enforce CHECK (is_control_account = 0 OR owner_module_key IS NOT NULL) at the DB layer
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_insert
+    BEFORE INSERT ON accounts
+    WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+    BEGIN
+      SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_update
+    BEFORE UPDATE ON accounts
+    WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+    BEGIN
+      SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+    END;
+  `);
+
+  const jeCols = new Set(db.prepare('PRAGMA table_info(journal_entries)').all().map((c) => c.name));
+  if (!jeCols.has('source_channel')) {
+    db.exec("ALTER TABLE journal_entries ADD COLUMN source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI';");
+  }
+  if (!jeCols.has('source_module_key')) {
+    db.exec('ALTER TABLE journal_entries ADD COLUMN source_module_key TEXT DEFAULT NULL;');
+  }
+  if (!jeCols.has('source_module_guid')) {
+    db.exec('ALTER TABLE journal_entries ADD COLUMN source_module_guid TEXT DEFAULT NULL;');
+  }
+  if (!jeCols.has('override_category')) {
+    db.exec('ALTER TABLE journal_entries ADD COLUMN override_category TEXT DEFAULT NULL;');
+  }
+  if (!jeCols.has('override_reason')) {
+    db.exec('ALTER TABLE journal_entries ADD COLUMN override_reason TEXT DEFAULT NULL;');
+  }
+  if (!jeCols.has('override_authorized_by')) {
+    db.exec('ALTER TABLE journal_entries ADD COLUMN override_authorized_by TEXT DEFAULT NULL;');
+  }
+  if (!jeCols.has('override_authorized_at')) {
+    db.exec('ALTER TABLE journal_entries ADD COLUMN override_authorized_at TEXT DEFAULT NULL;');
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_accounts_control
+      ON accounts(ledger_id, is_control_account, owner_module_key);
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_source
+      ON journal_entries(ledger_id, source_channel, source_module_key);
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_override
+      ON journal_entries(ledger_id, override_category);
+  `);
+
+  // Safe backfill: flag active entry.lease control accounts in existing books
+  // without mutating any historical posted journal entries.
+  const activeAccounts = db
+    .prepare('SELECT id, code, name, type, is_control_account FROM accounts WHERE is_active = 1')
+    .all();
+  const leasePatterns = MODULE_CONTROL_ACCOUNT_PATTERNS['entry.lease'];
+  const flagStmt = db.prepare(
+    `UPDATE accounts
+     SET is_control_account = 1, owner_module_key = 'entry.lease'
+     WHERE id = ? AND is_control_account = 0`
+  );
+  for (const acc of activeAccounts) {
+    if (acc.is_control_account) continue;
+    const text = `${acc.code || ''} ${acc.name || ''}`;
+    const matched = leasePatterns.some((p) => p.types.includes(acc.type) && p.match.test(text));
+    if (matched) {
+      flagStmt.run(acc.id);
+    }
+  }
+}
+
+/**
+ * Flags matching accounts (and optionally creates missing canonical accounts
+ * when `createMissing = true`) as control accounts for a newly attached module.
+ */
+export function seedModuleControlAccounts(
+  db,
+  ledgerId,
+  moduleKey,
+  { moduleGuid = null, createMissing = false } = {}
+) {
+  const normKey = normalizeOwnerModuleKey(moduleKey);
+  if (!normKey) return { flagged: 0, created: 0 };
+  const patterns = MODULE_CONTROL_ACCOUNT_PATTERNS[normKey] || [];
+  if (patterns.length === 0) return { flagged: 0, created: 0 };
+
+  const existingAccounts = db
+    .prepare('SELECT id, code, name, type, is_control_account FROM accounts WHERE ledger_id = ? AND is_active = 1')
+    .all(Number(ledgerId));
+
+  let flagged = 0;
+  let created = 0;
+
+  const updateStmt = db.prepare(`
+    UPDATE accounts
+    SET is_control_account = 1,
+        owner_module_key = ?,
+        owner_module_guid = COALESCE(owner_module_guid, ?)
+    WHERE id = ?
+  `);
+
+  const insertStmt = db.prepare(`
+    INSERT INTO accounts (
+      ledger_id, code, name, type, subtype, is_contra, normal_balance,
+      cash_flow_bucket, is_non_cash, is_active, is_system,
+      is_control_account, owner_module_key, owner_module_guid, allow_manual_override
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?, 1)
+  `);
+
+  for (const p of patterns) {
+    const matches = existingAccounts.filter(
+      (a) => p.types.includes(a.type) && p.match.test(`${a.code || ''} ${a.name || ''}`)
+    );
+    if (matches.length > 0) {
+      for (const acc of matches) {
+        if (!acc.is_control_account) {
+          updateStmt.run(normKey, moduleGuid || null, acc.id);
+          flagged += 1;
+        }
+      }
+    } else if (createMissing && p.defaultAccount) {
+      const def = p.defaultAccount;
+      const codeExists = db
+        .prepare('SELECT id FROM accounts WHERE ledger_id = ? AND code = ?')
+        .get(Number(ledgerId), def.code);
+      if (!codeExists) {
+        insertStmt.run(
+          Number(ledgerId),
+          def.code,
+          def.name,
+          def.type,
+          def.subtype,
+          def.isContra,
+          def.normalBalance,
+          def.cashFlowBucket,
+          def.isNonCash,
+          normKey,
+          moduleGuid || null
+        );
+        created += 1;
+      }
+    }
+  }
+
+  return { flagged, created };
+}
+
+/**
+ * Checks whether an actor holds `books:control_account_override` via:
+ * - Explicit `books:control_account_override` permission on `actor.permissions`
+ * - `erp.db` operational grant for `books` (`approver` or `owner`)
+ * - Predefined role mapping (`admin`, `owner`, `controller`, `accountant`, `approver`)
+ */
+export function actorHasControlOverridePermission(actor, erpStore = null) {
+  if (!actor) return false;
+  if (actorHasPermission(actor, 'books:control_account_override')) {
+    return true;
+  }
+  if (erpStore && actor.id) {
+    try {
+      const grants = erpStore.getUserGrants(actor.id);
+      const booksRole = String(grants?.modules?.books?.operationalRole || '').toLowerCase();
+      if (booksRole === 'approver' || booksRole === 'owner') {
+        return true;
+      }
+    } catch {
+      // Fallback to actor role check below
+    }
+  }
+  const role = String(actor.role || '').toLowerCase();
+  return role === 'approver' || role === 'owner' || role === 'admin';
+}
+
+/**
+ * Checks whether the current actor/session is operating in Admin Duty
+ * (`ERP Admin` or `Entry.Books Module Admin` or Admin Duty session).
+ */
+export function actorHasControlConfigAdminDuty(actor, erpStore = null) {
+  if (!actor) return true; // Internal/system call
+  const activeDuty = String(actor.activeDuty || '').toLowerCase();
+  const isAdminSession = activeDuty === 'admin' || actor.isCatalogAdmin === true;
+  if (isAdminSession) {
+    return true;
+  }
+  if (erpStore && actor.id) {
+    try {
+      const grants = erpStore.getUserGrants(actor.id);
+      if (grants?.isErpAdmin || grants?.modules?.books?.isModuleAdmin) {
+        // If user has explicit activeDuty === 'operator', require Admin Duty session
+        if (activeDuty === 'operator') return false;
+        return true;
+      }
+    } catch {
+      // Fall through
+    }
+  }
+  // Legacy / single-duty test fallback when activeDuty is not set: only admin/it_admin/security_admin
+  if (!activeDuty) {
+    const role = String(actor.role || '').toLowerCase();
+    return role === 'admin' || role === 'it_admin' || role === 'security_admin';
+  }
+  return false;
+}
+
+function makeControlError(ErrorClass, message, status, code, details = {}) {
+  const err = new ErrorClass(message, status);
+  err.code = code;
+  err.details = details;
+  return err;
+}
+
+/**
+ * Verifies that a SUBLEDGER_API caller owns the target control account.
+ */
+export function verifySubledgerAccountOwnership(account, callerContext = {}, ErrorClass = Error) {
+  const expectedModuleKey = normalizeOwnerModuleKey(
+    account.ownerModuleKey ?? account.owner_module_key
+  );
+  const callerModuleKey = normalizeOwnerModuleKey(callerContext.moduleKey);
+  const expectedGuid = account.ownerModuleGuid ?? account.owner_module_guid ?? null;
+  const callerGuid = callerContext.moduleGuid || null;
+
+  if (!callerModuleKey || callerModuleKey !== expectedModuleKey) {
+    throw makeControlError(
+      ErrorClass,
+      `Control account "${account.code} ${account.name}" is owned by ${getOwnerModuleLabel(expectedModuleKey)} (${expectedModuleKey}). Caller "${callerModuleKey || 'unknown'}" is not authorized to post to it.`,
+      403,
+      CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        accountName: account.name,
+        ownerModuleKey: expectedModuleKey,
+        callerModuleKey: callerModuleKey || null,
+        nonRetryable: true,
+      }
+    );
+  }
+
+  if (expectedGuid && (!callerGuid || String(callerGuid) !== String(expectedGuid))) {
+    throw makeControlError(
+      ErrorClass,
+      `Control account "${account.code} ${account.name}" is pinned to module instance ${expectedGuid}. Caller instance "${callerGuid || 'none'}" does not match.`,
+      403,
+      CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        accountName: account.name,
+        ownerModuleKey: expectedModuleKey,
+        ownerModuleGuid: expectedGuid,
+        callerModuleGuid: callerGuid,
+        nonRetryable: true,
+      }
+    );
+  }
+
+  return true;
+}
+
+/**
+ * Authorizes an explicit manual override on a control account during MANUAL_UI posting.
+ */
+export function authorizeControlOverride(account, journalDraft = {}, callerContext = {}, ErrorClass = Error) {
+  const ownerModuleKey = normalizeOwnerModuleKey(
+    account.ownerModuleKey ?? account.owner_module_key
+  );
+  const ownerLabel = getOwnerModuleLabel(ownerModuleKey);
+  const override = journalDraft?.controlOverride || null;
+
+  if (!override || override.enabled === false) {
+    throw makeControlError(
+      ErrorClass,
+      `Account "${account.code} ${account.name}" is a Control Account managed by ${ownerLabel}. Post transactions through ${ownerLabel}, or invoke an authorized Control Account Override.`,
+      403,
+      CONTROL_ACCOUNT_ERROR_CODES.MANUAL_POSTING_FORBIDDEN,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        accountName: account.name,
+        ownerModuleKey,
+        ownerModuleLabel: ownerLabel,
+        allowManualOverride: Boolean(account.allowManualOverride ?? account.allow_manual_override ?? 1),
+      }
+    );
+  }
+
+  const allowOverride = Boolean(account.allowManualOverride ?? account.allow_manual_override ?? 1);
+  if (!allowOverride) {
+    throw makeControlError(
+      ErrorClass,
+      `Manual overrides are disabled on Control Account "${account.code} ${account.name}" (${ownerLabel}).`,
+      403,
+      CONTROL_ACCOUNT_ERROR_CODES.OVERRIDE_FORBIDDEN,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        accountName: account.name,
+        ownerModuleKey,
+        allowManualOverride: false,
+      }
+    );
+  }
+
+  const actor = callerContext.actor || null;
+  if (!actorHasControlOverridePermission(actor, callerContext.erpStore || null)) {
+    throw makeControlError(
+      ErrorClass,
+      `Permission "books:control_account_override" (Approver or Owner operational role) is required to override Control Account "${account.code} ${account.name}".`,
+      403,
+      CONTROL_ACCOUNT_ERROR_CODES.OVERRIDE_FORBIDDEN,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        accountName: account.name,
+        ownerModuleKey,
+        requiredPermission: 'books:control_account_override',
+      }
+    );
+  }
+
+  const category = String(override.category || override.overrideCategory || '')
+    .trim()
+    .toUpperCase();
+  const reason = String(override.reason || override.overrideReason || '').trim();
+
+  if (!ALLOWED_OVERRIDE_CATEGORIES.includes(category)) {
+    throw makeControlError(
+      ErrorClass,
+      `Control Account Override requires a valid override category: ${ALLOWED_OVERRIDE_CATEGORIES.join(', ')}.`,
+      400,
+      CONTROL_ACCOUNT_ERROR_CODES.OVERRIDE_REASON_REQUIRED,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        allowedCategories: ALLOWED_OVERRIDE_CATEGORIES,
+      }
+    );
+  }
+
+  if (reason.length < 10) {
+    throw makeControlError(
+      ErrorClass,
+      'Control Account Override requires a detailed reason of at least 10 characters.',
+      400,
+      CONTROL_ACCOUNT_ERROR_CODES.OVERRIDE_REASON_REQUIRED,
+      {
+        accountId: Number(account.id),
+        accountCode: account.code,
+        minReasonLength: 10,
+      }
+    );
+  }
+
+  return {
+    overrideCategory: category,
+    overrideReason: reason.slice(0, 500),
+    overrideAuthorizedBy: String(actor?.id ?? actor?.username ?? 'system'),
+    overrideAuthorizedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Core service-layer guard invoked during `createJournalEntry`.
+ * Returns normalized provenance & override metadata to persist on `journal_entries`.
+ */
+export function validateControlAccountLines(
+  db,
+  journalDraft = {},
+  callerContext = {},
+  ErrorClass = Error
+) {
+  const channel = ALLOWED_SOURCE_CHANNELS.includes(callerContext.channel)
+    ? callerContext.channel
+    : 'MANUAL_UI';
+  const moduleKey =
+    channel === 'SUBLEDGER_API' ? normalizeOwnerModuleKey(callerContext.moduleKey) : null;
+  const moduleGuid =
+    channel === 'SUBLEDGER_API' && callerContext.moduleGuid
+      ? String(callerContext.moduleGuid).trim()
+      : null;
+
+  const accountIds = [
+    ...new Set(
+      (journalDraft.lines || [])
+        .map((l) => Number(l?.accountId))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    ),
+  ];
+
+  const provenance = {
+    sourceChannel: channel,
+    sourceModuleKey: moduleKey,
+    sourceModuleGuid: moduleGuid,
+    overrideCategory: null,
+    overrideReason: null,
+    overrideAuthorizedBy: null,
+    overrideAuthorizedAt: null,
+    touchedControlAccounts: [],
+  };
+
+  if (accountIds.length === 0) {
+    return provenance;
+  }
+
+  const placeholders = accountIds.map(() => '?').join(', ');
+  const rows = db
+    .prepare(
+      `SELECT id, code, name, type, is_control_account AS isControlAccount,
+              owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid,
+              allow_manual_override AS allowManualOverride
+       FROM accounts
+       WHERE id IN (${placeholders})`
+    )
+    .all(...accountIds);
+
+  const controlAccounts = rows.filter((r) => Boolean(r.isControlAccount));
+  if (controlAccounts.length === 0) {
+    return provenance;
+  }
+
+  provenance.touchedControlAccounts = controlAccounts.map((a) => ({
+    id: Number(a.id),
+    code: a.code,
+    name: a.name,
+    ownerModuleKey: a.ownerModuleKey,
+    ownerModuleGuid: a.ownerModuleGuid || null,
+  }));
+
+  // SYSTEM_CLOSE and MIGRATION are internal authoritative system channels
+  if (channel === 'SYSTEM_CLOSE' || channel === 'MIGRATION') {
+    return provenance;
+  }
+
+  if (channel === 'SUBLEDGER_API') {
+    for (const acc of controlAccounts) {
+      verifySubledgerAccountOwnership(acc, { ...callerContext, moduleKey, moduleGuid }, ErrorClass);
+    }
+    return provenance;
+  }
+
+  // MANUAL_UI
+  let overrideMeta = null;
+  for (const acc of controlAccounts) {
+    overrideMeta = authorizeControlOverride(acc, journalDraft, callerContext, ErrorClass);
+  }
+  if (overrideMeta) {
+    provenance.overrideCategory = overrideMeta.overrideCategory;
+    provenance.overrideReason = overrideMeta.overrideReason;
+    provenance.overrideAuthorizedBy = overrideMeta.overrideAuthorizedBy;
+    provenance.overrideAuthorizedAt = overrideMeta.overrideAuthorizedAt;
+  }
+
+  return provenance;
+}
+
+/**
+ * Blocks manual one-click reversals inside Entry.Books when the original journal
+ * originated from SUBLEDGER_API and touches any control account, unless an
+ * authorized explicit override is invoked.
+ */
+export function assertReversalOrigin(
+  db,
+  originalJournal,
+  originalLines = [],
+  callerContext = {},
+  overrideInput = null,
+  ErrorClass = Error
+) {
+  const sourceChannel = String(originalJournal?.sourceChannel || originalJournal?.source_channel || 'MANUAL_UI');
+  if (sourceChannel !== 'SUBLEDGER_API') {
+    return null;
+  }
+  if (callerContext.channel === 'SUBLEDGER_API') {
+    return null;
+  }
+
+  const accountIds = [
+    ...new Set(
+      originalLines
+        .map((l) => Number(l?.accountId ?? l?.account_id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    ),
+  ];
+  if (accountIds.length === 0) return null;
+
+  const placeholders = accountIds.map(() => '?').join(', ');
+  const controlAccounts = db
+    .prepare(
+      `SELECT id, code, name, is_control_account AS isControlAccount,
+              owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid,
+              allow_manual_override AS allowManualOverride
+       FROM accounts
+       WHERE id IN (${placeholders}) AND is_control_account = 1`
+    )
+    .all(...accountIds);
+
+  if (controlAccounts.length === 0) {
+    return null;
+  }
+
+  if (!overrideInput || overrideInput.enabled === false) {
+    const first = controlAccounts[0];
+    const ownerKey = normalizeOwnerModuleKey(first.ownerModuleKey);
+    const ownerLabel = getOwnerModuleLabel(ownerKey);
+    throw makeControlError(
+      ErrorClass,
+      `Journal entry #${originalJournal.id} was posted by ${ownerLabel} to Control Account "${first.code} ${first.name}" and cannot be manually reversed in Entry.Books. Emit a reversal or compensating adjustment from ${ownerLabel} instead.`,
+      403,
+      CONTROL_ACCOUNT_ERROR_CODES.REVERSAL_FORBIDDEN,
+      {
+        journalEntryId: Number(originalJournal.id),
+        sourceChannel,
+        sourceModuleKey: originalJournal.sourceModuleKey || originalJournal.source_module_key || ownerKey,
+        accountCode: first.code,
+        accountName: first.name,
+        ownerModuleKey: ownerKey,
+        ownerModuleLabel: ownerLabel,
+      }
+    );
+  }
+
+  // If explicit override is supplied, validate it with full override rules
+  let overrideMeta = null;
+  for (const acc of controlAccounts) {
+    overrideMeta = authorizeControlOverride(
+      acc,
+      { controlOverride: overrideInput },
+      callerContext,
+      ErrorClass
+    );
+  }
+  return overrideMeta;
+}
+
+/**
+ * Phase 4: Computes the Control Account Tie-Out report comparing Entry.Books GL
+ * balances as of `asOfDate` against each owning Tier 3 subledger's reported
+ * control balances.
+ */
+export async function computeControlAccountTieOut(
+  db,
+  {
+    ledgerId,
+    asOfDate = new Date().toISOString().slice(0, 10),
+    fetchSubledgerBalances = null,
+  } = {}
+) {
+  const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const cutoffIso = `${cleanDate}T23:59:59.999Z`;
+
+  const controlRows = db
+    .prepare(
+      `SELECT
+         a.id,
+         a.code,
+         a.name,
+         a.type,
+         a.normal_balance AS normalBalance,
+         a.is_contra AS isContra,
+         a.owner_module_key AS ownerModuleKey,
+         a.owner_module_guid AS ownerModuleGuid,
+         a.allow_manual_override AS allowManualOverride,
+         COALESCE(SUM(CASE WHEN je.entry_date <= ? THEN jl.debit_cents ELSE 0 END), 0) AS debitCents,
+         COALESCE(SUM(CASE WHEN je.entry_date <= ? THEN jl.credit_cents ELSE 0 END), 0) AS creditCents
+       FROM accounts a
+       LEFT JOIN journal_lines jl ON jl.account_id = a.id
+       LEFT JOIN journal_entries je ON je.id = jl.entry_id AND je.ledger_id = a.ledger_id
+       WHERE a.ledger_id = ? AND a.is_control_account = 1 AND a.is_active = 1
+       GROUP BY a.id
+       ORDER BY a.code ASC`
+    )
+    .all(cutoffIso, cutoffIso, Number(ledgerId));
+
+  // Fetch manual override journals affecting control accounts up to asOfDate
+  const overrideJournals = db
+    .prepare(
+      `SELECT DISTINCT
+         je.id,
+         je.entry_date AS entryDate,
+         je.description,
+         je.override_category AS overrideCategory,
+         je.override_reason AS overrideReason,
+         je.override_authorized_by AS overrideAuthorizedBy,
+         je.override_authorized_at AS overrideAuthorizedAt,
+         jl.account_id AS accountId,
+         jl.debit_cents AS debitCents,
+         jl.credit_cents AS creditCents
+       FROM journal_entries je
+       JOIN journal_lines jl ON jl.entry_id = je.id
+       JOIN accounts a ON a.id = jl.account_id
+       WHERE je.ledger_id = ?
+         AND a.is_control_account = 1
+         AND je.override_category IS NOT NULL
+         AND je.entry_date <= ?
+       ORDER BY je.entry_date DESC, je.id DESC`
+    )
+    .all(Number(ledgerId), cutoffIso);
+
+  const overridesByAccountId = new Map();
+  for (const ov of overrideJournals) {
+    const aid = Number(ov.accountId);
+    if (!overridesByAccountId.has(aid)) overridesByAccountId.set(aid, []);
+    overridesByAccountId.get(aid).push({
+      journalEntryId: Number(ov.id),
+      entryDate: ov.entryDate,
+      description: ov.description,
+      overrideCategory: ov.overrideCategory,
+      overrideReason: ov.overrideReason,
+      overrideAuthorizedBy: ov.overrideAuthorizedBy,
+      overrideAuthorizedAt: ov.overrideAuthorizedAt,
+      debitCents: Number(ov.debitCents || 0),
+      creditCents: Number(ov.creditCents || 0),
+    });
+  }
+
+  // Group owning module keys to query each subledger once
+  const uniqueModules = [
+    ...new Set(controlRows.map((r) => normalizeOwnerModuleKey(r.ownerModuleKey)).filter(Boolean)),
+  ];
+
+  const subledgerDataByModule = new Map();
+  for (const modKey of uniqueModules) {
+    if (typeof fetchSubledgerBalances === 'function') {
+      try {
+        const res = await fetchSubledgerBalances(modKey, cleanDate);
+        subledgerDataByModule.set(modKey, res || null);
+      } catch (err) {
+        subledgerDataByModule.set(modKey, { error: String(err?.message || err), balances: [] });
+      }
+    }
+  }
+
+  const items = controlRows.map((row) => {
+    const ownerKey = normalizeOwnerModuleKey(row.ownerModuleKey);
+    const debitNormal = row.normalBalance === 'debit';
+    const glBalanceCents = debitNormal
+      ? Number(row.debitCents || 0) - Number(row.creditCents || 0)
+      : Number(row.creditCents || 0) - Number(row.debitCents || 0);
+
+    const role = inferControlAccountRole(row);
+    const subData = subledgerDataByModule.get(ownerKey);
+    const matchedSub =
+      subData && Array.isArray(subData.balances)
+        ? subData.balances.find((b) => b.controlAccountRole === role) || null
+        : null;
+
+    const subledgerBalanceCents = matchedSub
+      ? matchedSub.subledgerBalanceCents !== undefined
+        ? Number(matchedSub.subledgerBalanceCents)
+        : Math.round(Number(matchedSub.subledgerBalance || 0) * 100)
+      : null;
+
+    const pendingOutboxCount = matchedSub ? Number(matchedSub.pendingOutboxCount || 0) : 0;
+    const pendingOutboxNetCents = matchedSub
+      ? matchedSub.pendingOutboxNetCents !== undefined
+        ? Number(matchedSub.pendingOutboxNetCents)
+        : Math.round(Number(matchedSub.pendingOutboxNetAmount || 0) * 100)
+      : 0;
+
+    const varianceCents =
+      subledgerBalanceCents !== null ? glBalanceCents - subledgerBalanceCents : null;
+    const unexplainedVarianceCents =
+      varianceCents !== null ? varianceCents - pendingOutboxNetCents : null;
+
+    let status = 'UNLINKED';
+    if (subData?.error) {
+      status = 'SUBLEDGER_UNAVAILABLE';
+    } else if (subledgerBalanceCents !== null) {
+      if (varianceCents === 0) {
+        status = 'IN_BALANCE';
+      } else if (unexplainedVarianceCents === 0 && pendingOutboxCount > 0) {
+        status = 'TIMING_DIFFERENCE';
+      } else {
+        status = 'OUT_OF_BALANCE';
+      }
+    }
+
+    const overrides = overridesByAccountId.get(Number(row.id)) || [];
+
+    return {
+      accountId: Number(row.id),
+      accountCode: row.code,
+      accountName: row.name,
+      accountType: row.type,
+      controlAccountRole: role,
+      ownerModuleKey: ownerKey,
+      ownerModuleLabel: getOwnerModuleLabel(ownerKey),
+      ownerModuleGuid: row.ownerModuleGuid || null,
+      allowManualOverride: Boolean(row.allowManualOverride),
+      glBalanceCents,
+      glBalance: Number((glBalanceCents / 100).toFixed(2)),
+      subledgerBalanceCents,
+      subledgerBalance:
+        subledgerBalanceCents !== null ? Number((subledgerBalanceCents / 100).toFixed(2)) : null,
+      pendingOutboxCount,
+      pendingOutboxNetCents,
+      pendingOutboxNetAmount: Number((pendingOutboxNetCents / 100).toFixed(2)),
+      varianceCents,
+      variance: varianceCents !== null ? Number((varianceCents / 100).toFixed(2)) : null,
+      unexplainedVarianceCents,
+      unexplainedVariance:
+        unexplainedVarianceCents !== null
+          ? Number((unexplainedVarianceCents / 100).toFixed(2))
+          : null,
+      status,
+      subledgerError: subData?.error || null,
+      overrideCount: overrides.length,
+      overrides,
+    };
+  });
+
+  const outOfBalanceCount = items.filter((i) => i.status === 'OUT_OF_BALANCE').length;
+  const inBalanceCount = items.filter((i) => i.status === 'IN_BALANCE').length;
+  const timingDifferenceCount = items.filter((i) => i.status === 'TIMING_DIFFERENCE').length;
+
+  return {
+    asOfDate: cleanDate,
+    ledgerId: Number(ledgerId),
+    summary: {
+      totalControlAccounts: items.length,
+      inBalanceCount,
+      timingDifferenceCount,
+      outOfBalanceCount,
+      totalOverrideJournals: overrideJournals.length,
+      overallStatus: outOfBalanceCount > 0 ? 'OUT_OF_BALANCE' : 'IN_BALANCE',
+    },
+    items,
+  };
+}

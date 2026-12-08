@@ -16,6 +16,7 @@ import { ensureLoanAuditSchema } from '../finance/loan-audit-schema.js';
 import { ensureNovatedLeaseSchema } from '../finance/novated-lease-schema.js';
 import { runMigrations } from '../shared/migrations.js';
 import { APP_VERSION } from '../shared/compatibility.js';
+import { applyControlAccountMigrationV2 } from './control-accounts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
@@ -2436,7 +2437,14 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     dbPath,
     appVersion: APP_VERSION,
     minSupported: 1,
-    migrations: [{ version: 1, name: 'baseline_books_schema', up: () => {} }],
+    migrations: [
+      { version: 1, name: 'baseline_books_schema', up: () => {} },
+      {
+        version: 2,
+        name: 'add_control_account_enforcement',
+        up: (d) => applyControlAccountMigrationV2(d),
+      },
+    ],
   });
   return db;
 }

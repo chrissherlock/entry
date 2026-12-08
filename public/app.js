@@ -227,7 +227,23 @@ const els = {
   editAccNoncash: document.getElementById('edit-acc-noncash'),
   editAccActive: document.getElementById('edit-acc-active'),
   editAccParent: document.getElementById('edit-acc-parent'),
+  editAccControlFieldset: document.getElementById('edit-acc-control-fieldset'),
+  editAccControlNote: document.getElementById('edit-acc-control-note'),
+  editAccIsControl: document.getElementById('edit-acc-is-control'),
+  editAccOwnerModuleWrap: document.getElementById('edit-acc-owner-module-wrap'),
+  editAccOwnerModule: document.getElementById('edit-acc-owner-module'),
+  editAccAllowOverride: document.getElementById('edit-acc-allow-override'),
   saveEditAccountBtn: document.getElementById('save-edit-account-btn'),
+  // Control Account Override on Custom Journal Form
+  customControlOverridePanel: document.getElementById('custom-control-override-panel'),
+  customControlOverrideToggle: document.getElementById('custom-control-override-toggle'),
+  customControlOverrideFields: document.getElementById('custom-control-override-fields'),
+  customOverrideCategory: document.getElementById('custom-override-category'),
+  customOverrideReason: document.getElementById('custom-override-reason'),
+  customTxErrorBanner: document.getElementById('custom-tx-error-banner'),
+  customTxErrorMsg: document.getElementById('custom-tx-error-msg'),
+  customTxErrorMeta: document.getElementById('custom-tx-error-meta'),
+  customTxCopyError: document.getElementById('custom-tx-copy-error'),
   // Journal ledger tab
   journalList: document.getElementById('journal-list'),
   journalFilterCount: document.getElementById('journal-filter-count'),
@@ -796,7 +812,11 @@ function populateParentAccountSelect(selectEl, accountType, excludeIds = new Set
   selectEl.innerHTML = opts.join('');
 }
 
-function buildGroupedAccountOptions(preferredTypes = null, selectedId = '', { includeArchived = false } = {}) {
+function buildGroupedAccountOptions(
+  preferredTypes = null,
+  selectedId = '',
+  { includeArchived = false, allowControlAccounts = false } = {}
+) {
   const nonSystem = state.accounts.filter(
     (a) => !a.isSystem && (includeArchived || a.isActive !== false || String(a.id) === String(selectedId))
   );
@@ -818,10 +838,13 @@ function buildGroupedAccountOptions(preferredTypes = null, selectedId = '', { in
     const isOther = preferredTypes && !preferredTypes.includes(type);
     const label = isOther ? `${GROUP_LABELS[type]} (other)` : GROUP_LABELS[type];
     const opts = accounts
-      .map(
-        (acc) =>
-          `<option value="${acc.id}" ${String(acc.id) === String(selectedId) ? 'selected' : ''}>${escapeHtml(formatAccountOptionLabel(acc))}</option>`
-      )
+      .map((acc) => {
+        const isLockedControl = Boolean(acc.isControlAccount) && !allowControlAccounts;
+        const ownerSuffix = acc.isControlAccount
+          ? ` — Managed by ${acc.ownerModuleLabel || acc.ownerModuleKey || 'Subledger'}`
+          : '';
+        return `<option value="${acc.id}" ${String(acc.id) === String(selectedId) ? 'selected' : ''} ${isLockedControl ? 'disabled' : ''}>${escapeHtml(formatAccountOptionLabel(acc) + ownerSuffix)}</option>`;
+      })
       .join('');
     html.push(`<optgroup label="${label}">${opts}</optgroup>`);
   }
@@ -1500,13 +1523,25 @@ function updateQuickTxPreview() {
 }
 
 function renderCustomLines() {
+  const canOverride =
+    hasPerm('books:control_account_override') ||
+    ['admin', 'owner', 'approver'].includes(String(state.user?.role || '').toLowerCase());
+  const hasAnyControl = (state.accounts || []).some((a) => a.isControlAccount && a.isActive !== false);
+  if (els.customControlOverridePanel) {
+    els.customControlOverridePanel.classList.toggle('hidden', !(canOverride && hasAnyControl));
+  }
+  const overrideEnabled = Boolean(canOverride && els.customControlOverrideToggle?.checked);
+  if (els.customControlOverrideFields) {
+    els.customControlOverrideFields.classList.toggle('hidden', !overrideEnabled);
+  }
+
   els.customLinesTbody.innerHTML = customLines
     .map(
       (line, idx) => `
       <tr data-line-index="${idx}">
         <td>
           <select class="line-account-select" data-field="accountId" aria-label="Account for line ${idx + 1}">
-            ${buildGroupedAccountOptions(null, line.accountId)}
+            ${buildGroupedAccountOptions(null, line.accountId, { allowControlAccounts: overrideEnabled })}
           </select>
         </td>
         <td>
@@ -2193,7 +2228,7 @@ function renderAccountsTable() {
               data-view-account-ledger="${acc.id}"
               title="View full ledger register for ${escapeHtml(acc.code)} ${escapeHtml(acc.fullPath || acc.name)}"
             >${escapeHtml(acc.name)}</button>
-            ${systemTag}${subCountTag}${contraTag}${nonCashTag}${archivedTag}
+            ${systemTag}${acc.isControlAccount ? `<span class="badge" style="background: rgba(139,92,246,0.16); color: #a78bfa; border: 1px solid rgba(139,92,246,0.35); font-size: 0.72rem;" title="Control Account managed by ${escapeHtml(acc.ownerModuleLabel || acc.ownerModuleKey || 'Subledger')}">Control · ${escapeHtml(acc.ownerModuleLabel || acc.ownerModuleKey || 'Subledger')}</span>` : ''}${subCountTag}${contraTag}${nonCashTag}${archivedTag}
           </div>
         </td>
         <td>
@@ -3287,8 +3322,24 @@ els.customTxReset.addEventListener('click', () => {
   renderCustomLines();
 });
 
+let lastCustomTxErrorDetails = '';
+els.customControlOverrideToggle?.addEventListener('change', () => {
+  renderCustomLines();
+});
+els.customTxCopyError?.addEventListener('click', async () => {
+  if (!lastCustomTxErrorDetails) return;
+  try {
+    await navigator.clipboard.writeText(lastCustomTxErrorDetails);
+    showToast('Error details copied to clipboard.', 'ok');
+  } catch {
+    showToast('Unable to copy error details.', 'err');
+  }
+});
+
 els.customTxForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (els.customTxErrorBanner) els.customTxErrorBanner.classList.add('hidden');
+  lastCustomTxErrorDetails = '';
 
   const description = els.customDescription.value.trim();
   if (!description) {
@@ -3330,17 +3381,29 @@ els.customTxForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  const payload = {
+    entryDate: localDateToUtcIso(els.customDate.value || todayISO(), userTimezone()),
+    description,
+    lines,
+  };
+  if (els.customControlOverrideToggle?.checked) {
+    payload.controlOverride = {
+      enabled: true,
+      category: els.customOverrideCategory?.value || '',
+      reason: (els.customOverrideReason?.value || '').trim(),
+    };
+  }
+
   try {
     const data = await api(ledgerUrl('/api/v1/journal-entries'), {
       method: 'POST',
-      body: JSON.stringify({
-        entryDate: localDateToUtcIso(els.customDate.value || todayISO(), userTimezone()),
-        description,
-        lines,
-      }),
+      body: JSON.stringify(payload),
     });
     applyStateFromResponse(data);
     els.customDescription.value = '';
+    if (els.customControlOverrideToggle) els.customControlOverrideToggle.checked = false;
+    if (els.customOverrideCategory) els.customOverrideCategory.value = '';
+    if (els.customOverrideReason) els.customOverrideReason.value = '';
     customLines = [
       { accountId: '', memo: '', debit: '', credit: '' },
       { accountId: '', memo: '', debit: '', credit: '' },
@@ -3349,6 +3412,20 @@ els.customTxForm.addEventListener('submit', async (e) => {
     showToast(`Posted journal entry "${description}".`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
+    if (els.customTxErrorBanner && els.customTxErrorMsg && els.customTxErrorMeta) {
+      const code = err.code || err.payload?.code || '';
+      const reqId = err.requestId || err.payload?.requestId || '';
+      els.customTxErrorMsg.textContent = err.message || 'Journal entry rejected.';
+      els.customTxErrorMeta.textContent = [code ? `Code: ${code}` : '', reqId ? `Request ID: ${reqId}` : '']
+        .filter(Boolean)
+        .join(' · ');
+      lastCustomTxErrorDetails = JSON.stringify(
+        { code, requestId: reqId, message: err.message, details: err.payload?.details || null },
+        null,
+        2
+      );
+      els.customTxErrorBanner.classList.remove('hidden');
+    }
   }
 });
 
@@ -4318,6 +4395,26 @@ function openEditAccountDialog(accountId) {
   }
   if (els.editAccNoncash) els.editAccNoncash.checked = Boolean(acc.isNonCash);
   if (els.editAccActive) els.editAccActive.checked = acc.isActive !== false;
+  const isAdminDuty =
+    String(state.user?.activeDuty || '').toLowerCase() === 'admin' ||
+    String(state.user?.role || '').toLowerCase() === 'admin';
+  if (els.editAccIsControl) {
+    els.editAccIsControl.checked = Boolean(acc.isControlAccount);
+    els.editAccIsControl.disabled = !isAdminDuty;
+  }
+  if (els.editAccOwnerModule) {
+    els.editAccOwnerModule.value = acc.ownerModuleKey || '';
+    els.editAccOwnerModule.disabled = !isAdminDuty || !acc.isControlAccount;
+  }
+  if (els.editAccAllowOverride) {
+    els.editAccAllowOverride.checked = acc.allowManualOverride !== false;
+    els.editAccAllowOverride.disabled = !isAdminDuty || !acc.isControlAccount;
+  }
+  if (els.editAccControlNote) {
+    els.editAccControlNote.textContent = isAdminDuty
+      ? 'Control accounts restrict direct manual journals and tie out to their owning Tier 3 subledger module.'
+      : 'Switch to Admin Duty (ERP Admin or Entry.Books Module Admin) to modify Control Account settings.';
+  }
   const excludeIds = new Set([acc.id, ...(acc.descendantIds || [])]);
   populateParentAccountSelect(
     els.editAccParent,
@@ -4335,11 +4432,20 @@ els.editAccountDialog?.addEventListener('click', (e) => {
   if (e.target === els.editAccountDialog) els.editAccountDialog.close();
 });
 
+els.editAccIsControl?.addEventListener('change', () => {
+  const enabled = Boolean(els.editAccIsControl.checked);
+  if (els.editAccOwnerModule) els.editAccOwnerModule.disabled = !enabled;
+  if (els.editAccAllowOverride) els.editAccAllowOverride.disabled = !enabled;
+});
+
 els.editAccountForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = Number(els.editAccId.value);
   if (!id) return;
   const rawParent = els.editAccParent.value;
+  const isAdminDuty =
+    String(state.user?.activeDuty || '').toLowerCase() === 'admin' ||
+    String(state.user?.role || '').toLowerCase() === 'admin';
   const payload = {
     code: els.editAccCode.value.trim(),
     name: els.editAccName.value.trim(),
@@ -4350,12 +4456,33 @@ els.editAccountForm?.addEventListener('submit', async (e) => {
     isActive: Boolean(els.editAccActive?.checked),
     parentAccountId: rawParent ? Number(rawParent) : null,
   };
+  if (isAdminDuty && els.editAccIsControl) {
+    payload.isControlAccount = Boolean(els.editAccIsControl.checked);
+    payload.ownerModuleKey = payload.isControlAccount ? els.editAccOwnerModule?.value || '' : null;
+    payload.allowManualOverride = Boolean(els.editAccAllowOverride?.checked);
+  }
   els.saveEditAccountBtn.disabled = true;
   try {
-    const data = await api(ledgerUrl(`/api/v1/accounts/${id}`), {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
+    let data;
+    try {
+      data = await api(ledgerUrl(`/api/v1/accounts/${id}`), {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (err?.code === 'CONTROL_ACCOUNT_CONFIRMATION_REQUIRED' || err?.payload?.code === 'CONTROL_ACCOUNT_CONFIRMATION_REQUIRED') {
+        const confirmed = window.confirm(
+          `${err.message}\n\nHave you verified that this account's balance ties out to the owning subledger?`
+        );
+        if (!confirmed) return;
+        data = await api(ledgerUrl(`/api/v1/accounts/${id}`), {
+          method: 'PATCH',
+          body: JSON.stringify({ ...payload, confirmNonZeroBalance: true }),
+        });
+      } else {
+        throw err;
+      }
+    }
     applyStateFromResponse(data);
     els.editAccountDialog.close();
     renderAll();

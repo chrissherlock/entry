@@ -20,6 +20,7 @@ export async function dispatchLeasingOutbox(
   {
     erpBooksBaseUrl,
     authHeaders = {},
+    moduleGuid = null,
     fetchImpl = globalThis.fetch,
     limit = 25,
   } = {}
@@ -60,11 +61,13 @@ export async function dispatchLeasingOutbox(
           'X-Request-Id': requestId,
           'X-Entity-Id': String(evt.entityId || 'default'),
           'X-Ledger-Id': String(evt.ledgerId || 1),
+          ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
           ...authHeaders,
         },
         body: JSON.stringify({
           eventType: evt.eventType,
           sourceSystem: 'erp.leasing',
+          ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
           entityId: evt.entityId,
           ledgerId: Number(evt.ledgerId),
           effectiveDate: evt.effectiveDate,
@@ -79,7 +82,12 @@ export async function dispatchLeasingOutbox(
         const errMsg =
           (typeof body.error === 'string' ? body.error : body.error?.message) ||
           `HTTP ${res.status}`;
-        throw new Error(errMsg);
+        const err = new Error(errMsg);
+        err.code = body.code || body.errorDetails?.code || null;
+        err.nonRetryable =
+          err.code === 'CONTROL_ACCOUNT_OWNER_MISMATCH' ||
+          Boolean(body.details?.nonRetryable);
+        throw err;
       }
 
       const postedAt = utcNowIso();
@@ -102,20 +110,32 @@ export async function dispatchLeasingOutbox(
       });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
+      const isDeadLetter = Boolean(err?.nonRetryable);
+      const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
       const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
-      const nextRetryAt = new Date(Date.now() + backoffSec * 1000).toISOString();
+      const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
       withTransaction(db, () => {
-        db.prepare(`
-          UPDATE outbox_events
-          SET status = 'failed', attempts = ?, next_retry_at = ?,
-              last_error = ?, request_id = ?
-          WHERE id = ?
-        `).run(nextAttempts, nextRetryAt, String(err?.message || err).slice(0, 500), requestId, evt.id);
+        try {
+          db.prepare(`
+            UPDATE outbox_events
+            SET status = ?, attempts = ?, next_retry_at = ?,
+                last_error = ?, request_id = ?
+            WHERE id = ?
+          `).run(nextStatus, isDeadLetter ? 99 : nextAttempts, nextRetryAt, String(err?.message || err).slice(0, 500), requestId, evt.id);
+        } catch {
+          db.prepare(`
+            UPDATE outbox_events
+            SET status = 'failed', attempts = ?, next_retry_at = NULL,
+                last_error = ?, request_id = ?
+            WHERE id = ?
+          `).run(99, String(err?.message || err).slice(0, 500), requestId, evt.id);
+        }
       });
       results.push({
         outboxEventId: Number(evt.id),
         eventType: evt.eventType,
-        status: 'failed',
+        status: nextStatus,
+        code: err?.code || null,
         error: String(err?.message || err),
         requestId,
       });

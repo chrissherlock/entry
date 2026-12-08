@@ -627,6 +627,37 @@ export function createApp(dbOrCatalog, options = {}) {
     auditListIfAllowed,
     getAccessibleLedgers,
     getLedgerId,
+    resolveDb: (req) =>
+      req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
+    fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {
+      if (moduleKey !== 'entry.lease') return null;
+      const remoteUrl = String(req.query?.leasingBaseUrl || process.env.ENTRY_LEASING_BASE_URL || '').trim();
+      if (remoteUrl) {
+        const cleanBase = remoteUrl.replace(/\/+$/, '');
+        const url = `${cleanBase}/api/v1/reconciliation/control-balances?asOf=${encodeURIComponent(asOfDate)}&ledgerId=${encodeURIComponent(String(ledgerId || 1))}`;
+        const headers = {
+          'X-Request-Id': req.requestId || '',
+          ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+          ...(req.headers.cookie ? { Cookie: req.headers.cookie } : {}),
+        };
+        const resp = await fetch(url, { headers });
+        if (!resp.ok) {
+          throw new Error(`Leasing reconciliation HTTP ${resp.status}`);
+        }
+        return resp.json();
+      }
+      const slug = req.systemSlug || req.ctx?.system?.slug || 'default';
+      if (app.erpApps?.leasingApp?.getLeasingContextForSlug) {
+        const lctx = app.erpApps.leasingApp.getLeasingContextForSlug(slug);
+        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'leases');
+        return lctx.enterprise.getControlBalances({
+          asOfDate,
+          ledgerId,
+          moduleGuid: modRow?.moduleGuid || null,
+        });
+      }
+      return null;
+    },
     buildStatePayload,
     shouldIncludeState,
     logoJsonParser,
@@ -1095,7 +1126,13 @@ export function createApp(dbOrCatalog, options = {}) {
         error: message,
         code,
         requestId,
-        errorDetails: { code, message, requestId },
+        ...(err.details ? { details: err.details } : {}),
+        errorDetails: {
+          code,
+          message,
+          requestId,
+          ...(err.details ? { details: err.details } : {}),
+        },
       };
       if (Array.isArray(err.validationErrors)) {
         payload.validationErrors = err.validationErrors;

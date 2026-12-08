@@ -1,6 +1,7 @@
-# `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`)
+# `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`, `books-api 1.1`)
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
+> **Schema & Contract Version:** `books.db` v2 (`books-api 1.1`, `ADR-0006`).
 
 ---
 
@@ -15,6 +16,7 @@
 | :--- | :--- | :--- |
 | `X-Request-Id` | Request / Response | Correlation ID propagated across logs and error payloads. Auto-generated if omitted. |
 | `X-ERP-Id` | Response / Cross-Module | Immutable UUIDv4 `erp_guid` identifying the active ERP System (`ADR-0005`). |
+| `X-Module-Guid` | Request (Cross-Module) | Optional immutable UUIDv4 `module_guid` identifying the calling subledger module instance for control account ownership verification (`ADR-0006`). |
 | `Idempotency-Key` | Request (Mutating `POST`) | Required on `/api/v1/ledger-events` and supported on `/api/v1/*` writes (1–255 printable ASCII chars; 24h TTL; replays matching payloads with `Idempotent-Replayed: true`, rejects payload mismatch with `422`). |
 | `X-Ledger-Id` | Request | Optional target ledger ID inside the active system (defaults to `1`). |
 | `X-Requested-With` | Request | CSRF protection header (`fetch`) for cookie-authenticated browser mutations. |
@@ -29,7 +31,7 @@ All non-`2xx` API responses return structured JSON with correlation metadata (an
   "requestId": "req_..."
 }
 ```
-Common authorization codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_REQUIRED`, `MODULE_DISABLED`, `APP_ACCESS_DENIED`, `UNSUPPORTED_EVENT_VERSION`.
+Common authorization & control-account codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_REQUIRED`, `MODULE_DISABLED`, `APP_ACCESS_DENIED`, `UNSUPPORTED_EVENT_VERSION`, `CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN`, `CONTROL_ACCOUNT_OWNER_MISMATCH`, `CONTROL_OVERRIDE_FORBIDDEN`, `CONTROL_OVERRIDE_REASON_REQUIRED`, `CONTROL_ACCOUNT_REVERSAL_FORBIDDEN`, `CONTROL_ACCOUNT_CONFIRMATION_REQUIRED`.
 
 ---
 
@@ -61,10 +63,10 @@ Common authorization codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_REQUIRED`, `MODULE
 
 ### State & Chart of Accounts
 - `GET /api/v1/state` — Consolidated ledger state snapshot (`ledger.view`).
-- `GET /api/v1/accounts` — List Chart of Accounts with hierarchy, taxonomy, and live balances (`ledger.view`).
+- `GET /api/v1/accounts` — List Chart of Accounts with hierarchy, taxonomy, control-account metadata (`isControlAccount`, `ownerModuleKey`, `ownerModuleLabel`, `ownerModuleGuid`, `allowManualOverride`), and live balances (`ledger.view`).
 - `GET /api/v1/accounts/:id/ledger` — Chronological Account Ledger Register with running balance & counterparties (`ledger.view`).
-- `POST /api/v1/accounts` — Create account (`accounts.manage`).
-- `PATCH /api/v1/accounts/:id` — Update or archive account (`accounts.manage`).
+- `POST /api/v1/accounts` — Create account (`accounts.manage`; setting control-account fields requires **Admin Duty**).
+- `PATCH /api/v1/accounts/:id` — Update or archive account (`accounts.manage`; toggling `isControlAccount`, `ownerModuleKey`, `ownerModuleGuid`, or `allowManualOverride` requires **Admin Duty** and logs `books.control_account.configured` to `erp.db`. Enabling `isControlAccount` on a non-zero balance returns `409 CONTROL_ACCOUNT_CONFIRMATION_REQUIRED` unless `confirmNonZeroBalance: true`).
 - `DELETE /api/v1/accounts/:id` — Delete unused account (`accounts.manage`).
 
 ### Departments & Opening Balances
@@ -72,13 +74,13 @@ Common authorization codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_REQUIRED`, `MODULE
 - `GET /api/v1/opening-balances`, `PUT /api/v1/opening-balances` — Read or save opening balances (`opening_balances.manage`).
 
 ### Journal Entries, Receipts & Optional Line Metadata
-- `GET /api/v1/entries` — List journal entries (supports date range, search, account, and department filters; `ledger.view`).
-- `POST /api/v1/entries` — Create a balanced double-entry journal entry (`journal.create`). Each line supports optional metadata:
+- `GET /api/v1/entries` / `GET /api/v1/journal-entries` — List journal entries (supports date range, search, account, and department filters; returns provenance & override attribution `sourceChannel`, `sourceModuleKey`, `sourceModuleGuid`, `overrideCategory`, `overrideReason`, `overrideAuthorizedBy`, `overrideAuthorizedAt`; `ledger.view`).
+- `POST /api/v1/entries` / `POST /api/v1/journal-entries` — Create a balanced double-entry journal entry (`journal.create`). Manual postings to control accounts are rejected with `403 CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN` unless `controlOverride: { enabled: true, category, reason }` is supplied by an actor holding `books:control_account_override` on accounts with `allowManualOverride: true` (valid categories: `OPENING_BALANCE`, `AUDITOR_ADJUSTMENT`, `SYSTEM_MIGRATION`, `EMERGENCY_CORRECTION`; `reason` ≥ 10 chars). Each line also supports optional metadata:
   - Business/Merchant metadata: `merchantName`, `merchantCategory`, `receiptRef` (trimmed; blank normalizes to `null`).
   - Tax-Deductible Giving metadata: `isTaxDeductible` (defaults `true` on `5720` DGR), `giftReceiptRef`, `giftNotes`.
   - Dimensions: `departmentId`, `projectId`, `locationId`.
 - `POST /api/v1/entries/itemized` — Create an itemized expense entry with receipt line items (`journal.create`).
-- `POST /api/v1/entries/:id/void` — Post an immutable reversing entry (`journal.void`).
+- `POST /api/v1/entries/:id/void` / `POST /api/v1/journal-entries/:id/void` — Post an immutable reversing entry (`journal.void`). Voiding a `SUBLEDGER_API` entry touching a control account is rejected with `403 CONTROL_ACCOUNT_REVERSAL_FORBIDDEN` unless an authorized `controlOverride` is supplied.
 - `POST /api/v1/entries/:id/attachments`, `GET /api/v1/attachments/:id`, `DELETE /api/v1/attachments/:id` — Magic-byte validated PNG/JPEG/WebP/GIF/PDF receipt attachments.
 - `POST /api/v1/ocr/receipt` — Offline local OCR extraction for receipts (`journal.create`).
 
@@ -96,7 +98,7 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 ### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`)
 - `GET /api/v1/ledger-events/types` — List supported event types (including all 11 `erp.leasing` lifecycle & novated events).
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
-- `POST /api/v1/ledger-events` — Validate `eventVersion` (currently `[1]`), period locks, and `Idempotency-Key`, then post a balanced journal entry atomically (`journal.create`).
+- `POST /api/v1/ledger-events` — Validate `eventVersion` (currently `[1]`), period locks, control-account ownership (`sourceSystem` / `X-Module-Guid` vs. target control account `owner_module_key` / `owner_module_guid`; rejects mismatches with `403 CONTROL_ACCOUNT_OWNER_MISMATCH` and `details.nonRetryable: true`), and `Idempotency-Key`, then post a balanced journal entry atomically (`journal.create`).
 
 ---
 
@@ -111,6 +113,7 @@ All report endpoints require `ledger.view`:
 - `GET /api/v1/merchants` (`?q=&limit=`) — Autocomplete merchant suggestions ordered by usage count & recency.
 - `GET /api/v1/reports/expenses-by-business` (`?startDate=&endDate=&accountId=&merchantCategory=`) — Expense totals grouped by business/merchant.
 - `GET /api/v1/reports/giving` (`?fy=2026-27&startDate=&endDate=`) — Australian Financial Year (`1 Jul – 30 Jun`) Tax-Deductible Giving report separating DGR donations from non-deductible giving and flagging missing receipts.
+- `GET /api/v1/reports/control-account-tie-out` (`?asOf=YYYY-MM-DD`) — Subledger Control Account Tie-Out reconciliation comparing GL balances against owning modules' `GET /api/v1/reconciliation/control-balances`, classifying each control account as `IN_BALANCE`, `PENDING_OUTBOX`, `OUT_OF_BALANCE`, or `MODULE_UNREACHABLE`, and exposing manual override drill-downs (`ADR-0006`).
 
 ---
 

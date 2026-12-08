@@ -77,10 +77,21 @@ launchctl kickstart -k "gui/$(id -u)/com.entry.bookkeeping"
 * **Cause:** The signed-in user's account has `allAppsAccess: false` and does not include that app key in `user_app_access`.
 * **Fix:** Sign in under **Admin Duty**, open **Settings → Users**, edit the user, and enable the required app under **Entry.ERP App Access** (or set to **All Entry.ERP apps**).
 
-### Standalone `erp.leasing` Outbox Events Stuck in `pending` or `failed`
+### Standalone `erp.leasing` Outbox Events Stuck in `pending`, `failed`, or `dead_letter`
 
-* **Diagnosis:** Query `GET /leasing/api/v1/outbox` (or inspect the **Financial Outbox Queue** table at `/leasing`) to see `lastError`, `attempts`, and `requestId`. Verify `erpBooksBaseUrl` in `GET /leasing/api/v1/config` points to your running `Entry.Books` instance and that `POST /api/v1/ledger-events` accepts the caller's credentials and open accounting period.
-* **Fix:** Correct the configuration or period lock, then trigger `POST /leasing/api/v1/outbox/dispatch` (or click **Post Pending Events to Entry.Books**). Idempotency keys guarantee safe replay with zero duplicate journal entries.
+* **Diagnosis:** Query `GET /leasing/api/v1/outbox` (or inspect the **Financial Outbox Queue** table at `/leasing`) to see `status`, `lastError`, `attempts`, and `requestId`. Verify `erpBooksBaseUrl` in `GET /leasing/api/v1/config` points to your running `Entry.Books` instance and that `POST /api/v1/ledger-events` accepts the caller's credentials and open accounting period.
+* **Dead-Lettered (`CONTROL_ACCOUNT_OWNER_MISMATCH`):** If an outbox row transitions to `dead_letter` (with `next_retry_at = NULL`), the target account in `Entry.Books` is a control account owned by a different module (e.g., `entry.stock` instead of `entry.lease`). Automatic retries are intentionally halted because retrying will never succeed until the account mapping or control-account owner is corrected under **Admin Duty** in `Entry.Books`.
+* **Fix:** Correct the configuration, account mapping, or period lock, then trigger `POST /leasing/api/v1/outbox/dispatch` (or click **Post Pending Events to Entry.Books**). Idempotency keys guarantee safe replay with zero duplicate journal entries.
+
+### `403 CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN` or `403 CONTROL_ACCOUNT_REVERSAL_FORBIDDEN`
+
+* **Cause:** A user attempted to manually post to or manually void a journal entry touching a module-owned control account (such as Lease Liability or Right-of-Use Asset).
+* **Fix:** Record the operational adjustment or compensating event inside the owning subledger module (e.g., **Entry.Lease**) so the GL and subledger remain reconciled. For legitimate auditor or migration adjustments, an authorized Approver/Owner/Controller/Accountant (`books:control_account_override`) may enable the **Control Account Override** toggle, select an override category, and enter a justification (minimum 10 characters) when `allow_manual_override` is enabled on the account.
+
+### `409 CONTROL_ACCOUNT_CONFIRMATION_REQUIRED` or `403 ADMIN_DUTY_REQUIRED` When Editing Chart of Accounts
+
+* **Cause:** Changing `isControlAccount`, `ownerModuleKey`, `ownerModuleGuid`, or `allowManualOverride` requires an **Admin Duty** session. If enabling `isControlAccount` on an account with an existing non-zero balance, `Entry.Books` returns `409 CONTROL_ACCOUNT_CONFIRMATION_REQUIRED` as a safety guardrail.
+* **Fix:** Sign in under **Admin Duty**, verify the account balance ties to the owning subledger (or review **Reports → Control Account Tie-Out**), and re-submit with `confirmNonZeroBalance: true` (or confirm the prompt in the Edit Account dialog).
 
 ### Firefox Console Warning: `Security Error: Content at http://localhost:3000/ may not load or link to file:///.`
 

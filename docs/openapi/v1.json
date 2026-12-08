@@ -378,6 +378,21 @@
         }
       }
     },
+    "/reports/control-account-tie-out": {
+      "get": {
+        "operationId": "getControlAccountTieOut",
+        "summary": "Reconcile GL control accounts against owning subledger modules (books-api 1.1 / ADR-0006)",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "asOf", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": { "description": "Control Account Tie-Out report with GL vs subledger variances, status, and manual override drill-downs" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
     "/diagnostics": {
       "get": {
         "operationId": "getAdminDiagnostics",

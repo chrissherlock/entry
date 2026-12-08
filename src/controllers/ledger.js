@@ -161,18 +161,34 @@ export function createLedgerRouter(deps) {
     res.json(register);
   });
 
-  router.post('/accounts', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+  const requireAccountsManageOrAdminDuty = (req, res, next) => {
+    if (String(req.user?.activeDuty || '').toLowerCase() === 'admin' || req.user?.isCatalogAdmin === true) {
+      next();
+      return;
+    }
+    return requirePermission('accounts.manage')(req, res, next);
+  };
+
+  router.post('/accounts', requireAuth, requireAccountsManageOrAdminDuty, (req, res) => {
     const ledgerId = getLedgerId(req);
-    const account = ledger.createAccount(req.body ?? {}, ledgerId);
+    const account = ledger.createAccount(req.body ?? {}, ledgerId, {
+      actor: req.user,
+      erpStore: req.ctx?.erpStore || null,
+      requestId: req.requestId || '',
+    });
     res.status(201).json({
       account,
       ...(shouldIncludeState(req) ? { state: buildStatePayload(account.ledgerId, req.user) } : {}),
     });
   });
 
-  router.patch('/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
+  router.patch('/accounts/:id', requireAuth, requireAccountsManageOrAdminDuty, (req, res) => {
     const ledgerId = getLedgerId(req);
-    const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId);
+    const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId, {
+      actor: req.user,
+      erpStore: req.ctx?.erpStore || null,
+      requestId: req.requestId || '',
+    });
     res.json({
       account,
       ...(shouldIncludeState(req) ? { state: buildStatePayload(account.ledgerId, req.user) } : {}),
@@ -257,7 +273,11 @@ export function createLedgerRouter(deps) {
 
   router.post('/journal-entries', requireAuth, requirePermission('journal.create'), (req, res) => {
     const ledgerId = getLedgerId(req);
-    const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user);
+    const entry = ledger.createJournalEntry(req.body ?? {}, ledgerId, req.user, {
+      channel: 'MANUAL_UI',
+      erpStore: req.ctx?.erpStore || null,
+      requestId: req.requestId || '',
+    });
     res.status(201).json({
       entry,
       ...(shouldIncludeState(req) ? { state: buildStatePayload(ledgerId, req.user) } : {}),
@@ -288,7 +308,12 @@ export function createLedgerRouter(deps) {
         req.params.id,
         req.body ?? {},
         ledgerId,
-        req.user
+        req.user,
+        {
+          channel: 'MANUAL_UI',
+          erpStore: req.ctx?.erpStore || null,
+          requestId: req.requestId || '',
+        }
       );
       const activeLedger = ledger.resolveLedger(ledgerId);
 

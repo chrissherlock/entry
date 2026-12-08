@@ -180,6 +180,7 @@ export function createLedgerEventsService(db, ledger) {
     idempotencyKey,
     eventType,
     sourceSystem = 'external',
+    sourceModuleGuid = null,
     entityId = 'default',
     ledgerId = null,
     effectiveDate,
@@ -193,13 +194,17 @@ export function createLedgerEventsService(db, ledger) {
     if (!cleanKey) {
       throw new LedgerError('Idempotency-Key header is required for POST /api/v1/ledger-events.', 400);
     }
-    const cleanType = String(eventType || '').trim().toLowerCase();
-    if (!SUPPORTED_LEDGER_EVENT_TYPES.includes(cleanType)) {
+    const rawType = String(eventType || '').trim();
+    const matchedSupported = SUPPORTED_LEDGER_EVENT_TYPES.find(
+      (t) => t.toLowerCase() === rawType.toLowerCase()
+    );
+    if (!matchedSupported) {
       throw new LedgerError(
         `Unsupported eventType "${eventType}". Supported types: ${SUPPORTED_LEDGER_EVENT_TYPES.join(', ')}.`,
         400
       );
     }
+    const cleanType = matchedSupported;
 
     const resolvedLedger = ledger.resolveLedger(ledgerId);
     const validDate = validateDate(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
@@ -257,7 +262,13 @@ export function createLedgerEventsService(db, ledger) {
           lines,
         },
         resolvedLedger.id,
-        actor
+        actor,
+        {
+          channel: 'SUBLEDGER_API',
+          moduleKey: cleanSource,
+          moduleGuid: sourceModuleGuid || null,
+          requestId: String(requestId || ''),
+        }
       );
 
       const now = utcNowIso();

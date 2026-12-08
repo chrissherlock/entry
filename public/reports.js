@@ -124,7 +124,7 @@ export function initReportsUI({
 
   function syncReportControls() {
     const t = currentReportType;
-    const isPointInTime = t === 'balance-sheet' || t === 'trial-balance';
+    const isPointInTime = t === 'balance-sheet' || t === 'trial-balance' || t === 'control-account-tie-out';
     els.startWrap?.classList.toggle('hidden', isPointInTime);
     if (els.endLabel) els.endLabel.textContent = isPointInTime ? 'As Of Date' : 'To';
     els.formatWrap?.classList.toggle('hidden', t !== 'income-statement');
@@ -674,6 +674,83 @@ export function initReportsUI({
     `;
   }
 
+  function renderControlAccountTieOut(data) {
+    lastReportTitle = `control-account-tie-out-${data.asOfDate || todayISO()}`;
+    const items = data.items || [];
+    const summary = data.summary || {};
+    const statusBadge = (status) => {
+      if (status === 'IN_BALANCE') {
+        return '<span class="badge" style="background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35);">In Balance</span>';
+      }
+      if (status === 'TIMING_DIFFERENCE') {
+        return '<span class="badge" style="background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35);">Timing Difference</span>';
+      }
+      if (status === 'OUT_OF_BALANCE') {
+        return '<span class="badge" style="background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.35);">Out of Balance</span>';
+      }
+      return `<span class="badge">${escapeHtml(status || 'Unlinked')}</span>`;
+    };
+
+    const rowsHtml = items.length
+      ? items
+          .map((item) => {
+            const overrideDrill = item.overrides?.length
+              ? `<div style="margin-top: 6px; font-size: 0.78rem; color: var(--muted);">
+                  <strong>Manual Overrides (${item.overrides.length}):</strong>
+                  ${item.overrides
+                    .map(
+                      (ov) =>
+                        `<div>#${ov.journalEntryId} (${escapeHtml(String(ov.entryDate || '').slice(0, 10))}) · ${escapeHtml(ov.overrideCategory)} — ${escapeHtml(ov.overrideReason)}</div>`
+                    )
+                    .join('')}
+                </div>`
+              : '';
+            return `
+              <tr>
+                <td>
+                  <button type="button" class="account-link-btn" data-report-account="${item.accountId}">
+                    <strong>${escapeHtml(item.accountCode)}</strong> ${escapeHtml(item.accountName)}
+                  </button>
+                  ${overrideDrill}
+                </td>
+                <td>${escapeHtml(item.ownerModuleLabel || item.ownerModuleKey || '—')}</td>
+                <td class="num money">${formatCents(item.glBalanceCents || 0)}</td>
+                <td class="num money">${item.subledgerBalanceCents !== null ? formatCents(item.subledgerBalanceCents) : '—'}</td>
+                <td class="num money">${item.pendingOutboxCount > 0 ? `${formatCents(item.pendingOutboxNetCents)} (${item.pendingOutboxCount})` : '$0.00'}</td>
+                <td class="num money"><strong>${item.varianceCents !== null ? formatCents(item.varianceCents) : '—'}</strong></td>
+                <td>${statusBadge(item.status)}</td>
+              </tr>
+            `;
+          })
+          .join('')
+      : `<tr><td colspan="7" class="empty-state">No active Control Accounts configured in this ledger.</td></tr>`;
+
+    return `
+      <div class="report-sheet">
+        <div class="report-header">
+          <h3>Control Account Tie-Out Report</h3>
+          <p class="muted">As of ${escapeHtml(data.asOfDate || '')} · ${summary.totalControlAccounts || 0} control account(s) · ${summary.inBalanceCount || 0} in balance · ${summary.outOfBalanceCount || 0} out of balance</p>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Owning Module</th>
+                <th class="num">GL Balance</th>
+                <th class="num">Subledger Balance</th>
+                <th class="num">Pending Outbox</th>
+                <th class="num">Variance</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   async function runCurrentReport() {
     if (!els.output) return;
     if (!els.end.value) applyReportPreset();
@@ -684,7 +761,7 @@ export function initReportsUI({
       return;
     }
     const t = currentReportType;
-    const isPointInTime = t === 'balance-sheet' || t === 'trial-balance';
+    const isPointInTime = t === 'balance-sheet' || t === 'trial-balance' || t === 'control-account-tie-out';
     if (!isPointInTime && (!start || start > end)) {
       showToast('Choose a valid date range (From must be on or before To).', 'err');
       return;
@@ -693,7 +770,9 @@ export function initReportsUI({
     const params = new URLSearchParams();
     const wantsCompare = Boolean(els.compare?.checked);
 
-    if (t === 'balance-sheet') {
+    if (t === 'control-account-tie-out') {
+      params.set('asOf', end);
+    } else if (t === 'balance-sheet') {
       params.set('asOf', reportEndIso(end));
       if (wantsCompare) {
         const compareAsOf =
@@ -728,6 +807,7 @@ export function initReportsUI({
     try {
       const data = await api(ledgerUrl(`/api/v1/reports/${t}?${params.toString()}`));
       if (t === 'balance-sheet') els.output.innerHTML = renderBalanceSheet(data);
+      else if (t === 'control-account-tie-out') els.output.innerHTML = renderControlAccountTieOut(data);
       else if (t === 'income-statement') els.output.innerHTML = renderIncomeStatement(data);
       else if (t === 'cash-flow') els.output.innerHTML = renderCashFlow(data);
       else if (t === 'equity') els.output.innerHTML = renderEquity(data);

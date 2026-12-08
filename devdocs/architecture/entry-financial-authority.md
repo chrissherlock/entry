@@ -55,6 +55,7 @@ Participating systems do **not** implement their own accounting engines. Each sy
 1. **No Duplicated Accounting Engines:** External or satellite applications must **never** calculate their own authoritative tax/ledger rules or write raw debit/credit rows directly to Entry's SQLite databases (`catalog.db` or `systems/*.db`).
 2. **Business Intent / Event Submission Over Raw Journal Dumps:** Operational systems describe *what happened* in business terms (with `Idempotency-Key`, `X-Request-Id` correlation IDs, `sourceSystem`, and `externalReference`) through Entry's **Canonical Accounting Command Boundary** (`POST /api/v1/accounting/commands`). Entry applies accounting rules, validates tax codes and open periods, enforces RBAC/SoD, and produces the resulting double-entry journal entries atomically.
 3. **Versioned Contracts & Reliable Asynchronous Events:** All integrations communicate strictly across versioned APIs (`docs/openapi/v1.json`, `/api/v1/*`) using scoped **Managed Integration Identities** (`int:<slug>`) and consume committed financial facts via Entry's **Transactional Event Outbox & HMAC-SHA256 Signed Webhooks** so state changes and downstream notifications stay consistent without tight coupling.
+4. **Control Account Ownership & Tie-Out Reconciliation (`ADR-0006`):** GL accounts managed by a subledger module (such as Lease Liability, Right-of-Use Asset, and Novated Packaging Pool) are declared as **Control Accounts** in `Entry.Books` (`is_control_account = 1`, `owner_module_key`). Casual manual postings, direct manual voids of subledger entries, and cross-module writes are rejected at the domain boundary, while owning modules expose `GET /api/v1/reconciliation/control-balances` for automated GL-to-subledger tie-out.
 
 ---
 
@@ -67,3 +68,6 @@ When evaluating, ranking, or designing new features and satellite applications:
   - [ADR-0001: Financial System of Record & API-First ERP Architecture](../../docs/adr/0001-financial-system-of-record-architecture.md)
   - [ADR-0002: Accounting Entity, Ledger & Multi-Entity Boundaries](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md)
   - [ADR-0003: Hybrid Module & External Application Architecture](../../docs/adr/0003-hybrid-module-and-external-app-architecture.md)
+  - [ADR-0004: Entry.ERP Single-Origin Express Shell & App Extraction](../../docs/adr/0004-entry-erp-shell-and-app-extraction.md)
+  - [ADR-0005: ERP GUID, Per-ERP Identity DB & 3-Tier SoD](../../docs/adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md)
+  - [ADR-0006: Control Account Enforcement & Subledger Tie-Out](../../docs/adr/0006-control-account-enforcement-and-subledger-tie-out.md)

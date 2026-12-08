@@ -76,7 +76,7 @@ SETUP 0.3 "Provision Alex's Personal Chart of Accounts (21 Accounts)"
   action: "Provision 21 Personal Finance Accounts"
   spotlight: "[data-tab=\"accounts\"]"
   story: "Now let's set up Alex's clean personal Chart of Accounts: Everyday Bank, High-Interest Savings, Emergency Fund, ETF Portfolio, Credit Card, Car Loan, Salary Income, and everyday spending categories."
-  concept: "Personal double-entry accounting uses the exact same 5 buckets as a company: **Assets** (what you own), **Liabilities** (what you owe), **Equity** (your Net Worth), **Income**, and **Expenses**."
+  concept: "Personal double-entry accounting uses the exact same 5 buckets as a company: **Assets** (what you own), **Liabilities** (what you owe), **Equity** (your Net Worth), **Income**, and **Expenses**. When you connect a specialized module like **Entry.Lease** for a salary-packaged car, accounts like Lease Liability and Novated Packaging Pool are protected as **Control Accounts** so casual manual entries cannot drift them out of sync with your lease schedules."
   instruction: "Open the **Chart of Accounts** tab on the right." -> "[data-tab=\"accounts\"]"
   instruction: "Click **Auto-Run: Provision 21 Personal Finance Accounts** below to install all 21 accounts!" -> none
   expect accounts all hint "Provision all 21 required Personal Finance accounts."

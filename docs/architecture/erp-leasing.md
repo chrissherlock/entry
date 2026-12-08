@@ -8,11 +8,13 @@
 - **`erp.payroll` owns:** Executing pre-tax and post-tax (ECM) salary-packaging deductions on employer pay runs.
 - **`erp.books` owns:** Authoritative chart of accounts, double-entry journal postings (`POST /api/v1/ledger-events`), fiscal period locks, GST/FBT reporting accounts, and statutory financial statements.
 
-## 2. Outbox & Idempotency Flow
+## 2. Outbox, Control Account Ownership & Subledger Reconciliation (`leases-api 1.1` / `control-reconciliation 1.1`)
 
 1. Every financially significant lifecycle transition writes operational state and inserts a pending event into `outbox_events` with a unique `idempotency_key` and `request_id`.
-2. `POST /api/v1/outbox/dispatch` (gated by `LEASE_ACCOUNTANT` / `LEASING_ADMIN` in multi-user RBAC mode) dispatches pending events to `erp.books` (`POST /api/v1/ledger-events`) carrying `Idempotency-Key`, `X-Request-Id`, and `X-ERP-Id`.
-3. `erp.books` deduplicates by `idempotency_key` and returns the posted `journalEntryId`.
+2. `POST /api/v1/outbox/dispatch` (gated by `LEASE_ACCOUNTANT` / `LEASING_ADMIN` in multi-user RBAC mode) dispatches pending events to `erp.books` (`POST /api/v1/ledger-events`) carrying `sourceSystem: "entry.lease"`, `Idempotency-Key`, `X-Request-Id`, `X-ERP-Id`, and optional `X-Module-Guid`.
+3. `erp.books` deduplicates by `idempotency_key`, verifies that every touched control account is owned by `entry.lease` (and matching `owner_module_guid` if pinned), and returns the posted `journalEntryId`.
+4. **Dead-Letter Handling:** If `erp.books` rejects an event with `403 CONTROL_ACCOUNT_OWNER_MISMATCH` (`details.nonRetryable: true`), the outbox dispatcher immediately marks the row `dead_letter` (with `next_retry_at = NULL`) instead of endlessly retrying a misconfigured target account.
+5. **Control Account Tie-Out (`GET /api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD`):** `erp.leasing` computes live subledger balances for `LEASE_LIABILITY`, `ROU_ASSET`, and `NOVATED_PACKAGING_POOL` plus pending outbox counts/amounts so `Entry.Books` (`GET /api/v1/reports/control-account-tie-out`) can verify `$0.00` GL-to-subledger variance and isolate manual overrides.
 
 ## 3. Core Tables & Extension Profile
 

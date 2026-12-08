@@ -113,7 +113,7 @@ export function ensureLeasingSchema(db) {
       external_ref TEXT NOT NULL DEFAULT '',
       description TEXT NOT NULL DEFAULT '',
       payload_json TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
       attempts INTEGER NOT NULL DEFAULT 0,
       next_retry_at TEXT,
       last_error TEXT NOT NULL DEFAULT '',

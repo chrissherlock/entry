@@ -33,6 +33,14 @@ import {
   assertImmutableEntryMutationAllowed,
   verifyLedgerIntegrity,
 } from './accounting-integrity.js';
+import {
+  actorHasControlConfigAdminDuty,
+  assertReversalOrigin,
+  CONTROL_ACCOUNT_ERROR_CODES,
+  getOwnerModuleLabel,
+  normalizeOwnerModuleKey,
+  validateControlAccountLines,
+} from './control-accounts.js';
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per file
 export const MAX_ATTACHMENTS_PER_ENTRY = 20;
 export const ALLOWED_ATTACHMENT_MIMES = [
@@ -161,10 +169,12 @@ export function computeDefaultFiscalYear(currency, referenceIso = utcNowIso()) {
 }
 
 export class LedgerError extends Error {
-  constructor(message, status = 400) {
+  constructor(message, status = 400, code = null, details = null) {
     super(message);
     this.name = 'LedgerError';
     this.status = status;
+    if (code) this.code = code;
+    if (details) this.details = details;
   }
 }
 
@@ -368,6 +378,10 @@ export function createLedger(db, options = {}) {
       a.is_active AS isActive,
       a.parent_account_id AS parentAccountId,
       a.is_system AS isSystem,
+      a.is_control_account AS isControlAccount,
+      a.owner_module_key AS ownerModuleKey,
+      a.owner_module_guid AS ownerModuleGuid,
+      a.allow_manual_override AS allowManualOverride,
       COALESCE(SUM(jl.debit_cents), 0) AS debitCents,
       COALESCE(SUM(jl.credit_cents), 0) AS creditCents
     FROM accounts a
@@ -391,7 +405,11 @@ export function createLedger(db, options = {}) {
       is_non_cash AS isNonCash,
       is_active AS isActive,
       parent_account_id AS parentAccountId,
-      is_system AS isSystem
+      is_system AS isSystem,
+      is_control_account AS isControlAccount,
+      owner_module_key AS ownerModuleKey,
+      owner_module_guid AS ownerModuleGuid,
+      allow_manual_override AS allowManualOverride
     FROM accounts
     WHERE id = ? AND ledger_id = ?
   `);
@@ -1087,6 +1105,14 @@ export function createLedger(db, options = {}) {
           ? Number(row.parentAccountId)
           : null,
       isSystem: Boolean(row.isSystem),
+      isControlAccount: Boolean(row.isControlAccount),
+      ownerModuleKey: row.ownerModuleKey || null,
+      ownerModuleLabel: row.ownerModuleKey ? getOwnerModuleLabel(row.ownerModuleKey) : null,
+      ownerModuleGuid: row.ownerModuleGuid || null,
+      allowManualOverride:
+        row.allowManualOverride === undefined || row.allowManualOverride === null
+          ? true
+          : Boolean(row.allowManualOverride),
       debitCents,
       creditCents,
       balanceCents,
@@ -1233,12 +1259,37 @@ export function createLedger(db, options = {}) {
       isContra,
       cashFlowBucket,
       isNonCash,
+      isControlAccount = false,
+      ownerModuleKey = null,
+      ownerModuleGuid = null,
+      allowManualOverride = true,
     },
-    ledgerId
+    ledgerId,
+    options = {}
   ) {
     const cleanCode = typeof code === 'string' ? code.trim() : '';
     const cleanName = typeof name === 'string' ? name.trim() : '';
     const cleanType = typeof type === 'string' ? type.trim().toLowerCase() : '';
+    const wantControl = Boolean(isControlAccount);
+    const normOwnerKey = wantControl ? normalizeOwnerModuleKey(ownerModuleKey) : null;
+    const cleanOwnerGuid =
+      wantControl && typeof ownerModuleGuid === 'string' && ownerModuleGuid.trim()
+        ? ownerModuleGuid.trim()
+        : null;
+    const cleanAllowOverride = allowManualOverride === undefined ? true : Boolean(allowManualOverride);
+
+    if (wantControl) {
+      if (options.actor && !actorHasControlConfigAdminDuty(options.actor, options.erpStore || null)) {
+        throw new LedgerError(
+          'Admin Duty (ERP Admin or Entry.Books Module Admin) is required to configure Control Accounts.',
+          403,
+          CONTROL_ACCOUNT_ERROR_CODES.ADMIN_DUTY_REQUIRED
+        );
+      }
+      if (!normOwnerKey) {
+        throw new LedgerError('Control accounts must specify a valid ownerModuleKey (e.g., entry.lease).', 400);
+      }
+    }
 
     if (!cleanCode || cleanCode.length > 20) {
       throw new LedgerError('Account code is required (1–20 characters).');
@@ -1267,8 +1318,9 @@ export function createLedger(db, options = {}) {
         const info = db
           .prepare(`
             INSERT INTO accounts (
-              ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, parent_account_id, is_system, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?)
+              ledger_id, code, name, type, subtype, is_contra, normal_balance, cash_flow_bucket, is_non_cash, is_active, parent_account_id, is_system,
+              is_control_account, owner_module_key, owner_module_guid, allow_manual_override, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, ?)
           `)
           .run(
             ledger.id,
@@ -1281,6 +1333,10 @@ export function createLedger(db, options = {}) {
             tax.cashFlowBucket,
             tax.isNonCash ? 1 : 0,
             validParentId,
+            wantControl ? 1 : 0,
+            normOwnerKey,
+            cleanOwnerGuid,
+            cleanAllowOverride ? 1 : 0,
             utcNowIso()
           );
 
@@ -1297,8 +1353,23 @@ export function createLedger(db, options = {}) {
 
   function updateAccount(
     accountId,
-    { code, name, parentAccountId, subtype, isContra, cashFlowBucket, isNonCash, isActive } = {},
-    ledgerId
+    {
+      code,
+      name,
+      parentAccountId,
+      subtype,
+      isContra,
+      cashFlowBucket,
+      isNonCash,
+      isActive,
+      isControlAccount,
+      ownerModuleKey,
+      ownerModuleGuid,
+      allowManualOverride,
+      confirmNonZeroBalance = false,
+    } = {},
+    ledgerId,
+    options = {}
   ) {
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
@@ -1376,6 +1447,73 @@ export function createLedger(db, options = {}) {
           isNonCash: nextIsNonCashInput,
         });
 
+        const prevControl = Boolean(existing.isControlAccount);
+        const prevOwnerKey = existing.ownerModuleKey || null;
+        const prevOwnerGuid = existing.ownerModuleGuid || null;
+        const prevAllowOverride =
+          existing.allowManualOverride === undefined || existing.allowManualOverride === null
+            ? true
+            : Boolean(existing.allowManualOverride);
+
+        const nextControl = isControlAccount !== undefined ? Boolean(isControlAccount) : prevControl;
+        const nextOwnerKey = nextControl
+          ? ownerModuleKey !== undefined
+            ? normalizeOwnerModuleKey(ownerModuleKey)
+            : prevOwnerKey
+          : null;
+        const nextOwnerGuid = nextControl
+          ? ownerModuleGuid !== undefined
+            ? typeof ownerModuleGuid === 'string' && ownerModuleGuid.trim()
+              ? ownerModuleGuid.trim()
+              : null
+            : prevOwnerGuid
+          : null;
+        const nextAllowOverride =
+          allowManualOverride !== undefined ? Boolean(allowManualOverride) : prevAllowOverride;
+
+        const controlConfigChanged =
+          nextControl !== prevControl ||
+          nextOwnerKey !== prevOwnerKey ||
+          nextOwnerGuid !== prevOwnerGuid ||
+          nextAllowOverride !== prevAllowOverride;
+
+        if (controlConfigChanged) {
+          if (options.actor && !actorHasControlConfigAdminDuty(options.actor, options.erpStore || null)) {
+            throw new LedgerError(
+              'Admin Duty (ERP Admin or Entry.Books Module Admin) is required to change Control Account settings.',
+              403,
+              CONTROL_ACCOUNT_ERROR_CODES.ADMIN_DUTY_REQUIRED
+            );
+          }
+          if (nextControl && !nextOwnerKey) {
+            throw new LedgerError(
+              'Control accounts must specify a valid ownerModuleKey (e.g., entry.lease).',
+              400
+            );
+          }
+          if (!prevControl && nextControl && !confirmNonZeroBalance) {
+            const balRow = db
+              .prepare(
+                'SELECT COALESCE(SUM(debit_cents), 0) AS debits, COALESCE(SUM(credit_cents), 0) AS credits FROM journal_lines WHERE account_id = ?'
+              )
+              .get(id);
+            const netBal = Number(balRow?.debits || 0) - Number(balRow?.credits || 0);
+            if (netBal !== 0) {
+              throw new LedgerError(
+                `Account "${nextCode} ${nextName}" has an existing non-zero balance ($${(Math.abs(netBal) / 100).toFixed(2)}). Confirm tie-out against the owning subledger by passing confirmNonZeroBalance: true.`,
+                409,
+                CONTROL_ACCOUNT_ERROR_CODES.NON_ZERO_BALANCE_CONFIRMATION_REQUIRED,
+                {
+                  accountId: id,
+                  accountCode: nextCode,
+                  balanceCents: netBal,
+                  requiresConfirmation: true,
+                }
+              );
+            }
+          }
+        }
+
         db.prepare(`
           UPDATE accounts
           SET
@@ -1387,7 +1525,11 @@ export function createLedger(db, options = {}) {
             cash_flow_bucket = ?,
             is_non_cash = ?,
             is_active = ?,
-            parent_account_id = ?
+            parent_account_id = ?,
+            is_control_account = ?,
+            owner_module_key = ?,
+            owner_module_guid = ?,
+            allow_manual_override = ?
           WHERE id = ? AND ledger_id = ?
         `).run(
           nextCode,
@@ -1399,9 +1541,39 @@ export function createLedger(db, options = {}) {
           tax.isNonCash ? 1 : 0,
           nextIsActive ? 1 : 0,
           nextParentId,
+          nextControl ? 1 : 0,
+          nextOwnerKey,
+          nextOwnerGuid,
+          nextAllowOverride ? 1 : 0,
           id,
           ledger.id
         );
+
+        if (controlConfigChanged && options.erpStore?.recordErpAudit) {
+          options.erpStore.recordErpAudit(
+            options.actor || 'system',
+            'books.control_account.configured',
+            'account',
+            String(id),
+            {
+              accountCode: nextCode,
+              accountName: nextName,
+              requestId: options.requestId || '',
+              before: {
+                isControlAccount: prevControl,
+                ownerModuleKey: prevOwnerKey,
+                ownerModuleGuid: prevOwnerGuid,
+                allowManualOverride: prevAllowOverride,
+              },
+              after: {
+                isControlAccount: nextControl,
+                ownerModuleKey: nextOwnerKey,
+                ownerModuleGuid: nextOwnerGuid,
+                allowManualOverride: nextAllowOverride,
+              },
+            }
+          );
+        }
 
         return ledger.id;
       });
@@ -2174,6 +2346,13 @@ export function createLedger(db, options = {}) {
           je.reverses_entry_id AS reversesEntryId,
           je.voided_by_entry_id AS voidedByEntryId,
           je.void_reason AS voidReason,
+          je.source_channel AS sourceChannel,
+          je.source_module_key AS sourceModuleKey,
+          je.source_module_guid AS sourceModuleGuid,
+          je.override_category AS overrideCategory,
+          je.override_reason AS overrideReason,
+          je.override_authorized_by AS overrideAuthorizedBy,
+          je.override_authorized_at AS overrideAuthorizedAt,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
           je.created_by_timezone AS createdByTimezone,
@@ -2267,6 +2446,13 @@ export function createLedger(db, options = {}) {
       voidedByEntryId,
       isVoided: voidedByEntryId !== null,
       voidReason: entry.voidReason || '',
+      sourceChannel: entry.sourceChannel || 'MANUAL_UI',
+      sourceModuleKey: entry.sourceModuleKey || null,
+      sourceModuleGuid: entry.sourceModuleGuid || null,
+      overrideCategory: entry.overrideCategory || null,
+      overrideReason: entry.overrideReason || null,
+      overrideAuthorizedBy: entry.overrideAuthorizedBy || null,
+      overrideAuthorizedAt: entry.overrideAuthorizedAt || null,
       ...mapRecordedTimestamps(entry),
       createdBy: mapCreatedBy(entry),
       totalDebitCents: lines.reduce((sum, l) => sum + l.debitCents, 0),
@@ -2303,9 +2489,11 @@ export function createLedger(db, options = {}) {
       merchant = '',
       receiptNumber = '',
       lines = [],
+      controlOverride = null,
     },
     ledgerId,
-    actor = null
+    actor = null,
+    callerOptions = {}
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new LedgerError('Permission "journal.create" is required to post journal entries.', 403);
@@ -2474,6 +2662,19 @@ export function createLedger(db, options = {}) {
         );
       }
 
+      const provenance = validateControlAccountLines(
+        db,
+        { lines: normalizedLines, controlOverride },
+        {
+          channel: callerOptions.channel || 'MANUAL_UI',
+          moduleKey: callerOptions.moduleKey || null,
+          moduleGuid: callerOptions.moduleGuid || null,
+          actor,
+          erpStore: callerOptions.erpStore || null,
+        },
+        LedgerError
+      );
+
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
       const entryInfo = db
@@ -2482,8 +2683,10 @@ export function createLedger(db, options = {}) {
             ledger_id, entry_date, description, entry_type,
             adjusting_category, auto_reverse, reverse_date,
             merchant, receipt_number,
+            source_channel, source_module_key, source_module_guid,
+            override_category, override_reason, override_authorized_by, override_authorized_at,
             created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           ledger.id,
@@ -2495,6 +2698,13 @@ export function createLedger(db, options = {}) {
           validReverseDate,
           cleanMerchant,
           cleanReceiptNumber,
+          provenance.sourceChannel,
+          provenance.sourceModuleKey,
+          provenance.sourceModuleGuid,
+          provenance.overrideCategory,
+          provenance.overrideReason,
+          provenance.overrideAuthorizedBy,
+          provenance.overrideAuthorizedAt,
           resolvedActor.id,
           resolvedActor.username,
           localStamp.timezone,
@@ -2535,6 +2745,24 @@ export function createLedger(db, options = {}) {
 
       // Verify double-entry balance inside the same database transaction before commit
       verifyEntryBalancedInDb(newEntryId);
+
+      if (provenance.overrideCategory && callerOptions.erpStore?.recordErpAudit) {
+        callerOptions.erpStore.recordErpAudit(
+          actor || 'system',
+          'books.control_account.override_posted',
+          'journal_entry',
+          String(newEntryId),
+          {
+            ledgerId: ledger.id,
+            entryDate: validDate,
+            description: cleanDescription,
+            overrideCategory: provenance.overrideCategory,
+            overrideReason: provenance.overrideReason,
+            touchedControlAccounts: provenance.touchedControlAccounts,
+            requestId: callerOptions.requestId || '',
+          }
+        );
+      }
 
       return { entryId: newEntryId, resolvedLedgerId: ledger.id };
     });
@@ -2783,9 +3011,10 @@ export function createLedger(db, options = {}) {
 
   function voidJournalEntry(
     entryId,
-    { reason = '', reversalDate = null } = {},
+    { reason = '', reversalDate = null, controlOverride = null } = {},
     ledgerId,
-    actor = null
+    actor = null,
+    callerOptions = {}
   ) {
     if (actor && !actorHasPermission(actor, 'journal.void')) {
       throw new LedgerError('Permission "journal.void" is required to void journal entries.', 403);
@@ -2808,7 +3037,10 @@ export function createLedger(db, options = {}) {
             entry_date AS entryDate,
             description,
             entry_type AS entryType,
-            voided_by_entry_id AS voidedByEntryId
+            voided_by_entry_id AS voidedByEntryId,
+            source_channel AS sourceChannel,
+            source_module_key AS sourceModuleKey,
+            source_module_guid AS sourceModuleGuid
           FROM journal_entries
           WHERE id = ? AND ledger_id = ?
         `)
@@ -2874,6 +3106,21 @@ export function createLedger(db, options = {}) {
 
       assertDateNotLocked(ledger, validReversalDate, { entryType: 'reversal', actor });
 
+      const reversalOverrideMeta = assertReversalOrigin(
+        db,
+        original,
+        originalLines,
+        {
+          channel: callerOptions.channel || 'MANUAL_UI',
+          moduleKey: callerOptions.moduleKey || null,
+          moduleGuid: callerOptions.moduleGuid || null,
+          actor,
+          erpStore: callerOptions.erpStore || null,
+        },
+        controlOverride,
+        LedgerError
+      );
+
       const reversalDesc = `Void: ${original.description}`.slice(0, 200);
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
@@ -2887,13 +3134,20 @@ export function createLedger(db, options = {}) {
             entry_type,
             reverses_entry_id,
             void_reason,
+            source_channel,
+            source_module_key,
+            source_module_guid,
+            override_category,
+            override_reason,
+            override_authorized_by,
+            override_authorized_at,
             created_by_user_id,
             created_by_username,
             created_by_timezone,
             created_by_tz_name,
             created_at_local,
             created_at
-          ) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           ledger.id,
@@ -2901,6 +3155,13 @@ export function createLedger(db, options = {}) {
           reversalDesc,
           id,
           cleanReason,
+          callerOptions.channel || 'MANUAL_UI',
+          callerOptions.moduleKey || null,
+          callerOptions.moduleGuid || null,
+          reversalOverrideMeta?.overrideCategory || null,
+          reversalOverrideMeta?.overrideReason || null,
+          reversalOverrideMeta?.overrideAuthorizedBy || null,
+          reversalOverrideMeta?.overrideAuthorizedAt || null,
           resolvedActor.id,
           resolvedActor.username,
           localStamp.timezone,
@@ -2935,6 +3196,23 @@ export function createLedger(db, options = {}) {
         'UPDATE journal_entries SET voided_by_entry_id = ?, void_reason = ? WHERE id = ? AND ledger_id = ?'
       ).run(newReversalId, cleanReason, id, ledger.id);
 
+      if (reversalOverrideMeta && callerOptions.erpStore?.recordErpAudit) {
+        callerOptions.erpStore.recordErpAudit(
+          actor || 'system',
+          'books.control_account.override_reversal',
+          'journal_entry',
+          String(newReversalId),
+          {
+            ledgerId: ledger.id,
+            originalEntryId: id,
+            reversalEntryId: newReversalId,
+            overrideCategory: reversalOverrideMeta.overrideCategory,
+            overrideReason: reversalOverrideMeta.overrideReason,
+            requestId: callerOptions.requestId || '',
+          }
+        );
+      }
+
       return { resolvedLedgerId: ledger.id, reversalId: newReversalId };
     });
 
@@ -2962,6 +3240,13 @@ export function createLedger(db, options = {}) {
           je.reverses_entry_id AS reversesEntryId,
           je.voided_by_entry_id AS voidedByEntryId,
           je.void_reason AS voidReason,
+          je.source_channel AS sourceChannel,
+          je.source_module_key AS sourceModuleKey,
+          je.source_module_guid AS sourceModuleGuid,
+          je.override_category AS overrideCategory,
+          je.override_reason AS overrideReason,
+          je.override_authorized_by AS overrideAuthorizedBy,
+          je.override_authorized_at AS overrideAuthorizedAt,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
           je.created_by_timezone AS createdByTimezone,
@@ -3108,6 +3393,13 @@ export function createLedger(db, options = {}) {
           je.reverses_entry_id AS reversesEntryId,
           je.voided_by_entry_id AS voidedByEntryId,
           je.void_reason AS voidReason,
+          je.source_channel AS sourceChannel,
+          je.source_module_key AS sourceModuleKey,
+          je.source_module_guid AS sourceModuleGuid,
+          je.override_category AS overrideCategory,
+          je.override_reason AS overrideReason,
+          je.override_authorized_by AS overrideAuthorizedBy,
+          je.override_authorized_at AS overrideAuthorizedAt,
           je.created_by_user_id AS createdByUserId,
           je.created_by_username AS createdByUsername,
           je.created_by_timezone AS createdByTimezone,
