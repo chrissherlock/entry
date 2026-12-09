@@ -16,7 +16,7 @@ Use this skill whenever the user asks to triage GitHub issues, organize or sched
 
 ---
 
-## Taxonomy: Issue Scope & Priority
+## Taxonomy: Issue Scope, Priority & Waves
 
 ### Scope Labels (Exactly One per Issue)
 - `scope:module:books` — Confined to `Entry.Books` (`erp.books` ledger, accounts, periods, posting rules, reports).
@@ -31,6 +31,13 @@ Use this skill whenever the user asks to triage GitHub issues, organize or sched
 - `priority:P1` — Core workflow gap, data-validation bug, missing mutation audit trail, or major UX defect.
 - `priority:P2` — Visual polish, tutorial playback detail, draft preview convenience, or documentation/code hygiene.
 
+### Wave Labels (Sequenced Execution Order)
+- `wave:1` — Unblocked `P0` core ledger integrity, security guards, and foundational plumbing, batched by shared files.
+- `wave:2` — Cross-module integration, module merges, and core workflow fixes unblocked by Wave 1.
+- `wave:3` — Single-module UX improvements, input validation, and mutation audit trails unblocked by Wave 2.
+- `wave:4` — `P2` polish, tutorial refinements, draft previews, and documentation/hygiene.
+- *(If an active wave completes and new issues arrive later, number subsequent waves sequentially or re-index remaining open issues into `wave:1`..`wave:N`.)*
+
 ---
 
 ## Workflow A: Ongoing Wave Triage & Scheduling
@@ -38,19 +45,15 @@ Use this skill whenever the user asks to triage GitHub issues, organize or sched
 When asked to triage issues or generate/refresh waves:
 
 1. **Fetch current state:**
-   - Run `gh label list --limit 200 --json name,description,color` and ensure the standard `scope:*`, `priority:P0/P1/P2`, and `wave:*` labels exist (create any missing ones cleanly).
+   - Run `gh label list --limit 200 --json name,description,color` and ensure the standard `scope:*`, `priority:P0/P1/P2`, and `wave:1`–`wave:4` (or active `wave:<N>`) labels exist (create any missing ones cleanly).
    - Run `gh issue list --state open --limit 200 --json number,title,body,labels`.
 2. **Classify & Score:**
    - Assign `scope:*` and `priority:P*` based on the taxonomy above.
    - Build a dependency DAG from explicit `Depends on #N` / `Blocks #N` links and technical prerequisites (e.g., `Entry.Books` posting-rule/control-account fixes must precede `erp.leasing` ledger-sync fixes; module merges must precede module UI refactors).
 3. **Group into Sequential Waves:**
-   - **Wave 1 (`wave:1`):** Unblocked `P0` issues (core ledger integrity, security guards, foundational plumbing), batched by shared files.
-   - **Wave 2 (`wave:2`):** Cross-module integration, module merges, and workflow fixes unblocked by Wave 1.
-   - **Wave 3 (`wave:3`):** Single-module UX improvements, input validation, and mutation audit trails unblocked by Wave 2.
-   - **Wave 4 (`wave:4`):** `P2` polish, tutorial refinements, draft previews, and documentation/hygiene.
-   - *(If an active wave completes and new issues arrive later, number subsequent waves sequentially or re-index remaining open issues into `wave:1`..`wave:N`.)*
+   - Assign `wave:1` through `wave:4` (or `wave:<N>`) according to the definitions above and dependency order.
 4. **Annotate GitHub Issues:**
-   - Apply `scope:*`, `priority:P*`, and `wave:N` labels via `gh issue edit`.
+   - Apply `scope:*`, `priority:P*`, and `wave:<N>` labels via `gh issue edit`.
    - Prepend or update a single metadata line at the top of the issue body (separated by a blank line):
      `**Scope:** <scope> | **Priority:** <P0|P1|P2> | **Wave:** <N> | **Depends on:** <#ids or None>`
 5. **Present Wave Plan:**

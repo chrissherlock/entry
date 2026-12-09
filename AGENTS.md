@@ -31,6 +31,4 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
 - **Control Account Integrity (`ADR-0006`):** Control accounts (`is_control_account = 1`, owned by a module such as `entry.lease`) must never be casually mutated via manual UI/import postings or cross-module API calls. Respect `validateControlAccountLines`, `assertReversalOrigin`, Admin Duty configuration locks, and `books:control_account_override` governance on all ledger mutations.
 
 ## GitHub Issue Workflow
-- For any GitHub issue triage, wave planning, batch bug-fixing, or label cleanup task, follow `.agent/skills/github-issue-triage/SKILL.md`.
-- Always classify issues by scope (`scope:module:<name>`, `scope:cross-cutting`, `scope:global`), priority (`priority:P0/P1/P2`), and dependency wave (`wave:<N>`).
-- Never execute an issue whose `Depends on` issues are still open; batch co-located issues within the active wave to minimize file reads and test runs.
+- Follow `.agent/skills/github-issue-triage/SKILL.md` for all GitHub issue triage, wave scheduling, batched execution, and label cleanup tasks.
