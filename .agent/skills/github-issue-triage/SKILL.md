@@ -1,0 +1,83 @@
+---
+name: github-issue-triage
+description: Token-efficient GitHub issue triage, scope classification, dynamic wave scheduling, batched execution, and obsolete label archiving for Entry.ERP.
+---
+
+# GitHub Issue Triage & Wave Execution (`Entry.ERP`)
+
+Use this skill whenever the user asks to triage GitHub issues, organize or schedule execution waves, work through open GitHub issues, or clean up/archive repository labels.
+
+## Core Token-Efficiency Rules
+1. **Query open state only:** Fetch `gh issue list --state open --limit 200 --json number,title,body,labels`. Never re-scan or re-triage closed issues unless explicitly asked.
+2. **Skip already-triaged issues:** If an open issue already has a valid `scope:*` label, `priority:P*` label, `wave:*` label, and a `**Scope:** ... | **Priority:** ... | **Wave:** ... | **Depends on:** ...` header, do not rewrite it unless its dependencies or scope changed.
+3. **Co-located batching:** Group issues touching the same files or subsystem into a single execution pass so files are read once and tested together.
+4. **Targeted reads & tests:** Use `rg` and targeted line ranges rather than dumping full files. Run only the specific `node --test <file>` suites affected by the active wave.
+5. **Concise reporting:** After triage or wave execution, output a compact summary table of actions taken, modified files, test results, and the next unblocked wave.
+
+---
+
+## Taxonomy: Issue Scope & Priority
+
+### Scope Labels (Exactly One per Issue)
+- `scope:module:books` — Confined to `Entry.Books` (`erp.books` ledger, accounts, periods, posting rules, reports).
+- `scope:module:leasing` — Confined to `erp.leasing` (commercial contracts, schedules, novated packaging).
+- `scope:module:tutorials` — Confined to interactive tutorials, `.tutorial` playback, or tutorial UI chrome.
+- `scope:module:<name>` — Confined to any other single ERP module (e.g., `loans`, `stock`, `pay`, `catalog`).
+- `scope:cross-cutting` — Spans two or more modules or integration seams (e.g., `erp.leasing` <-> `Entry.Books` ledger events/outbox, or merging `Entry.Lease` into `erp.leasing`).
+- `scope:global` — Affects the shared ERP shell, navigation, auth/RBAC/audit framework, system settings, or repo-wide conventions/docs.
+
+### Priority Labels (Exactly One per Issue)
+- `priority:P0` — Blocking defect, ledger/control-account integrity flaw, security/ownership bypass, or foundational schema/API prerequisite.
+- `priority:P1` — Core workflow gap, data-validation bug, missing mutation audit trail, or major UX defect.
+- `priority:P2` — Visual polish, tutorial playback detail, draft preview convenience, or documentation/code hygiene.
+
+---
+
+## Workflow A: Ongoing Wave Triage & Scheduling
+
+When asked to triage issues or generate/refresh waves:
+
+1. **Fetch current state:**
+   - Run `gh label list --limit 200 --json name,description,color` and ensure the standard `scope:*`, `priority:P0/P1/P2`, and `wave:*` labels exist (create any missing ones cleanly).
+   - Run `gh issue list --state open --limit 200 --json number,title,body,labels`.
+2. **Classify & Score:**
+   - Assign `scope:*` and `priority:P*` based on the taxonomy above.
+   - Build a dependency DAG from explicit `Depends on #N` / `Blocks #N` links and technical prerequisites (e.g., `Entry.Books` posting-rule/control-account fixes must precede `erp.leasing` ledger-sync fixes; module merges must precede module UI refactors).
+3. **Group into Sequential Waves:**
+   - **Wave 1 (`wave:1`):** Unblocked `P0` issues (core ledger integrity, security guards, foundational plumbing), batched by shared files.
+   - **Wave 2 (`wave:2`):** Cross-module integration, module merges, and workflow fixes unblocked by Wave 1.
+   - **Wave 3 (`wave:3`):** Single-module UX improvements, input validation, and mutation audit trails unblocked by Wave 2.
+   - **Wave 4 (`wave:4`):** `P2` polish, tutorial refinements, draft previews, and documentation/hygiene.
+   - *(If an active wave completes and new issues arrive later, number subsequent waves sequentially or re-index remaining open issues into `wave:1`..`wave:N`.)*
+4. **Annotate GitHub Issues:**
+   - Apply `scope:*`, `priority:P*`, and `wave:N` labels via `gh issue edit`.
+   - Prepend or update a single metadata line at the top of the issue body (separated by a blank line):
+     `**Scope:** <scope> | **Priority:** <P0|P1|P2> | **Wave:** <N> | **Depends on:** <#ids or None>`
+5. **Present Wave Plan:**
+   - Output a compact Markdown table listing **Wave**, **Issue #**, **Scope**, **Priority**, **Depends On**, and **Target Files**, then ask the user whether to execute Wave 1.
+
+---
+
+## Workflow B: Executing a Wave
+
+When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
+
+1. Filter open issues with label `wave:<N>` and verify all `Depends on` issues are closed (warn and skip any blocked issue).
+2. Group the wave's issues by shared files/modules and read each target file once.
+3. Implement clean, minimal, idiomatic fixes across the batch.
+4. Add or update focused tests covering every bug fix and acceptance criterion.
+5. Run the relevant `node --test` suites and confirm clean `git status` / `git diff --stat`.
+6. Close each completed issue (`gh issue close <num> --comment "..."`) referencing the commit/summary, and report the updated status of the next wave.
+
+---
+
+## Workflow C: Archiving / Cleaning Up Obsolete Labels
+
+When asked to audit or archive unused/stale GitHub labels:
+
+1. List all labels via `gh label list --limit 200 --json name,description,color` and inspect usage across open and closed issues (`gh issue list --state all --limit 500 --json number,state,labels`).
+2. Categorize labels that are:
+   - **Duplicates / Casing variants** (e.g., `ui` vs `UI`)
+   - **Superseded by the new taxonomy** (e.g., old ad-hoc wave or module tags)
+   - **Zero-usage / retired tags**
+3. Present a dry-run table showing **Label**, **Open Issues**, **Closed Issues**, and **Proposed Action** (`Migrate to <replacement> & delete`, `Delete unused`, or `Rename to archived/<name>`), and wait for explicit user confirmation before mutating or deleting labels.
