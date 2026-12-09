@@ -15,6 +15,13 @@ import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import { formatCentsToDecimal, parsePositiveCents } from '../ledger/accounting-helpers.js';
+import {
+  buildLinesFromPostingRule,
+  createPostingRulesService,
+  normalizeRuleEventType,
+  normalizeRuleModuleKey,
+  POSTING_RULE_ERROR_CODES,
+} from './posting-rules.js';
 
 export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'lease.accepted',
@@ -187,6 +194,7 @@ export function createLedgerEventsService(db, ledger) {
     externalRef = '',
     description = '',
     payload = {},
+    strictPostingRules = false,
     requestId = '',
     actor = null,
   } = {}) {
@@ -198,19 +206,40 @@ export function createLedgerEventsService(db, ledger) {
     const matchedSupported = SUPPORTED_LEDGER_EVENT_TYPES.find(
       (t) => t.toLowerCase() === rawType.toLowerCase()
     );
-    if (!matchedSupported) {
-      throw new LedgerError(
-        `Unsupported eventType "${eventType}". Supported types: ${SUPPORTED_LEDGER_EVENT_TYPES.join(', ')}.`,
-        400
-      );
-    }
-    const cleanType = matchedSupported;
 
     const resolvedLedger = ledger.resolveLedger(ledgerId);
     const validDate = validateDate(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
     const cleanSource = String(sourceSystem || 'external').trim().slice(0, 80);
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
     const cleanRef = String(externalRef || '').trim().slice(0, 120);
+
+    // Resolve configurable posting rule (Event Intent -> Journal)
+    const postingRulesSvc = createPostingRulesService(db, ledger);
+    const hasExplicitAccounts =
+      Number(payload?.debitAccountId) > 0 && Number(payload?.creditAccountId) > 0;
+    const matchedRule = !hasExplicitAccounts
+      ? postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
+          moduleKey: cleanSource,
+          eventType: rawType,
+          roleScope: payload?.role || '*',
+          taxTreatment: payload?.taxTreatment || 'NONE',
+        })
+      : null;
+
+    if (!matchedRule && (!matchedSupported || strictPostingRules)) {
+      throw new LedgerError(
+        `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
+        422,
+        POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
+        {
+          moduleKey: normalizeRuleModuleKey(cleanSource),
+          eventType: normalizeRuleEventType(rawType) || rawType,
+          nonRetryable: true,
+        }
+      );
+    }
+
+    const cleanType = matchedSupported || normalizeRuleEventType(rawType);
     const hash = stablePayloadHash({
       eventType: cleanType,
       sourceSystem: cleanSource,
@@ -241,6 +270,7 @@ export function createLedgerEventsService(db, ledger) {
         eventId: Number(existing.id),
         eventType: existing.eventType,
         journalEntryId: Number(existing.journalEntryId),
+        postingRuleId: matchedRule ? matchedRule.id : null,
         status: 'posted',
         idempotentReplay: true,
         requestId: requestId || existing.requestId,
@@ -249,9 +279,27 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     return withTransaction(db, () => {
-      const lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
+      let lines;
+      let ruleDesc = '';
+      if (matchedRule) {
+        const amountCents = parsePositiveCents(
+          payload.amountCents !== undefined ? payload.amountCents : payload.amount,
+          'Event amount'
+        );
+        lines = buildLinesFromPostingRule(matchedRule, amountCents);
+        ruleDesc = postingRulesSvc.renderDescriptionTemplate(matchedRule.descriptionTemplate, {
+          moduleKey: matchedRule.moduleKey,
+          eventType: cleanType,
+          externalRef: cleanRef,
+          role: String(payload?.role || '*').toUpperCase(),
+        });
+      } else {
+        lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
+      }
+
       const cleanDesc =
         String(description || '').trim().slice(0, 200) ||
+        ruleDesc ||
         `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
 
       const journalEntry = ledger.createJournalEntry(
@@ -296,6 +344,7 @@ export function createLedgerEventsService(db, ledger) {
         eventId: Number(info.lastInsertRowid),
         eventType: cleanType,
         journalEntryId: Number(journalEntry.id),
+        postingRuleId: matchedRule ? matchedRule.id : null,
         status: 'posted',
         idempotentReplay: false,
         requestId: String(requestId || ''),

@@ -87,13 +87,31 @@ const els = {
   tabBtnUsers: document.getElementById('tab-btn-users'),
   tabBtnRoles: document.getElementById('tab-btn-roles'),
   tabBtnAudit: document.getElementById('tab-btn-audit'),
+  tabBtnPostingRules: document.getElementById('tab-btn-posting-rules'),
   panels: {
     system: document.getElementById('panel-system'),
     users: document.getElementById('panel-users'),
     roles: document.getElementById('panel-roles'),
     audit: document.getElementById('panel-audit'),
+    'posting-rules': document.getElementById('panel-posting-rules'),
     'my-settings': document.getElementById('panel-my-settings'),
   },
+  // Posting Rules Engine
+  prForm: document.getElementById('posting-rule-form'),
+  prModuleKey: document.getElementById('pr-module-key'),
+  prEventType: document.getElementById('pr-event-type'),
+  prRoleScope: document.getElementById('pr-role-scope'),
+  prTaxTreatment: document.getElementById('pr-tax-treatment'),
+  prDebitAccount: document.getElementById('pr-debit-account'),
+  prCreditAccount: document.getElementById('pr-credit-account'),
+  prTaxAccount: document.getElementById('pr-tax-account'),
+  prTaxRateBps: document.getElementById('pr-tax-rate-bps'),
+  prDescTemplate: document.getElementById('pr-desc-template'),
+  prSaveBtn: document.getElementById('pr-save-btn'),
+  prPreviewBtn: document.getElementById('pr-preview-btn'),
+  prRefreshBtn: document.getElementById('pr-refresh-btn'),
+  prPreviewBox: document.getElementById('pr-preview-box'),
+  prTbody: document.getElementById('posting-rules-tbody'),
   // System Settings (Admin)
   sysForm: document.getElementById('system-settings-form'),
   sysResetCountryBtn: document.getElementById('sys-reset-country-btn'),
@@ -260,6 +278,13 @@ function allowedTabs() {
   if (hasPerm('users.manage')) tabs.push('users');
   if (hasPerm('roles.manage')) tabs.push('roles');
   if (hasPerm('audit.view')) tabs.push('audit');
+  if (
+    hasPerm('accounts.manage') ||
+    hasPerm('settings.system') ||
+    String(currentUser?.activeDuty || '').toLowerCase() === 'admin'
+  ) {
+    tabs.push('posting-rules');
+  }
   tabs.push('my-settings');
   return tabs;
 }
@@ -331,6 +356,9 @@ function activateSettingsTab(tabName) {
   }
   if (window.location.hash !== `#${target}`) {
     history.replaceState(null, '', `#${target}`);
+  }
+  if (target === 'posting-rules') {
+    loadPostingRulesTab();
   }
   if (focusPassword) {
     requestAnimationFrame(() => {
@@ -1384,12 +1412,17 @@ function renderHeaderAndRoleAccess() {
   const canUsers = hasPerm('users.manage');
   const canRoles = hasPerm('roles.manage');
   const canAudit = hasPerm('audit.view');
+  const canPostingRules =
+    hasPerm('accounts.manage') ||
+    hasPerm('settings.system') ||
+    String(currentUser?.activeDuty || '').toLowerCase() === 'admin';
   els.adminCogIndicator?.classList.toggle('hidden', !hasAnySettingsAreaAccess());
   els.backToLedgerBtn?.classList.toggle('hidden', !hasPerm('ledger.view'));
   els.tabBtnSystem.classList.toggle('hidden', !canSystem);
   els.tabBtnUsers.classList.toggle('hidden', !canUsers);
   els.tabBtnRoles?.classList.toggle('hidden', !canRoles);
   els.tabBtnAudit.classList.toggle('hidden', !canAudit);
+  els.tabBtnPostingRules?.classList.toggle('hidden', !canPostingRules);
   if (els.defaultPasswordBanner) {
     const mustChange = Boolean(currentUser.mustChangePassword);
     const showWarning = mustChange || (canUsers && Boolean(currentUser.hasDefaultPassword));
@@ -2914,6 +2947,175 @@ document.getElementById('erp-module-grants-form')?.addEventListener('submit', as
     if (fb) {
       fb.textContent = err.message;
       fb.className = 'feedback err';
+    }
+  }
+});
+
+/* ---------------- Configurable Posting Rules Engine ---------------- */
+
+let postingRuleAccounts = [];
+let postingRulesList = [];
+
+function renderPostingRuleAccountSelects() {
+  const opts = ['<option value="">Select account...</option>']
+    .concat(
+      postingRuleAccounts.map((a) => {
+        const ctrl = a.isControlAccount ? ` [Control: ${a.ownerModuleKey}]` : '';
+        return `<option value="${a.id}">${escapeHtml(a.code)} — ${escapeHtml(a.name)} (${escapeHtml(a.type)})${escapeHtml(ctrl)}</option>`;
+      })
+    )
+    .join('');
+  if (els.prDebitAccount) els.prDebitAccount.innerHTML = opts;
+  if (els.prCreditAccount) els.prCreditAccount.innerHTML = opts;
+  if (els.prTaxAccount) {
+    els.prTaxAccount.innerHTML =
+      '<option value="">None</option>' +
+      postingRuleAccounts
+        .map(
+          (a) =>
+            `<option value="${a.id}">${escapeHtml(a.code)} — ${escapeHtml(a.name)} (${escapeHtml(a.type)})</option>`
+        )
+        .join('');
+  }
+}
+
+function renderPostingRulesTable() {
+  if (!els.prTbody) return;
+  if (!postingRulesList.length) {
+    els.prTbody.innerHTML =
+      '<tr><td colspan="8" class="empty-state">No posting rules configured yet. Add one above to map module event intents to GL accounts.</td></tr>';
+    return;
+  }
+  els.prTbody.innerHTML = postingRulesList
+    .map((r) => {
+      const taxCol = r.taxAccountCode
+        ? `${escapeHtml(r.taxAccountCode)} ${escapeHtml(r.taxAccountName)} (${(r.taxRateBps / 100).toFixed(2)}%)`
+        : '—';
+      const statusBadge = r.isActive
+        ? '<span class="badge" style="background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35);">Active</span>'
+        : '<span class="badge">Disabled</span>';
+      return `
+        <tr>
+          <td><strong>${escapeHtml(r.moduleLabel || r.moduleKey)}</strong></td>
+          <td><code>${escapeHtml(r.eventType)}</code></td>
+          <td>${escapeHtml(r.roleScope)} · ${escapeHtml(r.taxTreatment)}</td>
+          <td><code>${escapeHtml(r.debitAccountCode)}</code> ${escapeHtml(r.debitAccountName)}</td>
+          <td><code>${escapeHtml(r.creditAccountCode)}</code> ${escapeHtml(r.creditAccountName)}</td>
+          <td>${taxCol}</td>
+          <td>${statusBadge}</td>
+          <td style="white-space: nowrap;">
+            <button type="button" class="btn btn-ghost btn-sm" data-pr-toggle="${r.id}" data-pr-active="${r.isActive ? '1' : '0'}">${r.isActive ? 'Disable' : 'Enable'}</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-pr-delete="${r.id}">Delete</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+async function loadPostingRulesTab() {
+  if (!els.prTbody) return;
+  try {
+    const [accRes, rulesRes] = await Promise.all([
+      api('/api/v1/posting-rules/accounts'),
+      api('/api/v1/posting-rules'),
+    ]);
+    postingRuleAccounts = accRes.accounts || [];
+    postingRulesList = rulesRes.rules || [];
+    renderPostingRuleAccountSelects();
+    renderPostingRulesTable();
+  } catch (err) {
+    showFeedback(err.message || 'Failed to load posting rules.', 'err');
+  }
+}
+
+els.prRefreshBtn?.addEventListener('click', () => loadPostingRulesTab());
+
+els.prForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/v1/posting-rules', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        moduleKey: els.prModuleKey?.value || '*',
+        eventType: (els.prEventType?.value || '').trim(),
+        roleScope: els.prRoleScope?.value || '*',
+        taxTreatment: els.prTaxTreatment?.value || 'NONE',
+        debitAccountId: Number(els.prDebitAccount?.value),
+        creditAccountId: Number(els.prCreditAccount?.value),
+        taxAccountId: els.prTaxAccount?.value ? Number(els.prTaxAccount.value) : null,
+        taxRateBps: Number(els.prTaxRateBps?.value || 0),
+        descriptionTemplate: (els.prDescTemplate?.value || '').trim(),
+      }),
+    });
+    showFeedback('Posting rule saved.', 'ok');
+    await loadPostingRulesTab();
+  } catch (err) {
+    showFeedback(err.message || 'Failed to save posting rule.', 'err');
+  }
+});
+
+els.prPreviewBtn?.addEventListener('click', async () => {
+  if (!els.prPreviewBox) return;
+  try {
+    const data = await api('/api/v1/posting-rules/preview', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        moduleKey: els.prModuleKey?.value || '*',
+        eventType: (els.prEventType?.value || '').trim(),
+        roleScope: els.prRoleScope?.value || '*',
+        taxTreatment: els.prTaxTreatment?.value || 'NONE',
+        amountCents: 110000,
+        externalRef: 'PREVIEW-001',
+      }),
+    });
+    const accMap = new Map(postingRuleAccounts.map((a) => [Number(a.id), `${a.code} ${a.name}`]));
+    const linesHtml = (data.lines || [])
+      .map(
+        (l) =>
+          `<div>${l.debit !== '0' && l.debit !== '0.00' ? `<strong>DR</strong> $${escapeHtml(l.debit)}` : `<strong>CR</strong> $${escapeHtml(l.credit)}`} · ${escapeHtml(accMap.get(Number(l.accountId)) || `Account #${l.accountId}`)}</div>`
+      )
+      .join('');
+    els.prPreviewBox.innerHTML = `<strong>Matched Rule #${data.rule.id}</strong> (${escapeHtml(data.rule.moduleKey)} · <code>${escapeHtml(data.rule.eventType)}</code>) — <em>${escapeHtml(data.description)}</em><div style="margin-top: 6px;">${linesHtml}</div>`;
+    els.prPreviewBox.classList.remove('hidden');
+  } catch (err) {
+    els.prPreviewBox.innerHTML = `<span style="color: #f87171;">${escapeHtml(err.message)}</span>`;
+    els.prPreviewBox.classList.remove('hidden');
+  }
+});
+
+els.prTbody?.addEventListener('click', async (e) => {
+  const toggleBtn = e.target.closest('[data-pr-toggle]');
+  if (toggleBtn) {
+    const id = Number(toggleBtn.dataset.prToggle);
+    const nextActive = toggleBtn.dataset.prActive !== '1';
+    try {
+      await api(`/api/v1/posting-rules/${id}`, {
+        method: 'PATCH',
+        headers: { 'X-Requested-With': 'fetch' },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      showFeedback(`Posting rule #${id} ${nextActive ? 'enabled' : 'disabled'}.`, 'ok');
+      await loadPostingRulesTab();
+    } catch (err) {
+      showFeedback(err.message, 'err');
+    }
+    return;
+  }
+  const delBtn = e.target.closest('[data-pr-delete]');
+  if (delBtn) {
+    const id = Number(delBtn.dataset.prDelete);
+    try {
+      await api(`/api/v1/posting-rules/${id}`, {
+        method: 'DELETE',
+        headers: { 'X-Requested-With': 'fetch' },
+      });
+      showFeedback(`Posting rule #${id} deleted.`, 'ok');
+      await loadPostingRulesTab();
+    } catch (err) {
+      showFeedback(err.message, 'err');
     }
   }
 });

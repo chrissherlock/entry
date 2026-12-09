@@ -17,6 +17,7 @@ import { ensureNovatedLeaseSchema } from '../finance/novated-lease-schema.js';
 import { runMigrations } from '../shared/migrations.js';
 import { APP_VERSION } from '../shared/compatibility.js';
 import { applyControlAccountMigrationV2 } from './control-accounts.js';
+import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
@@ -2443,6 +2444,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         version: 2,
         name: 'add_control_account_enforcement',
         up: (d) => applyControlAccountMigrationV2(d),
+      },
+      {
+        version: 3,
+        name: 'add_posting_rules_engine',
+        up: (d) => applyPostingRulesMigrationV3(d),
       },
     ],
   });

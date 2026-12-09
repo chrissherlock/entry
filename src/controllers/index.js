@@ -29,6 +29,7 @@ import { createTutorialsRouter } from './tutorials.js';
 import { createAccountingCommandsRouter } from './accounting-commands.js';
 import { createIntegrationsRouter } from './integrations.js';
 import { createDimensionsRouter } from './dimensions.js';
+import { createPostingRulesRouter } from './posting-rules.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OPENAPI_V1_PATH = path.resolve(__dirname, '..', '..', 'docs', 'openapi', 'v1.json');
@@ -69,6 +70,7 @@ export function createApiV1Router(deps) {
   router.use(createAccountingCommandsRouter(deps));
   router.use(createIntegrationsRouter(deps));
   router.use(createDimensionsRouter(deps));
+  router.use(createPostingRulesRouter(deps));
 
   return router;
 }

@@ -118,6 +118,16 @@
             Audit Trail
           </button>
           <button
+            class="tab hidden"
+            role="tab"
+            aria-selected="false"
+            data-settings-tab="posting-rules"
+            id="tab-btn-posting-rules"
+          >
+            <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg></span>
+            Posting Rules
+          </button>
+          <button
             class="tab active"
             role="tab"
             aria-selected="true"
@@ -1122,6 +1132,109 @@
                 </thead>
                 <tbody id="diag-errors-tbody">
                   <tr><td colspan="5" class="muted">No recent errors recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: Posting Rules Engine (Event Intent -> Journal) -->
+        <section id="panel-posting-rules" class="panel hidden" role="tabpanel">
+          <div class="card" style="margin-bottom: 18px;">
+            <div class="card-header">
+              <div>
+                <h2>Configurable Posting Rules Engine</h2>
+                <p class="muted">
+                  Map Tier 3 module business events <code>(module, eventType, role, taxTreatment)</code> to explicit General Ledger accounts so satellite apps never hardcode account IDs.
+                </p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="pr-refresh-btn">Refresh</button>
+            </div>
+
+            <form id="posting-rule-form" class="form-grid" style="margin-bottom: 18px;">
+              <div class="form-row">
+                <div class="field">
+                  <label for="pr-module-key">Source Module</label>
+                  <select id="pr-module-key">
+                    <option value="entry.lease">Entry.Lease (entry.lease)</option>
+                    <option value="entry.loan">Entry.Loan (entry.loan)</option>
+                    <option value="entry.stock">Entry.Stock (entry.stock)</option>
+                    <option value="entry.pay">Entry.Pay (entry.pay)</option>
+                    <option value="*">Any Module (*)</option>
+                  </select>
+                </div>
+                <div class="field field-grow">
+                  <label for="pr-event-type">Event Type (e.g. <code>loan.interest_accrued</code>, <code>lease.commenced</code>)</label>
+                  <input id="pr-event-type" type="text" required placeholder="e.g. loan.interest_accrued" />
+                </div>
+                <div class="field">
+                  <label for="pr-role-scope">Role Scope</label>
+                  <select id="pr-role-scope">
+                    <option value="*">Any (*)</option>
+                    <option value="LESSEE">LESSEE</option>
+                    <option value="LESSOR">LESSOR</option>
+                    <option value="NOVATING_EMPLOYER">NOVATING_EMPLOYER</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pr-tax-treatment">Tax Treatment</label>
+                  <select id="pr-tax-treatment">
+                    <option value="NONE">None</option>
+                    <option value="TAX_INCLUSIVE">Tax Inclusive</option>
+                    <option value="TAX_EXCLUSIVE">Tax Exclusive</option>
+                    <option value="GST_FREE">GST Free</option>
+                    <option value="INPUT_TAXED">Input Taxed</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="pr-debit-account">Debit Account</label>
+                  <select id="pr-debit-account" required></select>
+                </div>
+                <div class="field field-grow">
+                  <label for="pr-credit-account">Credit Account</label>
+                  <select id="pr-credit-account" required></select>
+                </div>
+                <div class="field field-grow">
+                  <label for="pr-tax-account">Tax Account (Optional)</label>
+                  <select id="pr-tax-account"></select>
+                </div>
+                <div class="field" style="max-width: 140px;">
+                  <label for="pr-tax-rate-bps">Tax Rate (bps)</label>
+                  <input id="pr-tax-rate-bps" type="number" min="0" max="10000" step="1" value="0" placeholder="1000 = 10%" />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="pr-desc-template">Description Template (Optional — supports <code>{{eventType}}</code>, <code>{{externalRef}}</code>)</label>
+                  <input id="pr-desc-template" type="text" maxlength="200" placeholder="e.g. Monthly interest accrual {{externalRef}}" />
+                </div>
+                <div class="field" style="align-self: flex-end; display: flex; gap: 8px;">
+                  <button type="submit" class="btn btn-primary" id="pr-save-btn">Save Posting Rule</button>
+                  <button type="button" class="btn btn-ghost" id="pr-preview-btn">Preview ($1,100.00)</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="pr-preview-box" class="hidden" style="margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2, rgba(255,255,255,0.03)); font-size: 0.9rem;"></div>
+
+            <div class="table-wrap">
+              <table class="ledger-table" aria-label="Configured Posting Rules">
+                <thead>
+                  <tr>
+                    <th>Module</th>
+                    <th>Event Type</th>
+                    <th>Role / Tax</th>
+                    <th>Debit Account</th>
+                    <th>Credit Account</th>
+                    <th>Tax Account</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="posting-rules-tbody">
+                  <tr><td colspan="8" class="empty-state">No posting rules configured yet.</td></tr>
                 </tbody>
               </table>
             </div>

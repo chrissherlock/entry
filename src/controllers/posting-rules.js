@@ -1,0 +1,160 @@
+/**
+ * Express router for the Configurable Posting Rules Engine (`books-api 1.2`).
+ * Maps `(moduleKey, eventType, roleScope, taxTreatment)` -> GL accounts.
+ */
+
+import { createPostingRulesService } from '../models/accounting/posting-rules.js';
+
+export function createPostingRulesRouter(deps) {
+  const {
+    express,
+    ledger,
+    audit,
+    resolveDb,
+    requireAuth,
+    requirePermission,
+    getLedgerId,
+  } = deps;
+  const router = express.Router();
+
+  const requireManageOrAdminDuty = (req, res, next) => {
+    if (String(req.user?.activeDuty || '').toLowerCase() === 'admin' || req.user?.isCatalogAdmin === true) {
+      next();
+      return;
+    }
+    return requirePermission('accounts.manage')(req, res, next);
+  };
+
+  const requireViewOrAdminDuty = (req, res, next) => {
+    if (String(req.user?.activeDuty || '').toLowerCase() === 'admin' || req.user?.isCatalogAdmin === true) {
+      next();
+      return;
+    }
+    return requirePermission('ledger.view')(req, res, next);
+  };
+
+  function getService(req) {
+    const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
+    return createPostingRulesService(db, ledger);
+  }
+
+  router.get('/posting-rules', requireAuth, requireViewOrAdminDuty, (req, res) => {
+    const svc = getService(req);
+    const ledgerId = getLedgerId(req);
+    const rules = svc.listPostingRules(ledgerId, {
+      moduleKey: req.query.moduleKey || '',
+      eventType: req.query.eventType || '',
+      includeInactive: req.query.includeInactive !== '0' && req.query.includeInactive !== 'false',
+    });
+    res.json({ rules });
+  });
+
+  router.get('/posting-rules/accounts', requireAuth, requireViewOrAdminDuty, (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const accounts = ledger
+      .listAccounts(ledgerId)
+      .filter((a) => a.isActive !== false && !a.isSystem)
+      .map((a) => ({
+        id: a.id,
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        isControlAccount: Boolean(a.isControlAccount),
+        ownerModuleKey: a.ownerModuleKey || null,
+      }));
+    res.json({ accounts });
+  });
+
+  router.post('/posting-rules/preview', requireAuth, requireViewOrAdminDuty, (req, res) => {
+    const svc = getService(req);
+    const ledgerId = getLedgerId(req);
+    const preview = svc.previewPostingRule(req.body ?? {}, ledgerId);
+    res.json(preview);
+  });
+
+  router.post('/posting-rules', requireAuth, requireManageOrAdminDuty, (req, res) => {
+    const svc = getService(req);
+    const ledgerId = getLedgerId(req);
+    const rule = svc.upsertPostingRule(req.body ?? {}, ledgerId, req.user);
+    audit?.record?.({
+      actor: req.user,
+      action: 'posting_rule.upsert',
+      targetType: 'posting_rule',
+      targetId: rule.id,
+      targetLabel: `${rule.moduleKey} · ${rule.eventType}`,
+      details: {
+        moduleKey: rule.moduleKey,
+        eventType: rule.eventType,
+        roleScope: rule.roleScope,
+        taxTreatment: rule.taxTreatment,
+        debitAccountCode: rule.debitAccountCode,
+        creditAccountCode: rule.creditAccountCode,
+        taxAccountCode: rule.taxAccountCode,
+        taxRateBps: rule.taxRateBps,
+      },
+    });
+    req.ctx?.erpStore?.recordErpAudit?.(
+      req.user || 'system',
+      'books.posting_rule.upserted',
+      'posting_rule',
+      String(rule.id),
+      {
+        moduleKey: rule.moduleKey,
+        eventType: rule.eventType,
+        debitAccountId: rule.debitAccountId,
+        creditAccountId: rule.creditAccountId,
+        taxAccountId: rule.taxAccountId,
+        requestId: req.requestId || '',
+      }
+    );
+    res.status(201).json({ rule });
+  });
+
+  router.patch('/posting-rules/:id', requireAuth, requireManageOrAdminDuty, (req, res) => {
+    const svc = getService(req);
+    const ledgerId = getLedgerId(req);
+    const rule = svc.updatePostingRule(req.params.id, req.body ?? {}, ledgerId, req.user);
+    audit?.record?.({
+      actor: req.user,
+      action: 'posting_rule.update',
+      targetType: 'posting_rule',
+      targetId: rule.id,
+      targetLabel: `${rule.moduleKey} · ${rule.eventType}`,
+      details: {
+        isActive: rule.isActive,
+        debitAccountCode: rule.debitAccountCode,
+        creditAccountCode: rule.creditAccountCode,
+      },
+    });
+    res.json({ rule });
+  });
+
+  router.delete('/posting-rules/:id', requireAuth, requireManageOrAdminDuty, (req, res) => {
+    const svc = getService(req);
+    const ledgerId = getLedgerId(req);
+    const existing = svc.getPostingRule(req.params.id, ledgerId);
+    const result = svc.deletePostingRule(req.params.id, ledgerId);
+    audit?.record?.({
+      actor: req.user,
+      action: 'posting_rule.delete',
+      targetType: 'posting_rule',
+      targetId: existing.id,
+      targetLabel: `${existing.moduleKey} · ${existing.eventType}`,
+      details: { moduleKey: existing.moduleKey, eventType: existing.eventType },
+    });
+    req.ctx?.erpStore?.recordErpAudit?.(
+      req.user || 'system',
+      'books.posting_rule.deleted',
+      'posting_rule',
+      String(existing.id),
+      {
+        moduleKey: existing.moduleKey,
+        eventType: existing.eventType,
+        requestId: req.requestId || '',
+      }
+    );
+    res.json(result);
+  });
+
+  return router;
+}

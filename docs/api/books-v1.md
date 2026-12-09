@@ -1,7 +1,7 @@
-# `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`, `books-api 1.1`)
+# `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`, `books-api 1.2`)
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
-> **Schema & Contract Version:** `books.db` v2 (`books-api 1.1`, `ADR-0006`).
+> **Schema & Contract Version:** `books.db` v3 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`).
 
 ---
 
@@ -95,10 +95,16 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 - `GET /api/v1/accounting/commands` — Inspect submitted accounting commands.
 - `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `inventory.event`, `journal.post_external`, `journal.reverse`).
 
-### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`)
-- `GET /api/v1/ledger-events/types` — List supported event types (including all 11 `erp.leasing` lifecycle & novated events).
+### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`) & Posting Rules Engine (`books-api 1.2`)
+- `GET /api/v1/ledger-events/types` — List legacy built-in event types (in addition to any custom event types configured in Posting Rules).
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
-- `POST /api/v1/ledger-events` — Validate `eventVersion` (currently `[1]`), period locks, control-account ownership (`sourceSystem` / `X-Module-Guid` vs. target control account `owner_module_key` / `owner_module_guid`; rejects mismatches with `403 CONTROL_ACCOUNT_OWNER_MISMATCH` and `details.nonRetryable: true`), and `Idempotency-Key`, then post a balanced journal entry atomically (`journal.create`).
+- `POST /api/v1/ledger-events` — Resolves matching rules from the **Configurable Posting Rules Engine** (`(moduleKey, eventType, roleScope, taxTreatment)`), validates `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and `Idempotency-Key`, then posts a balanced journal entry atomically (`journal.create`). Returns `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
+- `GET /api/v1/posting-rules` — List configured posting rules (`?moduleKey=&eventType=&includeInactive=`).
+- `GET /api/v1/posting-rules/accounts` — List active non-system GL accounts for rule mapping dropdowns.
+- `POST /api/v1/posting-rules` — Create or upsert a posting rule (`accounts.manage` or **Admin Duty**); enforces control-account ownership at configuration time.
+- `PATCH /api/v1/posting-rules/:id` — Update or toggle `isActive` on a posting rule.
+- `DELETE /api/v1/posting-rules/:id` — Delete a posting rule.
+- `POST /api/v1/posting-rules/preview` — Dry-run resolve and preview balanced debit/credit/tax journal lines for a sample event without posting.
 
 ---
 

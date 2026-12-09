@@ -64,6 +64,7 @@ export function createLedgerEventsRouter({
       externalRef: body.externalRef,
       description: body.description,
       payload: body.payload ?? {},
+      strictPostingRules: Boolean(body.strictPostingRules),
       requestId: req.requestId || '',
       actor: req.user,
     });

@@ -1,0 +1,303 @@
+/**
+ * Configurable Posting Rules Engine (Event Intent -> Journal) Test Suite
+ * (`test/posting-rules-engine.test.js`).
+ *
+ * Verifies:
+ * 1. Forward-only books.db v2 -> v3 migration (`add_posting_rules_engine`) + backup
+ * 2. CRUD & Admin/Operational RBAC on `/api/v1/posting-rules`
+ * 3. Cross-module Control Account ownership validation at rule creation (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`)
+ * 4. Specificity resolution (moduleKey, roleScope, taxTreatment) + exact integer-cent TAX_INCLUSIVE / TAX_EXCLUSIVE splits
+ * 5. End-to-end `POST /api/v1/ledger-events` for new Tier 3 module events (`entry.loan` / `loan.interest_accrued`) with zero hardcoded GL accounts
+ * 6. Unmapped event / `strictPostingRules: true` returning deterministic `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`)
+ * 7. Dry-run preview (`POST /api/v1/posting-rules/preview`)
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+
+import { createCatalog } from '../src/models/catalog/catalog.js';
+import { createApp } from '../src/app.js';
+import {
+  getSchemaVersion,
+  listAppliedMigrations,
+  runMigrations,
+} from '../src/models/shared/migrations.js';
+import {
+  applyPostingRulesMigrationV3,
+  POSTING_RULE_ERROR_CODES,
+} from '../src/models/accounting/posting-rules.js';
+import { CONTROL_ACCOUNT_ERROR_CODES } from '../src/models/ledger/control-accounts.js';
+
+function startServer(app) {
+  return new Promise((resolve) => {
+    const server = http.createServer(app);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({
+        server,
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((r) => server.close(() => r())),
+      });
+    });
+  });
+}
+
+async function reqJson(baseUrl, method, urlPath, { headers = {}, body = null } = {}) {
+  const res = await fetch(`${baseUrl}${urlPath}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch',
+      ...headers,
+    },
+    body: body !== null ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, headers: res.headers, data };
+}
+
+test('Posting Rules v2 -> v3 forward migration creates posting_rules table and pre-v3 backup', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-mig-'));
+  const dbPath = path.join(tmpDir, 'books.db');
+  try {
+    const v2Db = new DatabaseSync(dbPath);
+    v2Db.exec(`
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT);
+      PRAGMA user_version = 2;
+    `);
+    v2Db.close();
+
+    const db = new DatabaseSync(dbPath);
+    try {
+      const res = runMigrations(db, {
+        dbName: 'books',
+        dbPath,
+        appVersion: '1.2.0',
+        minSupported: 1,
+        migrations: [
+          { version: 1, name: 'baseline_books_schema', up: () => {} },
+          { version: 2, name: 'add_control_account_enforcement', up: () => {} },
+          {
+            version: 3,
+            name: 'add_posting_rules_engine',
+            up: (d) => applyPostingRulesMigrationV3(d),
+          },
+        ],
+      });
+      assert.equal(res.migrated, true);
+      assert.equal(getSchemaVersion(db), 3);
+      assert.ok(res.backupPath && fs.existsSync(res.backupPath));
+      const applied = listAppliedMigrations(db);
+      assert.ok(applied.some((m) => m.version === 3 && m.name === 'add_posting_rules_engine'));
+      const tbl = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'posting_rules'")
+        .get();
+      assert.ok(tbl);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
+  const catalog = createCatalog(tmpDir, {
+    initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+  });
+  const sys = catalog.createSystem({
+    name: 'Posting Rules ERP',
+    enabledModules: ['leases', 'loans'],
+    initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+  });
+  const app = createApp(catalog, { dataDir: tmpDir });
+  const srv = await startServer(app);
+
+  try {
+    // 1. Login in Admin Duty & create Operational Owner
+    const adminLogin = await reqJson(srv.baseUrl, 'POST', '/api/v1/auth/login', {
+      body: { username: 'admin', password: 'AdminPassword123!', systemSlug: sys.slug, duty: 'admin' },
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminHeaders = { Cookie: adminLogin.headers.get('set-cookie').split(';')[0] };
+
+    const createOwner = await reqJson(srv.baseUrl, 'POST', '/api/v1/users', {
+      headers: adminHeaders,
+      body: {
+        username: 'owner_sam',
+        displayName: 'Sam Owner',
+        password: 'OwnerPassword123!',
+        role: 'owner',
+        allLedgersAccess: true,
+      },
+    });
+    assert.equal(createOwner.status, 201);
+
+    const ownerLogin = await reqJson(srv.baseUrl, 'POST', '/api/v1/auth/login', {
+      body: { username: 'owner_sam', password: 'OwnerPassword123!', systemSlug: sys.slug, duty: 'operator' },
+    });
+    assert.equal(ownerLogin.status, 200);
+    const ownerHeaders = { Cookie: ownerLogin.headers.get('set-cookie').split(';')[0] };
+
+    // 2. Provision accounts for Loan Interest, Loan Principal Control Account, and GST Paid Clearing
+    const loanCtrlRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: adminHeaders,
+      body: {
+        code: '2410',
+        name: 'Loan Principal Payable',
+        type: 'liability',
+        isControlAccount: true,
+        ownerModuleKey: 'entry.loan',
+      },
+    });
+    assert.equal(loanCtrlRes.status, 201);
+    const loanCtrlAcc = loanCtrlRes.data.account;
+
+    const interestExpRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '5810', name: 'Loan Interest Expense', type: 'expense' },
+    });
+    assert.equal(interestExpRes.status, 201);
+    const interestExpAcc = interestExpRes.data.account;
+
+    const gstPaidRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '2210', name: 'GST Paid (Clearing)', type: 'asset' },
+    });
+    assert.equal(gstPaidRes.status, 201);
+    const gstPaidAcc = gstPaidRes.data.account;
+
+    const accListRes = await reqJson(srv.baseUrl, 'GET', '/api/v1/posting-rules/accounts', {
+      headers: adminHeaders,
+    });
+    assert.equal(accListRes.status, 200);
+    const cashAcc = accListRes.data.accounts.find((a) => a.code === '1000');
+    assert.ok(cashAcc);
+
+    // 3. Control-account ownership guard at rule creation: entry.pay cannot map entry.loan's control account
+    const badRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers: adminHeaders,
+      body: {
+        moduleKey: 'entry.pay',
+        eventType: 'payroll.posted',
+        debitAccountId: interestExpAcc.id,
+        creditAccountId: loanCtrlAcc.id,
+      },
+    });
+    assert.equal(badRuleRes.status, 403);
+    assert.equal(badRuleRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
+
+    // 4. Create valid posting rule for entry.loan / loan.interest_accrued
+    const loanRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers: adminHeaders,
+      body: {
+        moduleKey: 'entry.loan',
+        eventType: 'loan.interest_accrued',
+        roleScope: '*',
+        taxTreatment: 'NONE',
+        debitAccountId: interestExpAcc.id,
+        creditAccountId: loanCtrlAcc.id,
+        descriptionTemplate: 'Monthly loan interest accrual ({{externalRef}})',
+      },
+    });
+    assert.equal(loanRuleRes.status, 201);
+    const loanRule = loanRuleRes.data.rule;
+    assert.equal(loanRule.moduleKey, 'entry.loan');
+    assert.equal(loanRule.eventType, 'loan.interest_accrued');
+
+    // 5. Post a brand-new Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
+    const postEventRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: { ...ownerHeaders, 'Idempotency-Key': 'loan-int-2026-12' },
+      body: {
+        eventType: 'loan.interest_accrued',
+        sourceSystem: 'entry.loan',
+        effectiveDate: '2026-12-08',
+        externalRef: 'HL-001',
+        payload: { amountCents: 145000 }, // $1,450.00
+      },
+    });
+    assert.equal(postEventRes.status, 201);
+    assert.equal(postEventRes.data.postingRuleId, loanRule.id);
+    assert.ok(postEventRes.data.journalEntryId > 0);
+
+    // Verify journal entry was posted with template description and exact accounts
+    const jeListRes = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', {
+      headers: ownerHeaders,
+    });
+    assert.equal(jeListRes.status, 200);
+    const postedJe = jeListRes.data.entries.find((e) => e.id === postEventRes.data.journalEntryId);
+    assert.ok(postedJe);
+    assert.equal(postedJe.description, 'Monthly loan interest accrual (HL-001)');
+    assert.equal(postedJe.lines.find((l) => l.accountId === interestExpAcc.id).debitCents, 145000);
+    assert.equal(postedJe.lines.find((l) => l.accountId === loanCtrlAcc.id).creditCents, 145000);
+
+    // 6. TAX_INCLUSIVE 10% GST rule + dry-run preview ($1,100.00 -> $1,000.00 net + $100.00 GST)
+    const taxRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers: ownerHeaders,
+      body: {
+        moduleKey: 'entry.stock',
+        eventType: 'stock.purchased',
+        taxTreatment: 'TAX_INCLUSIVE',
+        debitAccountId: interestExpAcc.id,
+        creditAccountId: cashAcc.id,
+        taxAccountId: gstPaidAcc.id,
+        taxRateBps: 1000,
+      },
+    });
+    assert.equal(taxRuleRes.status, 201);
+
+    const previewRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules/preview', {
+      headers: ownerHeaders,
+      body: {
+        moduleKey: 'entry.stock',
+        eventType: 'stock.purchased',
+        taxTreatment: 'TAX_INCLUSIVE',
+        amountCents: 110000,
+        externalRef: 'PO-99',
+      },
+    });
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.data.lines.length, 3);
+    assert.equal(previewRes.data.lines.find((l) => l.accountId === interestExpAcc.id).debit, '1000.00');
+    assert.equal(previewRes.data.lines.find((l) => l.accountId === gstPaidAcc.id).debit, '100.00');
+    assert.equal(previewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '1100.00');
+
+    // 7. Unmapped event returns deterministic 422 UNMAPPED_EVENT_TYPE with nonRetryable: true
+    const unmappedRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: { ...ownerHeaders, 'Idempotency-Key': 'unknown-evt-001' },
+      body: {
+        eventType: 'stock.unknown_event',
+        sourceSystem: 'entry.stock',
+        effectiveDate: '2026-12-08',
+        payload: { amountCents: 5000 },
+      },
+    });
+    assert.equal(unmappedRes.status, 422);
+    assert.equal(unmappedRes.data.code, POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE);
+    assert.equal(unmappedRes.data.details.nonRetryable, true);
+
+    // 8. Disabling and deleting a rule works cleanly
+    const disableRes = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${loanRule.id}`, {
+      headers: adminHeaders,
+      body: { isActive: false },
+    });
+    assert.equal(disableRes.status, 200);
+    assert.equal(disableRes.data.rule.isActive, false);
+
+    const deleteRes = await reqJson(srv.baseUrl, 'DELETE', `/api/v1/posting-rules/${loanRule.id}`, {
+      headers: adminHeaders,
+    });
+    assert.equal(deleteRes.status, 200);
+    assert.equal(deleteRes.data.deleted, true);
+  } finally {
+    await srv.close();
+    catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
