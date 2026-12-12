@@ -3098,6 +3098,17 @@
               <li><strong>Dual Schedules (Accounting Book vs. Tax Book):</strong> If a business claims an immediate tax write-off on a $25,000 machine, expensing all $25,000 on its internal management Profit &amp; Loss would make this month look artificially weak and the next four years look artificially inflated. <code>entry.assets</code> maintains an <em>Accounting Schedule</em> (feeding monthly depreciation journals into <code>erp.books</code>) alongside a parallel <em>Tax Schedule</em> (feeding accurate tax depreciation/amortization figures to <code>entry.tax</code>).</li>
             </ul>
 
+            <!-- Worked Example: Onboarding an Existing / Mid-Life Asset -->
+            <div class="callout" style="margin-top:0.85rem;">
+              <strong>Worked Example: Bringing an Existing 4-Year-Old Car onto the Books</strong>
+              You do not replay 48 months of historical depreciation journals into locked past periods when starting on Entry.ERP. Instead, the <strong>Discovery &amp; Baseline Calibration Wizard</strong> (<code>1D</code>) establishes an opening baseline on your start date (<code>baseline_date</code>):
+              <ul style="margin-top:0.45rem; margin-bottom:0;">
+                <li><strong>Personal Household Book (<code>PERSONAL_BOOK</code>):</strong> Record the car at a conservative current market value (e.g., <code>$22,000.00</code> tagged <code>ESTIMATED</code>, keeping your original purchase receipt in <code>entry.core</code> for reference) with depreciation set to <code>NONE</code> so non-cash wear-and-tear does not distort monthly household spending reports.</li>
+                <li><strong>Business / Work-Use Vehicle (<code>SOLE_TRADER</code> or <code>MULTI_USER_SOD</code>):</strong> Enter the original purchase cost (e.g., <code>$45,000.00</code>), prior accumulated depreciation up to <code>baseline_date</code> (e.g., <code>$22,500.00</code> from your last tax return&rsquo;s closing written-down value, or a notional 4-of-8-year estimate), and remaining useful life (<code>48</code> months).</li>
+                <li><strong>Clean Opening Journal (<code>erp.books</code>):</strong> Posts <em>Dr Motor Vehicles (Cost) $45,000 / Cr Accumulated Depreciation $22,500 / Cr Opening Balance Equity $22,500</em> (paired with any remaining loan in <code>entry.loan</code>). Prior depreciation is absorbed into Opening Balance Equity rather than hitting today&rsquo;s P&amp;L, while preserving full cost basis for future depreciation and eventual sale/trade-in calculations.</li>
+              </ul>
+            </div>
+
             <!-- SVG: Dual Accounting vs Tax Book & NBV Run-Down -->
             <div class="diagram-box" role="img" aria-label="How Dual Accounting and Tax Depreciation Schedules Track Net Book Value Over Time">
               <svg viewBox="0 0 880 205" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
