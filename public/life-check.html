@@ -1641,29 +1641,51 @@
         questions: [
           {
             id: "proj-reno-upgrade",
+            repeatable: true,
+            addLabel: "+ Add Renovation / Repair / Upgrade",
             topic: "Home Renovations, Repairs & Upgrades",
-            prompt: "Enter budget cap ($), contingency buffer ($), project type, and target timeframe in separate fields.",
-            subhelp: "Click Doesn't Apply / None if there are no home renovations or upgrades planned.",
+            prompt: "Add each renovation, repair, or upgrade separately—budget cap ($), project type, property/area, contingency buffer ($), target timeframe, and quote/bucket notes.",
+            subhelp: "Click + Add Renovation / Repair / Upgrade for each project (such as separate kitchen, bathroom, roof/plumbing, electrical, or room upgrades) so each budget, buffer, and timeframe stays separate (or Doesn't Apply / None).",
             defaultLabel: "Home Renovation / Upgrade Project",
             cadenceOptions: ["Capital Property Upgrade", "Home Repair / Maintenance"],
             extraFields: [
+              { key: "propertyOrRoom", label: "Property / Room / Area", type: "text", placeholder: "e.g. Primary home / kitchen / roof" },
               { key: "contingencyAmt", label: "Contingency Buffer ($)", type: "number", placeholder: "e.g. 2500" },
-              { key: "targetTimeframe", label: "Target Timeframe", type: "text", placeholder: "e.g. Q3 / Spring" }
+              { key: "targetTimeframe", label: "Target Timeframe", type: "text", placeholder: "e.g. Q3 / Spring 2027" }
             ],
             whereHint: "Quotes folder or offset sinking bucket"
           },
           {
-            id: "proj-trips-events",
-            topic: "Family Holidays & Major Events",
-            prompt: "Enter trip/event budget cap ($), amount already paid ($), and target dates in separate fields.",
-            subhelp: "Click Doesn't Apply / None if there are no family trips or big events planned.",
-            defaultLabel: "Family Holiday / Major Event",
-            cadenceOptions: ["Non-Capital Family Trip", "Milestone Event"],
+            id: "proj-family-holidays",
+            repeatable: true,
+            addLabel: "+ Add Family Holiday",
+            topic: "Family Holidays & Trips (Destination, Dates, Paid vs. Budget)",
+            prompt: "Add each family holiday or trip separately—total budget cap ($), trip type, destination/trip name, amount already paid ($), and travel dates.",
+            subhelp: "Click + Add Family Holiday for each trip or getaway so separate destinations, flights/accommodation payments, and travel dates stay distinct (or Doesn't Apply / None).",
+            defaultLabel: "Family Holiday",
+            cadenceOptions: ["Family Holiday / Trip", "Weekend / Domestic Getaway", "Overseas Trip"],
             extraFields: [
+              { key: "destinationOrTrip", label: "Destination / Trip Name", type: "text", placeholder: "e.g. UK trip / coast / trip name" },
               { key: "alreadyPaidAmt", label: "Already Paid ($)", type: "number", placeholder: "e.g. 2000" },
-              { key: "targetDates", label: "Target Dates", type: "text", placeholder: "e.g. Oct 2027" }
+              { key: "targetDates", label: "Target Travel Dates", type: "text", placeholder: "e.g. Oct 2027 or dates" }
             ],
-            whereHint: "Booking emails or trip savings note"
+            whereHint: "Booking emails, flights/hotel receipts, or trip savings note"
+          },
+          {
+            id: "proj-major-events",
+            repeatable: true,
+            addLabel: "+ Add Major Event",
+            topic: "Major Family Events & Milestones (Occasion, Dates, Paid vs. Budget)",
+            prompt: "Add each major event or milestone separately—total budget cap ($), event type, occasion name, amount already paid ($), and event dates.",
+            subhelp: "Click + Add Major Event for milestones like weddings, graduations, big birthdays, or family gatherings so each has its own budget and dates (or Doesn't Apply / None).",
+            defaultLabel: "Major Event",
+            cadenceOptions: ["Milestone / Celebration", "Family Gathering / Ceremony", "Other Major Event"],
+            extraFields: [
+              { key: "occasionName", label: "Event / Occasion Name", type: "text", placeholder: "e.g. Milestone / graduation / gathering" },
+              { key: "alreadyPaidAmt", label: "Already Paid ($)", type: "number", placeholder: "e.g. 1000" },
+              { key: "targetDates", label: "Event Date(s)", type: "text", placeholder: "e.g. May 2027 or date" }
+            ],
+            whereHint: "Venue/event quotes, deposits, or calendar note"
           },
           {
             id: "proj-upkeep-replacements",
@@ -1738,9 +1760,9 @@
             amount: 25000,
             cadence: "100% Offset Account",
             details: {
-              offsetVerified: "Yes — 100%",
-              linkedLoanSplit: "Home Loan Variable Split",
-              acctMask: "**4821"
+              "100% Offset Confirmed?": "Yes — 100%",
+              "Which Loan / Split It Offsets": "Home Loan Variable Split",
+              "Account Last 4 Digits": "**4821"
             },
             whereFound: "Banking app -> Offset account screen",
             roomId: "",
@@ -1755,9 +1777,9 @@
             amount: 0,
             cadence: "Fixed Rate (Hours Worked)",
             details: {
-              whoClaims: "Person 1",
-              hoursPerWeekOrYear: "",
-              diaryReady: "Need to Start"
+              "Who Claims": "Person 1",
+              "WFH Hours (Weekly or Annual)": "",
+              "WFH Hours Record / Diary?": "Need to Start"
             },
             whereFound: "",
             roomId: "",
@@ -2008,15 +2030,23 @@
       const list = appState.items.filter((i) => i.confidence === conf);
       if (!list.length) return `<p class="small-muted">No items here yet.</p>`;
       return list.map((it) => {
-        const dLine = format_details_line(it.details);
+        const filledDetails = it.details && typeof it.details === "object"
+          ? Object.entries(it.details).filter(([, v]) => String(v ?? "").trim() !== "")
+          : [];
+        const metaBits = [it.cadence, it.roomName].filter(Boolean).join(" • ");
         return `
-          <div class="row-card" style="padding:0.65rem 0.75rem;">
-            <div>
-              <div style="font-weight:700;">${esc(it.name)} ${it.amount ? `<span>(${fmt_money(it.amount)})</span>` : ""}</div>
-              <div class="small-muted">${esc(it.cadence)}${it.roomName ? ` • ${esc(it.roomName)}` : ""}</div>
-              ${dLine ? `<div class="small-muted">${esc(dLine)}</div>` : ""}
-              ${it.whereFound ? `<div class="small-muted">Where: ${esc(it.whereFound)}</div>` : ""}
+          <div class="row-card" style="padding:0.7rem 0.85rem; flex-direction:column; align-items:flex-start; gap:0.35rem;">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; gap:0.5rem; width:100%;">
+              <strong style="font-size:0.95rem;">${esc(it.name)}</strong>
+              ${it.amount ? `<span style="font-weight:800; white-space:nowrap;">${fmt_money(it.amount)}</span>` : ""}
             </div>
+            ${metaBits ? `<div class="small-muted">${esc(metaBits)}</div>` : ""}
+            ${filledDetails.length ? `
+              <div class="kv-line" style="margin-top:0.1rem;">
+                ${filledDetails.map(([k, v]) => `<span><strong>${esc(k)}:</strong> ${esc(v)}</span>`).join("")}
+              </div>
+            ` : ""}
+            ${it.whereFound ? `<div class="small-muted" style="font-size:0.82rem;">Source: ${esc(it.whereFound)}</div>` : ""}
           </div>
         `;
       }).join("");
@@ -2121,7 +2151,10 @@
               <h2 class="step-title">${esc(step.title)}</h2>
               <p class="step-desc">${esc(step.help)}</p>
             </div>
-            <button type="button" id="btn-reset-demo">Reset Sample</button>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" id="btn-back-to-steps">Jump to Step 1</button>
+              <button type="button" id="btn-reset-demo">Reset Sample</button>
+            </div>
           </div>
 
           <div class="report-cols">
@@ -2147,6 +2180,11 @@
           </p>
           <div class="task-list">${build_tasks_html()}</div>
         `;
+
+        document.getElementById("btn-back-to-steps").addEventListener("click", () => {
+          appState.currentStep = 0;
+          render_page();
+        });
 
         document.getElementById("btn-reset-demo").addEventListener("click", () => {
           try {
