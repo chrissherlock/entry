@@ -1908,12 +1908,26 @@
 
           <!-- 4C EXPANDED -->
           <div class="module-section">
-            <h4>4C. Bank Interest Statement Audits &amp; Repayment Splits</h4>
+            <h4>4C. Bank Interest Statement Audits, Retroactive Corrections &amp; Repayment Splits</h4>
             <p>
-              Even major banks make operational mistakes—forgetting to apply a negotiated package discount, delaying the linkage of a new offset account, or applying an RBA/central-bank rate change on the wrong date. Because <code>entry.loan</code> maintains an independent daily shadow ledger, you don&rsquo;t have to take the bank&rsquo;s monthly interest debit on faith:
+              Even major banks make operational mistakes—forgetting to apply a negotiated package discount, delaying the linkage of a new offset account, or applying a rate change on the wrong date. Because <code>entry.loan</code> maintains an independent daily shadow ledger, you don&rsquo;t have to take the bank&rsquo;s monthly interest debit on faith—and you also need a clear way to track what happens when the bank <em>tries to fix</em> an earlier error only to misapply the adjustment on a later cycle.
             </p>
             <ul>
               <li><strong>Automated Bank Interest Statement Audit:</strong> When the bank&rsquo;s actual monthly interest debit arrives through your bank feed in <code>entry.treasury</code>, <code>entry.loan</code> reconciles it against the exact sum of its daily micro-cent accruals for that billing cycle. If the bank charged $2,048.10 when the shadow ledger expected $2,021.92, Entry.ERP flags the exact <code>+$26.18</code> variance and surfaces the day-by-day calculation table so you have concrete evidence to raise with your lender.</li>
+              <li><strong>Retroactive Bank Adjustments &amp; Covered-Period Tagging:</strong> When a bank issues an interest refund, fee waiver, or manual balance adjustment on a later date (for example, on <code>15/02/2027</code>), a single raw dollar amount on a statement doesn&rsquo;t tell you <em>which billing period</em> that adjustment belongs to. Every bank adjustment in <code>entry.loan</code> records both its <strong>posting/effective date</strong> (<code>15/02/2027</code>) and its <strong>covered period</strong> (e.g., <code>01/01/2027</code> to <code>01/02/2027</code>) so the shadow ledger can separate the prior-period correction from the current period&rsquo;s ongoing daily interest.</li>
+              <li><strong>How to Calculate the Bank&rsquo;s Change &amp; Catch Later Knock-On Errors:</strong> Suppose for <code>01/01/2027</code> to <code>01/02/2027</code> you calculated <strong>$98.00</strong> interest, the bank charged <strong>$100.00</strong> (<code>+$2.00</code> overcharge), and on <code>15/02/2027</code> the bank posts an adjustment tagged to covered period <code>01/01/2027&ndash;01/02/2027</code>:
+                <ul>
+                  <li><em>Implied Bank Adjustment (Change Made by Bank):</em> Compare the loan balance immediately before vs. after the bank&rsquo;s adjustment entry (accounting for any same-day payments/draws): <code>Implied Bank Adjustment = Balance_after &minus; Balance_before &minus; Same_Day_Non_Adjustment_Flows</code>. If the bank credited <code>&minus;$2.00</code> (or <code>&minus;$1.50</code>, leaving <code>$0.50</code> still unrefunded), <code>entry.loan</code> records the exact adjustment amount and its covered period.</li>
+                  <li><em>Catching a Knock-On Error on <code>01/03/2027</code>:</em> If the bank&rsquo;s <code>15/02/2027</code> adjustment failed to reduce the interest-bearing principal from <code>01/02/2027</code> (or <code>15/02/2027</code>) onward, then on <code>01/03/2027</code> the bank&rsquo;s new interest charge will be higher than your shadow ledger expects. Because the <code>01/01/2027&ndash;01/02/2027</code> period adjustment is already explicitly logged with its covered date range, <code>entry.loan</code> isolates the <code>01/02/2027&ndash;01/01/2027</code> cycle cleanly and proves the exact dollar gap is caused by the stale principal base—not an unrecorded <code>01/01/2027&ndash;01/02/2027</code> dispute.</li>
+                </ul>
+              </li>
+              <li><strong>How to Prove the Error to the Bank (Audit Proof Pack):</strong> To get a bank or dispute team (such as an internal bank dispute desk or ombudsman) to act quickly, hand them a self-contained <strong>Interest Audit Proof Pack</strong> generated from <code>entry.loan</code> and <code>entry.treasury</code> containing:
+                <ul>
+                  <li><em>1. Period-by-Period Reconciliation Table:</em> Shows for each cycle (e.g., <code>01/01/2027&ndash;01/02/2027</code> and <code>01/02/2027&ndash;01/03/2027</code>) the <strong>Expected Interest</strong>, <strong>Bank-Charged Interest</strong>, <strong>Logged Bank Adjustments &amp; Covered Dates</strong>, and <strong>Net Variance</strong>.</li>
+                  <li><em>2. Day-by-Day Micro-Cent Schedule:</em> Lists every calendar date with its opening principal, cleared offset balance (from <code>treasury_daily_balances</code>), net interest-bearing balance, interest rate (<code>*_bps</code>) and day-count divisor, and exact daily interest accrual—showing the exact day(s) where the bank&rsquo;s principal or rate diverged.</li>
+                  <li><em>3. Statement &amp; Adjustment Evidence Links:</em> Attaches the bank statement lines, rate-change notices, and offset/payment timestamps from the <code>entry.core</code> Evidence Vault so every number is backed by primary records.</li>
+                </ul>
+              </li>
               <li><strong>Automatic Principal vs. Interest Repayment Splits:</strong> Every loan repayment moving out of your bank account carries two accounting effects:
                 <ul>
                   <li><em>Interest Expense</em> (Profit &amp; Loss): The true borrowing cost for the period—and tagged in <code>entry.tax</code> as deductible (business/investment loan) or non-deductible (private home loan).</li>
@@ -1922,6 +1936,49 @@
               </li>
               <li><strong>Capitalized Interest &amp; Fees:</strong> If a loan has an interest-free construction period, hardship deferral, or annual package fee added directly to the loan balance, <code>entry.loan</code> records the capitalization cleanly so your principal balance stays aligned with the lender&rsquo;s statement.</li>
             </ul>
+
+            <!-- SVG: Tracking Bank Corrections, Covered Periods & Knock-On Errors -->
+            <div class="diagram-box" role="img" aria-label="Timeline of Bank Interest Overcharge, Covered-Period Adjustment on 15/02/2027, and Knock-On Balance Check on 01/03/2027">
+              <svg viewBox="0 0 880 215" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="215" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">Tracking Covered-Period Adjustments &amp; Knock-On Errors Across Billing Cycles</text>
+
+                <!-- Cycle 1 -->
+                <rect x="20" y="42" width="265" height="122" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.5" />
+                <rect x="20" y="42" width="265" height="26" rx="8" fill="#b45309" />
+                <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">Cycle 1: 01/01/2027 &ndash; 01/02/2027</text>
+                <text x="32" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">Bank Charged:</tspan> $100.00</text>
+                <text x="32" y="103" fill="#0f766e" font-size="10"><tspan font-weight="700">Shadow Expected:</tspan> $98.00</text>
+                <text x="32" y="121" fill="#be123c" font-size="10" font-weight="700">Disputed Overcharge: +$2.00</text>
+                <text x="32" y="142" fill="#475569" font-size="9">Flagged &amp; tied to 01/01&ndash;01/02 window</text>
+
+                <line x1="285" y1="103" x2="313" y2="103" stroke="#64748b" stroke-width="2" />
+                <polygon points="313,99 321,103 313,107" fill="#64748b" />
+
+                <!-- Mid-Cycle Bank Correction -->
+                <rect x="321" y="42" width="256" height="122" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+                <rect x="321" y="42" width="256" height="26" rx="8" fill="#1d4ed8" />
+                <text x="449" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">15/02/2027: Bank Adjustment</text>
+                <text x="333" y="85" fill="#1e3a8a" font-size="10" font-weight="700">Covered Period: 01/01/2027&ndash;01/02/2027</text>
+                <text x="333" y="103" fill="#334155" font-size="9.5">&bull; Bank posts credit/balance change</text>
+                <text x="333" y="120" fill="#334155" font-size="9.5">&bull; Change = Bal_after &minus; Bal_before</text>
+                <text x="333" y="142" fill="#1d4ed8" font-size="9">Logged with both posted &amp; covered dates</text>
+
+                <line x1="577" y1="103" x2="605" y2="103" stroke="#64748b" stroke-width="2" />
+                <polygon points="605,99 613,103 605,107" fill="#64748b" />
+
+                <!-- Cycle 2 Knock-On Check -->
+                <rect x="613" y="42" width="247" height="122" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5" />
+                <rect x="613" y="42" width="247" height="26" rx="8" fill="#dc2626" />
+                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">01/03/2027: Knock-On Check</text>
+                <text x="625" y="85" fill="#991b1b" font-size="10" font-weight="700">Principal / Interest Still Off?</text>
+                <text x="625" y="103" fill="#334155" font-size="9.5">&bull; Separates 01/01&ndash;02 fix from Feb/Mar</text>
+                <text x="625" y="120" fill="#334155" font-size="9.5">&bull; Daily schedule proves principal base</text>
+                <text x="625" y="142" fill="#991b1b" font-size="9" font-weight="700">Exports audit pack with daily proof</text>
+
+                <text x="440" y="188" fill="#475569" font-size="10" text-anchor="middle">Tagging every bank adjustment with its covered period prevents prior-period fixes from masking later principal or interest errors.</text>
+              </svg>
+            </div>
           </div>
 
           <!-- 4D EXPANDED -->
@@ -3119,6 +3176,17 @@
               <li><strong>Household Net Worth Roll-Up:</strong> Feeds asset valuations into <code>entry.investments</code> alongside your bank/offset balances (<code>entry.treasury</code>) and mortgages/loans (<code>entry.loan</code>) so your family&rsquo;s consolidated Net Worth stays accurate without spreadsheet guesswork.</li>
             </ul>
 
+            <!-- Worked Example: Recording a Primary Residence with Conservative Market Valuation -->
+            <div class="callout" style="margin-top:0.85rem;">
+              <strong>Worked Example: Recording a Family Home &amp; Conservative Valuation</strong>
+              Suppose you bought your home 10 years ago for <strong>$735,000</strong>, owe <strong>$358,000</strong> on your mortgage today, and estimate its current value conservatively at <strong>$900,000</strong> (even though comparable sales may exceed $1,000,000). Entry.ERP keeps the three layers cleanly separated:
+              <ul style="margin-top:0.45rem; margin-bottom:0;">
+                <li><strong>1. Historical Purchase Cost (<code>entry.assets</code>):</strong> Recorded at <code>$735,000.00</code> (<code>VERIFIED</code> via your settlement statement in <code>entry.core</code>) with depreciation set to <code>NONE</code> (primary residences are not depreciated on a monthly P&amp;L). Future structural upgrades (e.g., extensions or solar/battery systems) add to this historical cost base.</li>
+                <li><strong>2. Conservative Market Revaluation (<code>entry.assets</code>):</strong> Posted as a dated <strong>Revaluation</strong> of <code>+$165,000.00</code> (bringing carrying value to <code>$900,000.00</code>) tagged <code>ESTIMATED</code>. In <code>erp.books</code>, this credits an <em>Asset Revaluation Reserve</em> on your Balance Sheet—increasing Net Worth without distorting monthly household income or spending ratios.</li>
+                <li><strong>3. Mortgage &amp; Implied Home Equity (<code>entry.loan</code> &amp; <code>entry.investments</code>):</strong> Your <code>$358,000.00</code> loan remains a separate liability in <code>entry.loan</code> (linked to the home as <code>OWNED_ENCUMBERED</code> collateral), giving an implied conservative LVR of <code>~39.8%</code> and net home equity of <strong><code>$542,000.00</code></strong> (<code>$642,000+</code> at $1M+).</li>
+              </ul>
+            </div>
+
             <!-- SVG: Personal Book Mode Household Asset Vault & Net Worth Roll-Up -->
             <div class="diagram-box" role="img" aria-label="Personal Book Mode Household Asset Vault Connecting Receipts, Renewals, and Net Worth">
               <svg viewBox="0 0 880 185" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
@@ -3129,8 +3197,8 @@
                 <rect x="20" y="42" width="265" height="114" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
                 <rect x="20" y="42" width="265" height="26" rx="8" fill="#0f766e" />
                 <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Household Asset Register</text>
-                <text x="32" y="85" fill="#0f172a" font-size="10">&bull; Family home &amp; solar/battery gear</text>
-                <text x="32" y="104" fill="#0f172a" font-size="10">&bull; Cars, laptops, appliances &amp; tools</text>
+                <text x="32" y="85" fill="#0f172a" font-size="10">&bull; Home ($735k cost &rarr; $900k est.)</text>
+                <text x="32" y="104" fill="#0f172a" font-size="10">&bull; Cars, laptops, solar &amp; appliances</text>
                 <text x="32" y="123" fill="#0f172a" font-size="10">&bull; Serials, VINs &amp; warranty dates</text>
                 <text x="32" y="144" fill="#0f766e" font-size="9.5" font-weight="700">Receipts stored in core Evidence Vault</text>
 
@@ -3154,11 +3222,11 @@
                 <rect x="613" y="42" width="247" height="26" rx="8" fill="#1d4ed8" />
                 <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Net Worth (entry.investments)</text>
                 <text x="625" y="85" fill="#1e3a8a" font-size="10" font-weight="700">Consolidated Household View:</text>
-                <text x="625" y="104" fill="#334155" font-size="10">&bull; Asset &amp; portfolio values (+)</text>
-                <text x="625" y="123" fill="#334155" font-size="10">&bull; Home/car loans &amp; cards (&minus;)</text>
-                <text x="625" y="144" fill="#1d4ed8" font-size="9.5" font-weight="700">= Clear family net worth snapshot</text>
+                <text x="625" y="104" fill="#334155" font-size="10">&bull; Home &amp; portfolio values (+$900k+)</text>
+                <text x="625" y="123" fill="#334155" font-size="10">&bull; Mortgage &amp; loans (&minus;$358k)</text>
+                <text x="625" y="144" fill="#1d4ed8" font-size="9.5" font-weight="700">= $542k+ conservative net equity</text>
 
-                <text x="440" y="174" fill="#475569" font-size="10" text-anchor="middle">Keeps household receipts, maintenance history, insurance renewals, and net worth in one place without corporate complexity.</text>
+                <text x="440" y="174" fill="#475569" font-size="10" text-anchor="middle">Keeps historical cost, conservative market revaluations, mortgage debt, and net worth separated cleanly.</text>
               </svg>
             </div>
           </div>
