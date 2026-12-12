@@ -498,9 +498,24 @@
       border-style: dashed;
     }
 
-    .hidden {
-      display: none !important;
-    }
+    .hidden { display: none !important; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+    .step-nav { display:flex; gap:.45rem; overflow-x:auto; padding:.25rem 0 .8rem; margin-bottom:.6rem; scrollbar-width:thin; }
+    .step-nav button { flex:0 0 auto; font-size:.8rem; padding:.4rem .65rem; }
+    .step-nav button[aria-current="step"] { background:var(--blue); color:#fff; border-color:var(--blue); }
+    .step-nav button.step-done::after { content:" ✓"; color:var(--teal); }
+    .save-meta { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; font-size:.8rem; color:var(--muted); }
+    .row-actions { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; }
+    .btn-edit-item { border-color:#93c5fd; color:var(--blue); }
+    .btn-del-item { border-color:#fecdd3; color:var(--rose); }
+    dialog { width:min(680px,calc(100% - 24px)); max-height:90vh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:1.25rem; color:var(--ink); box-shadow:0 24px 80px #0f172a44; }
+    dialog::backdrop { background:#0f172a88; }
+    .dialog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; }
+    .dialog-grid .field.full { grid-column:1/-1; }
+    .dialog-grid textarea { min-height:110px; }
+    .notice { padding:.75rem 1rem; border:1px solid #fcd34d; border-radius:10px; background:#fffbeb; margin:.75rem 0; font-size:.88rem; }
+    .record-meta { color:var(--muted); font-size:.8rem; }
+    @media(max-width:560px){ .dialog-grid{grid-template-columns:1fr;} .top-inner{align-items:flex-start;} .btn-row{width:100%;} }
   </style>
 </head>
 <body>
@@ -527,11 +542,12 @@
       If a question doesn't apply to your family (for example, no family payments or no credit cards), click <strong>Doesn't Apply / None</strong> so you know it was checked and don't get stuck. At the very end (Step 11), you'll get your full summary and to-do list.
     </div>
 
+    <div class="notice" role="note"><strong>Sample data:</strong> This file starts with illustrative example records. Replace or remove them with your own information. Browser storage is not encrypted; protect this device and your exported JSON backups.</div>
     <div class="json-strip" id="json-drop-area">
       <span>
         <strong>Keep your progress:</strong> Click <strong>Save (.JSON)</strong> to download your file, or drop / choose a <code>.json</code> file anytime to continue.
       </span>
-      <span id="io-status" class="status-note">Ready</span>
+      <span class="save-meta"><span id="io-status" class="status-note" role="status" aria-live="polite">Ready</span><span id="last-saved"></span></span>
     </div>
 
     <div class="pills-grid">
@@ -553,7 +569,9 @@
       </div>
     </div>
 
+    <nav class="step-nav" id="step-nav" aria-label="Check-in sections"></nav>
     <section class="panel" id="step-panel"></section>
+    <dialog id="edit-dialog" aria-labelledby="edit-dialog-title"><form id="edit-form"><h2 id="edit-dialog-title">Edit household record</h2><p class="small-muted">Changes are recorded in the item history. Keep the source and dates accurate.</p><input type="hidden" id="edit-item-id"><div class="dialog-grid"><div class="field"><label for="edit-name">Name</label><input id="edit-name" required></div><div class="field"><label for="edit-amount">Amount / value ($)</label><input id="edit-amount" type="number" min="0" step="0.01"></div><div class="field"><label for="edit-cadence">Frequency / type</label><input id="edit-cadence"></div><div class="field"><label for="edit-confidence">Confidence</label><select id="edit-confidence"><option value="VERIFIED">Verified</option><option value="ESTIMATED">Estimated</option><option value="NEEDS_RESEARCH">Needs research</option><option value="NOT_APPLICABLE">Not applicable</option></select></div><div class="field"><label for="edit-owner">Owner / responsibility</label><select id="edit-owner"><option value="">Not specified</option><option>Person 1</option><option>Person 2</option><option>Joint</option><option>Household</option><option>Other / Trust / Entity</option></select></div><div class="field"><label for="edit-effective-date">Effective date</label><input id="edit-effective-date" type="date"></div><div class="field"><label for="edit-source">Source / where verified</label><input id="edit-source"></div><div class="field"><label for="edit-verified-date">Date checked</label><input id="edit-verified-date" type="date"></div><div class="field full"><label for="edit-details">Additional details (JSON object)</label><textarea id="edit-details" spellcheck="false"></textarea></div></div><div class="btn-row" style="justify-content:flex-end;margin-top:1rem"><button type="button" id="edit-cancel">Cancel</button><button type="submit" class="primary">Save changes</button></div></form></dialog>
   </div>
 
   <script>
@@ -846,16 +864,19 @@
           },
           {
             id: "cash-sinking-buckets",
+            repeatable: true,
+            addLabel: "+ Add Virtual Savings Bucket",
             topic: "Virtual Savings Buckets (Inside Offset)",
-            prompt: "For a virtual bucket (emergency, bills, holidays, tax), enter the target amount, top-up frequency, and top-up amount.",
-            subhelp: "Money stays physically in the offset account while the ERP tracks the bucket for you.",
+            prompt: "Create a separate entry for each virtual bucket held within this offset account (for example: Emergency Fund, Rates, Rego, Holidays, or Tax). Enter the amount currently allocated to this bucket, its target amount, and any planned top-ups.",
+            subhelp: "You can have multiple virtual buckets inside the same physical offset account. Each bucket is a bookkeeping allocation only: the money remains in the one bank offset account. Add one record per bucket; do not enter the same physical bank balance again for each bucket.",
             defaultLabel: "Virtual Offset Bucket",
-            cadenceOptions: ["Fortnightly Top-Up", "Monthly Top-Up", "One-Off Goal"],
+            cadenceOptions: ["Fortnightly Top-Up", "Monthly Top-Up", "One-Off Goal", "No Regular Top-Up"],
             extraFields: [
-              { key: "bucketPurpose", label: "Bucket Goal", type: "text", placeholder: "e.g. Annual rates, rego & insurance" },
+              { key: "bucketPurpose", label: "Bucket Goal / Purpose", type: "text", placeholder: "e.g. Annual rates, rego & insurance" },
+              { key: "targetAmount", label: "Target Amount ($)", type: "number", placeholder: "e.g. 5000" },
               { key: "topUpAmount", label: "Top-Up Amount ($)", type: "number", placeholder: "e.g. 200" }
             ],
-            whereHint: "Calculated from upcoming bills or savings goal"
+            whereHint: "Your own bucket allocation or savings tracker; reconcile the combined buckets against the physical offset balance"
           },
           {
             id: "cash-other-savers",
@@ -1731,7 +1752,7 @@
 
     function default_data() {
       return {
-        version: 9,
+        version: 10,
         currentStep: 0,
         activeRoomId: "room-1",
         house: {
@@ -1833,11 +1854,19 @@
       el.className = isErr ? "status-error" : "status-note";
     }
 
+    let lastSavedAt = null;
     function save_to_browser() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        lastSavedAt = new Date();
+        const stamp = document.getElementById("last-saved");
+        if (stamp) stamp.textContent = `Browser save: ${lastSavedAt.toLocaleString()}`;
+        const status = document.getElementById("io-status");
+        if (status && !status.classList.contains("status-error")) set_status("Saved in this browser");
+        return true;
       } catch (e) {
-        // Ignore storage errors
+        set_status(`Browser save failed: ${e?.name || "storage unavailable"}. Download a JSON backup.`, true);
+        return false;
       }
     }
 
@@ -1846,12 +1875,13 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return false;
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.items) && Array.isArray(parsed.tasks)) {
+        if (validate_import_data(parsed, true)) {
           apply_state(parsed, "Picked up where you left off");
           return true;
         }
+        set_status("Saved browser data is damaged or unsupported. Your sample data was loaded; try a JSON backup.", true);
       } catch (e) {
-        // Ignore bad stored data
+        set_status("Could not read saved browser data. Your original browser data has not been removed; try importing a JSON backup.", true);
       }
       return false;
     }
@@ -1874,7 +1904,7 @@
     function apply_state(raw, msg) {
       const base = default_data();
       appState = {
-        version: 9,
+        version: 10,
         currentStep: Math.min(STEPS.length - 1, Math.max(0, Number(raw.currentStep) || 0)),
         activeRoomId: raw.activeRoomId || (Array.isArray(raw.rooms) && raw.rooms[0]?.id) || "room-1",
         house: {
@@ -1886,8 +1916,8 @@
           ...r,
           roomType: infer_room_type(r)
         })),
-        items: Array.isArray(raw.items) ? raw.items : [],
-        tasks: Array.isArray(raw.tasks) ? raw.tasks : []
+        items: (Array.isArray(raw.items) ? raw.items : []).map((item) => ({ ...item, history: Array.isArray(item.history) ? item.history : [], owner: item.owner || "", effectiveDate: item.effectiveDate || "", verifiedAt: item.verifiedAt || "" })),
+        tasks: (Array.isArray(raw.tasks) ? raw.tasks : []).map((task) => ({ ...task, whatFound: task.whatFound || "", foundWhere: task.foundWhere || "", done: Boolean(task.done) }))
       };
       if (!appState.rooms.some((r) => r.id === appState.activeRoomId)) {
         appState.activeRoomId = appState.rooms[0].id;
@@ -1900,6 +1930,7 @@
     function download_json_file() {
       const payload = {
         app: "our-family-check-in",
+        version: 10,
         savedAt: new Date().toISOString(),
         currentStep: appState.currentStep,
         activeRoomId: appState.activeRoomId,
@@ -1920,24 +1951,51 @@
       set_status("Saved family-check-in.json");
     }
 
+    function validate_import_data(data, fromStorage = false) {
+      if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+      if (!fromStorage && data.app !== "our-family-check-in") return false;
+      if (data.version != null && (!Number.isInteger(Number(data.version)) || Number(data.version) > 10 || Number(data.version) < 1)) return false;
+      if (!Array.isArray(data.items) || !Array.isArray(data.tasks) || !Array.isArray(data.rooms)) return false;
+      if (data.items.length > 20000 || data.tasks.length > 20000 || data.rooms.length > 1000) return false;
+      const validConf = ["VERIFIED", "ESTIMATED", "NEEDS_RESEARCH", "NOT_APPLICABLE"];
+      if (!data.items.every(x => x && typeof x === "object" && typeof x.id === "string" && typeof x.name === "string" && validConf.includes(x.confidence) && (x.details == null || (typeof x.details === "object" && !Array.isArray(x.details))))) return false;
+      if (!data.tasks.every(x => x && typeof x === "object" && typeof x.id === "string" && typeof x.title === "string")) return false;
+      if (!data.rooms.every(x => x && typeof x === "object" && typeof x.id === "string" && typeof x.name === "string")) return false;
+      if (data.house != null && typeof data.house !== "object") return false;
+      return true;
+    }
+
+    function backup_current_state() {
+      const blob = new Blob([JSON.stringify({app:"our-family-check-in",version:10,savedAt:new Date().toISOString(),...appState}, null, 2)], {type:"application/json"});
+      const url = URL.createObjectURL(blob); const a = document.createElement("a");
+      a.href=url; a.download=`family-check-in-before-import-${new Date().toISOString().slice(0,10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+
     function read_json_file(file) {
       if (!file) return;
+      if (file.size > 10 * 1024 * 1024) { set_status("Import rejected: JSON files must be 10 MB or smaller.", true); return; }
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
           const parsed = JSON.parse(String(ev.target?.result || ""));
-          apply_state(parsed, `Opened ${file.name}`);
+          if (!validate_import_data(parsed)) throw new Error("Unsupported or invalid Entry data structure");
+          const count = parsed.items.length;
+          if (!confirm(`Import ${file.name}? This will replace the current ${appState.items.length} records with ${count} imported records. A backup of the current data will be downloaded first.`)) return;
+          backup_current_state();
+          apply_state(parsed, `Imported ${file.name} (${count} records)`);
         } catch (err) {
-          set_status("That file didn't look like valid JSON.", true);
+          set_status(`Import rejected: ${err.message || "invalid JSON"}. Your current data has not been changed.`, true);
         }
       };
+      reader.onerror = () => set_status("Could not read that file. Your current data has not been changed.", true);
       reader.readAsText(file);
     }
 
     function fmt_money(val) {
       const n = Number(val) || 0;
       if (!n) return "";
-      return "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+      return "$" + n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     function esc(s) {
@@ -1992,16 +2050,26 @@
         stepId,
         questionId: q.id,
         name,
-        confidence: data.confidence || "NEEDS_RESEARCH",
+        confidence: (data.confidence === "VERIFIED" && !(data.whereFound || "").trim()) ? "ESTIMATED" : (data.confidence || "NEEDS_RESEARCH"),
         amount: Math.max(0, Number(data.amount) || 0),
         cadence: data.cadence || (q.cadenceOptions[0] || ""),
         details: data.details || {},
         whereFound: (data.whereFound || "").trim(),
         roomId: room ? room.id : "",
-        roomName: room ? room.name : ""
+        roomName: room ? room.name : "",
+        owner: "", effectiveDate: "", verifiedAt: data.confidence === "VERIFIED" && data.whereFound ? new Date().toISOString().slice(0,10) : "", history: []
       };
 
-      appState.items.unshift(item);
+      const existing = !q.repeatable ? appState.items.find(i => i.questionId === q.id && i.stepId === stepId && (stepId !== "home_stocktake" || i.roomId === item.roomId) && i.confidence !== "NOT_APPLICABLE") : null;
+      if (existing) {
+        existing.history = Array.isArray(existing.history) ? existing.history : [];
+        existing.history.unshift({at:new Date().toISOString(),action:"Answer updated",previous:{name:existing.name,amount:existing.amount,cadence:existing.cadence,confidence:existing.confidence,details:existing.details,whereFound:existing.whereFound}});
+        const stableId = existing.id;
+        Object.assign(existing, item, {id:stableId, history:existing.history});
+        Object.assign(item, existing);
+      } else {
+        appState.items.unshift(item);
+      }
 
       if (item.confidence === "NEEDS_RESEARCH") {
         ensure_task_for_item(item);
@@ -2010,6 +2078,50 @@
       }
 
       render_page();
+    }
+
+    function open_edit_dialog(itemId) {
+      const item = appState.items.find(x => x.id === itemId); if (!item) return;
+      document.getElementById("edit-item-id").value = item.id;
+      document.getElementById("edit-name").value = item.name || "";
+      document.getElementById("edit-amount").value = item.amount ?? "";
+      document.getElementById("edit-cadence").value = item.cadence || "";
+      document.getElementById("edit-confidence").value = item.confidence || "NEEDS_RESEARCH";
+      document.getElementById("edit-owner").value = item.owner || "";
+      document.getElementById("edit-effective-date").value = item.effectiveDate || "";
+      document.getElementById("edit-source").value = item.whereFound || "";
+      document.getElementById("edit-verified-date").value = item.verifiedAt || "";
+      document.getElementById("edit-details").value = JSON.stringify(item.details || {}, null, 2);
+      document.getElementById("edit-dialog").showModal();
+    }
+
+    document.getElementById("edit-cancel").addEventListener("click", () => document.getElementById("edit-dialog").close());
+    document.getElementById("edit-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const item = appState.items.find(x => x.id === document.getElementById("edit-item-id").value); if (!item) return;
+      let details;
+      try { details = JSON.parse(document.getElementById("edit-details").value || "{}"); if (!details || typeof details !== "object" || Array.isArray(details)) throw new Error(); }
+      catch { set_status("Additional details must be a valid JSON object.", true); return; }
+      const next = { name:document.getElementById("edit-name").value.trim(), amount:Math.max(0,Number(document.getElementById("edit-amount").value)||0), cadence:document.getElementById("edit-cadence").value.trim(), confidence:document.getElementById("edit-confidence").value, owner:document.getElementById("edit-owner").value, effectiveDate:document.getElementById("edit-effective-date").value, whereFound:document.getElementById("edit-source").value.trim(), verifiedAt:document.getElementById("edit-verified-date").value, details };
+      if (!next.name) { set_status("A record name is required.", true); return; }
+      if (next.confidence === "VERIFIED" && (!next.whereFound || !next.verifiedAt)) { set_status("Verified records need both a source and a date checked.", true); return; }
+      item.history = Array.isArray(item.history) ? item.history : [];
+      item.history.unshift({at:new Date().toISOString(),action:"Manual edit",previous:{name:item.name,amount:item.amount,cadence:item.cadence,confidence:item.confidence,owner:item.owner,effectiveDate:item.effectiveDate,whereFound:item.whereFound,verifiedAt:item.verifiedAt,details:item.details}});
+      Object.assign(item,next);
+      const linkedTask = appState.tasks.find(t => t.itemId === item.id);
+      if (item.confidence === "NEEDS_RESEARCH" && !linkedTask) ensure_task_for_item(item);
+      if (item.confidence !== "NEEDS_RESEARCH" && linkedTask && !linkedTask.done) linkedTask.done = true;
+      document.getElementById("edit-dialog").close(); render_page(); set_status("Record updated; previous values retained in history.");
+    });
+
+    function render_step_nav() {
+      const nav = document.getElementById("step-nav");
+      nav.innerHTML = STEPS.map((step,index) => {
+        const hasItems = appState.items.some(i => i.stepId === step.id);
+        const label = step.title.split(/[,&]/)[0].trim();
+        return `<button type="button" data-step-index="${index}" ${index===appState.currentStep?'aria-current="step"':''} class="${hasItems?'step-done':''}" title="${esc(step.title)}">${index+1}. ${esc(label)}</button>`;
+      }).join("");
+      nav.querySelectorAll("button[data-step-index]").forEach(btn => btn.addEventListener("click", () => { appState.currentStep=Number(btn.dataset.stepIndex); render_page(); document.getElementById("step-panel").scrollIntoView({block:"start",behavior:"smooth"}); }));
     }
 
     function render_pills() {
@@ -2047,6 +2159,7 @@
               </div>
             ` : ""}
             ${it.whereFound ? `<div class="small-muted" style="font-size:0.82rem;">Source: ${esc(it.whereFound)}</div>` : ""}
+            <div class="row-actions"><button type="button" class="small-btn btn-edit-item" data-item-id="${esc(it.id)}">Edit</button><button type="button" class="small-btn btn-del-item" data-item-id="${esc(it.id)}">Delete</button></div>
           </div>
         `;
       }).join("");
@@ -2064,6 +2177,7 @@
                 <div>
                   <strong>${esc(it.name)}</strong>
                   <span class="small-muted">${it.roomName ? ` • ${esc(it.roomName)}` : ""} • Doesn't Apply / None</span>
+                  <div class="row-actions"><button type="button" class="small-btn btn-edit-item" data-item-id="${esc(it.id)}">Edit</button><button type="button" class="small-btn btn-del-item" data-item-id="${esc(it.id)}">Delete</button></div>
                 </div>
               </div>
             `).join("")}
@@ -2104,12 +2218,24 @@
         chk.addEventListener("change", () => {
           const t = appState.tasks.find((x) => x.id === chk.getAttribute("data-task-id"));
           if (!t) return;
+          if (t.done === chk.checked) return;
+          if (chk.checked && !(t.whatFound || "").trim()) {
+            chk.checked = false;
+            set_status("Enter the research result before completing this task.", true);
+            return;
+          }
           t.done = chk.checked;
           if (t.done && t.itemId) {
             const linked = appState.items.find((i) => i.id === t.itemId);
-            if (linked && linked.confidence === "NEEDS_RESEARCH") {
-              linked.confidence = t.foundWhere ? "VERIFIED" : "ESTIMATED";
-              if (t.foundWhere) linked.whereFound = t.foundWhere;
+            if (linked) {
+              linked.history = Array.isArray(linked.history) ? linked.history : [];
+              linked.history.unshift({ at:new Date().toISOString(), action:"Research update", previous:{amount:linked.amount,confidence:linked.confidence,whereFound:linked.whereFound}, result:t.whatFound, source:t.foundWhere || "Not supplied" });
+              const numeric = String(t.whatFound).replace(/[$,\s]/g, "").match(/^-?\d+(?:\.\d+)?$/);
+              if (numeric) linked.amount = Math.max(0, Number(numeric[0]));
+              linked.details = {...(linked.details || {}), "Research result":t.whatFound};
+              linked.whereFound = (t.foundWhere || "").trim() || linked.whereFound;
+              linked.confidence = linked.whereFound ? "VERIFIED" : "ESTIMATED";
+              linked.verifiedAt = linked.whereFound ? new Date().toISOString().slice(0,10) : "";
             }
           }
           render_page();
@@ -2122,12 +2248,6 @@
             const t = appState.tasks.find((x) => x.id === inp.getAttribute("data-task-id"));
             if (!t) return;
             t[prop] = inp.value;
-            if (t.itemId) {
-              const linked = appState.items.find((i) => i.id === t.itemId);
-              if (linked && prop === "foundWhere" && inp.value.trim()) {
-                linked.whereFound = inp.value.trim();
-              }
-            }
             save_to_browser();
             render_step();
           });
@@ -2153,7 +2273,7 @@
             </div>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
               <button type="button" id="btn-back-to-steps">Jump to Step 1</button>
-              <button type="button" id="btn-reset-demo">Reset Sample</button>
+              <button type="button" id="btn-reset-demo">Reset to Sample Data</button>
             </div>
           </div>
 
@@ -2187,6 +2307,7 @@
         });
 
         document.getElementById("btn-reset-demo").addEventListener("click", () => {
+          if (!confirm("Reset all household information to the illustrative sample data? This replaces the current data. Download a JSON backup first if you may need it.")) return;
           try {
             localStorage.removeItem(STORAGE_KEY);
           } catch (e) {
@@ -2196,6 +2317,12 @@
         });
 
         wire_task_listeners();
+        document.querySelectorAll(".btn-edit-item").forEach(btn => btn.addEventListener("click", () => open_edit_dialog(btn.getAttribute("data-item-id"))));
+        document.querySelectorAll(".btn-del-item").forEach(btn => btn.addEventListener("click", () => {
+          const id=btn.getAttribute("data-item-id"), linked=appState.tasks.filter(t=>t.itemId===id);
+          if (!confirm(`Delete this record${linked.length ? ` and its ${linked.length} linked research task(s)` : ""}?`)) return;
+          appState.items=appState.items.filter(i=>i.id!==id); appState.tasks=appState.tasks.filter(t=>t.itemId!==id); render_page();
+        }));
         return;
       }
 
@@ -2433,11 +2560,14 @@
                     ${it.amount ? `<span style="font-weight:700; margin-left:0.35rem;">${fmt_money(it.amount)}</span>` : ""}
                     <div class="small-muted">
                       ${esc(it.cadence)}${it.roomName ? ` • ${esc(it.roomName)}` : ""}
-                      ${it.whereFound ? ` • Where: ${esc(it.whereFound)}` : ""}
+                      ${it.owner ? ` • Owner: ${esc(it.owner)}` : ""}
+                      ${it.effectiveDate ? ` • As at: ${esc(it.effectiveDate)}` : ""}
+                      ${it.verifiedAt ? ` • Checked: ${esc(it.verifiedAt)}` : ""}
+                      ${it.whereFound ? ` • Source: ${esc(it.whereFound)}` : ""}
                     </div>
                     ${dLine ? `<div class="kv-line">${esc(dLine)}</div>` : ""}
                   </div>
-                  <button type="button" class="btn-del-item" data-item-id="${esc(it.id)}">Remove</button>
+                  <div class="row-actions"><button type="button" class="small-btn btn-edit-item" data-item-id="${esc(it.id)}">Edit</button><button type="button" class="small-btn btn-del-item" data-item-id="${esc(it.id)}">Delete</button></div>
                 </div>
               `;
             }).join("")
@@ -2527,9 +2657,12 @@
         });
       });
 
+      document.querySelectorAll(".btn-edit-item").forEach(btn => btn.addEventListener("click", () => open_edit_dialog(btn.getAttribute("data-item-id"))));
       document.querySelectorAll(".btn-del-item").forEach((btn) => {
         btn.addEventListener("click", () => {
           const id = btn.getAttribute("data-item-id");
+          const linked = appState.tasks.filter(t => t.itemId === id);
+          if (!confirm(`Delete this record${linked.length ? ` and its ${linked.length} linked research task(s)` : ""}? This cannot be undone except by restoring a JSON backup.`)) return;
           appState.items = appState.items.filter((i) => i.id !== id);
           appState.tasks = appState.tasks.filter((t) => t.itemId !== id);
           render_page();
@@ -2597,6 +2730,7 @@
 
     function render_page() {
       render_pills();
+      render_step_nav();
       render_step();
       save_to_browser();
     }
