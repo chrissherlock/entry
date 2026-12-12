@@ -3115,29 +3115,178 @@
         </div>
       </div>
 
+      <!-- MODULE 9: entry.tax (DEEP DIVE) -->
       <div id="mod-9" class="module-card">
         <div class="module-top">
-          <h4 class="module-title">9. Tax &amp; Compliance</h4>
+          <h4 class="module-title">9. Tax &amp; Compliance &mdash; Deep Dive</h4>
           <div class="module-meta">
             <code class="pkg">entry.tax</code>
             <span class="profile-badge profile-both">Business &amp; Personal</span>
           </div>
         </div>
-        <p><strong>What it is in plain English:</strong> Tags every transaction with its tax rules so government filings and year-end accountant handovers are painless.</p>
+        <p>
+          <strong>What it is in plain English:</strong> Accounting profit tells you whether your business or household moved ahead; tax compliance tells you what belongs to the government and what stays in your pocket. <code>entry.tax</code> is your <em>tax classification, filing-workpaper, and accountant-handover subledger</em>. It tags every transaction with its tax treatment across <code>erp.books</code> and operational subledgers, tracks indirect taxes (GST/VAT/sales tax and BAS/IAS workpapers), separates deductible expenses and loan interest from private spending, coordinates FBT/RFBA with <code>entry.lease</code> and <code>entry.payroll</code>, tracks Capital Gains Tax (CGT) cost bases alongside <code>entry.investments</code> and <code>entry.assets</code>, and packages clean year-end <strong>Accountant Review Packs</strong>.
+        </p>
+
+        <!-- SVG 1: How Tax Coding & Filings Connect Across Entry.ERP -->
+        <div class="diagram-box" role="img" aria-label="Tax Coding, BAS and GST Reconciliation, FBT and CGT Tracking, and Accountant Review Pack Flow in entry.tax">
+          <svg viewBox="0 0 920 265" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+            <rect x="0" y="0" width="920" height="265" rx="10" fill="#f8fafc" />
+            <text x="460" y="24" fill="#0f172a" font-size="13.5" font-weight="800" text-anchor="middle">How entry.tax Turns Tagged Subledger &amp; GL Activity Into Audit-Ready Tax Workpapers</text>
+
+            <!-- Step 1: Tagged Transactions -->
+            <rect x="16" y="44" width="204" height="148" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5" />
+            <rect x="16" y="44" width="204" height="26" rx="8" fill="#7c3aed" />
+            <text x="118" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Tax-Tagged Events</text>
+            <text x="28" y="88" fill="#0f172a" font-size="10" font-weight="700">Captured From Source</text>
+            <text x="28" y="105" fill="#475569" font-size="9.5">&bull; AR sales &amp; AP bills (GST/VAT)</text>
+            <text x="28" y="120" fill="#475569" font-size="9.5">&bull; Loan &amp; offset interest splits</text>
+            <text x="28" y="135" fill="#475569" font-size="9.5">&bull; Novated ECM &amp; payroll PAYG</text>
+            <text x="28" y="150" fill="#475569" font-size="9.5">&bull; Asset &amp; investment lots</text>
+            <text x="28" y="172" fill="#7c3aed" font-size="9.5" font-weight="700">Integer cents + tax codes</text>
+
+            <line x1="220" y1="118" x2="244" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="244,114 252,118 244,122" fill="#475569" />
+
+            <!-- Step 2: Indirect Tax (GST / BAS) -->
+            <rect x="252" y="44" width="218" height="148" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+            <rect x="252" y="44" width="218" height="26" rx="8" fill="#1d4ed8" />
+            <text x="361" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. GST / BAS / IAS Engine</text>
+            <text x="264" y="88" fill="#1e3a8a" font-size="10" font-weight="700">Example: 10% GST Quarter</text>
+            <text x="264" y="106" fill="#334155" font-size="9.5">&bull; GST Collected on sales: $8,500</text>
+            <text x="264" y="122" fill="#334155" font-size="9.5">&bull; GST Paid on eligible bills: &minus;$3,200</text>
+            <text x="264" y="140" fill="#1d4ed8" font-size="10" font-weight="800">&bull; Net Payable to ATO: $5,300</text>
+            <text x="264" y="158" fill="#475569" font-size="9.5">&bull; Supports Cash &amp; Accrual basis</text>
+            <text x="264" y="174" fill="#0f766e" font-size="9.5" font-weight="700">&bull; Reconciles to GL GST accts</text>
+
+            <line x1="470" y1="118" x2="494" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="494,114 502,118 494,122" fill="#475569" />
+
+            <!-- Step 3: Income, FBT & CGT -->
+            <rect x="502" y="44" width="206" height="148" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+            <rect x="502" y="44" width="206" height="26" rx="8" fill="#0f766e" />
+            <text x="605" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Income, FBT &amp; CGT</text>
+            <text x="514" y="88" fill="#0f172a" font-size="10" font-weight="700">Annual &amp; Event Taxes</text>
+            <text x="514" y="106" fill="#475569" font-size="9.5">&bull; Deductible vs. private splits</text>
+            <text x="514" y="122" fill="#475569" font-size="9.5">&bull; Deductible loan interest share</text>
+            <text x="514" y="138" fill="#475569" font-size="9.5">&bull; Novated ECM offset &amp; RFBA</text>
+            <text x="514" y="154" fill="#475569" font-size="9.5">&bull; CGT cost-base parcels &amp;</text>
+            <text x="514" y="167" fill="#475569" font-size="9.5">&nbsp; 12-month discount tracking</text>
+
+            <line x1="708" y1="118" x2="730" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="730,114 738,118 730,122" fill="#475569" />
+
+            <!-- Step 4: Accountant Review Pack -->
+            <rect x="738" y="44" width="166" height="148" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+            <text x="821" y="68" fill="#38bdf8" font-size="10.5" font-weight="800" text-anchor="middle">4. Review Pack</text>
+            <text x="750" y="92" fill="#ffffff" font-size="9.5" font-weight="700">Audit-Ready Bundle:</text>
+            <text x="750" y="108" fill="#cbd5e1" font-size="9">&bull; BAS / IAS workpapers</text>
+            <text x="750" y="122" fill="#cbd5e1" font-size="9">&bull; Trial Balance &amp; P&amp;L/BS</text>
+            <text x="750" y="136" fill="#cbd5e1" font-size="9">&bull; Tax depreciation &amp; CGT</text>
+            <text x="750" y="152" fill="#34d399" font-size="9.5" font-weight="700">Evidence Vault links</text>
+            <text x="750" y="168" fill="#cbd5e1" font-size="9">Fewer billable hours</text>
+
+            <!-- Bottom Guardrail Strip -->
+            <rect x="16" y="208" width="888" height="42" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+            <text x="460" y="233" fill="#1e3a8a" font-size="10.5" text-anchor="middle"><tspan font-weight="700">Lock Alignment:</tspan> BAS/IAS lodgment schedules tie directly to locked erp.books tax control accounts and open fiscal periods.</text>
+          </svg>
+        </div>
+
+        <!-- SVG 2: Deductible vs Non-Deductible & CGT Parcel Mechanics -->
+        <div class="diagram-box" role="img" aria-label="Deductible vs Non-Deductible Expense Splits and Capital Gains Tax Parcel Tracking">
+          <svg viewBox="0 0 920 245" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+            <rect x="0" y="0" width="920" height="245" rx="10" fill="#f8fafc" />
+
+            <!-- Left Panel: Deductible vs Non-Deductible -->
+            <rect x="16" y="16" width="452" height="213" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="242" y="40" fill="#1e3a8a" font-size="12.5" font-weight="800" text-anchor="middle">Deductible vs. Non-Deductible Tagging</text>
+
+            <rect x="30" y="54" width="424" height="50" rx="7" fill="#f0fdfa" stroke="#5eead4" stroke-width="1" />
+            <text x="42" y="73" fill="#0f766e" font-size="10.5" font-weight="700">1. Business &amp; Investment Expenses (Potentially Deductible)</text>
+            <text x="42" y="91" fill="#334155" font-size="9.5">Software tools, business/rental loan interest, work-related gear</text>
+
+            <rect x="30" y="112" width="424" height="50" rx="7" fill="#fef2f2" stroke="#fca5a5" stroke-width="1" />
+            <text x="42" y="131" fill="#b91c1c" font-size="10.5" font-weight="700">2. Private &amp; Domestic Spend (Non-Deductible)</text>
+            <text x="42" y="149" fill="#334155" font-size="9.5">Groceries, family holidays, private home mortgage interest</text>
+
+            <rect x="30" y="170" width="424" height="46" rx="7" fill="#fffbeb" stroke="#fcd34d" stroke-width="1" />
+            <text x="42" y="189" fill="#b45309" font-size="10.5" font-weight="700">3. Mixed / Apportioned Items (e.g., Home Office / Dual Use)</text>
+            <text x="42" y="205" fill="#334155" font-size="9.5">Applies explicit business-use % or floor/time apportionment rules</text>
+
+            <!-- Right Panel: CGT Cost-Base Parcels -->
+            <rect x="484" y="16" width="420" height="213" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <text x="694" y="40" fill="#7c3aed" font-size="12.5" font-weight="800" text-anchor="middle">Capital Gains Tax (CGT) Cost-Base Parcels</text>
+
+            <rect x="498" y="54" width="392" height="44" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+            <text x="510" y="73" fill="#1e3a8a" font-size="10" font-weight="700">Parcel A (Acquired &gt; 12 Months Ago)</text>
+            <text x="510" y="89" fill="#334155" font-size="9.5">100 units @ $50 cost base &rarr; eligible for long-term CGT discount</text>
+
+            <rect x="498" y="106" width="392" height="44" rx="6" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1" />
+            <text x="510" y="125" fill="#6d28d9" font-size="10" font-weight="700">Parcel B (Acquired &le; 12 Months Ago)</text>
+            <text x="510" y="141" fill="#334155" font-size="9.5">100 units @ $60 cost base &rarr; tracked separately per lot</text>
+
+            <rect x="498" y="158" width="392" height="58" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1" />
+            <text x="510" y="177" fill="#0f766e" font-size="10" font-weight="700">Net Capital Gain = Proceeds &minus; Cost Base &minus; Selling Costs</text>
+            <text x="510" y="194" fill="#334155" font-size="9.5">Includes brokerage/stamp duty; offsets capital losses cleanly</text>
+            <text x="510" y="208" fill="#475569" font-size="9">Synced with entry.investments &amp; entry.assets disposals</text>
+          </svg>
+        </div>
+
         <div class="module-sections">
+          <!-- 9A EXPANDED -->
           <div class="module-section">
-            <h4>Indirect Taxes (GST / VAT / Sales Tax)</h4>
+            <h4>9A. Indirect Taxes (GST / VAT / Sales Tax) &amp; BAS / IAS Workpapers</h4>
             <p>
-              Businesses often act as unpaid tax collectors: charging 10% GST on sales and reclaiming GST paid on business purchases. <code>entry.tax</code> tracks both sides and prepares Australian <strong>BAS / IAS</strong> (Business/Instalment Activity Statement) lodgment workpapers.
+              In many tax systems—such as Australia&rsquo;s 10% Goods and Services Tax (GST), Value-Added Tax (VAT), or regional sales taxes—businesses act as collection agents on behalf of the tax authority. Mixing up taxable, GST-free, export, or input-taxed lines turns quarterly lodgments into a late-night spreadsheet hunt. <code>entry.tax</code> keeps indirect tax structured from the moment an invoice or bill is recorded:
             </p>
-          </div>
-          <div class="module-section">
-            <h4>Income, FBT &amp; Capital Gains</h4>
             <ul>
-              <li>Splits deductible business expenses from non-deductible private spending (and investment loan interest vs. private mortgage interest).</li>
-              <li>Tracks Fringe Benefits Tax (FBT) on employee perks/novated leases, Capital Gains Tax (CGT) cost-base parcels, and bundles clean <strong>Accountant Review Packs</strong>.</li>
+              <li><strong>Line-Level Tax Codes:</strong> Every line on a customer invoice (<code>entry.receivables</code>) or supplier bill (<code>entry.payables</code>) carries an explicit tax code (such as <code>GST_10</code>, <code>GST_FREE</code>, <code>EXPORT</code>, or <code>INPUT_TAXED</code>), calculating exact tax amounts in integer cents without penny rounding errors.</li>
+              <li><strong>Cash Basis vs. Accrual Basis Alignment:</strong> Supports both <em>Accrual</em> reporting (based on invoice/bill dates) and <em>Cash</em> reporting (based on when payments clear in <code>entry.treasury</code>), ensuring your BAS/IAS labels (such as total sales, GST on sales, GST on purchases, and PAYG instalments) match your underlying ledger.</li>
+              <li><strong>BAS / IAS Lodgment Workpapers &amp; Period Locks:</strong> Generates a clear summary of amounts owed to or refundable from the tax authority for each period, pairs cleanly with locking the closed period in <code>erp.books</code>, and routes any late adjustments into the next open period.</li>
             </ul>
           </div>
+
+          <!-- 9B EXPANDED -->
+          <div class="module-section">
+            <h4>9B. Deductible vs. Private Spending &amp; Loan Interest Splits</h4>
+            <p>
+              Accounting profit and taxable income are not the same thing. A cost can be a genuine operational or household outgoing in <code>erp.books</code> while being only partially deductible—or completely non-deductible—for income tax:
+            </p>
+            <ul>
+              <li><strong>Business &amp; Investment vs. Private Expenses:</strong> Separates deductible business or rental/investment expenses from private living costs so your personal and sole-trader books stay clean and transparent.</li>
+              <li><strong>Apportionment for Dual-Use Items:</strong> Handles home-office, vehicle, or mixed-use items using explicit business-use percentages or apportionment rules rather than guesswork.</li>
+              <li><strong>Loan Interest Deductibility Splits:</strong> Works alongside <code>entry.loan</code> to distinguish interest on business or income-producing borrowing from non-deductible private home mortgage interest—and flags redraw or offset movements that could affect interest deductibility.</li>
+            </ul>
+          </div>
+
+          <!-- 9C EXPANDED -->
+          <div class="module-section">
+            <h4>9C. Fringe Benefits Tax (FBT), Novated Packaging &amp; Payroll Links</h4>
+            <p>
+              When an employer provides non-cash benefits to staff—such as a company car or a salary-packaged vehicle—Fringe Benefits Tax (FBT) and reporting obligations can apply alongside standard income tax withholding:
+            </p>
+            <ul>
+              <li><strong>Novated Lease ECM &amp; EV / RFBA Tracking:</strong> Connects with <code>entry.lease</code> and <code>entry.payroll</code> to track pre-tax salary sacrifice vs. post-tax <em>Employee Contribution Method (ECM)</em> payments that reduce taxable FBT value, as well as tracking <em>Reportable Fringe Benefits Amounts (RFBA)</em> on eligible FBT-exempt electric vehicles.</li>
+              <li><strong>PAYG &amp; Statutory Liability Visibility:</strong> Consolidates tax-related obligations across <code>entry.payroll</code> and <code>erp.books</code> so upcoming tax payment dates are visible in cash planning.</li>
+            </ul>
+          </div>
+
+          <!-- 9D EXPANDED -->
+          <div class="module-section">
+            <h4>9D. Capital Gains Tax (CGT) Cost-Base Parcels &amp; Accountant Review Packs</h4>
+            <p>
+              Selling shares, ETFs, managed funds, or investment/business assets triggers Capital Gains Tax (CGT) calculations where parcel history and supporting evidence matter just as much as the sale price:
+            </p>
+            <ul>
+              <li><strong>Lot &amp; Cost-Base Parcel Tracking:</strong> Works with <code>entry.investments</code> and <code>entry.assets</code> to track individual purchase parcels—recording acquisition dates, purchase prices, associated costs (like brokerage or stamp duty), and holding periods (such as eligibility for the 12-month CGT discount) so disposals calculate capital gains or losses accurately.</li>
+              <li><strong>Accountant Review Packs:</strong> Bundles period trial balances, Profit &amp; Loss, Balance Sheet, BAS/IAS workpapers, tax depreciation/CGT schedules, and links back to source documents in the <code>entry.core</code> Evidence Vault—giving your accountant or tax agent a complete, reconciled handover pack.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout teal" style="margin-top:1.1rem; margin-bottom:0;">
+          <strong>Beginner Takeaway for 9A&ndash;9D:</strong>
+          Think of <code>entry.tax</code> as <em>your tax-ready translation and handover layer</em>: <code>9A</code> keeps GST/VAT and BAS/IAS figures tied to real transactions, <code>9B</code> separates deductible costs and loan interest from private spending, <code>9C</code> tracks FBT/ECM/RFBA alongside payroll and leases, and <code>9D</code> preserves CGT parcel history and packages clean review packs for your accountant.
         </div>
       </div>
     </div>
