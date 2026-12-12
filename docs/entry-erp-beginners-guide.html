@@ -31,13 +31,25 @@
       box-sizing: border-box;
     }
 
+    html {
+      overflow-x: clip;
+      overflow-anchor: none;
+      scroll-padding-top: 3.75rem;
+    }
+
     body {
       margin: 0;
+      overflow-x: clip;
+      overflow-anchor: none;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       background-color: var(--bg);
       color: var(--text);
       line-height: 1.65;
       font-size: 16px;
+    }
+
+    [id] {
+      scroll-margin-top: 3.75rem;
     }
 
     header.hero {
@@ -3237,12 +3249,12 @@
           <div class="module-section">
             <h4>9A. Indirect Taxes (GST / VAT / Sales Tax) &amp; BAS / IAS Workpapers</h4>
             <p>
-              In many tax systems—such as Australia&rsquo;s 10% Goods and Services Tax (GST), Value-Added Tax (VAT), or regional sales taxes—businesses act as collection agents on behalf of the tax authority. Mixing up taxable, GST-free, export, or input-taxed lines turns quarterly lodgments into a late-night spreadsheet hunt. <code>entry.tax</code> keeps indirect tax structured from the moment an invoice or bill is recorded:
+              When a business charges 10% GST on a customer invoice or pays GST on a supplier bill, that tax money isn&rsquo;t truly its own—it sits in trust until lodged with the tax authority. In regimes like Australia&rsquo;s Goods and Services Tax (GST), Value-Added Tax (VAT), or regional sales taxes, small errors around GST-free items, exports, or cash-vs.-accrual timing can create painful surprises on a <strong>Business Activity Statement (BAS)</strong> or <strong>Instalment Activity Statement (IAS)</strong>. <code>entry.tax</code> builds tax clarity directly into the transaction stream:
             </p>
             <ul>
-              <li><strong>Line-Level Tax Codes:</strong> Every line on a customer invoice (<code>entry.receivables</code>) or supplier bill (<code>entry.payables</code>) carries an explicit tax code (such as <code>GST_10</code>, <code>GST_FREE</code>, <code>EXPORT</code>, or <code>INPUT_TAXED</code>), calculating exact tax amounts in integer cents without penny rounding errors.</li>
-              <li><strong>Cash Basis vs. Accrual Basis Alignment:</strong> Supports both <em>Accrual</em> reporting (based on invoice/bill dates) and <em>Cash</em> reporting (based on when payments clear in <code>entry.treasury</code>), ensuring your BAS/IAS labels (such as total sales, GST on sales, GST on purchases, and PAYG instalments) match your underlying ledger.</li>
-              <li><strong>BAS / IAS Lodgment Workpapers &amp; Period Locks:</strong> Generates a clear summary of amounts owed to or refundable from the tax authority for each period, pairs cleanly with locking the closed period in <code>erp.books</code>, and routes any late adjustments into the next open period.</li>
+              <li><strong>Line-Level Tax Codes in Integer Cents:</strong> Every invoice line in <code>entry.receivables</code> and bill line in <code>entry.payables</code> carries a clear tax treatment (such as <code>GST_10</code>, <code>GST_FREE</code>, <code>EXPORT</code>, or <code>INPUT_TAXED</code>), with tax amounts computed in exact integer cents so rounding never drifts across thousands of lines.</li>
+              <li><strong>Cash Basis vs. Accrual Basis Alignment:</strong> Supports both <em>Accrual</em> basis (recognizing indirect tax by invoice/bill date) and <em>Cash</em> basis (recognizing indirect tax when cash is received or paid via <code>entry.treasury</code>)—making sure your BAS/IAS labels (sales, GST collected, GST on purchases, and PAYG instalments) match how your book is actually lodged.</li>
+              <li><strong>BAS / IAS Workpapers &amp; Period Lock Guardrails:</strong> Compiles period lodgment summaries showing net GST payable or refundable, pairs with fiscal period locks in <code>erp.books</code>, and automatically routes any late adjustments or credit notes into the next open period so already-lodged statements stay untouched.</li>
             </ul>
           </div>
 
@@ -3250,24 +3262,53 @@
           <div class="module-section">
             <h4>9B. Deductible vs. Private Spending &amp; Loan Interest Splits</h4>
             <p>
-              Accounting profit and taxable income are not the same thing. A cost can be a genuine operational or household outgoing in <code>erp.books</code> while being only partially deductible—or completely non-deductible—for income tax:
+              A cost can be completely legitimate in your day-to-day bookkeeping while being only partly deductible—or not deductible at all—for income tax. Mixing private living expenses with business or investment costs makes tax time stressful and blurs your true profitability. <code>entry.tax</code> separates deductible items from private spending across three everyday areas:
             </p>
             <ul>
-              <li><strong>Business &amp; Investment vs. Private Expenses:</strong> Separates deductible business or rental/investment expenses from private living costs so your personal and sole-trader books stay clean and transparent.</li>
-              <li><strong>Apportionment for Dual-Use Items:</strong> Handles home-office, vehicle, or mixed-use items using explicit business-use percentages or apportionment rules rather than guesswork.</li>
-              <li><strong>Loan Interest Deductibility Splits:</strong> Works alongside <code>entry.loan</code> to distinguish interest on business or income-producing borrowing from non-deductible private home mortgage interest—and flags redraw or offset movements that could affect interest deductibility.</li>
+              <li><strong>Business &amp; Investment vs. Private Costs:</strong> Distinguishes deductible business or income-producing expenses from private household spending so sole-trader, partnership, or personal-with-rental books stay clean and transparent.</li>
+              <li><strong>Dual-Use Apportionment Rules:</strong> For shared items—such as a home office, mobile plan, or vehicle used for both work and personal life—applies explicit apportionment percentages or rules rather than rough end-of-year estimates.</li>
+              <li><strong>Loan Interest Deductibility &amp; Offset / Redraw Awareness:</strong> Works alongside <code>entry.loan</code> to separate interest on business or investment borrowing from non-deductible private home mortgage interest, while surfacing redraw or offset movements that could affect interest deductibility under local tax rules.</li>
             </ul>
+
+            <!-- SVG: BAS Cash vs Accrual & Interest Deductibility Split -->
+            <div class="diagram-box" role="img" aria-label="BAS Cash vs Accrual Basis Comparison and Loan Interest Deductibility Split">
+              <svg viewBox="0 0 880 205" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="205" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">BAS Timing &amp; Interest Deductibility: Keeping Tax Rules Distinct From Raw Cash</text>
+
+                <!-- Left: BAS Cash vs Accrual -->
+                <rect x="20" y="42" width="405" height="120" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5" />
+                <rect x="20" y="42" width="405" height="28" rx="8" fill="#1d4ed8" />
+                <text x="222" y="60" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">BAS / GST Timing: Cash vs. Accrual Basis</text>
+                <text x="34" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700" fill="#1d4ed8">Accrual Basis:</tspan> Driven by invoice/bill date in AP &amp; AR</text>
+                <text x="34" y="108" fill="#334155" font-size="10">&bull; Reports GST when issued/billed, even before payment</text>
+                <text x="34" y="125" fill="#0f172a" font-size="10.5"><tspan font-weight="700" fill="#0f766e">Cash Basis:</tspan> Driven by settled cash in entry.treasury</text>
+                <text x="34" y="142" fill="#334155" font-size="10">&bull; Reports GST when customer pays or supplier is paid</text>
+
+                <!-- Right: Deductible vs Non-Deductible Interest -->
+                <rect x="455" y="42" width="405" height="120" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+                <rect x="455" y="42" width="405" height="28" rx="8" fill="#0f766e" />
+                <text x="657" y="60" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">Loan Interest: Deductible vs. Private Split</text>
+                <text x="469" y="88" fill="#0f766e" font-size="10.5" font-weight="700">&bull; Business / Investment Facility &rarr; Deductible interest</text>
+                <text x="469" y="107" fill="#b91c1c" font-size="10.5" font-weight="700">&bull; Private Home Mortgage &rarr; Non-deductible interest</text>
+                <text x="469" y="126" fill="#334155" font-size="10">&bull; Flags redraw borrowings that taint deductible purpose</text>
+                <text x="469" y="143" fill="#475569" font-size="9.5">&bull; Pairs with entry.loan shadow ledger &amp; entry.tax tags</text>
+
+                <text x="440" y="186" fill="#475569" font-size="10" text-anchor="middle">Tax treatment is tracked alongside accounting records &mdash; consult a registered tax agent for jurisdiction-specific advice.</text>
+              </svg>
+            </div>
           </div>
 
           <!-- 9C EXPANDED -->
           <div class="module-section">
             <h4>9C. Fringe Benefits Tax (FBT), Novated Packaging &amp; Payroll Links</h4>
             <p>
-              When an employer provides non-cash benefits to staff—such as a company car or a salary-packaged vehicle—Fringe Benefits Tax (FBT) and reporting obligations can apply alongside standard income tax withholding:
+              When a business provides non-cash perks to employees—such as a company vehicle or a salary-packaged car—Fringe Benefits Tax (FBT) and statutory reporting rules come into play alongside regular wage tax withholding. <code>entry.tax</code> bridges the gap between lease packaging, payroll runs, and tax compliance:
             </p>
             <ul>
-              <li><strong>Novated Lease ECM &amp; EV / RFBA Tracking:</strong> Connects with <code>entry.lease</code> and <code>entry.payroll</code> to track pre-tax salary sacrifice vs. post-tax <em>Employee Contribution Method (ECM)</em> payments that reduce taxable FBT value, as well as tracking <em>Reportable Fringe Benefits Amounts (RFBA)</em> on eligible FBT-exempt electric vehicles.</li>
-              <li><strong>PAYG &amp; Statutory Liability Visibility:</strong> Consolidates tax-related obligations across <code>entry.payroll</code> and <code>erp.books</code> so upcoming tax payment dates are visible in cash planning.</li>
+              <li><strong>Pre-Tax vs. Post-Tax ECM Alignment:</strong> Works with <code>entry.lease</code> (<code>NOVATED_PACKAGING</code>) and <code>entry.payroll</code> to track pre-tax salary sacrifice alongside post-tax <em>Employee Contribution Method (ECM)</em> payments that reduce taxable FBT value.</li>
+              <li><strong>EV FBT Exemption &amp; RFBA Tracking:</strong> Tracks <em>Reportable Fringe Benefits Amounts (RFBA)</em>—including on eligible FBT-exempt electric vehicles—so employers meet annual reporting duties and employees see accurate fringe-benefit figures for income-tested thresholds.</li>
+              <li><strong>PAYG &amp; Statutory Tax Liability Visibility:</strong> Consolidates PAYG withholding and tax-related balances across <code>entry.payroll</code> and <code>erp.books</code> so upcoming remittance dates are clear and never catch cash flow off guard.</li>
             </ul>
           </div>
 
@@ -3275,12 +3316,56 @@
           <div class="module-section">
             <h4>9D. Capital Gains Tax (CGT) Cost-Base Parcels &amp; Accountant Review Packs</h4>
             <p>
-              Selling shares, ETFs, managed funds, or investment/business assets triggers Capital Gains Tax (CGT) calculations where parcel history and supporting evidence matter just as much as the sale price:
+              Disposing of investments or long-term assets—selling ETFs or shares, winding down a holding, or selling a business/investment asset—requires accurate <strong>Capital Gains Tax (CGT)</strong> cost-base math and organized supporting evidence. <code>entry.tax</code> brings the pieces together for tax time and accountant sign-off:
             </p>
             <ul>
-              <li><strong>Lot &amp; Cost-Base Parcel Tracking:</strong> Works with <code>entry.investments</code> and <code>entry.assets</code> to track individual purchase parcels—recording acquisition dates, purchase prices, associated costs (like brokerage or stamp duty), and holding periods (such as eligibility for the 12-month CGT discount) so disposals calculate capital gains or losses accurately.</li>
-              <li><strong>Accountant Review Packs:</strong> Bundles period trial balances, Profit &amp; Loss, Balance Sheet, BAS/IAS workpapers, tax depreciation/CGT schedules, and links back to source documents in the <code>entry.core</code> Evidence Vault—giving your accountant or tax agent a complete, reconciled handover pack.</li>
+              <li><strong>Cost-Base Parcels &amp; Holding Periods:</strong> Partners with <code>entry.investments</code> and <code>entry.assets</code> to track individual purchase parcels—recording acquisition dates, purchase prices, incidental costs (such as brokerage, legal, or stamp duty), and holding duration (such as 12-month CGT discount eligibility) so disposals compute gains or losses accurately.</li>
+              <li><strong>Capital Losses &amp; Offset Tracking:</strong> Keeps track of realized capital losses and cost-base adjustments so they are applied cleanly against eligible capital gains without losing historical parcel links.</li>
+              <li><strong>Accountant Review Packs:</strong> Packages your Trial Balance, Profit &amp; Loss, Balance Sheet, BAS/IAS workpapers, tax depreciation/CGT schedules, and direct links to source documents in the <code>entry.core</code> Evidence Vault—giving your accountant a clean, reconciled pack that saves review time and audit headaches.</li>
             </ul>
+
+            <!-- SVG: Accountant Review Pack Contents -->
+            <div class="diagram-box" role="img" aria-label="Accountant Review Pack Bundling Financial Statements, BAS and CGT Schedules, and Evidence Vault Links">
+              <svg viewBox="0 0 880 185" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="185" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">What Goes Into an entry.tax Accountant Review Pack?</text>
+
+                <!-- Left: Core Statements & BAS -->
+                <rect x="20" y="42" width="265" height="114" rx="8" fill="#ffffff" stroke="#1e3a8a" stroke-width="1.5" />
+                <rect x="20" y="42" width="265" height="26" rx="8" fill="#1e3a8a" />
+                <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Reconciled Ledger &amp; BAS</text>
+                <text x="32" y="85" fill="#0f172a" font-size="10">&bull; Trial Balance, P&amp;L &amp; Balance Sheet</text>
+                <text x="32" y="104" fill="#0f172a" font-size="10">&bull; BAS / IAS &amp; GST/VAT workpapers</text>
+                <text x="32" y="123" fill="#0f172a" font-size="10">&bull; Bank &amp; control-account tie-outs</text>
+                <text x="32" y="144" fill="#1e3a8a" font-size="9.5" font-weight="700">Locked period-end numbers</text>
+
+                <line x1="285" y1="99" x2="313" y2="99" stroke="#64748b" stroke-width="2" />
+                <polygon points="313,95 321,99 313,103" fill="#64748b" />
+
+                <!-- Middle: Income, FBT & CGT -->
+                <rect x="321" y="42" width="256" height="114" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5" />
+                <rect x="321" y="42" width="256" height="26" rx="8" fill="#7c3aed" />
+                <text x="449" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Deductions, FBT &amp; CGT</text>
+                <text x="333" y="85" fill="#0f172a" font-size="10">&bull; Deductible vs. private splits</text>
+                <text x="333" y="104" fill="#0f172a" font-size="10">&bull; Tax depreciation &amp; FBT/RFBA</text>
+                <text x="333" y="123" fill="#0f172a" font-size="10">&bull; CGT cost-base parcels &amp; lots</text>
+                <text x="333" y="144" fill="#6d28d9" font-size="9.5" font-weight="700">Clear schedule roll-forwards</text>
+
+                <line x1="577" y1="99" x2="605" y2="99" stroke="#64748b" stroke-width="2" />
+                <polygon points="605,95 613,99 605,103" fill="#64748b" />
+
+                <!-- Right: Proof & Audit Trail -->
+                <rect x="613" y="42" width="247" height="114" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5" />
+                <rect x="613" y="42" width="247" height="26" rx="8" fill="#0f766e" />
+                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Evidence &amp; Audit Links</text>
+                <text x="625" y="85" fill="#0f172a" font-size="10">&bull; Source invoices &amp; receipts</text>
+                <text x="625" y="104" fill="#0f172a" font-size="10">&bull; Loan, lease &amp; contract proofs</text>
+                <text x="625" y="123" fill="#0f172a" font-size="10">&bull; Linked reversals &amp; audit trail</text>
+                <text x="625" y="144" fill="#0f766e" font-size="9.5" font-weight="700">Fast verification, fewer queries</text>
+
+                <text x="440" y="174" fill="#475569" font-size="10" text-anchor="middle">Gives your accountant or tax agent everything in one structured bundle instead of scattered spreadsheets and receipts.</text>
+              </svg>
+            </div>
           </div>
         </div>
 
@@ -3623,5 +3708,66 @@
   </div>
 </footer>
 
+<script>
+(function () {
+  if ('scrollRestoration' in history) {
+    history.scrollRestoration = 'manual';
+  }
+
+  function getStickyOffset() {
+    var nav = document.querySelector('nav.sticky-sections');
+    return nav ? nav.getBoundingClientRect().height + 12 : 56;
+  }
+
+  function scrollToTarget(id, updateHistory) {
+    if (!id) return false;
+    var target = document.getElementById(id);
+    if (!target) return false;
+
+    var top = target.getBoundingClientRect().top + window.pageYOffset - getStickyOffset();
+    if (top < 0) top = 0;
+
+    if (updateHistory && window.location.hash !== '#' + id) {
+      if (history.replaceState) {
+        history.replaceState(null, '', '#' + id);
+      }
+    }
+
+    window.scrollTo({ top: top, behavior: 'auto' });
+
+    // Re-assert position after mobile browser URL bar / reflow settles
+    requestAnimationFrame(function () {
+      var settledTop = target.getBoundingClientRect().top + window.pageYOffset - getStickyOffset();
+      if (settledTop < 0) settledTop = 0;
+      if (Math.abs(window.pageYOffset - settledTop) > 4) {
+        window.scrollTo({ top: settledTop, behavior: 'auto' });
+      }
+    });
+
+    return true;
+  }
+
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest('a[href^="#"]');
+    if (!link) return;
+    var href = link.getAttribute('href');
+    if (!href || href.length < 2) return;
+    var id = decodeURIComponent(href.slice(1));
+    if (document.getElementById(id)) {
+      e.preventDefault();
+      scrollToTarget(id, true);
+    }
+  }, false);
+
+  window.addEventListener('load', function () {
+    if (window.location.hash && window.location.hash.length > 1) {
+      var id = decodeURIComponent(window.location.hash.slice(1));
+      setTimeout(function () {
+        scrollToTarget(id, false);
+      }, 60);
+    }
+  });
+})();
+</script>
 </body>
 </html>
