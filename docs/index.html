@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b2b">
+  <meta name="description" content="Entry documentation: an API-first accounting platform and financial system of record for an extensible ERP ecosystem.">
+  <title>Entry — Documentation</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172235;
+      --muted: #627086;
+      --line: #dce3ec;
+      --paper: #ffffff;
+      --wash: #f3f6fa;
+      --navy: #101b2b;
+      --blue: #2457a7;
+      --blue-soft: #eaf1fc;
+      --green: #18745a;
+      --radius: 16px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; color: var(--ink); background: var(--wash); line-height: 1.6; }
+    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: #163d7b; }
+    a:focus-visible { outline: 3px solid #e0a52c; outline-offset: 3px; border-radius: 4px; }
+    .hero { color: #fff; background: radial-gradient(ellipse at 82% 10%, #294b78 0, transparent 40%), linear-gradient(125deg, #101b2b, #172c48); }
+    .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+    .hero-inner { padding: 64px 0 56px; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; color: #dce8fa; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: .78rem; }
+    .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid #6681a7; border-radius: 11px; color: #fff; font-size: 1.25rem; }
+    h1 { margin: 25px 0 10px; max-width: 760px; font-size: clamp(2.5rem, 7vw, 4.7rem); line-height: 1.02; letter-spacing: -.055em; }
+    .lede { max-width: 760px; margin: 18px 0 0; color: #d4dfed; font-size: clamp(1.05rem, 2vw, 1.25rem); }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; border-radius: 9px; font-weight: 700; text-decoration: none; }
+    .button.primary { color: #14233a; background: #fff; }
+    .button.secondary { color: #fff; border: 1px solid #8295b1; background: transparent; }
+    main { padding: 34px 0 64px; }
+    .principle { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: center; margin: 0 0 24px; padding: 25px 28px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px #15243a0a; }
+    .principle h2 { margin: 0 0 7px; font-size: 1.22rem; }
+    .principle p { margin: 0; color: var(--muted); }
+    .principle-aside { padding-left: 22px; border-left: 3px solid #9db9e5; color: #34445d; font-weight: 600; }
+    .guide-featured { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 22px; margin: 0 0 38px; padding: 26px 30px; color: #eef5ff; background: linear-gradient(120deg, #17345a, #2457a7); border: 1px solid #315f9d; border-radius: var(--radius); box-shadow: 0 10px 28px #15243a18; }
+    .guide-featured .eyebrow { color: #b9d3f7; }
+    .guide-featured h2 { margin: 0 0 7px; color: #fff; font-size: 1.45rem; letter-spacing: -.025em; }
+    .guide-featured p { max-width: 720px; margin: 0; color: #d7e5f8; }
+    .guide-featured .button { color: #17345a; background: #fff; white-space: nowrap; }
+    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin: 38px 0 15px; }
+    .section-head h2 { margin: 0; font-size: 1.45rem; letter-spacing: -.025em; }
+    .section-head p { margin: 0; color: var(--muted); font-size: .92rem; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
+    .card { min-width: 0; padding: 21px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); transition: transform .16s ease, box-shadow .16s ease; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 10px 26px #15243a10; }
+    .eyebrow { margin: 0 0 7px; color: var(--green); font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    .card h3 { margin: 0 0 7px; font-size: 1.08rem; }
+    .card p { margin: 0 0 14px; color: var(--muted); font-size: .92rem; }
+    .card a { font-weight: 700; font-size: .92rem; }
+    .link-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 26px; padding: 5px 22px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
+    .link-row { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+    .link-row span { color: var(--muted); font-size: .84rem; text-align: right; }
+    .api-panel { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px; padding: 24px 26px; color: #e8eff9; background: #172b46; border-radius: var(--radius); }
+    .api-panel h2 { margin: 0 0 5px; color: #fff; font-size: 1.25rem; }
+    .api-panel p { margin: 0; color: #c3d0e2; }
+    .api-panel code { color: #fff; background: #0d1b2d; padding: 3px 7px; border-radius: 5px; }
+    .api-panel a { color: #fff; }
+    footer { padding: 25px 0 36px; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
+    footer .foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+    @media (max-width: 800px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .principle { grid-template-columns: 1fr; } .principle-aside { padding: 4px 0 0 16px; } }
+    @media (max-width: 560px) { .guide-featured { grid-template-columns: 1fr; padding: 22px; } .guide-featured .button { justify-self: start; white-space: normal; } .wrap { width: min(100% - 28px, 1120px); } .hero-inner { padding: 45px 0 42px; } .grid, .link-list { grid-template-columns: 1fr; } .link-row span { text-align: left; } .section-head { display: block; } .section-head p { margin-top: 4px; } .principle { padding: 21px; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .card { transition: none; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap hero-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⊞</span> Entry documentation</div>
+      <h1>Accounting at the centre.<br>Integration by design.</h1>
+      <p class="lede">Entry is a self-hosted, API-first accounting platform and financial system of record. Its documentation covers the accounting foundation, operational modules, integration contracts, security, and the path towards an extensible ERP ecosystem.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="https://github.com/chrissherlock/entry">Explore the source repository</a>
+        <a class="button secondary" href="https://github.com/chrissherlock/entry/blob/main/INSTALL.md">Install Entry</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="principle" aria-labelledby="principle-title">
+      <div>
+        <h2 id="principle-title">The financial system of record</h2>
+        <p>Entry.Books owns accounting authority: it validates accounting commands and records their financial consequences. Operational modules and external applications integrate through defined APIs and events; they do not write directly to the Books database.</p>
+      </div>
+      <div class="principle-aside">One accounting authority. Explicit module ownership. Versioned integration contracts. Auditable financial outcomes.</div>
+    </section>
+
+    <section class="guide-featured" aria-labelledby="beginner-guide-title">
+      <div>
+        <p class="eyebrow">New to Entry? Start with this guide</p>
+        <h2 id="beginner-guide-title">A Beginner's Guide to Business &amp; Entry.ERP</h2>
+        <p>Understand the business concepts behind Entry, how the accounting foundation works, what the specialist modules do, and how the pieces fit together across an ERP system.</p>
+      </div>
+      <a class="button" href="entry-erp-beginners-guide.html">Read the beginner's guide →</a>
+    </section>
+
+    <div class="section-head">
+      <h2>Start here</h2>
+      <p>Choose the path that matches what you need to do.</p>
+    </div>
+    <section class="grid" aria-label="Getting started documentation">
+      <article class="card">
+        <p class="eyebrow">New users</p>
+        <h3>Install and run Entry</h3>
+        <p>Prerequisites, installation, configuration, service management, backups, and deployment.</p>
+        <a href="https://github.com/chrissherlock/entry/blob/main/INSTALL.md">Read installation guide →</a>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Product overview</p>
+        <h3>Explore the features</h3>
+        <p>A walkthrough of the bookkeeping workspace, reporting, controls, specialist modules, and tutorials.</p>
+        <a href="https://github.com/chrissherlock/entry/blob/main/FEATURES.md">Read feature guide →</a>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Learning</p>
+        <h3>Accountancy manual</h3>
+        <p>Offline-friendly learning material and guided accountancy tutorials.</p>
+        <a href="manual/index.html">Open the Entry manual →</a>
+      </article>
+    </section>
+
+    <div class="section-head">
+      <h2>Architecture and engineering</h2>
+      <p>How Entry is structured and how it is intended to evolve.</p>
+    </div>
+    <section class="grid" aria-label="Architecture documentation">
+      <article class="card">
+        <p class="eyebrow">System design</p>
+        <h3>Architecture overview</h3>
+        <p>Runtime, storage, API middleware, frontend structure, module boundaries, and deployment modes.</p>
+        <a href="https://github.com/chrissherlock/entry/blob/main/ARCHITECTURE.md">Read architecture →</a>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Core doctrine</p>
+        <h3>Financial authority</h3>
+        <p>The architectural charter defining Entry's role as the authoritative financial system in an ERP ecosystem.</p>
+        <a href="https://github.com/chrissherlock/entry/tree/main/docs/architecture">Browse architecture documentation →</a>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Decision record</p>
+        <h3>Architecture decisions</h3>
+        <p>Accepted decisions covering financial authority, entity and ledger boundaries, module architecture, and ERP extraction.</p>
+        <a href="https://github.com/chrissherlock/entry/tree/main/docs/adr">Browse architecture decision records →</a>
+      </article>
+    </section>
+
+    <div class="section-head">
+      <h2>API and integrations</h2>
+      <p>For developers building first-party or external applications.</p>
+    </div>
+    <section class="grid" aria-label="API and integration documentation">
+      <article class="card">
+        <p class="eyebrow">API contract</p>
+        <h3>OpenAPI 3.1 specification</h3>
+        <p>Machine-readable contract for the versioned <code>/api/v1</code> API.</p>
+        <a href="openapi/v1.json">View OpenAPI JSON →</a>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Books API</p>
+        <h3>REST API reference</h3>
+        <p>Authentication, headers, accounting endpoints, posting commands, and integration behaviour.</p>
+        <a href="https://github.com/chrissherlock/entry/tree/main/docs/api">Browse API documentation →</a>
+      </article>
+      <article class="card">
+        <p class="eyebrow">Posting boundary</p>
+        <h3>Canonical accounting commands</h3>
+        <p>How integrations submit business meaning for validation and posting by Entry.Books.</p>
+        <a href="https://github.com/chrissherlock/entry/tree/main/docs/specs">Browse technical specifications →</a>
+      </article>
+    </section>
+
+    <div class="api-panel" style="margin-top:18px">
+      <div>
+        <h2>Connect to a running Entry instance</h2>
+        <p>Interactive API contract: <code>/api/v1/openapi.json</code></p>
+      </div>
+      <a class="button secondary" href="openapi/v1.json">View OpenAPI contract</a>
+    </div>
+
+    <div class="section-head">
+      <h2>Reference library</h2>
+      <p>Specifications, policies, and contributor resources.</p>
+    </div>
+    <section class="link-list" aria-label="Reference documentation">
+      <a class="link-row" href="https://github.com/chrissherlock/entry/blob/main/SECURITY.md"><strong>Security architecture</strong><span>Authentication · RBAC · SoD</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/blob/main/CONTRIBUTING.md"><strong>Contributing</strong><span>Development · review · standards</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/blob/main/TROUBLESHOOTING.md"><strong>Troubleshooting</strong><span>Diagnostics · logs · recovery</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/tree/main/docs/accounting"><strong>Accounting documentation</strong><span>Books · ledgers · controls</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/tree/main/docs/security"><strong>Security documentation</strong><span>Identity · access · controls</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/tree/main/docs/operations"><strong>Operations documentation</strong><span>Deployment · maintenance</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/tree/main/docs/specs"><strong>Technical specifications</strong><span>Contracts · UX · operations</span></a>
+      <a class="link-row" href="https://github.com/chrissherlock/entry/issues"><strong>Issues and roadmap</strong><span>Work in progress · proposals</span></a>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <span>Entry — self-hosted accounting and API-first ERP foundation.</span>
+      <span><a href="https://github.com/chrissherlock/entry">GitHub repository</a> · MIT License</span>
+    </div>
+  </footer>
+</body>
+</html>
