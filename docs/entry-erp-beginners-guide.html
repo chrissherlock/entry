@@ -1360,8 +1360,8 @@
                 <rect x="20" y="42" width="405" height="134" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
                 <rect x="20" y="42" width="405" height="28" rx="8" fill="#0f766e" />
                 <text x="222" y="60" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">Attempt 1: Initial Outbox Dispatch (Reply Lost)</text>
-                <text x="34" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700">1. Sends:</tspan> <code>Idempotency-Key: payroll:pr_2026_14:v1</code></text>
-                <text x="34" y="107" fill="#334155" font-size="10.5"><tspan font-weight="700">2. erp.books:</tspan> Key is new &rarr; commits Journal <code>#J-501</code> ($10,000)</text>
+                <text x="34" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700">1. Sends:</tspan> <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="600">Idempotency-Key: payroll:pr_2026_14:v1</tspan></text>
+                <text x="34" y="107" fill="#334155" font-size="10.5"><tspan font-weight="700">2. erp.books:</tspan> Key is new &rarr; commits Journal <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-weight="600">#J-501</tspan> ($10,000)</text>
                 <text x="34" y="126" fill="#be123c" font-size="10.5"><tspan font-weight="700">3. Network blip:</tspan> Confirmation drops before sender sees it</text>
                 <rect x="34" y="138" width="377" height="26" rx="5" fill="#f0fdfa" stroke="#5eead4" stroke-width="1" />
                 <text x="222" y="155" fill="#0f766e" font-size="10" font-weight="700" text-anchor="middle">Ledger State: $10,000 posted once (Key #J-501 recorded)</text>
@@ -1370,9 +1370,9 @@
                 <rect x="455" y="42" width="405" height="134" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5" />
                 <rect x="455" y="42" width="405" height="28" rx="8" fill="#1d4ed8" />
                 <text x="657" y="60" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">Attempt 2: Automatic Retry (Safe Replay)</text>
-                <text x="469" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700">1. Resends:</tspan> Same <code>payroll:pr_2026_14:v1</code> key</text>
+                <text x="469" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700">1. Resends:</tspan> Same <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="600">payroll:pr_2026_14:v1</tspan> key</text>
                 <text x="469" y="107" fill="#1d4ed8" font-size="10.5"><tspan font-weight="700">2. erp.books:</tspan> Finds existing key &rarr; skips duplicate post!</text>
-                <text x="469" y="126" fill="#334155" font-size="10.5"><tspan font-weight="700">3. Returns:</tspan> Existing Journal <code>#J-501</code> to outbox worker</text>
+                <text x="469" y="126" fill="#334155" font-size="10.5"><tspan font-weight="700">3. Returns:</tspan> Existing Journal <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-weight="600">#J-501</tspan> to outbox worker</text>
                 <rect x="469" y="138" width="377" height="26" rx="5" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
                 <text x="657" y="155" fill="#1e3a8a" font-size="10" font-weight="700" text-anchor="middle">Ledger State: Still $10,000 (Zero double-counting)</text>
 
