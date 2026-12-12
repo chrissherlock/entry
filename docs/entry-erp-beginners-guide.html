@@ -698,12 +698,12 @@
       </div>
 
       <div class="card">
-        <h3>6. Why Integer Cents &amp; Outboxes?</h3>
+        <h3>6. Integer Cents, Outboxes &amp; Idempotency</h3>
         <p>
-          Standard computer floating-point numbers (<code>0.1 + 0.2 = 0.30000000000000004</code>) cause penny rounding errors that break accounting audits. Entry.ERP stores all money as exact <strong>integers</strong> (cents and micro-cents).
+          Standard computer floating-point numbers (<code>0.1 + 0.2 = 0.30000000000000004</code>) cause penny rounding errors that break accounting audits, so Entry.ERP stores all money as exact <strong>integers</strong> (cents and micro-cents).
         </p>
         <p>
-          An <strong>Outbox</strong> guarantees that when a module saves a bill or pay run, its accounting message to <code>erp.books</code> is saved in the exact same database transaction—so financial records can never get lost in transit.
+          An <strong>Outbox</strong> saves a module&rsquo;s accounting message in the exact same database transaction as the bill or pay run so records are never lost—while <strong>Idempotency</strong> ensures that if a network glitch retries that same message, <code>erp.books</code> recognizes its unique key and applies it once instead of double-counting money.
         </p>
       </div>
     </div>
@@ -1333,9 +1333,52 @@
             </p>
             <ul>
               <li><strong>Rule-Driven Translation:</strong> The <code>books-api 1.2</code> Posting Rules Engine looks up the book&rsquo;s configured mapping for that event type and expands it into balanced integer-cent Debit and Credit lines automatically.</li>
-              <li><strong>Mandatory <code>Idempotency-Key</code>:</strong> Every event carries a deterministic key (for example, <code>payroll:pr_2026_14:v1</code>). If a server restarts or a network timeout causes the outbox worker to resend the exact same event, <code>erp.books</code> recognizes the key and returns the existing journal ID rather than double-counting the transaction.</li>
               <li><strong>Deterministic Integer-Cent Validation:</strong> Every journal line is validated in integer cents (<code>*_cents</code>) so that &Sigma; Debits = &Sigma; Credits with zero floating-point rounding drift. Any unbalanced payload is rejected atomically.</li>
             </ul>
+
+            <p style="margin-top:0.85rem;">
+              <strong>What Is Idempotency (and Why Is It So Important in Accounting)?</strong> In plain English, an operation is <strong>idempotent</strong> if performing it once or repeating it ten times produces the <em>exact same result</em>—just like pressing an elevator call button or a crosswalk button multiple times only summons one elevator instead of ten.
+            </p>
+            <ul>
+              <li><strong>The Real-World Problem (Why Retries Happen):</strong> Networks drop packets, Wi-Fi blips, servers restart, and background outbox workers retry whenever they don&rsquo;t receive an instant <code>200 OK</code> reply. Suppose <code>entry.payroll</code> sends a $10,000 pay-run event to <code>erp.books</code>, <code>erp.books</code> commits the journal, and the confirmation reply gets lost in a network timeout. Without idempotency, the outbox worker assumes the request failed and sends it again—accidentally recording $20,000 in wages and $20,000 in liabilities.</li>
+              <li><strong>How <code>Idempotency-Key</code> Protects the Ledger:</strong> Every event sent to <code>POST /api/v1/ledger-events</code> carries a deterministic <code>Idempotency-Key</code> tied to that specific business event (for example, <code>payroll:pr_2026_14:v1</code>). Before posting anything, <code>erp.books</code> checks whether that key has already been recorded:
+                <ul>
+                  <li><em>First time seen:</em> Posts the balanced journal atomically and saves the key alongside the new journal ID.</li>
+                  <li><em>Duplicate / retry seen:</em> Safely skips creating a second journal and returns the original journal ID (or rejects with a conflict error if someone reuses the same key with altered dollar amounts).</li>
+                </ul>
+              </li>
+              <li><strong>Why Outbox + Idempotency Work as a Pair:</strong> The <em>Transactional Outbox</em> guarantees <strong>at-least-once delivery</strong> (an event will never be silently dropped if a service crashes), while <em>Idempotency</em> turns at-least-once delivery into <strong>effectively-once accounting</strong> (a retried event will never double-count money).</li>
+            </ul>
+
+            <!-- SVG: How Idempotency Prevents Double-Counting on Network Retries -->
+            <div class="diagram-box" role="img" aria-label="How Idempotency-Key Prevents Duplicate Journal Postings During Network Timeouts and Outbox Retries">
+              <svg viewBox="0 0 880 215" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="215" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">Why Idempotency Matters: Handling a Lost Network Reply Without Double-Counting Wages</text>
+
+                <!-- Left: Attempt 1 -->
+                <rect x="20" y="42" width="405" height="134" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+                <rect x="20" y="42" width="405" height="28" rx="8" fill="#0f766e" />
+                <text x="222" y="60" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">Attempt 1: Initial Outbox Dispatch (Reply Lost)</text>
+                <text x="34" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700">1. Sends:</tspan> <code>Idempotency-Key: payroll:pr_2026_14:v1</code></text>
+                <text x="34" y="107" fill="#334155" font-size="10.5"><tspan font-weight="700">2. erp.books:</tspan> Key is new &rarr; commits Journal <code>#J-501</code> ($10,000)</text>
+                <text x="34" y="126" fill="#be123c" font-size="10.5"><tspan font-weight="700">3. Network blip:</tspan> Confirmation drops before sender sees it</text>
+                <rect x="34" y="138" width="377" height="26" rx="5" fill="#f0fdfa" stroke="#5eead4" stroke-width="1" />
+                <text x="222" y="155" fill="#0f766e" font-size="10" font-weight="700" text-anchor="middle">Ledger State: $10,000 posted once (Key #J-501 recorded)</text>
+
+                <!-- Right: Attempt 2 (Retry) -->
+                <rect x="455" y="42" width="405" height="134" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5" />
+                <rect x="455" y="42" width="405" height="28" rx="8" fill="#1d4ed8" />
+                <text x="657" y="60" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">Attempt 2: Automatic Retry (Safe Replay)</text>
+                <text x="469" y="88" fill="#0f172a" font-size="10.5"><tspan font-weight="700">1. Resends:</tspan> Same <code>payroll:pr_2026_14:v1</code> key</text>
+                <text x="469" y="107" fill="#1d4ed8" font-size="10.5"><tspan font-weight="700">2. erp.books:</tspan> Finds existing key &rarr; skips duplicate post!</text>
+                <text x="469" y="126" fill="#334155" font-size="10.5"><tspan font-weight="700">3. Returns:</tspan> Existing Journal <code>#J-501</code> to outbox worker</text>
+                <rect x="469" y="138" width="377" height="26" rx="5" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+                <text x="657" y="155" fill="#1e3a8a" font-size="10" font-weight="700" text-anchor="middle">Ledger State: Still $10,000 (Zero double-counting)</text>
+
+                <text x="440" y="198" fill="#475569" font-size="10" text-anchor="middle">Outbox guarantees the message arrives at least once; Idempotency guarantees the accounting impact happens exactly once.</text>
+              </svg>
+            </div>
           </div>
 
           <!-- 2C EXPANDED -->
