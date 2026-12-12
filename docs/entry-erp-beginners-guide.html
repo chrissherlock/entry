@@ -890,8 +890,20 @@
                     <li><a href="#mod-10">10C. Statutory Reporting (STP Phase 2), Treasury Handoff &amp; Pay-Run Locking</a></li>
                   </ul>
                 </li>
-                <li><a href="#mod-11"><strong>11. Inventory &amp; Supply Chain (<code>entry.inventory</code>)</strong> &mdash; Multi-Warehouse Stock, FIFO/Weighted-Average, Landed Cost &amp; COGS</a></li>
-                <li><a href="#mod-12"><strong>12. Projects &amp; Job Costing (<code>entry.projects</code>)</strong> &mdash; Job Budgets, Labor/Material/Expense Costing, WIP &amp; Milestone Billing</a></li>
+                <li><a href="#mod-11"><strong>11. Inventory, Stock &amp; Consumables (<code>entry.inventory</code>)</strong></a>
+                  <ul>
+                    <li><a href="#mod-11">11A. Multi-Warehouse Stock States, Transfers &amp; Stocktakes</a></li>
+                    <li><a href="#mod-11">11B. Landed Cost Allocation &amp; FIFO / Weighted-Average Costing</a></li>
+                    <li><a href="#mod-11">11C. Personal Book Mode: Consumable Watchlists, Reorders &amp; Expiry Dates</a></li>
+                    <li><a href="#mod-11">11D. Personal Book Mode: Bulk-Buy Unit Economics &amp; Ledger/Cash Sync</a></li>
+                  </ul>
+                </li>
+                <li><a href="#mod-12"><strong>12. Projects, Jobs &amp; Personal Initiatives (<code>entry.projects</code>)</strong></a>
+                  <ul>
+                    <li><a href="#mod-12">12A. Business Job Costing, WIP &amp; Milestone Billing</a></li>
+                    <li><a href="#mod-12">12B. Personal Book Mode: Home Renovations, Upgrades &amp; Bounded Projects</a></li>
+                  </ul>
+                </li>
               </ul>
             </li>
             <li><a href="#wave-5"><strong>Wave 5: Wealth, Consolidation &amp; Strategic Intelligence</strong></a>
@@ -3955,63 +3967,465 @@
 
       <div id="mod-11" class="module-card">
         <div class="module-top">
-          <h4 class="module-title">11. Inventory &amp; Supply Chain</h4>
+          <h4 class="module-title">11. Inventory, Stock &amp; Consumables &mdash; Deep Dive</h4>
           <div class="module-meta">
             <code class="pkg">entry.inventory</code>
-            <span class="profile-badge profile-biz">Business</span>
+            <span class="profile-badge profile-both">Business &amp; Personal</span>
           </div>
         </div>
-        <p><strong>What it is in plain English:</strong> Tracks physical products you buy, store, assemble, and sell—and calculates their true cost when sold.</p>
+        <p>
+          <strong>What it is in plain English:</strong> Buying stock or household consumables is spending cash upfront to acquire items you will sell, issue to jobs, or consume over time. <code>entry.inventory</code> is your <em>stock, landed-cost, and consumables subledger</em>: in business books it tracks multi-warehouse stock states, integer-cent landed costs, FIFO vs. weighted-average costing, stocktake variances, and Cost of Goods Sold (COGS) synchronized with <code>erp.books</code>, <code>entry.payables</code>, <code>entry.receivables</code>, and <code>entry.projects</code>; while in <code>PERSONAL_BOOK</code> mode it gives households a practical way to track pantry staples, bulk-buy unit costs, par/reorder and expiry alerts, and ledger/cash integration without turning everyday shopping into corporate warehouse accounting.
+        </p>
+
+        <!-- SVG 1: Business Stock & COGS vs Personal Consumables Pipeline -->
+        <div class="diagram-box" role="img" aria-label="Inventory and Consumables Flow Across Business Stock, Valuation, Ledger COGS, and Personal Household Consumables">
+          <svg viewBox="0 0 920 265" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+            <rect x="0" y="0" width="920" height="265" rx="10" fill="#f8fafc" />
+            <text x="460" y="24" fill="#0f172a" font-size="13.5" font-weight="800" text-anchor="middle">Dual-Profile Stock &amp; Consumables Flow: Business COGS vs. Household Pantry &amp; Supplies</text>
+
+            <!-- Step 1: Inbound & Landed Cost -->
+            <rect x="16" y="44" width="206" height="148" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5" />
+            <rect x="16" y="44" width="206" height="26" rx="8" fill="#c2410c" />
+            <text x="119" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Inbound &amp; Landed Cost</text>
+            <text x="28" y="88" fill="#0f172a" font-size="10" font-weight="700">Business (GRN &rarr; Stock):</text>
+            <text x="28" y="103" fill="#475569" font-size="9.5">&bull; Units + freight/duty (integer c)</text>
+            <text x="28" y="118" fill="#475569" font-size="9.5">&bull; Multi-warehouse locations</text>
+            <text x="28" y="140" fill="#0f766e" font-size="10" font-weight="700">Personal (Consumables):</text>
+            <text x="28" y="155" fill="#475569" font-size="9.5">&bull; Bulk packs, pantry &amp; filters</text>
+            <text x="28" y="170" fill="#475569" font-size="9.5">&bull; Unit cost &amp; expiry/reorder</text>
+
+            <line x1="222" y1="118" x2="246" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="246,114 254,118 246,122" fill="#475569" />
+
+            <!-- Step 2: Valuation & Thresholds -->
+            <rect x="254" y="44" width="224" height="148" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+            <rect x="254" y="44" width="224" height="26" rx="8" fill="#1d4ed8" />
+            <text x="366" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Valuation &amp; Reorder Rules</text>
+            <text x="266" y="88" fill="#1e3a8a" font-size="10" font-weight="700">Costing Methods:</text>
+            <text x="266" y="104" fill="#334155" font-size="9.5">&bull; FIFO (oldest cost sold first)</text>
+            <text x="266" y="119" fill="#334155" font-size="9.5">&bull; Weighted-Average (rolling avg)</text>
+            <text x="266" y="141" fill="#1e3a8a" font-size="10" font-weight="700">Stock &amp; Consumable Controls:</text>
+            <text x="266" y="157" fill="#334155" font-size="9.5">&bull; Low-stock reorder alerts</text>
+            <text x="266" y="172" fill="#334155" font-size="9.5">&bull; Stocktake / shelf-count variance</text>
+
+            <line x1="478" y1="118" x2="502" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="502,114 510,118 502,122" fill="#475569" />
+
+            <!-- Step 3: Consumption or Sale -->
+            <rect x="510" y="44" width="212" height="148" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+            <rect x="510" y="44" width="212" height="26" rx="8" fill="#0f766e" />
+            <text x="616" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Sale, Issue or Usage</text>
+            <text x="522" y="88" fill="#0f172a" font-size="10" font-weight="700">Business Outflows:</text>
+            <text x="522" y="104" fill="#475569" font-size="9.5">&bull; Customer order (entry.receivables)</text>
+            <text x="522" y="119" fill="#475569" font-size="9.5">&bull; Project materials (entry.projects)</text>
+            <text x="522" y="141" fill="#0f766e" font-size="10" font-weight="700">Household Usage:</text>
+            <text x="522" y="157" fill="#475569" font-size="9.5">&bull; Routine pantry/supply drawdowns</text>
+            <text x="522" y="172" fill="#475569" font-size="9.5">&bull; Or expense-on-buy for groceries</text>
+
+            <line x1="722" y1="118" x2="744" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="744,114 752,118 744,122" fill="#475569" />
+
+            <!-- Step 4: GL & Planning Sync -->
+            <rect x="752" y="44" width="152" height="148" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+            <text x="828" y="68" fill="#38bdf8" font-size="10.5" font-weight="800" text-anchor="middle">4. Ledger &amp; Cash</text>
+            <text x="764" y="92" fill="#ffffff" font-size="9.5" font-weight="700">&bull; erp.books (GL):</text>
+            <text x="772" y="106" fill="#cbd5e1" font-size="9">Asset &rarr; COGS / Exp.</text>
+            <text x="764" y="126" fill="#ffffff" font-size="9.5" font-weight="700">&bull; entry.payables:</text>
+            <text x="772" y="140" fill="#cbd5e1" font-size="9">Restock PO / bill</text>
+            <text x="764" y="160" fill="#ffffff" font-size="9.5" font-weight="700">&bull; entry.treasury:</text>
+            <text x="772" y="174" fill="#cbd5e1" font-size="9">Working-cap &amp; cash</text>
+
+            <!-- Bottom Guardrail Strip -->
+            <rect x="16" y="208" width="888" height="42" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+            <text x="460" y="233" fill="#1e3a8a" font-size="10.5" text-anchor="middle"><tspan font-weight="700">Practical Scope Rule:</tspan> Track inventory/consumables where unit cost, bulk shelf-life, or reorder tracking adds clarity &mdash; keep everyday items simple.</text>
+          </svg>
+        </div>
+
         <div class="module-sections">
+          <!-- 11A EXPANDED -->
           <div class="module-section">
-            <h4>Asset Now, Expense Later (COGS)</h4>
+            <h4>11A. Multi-Warehouse Stock States, Transfers &amp; Stocktakes</h4>
             <p>
-              When you buy $10,000 of stock to resell, it isn&rsquo;t an expense yet—it sits on your Balance Sheet as an <strong>Inventory Asset</strong>. Only when you sell a unit does its cost move to the Profit &amp; Loss statement as <strong>Cost of Goods Sold (COGS)</strong>.
+              When a business holds stock across multiple warehouses, retail branches, regional depots, or service vehicles, simply knowing one aggregate count isn&rsquo;t enough—you also need to know what is physically on the shelf, what is already promised to customers or jobs, how goods move between locations, and how physical counts reconcile against the ledger. In <code>entry.inventory</code>, stock states, replenishment rules, location transfers, and stocktake variances are tracked in exact integer units and cents so warehouse operations never drift out of sync with <code>erp.books</code>.
             </p>
-          </div>
-          <div class="module-section">
-            <h4>Key Capabilities</h4>
             <ul>
-              <li>Multi-warehouse stock quantities, reorder alerts, and physical stocktake adjustments.</li>
-              <li>Supports <strong>FIFO</strong> (First-In, First-Out) and <strong>Weighted-Average</strong> valuation, plus <strong>Landed Cost</strong> allocation (spreading sea freight and customs duties across imported items).</li>
+              <li><strong>Per-Location Stock States (On-Hand, Reserved &amp; Available-to-Promise):</strong> Tracks quantities independently at each warehouse, store, or vehicle location across three operational states:
+                <ul>
+                  <li><em>On-Hand Quantity:</em> Physical units currently sitting in that location (excluding damaged/quarantined stock where segregated).</li>
+                  <li><em>Reserved / Allocated Quantity:</em> Units committed to approved sales orders in <code>entry.receivables</code> or active jobs in <code>entry.projects</code>—preventing two teams from accidentally selling or issuing the same pallet twice.</li>
+                  <li><em>Available-to-Promise (ATP):</em> Computed per location as <code>On-Hand &minus; Reserved</code> (with optional visibility into scheduled inbound receipts), showing what can safely be sold or allocated right now.</li>
+                </ul>
+              </li>
+              <li><strong>Reorder Points &amp; Replenishment Proposals:</strong> Configures per-location minimum reorder points, safety stock buffers, and target order quantities—surfacing low-stock alerts and draft replenishment proposals that flow straight into purchase requisitions and Purchase Orders in <code>entry.payables</code>.</li>
+              <li><strong>Inter-Warehouse Transfers &amp; In-Transit Tracking:</strong> Moves stock from one location to another (such as from a central warehouse to a regional branch or technician van) as a dedicated stock transfer rather than a fake sale or expense:
+                <ul>
+                  <li><em>Dispatch &amp; In-Transit State:</em> Deducts available stock at the source location and places units into an <em>In-Transit</em> bucket while physically moving.</li>
+                  <li><em>Receipt Confirmation:</em> Confirms arrival at the destination location—handling full receipts, partial deliveries, or transit damage cleanly with full auditability.</li>
+                </ul>
+              </li>
+              <li><strong>Stocktakes, Cycle Counts &amp; Variance Reconciliation:</strong> Supports full annual stocktakes or rolling cycle counts without halting the whole business:
+                <ul>
+                  <li><em>Count vs. Book Comparison:</em> Compares blind or guided physical shelf counts against book stock quantities at the count timestamp, surfacing positive (found/surplus) or negative (shrinkage/breakage/misplacement) variances.</li>
+                  <li><em>Controlled Ledger Posting:</em> Approved variances post via idempotent outbox events to <code>erp.books</code> (updating the locked <em>Inventory</em> control account and variance/shrinkage accounts) while preserving count sheets and approvals in the <code>entry.core</code> audit trail.</li>
+                </ul>
+              </li>
             </ul>
+
+            <!-- SVG: Multi-Warehouse Stock States, Transfers & Stocktakes -->
+            <div class="diagram-box" role="img" aria-label="Multi-Warehouse Stock States, Reorder Replenishment, Inter-Warehouse Transfers, and Stocktake Variance Flow">
+              <svg viewBox="0 0 880 220" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="220" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">11A Mechanics: Stock States, Reorders, Transfers &amp; Stocktake Variances</text>
+
+                <!-- Left: Per-Location Stock States -->
+                <rect x="20" y="42" width="265" height="128" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5" />
+                <rect x="20" y="42" width="265" height="26" rx="8" fill="#1d4ed8" />
+                <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Per-Location Stock States</text>
+                <text x="32" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">On-Hand:</tspan> 100 units at Main WH</text>
+                <text x="32" y="104" fill="#b45309" font-size="10"><tspan font-weight="700">Reserved:</tspan> 25 units (AR orders / jobs)</text>
+                <text x="32" y="123" fill="#0f766e" font-size="10" font-weight="700">Available (ATP): 75 units free</text>
+                <text x="32" y="143" fill="#475569" font-size="9.5">Reorder @ 30 ATP &rarr; PO in payables</text>
+                <text x="32" y="159" fill="#1d4ed8" font-size="9" font-weight="700">Independent per warehouse/van</text>
+
+                <line x1="285" y1="106" x2="313" y2="106" stroke="#64748b" stroke-width="2" />
+                <polygon points="313,102 321,106 313,110" fill="#64748b" />
+
+                <!-- Middle: Inter-Warehouse Transfer -->
+                <rect x="321" y="42" width="256" height="128" rx="8" fill="#eff6ff" stroke="#0284c7" stroke-width="1.5" />
+                <rect x="321" y="42" width="256" height="26" rx="8" fill="#0284c7" />
+                <text x="449" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Location Transfer (In-Transit)</text>
+                <text x="333" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">Ship 20 units:</tspan> Main WH &rarr; Van #2</text>
+                <text x="333" y="104" fill="#0369a1" font-size="10"><tspan font-weight="700">In-Transit:</tspan> Tracked while moving</text>
+                <text x="333" y="123" fill="#334155" font-size="9.5">&bull; No fake revenue or expense created</text>
+                <text x="333" y="140" fill="#334155" font-size="9.5">&bull; Partial/damaged receipt supported</text>
+                <text x="333" y="159" fill="#0369a1" font-size="9" font-weight="700">Arrives &rarr; Van #2 On-Hand +20</text>
+
+                <line x1="577" y1="106" x2="605" y2="106" stroke="#64748b" stroke-width="2" />
+                <polygon points="605,102 613,106 605,110" fill="#64748b" />
+
+                <!-- Right: Stocktake & Variance -->
+                <rect x="613" y="42" width="247" height="128" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5" />
+                <rect x="613" y="42" width="247" height="26" rx="8" fill="#d97706" />
+                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Stocktake &amp; Variance Lock</text>
+                <text x="625" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">Cycle Count:</tspan> 73 counted vs. 75 book</text>
+                <text x="625" y="104" fill="#be123c" font-size="10" font-weight="700">Variance: &minus;2 units shrinkage</text>
+                <text x="625" y="123" fill="#78350f" font-size="9.5">&bull; Approved under entry.core rules</text>
+                <text x="625" y="140" fill="#78350f" font-size="9.5">&bull; Idempotent event &rarr; erp.books</text>
+                <text x="625" y="159" fill="#b45309" font-size="9" font-weight="700">GL Inventory stays reconciled</text>
+
+                <text x="440" y="193" fill="#475569" font-size="10" text-anchor="middle">Keeps multi-site availability accurate, tracks in-transit transfers cleanly, and reconciles shelf counts to the ledger.</text>
+              </svg>
+            </div>
           </div>
+
+          <div class="module-section">
+            <h4>11B. Landed Cost Allocation &amp; FIFO vs. Weighted-Average Costing</h4>
+            <p>
+              When a business buys $10,000 of stock to resell, that cash hasn&rsquo;t vanished—it sits on your Balance Sheet as an <strong>Inventory Asset</strong>. Only when units are sold (or issued to a job) does their cost move to the Profit &amp; Loss statement as <strong>Cost of Goods Sold (COGS)</strong>, matching the true cost of the goods against the revenue they generated. In <code>entry.inventory</code>, every receipt layer, landed-cost charge, and valuation calculation runs in exact integer cents (<code>*_cents</code>) and stays reconciled to the locked <em>Inventory</em> control account in <code>erp.books</code>.
+            </p>
+            <ul>
+              <li><strong>Landed Cost Allocation in Integer Cents:</strong> A supplier&rsquo;s invoice price is only part of what it costs to put stock on your shelf ready for sale:
+                <ul>
+                  <li><em>Included Charges:</em> Sea or air freight, cargo insurance, customs duties, port/terminal handling, customs broker fees, and local cartage bills (linked via <code>entry.payables</code>).</li>
+                  <li><em>Apportionment Bases:</em> Allocates landed-cost charges across received batches or SKUs by <em>unit count</em>, <em>weight</em>, <em>volume</em>, or <em>invoice value</em> in exact integer cents (with deterministic remainder handling) so unit costs and gross margins aren&rsquo;t distorted.</li>
+                  <li><em>Post-Receipt Adjustments:</em> If a freight or duty bill arrives days after the goods are received—or even after a few units have already sold—<code>entry.inventory</code> records the landed-cost adjustment cleanly without corrupting prior locked periods.</li>
+                </ul>
+              </li>
+              <li><strong>FIFO (First-In, First-Out) Costing:</strong>
+                <ul>
+                  <li><em>How It Works:</em> Depletes the oldest received cost layers first whenever stock is sold (<code>entry.receivables</code>) or issued to a job (<code>entry.projects</code>), moving forward through newer batches as older layers run out.</li>
+                  <li><em>When It Fits Best:</em> Matches physical shelf rotation for perishable or dated goods and leaves more recent purchase costs on the Balance Sheet during inflationary or rising-cost periods.</li>
+                </ul>
+              </li>
+              <li><strong>Weighted-Average Costing:</strong>
+                <ul>
+                  <li><em>How It Works:</em> Maintains a rolling average cost per unit across receipts (<code>Total Stock Value &divide; Total Units</code> in exact integer/scaled precision), issuing stock at the current weighted-average rate and recalculating when new stock or landed costs arrive.</li>
+                  <li><em>When It Fits Best:</em> Smooths unit-cost fluctuations across high-volume, fungible, or commodity items without tracking dozens of tiny receipt layers.</li>
+                </ul>
+              </li>
+              <li><strong>Control-Account Lock &amp; Ledger Sync (<code>erp.books</code>):</strong> Receipts, landed-cost allocations, sales/job issues, and returns dispatch idempotent events to <code>erp.books</code> so subledger stock valuation always reconciles to zero variance against the locked <em>Inventory</em> control account.</li>
+            </ul>
+
+            <!-- SVG: FIFO vs Weighted-Average COGS & Bulk Unit Economics -->
+            <div class="diagram-box" role="img" aria-label="Worked Comparison of FIFO vs Weighted-Average Stock Valuation and Household Bulk Pack Unit Cost">
+              <svg viewBox="0 0 920 245" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="920" height="245" rx="10" fill="#f8fafc" />
+
+                <!-- Left Panel: FIFO vs Weighted-Average -->
+                <rect x="16" y="16" width="452" height="213" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+                <text x="242" y="40" fill="#1e3a8a" font-size="12.5" font-weight="800" text-anchor="middle">Business Valuation: Batch 1 (10 @ $10) + Batch 2 (10 @ $14)</text>
+
+                <rect x="30" y="54" width="424" height="54" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+                <text x="42" y="73" fill="#1d4ed8" font-size="10.5" font-weight="700">1. FIFO (First-In, First-Out) &mdash; Sell 12 Units</text>
+                <text x="42" y="90" fill="#334155" font-size="9.5">COGS = (10 &times; $10) + (2 &times; $14) = $128.00 &bull; Ending Stock = 8 @ $14 ($112)</text>
+                <text x="42" y="103" fill="#475569" font-size="8.5">Mirrors physical shelf flow &amp; leaves recent unit cost on the Balance Sheet</text>
+
+                <rect x="30" y="116" width="424" height="54" rx="7" fill="#fffbeb" stroke="#fcd34d" stroke-width="1" />
+                <text x="42" y="135" fill="#b45309" font-size="10.5" font-weight="700">2. Weighted-Average Cost &mdash; Sell 12 Units</text>
+                <text x="42" y="152" fill="#334155" font-size="9.5">Avg Cost = ($100 + $140) &divide; 20 = $12.00/unit &bull; COGS = 12 &times; $12 = $144.00</text>
+                <text x="42" y="165" fill="#78350f" font-size="8.5">Smooths unit cost across blended receipts; Ending Stock = 8 &times; $12 ($96)</text>
+
+                <rect x="30" y="178" width="424" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" />
+                <text x="42" y="200" fill="#0f172a" font-size="9.5"><tspan font-weight="700">Landed Cost:</tspan> Adding $40 freight across 20 units lifts unit cost by +$2.00 before sale.</text>
+
+                <!-- Right Panel: Personal Bulk Unit Economics -->
+                <rect x="484" y="16" width="420" height="213" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+                <text x="694" y="40" fill="#0f766e" font-size="12.5" font-weight="800" text-anchor="middle">Personal Mode: Comparing Unit Cost vs. Shelf-Life Risk</text>
+
+                <rect x="498" y="54" width="392" height="50" rx="7" fill="#f0fdfa" stroke="#5eead4" stroke-width="1" />
+                <text x="510" y="73" fill="#0f766e" font-size="10" font-weight="700">1. Standard Pack vs. Bulk Pack</text>
+                <text x="510" y="90" fill="#334155" font-size="9.5">1 kg coffee @ $36 ($3.60/100g) vs. 3 kg bag @ $90 ($3.00/100g = &minus;16.7%)</text>
+
+                <rect x="498" y="112" width="392" height="50" rx="7" fill="#fffbeb" stroke="#fcd34d" stroke-width="1" />
+                <text x="510" y="131" fill="#b45309" font-size="10" font-weight="700">2. Par Level &amp; Reorder Trigger</text>
+                <text x="510" y="148" fill="#334155" font-size="9.5">Household uses ~150g/wk &rarr; reorder at 300g (2 wks buffer) so stock never runs out</text>
+
+                <rect x="498" y="170" width="392" height="46" rx="7" fill="#fef2f2" stroke="#fca5a5" stroke-width="1" />
+                <text x="510" y="189" fill="#991b1b" font-size="10" font-weight="700">3. Waste &amp; Cash Tie-Up Check</text>
+                <text x="510" y="205" fill="#334155" font-size="9.5">Buying 12 months of perishable supplies can waste cash if tastes or needs change.</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="module-section">
+            <h4>11C. Personal Book Mode: Consumable Watchlists, Reorders &amp; Expiry Dates</h4>
+            <p>
+              In <code>PERSONAL_BOOK</code> mode, households don&rsquo;t need warehouse bin barcodes, pick-pack waves, or corporate manufacturing runs—but families still spend steady money on recurring consumables (such as coffee beans, pantry staples, cleaning/laundry/dishwasher supplies, pet food, toiletries, or water/printer filters) where tracking stock levels, reorder buffers, and shelf life saves money and frustration.
+            </p>
+            <ul>
+              <li><strong>Selective Consumable Watchlist (No Grocery Busywork):</strong> Lets you track only the recurring household items where running out or letting stock sit forgotten actually matters—such as coffee beans, olive oil, laundry tabs, pet food, or replacement filters—while leaving routine everyday groceries or one-off treats to simple category/envelope budgets in <code>entry.planning</code>.</li>
+              <li><strong>Par Levels &amp; Reorder Buffers:</strong> Sets a practical minimum <em>par / reorder point</em> based on how fast your household uses an item and how quickly you restock (for example, if you use ~150g of coffee a week and want a 2-week buffer, reorder at 300g), flagging items before the cupboard goes empty.</li>
+              <li><strong>Expiry, Best-Before &amp; Batch Rotation Alerts:</strong> Tracks best-before or expiry dates (and batch/open dates) on perishable or shelf-sensitive staples so older stock gets used first and pantry/fridge items don&rsquo;t spoil unnoticed.</li>
+            </ul>
+
+            <!-- SVG: Personal Book Consumable Watchlist, Par Buffer & Expiry Cadence -->
+            <div class="diagram-box" role="img" aria-label="Personal Book Mode Consumable Watchlist Combining Selective Staples, Reorder Buffers, and Expiry Tracking">
+              <svg viewBox="0 0 880 205" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="205" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">11C Personal Mode: Keeping Recurring Staples Stocked &amp; Fresh Without Over-Tracking</text>
+
+                <!-- Left: Selective Watchlist -->
+                <rect x="20" y="42" width="265" height="118" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+                <rect x="20" y="42" width="265" height="26" rx="8" fill="#0f766e" />
+                <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Selective Watchlist</text>
+                <text x="32" y="85" fill="#0f766e" font-size="10" font-weight="700">Track (High-Repeat Staples):</text>
+                <text x="32" y="102" fill="#334155" font-size="9.5">Coffee, pantry staples, laundry/cleaning,</text>
+                <text x="32" y="115" fill="#334155" font-size="9.5">pet supplies &amp; replacement filters</text>
+                <text x="32" y="136" fill="#475569" font-size="10" font-weight="700">Skip (Everyday Spend):</text>
+                <text x="32" y="152" fill="#64748b" font-size="9">Routine groceries &rarr; entry.planning</text>
+
+                <line x1="285" y1="101" x2="313" y2="101" stroke="#64748b" stroke-width="2" />
+                <polygon points="313,97 321,101 313,105" fill="#64748b" />
+
+                <!-- Middle: Par & Reorder Point -->
+                <rect x="321" y="42" width="256" height="118" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+                <rect x="321" y="42" width="256" height="26" rx="8" fill="#1d4ed8" />
+                <text x="449" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Par Level &amp; Reorder Buffer</text>
+                <text x="333" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">Usage Rate:</tspan> ~150g / week</text>
+                <text x="333" y="104" fill="#1d4ed8" font-size="10" font-weight="700">Reorder Point: 300g (2-wk buffer)</text>
+                <text x="333" y="123" fill="#334155" font-size="9.5">&bull; Triggers restock reminder in time</text>
+                <text x="333" y="140" fill="#334155" font-size="9.5">&bull; Prevents last-minute emergency buys</text>
+                <text x="333" y="154" fill="#1e3a8a" font-size="9" font-weight="700">Feeds entry.payables / restock list</text>
+
+                <line x1="577" y1="101" x2="605" y2="101" stroke="#64748b" stroke-width="2" />
+                <polygon points="605,97 613,101 605,105" fill="#64748b" />
+
+                <!-- Right: Expiry & Shelf Rotation -->
+                <rect x="613" y="42" width="247" height="118" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5" />
+                <rect x="613" y="42" width="247" height="26" rx="8" fill="#d97706" />
+                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Expiry &amp; Shelf Rotation</text>
+                <text x="625" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">Best-Before / Expiry:</tspan> Tracked by lot</text>
+                <text x="625" y="104" fill="#b45309" font-size="10" font-weight="700">Use Older Stock First (FIFO habit)</text>
+                <text x="625" y="123" fill="#78350f" font-size="9.5">&bull; Warns before dates approach</text>
+                <text x="625" y="140" fill="#78350f" font-size="9.5">&bull; Cuts food &amp; supply waste</text>
+                <text x="625" y="154" fill="#b45309" font-size="9" font-weight="700">Records spoiled/discarded loss</text>
+
+                <text x="440" y="184" fill="#475569" font-size="10" text-anchor="middle">Lightweight household stock tracking: only watch staples where running low or letting dates expire costs you money.</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="module-section">
+            <h4>11D. Personal Book Mode: Bulk-Buy Unit Economics &amp; Ledger/Cash Sync</h4>
+            <p>
+              Supermarket specials, warehouse clubs, and multi-pack deals make bulk buying look like an automatic win—until you check the true unit price, how fast your household actually uses the item, and whether tying up cash helps or hurts your offset and budget goals. In <code>PERSONAL_BOOK</code> mode, <code>entry.inventory</code> gives households clear unit-cost math and clean ledger/cash synchronization without turning everyday shopping into a chore.
+            </p>
+            <ul>
+              <li><strong>Normalized Unit Cost Comparison:</strong> Converts pack prices into exact integer cents per common measure—such as cost per 100g, per kilogram, per litre, per wash/load, or per roll/unit—so you can compare a standard pack against a bulk pack or sale price on a true apples-to-apples basis.</li>
+              <li><strong>Bulk Savings vs. Shelf-Life &amp; Cash Tie-Up Trade-Offs:</strong> Weighs percentage unit savings against real household constraints:
+                <ul>
+                  <li><em>Spoilage &amp; Taste Risk:</em> A 20% discount on a huge container doesn&rsquo;t save money if half of it expires or your family tires of the item before finishing it.</li>
+                  <li><em>Cash &amp; Offset Trade-Off:</em> Pulling extra cash out of a high-interest mortgage offset account to buy months of slow-moving stock reduces your offset balance—so compare real savings against your loan rate and sinking-fund needs.</li>
+                </ul>
+              </li>
+              <li><strong>Two Simple Posting Modes (Expense-on-Buy vs. Consumable Drawdown):</strong>
+                <ul>
+                  <li><em>Expense-on-Buy (Default Simplicity):</em> Posts the purchase directly to household category spending in <code>erp.books</code> and <code>entry.planning</code> while still updating watched stock quantities and reorder reminders.</li>
+                  <li><em>Tracked Consumable Drawdowns:</em> Keeps bulk stock ring-fenced as a consumable balance and records usage drawdowns over time for high-value or slow-burn staples.</li>
+                </ul>
+              </li>
+              <li><strong>Payables, Cash &amp; Planning Sync:</strong> Connects restock bills, recurring supply orders, and card/bank payments seamlessly with <code>entry.payables</code>, <code>entry.treasury</code>, and <code>entry.planning</code> so watched consumables never create phantom cash or surprise budget overruns.</li>
+            </ul>
+
+            <!-- SVG: Bulk Unit Math, Spoilage/Offset Trade-Off & Ledger/Cash Sync -->
+            <div class="diagram-box" role="img" aria-label="Personal Book Mode Bulk-Buy Unit Cost Comparison, Cash and Shelf-Life Trade-Offs, and Ledger Sync">
+              <svg viewBox="0 0 880 215" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="215" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">11D Personal Mode: True Bulk Value &amp; Clean Sync With Books, Cash &amp; Budgets</text>
+
+                <!-- Left: Unit Cost Math -->
+                <rect x="20" y="42" width="265" height="124" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+                <rect x="20" y="42" width="265" height="26" rx="8" fill="#0f766e" />
+                <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Normalized Unit Math</text>
+                <text x="32" y="85" fill="#0f172a" font-size="10"><tspan font-weight="700">Standard:</tspan> 1 kg @ $36 = $3.60 / 100g</text>
+                <text x="32" y="104" fill="#0f766e" font-size="10" font-weight="700">Bulk Pack: 3 kg @ $90 = $3.00 / 100g</text>
+                <text x="32" y="123" fill="#334155" font-size="9.5">&bull; Real unit saving: &minus;$0.60/100g (&minus;16.7%)</text>
+                <text x="32" y="140" fill="#334155" font-size="9.5">&bull; Check usage rate vs. best-before date</text>
+                <text x="32" y="156" fill="#0f766e" font-size="9" font-weight="700">Exact integer-cent unit comparison</text>
+
+                <line x1="285" y1="104" x2="313" y2="104" stroke="#64748b" stroke-width="2" />
+                <polygon points="313,100 321,104 313,108" fill="#64748b" />
+
+                <!-- Middle: Spoilage & Cash Trade-Off -->
+                <rect x="321" y="42" width="256" height="124" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5" />
+                <rect x="321" y="42" width="256" height="26" rx="8" fill="#d97706" />
+                <text x="449" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Waste &amp; Cash Check</text>
+                <text x="333" y="85" fill="#78350f" font-size="9.5">&bull; Will it be used before expiry/stale date?</text>
+                <text x="333" y="103" fill="#78350f" font-size="9.5">&bull; Does bulk buy tie up cash needed soon?</text>
+                <text x="333" y="121" fill="#78350f" font-size="9.5">&bull; Compare savings vs. offset/loan rate</text>
+                <rect x="333" y="132" width="232" height="24" rx="5" fill="#ffffff" stroke="#fcd34d" stroke-width="1" />
+                <text x="449" y="148" fill="#b45309" font-size="9.5" font-weight="700" text-anchor="middle">Smart bulk = lower unit cost + zero waste</text>
+
+                <line x1="577" y1="104" x2="605" y2="104" stroke="#64748b" stroke-width="2" />
+                <polygon points="605,100 613,104 605,108" fill="#64748b" />
+
+                <!-- Right: Ledger & Cash Sync -->
+                <rect x="613" y="42" width="247" height="124" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+                <rect x="613" y="42" width="247" height="26" rx="8" fill="#1d4ed8" />
+                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Ledger &amp; Cash Sync</text>
+                <text x="625" y="85" fill="#1e3a8a" font-size="9.5" font-weight="700">&bull; Expense-on-buy or drawdown mode</text>
+                <text x="625" y="103" fill="#334155" font-size="9.5">&bull; Posts cleanly to erp.books (GL)</text>
+                <text x="625" y="121" fill="#334155" font-size="9.5">&bull; Tracks envelope in entry.planning</text>
+                <text x="625" y="139" fill="#334155" font-size="9.5">&bull; Matches bills/cash in AP &amp; treasury</text>
+                <text x="625" y="156" fill="#1e3a8a" font-size="9" font-weight="700">Zero duplicate or unlogged cash</text>
+
+                <text x="440" y="191" fill="#475569" font-size="10" text-anchor="middle">Keeps household bulk-buying honest on unit price while keeping erp.books, entry.planning, entry.payables, and entry.treasury aligned.</text>
+              </svg>
+            </div>
+          </div></div>
+
+        <div class="callout teal" style="margin-top:1.1rem; margin-bottom:0;">
+          <strong>Beginner Takeaway for 11A&ndash;11D:</strong>
+          Think of <code>entry.inventory</code> as <em>your stock and consumables tracker</em>: <code>11A</code> and <code>11B</code> handle multi-warehouse stock states, integer-cent landed cost, FIFO/weighted-average costing, and COGS for businesses, while <code>11C</code> and <code>11D</code> give personal books selective consumable reorder/expiry tracking, bulk-buy unit math, and clean ledger/cash integration.
         </div>
       </div>
 
       <div id="mod-12" class="module-card">
         <div class="module-top">
-          <h4 class="module-title">12. Projects &amp; Job Costing</h4>
+          <h4 class="module-title">12. Projects, Jobs &amp; Personal Initiatives &mdash; Deep Dive</h4>
           <div class="module-meta">
             <code class="pkg">entry.projects</code>
-            <span class="profile-badge profile-biz">Business</span>
+            <span class="profile-badge profile-both">Business &amp; Personal</span>
           </div>
         </div>
-        <p><strong>What it is in plain English:</strong> Answers the question: <em>&ldquo;Did we actually make money on Client X&rsquo;s project?&rdquo;</em></p>
-        <div class="module-sections">
-          <div class="module-section">
-            <h4>Real-World Job</h4>
-            <ul>
-              <li>Ideal for agencies, construction, consulting, and engineering firms.</li>
-              <li>Captures employee hours, contractor bills, and materials against a specific job budget.</li>
-            </ul>
-          </div>
-          <div class="module-section">
-            <h4>WIP &amp; Milestone Billing</h4>
-            <ul>
-              <li>Tracks <strong>Work-in-Progress (WIP)</strong>—unbilled effort already performed—and triggers milestone invoices in <code>entry.receivables</code>.</li>
-              <li>Compares quoted budget vs. actual labor and material costs to reveal true project profit margins.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
+        <p>
+          <strong>What it is in plain English:</strong> Some spending doesn&rsquo;t fit cleanly into &ldquo;monthly groceries&rdquo; or &ldquo;routine overhead&rdquo; because it belongs to a bounded effort with a clear goal and budget—like a client fit-out or software build in business, or a home renovation, landscaping upgrade, or family trip in a personal book. <code>entry.projects</code> is your <em>job-costing and bounded-initiative tracker</em>: in business books it tracks budgets, labor/material/expense costs, Work-in-Progress (WIP), and milestone billing across <code>erp.books</code>, <code>entry.payroll</code>, <code>entry.payables</code>, and <code>entry.receivables</code>, while in <code>PERSONAL_BOOK</code> mode it lets households budget and track capped personal projects (such as a bathroom/kitchen reno, backyard/deck build, or holiday) against dedicated sinking funds and cash flow.
+        </p>
 
-    <!-- WAVE 5 -->
-    <div id="wave-5" class="wave-group">
-      <div class="wave-header">
-        <span class="wave-pill w5">Wave 5</span>
-        <h3>Wealth, Consolidation &amp; Strategic Intelligence</h3>
+        <!-- SVG 1: Business Job Costing & WIP vs Personal Initiative Tracking -->
+        <div class="diagram-box" role="img" aria-label="Projects and Job Costing Pipeline Across Business WIP and Milestone Billing and Personal Household Initiatives">
+          <svg viewBox="0 0 920 265" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+            <rect x="0" y="0" width="920" height="265" rx="10" fill="#f8fafc" />
+            <text x="460" y="24" fill="#0f172a" font-size="13.5" font-weight="800" text-anchor="middle">Bounded Effort Tracking: Business Job Costing &amp; WIP vs. Personal Projects &amp; Renovations</text>
+
+            <!-- Step 1: Scope & Budget Cap -->
+            <rect x="16" y="44" width="206" height="148" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5" />
+            <rect x="16" y="44" width="206" height="26" rx="8" fill="#c2410c" />
+            <text x="119" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Project Budget &amp; Scope</text>
+            <text x="28" y="88" fill="#0f172a" font-size="10" font-weight="700">Business Job:</text>
+            <text x="28" y="103" fill="#475569" font-size="9.5">&bull; Client quote, phases &amp; margin target</text>
+            <text x="28" y="118" fill="#475569" font-size="9.5">&bull; Labor, stock &amp; contractor caps</text>
+            <text x="28" y="140" fill="#0f766e" font-size="10" font-weight="700">Personal Initiative:</text>
+            <text x="28" y="155" fill="#475569" font-size="9.5">&bull; Home reno, landscaping, trip</text>
+            <text x="28" y="170" fill="#475569" font-size="9.5">&bull; Total cap + contingency buffer</text>
+
+            <line x1="222" y1="118" x2="246" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="246,114 254,118 246,122" fill="#475569" />
+
+            <!-- Step 2: Cost & Time Capture -->
+            <rect x="254" y="44" width="224" height="148" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+            <rect x="254" y="44" width="224" height="26" rx="8" fill="#1d4ed8" />
+            <text x="366" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Actual Costs &amp; Commitments</text>
+            <text x="266" y="88" fill="#1e3a8a" font-size="10" font-weight="700">Tagged to Project ID:</text>
+            <text x="266" y="104" fill="#334155" font-size="9.5">&bull; Staff hours (entry.payroll)</text>
+            <text x="266" y="119" fill="#334155" font-size="9.5">&bull; Trade/supplier bills &amp; POs (AP)</text>
+            <text x="266" y="134" fill="#334155" font-size="9.5">&bull; Stock/consumables (inventory)</text>
+            <text x="266" y="156" fill="#1d4ed8" font-size="9.5" font-weight="700">Live Budget vs. Actual + POs</text>
+            <text x="266" y="171" fill="#475569" font-size="9.5">Flags overrun risk before cash exits</text>
+
+            <line x1="478" y1="118" x2="502" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="502,114 510,118 502,122" fill="#475569" />
+
+            <!-- Step 3: WIP / Milestones / Capitalize -->
+            <rect x="510" y="44" width="212" height="148" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+            <rect x="510" y="44" width="212" height="26" rx="8" fill="#0f766e" />
+            <text x="616" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. WIP, Billing &amp; Handover</text>
+            <text x="522" y="88" fill="#0f172a" font-size="10" font-weight="700">Business:</text>
+            <text x="522" y="104" fill="#475569" font-size="9.5">&bull; Unbilled WIP &rarr; AR milestones</text>
+            <text x="522" y="119" fill="#475569" font-size="9.5">&bull; Final job gross profit check</text>
+            <text x="522" y="141" fill="#0f766e" font-size="10" font-weight="700">Personal:</text>
+            <text x="522" y="157" fill="#475569" font-size="9.5">&bull; Structural upgrades &rarr; assets</text>
+            <text x="522" y="172" fill="#475569" font-size="9.5">&bull; Draws sinking fund (treasury)</text>
+
+            <line x1="722" y1="118" x2="744" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="744,114 752,118 744,122" fill="#475569" />
+
+            <!-- Step 4: GL & BI Roll-Up -->
+            <rect x="752" y="44" width="152" height="148" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+            <text x="828" y="68" fill="#38bdf8" font-size="10.5" font-weight="800" text-anchor="middle">4. Ledger &amp; BI</text>
+            <text x="764" y="92" fill="#ffffff" font-size="9.5" font-weight="700">&bull; erp.books (GL):</text>
+            <text x="772" y="106" fill="#cbd5e1" font-size="9">WIP, P&amp;L &amp; Assets</text>
+            <text x="764" y="126" fill="#ffffff" font-size="9.5" font-weight="700">&bull; entry.receivables:</text>
+            <text x="772" y="140" fill="#cbd5e1" font-size="9">Progress invoices</text>
+            <text x="764" y="160" fill="#ffffff" font-size="9.5" font-weight="700">&bull; entry.planning:</text>
+            <text x="772" y="174" fill="#cbd5e1" font-size="9">Margin &amp; variance</text>
+
+            <!-- Bottom Guardrail Strip -->
+            <rect x="16" y="208" width="888" height="42" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+            <text x="460" y="233" fill="#1e3a8a" font-size="10.5" text-anchor="middle"><tspan font-weight="700">Scope Separation:</tspan> Keeps multi-week/multi-month project costs visible as a dedicated initiative rather than mixing them into routine monthly spend.</text>
+          </svg>
+        </div>
+
+        <div class="module-sections">
+          <!-- 12A EXPANDED -->
+          <div class="module-section">
+            <h4>12A. Business Job Costing, WIP &amp; Milestone Billing</h4>
+            <p>
+              For agencies, trades, builders, consulting practices, and custom manufacturers, overall monthly profit can hide whether a specific job went over budget. <code>entry.projects</code> groups every cost and billing milestone under a single project/job ID.
+            </p>
+            <ul>
+              <li><strong>Job Budgets &amp; Cost Tracking:</strong> Sets budget caps across labor (from <code>entry.payroll</code>), materials/stock (from <code>entry.inventory</code>), and subcontractor bills/POs (from <code>entry.payables</code>), comparing actual + committed spend against budget in real time.</li>
+              <li><strong>Work-in-Progress (WIP) &amp; Milestone Billing:</strong> Tracks unbilled costs incurred to date as <strong>Work-in-Progress (WIP)</strong> on the Balance Sheet in <code>erp.books</code>, triggers progress or milestone invoices in <code>entry.receivables</code>, and relieves WIP cleanly as revenue is recognized so true job margins stay clear.</li>
+            </ul>
+          </div>
+
+          <!-- 12B EXPANDED -->
+          <div class="module-section">
+            <h4>12B. Personal Book Mode: Home Renovations, Upgrades &amp; Bounded Projects</h4>
+            <p>
+              In <code>PERSONAL_BOOK</code> mode, households regularly run bounded projects—such as a bathroom or kitchen renovation, decking/landscaping, solar/battery installation, or a major family trip—where costs span weeks or months and mix everyday expenses with long-term home improvements.
+            </p>
+            <ul>
+              <li><strong>Capped Project Budgets &amp; Sinking-Fund Links:</strong> Lets you set a total target budget (plus contingency allowance) for a personal project, track quotes, trades, and supply purchases against that cap, and link it to a dedicated sinking fund in <code>entry.treasury</code> so you know whether the project is tracking on budget.</li>
+              <li><strong>Capital Upgrade vs. Running Spend Clarity:</strong> Helps separate capital home/property improvements (which can link to <code>entry.assets</code> and cost-base records for <code>entry.tax</code>) from non-capital travel or one-off household project expenses so your regular monthly household budget isn&rsquo;t distorted.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout teal" style="margin-top:1.1rem; margin-bottom:0;">
+          <strong>Beginner Takeaway for 12A&ndash;12B:</strong>
+          Think of <code>entry.projects</code> as <em>your container for bounded efforts with a budget and a finish line</em>: <code>12A</code> tracks client jobs, WIP, milestone billing, and job margins for businesses, while <code>12B</code> helps households budget and track personal projects like renovations, upgrades, and trips without cluttering everyday spending.
+        </div>
       </div>
 
       <div id="mod-13" class="module-card">
