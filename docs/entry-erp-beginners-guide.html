@@ -80,41 +80,95 @@
       color: #cbd5e1;
     }
 
-    nav.toc {
+    nav.sticky-sections {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 50;
-      padding: 0.75rem 1.5rem;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+      padding: 0.6rem 1.5rem;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
     }
 
-    nav.toc .container {
+    nav.sticky-sections .container {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.6rem 1.25rem;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 0.35rem 0.65rem;
       align-items: center;
-      font-size: 0.9rem;
+      font-size: 0.86rem;
+      scrollbar-width: thin;
     }
 
-    nav.toc strong {
-      color: var(--primary);
-      margin-right: 0.25rem;
-    }
-
-    nav.toc a {
+    nav.sticky-sections a {
       color: var(--text-muted);
       text-decoration: none;
-      font-weight: 500;
-      padding: 0.2rem 0.4rem;
+      font-weight: 600;
+      padding: 0.25rem 0.5rem;
       border-radius: 5px;
+      white-space: nowrap;
       transition: background 0.15s, color 0.15s;
     }
 
-    nav.toc a:hover {
+    nav.sticky-sections a:hover {
       background: var(--primary-light);
       color: var(--primary);
+    }
+
+    nav.sticky-sections a.toc-home-link {
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 0.22rem 0.55rem;
+    }
+
+    nav.sticky-sections a.toc-home-link:hover {
+      background: #1e40af;
+      color: #ffffff;
+    }
+
+    .toc-card {
+      padding: 1.5rem 1.75rem;
+    }
+
+    ul.toc-tree {
+      margin: 0;
+      padding-left: 1.35rem;
+      font-size: 0.96rem;
+    }
+
+    ul.toc-tree > li {
+      margin-bottom: 0.75rem;
+    }
+
+    ul.toc-tree > li:last-child {
+      margin-bottom: 0;
+    }
+
+    ul.toc-tree ul {
+      margin: 0.3rem 0 0.45rem;
+      padding-left: 1.3rem;
+      font-size: 0.91rem;
+      color: var(--text-muted);
+    }
+
+    ul.toc-tree li > ul:last-child {
+      margin-bottom: 0;
+    }
+
+    ul.toc-tree li li {
+      margin-bottom: 0.25rem;
+    }
+
+    ul.toc-tree a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+
+    ul.toc-tree a:hover {
+      text-decoration: underline;
     }
 
     main {
@@ -402,7 +456,7 @@
       body {
         background: #ffffff;
       }
-      nav.toc {
+      nav.sticky-sections {
         display: none;
       }
       h2, h3, h4 {
@@ -438,20 +492,101 @@
   </div>
 </header>
 
-<nav class="toc" aria-label="Guide Navigation">
+<nav class="sticky-sections" aria-label="Top-Level Sections Bar">
   <div class="container">
-    <strong>Jump to:</strong>
-    <a href="#sec-erp-basics">1. What is an ERP?</a>
+    <a href="#sec-toc" class="toc-home-link">TOC</a>
+    <a href="#sec-erp-basics">1. What Is an ERP?</a>
     <a href="#sec-business-basics">2. Business &amp; Accounting 101</a>
-    <a href="#sec-architecture">3. How Entry.ERP Works</a>
+    <a href="#sec-architecture">3. How Entry.ERP Is Architected</a>
     <a href="#sec-modules">4. All 14 Modules Explained</a>
     <a href="#sec-flows">5. Day-in-the-Life Flows</a>
-    <a href="#sec-waves">6. Why Waves 1&ndash;5?</a>
-    <a href="#sec-glossary">7. Jargon Buster</a>
+    <a href="#sec-waves">6. Why Build in Waves 1&ndash;5?</a>
+    <a href="#sec-glossary">7. Quick Jargon Buster</a>
   </div>
 </nav>
 
 <main class="container">
+  <!-- DETAILED BULLETED TABLE OF CONTENTS -->
+  <section id="sec-toc" class="toc-section" aria-label="Detailed Table of Contents">
+    <h2 class="section-title">Table of Contents</h2>
+    <p class="section-lead">
+      A detailed guide map covering every section, wave, module, and deep-dive subtopic in <strong>Entry.ERP</strong>. Use the sticky bar above anytime to jump back to any top-level section.
+    </p>
+
+    <div class="card toc-card">
+      <ul class="toc-tree">
+        <li><a href="#sec-erp-basics"><strong>1. What Is an ERP (and Why Not Just Use Spreadsheets)?</strong></a>
+          <ul>
+            <li>The Problem Without an ERP vs. How Entry.ERP Solves It &amp; Dual-Profile Architecture</li>
+          </ul>
+        </li>
+        <li><a href="#sec-business-basics"><strong>2. Business &amp; Accounting 101 (In 5 Minutes)</strong></a>
+          <ul>
+            <li>Five Buckets of Money (Chart of Accounts), Double-Entry Bookkeeping, GL vs. Subledgers, Cash vs. Accrual, SoD, and Integer Cents / Outboxes</li>
+          </ul>
+        </li>
+        <li><a href="#sec-architecture"><strong>3. How Entry.ERP Is Architected</strong></a>
+          <ul>
+            <li>Hub-and-Spoke Subledger Architecture, Idempotent Outbox Events, and Control-Account Locks</li>
+          </ul>
+        </li>
+        <li><a href="#sec-modules"><strong>4. All 14 Modules Explained (Plain-English Walkthrough)</strong></a>
+          <ul>
+            <li><a href="#wave-1"><strong>Wave 1: The Financial Spine (Foundation) &mdash; Deep Dive</strong></a>
+              <ul>
+                <li><a href="#mod-1">1. Platform &amp; Governance (<code>entry.core</code>)</a> &mdash; Multi-Book Tenancy &amp; Governance Profiles, Universal Party Master, FX &amp; Tamper-Evident Audit Vault, Discovery &amp; Baseline Calibration Wizard</li>
+                <li><a href="#mod-2">2. General Ledger (<code>erp.books</code>)</a> &mdash; Chart of Accounts &amp; Control-Account Enforcement, Posting Rules Engine (<code>books-api 1.2</code>) &amp; Idempotency, Immutability / Linked Reversals / Period Locks, Four Core Financial Statements</li>
+              </ul>
+            </li>
+            <li><a href="#wave-2"><strong>Wave 2: Cash, Debt &amp; Lease Subledgers (Core Capital &amp; Liquidity)</strong></a>
+              <ul>
+                <li><a href="#mod-3">3. Treasury &amp; Cash (<code>entry.treasury</code>)</a> &mdash; Bank Account Masters &amp; Multi-Format Feeds (<code>CSV</code>, <code>OFX</code>, <code>MT940</code>, <code>camt.053</code>), Ledger vs. Cleared vs. Float &amp; Reconciliation, Payment Queues / ZBA / Pooling, Multi-Horizon Cash Forecasting &amp; Counterparty Limits, Personal Mode Sinking Funds &amp; Runway</li>
+                <li><a href="#mod-4">4. Loans &amp; Debt (<code>entry.loan</code>)</a> &mdash; Debt Facility Register &amp; Basis-Point Rates, Micro-Cent Daily Interest &amp; 100% Offset vs. Redraw, Bank Interest Audits &amp; Repayment Splits, Corporate EIR / Covenants / PPSR / Maturity Walls, Personal Mode Avalanche vs. Snowball</li>
+                <li><a href="#mod-5">5. Leases &amp; Right-of-Use (ROU) (<code>entry.lease</code>)</a> &mdash; Lease Contract Register &amp; Finance vs. Operating / Expedients, AASB 16 / IFRS 16 / ASC 842 ROU &amp; Liability Schedules, Rent Escalations / Modifications / Remeasurements / Make-Good, PPSR / UCC-1 &amp; Asset Links, Australian Novated Leases (<code>NOVATED_PACKAGING</code>) &amp; Personal Mode</li>
+              </ul>
+            </li>
+            <li><a href="#wave-3"><strong>Wave 3: Commercial Operations &amp; Tax Compliance</strong></a>
+              <ul>
+                <li><a href="#mod-6">6. Payables &amp; Procurement (P2P) (<code>entry.payables</code>)</a> &mdash; Requisitions, POs &amp; Pre-Spend Approval, Goods Receipts, OCR &amp; 3-Way Matching, Supplier Credit Notes, Dispute Holds &amp; Statement Tie-Out, AP Aging, Terms, Early Discounts &amp; Treasury Handoff, Personal Mode Household Bills &amp; Renewals</li>
+                <li><a href="#mod-7">7. Receivables &amp; Billing (O2C) (<code>entry.receivables</code>)</a> &mdash; Customer Master, Credit Limits &amp; Pre-Shipment Credit Control, Quotes, Sales Orders &amp; Multi-Pattern Tax Invoicing, Cash Application &amp; Unapplied Deposits, AR Aging, Automated Dunning, Statements &amp; Doubtful Debts, Cross-Module Sync</li>
+                <li><a href="#mod-8">8. Fixed Assets (<code>entry.assets</code>)</a> &mdash; Tangible &amp; Intangible Asset Register &amp; Capitalization Thresholds, Depreciation &amp; Amortization (Dual Accounting vs. Tax Books), Disposals, Trade-Ins, Write-Offs &amp; Revaluations, Collateral Links, PPSR/UCC-1, Maintenance &amp; Insurance, Personal Mode Household Vault</li>
+                <li><a href="#mod-9">9. Tax &amp; Compliance (<code>entry.tax</code>)</a> &mdash; Indirect Taxes (GST / VAT / Sales Tax &amp; BAS/IAS), Income Tax Splits, FBT, CGT Parcels &amp; Accountant Review Packs</li>
+              </ul>
+            </li>
+            <li><a href="#wave-4"><strong>Wave 4: People, Stock &amp; Project Execution</strong></a>
+              <ul>
+                <li><a href="#mod-10">10. Payroll &amp; People (<code>entry.payroll</code>)</a> &mdash; Gross-to-Net Engine, Leave &amp; Superannuation Accruals, Statutory Reporting (STP Phase 2) &amp; Treasury Handoff</li>
+                <li><a href="#mod-11">11. Inventory &amp; Supply Chain (<code>entry.inventory</code>)</a> &mdash; Multi-Warehouse Stock, FIFO &amp; Weighted-Average Valuation, Landed Cost &amp; COGS</li>
+                <li><a href="#mod-12">12. Projects &amp; Job Costing (<code>entry.projects</code>)</a> &mdash; Job Budgets, Labor/Material/Expense Costing, Work-in-Progress (WIP) &amp; Milestone Billing</li>
+              </ul>
+            </li>
+            <li><a href="#wave-5"><strong>Wave 5: Wealth, Consolidation &amp; Strategic Intelligence</strong></a>
+              <ul>
+                <li><a href="#mod-13">13. Investments &amp; Net Worth (<code>entry.investments</code>)</a> &mdash; Share/ETF Cost-Base Lots, Dividends/Franking/DRP, Property Valuations &amp; Net Worth Roll-Up</li>
+                <li><a href="#mod-14">14. Planning, Budgets &amp; Business Intelligence (BI) (<code>entry.planning</code>)</a> &mdash; Multi-Year Budgets, Household Envelopes, Variance Analysis &amp; Executive KPIs (DSCR, Cash Runway, CCC)</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+        <li><a href="#sec-flows"><strong>5. How the Modules Talk to Each Other (3 End-to-End Flows)</strong></a>
+          <ul>
+            <li>Selling Stock on Credit, Running Fortnightly Payroll, and Household Mortgage &amp; Offset</li>
+          </ul>
+        </li>
+        <li><a href="#sec-waves"><strong>6. Why Build in Waves 1&ndash;5? (Dependency Logic)</strong></a>
+          <ul>
+            <li>Accounting and Data Dependencies Across Waves 1 Through 5</li>
+          </ul>
+        </li>
+        <li><a href="#sec-glossary"><strong>7. Quick Jargon Buster</strong></a>
+          <ul>
+            <li>Pocket Reference for ABA/OFX/MT940/camt.053, AASB 16/IFRS 16/ASC 842, BAS/IAS, Control Accounts, EIR, FBT/ECM, Idempotency, PPSR/UCC-1, STP &amp; Outboxes</li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </section>
+
 
   <!-- SECTION 1: WHAT IS AN ERP? -->
   <section id="sec-erp-basics">
@@ -701,7 +836,7 @@
     </p>
 
     <!-- WAVE 1 -->
-    <div class="wave-group">
+    <div id="wave-1" class="wave-group">
       <div class="wave-header">
         <span class="wave-pill w1">Wave 1</span>
         <h3>The Financial Spine (Foundation) &mdash; Deep Dive</h3>
@@ -776,7 +911,7 @@
       </div>
 
       <!-- MODULE 1: entry.core (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-1" class="module-card">
         <div class="module-top">
           <h4 class="module-title">1. Platform &amp; Governance &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -997,7 +1132,7 @@
       </div>
 
       <!-- MODULE 2: erp.books (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-2" class="module-card">
         <div class="module-top">
           <h4 class="module-title">2. General Ledger &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -1232,14 +1367,14 @@
     </div>
 
     <!-- WAVE 2 -->
-    <div class="wave-group">
+    <div id="wave-2" class="wave-group">
       <div class="wave-header">
         <span class="wave-pill w2">Wave 2</span>
         <h3>Cash, Debt &amp; Lease Subledgers (Core Capital &amp; Liquidity)</h3>
       </div>
 
       <!-- MODULE 3: entry.treasury (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-3" class="module-card">
         <div class="module-top">
           <h4 class="module-title">3. Treasury &amp; Cash &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -1534,7 +1669,7 @@
       </div>
 
       <!-- MODULE 4: entry.loan (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-4" class="module-card">
         <div class="module-top">
           <h4 class="module-title">4. Loans &amp; Debt &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -1797,7 +1932,7 @@
       </div>
 
       <!-- MODULE 5: entry.lease (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-5" class="module-card">
         <div class="module-top">
           <h4 class="module-title">5. Leases &amp; Right-of-Use (ROU) &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -2108,14 +2243,14 @@
     </div>
 
     <!-- WAVE 3 -->
-    <div class="wave-group">
+    <div id="wave-3" class="wave-group">
       <div class="wave-header">
         <span class="wave-pill w3">Wave 3</span>
         <h3>Commercial Operations &amp; Tax Compliance</h3>
       </div>
 
       <!-- MODULE 6: entry.payables (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-6" class="module-card">
         <div class="module-top">
           <h4 class="module-title">6. Payables &amp; Procurement (Procure-to-Pay / P2P) &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -2398,7 +2533,7 @@
       </div>
 
       <!-- MODULE 7: entry.receivables (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-7" class="module-card">
         <div class="module-top">
           <h4 class="module-title">7. Receivables &amp; Billing (Order-to-Cash / O2C) &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -2704,7 +2839,7 @@
       </div>
 
       <!-- MODULE 8: entry.assets (DEEP DIVE) -->
-      <div class="module-card">
+      <div id="mod-8" class="module-card">
         <div class="module-top">
           <h4 class="module-title">8. Fixed Assets &mdash; Deep Dive</h4>
           <div class="module-meta">
@@ -2980,7 +3115,7 @@
         </div>
       </div>
 
-      <div class="module-card">
+      <div id="mod-9" class="module-card">
         <div class="module-top">
           <h4 class="module-title">9. Tax &amp; Compliance</h4>
           <div class="module-meta">
@@ -3008,13 +3143,13 @@
     </div>
 
     <!-- WAVE 4 -->
-    <div class="wave-group">
+    <div id="wave-4" class="wave-group">
       <div class="wave-header">
         <span class="wave-pill w4">Wave 4</span>
         <h3>People, Stock &amp; Project Execution</h3>
       </div>
 
-      <div class="module-card">
+      <div id="mod-10" class="module-card">
         <div class="module-top">
           <h4 class="module-title">10. Payroll &amp; People</h4>
           <div class="module-meta">
@@ -3042,7 +3177,7 @@
         </div>
       </div>
 
-      <div class="module-card">
+      <div id="mod-11" class="module-card">
         <div class="module-top">
           <h4 class="module-title">11. Inventory &amp; Supply Chain</h4>
           <div class="module-meta">
@@ -3068,7 +3203,7 @@
         </div>
       </div>
 
-      <div class="module-card">
+      <div id="mod-12" class="module-card">
         <div class="module-top">
           <h4 class="module-title">12. Projects &amp; Job Costing</h4>
           <div class="module-meta">
@@ -3097,13 +3232,13 @@
     </div>
 
     <!-- WAVE 5 -->
-    <div class="wave-group">
+    <div id="wave-5" class="wave-group">
       <div class="wave-header">
         <span class="wave-pill w5">Wave 5</span>
         <h3>Wealth, Consolidation &amp; Strategic Intelligence</h3>
       </div>
 
-      <div class="module-card">
+      <div id="mod-13" class="module-card">
         <div class="module-top">
           <h4 class="module-title">13. Investments &amp; Net Worth</h4>
           <div class="module-meta">
@@ -3129,7 +3264,7 @@
         </div>
       </div>
 
-      <div class="module-card">
+      <div id="mod-14" class="module-card">
         <div class="module-top">
           <h4 class="module-title">14. Planning, Budgets &amp; Business Intelligence (BI)</h4>
           <div class="module-meta">
