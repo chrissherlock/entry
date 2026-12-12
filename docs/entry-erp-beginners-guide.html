@@ -3774,58 +3774,63 @@
           <div class="module-section">
             <h4>9D. Capital Gains Tax (CGT) Cost-Base Parcels &amp; Accountant Review Packs</h4>
             <p>
-              Disposing of investments or long-term assets—selling ETFs or shares, winding down a holding, or selling a business/investment asset—requires accurate <strong>Capital Gains Tax (CGT)</strong> cost-base math and organized supporting evidence. <code>entry.tax</code> brings the pieces together for tax time and accountant sign-off:
+              Disposing of investments or long-term assets—selling ETFs or shares, winding down a holding, or selling a business/investment asset—requires accurate <strong>Capital Gains Tax (CGT)</strong> cost-base math and organized supporting evidence. In a tax audit, auditors don&rsquo;t just look at a summary figure on a return; they trace every claim from the <em>reported tax figure</em> down through the <em>supporting schedule and ledger journal</em> to the <em>original source document and who approved it</em>.
             </p>
             <ul>
               <li><strong>Cost-Base Parcels &amp; Holding Periods:</strong> Partners with <code>entry.investments</code> and <code>entry.assets</code> to track individual purchase parcels—recording acquisition dates, purchase prices, incidental costs (such as brokerage, legal, or stamp duty), and holding duration (such as 12-month CGT discount eligibility) so disposals compute gains or losses accurately.</li>
               <li><strong>Capital Losses &amp; Offset Tracking:</strong> Keeps track of realized capital losses and cost-base adjustments so they are applied cleanly against eligible capital gains without losing historical parcel links.</li>
-              <li><strong>Accountant Review Packs:</strong> Packages your Trial Balance, Profit &amp; Loss, Balance Sheet, BAS/IAS workpapers, tax depreciation/CGT schedules, and direct links to source documents in the <code>entry.core</code> Evidence Vault—giving your accountant a clean, reconciled pack that saves review time and audit headaches.</li>
+              <li><strong>Accountant &amp; Tax-Audit Review Packs:</strong> Packages your Trial Balance, Profit &amp; Loss, Balance Sheet, BAS/IAS workpapers, tax depreciation/CGT schedules, and direct links to source documents in the <code>entry.core</code> Evidence Vault—giving your accountant or an auditor a clean, reconciled pack that saves review time and audit headaches.</li>
+              <li><strong>End-to-End Audit Traceability (What&rsquo;s Covered vs. What Still Needs Dedicated Audit-Pack Export):</strong>
+                <ul>
+                  <li><em>Already Designed Into the Architecture:</em> Line-level tax codes in integer cents (<code>9A</code>), deductible vs. private / dual-use apportionment and loan interest purpose splits (<code>9B</code>), novated ECM / RFBA / PAYG links (<code>9C</code>), CGT parcel cost bases (<code>9D</code>), immutable journals with linked reversals and period locks (<code>2C</code>), and linked receipts/contracts/statements in the <code>entry.core</code> Evidence Vault with append-only audit logs and <code>X-Request-Id</code> correlation IDs (<code>1C</code>).</li>
+                  <li><em>Worth Tightening for a Formal Tax Audit:</em> Ensure your Accountant Review Pack exports a <strong>claim-by-claim audit bundle</strong> (filtering by tax period, tax code, or deductible/CGT claim line, listing every contributing journal/subledger entry, its source document hash/link in the Evidence Vault, any dual-use/apportionment rationale note, and any <code>NEEDS_RESEARCH</code> or <code>ESTIMATED</code> opening items that still need verification).</li>
+                </ul>
+              </li>
             </ul>
 
-            <!-- SVG: Accountant Review Pack Contents -->
-            <div class="diagram-box" role="img" aria-label="Accountant Review Pack Bundling Financial Statements, BAS and CGT Schedules, and Evidence Vault Links">
-              <svg viewBox="0 0 880 185" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                <rect x="0" y="0" width="880" height="185" rx="10" fill="#f8fafc" />
-                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">What Goes Into an entry.tax Accountant Review Pack?</text>
+            <!-- SVG: Accountant Review Pack Contents & Tax Audit Traceability Chain -->
+            <div class="diagram-box" role="img" aria-label="Accountant Review Pack Bundling Financial Statements, BAS and CGT Schedules, Evidence Vault Links, and Tax Audit Traceability">
+              <svg viewBox="0 0 880 215" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <rect x="0" y="0" width="880" height="215" rx="10" fill="#f8fafc" />
+                <text x="440" y="24" fill="#0f172a" font-size="13" font-weight="800" text-anchor="middle">What Goes Into an entry.tax Review Pack &amp; Tax Audit Trail?</text>
 
                 <!-- Left: Core Statements & BAS -->
-                <rect x="20" y="42" width="265" height="114" rx="8" fill="#ffffff" stroke="#1e3a8a" stroke-width="1.5" />
+                <rect x="20" y="42" width="265" height="122" rx="8" fill="#ffffff" stroke="#1e3a8a" stroke-width="1.5" />
                 <rect x="20" y="42" width="265" height="26" rx="8" fill="#1e3a8a" />
                 <text x="152" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Reconciled Ledger &amp; BAS</text>
                 <text x="32" y="85" fill="#0f172a" font-size="10">&bull; Trial Balance, P&amp;L &amp; Balance Sheet</text>
                 <text x="32" y="104" fill="#0f172a" font-size="10">&bull; BAS / IAS &amp; GST/VAT workpapers</text>
                 <text x="32" y="123" fill="#0f172a" font-size="10">&bull; Bank &amp; control-account tie-outs</text>
-                <text x="32" y="144" fill="#1e3a8a" font-size="9.5" font-weight="700">Locked period-end numbers</text>
+                <text x="32" y="146" fill="#1e3a8a" font-size="9.5" font-weight="700">Locked period-end numbers</text>
 
-                <line x1="285" y1="99" x2="313" y2="99" stroke="#64748b" stroke-width="2" />
-                <polygon points="313,95 321,99 313,103" fill="#64748b" />
+                <line x1="285" y1="103" x2="313" y2="103" stroke="#64748b" stroke-width="2" />
+                <polygon points="313,99 321,103 313,107" fill="#64748b" />
 
                 <!-- Middle: Income, FBT & CGT -->
-                <rect x="321" y="42" width="256" height="114" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5" />
+                <rect x="321" y="42" width="256" height="122" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5" />
                 <rect x="321" y="42" width="256" height="26" rx="8" fill="#7c3aed" />
                 <text x="449" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Deductions, FBT &amp; CGT</text>
                 <text x="333" y="85" fill="#0f172a" font-size="10">&bull; Deductible vs. private splits</text>
                 <text x="333" y="104" fill="#0f172a" font-size="10">&bull; Tax depreciation &amp; FBT/RFBA</text>
                 <text x="333" y="123" fill="#0f172a" font-size="10">&bull; CGT cost-base parcels &amp; lots</text>
-                <text x="333" y="144" fill="#6d28d9" font-size="9.5" font-weight="700">Clear schedule roll-forwards</text>
+                <text x="333" y="146" fill="#6d28d9" font-size="9.5" font-weight="700">Clear schedule roll-forwards</text>
 
-                <line x1="577" y1="99" x2="605" y2="99" stroke="#64748b" stroke-width="2" />
-                <polygon points="605,95 613,99 605,103" fill="#64748b" />
+                <line x1="577" y1="103" x2="605" y2="103" stroke="#64748b" stroke-width="2" />
+                <polygon points="605,99 613,103 605,107" fill="#64748b" />
 
                 <!-- Right: Proof & Audit Trail -->
-                <rect x="613" y="42" width="247" height="114" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5" />
+                <rect x="613" y="42" width="247" height="122" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5" />
                 <rect x="613" y="42" width="247" height="26" rx="8" fill="#0f766e" />
-                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Evidence &amp; Audit Links</text>
-                <text x="625" y="85" fill="#0f172a" font-size="10">&bull; Source invoices &amp; receipts</text>
-                <text x="625" y="104" fill="#0f172a" font-size="10">&bull; Loan, lease &amp; contract proofs</text>
-                <text x="625" y="123" fill="#0f172a" font-size="10">&bull; Linked reversals &amp; audit trail</text>
-                <text x="625" y="144" fill="#0f766e" font-size="9.5" font-weight="700">Fast verification, fewer queries</text>
+                <text x="736" y="59" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Proof &amp; Audit Traceability</text>
+                <text x="625" y="85" fill="#0f172a" font-size="10">&bull; Source invoices, receipts &amp; contracts</text>
+                <text x="625" y="104" fill="#0f172a" font-size="10">&bull; Immutable journals, reversals &amp; logs</text>
+                <text x="625" y="123" fill="#0f172a" font-size="10">&bull; X-Request-Id &amp; confidence tags</text>
+                <text x="625" y="146" fill="#0f766e" font-size="9.5" font-weight="700">Claim &rarr; journal &rarr; proof chain</text>
 
-                <text x="440" y="174" fill="#475569" font-size="10" text-anchor="middle">Gives your accountant or tax agent everything in one structured bundle instead of scattered spreadsheets and receipts.</text>
+                <text x="440" y="191" fill="#475569" font-size="10" text-anchor="middle">Gives your accountant or tax auditor a structured bundle &mdash; make sure exports include per-claim document links and flag any ESTIMATED / NEEDS_RESEARCH items.</text>
               </svg>
             </div>
-          </div>
-        </div>
+          </div></div>
 
         <div class="callout teal" style="margin-top:1.1rem; margin-bottom:0;">
           <strong>Beginner Takeaway for 9A&ndash;9D:</strong>
