@@ -883,7 +883,13 @@
             </li>
             <li><a href="#wave-4"><strong>Wave 4: People, Stock &amp; Project Execution</strong></a>
               <ul>
-                <li><a href="#mod-10"><strong>10. Payroll &amp; People (<code>entry.payroll</code>)</strong> &mdash; Gross-to-Net Engine, Leave/Super Accruals, STP Phase 2 &amp; Treasury Handoff</a></li>
+                <li><a href="#mod-10"><strong>10. Payroll &amp; People (<code>entry.payroll</code>)</strong></a>
+                  <ul>
+                    <li><a href="#mod-10">10A. Worker Profiles, Pay Calendars &amp; The Gross-to-Net Engine</a></li>
+                    <li><a href="#mod-10">10B. Leave Balances, Superannuation / Pension Accruals &amp; Job / Project Costing</a></li>
+                    <li><a href="#mod-10">10C. Statutory Reporting (STP Phase 2), Treasury Handoff &amp; Pay-Run Locking</a></li>
+                  </ul>
+                </li>
                 <li><a href="#mod-11"><strong>11. Inventory &amp; Supply Chain (<code>entry.inventory</code>)</strong> &mdash; Multi-Warehouse Stock, FIFO/Weighted-Average, Landed Cost &amp; COGS</a></li>
                 <li><a href="#mod-12"><strong>12. Projects &amp; Job Costing (<code>entry.projects</code>)</strong> &mdash; Job Budgets, Labor/Material/Expense Costing, WIP &amp; Milestone Billing</a></li>
               </ul>
@@ -3825,29 +3831,125 @@
 
       <div id="mod-10" class="module-card">
         <div class="module-top">
-          <h4 class="module-title">10. Payroll &amp; People</h4>
+          <h4 class="module-title">10. Payroll &amp; People &mdash; Deep Dive</h4>
           <div class="module-meta">
             <code class="pkg">entry.payroll</code>
             <span class="profile-badge profile-biz">Business</span>
           </div>
         </div>
-        <p><strong>What it is in plain English:</strong> Turns employee hours and salaries into accurate net pay, tax withholdings, retirement contributions, and leave balances.</p>
+        <p>
+          <strong>What it is in plain English:</strong> Paying people accurately and on time is one of the highest-trust responsibilities in any business. <code>entry.payroll</code> is your <em>worker profile, gross-to-net pay engine, leave &amp; retirement accrual tracker, and statutory compliance bridge</em>. It turns timesheets, salaries, allowances, and pre/post-tax deductions into exact integer-cent pay runs, keeps leave and superannuation/pension liabilities current, coordinates novated lease packaging with <code>entry.lease</code> and FBT/tax with <code>entry.tax</code>, allocates labor costs across jobs in <code>entry.projects</code>, sends payment batches to <code>entry.treasury</code>, and dispatches balanced, idempotent journals to <code>erp.books</code>.
+        </p>
+
+        <!-- SVG 1: Gross-to-Net Pay Calculation & Downstream Subledger Handoffs -->
+        <div class="diagram-box" role="img" aria-label="Gross-to-Net Payroll Pipeline Connecting Worker Pay Rules, Deductions, Leave and Super Accruals, Treasury, Tax, and erp.books">
+          <svg viewBox="0 0 920 265" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+            <rect x="0" y="0" width="920" height="265" rx="10" fill="#f8fafc" />
+            <text x="460" y="24" fill="#0f172a" font-size="13.5" font-weight="800" text-anchor="middle">Pay-Cycle Pipeline: From Gross Pay &amp; Deductions to Net Cash, Super &amp; Ledger Journals</text>
+
+            <!-- Step 1: Gross Pay -->
+            <rect x="16" y="44" width="204" height="148" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5" />
+            <rect x="16" y="44" width="204" height="26" rx="8" fill="#c2410c" />
+            <text x="118" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">1. Gross Earnings Build</text>
+            <text x="28" y="88" fill="#0f172a" font-size="10" font-weight="700">Example: Fortnightly Pay</text>
+            <text x="28" y="105" fill="#475569" font-size="9.5">&bull; Base salary / ordinary hours</text>
+            <text x="28" y="120" fill="#475569" font-size="9.5">&bull; Overtime &amp; penalty rates</text>
+            <text x="28" y="135" fill="#475569" font-size="9.5">&bull; Allowances &amp; bonuses</text>
+            <rect x="28" y="148" width="180" height="32" rx="5" fill="#fff7ed" stroke="#fed7aa" stroke-width="1" />
+            <text x="118" y="168" fill="#c2410c" font-size="10.5" font-weight="800" text-anchor="middle">Gross Pay: $10,000.00</text>
+
+            <line x1="220" y1="118" x2="244" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="244,114 252,118 244,122" fill="#475569" />
+
+            <!-- Step 2: Deductions & Tax Withholding -->
+            <rect x="252" y="44" width="224" height="148" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+            <rect x="252" y="44" width="224" height="26" rx="8" fill="#1d4ed8" />
+            <text x="364" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">2. Deductions &amp; Withholding</text>
+            <text x="264" y="88" fill="#1e3a8a" font-size="10" font-weight="700">Pre-Tax &amp; Statutory Cuts</text>
+            <text x="264" y="105" fill="#334155" font-size="9.5">&bull; Pre-tax novated lease: &minus;$500</text>
+            <text x="264" y="120" fill="#334155" font-size="9.5">&bull; PAYG / income tax withheld: &minus;$2,200</text>
+            <text x="264" y="135" fill="#334155" font-size="9.5">&bull; Post-tax deductions / ECM</text>
+            <rect x="264" y="148" width="200" height="32" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="1" />
+            <text x="364" y="168" fill="#1d4ed8" font-size="10.5" font-weight="800" text-anchor="middle">Net Bank Pay: $7,300.00</text>
+
+            <line x1="476" y1="118" x2="500" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="500,114 508,118 500,122" fill="#475569" />
+
+            <!-- Step 3: Accruals & Compliance -->
+            <rect x="508" y="44" width="204" height="148" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5" />
+            <rect x="508" y="44" width="204" height="26" rx="8" fill="#0f766e" />
+            <text x="610" y="61" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">3. Accruals &amp; STP Filing</text>
+            <text x="520" y="88" fill="#0f172a" font-size="10" font-weight="700">Employer Obligations</text>
+            <text x="520" y="105" fill="#475569" font-size="9.5">&bull; Super / pension: +$1,200</text>
+            <text x="520" y="120" fill="#475569" font-size="9.5">&bull; Annual &amp; personal leave hours</text>
+            <text x="520" y="135" fill="#475569" font-size="9.5">&bull; Long service leave accrual</text>
+            <text x="520" y="156" fill="#0f766e" font-size="9.5" font-weight="700">&bull; STP Phase 2 event payload</text>
+            <text x="520" y="170" fill="#475569" font-size="9.5">&nbsp; (YTD earnings, tax, super)</text>
+
+            <line x1="712" y1="118" x2="734" y2="118" stroke="#475569" stroke-width="2" />
+            <polygon points="734,114 742,118 734,122" fill="#475569" />
+
+            <!-- Step 4: Downstream Handoffs -->
+            <rect x="742" y="44" width="162" height="148" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+            <text x="823" y="68" fill="#38bdf8" font-size="10.5" font-weight="800" text-anchor="middle">4. Subledger Handoff</text>
+            <text x="754" y="92" fill="#ffffff" font-size="9.5" font-weight="700">&bull; erp.books (GL):</text>
+            <text x="762" y="106" fill="#cbd5e1" font-size="9">Wages, super &amp; tax/AP</text>
+            <text x="754" y="126" fill="#ffffff" font-size="9.5" font-weight="700">&bull; entry.treasury:</text>
+            <text x="762" y="140" fill="#cbd5e1" font-size="9">$7,300 pay + super batch</text>
+            <text x="754" y="160" fill="#ffffff" font-size="9.5" font-weight="700">&bull; entry.tax &amp; lease:</text>
+            <text x="762" y="174" fill="#cbd5e1" font-size="9">PAYG, FBT/ECM &amp; novated</text>
+
+            <!-- Bottom Guardrail Strip -->
+            <rect x="16" y="208" width="888" height="42" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1" />
+            <text x="460" y="233" fill="#1e3a8a" font-size="10.5" text-anchor="middle"><tspan font-weight="700">Lock &amp; Audit Rule:</tspan> Locking a pay run freezes employee pay lines, emits an idempotent ledger event to erp.books, and prevents silent post-payday edits.</text>
+          </svg>
+        </div>
+
         <div class="module-sections">
+          <!-- 10A EXPANDED -->
           <div class="module-section">
-            <h4>The Gross-to-Net Engine</h4>
+            <h4>10A. Worker Profiles, Pay Calendars &amp; The Gross-to-Net Engine</h4>
+            <p>
+              Every employee or contractor begins as a canonical record in the <code>entry.core</code> Universal Party Master (carrying the <code>EMPLOYEE</code> or <code>CONTRACTOR</code> role) paired with payroll-specific terms in <code>entry.payroll</code>—keeping identity, tax, and bank rails unified without ever storing plaintext bank logins or raw secrets.
+            </p>
             <ul>
-              <li>Calculates base wages, overtime, allowances, and bonuses (<strong>Gross Pay</strong>).</li>
-              <li>Subtracts pre-tax salary-sacrifice items (such as novated leases from <code>entry.lease</code>), income tax withholding (PAYG/PAYE/W-4), and post-tax deductions to arrive at <strong>Net Pay</strong>.</li>
-              <li>Accrues Annual Leave, Sick/Personal Leave, Long Service Leave, and employer Superannuation/Pension liabilities.</li>
+              <li><strong>Worker Classifications &amp; Pay Calendars:</strong> Supports full-time, part-time, casual, fixed-term, and contractor engagements across weekly, fortnightly (bi-weekly), semi-monthly, and monthly pay cycles, with explicit hire/termination dates, standard hours, and pay-period cutoffs.</li>
+              <li><strong>Gross Earnings Calculation in Exact Integer Cents:</strong> Aggregates base salary or ordinary timesheet hours, overtime tiers, penalty/shift loadings, travel/meal/tool allowances, commissions, and bonuses in exact integer cents (<code>*_cents</code>) so fractional-cent rounding never causes penny mismatches across employees or periods.</li>
+              <li><strong>Pre-Tax Salary Sacrifice &amp; Novated Packaging (<code>entry.lease</code>):</strong> Pulls approved salary-sacrifice and novated-lease deduction lines from <code>entry.lease</code> (<code>NOVATED_PACKAGING</code>), applying pre-tax deductions first to determine taxable gross wages and passing post-tax <em>Employee Contribution Method (ECM)</em> or <em>Reportable Fringe Benefits Amount (RFBA)</em> details to <code>entry.tax</code>.</li>
+              <li><strong>Income Tax Withholding &amp; Post-Tax Deductions to Net Pay:</strong> Calculates PAYG/income tax withholding (including study/training support loan components where applicable), then subtracts post-tax deductions (such as ECM offsets, union fees, health fund/benefit contributions, or garnishments) to produce exact per-worker <strong>Net Pay</strong> and itemised payslip lines.</li>
             </ul>
           </div>
+
+          <!-- 10B EXPANDED -->
           <div class="module-section">
-            <h4>Compliance &amp; Cash Handoff</h4>
+            <h4>10B. Leave Balances, Superannuation / Pension Accruals &amp; Job / Project Costing</h4>
+            <p>
+              A business&rsquo;s true labor cost is significantly higher than the net transfer hitting an employee&rsquo;s bank account on payday. Unused leave accumulates over time, employer retirement contributions accrue every pay cycle, and staff often split their hours across multiple departments or client jobs.
+            </p>
             <ul>
-              <li>Generates real-time statutory reporting payloads (such as Australian <strong>Single Touch Payroll — STP Phase 2</strong>).</li>
-              <li>Sends summary-debit payroll payment files to <code>entry.treasury</code> and balanced wage/liability journals to <code>erp.books</code>.</li>
+              <li><strong>Leave Accrual, Usage &amp; Payout Tracking:</strong> Tracks accrued, taken, and remaining hours/days across <em>Annual Leave</em>, <em>Personal / Carer&rsquo;s / Sick Leave</em>, and <em>Long Service Leave</em> (or regional statutory leave types). Posts leave accrual provisions into <code>erp.books</code>, deducts leave taken during a pay run, and calculates accrued leave payouts cleanly when an employee leaves.</li>
+              <li><strong>Employer Superannuation / Pension Accruals &amp; Due Dates:</strong> Computes employer retirement contributions on ordinary time earnings (or contractual base) in integer cents, posts the expense and <em>Superannuation / Pension Payable</em> liability to <code>erp.books</code>, and tracks statutory remittance deadlines so late-payment penalties are avoided.</li>
+              <li><strong>Department, Cost-Center &amp; Project Cost Allocation (<code>entry.projects</code>):</strong> Allows splitting an employee&rsquo;s gross wages, allowances, leave, and super across cost centers or client projects in <code>entry.projects</code>—ensuring project profit margins and Work-in-Progress (WIP) valuations reflect true fully loaded labor costs.</li>
             </ul>
           </div>
+
+          <!-- 10C EXPANDED -->
+          <div class="module-section">
+            <h4>10C. Statutory Reporting (STP Phase 2), Treasury Handoff &amp; Pay-Run Locking</h4>
+            <p>
+              Once a pay run is reviewed and approved under <code>entry.core</code> governance rules (<em>Maker &ne; Checker</em> approval in <code>MULTI_USER_SOD</code> mode, or <code>self_attested = 1</code> in <code>SOLE_TRADER</code> mode), <code>entry.payroll</code> locks the pay run so historical payslips and tax figures cannot be silently altered.
+            </p>
+            <ul>
+              <li><strong>Single Touch Payroll (STP Phase 2) &amp; Statutory Payloads:</strong> Compiles year-to-date gross pay, PAYG tax withheld, disaggregated allowances, salary sacrifice, RFBA/FBT indicators, and retirement/superannuation totals into structured statutory reporting payloads for submission on or before payday.</li>
+              <li><strong>Payment Batch Handoff to <code>entry.treasury</code>:</strong> Queues net-pay disbursement instructions (such as an Australian <code>ABA</code> batch file) and retirement/super payment batches in the <code>entry.treasury</code> payment execution queue—preserving strict separation between preparing/approving payroll and releasing bank funds, and reconciling settled bank lines back to the pay run.</li>
+              <li><strong>Idempotent Ledger Posting &amp; Adjustment Runs (<code>erp.books</code>):</strong> Dispatches a single deterministic outbox event with an <code>Idempotency-Key</code> (e.g., <code>payroll:run_{run_id}:v1</code>) to post balanced wage, leave, tax, and retirement journals into <code>erp.books</code> with zero duplicate postings on retries. If a mistake is spotted after locking, <code>entry.payroll</code> uses a linked reversal/adjustment pay run rather than mutating closed history.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout teal" style="margin-top:1.1rem; margin-bottom:0;">
+          <strong>Beginner Takeaway for 10A&ndash;10C:</strong>
+          Think of <code>entry.payroll</code> as <em>your people-pay and compliance engine</em>: <code>10A</code> turns hours, salaries, and novated deductions into exact gross-to-net pay in integer cents, <code>10B</code> tracks leave and retirement accruals plus project labor costs, and <code>10C</code> locks pay runs, prepares statutory filings (like STP Phase 2), and hands cash and ledger updates cleanly to <code>entry.treasury</code> and <code>erp.books</code>.
         </div>
       </div>
 
