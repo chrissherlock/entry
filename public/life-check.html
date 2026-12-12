@@ -1,0 +1,2434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Entry.ERP — Family Life Check &amp; Physical Home Stocktake</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --ink-primary: #0f172a;
+      --ink-secondary: #475569;
+      --line-soft: #e2e8f0;
+      --brand-indigo: #1e3a8a;
+      --brand-sky: #0284c7;
+      --brand-teal: #0f766e;
+      --brand-amber: #b45309;
+      --brand-rose: #be123c;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      line-height: 1.55;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Subtle active highlight transitions for SVG nodes */
+    .svg-node {
+      transition: opacity 0.25s ease, transform 0.25s ease, stroke-width 0.25s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-sky-200 selection:text-slate-900">
+
+  <!-- TOP HERO & SCENARIO STEPPER BAR -->
+  <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div class="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-900 text-sm font-extrabold text-sky-300 shadow-sm">
+            ERP
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+                Entry.ERP — Family Life Check &amp; Physical Home Stocktake
+              </h1>
+              <span class="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-900">
+                PERSONAL_BOOK Prototype
+              </span>
+            </div>
+            <p class="text-xs text-slate-600 sm:text-sm">
+              Scenario: <strong>The Miller Family</strong> moving from chaotic paperwork into clear <span class="font-semibold text-emerald-700">VERIFIED</span>, <span class="font-semibold text-amber-700">ESTIMATED</span> &amp; <span class="font-semibold text-rose-700">NEEDS_RESEARCH</span> calibration without guessing or stalling.
+            </p>
+          </div>
+        </div>
+
+        <!-- Step Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="save_audit_json()"
+            class="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800 sm:text-sm"
+            title="Download full audit state as a .json file"
+          >
+            Save Audit (.JSON)
+          </button>
+          <label
+            for="open-audit-json-input"
+            class="cursor-pointer rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-bold text-sky-950 shadow-sm transition hover:bg-sky-100 sm:text-sm"
+            title="Open a saved .json audit file to continue"
+          >
+            Open Audit (.JSON)
+          </label>
+          <input
+            type="file"
+            id="open-audit-json-input"
+            accept=".json,application/json"
+            onchange="load_audit_json_from_input(event)"
+            class="hidden"
+          />
+          <button
+            type="button"
+            id="btn-prev-step"
+            onclick="step_wizard(-1)"
+            class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+          >
+            &larr; Prev
+          </button>
+          <span
+            id="step-counter-pill"
+            class="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 tabular-nums sm:text-sm"
+          >
+            Step 1 / 10
+          </span>
+          <button
+            type="button"
+            id="btn-next-step"
+            onclick="step_wizard(1)"
+            class="rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+          >
+            Next &rarr;
+          </button>
+          <button
+            type="button"
+            onclick="reset_prototype_state()"
+            class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:text-sm"
+            title="Restore sample Miller family baseline"
+          >
+            Reset Demo
+          </button>
+        </div>
+      </div>
+
+      <!-- Inline Step Preview Panel -->
+      <div id="step-preview-banner" class="mt-2.5 flex flex-col justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs text-slate-800 sm:flex-row sm:items-center sm:text-sm">
+        <div class="space-y-0.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="preview-step-badge" class="rounded-md bg-blue-900 px-2 py-0.5 text-xs font-bold text-white">
+              Module 1: Household &amp; Income
+            </span>
+            <strong id="preview-step-goal" class="text-blue-950">
+              What happens here: Map every household income stream, pay frequency, and tax/deduction detail.
+            </strong>
+          </div>
+          <p id="preview-step-outcome" class="text-slate-700">
+            What you achieve: Separates reliable take-home pay from irregular bonuses/benefits and flags missing payslips or tax notices as NEEDS_RESEARCH tasks.
+          </p>
+        </div>
+        <div class="flex shrink-0 items-center gap-2 self-end sm:self-center">
+          <a href="#report-task-section" class="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-blue-900 hover:bg-blue-100">
+            Jump to Report &amp; Tasks &darr;
+          </a>
+        </div>
+      </div>
+
+      <!-- Drop-Zone & Status Notice for .JSON Save/Open -->
+      <div
+        id="json-drop-zone"
+        class="mt-2 flex flex-col justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/90 px-3.5 py-2 text-xs text-slate-600 sm:flex-row sm:items-center"
+      >
+        <span>
+          <strong>Save &amp; Resume Anywhere:</strong> Click <strong>Save Audit (.JSON)</strong> to download your progress, or drop / pick a <code>.json</code> file here anytime to resume your audit.
+        </span>
+        <span id="json-io-status" class="font-bold text-emerald-800">
+          Ready • Autosaves locally &amp; exports portable .JSON
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- LIVE STATE TELEMETRY BAR -->
+  <section aria-label="Live State Telemetry" class="border-b border-slate-200 bg-slate-900 text-white">
+    <div class="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+      <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6" id="telemetry-grid">
+        <div class="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">Active Module</div>
+          <div id="telem-active-module" class="mt-0.5 truncate text-sm font-extrabold text-white">1. Income</div>
+        </div>
+        <div class="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Total Items</div>
+          <div id="telem-total-items" class="mt-0.5 text-lg font-extrabold text-white tabular-nums">0</div>
+        </div>
+        <div class="rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-3 py-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">VERIFIED</div>
+          <div id="telem-verified-count" class="mt-0.5 text-lg font-extrabold text-emerald-300 tabular-nums">0</div>
+        </div>
+        <div class="rounded-xl border border-amber-500/40 bg-amber-950/60 px-3 py-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">ESTIMATED</div>
+          <div id="telem-estimated-count" class="mt-0.5 text-lg font-extrabold text-amber-300 tabular-nums">0</div>
+        </div>
+        <div class="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-rose-300">NEEDS_RESEARCH</div>
+          <div id="telem-research-count" class="mt-0.5 text-lg font-extrabold text-rose-300 tabular-nums">0</div>
+        </div>
+        <div class="rounded-xl border border-cyan-400/40 bg-cyan-950/60 px-3 py-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">Open Gather Tasks</div>
+          <div id="telem-open-tasks" class="mt-0.5 text-lg font-extrabold text-cyan-200 tabular-nums">0</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+
+    <!-- STEP JUMP PILLS -->
+    <nav aria-label="Discovery Modules Navigator" class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+      <div class="flex flex-wrap items-center gap-1.5" id="step-nav-pills"></div>
+    </nav>
+
+    <!-- SYNCHRONIZED VISUAL CANVAS + COMPARATIVE DIMENSION LENS -->
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <!-- Synchronized SVG Pipeline & Home/Ledger Map -->
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-7">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-extrabold uppercase tracking-wide text-blue-900">
+              Synchronized Discovery &amp; Stocktake Canvas
+            </h2>
+            <p class="text-xs text-slate-600">
+              Highlights the active module, physical home stocktake rooms, and how items flow into VERIFIED / ESTIMATED / NEEDS_RESEARCH &rarr; Task List &rarr; Cutover.
+            </p>
+          </div>
+          <span id="canvas-active-tag" class="rounded-full bg-blue-900 px-3 py-1 text-xs font-bold text-white">
+            Step 1 Active
+          </span>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-100 bg-slate-50 p-2">
+          <svg id="sync-canvas-svg" viewBox="0 0 780 310" class="h-auto w-full" role="img" aria-label="Entry.ERP Discovery and Physical Home Stocktake Synchronized Pipeline">
+            <!-- Top Row: 10 Module Nodes -->
+            <g id="svg-mod-1" class="svg-node cursor-pointer" onclick="jump_to_step(0)">
+              <rect x="12" y="14" width="142" height="44" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2" />
+              <text x="83" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">1. Income &amp; Pay</text>
+              <text x="83" y="47" text-anchor="middle" font-size="9.5" fill="#475569">Wages, benefits, irregular</text>
+            </g>
+
+            <g id="svg-mod-2" class="svg-node cursor-pointer" onclick="jump_to_step(1)">
+              <rect x="166" y="14" width="142" height="44" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5" />
+              <text x="237" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="#0f766e">2. Cash &amp; Offset</text>
+              <text x="237" y="47" text-anchor="middle" font-size="9.5" fill="#475569">100% offset &amp; virtual buckets</text>
+            </g>
+
+            <g id="svg-mod-3" class="svg-node cursor-pointer" onclick="jump_to_step(2)">
+              <rect x="320" y="14" width="142" height="44" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5" />
+              <text x="391" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">3. Loans &amp; Debt</text>
+              <text x="391" y="47" text-anchor="middle" font-size="9.5" fill="#475569">Mortgage, cards, BNPL, audit</text>
+            </g>
+
+            <g id="svg-mod-4" class="svg-node cursor-pointer" onclick="jump_to_step(3)">
+              <rect x="474" y="14" width="142" height="44" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5" />
+              <text x="545" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="#6d28d9">4. Rent &amp; Leases</text>
+              <text x="545" y="47" text-anchor="middle" font-size="9.5" fill="#475569">Rent, novated EV/ECM, balloon</text>
+            </g>
+
+            <g id="svg-mod-5" class="svg-node cursor-pointer" onclick="jump_to_step(4)">
+              <rect x="628" y="14" width="140" height="44" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.5" />
+              <text x="698" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="#b45309">5. Bills &amp; Subs</text>
+              <text x="698" y="47" text-anchor="middle" font-size="9.5" fill="#475569">Power, NBN, streaming, school</text>
+            </g>
+
+            <!-- Second Row: Physical Home Stocktake + Consumables + Investments + Projects + Report -->
+            <g id="svg-mod-6" class="svg-node cursor-pointer" onclick="jump_to_step(5)">
+              <rect x="12" y="72" width="176" height="52" rx="8" fill="#fdf2f8" stroke="#be123c" stroke-width="1.5" />
+              <text x="100" y="91" text-anchor="middle" font-size="11" font-weight="800" fill="#be123c">6. Physical Home Stocktake</text>
+              <text x="100" y="106" text-anchor="middle" font-size="9.5" fill="#475569">Stories, rooms &amp; every item</text>
+              <text x="100" y="118" text-anchor="middle" font-size="8.5" font-weight="700" fill="#9f1239">Furniture &bull; Tech &bull; Tools &rarr; Cost Task</text>
+            </g>
+
+            <g id="svg-mod-7" class="svg-node cursor-pointer" onclick="jump_to_step(6)">
+              <rect x="200" y="72" width="136" height="52" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5" />
+              <text x="268" y="91" text-anchor="middle" font-size="11" font-weight="800" fill="#c2410c">7. Pantry &amp; Bulk</text>
+              <text x="268" y="106" text-anchor="middle" font-size="9.5" fill="#475569">Staples, expiry &amp; unit cost</text>
+              <text x="268" y="118" text-anchor="middle" font-size="8.5" fill="#78350f">Par levels &amp; waste check</text>
+            </g>
+
+            <g id="svg-mod-8" class="svg-node cursor-pointer" onclick="jump_to_step(7)">
+              <rect x="348" y="72" width="136" height="52" rx="8" fill="#eff6ff" stroke="#1e3a8a" stroke-width="1.5" />
+              <text x="416" y="91" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">8. Investments</text>
+              <text x="416" y="106" text-anchor="middle" font-size="9.5" fill="#475569">ETFs, super, CGT lots</text>
+              <text x="416" y="118" text-anchor="middle" font-size="8.5" fill="#334155">Cost base vs. market est.</text>
+            </g>
+
+            <g id="svg-mod-9" class="svg-node cursor-pointer" onclick="jump_to_step(8)">
+              <rect x="496" y="72" width="136" height="52" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5" />
+              <text x="564" y="91" text-anchor="middle" font-size="11" font-weight="800" fill="#0f766e">9. Projects &amp; Renos</text>
+              <text x="564" y="106" text-anchor="middle" font-size="9.5" fill="#475569">Caps, contingency, trips</text>
+              <text x="564" y="118" text-anchor="middle" font-size="8.5" fill="#0f766e">Capital vs. running spend</text>
+            </g>
+
+            <g id="svg-mod-10" class="svg-node cursor-pointer" onclick="jump_to_step(9)">
+              <rect x="644" y="72" width="124" height="52" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="706" y="91" text-anchor="middle" font-size="10.5" font-weight="800" fill="#38bdf8">10. Report &amp; Tasks</text>
+              <text x="706" y="106" text-anchor="middle" font-size="9" fill="#e2e8f0">Audit, where-found</text>
+              <text x="706" y="118" text-anchor="middle" font-size="8.5" fill="#bae6fd">&amp; CSV/JSON/MD export</text>
+            </g>
+
+            <!-- Connectors Down to 3 Confidence Buckets -->
+            <line x1="100" y1="124" x2="140" y2="154" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="3 2" />
+            <line x1="268" y1="124" x2="268" y2="154" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="3 2" />
+            <line x1="416" y1="124" x2="416" y2="154" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="3 2" />
+            <line x1="564" y1="124" x2="540" y2="154" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="3 2" />
+            <line x1="706" y1="124" x2="650" y2="154" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="3 2" />
+
+            <!-- Middle Calibration Strip: VERIFIED / ESTIMATED / NEEDS_RESEARCH -->
+            <g id="svg-cal-verified" class="svg-node">
+              <rect x="12" y="156" width="242" height="56" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="2" />
+              <text x="133" y="176" text-anchor="middle" font-size="11.5" font-weight="800" fill="#065f46">VERIFIED (Statement / Receipt)</text>
+              <text x="133" y="193" text-anchor="middle" font-size="9.5" fill="#047857" id="svg-count-verified">0 items &bull; Ready for baseline</text>
+              <text x="133" y="205" text-anchor="middle" font-size="8.5" fill="#065f46">Backed by portal/file/statement proof</text>
+            </g>
+
+            <g id="svg-cal-estimated" class="svg-node">
+              <rect x="269" y="156" width="242" height="56" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="2" />
+              <text x="390" y="176" text-anchor="middle" font-size="11.5" font-weight="800" fill="#92400e">ESTIMATED (Working Figure)</text>
+              <text x="390" y="193" text-anchor="middle" font-size="9.5" fill="#b45309" id="svg-count-estimated">0 items &bull; Provisional forecast</text>
+              <text x="390" y="205" text-anchor="middle" font-size="8.5" fill="#92400e">Avoids stalling; true-up later cleanly</text>
+            </g>
+
+            <g id="svg-cal-research" class="svg-node">
+              <rect x="526" y="156" width="242" height="56" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="2" />
+              <text x="647" y="176" text-anchor="middle" font-size="11.5" font-weight="800" fill="#9f1239">NEEDS_RESEARCH (Unknown)</text>
+              <text x="647" y="193" text-anchor="middle" font-size="9.5" fill="#be123c" id="svg-count-research">0 items &bull; Spawns Gather Task</text>
+              <text x="647" y="205" text-anchor="middle" font-size="8.5" fill="#9f1239">Tracks where to look &amp; actual answer</text>
+            </g>
+
+            <!-- Bottom Pipeline: Task List & Source Log -> Starter Cutover (erp.books) -->
+            <line x1="647" y1="212" x2="647" y2="236" stroke="#e11d48" stroke-width="2" />
+            <polygon points="643,234 651,234 647,241" fill="#e11d48" />
+
+            <line x1="133" y1="212" x2="220" y2="242" stroke="#059669" stroke-width="1.8" />
+            <line x1="390" y1="212" x2="390" y2="242" stroke="#d97706" stroke-width="1.8" />
+
+            <g id="svg-pipeline-tasks" class="svg-node cursor-pointer" onclick="jump_to_step(9)">
+              <rect x="12" y="242" width="498" height="54" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="261" y="262" text-anchor="middle" font-size="11.5" font-weight="800" fill="#38bdf8">Research &amp; Verification Task Queue + &ldquo;Where Found&rdquo; Log</text>
+              <text x="261" y="280" text-anchor="middle" font-size="9.5" fill="#e2e8f0" id="svg-task-summary">Records URL / portal / email / filing cabinet + exact discovered figure</text>
+            </g>
+
+            <line x1="510" y1="269" x2="536" y2="269" stroke="#38bdf8" stroke-width="2.2" />
+            <polygon points="535,264 543,269 535,274" fill="#38bdf8" />
+
+            <g id="svg-pipeline-cutover" class="svg-node">
+              <rect x="544" y="242" width="224" height="54" rx="8" fill="#1e3a8a" stroke="#93c5fd" stroke-width="2" />
+              <text x="656" y="262" text-anchor="middle" font-size="11.5" font-weight="800" fill="#ffffff">Starter Cutover &rarr; erp.books</text>
+              <text x="656" y="279" text-anchor="middle" font-size="9" fill="#bae6fd">Balanced opening GL + virtual offset</text>
+              <text x="656" y="290" text-anchor="middle" font-size="8.5" fill="#e0f2fe">No fake liabilities for savings buckets</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Comparative Dimension Lens & Paired Analytical Panes -->
+      <div class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-5">
+        <div>
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <h2 class="text-sm font-extrabold uppercase tracking-wide text-teal-800">
+              Comparative Dimension Lens
+            </h2>
+            <span class="text-xs font-medium text-slate-500">Click to switch perspective</span>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3" id="lens-buttons">
+            <button
+              type="button"
+              data-lens="chaotic_family"
+              onclick="select_lens('chaotic_family')"
+              class="lens-btn rounded-xl border-2 border-blue-900 bg-blue-50 px-3 py-2 text-left text-xs font-bold text-blue-950 transition"
+            >
+              Chaotic Newbie Family
+            </button>
+            <button
+              type="button"
+              data-lens="offset_buckets"
+              onclick="select_lens('offset_buckets')"
+              class="lens-btn rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+            >
+              100% Offset Virtual Buckets
+            </button>
+            <button
+              type="button"
+              data-lens="audit_trail"
+              onclick="select_lens('audit_trail')"
+              class="lens-btn rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+            >
+              Audit &amp; Evidence Trail
+            </button>
+          </div>
+        </div>
+
+        <!-- Paired Analytical Panes -->
+        <div class="space-y-3">
+          <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+              What Is Happening (Real-Life View)
+            </div>
+            <p id="pane-what-happening" class="mt-1 text-xs leading-relaxed text-slate-800 sm:text-sm">
+              When life has been hectic, bank transfers, old auto-renewals, and rooms full of gear blur together. Guessing fake precision stalls you—or worse, puts wrong numbers in your books.
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-teal-900">
+              Why The System Does This (Entry.ERP Rule)
+            </div>
+            <p id="pane-why-system" class="mt-1 text-xs leading-relaxed text-slate-800 sm:text-sm">
+              Entry.ERP separates VERIFIED, ESTIMATED, and NEEDS_RESEARCH items from day one, turns unknowns into concrete "where to look" tasks, and never posts fake liabilities just to hide cash.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACTIVE STEP / MODULE WORKBENCH -->
+    <section id="module-workbench" aria-live="polite" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <!-- Populated dynamically by render_module_view() -->
+    </section>
+
+    <!-- PERSISTENT LIVE REPORT & RESEARCH / EVIDENCE TASK LIST -->
+    <section id="report-task-section" class="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div class="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 md:flex-row md:items-center">
+        <div>
+          <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-sky-300">
+            Live Calibration Output
+          </span>
+          <h2 class="mt-1.5 text-xl font-extrabold text-slate-900">
+            Owned vs. Estimated vs. Unknown Report &amp; Gather Task List
+          </h2>
+          <p class="text-sm text-slate-600">
+            Filter every item you have logged, inspect what is VERIFIED, ESTIMATED, or NEEDS_RESEARCH, complete tasks by recording <strong>what you found</strong> and <strong>where you found it</strong> (URL, portal, app, email, filing cabinet), and export your report.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="save_audit_json()"
+            class="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800"
+          >
+            Save Audit (.JSON)
+          </button>
+          <label
+            for="open-audit-json-input"
+            class="cursor-pointer rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-bold text-sky-950 shadow-sm transition hover:bg-sky-100"
+          >
+            Open Audit (.JSON)
+          </label>
+          <button
+            type="button"
+            onclick="export_discovery_report('markdown')"
+            class="rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800"
+          >
+            Export Markdown (.md)
+          </button>
+          <button
+            type="button"
+            onclick="export_discovery_report('csv')"
+            class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm transition hover:bg-slate-50"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onclick="export_discovery_report('json')"
+            class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm transition hover:bg-slate-50"
+          >
+            Export JSON
+          </button>
+        </div>
+      </div>
+
+      <!-- Export Preview Drawer (shown when user clicks Export) -->
+      <div id="export-preview-box" class="hidden rounded-xl border border-sky-200 bg-slate-900 p-4 text-slate-100">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <span id="export-preview-title" class="text-xs font-bold uppercase tracking-wider text-sky-300">
+            Export Preview
+          </span>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onclick="copy_export_text()"
+              class="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-sky-500"
+            >
+              Copy Text
+            </button>
+            <button
+              type="button"
+              onclick="document.getElementById('export-preview-box').classList.add('hidden')"
+              class="rounded-md bg-slate-700 px-2.5 py-1 text-xs font-bold text-slate-200 hover:bg-slate-600"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+        <pre id="export-preview-content" class="max-h-64 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-emerald-300"></pre>
+        <div id="export-status-msg" class="mt-1.5 text-xs font-semibold text-sky-300"></div>
+      </div>
+
+      <!-- Report Filter & Search Controls -->
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-wrap items-center gap-1.5" id="report-filter-buttons">
+          <button type="button" data-filter="ALL" onclick="set_report_filter('ALL')" class="rep-filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white">
+            All Items
+          </button>
+          <button type="button" data-filter="VERIFIED" onclick="set_report_filter('VERIFIED')" class="rep-filter-btn rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">
+            VERIFIED (Owned / Proven)
+          </button>
+          <button type="button" data-filter="ESTIMATED" onclick="set_report_filter('ESTIMATED')" class="rep-filter-btn rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">
+            ESTIMATED (Working Guess)
+          </button>
+          <button type="button" data-filter="NEEDS_RESEARCH" onclick="set_report_filter('NEEDS_RESEARCH')" class="rep-filter-btn rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100">
+            NEEDS_RESEARCH (Unknown)
+          </button>
+        </div>
+
+        <input
+          type="search"
+          id="report-search-input"
+          oninput="render_report_and_tasks()"
+          placeholder="Search items, rooms, portals, notes..."
+          class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none sm:w-72"
+        />
+      </div>
+
+      <!-- Three-Bucket Summary Cards (VERIFIED / ESTIMATED / NEEDS_RESEARCH) -->
+      <div id="report-buckets-grid" class="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Interactive Gather & Evidence Task List -->
+      <div class="pt-2">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">
+              Research &amp; Verification Task List (Gather Info + Record Where You Found It)
+            </h3>
+            <p class="text-xs text-slate-600">
+              Every NEEDS_RESEARCH item—or any physical home item added for cost lookup—creates a task here. Enter the discovered value/answer, log the exact source location (e.g. <code class="rounded bg-slate-100 px-1 py-0.5">https://my.bank.example/offset</code>, email subject, or filing folder), and save or mark complete.
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick="open_custom_task_form()"
+            class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-900 hover:bg-blue-100"
+          >
+            + Add Custom Gather Task
+          </button>
+        </div>
+
+        <!-- Optional Custom Task Quick Form -->
+        <div id="custom-task-form" class="mb-4 hidden rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700">Task Title / Question</label>
+              <input type="text" id="new-task-title" placeholder="e.g., Check strata levy AGM notice" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700">Where to Look Hint</label>
+              <input type="text" id="new-task-hint" placeholder="e.g., Search Gmail for 'Strata' or strata portal" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+            </div>
+            <div class="flex items-end gap-2">
+              <button type="button" onclick="create_custom_task()" class="rounded-lg bg-blue-900 px-4 py-2 text-xs font-bold text-white hover:bg-blue-800">
+                Save Task
+              </button>
+              <button type="button" onclick="document.getElementById('custom-task-form').classList.add('hidden')" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="gather-tasks-container" class="space-y-3">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * Entry.ERP — Family Life Check & Physical Home Stocktake Prototype
+     * Domain-named state, rendering, stocktake, task, and report helpers.
+     */
+
+    const CONFIDENCE_META = {
+      VERIFIED: {
+        label: "VERIFIED",
+        badgeClass: "bg-emerald-100 text-emerald-900 border border-emerald-300",
+        cardBorder: "border-emerald-200 bg-emerald-50/40"
+      },
+      ESTIMATED: {
+        label: "ESTIMATED",
+        badgeClass: "bg-amber-100 text-amber-900 border border-amber-300",
+        cardBorder: "border-amber-200 bg-amber-50/40"
+      },
+      NEEDS_RESEARCH: {
+        label: "NEEDS_RESEARCH",
+        badgeClass: "bg-rose-100 text-rose-900 border border-rose-300",
+        cardBorder: "border-rose-200 bg-rose-50/40"
+      }
+    };
+
+    const MODULE_STEPS = [
+      {
+        id: "income",
+        number: 1,
+        shortTitle: "1. Income",
+        title: "Household & Income",
+        goal: "Map pay cycles, salaries/wages, bonuses, side/freelance income, family benefits, and tax/deductions.",
+        outcome: "Separates steady take-home pay from irregular cash inflows and spawns tasks for missing payslips or tax notices.",
+        whatHappening: "In a busy household, pay dates, overtime, child/family payments, and irregular side gigs hit different accounts at different times—making it easy to overcommit monthly spending.",
+        whySystem: "Entry.ERP records each income stream with its cadence and confidence tag so budgets and cash runway rely on verified or clearly marked estimated income rather than wishful thinking.",
+        fields: [
+          { key: "amount", label: "Amount (USD)", type: "number", placeholder: "e.g. 3400" },
+          { key: "cadence", label: "Pay Cycle / Cadence", type: "select", options: ["Weekly", "Fortnightly", "Monthly", "Quarterly", "Annual / Irregular"] },
+          { key: "sourceHint", label: "Where to Verify / Portal / Payslip", type: "text", placeholder: "e.g. Payroll portal / Workday / Gov benefits portal" }
+        ],
+        guidedPrompts: [
+          "Partner A primary salary/wages — net take-home vs. gross & tax withheld?",
+          "Partner B wages, shift loadings, or part-time hours?",
+          "Bonuses, commissions, freelance/side-hustle payouts, or government/family benefits?"
+        ]
+      },
+      {
+        id: "treasury",
+        number: 2,
+        shortTitle: "2. Cash & Offset",
+        title: "Treasury, Cash & Offset Accounts",
+        goal: "Catalog everyday bank accounts, 100% mortgage offset accounts, virtual sinking funds, term deposits, and physical cash.",
+        outcome: "Keeps 100% of cash inside your true offset account while ring-fencing savings buckets virtually—verifying split-loan offset rules without fake liabilities.",
+        whatHappening: "Moving savings into separate bank subaccounts often pulls money out of a mortgage offset account, costing extra daily loan interest—while leaving everything in one pot without buckets risks accidental overspending.",
+        whySystem: "Entry.ERP keeps one physical offset balance feeding daily loan interest math while tracking virtual sinking funds (emergency, rego/rates, holidays) inside Treasury/Planning—and reminds you to verify 100% offset rules on split loans.",
+        fields: [
+          { key: "amount", label: "Current Balance (USD)", type: "number", placeholder: "e.g. 42000" },
+          { key: "bucketType", label: "Account / Virtual Bucket Role", type: "select", options: ["100% Offset (Physical Bank)", "Everyday Transaction", "Virtual Sinking Fund (Inside Offset)", "Term Deposit / Saver", "Cash on Hand"] },
+          { key: "sourceHint", label: "Bank Portal URL / Offset Verification Note", type: "text", placeholder: "e.g. Verify 100% offset & which split loan it offsets" }
+        ],
+        guidedPrompts: [
+          "Verify 100% offset mechanics on every bank account—and if you have split fixed/variable loans, confirm which loan each offset actually reduces.",
+          "Which balances are truly ring-fenced for upcoming bills or emergencies vs. free safe-to-spend cash?",
+          "Do you have term deposits, high-interest savers, or cash in envelopes/wallets?"
+        ]
+      },
+      {
+        id: "loans",
+        number: 3,
+        shortTitle: "3. Loans & Debt",
+        title: "Loans, Mortgages & Debt",
+        goal: "Record home mortgage principal, split fixed/variable facilities, interest rates (bps), offset vs. redraw, car/personal loans, credit cards, student loans, and BNPL.",
+        outcome: "Separates debt principal from interest expense, flags redraw vs. offset impacts, and queues bank interest statement audits.",
+        whatHappening: "Families often have a mortgage, a car loan, a credit card, and a couple of Buy-Now-Pay-Later plans across different lenders, and aren't sure whether interest charges match their rate or how redraw affects deductibility.",
+        whySystem: "Entry.ERP tracks each facility's principal, rate, and daily cleared offset feed so bank interest charges can be audited and extra repayments can be planned via Avalanche or Snowball.",
+        fields: [
+          { key: "amount", label: "Current Balance / Owed (USD)", type: "number", placeholder: "e.g. 465000" },
+          { key: "rateBps", label: "Interest Rate (e.g. 6.25% = 625 bps or %)", type: "text", placeholder: "e.g. 625 bps (6.25%)" },
+          { key: "sourceHint", label: "Lender App / Loan Account / Statement", type: "text", placeholder: "e.g. Lender portal -> Loan #1 -> Interest summary" }
+        ],
+        guidedPrompts: [
+          "Home mortgage: principal balance, split fixed vs. variable portions, rate, and whether redraw is used?",
+          "Car loans, personal loans, credit cards (statement & due dates), student/HECS loans, or active BNPL instalments?",
+          "Have you checked whether monthly bank interest charges match daily balance & offset math?"
+        ]
+      },
+      {
+        id: "leases",
+        number: 4,
+        shortTitle: "4. Rent & Leases",
+        title: "Leases, Rent & Salary Packaging",
+        goal: "Capture residential rent, novated car leases (pre-tax vs. post-tax ECM, EV FBT/RFBA, residual balloon), and equipment/storage leases.",
+        outcome: "Maps multi-year lease commitments, salary-packaging splits, and end-of-lease balloon payouts so there are no surprise cliffs.",
+        whatHappening: "Rent, novated car packages, and storage/equipment leases lock in recurring obligations—and novated leases carry pre-tax vs. post-tax ECM splits plus an end-of-term balloon payout.",
+        whySystem: "Entry.ERP tracks lease terms, novated pre/post-tax splits, FBT/RFBA notes, and balloon sinking-fund targets without hiding future commitments.",
+        fields: [
+          { key: "amount", label: "Payment / Balloon Amount (USD)", type: "number", placeholder: "e.g. 2600" },
+          { key: "cadence", label: "Frequency / Milestone", type: "select", options: ["Weekly", "Fortnightly", "Monthly", "End-of-Term Balloon"] },
+          { key: "sourceHint", label: "Lease Agreement / Salary Package Portal", type: "text", placeholder: "e.g. Novated provider portal / Lease contract PDF" }
+        ],
+        guidedPrompts: [
+          "Residential rent or lease contract: payment amount, due date, bond, and lease end/renewal date?",
+          "Novated car lease: pre-tax salary sacrifice vs. post-tax ECM amount, EV FBT/RFBA status, and residual balloon date/amount?",
+          "Any self-storage unit, equipment rental, or hire-purchase agreement?"
+        ]
+      },
+      {
+        id: "bills",
+        number: 5,
+        shortTitle: "5. Bills & Subs",
+        title: "Bills, Subscriptions, Utilities & Education",
+        goal: "Itemize power, gas, water, council/strata rates, insurance, mobile/internet, streaming/gaming subscriptions, and school/uni/tutoring fees.",
+        outcome: "Turns lumpy quarterly/annual bills into smooth sinking-fund targets and surfaces forgotten subscriptions or renewal price jumps.",
+        whatHappening: "Subscriptions stack up silently in the background while quarterly power/water/rates and annual insurance/school bills hit all at once.",
+        whySystem: "Entry.ERP normalizes every cadence to monthly/fortnightly sinking-fund set-asides and flags renewal price hikes before auto-debit.",
+        fields: [
+          { key: "amount", label: "Typical Bill / Sub Amount (USD)", type: "number", placeholder: "e.g. 185" },
+          { key: "cadence", label: "Billing Cadence", type: "select", options: ["Monthly", "Quarterly", "Semi-Annual", "Annual", "Per Term / Ad-hoc"] },
+          { key: "sourceHint", label: "Biller Account / App / Email Search", type: "text", placeholder: "e.g. Utility portal / App Store & Google Play subs" }
+        ],
+        guidedPrompts: [
+          "Utilities & property: electricity, gas, water, council rates, strata levies?",
+          "Insurance & comms: home/contents, car, health, life/income cover, mobile plans, NBN/home internet?",
+          "Subscriptions & education: streaming, music, gaming, cloud/apps, school/uni fees, uniforms, excursions, tutoring?"
+        ]
+      },
+      {
+        id: "home_stocktake",
+        number: 6,
+        shortTitle: "6. Home Stocktake",
+        title: "Physical Home Layout & Room-by-Room Stocktake",
+        goal: "Describe your house (type, stories, rooms & room functions) and walk room-by-room itemizing furniture, tech, appliances, tools, and gear.",
+        outcome: "Builds a structured room-by-room physical inventory and sends any unpriced/unknown items straight to the cost-research task list.",
+        whatHappening: "When you haven't done a home stocktake in years, you don't know what furniture, laptops, TVs, tools, or sports gear you own—or what it would cost to replace or insure them.",
+        whySystem: "Entry.ERP models your house structure and rooms first, then lets you catalog items room-by-room with VERIFIED, ESTIMATED, or NEEDS_RESEARCH status and one-click cost-research tasks.",
+        fields: [
+          { key: "amount", label: "Value / Cost Estimate (USD, optional)", type: "number", placeholder: "e.g. 1200" },
+          { key: "category", label: "Item Category", type: "select", options: ["Furniture", "Computer / Phone / Tech", "TV / Audio / Gaming", "Appliance", "Tools / Garage / Outdoor", "Clothing / Sports / Musical / Other"] },
+          { key: "sourceHint", label: "Receipt / Serial / Cost Research Note", type: "text", placeholder: "e.g. Check store receipt or look up replacement price" }
+        ],
+        guidedPrompts: [
+          "Set your house profile below (house type, stories, total rooms, and each room's function).",
+          "Step through each room (Living Room, Kitchen, Master Bedroom, Kids' Rooms, Study, Garage, Laundry, Yard) and log what's inside.",
+          "Click 'Add to Cost Task' on any item where you need to look up what it costs or check insurance/warranty details."
+        ]
+      },
+      {
+        id: "consumables",
+        number: 7,
+        shortTitle: "7. Pantry & Bulk",
+        title: "Consumables, Pantry & Bulk Stock",
+        goal: "Track high-repeat household staples (coffee, pantry goods, cleaning/laundry supplies, pet food, filters), bulk unit costs, expiry dates, and reorder buffers.",
+        outcome: "Prevents pantry/supply stockouts and expiry waste while comparing bulk-pack unit prices against shelf-life and offset cash.",
+        whatHappening: "Buying big bulk packs feels thrifty until half a tub expires or ties up cash needed in your offset account—or you run out of coffee or pet food mid-week.",
+        whySystem: "Entry.ERP tracks selective high-repeat staples with par reorder points, expiry dates, and normalized unit cost so you only track what saves time and waste.",
+        fields: [
+          { key: "amount", label: "Pack Cost (USD)", type: "number", placeholder: "e.g. 48" },
+          { key: "unitInfo", label: "Pack Size & Reorder / Expiry Note", type: "text", placeholder: "e.g. 2kg bag; reorder < 400g; exp 2027-08" },
+          { key: "sourceHint", label: "Pantry / Cupboard / Order History", type: "text", placeholder: "e.g. Pantry shelf check or supermarket receipt" }
+        ],
+        guidedPrompts: [
+          "Which recurring items run out or expire if not watched (coffee, pantry staples, laundry/cleaning, pet food, water/air filters)?",
+          "When buying bulk packs, does the lower unit cost beat shelf-life risk and keeping cash in your offset account?"
+        ]
+      },
+      {
+        id: "investments",
+        number: 8,
+        shortTitle: "8. Investments",
+        title: "Investments & Net Worth",
+        goal: "Record shares, ETFs, managed funds, retirement/super balances, investment property, gold/collectibles, and CGT cost-base parcels.",
+        outcome: "Separates purchase cost base (for CGT) from conservative market estimates, and rolls up household assets minus debt into Net Worth.",
+        whatHappening: "Scattered brokerage logins, super statements, and rough property guesses make it hard to know true net worth or which ETF parcel was bought when.",
+        whySystem: "Entry.ERP distinguishes VERIFIED statement/contract figures from ESTIMATED valuations and tracks parcel dates/cost bases for future CGT clarity.",
+        fields: [
+          { key: "amount", label: "Current / Cost Value (USD)", type: "number", placeholder: "e.g. 28500" },
+          { key: "parcelDate", label: "Acquired Date / Lot Note", type: "text", placeholder: "e.g. Bought 2023-04-12; cost base $24,000" },
+          { key: "sourceHint", label: "Broker / Super / Valuation Source", type: "text", placeholder: "e.g. Brokerage holding statement / Super app" }
+        ],
+        guidedPrompts: [
+          "Shares, ETFs, or managed funds: ticker/holding, approximate units/value, purchase date, and cost base?",
+          "Superannuation / retirement funds, investment property, or gold/collectibles?"
+        ]
+      },
+      {
+        id: "projects",
+        number: 9,
+        shortTitle: "9. Projects & Renos",
+        title: "Bounded Personal Projects & Initiatives",
+        goal: "Plan home renovations, kitchen/bathroom upgrades, landscaping, solar/battery installs, or family trips with budget caps, contingencies, and sinking funds.",
+        outcome: "Keeps one-off or multi-month initiatives ring-fenced from normal monthly living costs and separates capital upgrades from running spend.",
+        whatHappening: "A kitchen reno or family holiday mixed into everyday monthly spending makes normal months look broken and can blow past your comfort zone without a cap.",
+        whySystem: "Entry.ERP gives bounded initiatives their own budget cap, contingency buffer, sinking-fund link, and capital-upgrade vs. running-spend tag.",
+        fields: [
+          { key: "amount", label: "Budget Cap (USD)", type: "number", placeholder: "e.g. 18000" },
+          { key: "spendType", label: "Project Type", type: "select", options: ["Capital Home / Property Upgrade", "Non-Capital Trip / Family Event", "Equipment / Solar / Tech Upgrade"] },
+          { key: "sourceHint", label: "Quote / Contractor / Sinking Fund", type: "text", placeholder: "e.g. Builder quote PDF + Offset sinking bucket" }
+        ],
+        guidedPrompts: [
+          "Any upcoming renovations, room upgrades, landscaping, or solar/battery projects?",
+          "Any planned family holidays or big events with a target budget cap and contingency buffer?"
+        ]
+      },
+      {
+        id: "report_tasks",
+        number: 10,
+        shortTitle: "10. Report & Tasks",
+        title: "Live Calibration Report & Gather Task List",
+        goal: "Review what is VERIFIED, ESTIMATED, or NEEDS_RESEARCH across your whole family life & home, complete tasks with 'where found', and export.",
+        outcome: "Gives you a clear, shareable baseline report and an actionable research checklist so you move forward with confidence.",
+        whatHappening: "Once you've listed what you know, what you're estimating, and what's still unknown, you need one calm place to work through the unknowns and record where each answer came from.",
+        whySystem: "Every NEEDS_RESEARCH item and room cost-lookup task stays linked to a task row where you can log the discovered answer and source location, then export Markdown, CSV, or JSON.",
+        fields: [],
+        guidedPrompts: [
+          "Filter the report below by VERIFIED, ESTIMATED, or NEEDS_RESEARCH.",
+          "Fill in the discovered answer and 'Where Found' source on open tasks, then export or save your .JSON audit file."
+        ]
+      }
+    ];
+
+    const LENS_COPY = {
+      chaotic_family: {
+        what: "When life has been hectic, bank transfers, old auto-renewals, and rooms full of gear blur together. Guessing fake precision stalls you—or worse, puts wrong numbers in your books.",
+        why: "Entry.ERP separates VERIFIED, ESTIMATED, and NEEDS_RESEARCH items from day one, turns unknowns into concrete 'where to look' tasks, and never posts fake liabilities just to hide cash."
+      },
+      offset_buckets: {
+        what: "Moving money out of a mortgage offset account into separate bank subaccounts shrinks your offset balance and costs extra daily loan interest—especially if split fixed/variable loans aren't checked.",
+        why: "Entry.ERP lets you keep cash physically inside your 100% offset account while tracking virtual sinking funds and envelopes logically—verifying split-loan offset attachment without inventing fake liabilities."
+      },
+      audit_trail: {
+        what: "If you ever need to prove a claim, check a loan interest charge, or review an estimate with an accountant, 'I think it was around X' isn't enough without a trail.",
+        why: "Every item tracks its confidence status, notes, and 'where found' source location (URL, portal, email search, or filing cabinet) so your evidence stays organized from discovery to cutover."
+      }
+    };
+
+    const AUTOSAVE_STORAGE_KEY = "entry_erp_family_life_check_v1";
+
+    function create_initial_state() {
+      return {
+        schema_version: "1.0.0",
+        export_type: "entry_erp_family_life_check_audit",
+        saved_at: new Date().toISOString(),
+        currentStepIndex: 0,
+        activeLens: "chaotic_family",
+        reportFilter: "ALL",
+        houseProfile: {
+          houseType: "Two-Story Detached Family Home",
+          stories: 2,
+          totalRooms: 8
+        },
+        rooms: [
+          { id: "rm-living", name: "Living & Lounge Room", floor: "Ground Floor", functionRole: "Family relaxing, movie nights & guests" },
+          { id: "rm-kitchen", name: "Kitchen & Walk-In Pantry", floor: "Ground Floor", functionRole: "Cooking, daily meals & pantry/bulk staples" },
+          { id: "rm-master", name: "Master Bedroom & Ensuite", floor: "Upper Floor", functionRole: "Parents' bedroom, wardrobe & ensuite" },
+          { id: "rm-kids1", name: "Kids' Bedroom 1 (Leo)", floor: "Upper Floor", functionRole: "Bedroom, study desk & Lego/sports gear" },
+          { id: "rm-kids2", name: "Kids' Bedroom 2 (Maya)", floor: "Upper Floor", functionRole: "Bedroom, reading nook & art supplies" },
+          { id: "rm-study", name: "Home Office / Study", floor: "Ground Floor", functionRole: "Remote work, bills/admin & printer/tech" },
+          { id: "rm-garage", name: "Garage & Tool Bench", floor: "Ground Floor", functionRole: "Car parking, power tools, bikes & storage" },
+          { id: "rm-yard", name: "Alfresco & Backyard", floor: "Outdoor", functionRole: "Outdoor dining, BBQ & garden care" }
+        ],
+        moduleAnswers: {
+          entry_core: {},
+          erp_books: {},
+          entry_treasury: {},
+          entry_loan: {},
+          entry_lease: {},
+          entry_payables: {},
+          entry_receivables: {},
+          entry_assets: {},
+          entry_tax: {},
+          entry_payroll: {},
+          entry_inventory: {},
+          entry_projects: {},
+          entry_investments: {},
+          entry_planning: {}
+        },
+        items: [
+          {
+            id: "itm-101",
+            moduleId: "income",
+            name: "Sam's Primary Salary (Net Fortnightly)",
+            confidence: "VERIFIED",
+            amount: 2850,
+            detail: "Fortnightly • Payslip #18 verified",
+            sourceLocation: "Employer payroll portal -> Payslips (saved PDF in Downloads)",
+            notes: "Base salary minus PAYG tax & super."
+          },
+          {
+            id: "itm-102",
+            moduleId: "income",
+            name: "Alex's Part-Time Design Work & Side Gigs",
+            confidence: "NEEDS_RESEARCH",
+            amount: 1100,
+            detail: "Monthly / Irregular • Client invoices mixed",
+            sourceLocation: "",
+            notes: "Need to total last 3 months of client transfers and check tax set-aside."
+          },
+          {
+            id: "itm-201",
+            moduleId: "treasury",
+            name: "100% Mortgage Offset Account (Primary Cash)",
+            confidence: "VERIFIED",
+            amount: 46000,
+            detail: "100% Offset (Physical Bank) • Cleared balance",
+            sourceLocation: "Bank portal -> Home Loan Offset summary",
+            notes: "Consolidating virtual buckets here instead of separate bank subaccounts; verify split-loan link."
+          },
+          {
+            id: "itm-202",
+            moduleId: "treasury",
+            name: "Virtual Sinking Fund: Annual Rates, Rego & Insurance",
+            confidence: "ESTIMATED",
+            amount: 4800,
+            detail: "Virtual Sinking Fund (Inside Offset)",
+            sourceLocation: "Estimated from last year's lumpy bills",
+            notes: "Kept physically in offset account; ring-fenced virtually in ERP."
+          },
+          {
+            id: "itm-301",
+            moduleId: "loans",
+            name: "Primary Home Mortgage (Variable Split)",
+            confidence: "VERIFIED",
+            amount: 452000,
+            detail: "Rate: 615 bps (6.15%) • Variable",
+            sourceLocation: "Lender mobile app -> Loan facility #1",
+            notes: "Confirm whether offset is linked 100% to this variable split."
+          },
+          {
+            id: "itm-302",
+            moduleId: "loans",
+            name: "Family Credit Card Statement Balance",
+            confidence: "NEEDS_RESEARCH",
+            amount: 2340,
+            detail: "Rate: 1990 bps (19.90%) • Check statement close date",
+            sourceLocation: "",
+            notes: "Check pending travel charges vs. statement balance."
+          },
+          {
+            id: "itm-401",
+            moduleId: "leases",
+            name: "Novated Car Lease (EV / Salary Package)",
+            confidence: "ESTIMATED",
+            amount: 495,
+            detail: "Fortnightly • Pre/post-tax ECM & balloon check",
+            sourceLocation: "Salary packaging statement (draft)",
+            notes: "Verify pre-tax vs. post-tax ECM split, RFBA note, and end-of-term balloon."
+          },
+          {
+            id: "itm-501",
+            moduleId: "bills",
+            name: "Electricity, NBN Internet & Streaming Bundle",
+            confidence: "ESTIMATED",
+            amount: 340,
+            detail: "Monthly • Includes Netflix, Spotify & NBN",
+            sourceLocation: "Rough monthly bank feed scan",
+            notes: "Audit unused streaming/app add-ons during calibration."
+          },
+          {
+            id: "itm-502",
+            moduleId: "bills",
+            name: "Kids' School Fees, Excursions & Tutoring",
+            confidence: "NEEDS_RESEARCH",
+            amount: 920,
+            detail: "Per Term / Ad-hoc",
+            sourceLocation: "",
+            notes: "Check school parent portal for Term 1 invoice & excursion dates."
+          },
+          {
+            id: "itm-601",
+            moduleId: "home_stocktake",
+            roomId: "rm-living",
+            roomName: "Living & Lounge Room",
+            name: "3-Seater Fabric Sofa & Ottoman",
+            confidence: "ESTIMATED",
+            amount: 1800,
+            detail: "Furniture • Living & Lounge Room",
+            sourceLocation: "Estimated replacement value",
+            notes: "No receipt found yet; add to cost-research task if insuring higher."
+          },
+          {
+            id: "itm-602",
+            moduleId: "home_stocktake",
+            roomId: "rm-study",
+            roomName: "Home Office / Study",
+            name: "Work Laptop, Docking Station & Dual Monitors",
+            confidence: "NEEDS_RESEARCH",
+            amount: 0,
+            detail: "Computer / Phone / Tech • Home Office / Study",
+            sourceLocation: "",
+            notes: "Need model numbers, serials, and replacement/work-use cost."
+          },
+          {
+            id: "itm-603",
+            moduleId: "home_stocktake",
+            roomId: "rm-garage",
+            roomName: "Garage & Tool Bench",
+            name: "Cordless Drill Kit, Mitre Saw & 2x Kids Bikes",
+            confidence: "NEEDS_RESEARCH",
+            amount: 0,
+            detail: "Tools / Garage / Outdoor • Garage & Tool Bench",
+            sourceLocation: "",
+            notes: "Itemize each tool/bike and look up current replacement cost."
+          },
+          {
+            id: "itm-701",
+            moduleId: "consumables",
+            name: "Whole-Bean Coffee & Pantry Staples",
+            confidence: "VERIFIED",
+            amount: 76,
+            detail: "2kg coffee + pantry restock • Reorder < 400g",
+            sourceLocation: "Pantry shelf & recent supermarket receipt",
+            notes: "Tracks best-before dates and unit cost per 100g."
+          },
+          {
+            id: "itm-801",
+            moduleId: "investments",
+            name: "Global Index ETF Parcel (Lot 1)",
+            confidence: "ESTIMATED",
+            amount: 24500,
+            detail: "Bought ~2023 • Cost base vs. market check",
+            sourceLocation: "Brokerage login (need exact parcel CSV)",
+            notes: "Verify exact purchase date, brokerage, and cost base for CGT."
+          },
+          {
+            id: "itm-901",
+            moduleId: "projects",
+            name: "Kitchen & Pantry Refresh Project",
+            confidence: "ESTIMATED",
+            amount: 16000,
+            detail: "Capital Home / Property Upgrade • Cap incl. 15% buffer",
+            sourceLocation: "Initial contractor ballpark + offset sinking bucket",
+            notes: "Keep separate from monthly groceries so budget stays clear."
+          }
+        ],
+        tasks: [
+          {
+            id: "tsk-1",
+            itemId: "itm-102",
+            title: "Confirm Alex's last 3 months of freelance/side-gig income & tax set-aside",
+            whereToLook: "Check client payment emails, invoicing folder, and bank transaction history",
+            foundLocation: "",
+            discoveredAnswer: "",
+            completed: false
+          },
+          {
+            id: "tsk-2",
+            itemId: "itm-302",
+            title: "Check family credit card statement balance, due date & unbilled charges",
+            whereToLook: "Credit card mobile app or monthly PDF statement",
+            foundLocation: "",
+            discoveredAnswer: "",
+            completed: false
+          },
+          {
+            id: "tsk-3",
+            itemId: "itm-502",
+            title: "Gather term school fees, excursions & tutoring schedule",
+            whereToLook: "School parent portal, term fee notice email, or tutor invoice",
+            foundLocation: "",
+            discoveredAnswer: "",
+            completed: false
+          },
+          {
+            id: "tsk-4",
+            itemId: "itm-602",
+            title: "Look up cost, model & serial info for Home Office laptop, dock & dual monitors",
+            whereToLook: "Check device settings/labels and retailer order history or price check",
+            foundLocation: "",
+            discoveredAnswer: "",
+            completed: false
+          },
+          {
+            id: "tsk-5",
+            itemId: "itm-603",
+            title: "Itemize & look up cost for Garage cordless drill kit, mitre saw & kids' bikes",
+            whereToLook: "Walk garage shelf, note brands/models, check hardware/bike store prices",
+            foundLocation: "",
+            discoveredAnswer: "",
+            completed: false
+          }
+        ]
+      };
+    }
+
+    let state = create_initial_state();
+    let activeRoomId = state.rooms[0].id;
+    let lastGeneratedExport = "";
+
+    function set_json_io_notice(message, isError = false) {
+      const el = document.getElementById("json-io-status");
+      if (!el) return;
+      el.textContent = message;
+      el.className = isError ? "font-bold text-rose-700" : "font-bold text-emerald-800";
+    }
+
+    function persist_local_draft() {
+      try {
+        state.saved_at = new Date().toISOString();
+        localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        // Ignore storage quota or restricted mode errors
+      }
+    }
+
+    function restore_local_draft() {
+      try {
+        const raw = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.items) && Array.isArray(parsed.tasks)) {
+          apply_loaded_audit_payload(parsed, "Restored autosaved local draft");
+          return true;
+        }
+      } catch (err) {
+        // Fallback to clean sample state if corrupted
+      }
+      return false;
+    }
+
+    function build_audit_json_string() {
+      state.saved_at = new Date().toISOString();
+      const verified = state.items.filter((i) => i.confidence === "VERIFIED");
+      const estimated = state.items.filter((i) => i.confidence === "ESTIMATED");
+      const unknown = state.items.filter((i) => i.confidence === "NEEDS_RESEARCH");
+
+      const payload = {
+        schema_version: "1.0.0",
+        export_type: "entry_erp_family_life_check_audit",
+        saved_at: state.saved_at,
+        currentStepIndex: state.currentStepIndex,
+        activeLens: state.activeLens,
+        reportFilter: state.reportFilter,
+        houseProfile: state.houseProfile,
+        rooms: state.rooms,
+        moduleAnswers: state.moduleAnswers,
+        report: {
+          owned_items: verified,
+          estimated_items: estimated,
+          unknown_items: unknown
+        },
+        items: state.items,
+        tasks: state.tasks
+      };
+      return JSON.stringify(payload, null, 2);
+    }
+
+    function save_audit_json() {
+      try {
+        const jsonText = build_audit_json_string();
+        persist_local_draft();
+        const stamp = new Date().toISOString().slice(0, 10);
+        const filename = `entry-erp-family-audit-${stamp}.json`;
+        const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        set_json_io_notice(`Saved ${filename} (${state.items.length} items, ${state.tasks.length} tasks)`);
+      } catch (err) {
+        set_json_io_notice("Could not download .JSON file automatically in this browser context.", true);
+      }
+    }
+
+    function apply_loaded_audit_payload(rawObj, labelText = "Opened .JSON audit file") {
+      const defaults = create_initial_state();
+      const loadedItems = Array.isArray(rawObj.items)
+        ? rawObj.items
+        : [
+            ...(rawObj.report?.owned_items || []),
+            ...(rawObj.report?.estimated_items || []),
+            ...(rawObj.report?.unknown_items || [])
+          ];
+
+      state = {
+        schema_version: rawObj.schema_version || "1.0.0",
+        export_type: rawObj.export_type || "entry_erp_family_life_check_audit",
+        saved_at: rawObj.saved_at || new Date().toISOString(),
+        currentStepIndex: Math.min(
+          MODULE_STEPS.length - 1,
+          Math.max(0, Number(rawObj.currentStepIndex) || 0)
+        ),
+        activeLens: LENS_COPY[rawObj.activeLens] ? rawObj.activeLens : "chaotic_family",
+        reportFilter: ["ALL", "VERIFIED", "ESTIMATED", "NEEDS_RESEARCH"].includes(rawObj.reportFilter)
+          ? rawObj.reportFilter
+          : "ALL",
+        houseProfile: {
+          houseType: rawObj.houseProfile?.houseType || defaults.houseProfile.houseType,
+          stories: Math.max(1, Number(rawObj.houseProfile?.stories) || defaults.houseProfile.stories),
+          totalRooms: Math.max(1, Number(rawObj.houseProfile?.totalRooms) || defaults.houseProfile.totalRooms)
+        },
+        rooms: Array.isArray(rawObj.rooms) && rawObj.rooms.length > 0 ? rawObj.rooms : defaults.rooms,
+        moduleAnswers: {
+          ...defaults.moduleAnswers,
+          ...(rawObj.moduleAnswers || {})
+        },
+        items: loadedItems,
+        tasks: Array.isArray(rawObj.tasks) ? rawObj.tasks : []
+      };
+
+      activeRoomId = state.rooms[0]?.id || "rm-living";
+      persist_local_draft();
+      render_all();
+      set_json_io_notice(`${labelText} • ${state.items.length} items, ${state.tasks.length} tasks restored`);
+    }
+
+    function ingest_audit_json_text(text, fileName = "audit.json") {
+      try {
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== "object") {
+          set_json_io_notice(`Invalid JSON structure in ${fileName}.`, true);
+          return;
+        }
+        apply_loaded_audit_payload(parsed, `Loaded ${fileName}`);
+      } catch (err) {
+        set_json_io_notice(`Could not parse ${fileName}: please select a valid .JSON file.`, true);
+      }
+    }
+
+    function load_audit_json_from_input(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (loadEvt) {
+        ingest_audit_json_text(String(loadEvt.target?.result || ""), file.name);
+        event.target.value = "";
+      };
+      reader.onerror = function () {
+        set_json_io_notice(`Failed to read ${file.name}.`, true);
+        event.target.value = "";
+      };
+      reader.readAsText(file);
+    }
+
+    function wire_json_drop_zone() {
+      const zone = document.getElementById("json-drop-zone");
+      if (!zone) return;
+      zone.addEventListener("dragover", function (evt) {
+        evt.preventDefault();
+        zone.classList.add("border-sky-500", "bg-sky-50");
+      });
+      zone.addEventListener("dragleave", function () {
+        zone.classList.remove("border-sky-500", "bg-sky-50");
+      });
+      zone.addEventListener("drop", function (evt) {
+        evt.preventDefault();
+        zone.classList.remove("border-sky-500", "bg-sky-50");
+        const file = evt.dataTransfer?.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (loadEvt) {
+          ingest_audit_json_text(String(loadEvt.target?.result || ""), file.name);
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    function format_currency(num) {
+      const val = Number(num) || 0;
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 0
+      }).format(val);
+    }
+
+    function escape_html(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function step_wizard(delta) {
+      const nextIdx = state.currentStepIndex + delta;
+      if (nextIdx >= 0 && nextIdx < MODULE_STEPS.length) {
+        state.currentStepIndex = nextIdx;
+        render_all();
+      }
+    }
+
+    function jump_to_step(index) {
+      if (index >= 0 && index < MODULE_STEPS.length) {
+        state.currentStepIndex = index;
+        render_all();
+        document.getElementById("module-workbench").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    function select_lens(lensKey) {
+      if (!LENS_COPY[lensKey]) return;
+      state.activeLens = lensKey;
+      render_lens_and_panes();
+    }
+
+    function set_report_filter(filterKey) {
+      state.reportFilter = filterKey;
+      render_report_and_tasks();
+    }
+
+    function reset_prototype_state() {
+      state = create_initial_state();
+      activeRoomId = state.rooms[0].id;
+      try {
+        localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
+      } catch (err) {
+        // Ignore storage errors
+      }
+      document.getElementById("export-preview-box").classList.add("hidden");
+      render_all();
+      set_json_io_notice("Reset to sample Miller family baseline");
+    }
+
+    function sync_task_for_item(item) {
+      const existingIdx = state.tasks.findIndex((t) => t.itemId === item.id);
+      if (item.confidence === "NEEDS_RESEARCH") {
+        const taskTitle = item.roomName
+          ? `Find cost & details for "${item.name}" in ${item.roomName}`
+          : `Research & verify "${item.name}" (${item.detail || "details needed"})`;
+        const hint = item.sourceLocation || "Check portal, statement, receipt, or physical folder";
+        if (existingIdx >= 0) {
+          state.tasks[existingIdx].title = taskTitle;
+          if (!state.tasks[existingIdx].whereToLook) {
+            state.tasks[existingIdx].whereToLook = hint;
+          }
+          state.tasks[existingIdx].completed = false;
+        } else {
+          state.tasks.unshift({
+            id: "tsk-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+            itemId: item.id,
+            title: taskTitle,
+            whereToLook: hint,
+            foundLocation: item.sourceLocation || "",
+            discoveredAnswer: item.amount ? format_currency(item.amount) : "",
+            completed: false
+          });
+        }
+      }
+    }
+
+    function add_module_item(event, moduleId) {
+      event.preventDefault();
+      const form = event.target;
+      const nameInput = form.querySelector('[name="itemName"]');
+      const amountInput = form.querySelector('[name="itemAmount"]');
+      const confInput = form.querySelector('[name="itemConfidence"]');
+      const metaInput = form.querySelector('[name="itemMeta"]');
+      const sourceInput = form.querySelector('[name="itemSource"]');
+      const notesInput = form.querySelector('[name="itemNotes"]');
+
+      const name = (nameInput.value || "").trim();
+      if (!name) return;
+
+      const amount = Math.max(0, Number(amountInput.value || 0));
+      const confidence = confInput.value || "NEEDS_RESEARCH";
+      const detail = (metaInput ? metaInput.value : "").trim();
+      const sourceLocation = (sourceInput ? sourceInput.value : "").trim();
+      const notes = (notesInput ? notesInput.value : "").trim();
+
+      const newItem = {
+        id: "itm-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+        moduleId,
+        name,
+        confidence,
+        amount,
+        detail: detail || MODULE_STEPS.find((s) => s.id === moduleId)?.shortTitle || "",
+        sourceLocation,
+        notes
+      };
+
+      state.items.unshift(newItem);
+      sync_task_for_item(newItem);
+
+      nameInput.value = "";
+      if (amountInput) amountInput.value = "";
+      if (sourceInput) sourceInput.value = "";
+      if (notesInput) notesInput.value = "";
+
+      render_all();
+    }
+
+    function update_item_confidence(itemId, newConfidence) {
+      const item = state.items.find((i) => i.id === itemId);
+      if (!item) return;
+      item.confidence = newConfidence;
+      sync_task_for_item(item);
+      render_all();
+    }
+
+    function update_item_amount(itemId, newAmount) {
+      const item = state.items.find((i) => i.id === itemId);
+      if (!item) return;
+      item.amount = Math.max(0, Number(newAmount) || 0);
+      refresh_telemetry_bar();
+      render_report_and_tasks();
+    }
+
+    function delete_discovery_item(itemId) {
+      state.items = state.items.filter((i) => i.id !== itemId);
+      state.tasks = state.tasks.filter((t) => t.itemId !== itemId);
+      render_all();
+    }
+
+    /* --- Physical Home & Room-by-Room Stocktake Functions --- */
+
+    function update_house_profile() {
+      const typeEl = document.getElementById("house-type-input");
+      const storiesEl = document.getElementById("house-stories-input");
+      const roomsCountEl = document.getElementById("house-rooms-count-input");
+      if (typeEl) state.houseProfile.houseType = typeEl.value;
+      if (storiesEl) state.houseProfile.stories = Math.max(1, Number(storiesEl.value) || 1);
+      if (roomsCountEl) state.houseProfile.totalRooms = Math.max(1, Number(roomsCountEl.value) || state.rooms.length);
+      render_module_view();
+    }
+
+    function add_home_room(event) {
+      event.preventDefault();
+      const nameEl = document.getElementById("new-room-name");
+      const floorEl = document.getElementById("new-room-floor");
+      const roleEl = document.getElementById("new-room-role");
+      const name = (nameEl.value || "").trim();
+      if (!name) return;
+
+      const room = {
+        id: "rm-" + Date.now(),
+        name,
+        floor: (floorEl.value || "Ground Floor").trim(),
+        functionRole: (roleEl.value || "Household room / storage").trim()
+      };
+      state.rooms.push(room);
+      state.houseProfile.totalRooms = Math.max(state.houseProfile.totalRooms, state.rooms.length);
+      activeRoomId = room.id;
+      nameEl.value = "";
+      roleEl.value = "";
+      render_module_view();
+    }
+
+    function select_stocktake_room(roomId) {
+      activeRoomId = roomId;
+      render_module_view();
+    }
+
+    function add_stocktake_item(event) {
+      event.preventDefault();
+      const room = state.rooms.find((r) => r.id === activeRoomId) || state.rooms[0];
+      if (!room) return;
+
+      const nameEl = document.getElementById("stock-item-name");
+      const catEl = document.getElementById("stock-item-category");
+      const confEl = document.getElementById("stock-item-confidence");
+      const valEl = document.getElementById("stock-item-value");
+      const locEl = document.getElementById("stock-item-source");
+      const notesEl = document.getElementById("stock-item-notes");
+      const queueCostEl = document.getElementById("stock-queue-cost-task");
+
+      const name = (nameEl.value || "").trim();
+      if (!name) return;
+
+      const confidence = confEl.value;
+      const amount = Math.max(0, Number(valEl.value) || 0);
+      const sourceLocation = (locEl.value || "").trim();
+      const notes = (notesEl.value || "").trim();
+
+      const item = {
+        id: "itm-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+        moduleId: "home_stocktake",
+        roomId: room.id,
+        roomName: room.name,
+        name,
+        confidence,
+        amount,
+        detail: `${catEl.value} • ${room.name} (${room.floor})`,
+        sourceLocation,
+        notes
+      };
+
+      state.items.unshift(item);
+
+      if (confidence === "NEEDS_RESEARCH" || (queueCostEl && queueCostEl.checked)) {
+        const existing = state.tasks.find((t) => t.itemId === item.id);
+        if (!existing) {
+          state.tasks.unshift({
+            id: "tsk-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+            itemId: item.id,
+            title: `Work out cost & details for "${name}" in ${room.name} (${catEl.value})`,
+            whereToLook: sourceLocation || `Inspect item in ${room.name}, check receipt/warranty, or look up replacement cost`,
+            foundLocation: sourceLocation,
+            discoveredAnswer: amount ? format_currency(amount) : "",
+            completed: false
+          });
+        }
+      }
+
+      nameEl.value = "";
+      valEl.value = "";
+      locEl.value = "";
+      notesEl.value = "";
+      if (queueCostEl) queueCostEl.checked = false;
+
+      render_all();
+    }
+
+    function queue_cost_task_for_stock_item(itemId) {
+      const item = state.items.find((i) => i.id === itemId);
+      if (!item) return;
+      const existing = state.tasks.find((t) => t.itemId === item.id);
+      if (existing) {
+        existing.completed = false;
+      } else {
+        state.tasks.unshift({
+          id: "tsk-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+          itemId: item.id,
+          title: `Work out cost & details for "${item.name}" (${item.roomName || "Home"})`,
+          whereToLook: item.sourceLocation || `Check item label/receipt or look up replacement cost for ${item.name}`,
+          foundLocation: item.sourceLocation || "",
+          discoveredAnswer: item.amount ? format_currency(item.amount) : "",
+          completed: false
+        });
+      }
+      render_report_and_tasks();
+      refresh_telemetry_bar();
+      document.getElementById("report-task-section").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    /* --- Gather Task Functions --- */
+
+    function open_custom_task_form() {
+      const box = document.getElementById("custom-task-form");
+      box.classList.remove("hidden");
+      document.getElementById("new-task-title").focus();
+    }
+
+    function create_custom_task() {
+      const titleEl = document.getElementById("new-task-title");
+      const hintEl = document.getElementById("new-task-hint");
+      const title = (titleEl.value || "").trim();
+      if (!title) return;
+
+      state.tasks.unshift({
+        id: "tsk-" + Date.now(),
+        itemId: null,
+        title,
+        whereToLook: (hintEl.value || "").trim() || "Check portal, statement, email, or home filing folder",
+        foundLocation: "",
+        discoveredAnswer: "",
+        completed: false
+      });
+
+      titleEl.value = "";
+      hintEl.value = "";
+      document.getElementById("custom-task-form").classList.add("hidden");
+      render_report_and_tasks();
+      refresh_telemetry_bar();
+    }
+
+    function save_task_findings(taskId) {
+      const task = state.tasks.find((t) => t.id === taskId);
+      if (!task) return;
+
+      const ansEl = document.getElementById(`task-answer-${taskId}`);
+      const locEl = document.getElementById(`task-location-${taskId}`);
+      if (ansEl) task.discoveredAnswer = ansEl.value.trim();
+      if (locEl) task.foundLocation = locEl.value.trim();
+
+      // If linked to a discovery item, update its sourceLocation and optionally promote to VERIFIED if answered & located
+      if (task.itemId) {
+        const linkedItem = state.items.find((i) => i.id === task.itemId);
+        if (linkedItem) {
+          if (task.foundLocation) {
+            linkedItem.sourceLocation = task.foundLocation;
+          }
+          const numericMatch = (task.discoveredAnswer || "").replace(/[^0-9.]/g, "");
+          if (numericMatch && !Number.isNaN(Number(numericMatch)) && Number(numericMatch) > 0) {
+            linkedItem.amount = Number(numericMatch);
+          }
+          if (task.discoveredAnswer && task.foundLocation) {
+            linkedItem.confidence = "VERIFIED";
+            task.completed = true;
+          } else if (task.discoveredAnswer) {
+            linkedItem.confidence = "ESTIMATED";
+          }
+        }
+      } else if (task.discoveredAnswer && task.foundLocation) {
+        task.completed = true;
+      }
+
+      render_all();
+    }
+
+    function toggle_task_completion(taskId) {
+      const task = state.tasks.find((t) => t.id === taskId);
+      if (!task) return;
+      const ansEl = document.getElementById(`task-answer-${taskId}`);
+      const locEl = document.getElementById(`task-location-${taskId}`);
+      if (ansEl) task.discoveredAnswer = ansEl.value.trim();
+      if (locEl) task.foundLocation = locEl.value.trim();
+
+      task.completed = !task.completed;
+      if (task.completed && task.itemId) {
+        const linkedItem = state.items.find((i) => i.id === task.itemId);
+        if (linkedItem) {
+          if (task.foundLocation) linkedItem.sourceLocation = task.foundLocation;
+          if (linkedItem.confidence === "NEEDS_RESEARCH") {
+            linkedItem.confidence = task.foundLocation ? "VERIFIED" : "ESTIMATED";
+          }
+        }
+      }
+      render_all();
+    }
+
+    /* --- Rendering Functions --- */
+
+    function render_step_nav() {
+      const container = document.getElementById("step-nav-pills");
+      container.innerHTML = MODULE_STEPS.map((step, idx) => {
+        const isCurrent = idx === state.currentStepIndex;
+        const itemCount = state.items.filter((i) => i.moduleId === step.id).length;
+        return `
+          <button
+            type="button"
+            onclick="jump_to_step(${idx})"
+            class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+              isCurrent
+                ? "bg-blue-900 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }"
+          >
+            <span>${escape_html(step.shortTitle)}</span>
+            <span class="rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+              isCurrent ? "bg-sky-400/25 text-sky-200" : "bg-white text-slate-600"
+            }">${itemCount}</span>
+          </button>
+        `;
+      }).join("");
+
+      const current = MODULE_STEPS[state.currentStepIndex];
+      document.getElementById("step-counter-pill").textContent = `Step ${current.number} / ${MODULE_STEPS.length}`;
+      document.getElementById("btn-prev-step").disabled = state.currentStepIndex === 0;
+      document.getElementById("btn-next-step").disabled = state.currentStepIndex === MODULE_STEPS.length - 1;
+
+      document.getElementById("preview-step-badge").textContent = `Module ${current.number}: ${current.title}`;
+      document.getElementById("preview-step-goal").textContent = `What happens here: ${current.goal}`;
+      document.getElementById("preview-step-outcome").textContent = `What you achieve: ${current.outcome}`;
+    }
+
+    function render_lens_and_panes() {
+      const copy = LENS_COPY[state.activeLens] || LENS_COPY.chaotic_family;
+      document.getElementById("pane-what-happening").textContent = copy.what;
+      document.getElementById("pane-why-system").textContent = copy.why;
+
+      document.querySelectorAll(".lens-btn").forEach((btn) => {
+        const isSelected = btn.getAttribute("data-lens") === state.activeLens;
+        btn.className = isSelected
+          ? "lens-btn rounded-xl border-2 border-blue-900 bg-blue-50 px-3 py-2 text-left text-xs font-bold text-blue-950 transition"
+          : "lens-btn rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-100";
+      });
+    }
+
+    function sync_svg_canvas() {
+      const currentStep = MODULE_STEPS[state.currentStepIndex];
+      document.getElementById("canvas-active-tag").textContent = `Step ${currentStep.number} Active: ${currentStep.shortTitle}`;
+
+      MODULE_STEPS.forEach((step) => {
+        const node = document.getElementById(`svg-mod-${step.number}`);
+        if (!node) return;
+        const rect = node.querySelector("rect");
+        const isActive = step.id === currentStep.id;
+        node.style.opacity = isActive ? "1" : "0.78";
+        if (rect) {
+          rect.setAttribute("stroke-width", isActive ? "3.2" : "1.5");
+        }
+      });
+
+      const verifiedCount = state.items.filter((i) => i.confidence === "VERIFIED").length;
+      const estimatedCount = state.items.filter((i) => i.confidence === "ESTIMATED").length;
+      const researchCount = state.items.filter((i) => i.confidence === "NEEDS_RESEARCH").length;
+      const openTaskCount = state.tasks.filter((t) => !t.completed).length;
+
+      document.getElementById("svg-count-verified").textContent = `${verifiedCount} items • Statement/receipt backed`;
+      document.getElementById("svg-count-estimated").textContent = `${estimatedCount} items • Provisional working figure`;
+      document.getElementById("svg-count-research").textContent = `${researchCount} items • Needs lookup/verification`;
+      document.getElementById("svg-task-summary").textContent = `${openTaskCount} open gather tasks • Tracks URL / portal / email / filing cabinet + answer`;
+    }
+
+    function render_home_stocktake_workbench(step) {
+      const currentRoom = state.rooms.find((r) => r.id === activeRoomId) || state.rooms[0];
+      const roomItems = state.items.filter((i) => i.moduleId === "home_stocktake" && i.roomId === currentRoom.id);
+      const totalHomeItems = state.items.filter((i) => i.moduleId === "home_stocktake");
+      const totalHomeValue = totalHomeItems.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
+            <div>
+              <span class="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-900">
+                Module 6 &bull; Physical Home &amp; Room-by-Room Stocktake
+              </span>
+              <h2 class="mt-1.5 text-2xl font-extrabold text-slate-900">${escape_html(step.title)}</h2>
+              <p class="mt-1 max-w-3xl text-sm text-slate-600">${escape_html(step.goal)}</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-right">
+              <div class="text-xs font-semibold text-slate-500">Cataloged Home Items</div>
+              <div class="text-lg font-extrabold text-slate-900 tabular-nums">
+                ${totalHomeItems.length} items &bull; ${format_currency(totalHomeValue)}
+              </div>
+            </div>
+          </div>
+
+          <!-- Part A: House Structure Overview -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+            <h3 class="text-sm font-extrabold uppercase tracking-wide text-blue-900">
+              6A. House Overview (Type, Stories, Rooms &amp; Room Functions)
+            </h3>
+            <p class="mt-0.5 text-xs text-slate-600">
+              Start with the big picture of your home so every room and item sits in a clear physical map.
+            </p>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label for="house-type-input" class="block text-xs font-bold text-slate-700">House Type</label>
+                <input
+                  type="text"
+                  id="house-type-input"
+                  value="${escape_html(state.houseProfile.houseType)}"
+                  onchange="update_house_profile()"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div>
+                <label for="house-stories-input" class="block text-xs font-bold text-slate-700">Number of Stories / Levels</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  id="house-stories-input"
+                  value="${escape_html(state.houseProfile.stories)}"
+                  onchange="update_house_profile()"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums"
+                />
+              </div>
+              <div>
+                <label for="house-rooms-count-input" class="block text-xs font-bold text-slate-700">Total Rooms in House</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="50"
+                  id="house-rooms-count-input"
+                  value="${escape_html(state.houseProfile.totalRooms)}"
+                  onchange="update_house_profile()"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums"
+                />
+              </div>
+            </div>
+
+            <!-- Add a Room Form -->
+            <form onsubmit="add_home_room(event)" class="mt-4 grid grid-cols-1 gap-2.5 border-t border-slate-200 pt-3 sm:grid-cols-12">
+              <div class="sm:col-span-4">
+                <input
+                  type="text"
+                  id="new-room-name"
+                  required
+                  placeholder="Add room (e.g. Guest Bedroom, Mudroom, Shed)"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 sm:text-sm"
+                />
+              </div>
+              <div class="sm:col-span-3">
+                <select id="new-room-floor" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 sm:text-sm">
+                  <option value="Ground Floor">Ground Floor</option>
+                  <option value="Upper Floor">Upper Floor</option>
+                  <option value="Basement">Basement</option>
+                  <option value="Outdoor">Outdoor</option>
+                </select>
+              </div>
+              <div class="sm:col-span-3">
+                <input
+                  type="text"
+                  id="new-room-role"
+                  placeholder="What does this room do? (e.g. gym & storage)"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 sm:text-sm"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <button type="submit" class="w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 sm:text-sm">
+                  + Add Room
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Part B: Room Selector Tabs -->
+          <div>
+            <div class="mb-2 flex items-center justify-between">
+              <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-800">
+                6B. Step Through Each Room (${state.rooms.length} Rooms Mapped)
+              </h3>
+              <span class="text-xs text-slate-500">Select a room to inspect or add items</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${state.rooms.map((room) => {
+                const count = state.items.filter((i) => i.moduleId === "home_stocktake" && i.roomId === room.id).length;
+                const active = room.id === currentRoom.id;
+                return `
+                  <button
+                    type="button"
+                    onclick="select_stocktake_room('${escape_html(room.id)}')"
+                    class="rounded-xl border px-3 py-2 text-left transition ${
+                      active
+                        ? "border-rose-700 bg-rose-50 text-rose-950 ring-2 ring-rose-200"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }"
+                  >
+                    <div class="text-xs font-extrabold">${escape_html(room.name)}</div>
+                    <div class="text-[11px] text-slate-500">${escape_html(room.floor)} &bull; <span class="font-bold tabular-nums">${count}</span> items</div>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <!-- Part C: Itemize What Is Inside Selected Room -->
+          <div class="rounded-xl border border-rose-200 bg-white p-4">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-extrabold text-slate-900">
+                  Inside: ${escape_html(currentRoom.name)}
+                </h3>
+                <p class="text-xs text-slate-600">
+                  <strong>Room Function:</strong> ${escape_html(currentRoom.functionRole)} (${escape_html(currentRoom.floor)})
+                </p>
+              </div>
+              <span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 tabular-nums">
+                ${roomItems.length} item(s) in this room
+              </span>
+            </div>
+
+            <form onsubmit="add_stocktake_item(event)" class="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3.5 sm:grid-cols-2 lg:grid-cols-6">
+              <div class="lg:col-span-2">
+                <label for="stock-item-name" class="block text-xs font-bold text-slate-700">Item Name (Furniture, Tech, Gear...)</label>
+                <input
+                  type="text"
+                  id="stock-item-name"
+                  required
+                  placeholder="e.g. Oak Dining Table, Gaming PC, Dyson Vacuum"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label for="stock-item-category" class="block text-xs font-bold text-slate-700">Category</label>
+                <select id="stock-item-category" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">
+                  <option value="Furniture">Furniture</option>
+                  <option value="Computer / Phone / Tech">Computer / Phone / Tech</option>
+                  <option value="TV / Audio / Gaming">TV / Audio / Gaming</option>
+                  <option value="Appliance">Appliance</option>
+                  <option value="Tools / Garage / Outdoor">Tools / Garage / Outdoor</option>
+                  <option value="Clothing / Sports / Musical / Other">Clothing / Sports / Musical / Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="stock-item-confidence" class="block text-xs font-bold text-slate-700">Do You Know Cost?</label>
+                <select id="stock-item-confidence" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">
+                  <option value="NEEDS_RESEARCH">NEEDS_RESEARCH (Unknown cost)</option>
+                  <option value="ESTIMATED">ESTIMATED (Rough guess)</option>
+                  <option value="VERIFIED">VERIFIED (Receipt / known)</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="stock-item-value" class="block text-xs font-bold text-slate-700">Value / Cost (USD)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  id="stock-item-value"
+                  placeholder="0 if unknown"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label for="stock-item-source" class="block text-xs font-bold text-slate-700">Where Receipt / Price Is</label>
+                <input
+                  type="text"
+                  id="stock-item-source"
+                  placeholder="e.g. Amazon orders / receipt"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div class="sm:col-span-2 lg:col-span-4">
+                <label for="stock-item-notes" class="block text-xs font-bold text-slate-700">Model / Serial / Condition Notes</label>
+                <input
+                  type="text"
+                  id="stock-item-notes"
+                  placeholder="e.g. 2024 model, serial on back panel, good condition"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div class="flex items-center lg:col-span-2">
+                <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input type="checkbox" id="stock-queue-cost-task" checked class="h-4 w-4 rounded border-slate-300 text-rose-700" />
+                  <span>Add to Task List to work out cost</span>
+                </label>
+              </div>
+
+              <div class="sm:col-span-2 lg:col-span-6">
+                <button type="submit" class="rounded-lg bg-rose-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-800 sm:text-sm">
+                  + Log Room Item
+                </button>
+              </div>
+            </form>
+
+            <!-- Items in This Room -->
+            <div class="mt-4 space-y-2.5">
+              ${roomItems.length === 0 ? `
+                <div class="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                  No items logged in ${escape_html(currentRoom.name)} yet. Add furniture, electronics, appliances, or gear above.
+                </div>
+              ` : roomItems.map((item) => {
+                const meta = CONFIDENCE_META[item.confidence] || CONFIDENCE_META.NEEDS_RESEARCH;
+                return `
+                  <div class="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:flex-row sm:items-center">
+                    <div class="space-y-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-bold text-slate-900">${escape_html(item.name)}</span>
+                        <span class="rounded-full px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}">${meta.label}</span>
+                        <span class="text-xs font-bold text-slate-800 tabular-nums">${format_currency(item.amount)}</span>
+                      </div>
+                      <div class="text-xs text-slate-600">${escape_html(item.detail)}</div>
+                      ${item.notes ? `<div class="text-xs text-slate-600">Note: ${escape_html(item.notes)}</div>` : ""}
+                      ${item.sourceLocation ? `<div class="text-xs font-medium text-blue-800">Where found/check: ${escape_html(item.sourceLocation)}</div>` : ""}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onclick="queue_cost_task_for_stock_item('${escape_html(item.id)}')"
+                        class="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                      >
+                        + Add to Cost Task
+                      </button>
+                      <button
+                        type="button"
+                        onclick="delete_discovery_item('${escape_html(item.id)}')"
+                        class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render_standard_module_workbench(step) {
+      const moduleItems = state.items.filter((i) => i.moduleId === step.id);
+      const moduleTotal = moduleItems.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+      const primaryField = step.fields[0] || { label: "Amount (USD)", placeholder: "0" };
+      const secondaryField = step.fields[1] || { label: "Cadence / Detail", type: "text", placeholder: "" };
+      const sourceField = step.fields[2] || { label: "Where to Look / Source", placeholder: "" };
+
+      const secondaryControlHtml = secondaryField.type === "select"
+        ? `
+          <select name="itemMeta" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+            ${secondaryField.options.map((opt) => `<option value="${escape_html(opt)}">${escape_html(opt)}</option>`).join("")}
+          </select>
+        `
+        : `
+          <input
+            type="text"
+            name="itemMeta"
+            placeholder="${escape_html(secondaryField.placeholder || "")}"
+            class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+          />
+        `;
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
+            <div>
+              <span class="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-900">
+                Module ${step.number} of ${MODULE_STEPS.length} &bull; ${escape_html(step.shortTitle)}
+              </span>
+              <h2 class="mt-1.5 text-2xl font-extrabold text-slate-900">${escape_html(step.title)}</h2>
+              <p class="mt-1 max-w-3xl text-sm text-slate-600">${escape_html(step.goal)}</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-right">
+              <div class="text-xs font-semibold text-slate-500">Logged in This Module</div>
+              <div class="text-lg font-extrabold text-slate-900 tabular-nums">
+                ${moduleItems.length} item(s) &bull; ${format_currency(moduleTotal)}
+              </div>
+            </div>
+          </div>
+
+          <!-- Guided Questions Checklist -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+              Guided Questions to Check (Newbie Life Check)
+            </h3>
+            <ul class="mt-2 list-disc space-y-1.5 pl-5 text-xs text-slate-700 sm:text-sm">
+              ${step.guidedPrompts.map((q) => `<li>${escape_html(q)}</li>`).join("")}
+            </ul>
+          </div>
+
+          <!-- Add Entry Form -->
+          <form onsubmit="add_module_item(event, '${escape_html(step.id)}')" class="grid grid-cols-1 gap-3 rounded-xl border border-blue-100 bg-blue-50/40 p-4 sm:grid-cols-2 lg:grid-cols-6">
+            <div class="lg:col-span-2">
+              <label class="block text-xs font-bold text-slate-700">Item / Account / Bill Name</label>
+              <input
+                type="text"
+                name="itemName"
+                required
+                placeholder="e.g. Electric bill, Car loan, Offset bucket"
+                class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700">${escape_html(primaryField.label)}</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                name="itemAmount"
+                placeholder="${escape_html(primaryField.placeholder || "0")}"
+                class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700">Confidence Status</label>
+              <select name="itemConfidence" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900">
+                <option value="VERIFIED">VERIFIED (Statement/known)</option>
+                <option value="ESTIMATED">ESTIMATED (Rough figure)</option>
+                <option value="NEEDS_RESEARCH" selected>NEEDS_RESEARCH (Unknown)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700">${escape_html(secondaryField.label)}</label>
+              ${secondaryControlHtml}
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700">${escape_html(sourceField.label)}</label>
+              <input
+                type="text"
+                name="itemSource"
+                placeholder="${escape_html(sourceField.placeholder || "Portal / folder / email")}"
+                class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              />
+            </div>
+
+            <div class="sm:col-span-2 lg:col-span-4">
+              <label class="block text-xs font-bold text-slate-700">Notes (Rules, Split Loan, Tax or Terms)</label>
+              <input
+                type="text"
+                name="itemNotes"
+                placeholder="Optional notes so you remember why it's VERIFIED, ESTIMATED, or NEEDS_RESEARCH"
+                class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              />
+            </div>
+
+            <div class="flex items-end sm:col-span-2 lg:col-span-2">
+              <button
+                type="submit"
+                class="w-full rounded-lg bg-blue-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 sm:text-sm"
+              >
+                + Add to ${escape_html(step.shortTitle)}
+              </button>
+            </div>
+          </form>
+
+          <!-- Items Logged in This Module -->
+          <div class="space-y-2.5">
+            <h3 class="text-sm font-extrabold text-slate-900">Entries in ${escape_html(step.title)}</h3>
+            ${moduleItems.length === 0 ? `
+              <div class="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                No entries logged for ${escape_html(step.title)} yet. Use the form above to add one.
+              </div>
+            ` : moduleItems.map((item) => {
+              const meta = CONFIDENCE_META[item.confidence] || CONFIDENCE_META.NEEDS_RESEARCH;
+              return `
+                <div class="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 sm:flex-row sm:items-center">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-sm font-bold text-slate-900">${escape_html(item.name)}</span>
+                      <span class="rounded-full px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}">${meta.label}</span>
+                      <span class="text-xs font-extrabold text-slate-800 tabular-nums">${format_currency(item.amount)}</span>
+                    </div>
+                    <div class="text-xs text-slate-600">${escape_html(item.detail)}</div>
+                    ${item.notes ? `<div class="text-xs text-slate-600">${escape_html(item.notes)}</div>` : ""}
+                    ${item.sourceLocation ? `<div class="text-xs font-medium text-blue-800">Source / Where found: ${escape_html(item.sourceLocation)}</div>` : ""}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Change confidence for ${escape_html(item.name)}"
+                      onchange="update_item_confidence('${escape_html(item.id)}', this.value)"
+                      class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                    >
+                      <option value="VERIFIED" ${item.confidence === "VERIFIED" ? "selected" : ""}>VERIFIED</option>
+                      <option value="ESTIMATED" ${item.confidence === "ESTIMATED" ? "selected" : ""}>ESTIMATED</option>
+                      <option value="NEEDS_RESEARCH" ${item.confidence === "NEEDS_RESEARCH" ? "selected" : ""}>NEEDS_RESEARCH</option>
+                    </select>
+                    <button
+                      type="button"
+                      onclick="delete_discovery_item('${escape_html(item.id)}')"
+                      class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function render_module_view() {
+      const step = MODULE_STEPS[state.currentStepIndex];
+      const workbench = document.getElementById("module-workbench");
+      if (step.id === "home_stocktake") {
+        workbench.innerHTML = render_home_stocktake_workbench(step);
+      } else if (step.id === "report_tasks") {
+        workbench.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-sky-300">
+                Step 10 &bull; Summary &amp; Action Checklist
+              </span>
+              <h2 class="mt-1.5 text-2xl font-extrabold text-slate-900">${escape_html(step.title)}</h2>
+              <p class="mt-1 text-sm text-slate-600">${escape_html(step.goal)}</p>
+            </div>
+            <a href="#report-task-section" class="rounded-lg bg-blue-900 px-4 py-2 text-xs font-bold text-white hover:bg-blue-800 sm:text-sm">
+              View Full Report &amp; Tasks Below &darr;
+            </a>
+          </div>
+        `;
+      } else {
+        workbench.innerHTML = render_standard_module_workbench(step);
+      }
+    }
+
+    function render_report_and_tasks() {
+      const query = (document.getElementById("report-search-input")?.value || "").trim().toLowerCase();
+
+      document.querySelectorAll(".rep-filter-btn").forEach((btn) => {
+        const key = btn.getAttribute("data-filter");
+        const active = key === state.reportFilter;
+        if (key === "ALL") {
+          btn.className = active
+            ? "rep-filter-btn rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white"
+            : "rep-filter-btn rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50";
+        } else if (key === "VERIFIED") {
+          btn.className = active
+            ? "rep-filter-btn rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white"
+            : "rep-filter-btn rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100";
+        } else if (key === "ESTIMATED") {
+          btn.className = active
+            ? "rep-filter-btn rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white"
+            : "rep-filter-btn rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100";
+        } else if (key === "NEEDS_RESEARCH") {
+          btn.className = active
+            ? "rep-filter-btn rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white"
+            : "rep-filter-btn rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100";
+        }
+      });
+
+      const filteredItems = state.items.filter((item) => {
+        if (state.reportFilter !== "ALL" && item.confidence !== state.reportFilter) return false;
+        if (!query) return true;
+        const haystack = `${item.name} ${item.detail || ""} ${item.notes || ""} ${item.sourceLocation || ""} ${item.roomName || ""}`.toLowerCase();
+        return haystack.includes(query);
+      });
+
+      const buckets = [
+        {
+          key: "VERIFIED",
+          title: "VERIFIED (Owned & Statement/Receipt Backed)",
+          subtitle: "Confirmed figures ready for your baseline",
+          headerBg: "bg-emerald-700 text-white",
+          borderClass: "border-emerald-200"
+        },
+        {
+          key: "ESTIMATED",
+          title: "ESTIMATED (Working Figures to Avoid Stalling)",
+          subtitle: "Provisional estimates; refine later with linked adjustments",
+          headerBg: "bg-amber-700 text-white",
+          borderClass: "border-amber-200"
+        },
+        {
+          key: "NEEDS_RESEARCH",
+          title: "NEEDS_RESEARCH (Unknown / To Be Gathered)",
+          subtitle: "Linked to tasks below to record answer & where found",
+          headerBg: "bg-rose-700 text-white",
+          borderClass: "border-rose-200"
+        }
+      ];
+
+      const bucketsGrid = document.getElementById("report-buckets-grid");
+      bucketsGrid.innerHTML = buckets
+        .filter((b) => state.reportFilter === "ALL" || state.reportFilter === b.key)
+        .map((bucket) => {
+          const list = filteredItems.filter((i) => i.confidence === bucket.key);
+          const sumVal = list.reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
+          return `
+            <div class="flex flex-col overflow-hidden rounded-xl border ${bucket.borderClass} bg-white">
+              <div class="${bucket.headerBg} px-4 py-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold uppercase tracking-wide">${escape_html(bucket.title)}</span>
+                  <span class="rounded-full bg-black/20 px-2 py-0.5 text-xs font-bold tabular-nums">${list.length}</span>
+                </div>
+                <div class="mt-0.5 text-[11px] opacity-90">${escape_html(bucket.subtitle)} &bull; ${format_currency(sumVal)}</div>
+              </div>
+              <div class="flex-1 space-y-2.5 p-3">
+                ${list.length === 0 ? `
+                  <p class="py-4 text-center text-xs text-slate-400">No matching items in this bucket.</p>
+                ` : list.map((item) => `
+                  <div class="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                    <div class="flex items-start justify-between gap-2">
+                      <span class="font-bold text-slate-900">${escape_html(item.name)}</span>
+                      <span class="shrink-0 font-extrabold text-slate-800 tabular-nums">${format_currency(item.amount)}</span>
+                    </div>
+                    <div class="mt-0.5 text-[11px] text-slate-600">${escape_html(item.detail || "")}</div>
+                    ${item.sourceLocation ? `<div class="mt-1 text-[11px] font-medium text-blue-800">Where: ${escape_html(item.sourceLocation)}</div>` : ""}
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+      const tasksContainer = document.getElementById("gather-tasks-container");
+      if (state.tasks.length === 0) {
+        tasksContainer.innerHTML = `
+          <div class="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+            No tasks in the list yet. Mark an item as NEEDS_RESEARCH or add a physical home item for cost research.
+          </div>
+        `;
+      } else {
+        tasksContainer.innerHTML = state.tasks.map((task) => `
+          <div class="rounded-xl border ${task.completed ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200 bg-slate-50/70"} p-4">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <label class="flex cursor-pointer items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  ${task.completed ? "checked" : ""}
+                  onchange="toggle_task_completion('${escape_html(task.id)}')"
+                  class="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-700"
+                />
+                <div>
+                  <div class="text-sm font-bold ${task.completed ? "text-slate-500 line-through" : "text-slate-900"}">
+                    ${escape_html(task.title)}
+                  </div>
+                  <div class="text-xs text-slate-600">
+                    <strong>Where to look:</strong> ${escape_html(task.whereToLook)}
+                  </div>
+                </div>
+              </label>
+              <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                task.completed ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+              }">
+                ${task.completed ? "Completed / Verified" : "Open Task"}
+              </span>
+            </div>
+
+            <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+              <div class="sm:col-span-5">
+                <label for="task-answer-${escape_html(task.id)}" class="block text-[11px] font-bold text-slate-700">
+                  Discovered Info / Value / Answer
+                </label>
+                <input
+                  type="text"
+                  id="task-answer-${escape_html(task.id)}"
+                  value="${escape_html(task.discoveredAnswer || "")}"
+                  placeholder="e.g. $1,450 replacement or $451,200 balance"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 sm:text-sm"
+                />
+              </div>
+              <div class="sm:col-span-5">
+                <label for="task-location-${escape_html(task.id)}" class="block text-[11px] font-bold text-slate-700">
+                  Where We Found It (URL, Portal, Email, Folder)
+                </label>
+                <input
+                  type="text"
+                  id="task-location-${escape_html(task.id)}"
+                  value="${escape_html(task.foundLocation || "")}"
+                  placeholder="e.g. https://bank.example/loans or Filing Cabinet -> Taxes"
+                  class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 sm:text-sm"
+                />
+              </div>
+              <div class="flex items-end sm:col-span-2">
+                <button
+                  type="button"
+                  onclick="save_task_findings('${escape_html(task.id)}')"
+                  class="w-full rounded-lg bg-blue-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-800 sm:py-2"
+                >
+                  Save &amp; Verify
+                </button>
+              </div>
+            </div>
+          </div>
+        `).join("");
+      }
+    }
+
+    function refresh_telemetry_bar() {
+      const step = MODULE_STEPS[state.currentStepIndex];
+      const verified = state.items.filter((i) => i.confidence === "VERIFIED").length;
+      const estimated = state.items.filter((i) => i.confidence === "ESTIMATED").length;
+      const research = state.items.filter((i) => i.confidence === "NEEDS_RESEARCH").length;
+      const openTasks = state.tasks.filter((t) => !t.completed).length;
+
+      document.getElementById("telem-active-module").textContent = step.shortTitle;
+      document.getElementById("telem-total-items").textContent = String(state.items.length);
+      document.getElementById("telem-verified-count").textContent = String(verified);
+      document.getElementById("telem-estimated-count").textContent = String(estimated);
+      document.getElementById("telem-research-count").textContent = String(research);
+      document.getElementById("telem-open-tasks").textContent = String(openTasks);
+    }
+
+    function compile_audit_report(format) {
+      const verified = state.items.filter((i) => i.confidence === "VERIFIED");
+      const estimated = state.items.filter((i) => i.confidence === "ESTIMATED");
+      const unknown = state.items.filter((i) => i.confidence === "NEEDS_RESEARCH");
+
+      if (format === "json") {
+        return JSON.stringify({
+          generatedAt: new Date().toISOString(),
+          profile: "PERSONAL_BOOK",
+          houseProfile: state.houseProfile,
+          rooms: state.rooms,
+          summary: {
+            totalItems: state.items.length,
+            verifiedCount: verified.length,
+            estimatedCount: estimated.length,
+            needsResearchCount: unknown.length,
+            openTasks: state.tasks.filter((t) => !t.completed).length
+          },
+          items: state.items,
+          tasks: state.tasks
+        }, null, 2);
+      }
+
+      if (format === "csv") {
+        const header = ["ID", "Module", "Room", "Name", "Confidence", "Amount_USD", "Detail", "Where_Found", "Notes"];
+        const rows = state.items.map((i) => [
+          i.id,
+          i.moduleId,
+          i.roomName || "",
+          i.name,
+          i.confidence,
+          i.amount || 0,
+          i.detail || "",
+          i.sourceLocation || "",
+          i.notes || ""
+        ]);
+        return [header, ...rows]
+          .map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(","))
+          .join("\n");
+      }
+
+      const lines = [
+        "# Entry.ERP — Family Life Check & Physical Home Stocktake Report",
+        "",
+        `- **House Overview:** ${state.houseProfile.houseType}, ${state.houseProfile.stories} story/stories, ${state.houseProfile.totalRooms} rooms (${state.rooms.length} mapped in stocktake)`,
+        `- **Counts:** ${verified.length} VERIFIED | ${estimated.length} ESTIMATED | ${unknown.length} NEEDS_RESEARCH`,
+        "",
+        "## VERIFIED Items",
+        ...(verified.length ? verified.map((i) => `- **${i.name}** (${format_currency(i.amount)}): ${i.detail || ""} — *Where:* ${i.sourceLocation || "Not recorded"}`) : ["- None yet"]),
+        "",
+        "## ESTIMATED Items",
+        ...(estimated.length ? estimated.map((i) => `- **${i.name}** (${format_currency(i.amount)}): ${i.detail || ""} — *Where:* ${i.sourceLocation || "Provisional estimate"}`) : ["- None yet"]),
+        "",
+        "## NEEDS_RESEARCH Items",
+        ...(unknown.length ? unknown.map((i) => `- **${i.name}** (${format_currency(i.amount)}): ${i.detail || ""} — *Notes:* ${i.notes || "Pending lookup"}`) : ["- None yet"]),
+        "",
+        "## Gather & Evidence Tasks",
+        ...(state.tasks.length ? state.tasks.map((t) => `- [${t.completed ? "x" : " "}] **${t.title}** — *Look at:* ${t.whereToLook} | *Found at:* ${t.foundLocation || "(pending)"} | *Answer:* ${t.discoveredAnswer || "(pending)"}`) : ["- No tasks"])
+      ];
+      return lines.join("\n");
+    }
+
+    function export_discovery_report(format) {
+      const content = compile_audit_report(format);
+      lastGeneratedExport = content;
+
+      const mimeMap = {
+        markdown: { ext: "md", mime: "text/markdown;charset=utf-8" },
+        csv: { ext: "csv", mime: "text/csv;charset=utf-8" },
+        json: { ext: "json", mime: "application/json;charset=utf-8" }
+      };
+      const cfg = mimeMap[format] || mimeMap.markdown;
+
+      document.getElementById("export-preview-title").textContent = `Export Preview (.${cfg.ext})`;
+      document.getElementById("export-preview-content").textContent = content;
+      document.getElementById("export-preview-box").classList.remove("hidden");
+
+      try {
+        const blob = new Blob([content], { type: cfg.mime });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `entry-erp-family-life-check.${cfg.ext}`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        document.getElementById("export-status-msg").textContent = `Downloaded entry-erp-family-life-check.${cfg.ext} and previewed below.`;
+      } catch (err) {
+        document.getElementById("export-status-msg").textContent = "Preview ready below (use Copy Text if your browser blocks automatic downloads).";
+      }
+    }
+
+    function copy_export_text() {
+      const text = lastGeneratedExport || document.getElementById("export-preview-content").textContent;
+      if (!text) return;
+
+      try {
+        const helper = document.createElement("textarea");
+        helper.value = text;
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        document.body.removeChild(helper);
+        document.getElementById("export-status-msg").textContent = "Copied export text to clipboard.";
+      } catch (err) {
+        document.getElementById("export-status-msg").textContent = "Select and copy the text inside the preview box.";
+      }
+    }
+
+    function render_all() {
+      render_step_nav();
+      render_lens_and_panes();
+      render_module_view();
+      render_report_and_tasks();
+      refresh_telemetry_bar();
+      sync_svg_canvas();
+      persist_local_draft();
+    }
+
+    wire_json_drop_zone();
+    if (!restore_local_draft()) {
+      render_all();
+    }
+  </script>
+</body>
+</html>
