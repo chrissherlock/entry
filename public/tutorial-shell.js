@@ -475,10 +475,18 @@ function normalizeSubSteps(rawSteps, fallbackInstructions = []) {
   });
 }
 
+function scrollTutorialPaneToTop() {
+  const scrollWrap = document.querySelector('.split-left-scroll');
+  if (scrollWrap) {
+    scrollWrap.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
 function renderInteractiveSubSteps(stepKey, subSteps, { stepSpotlightAllowed = true } = {}) {
   if (stepKey !== activeSubStepKey) {
     activeSubStepKey = stepKey;
     activeSubStepIndex = 0;
+    scrollTutorialPaneToTop();
   }
   currentSubSteps = subSteps;
   currentStepSpotlightAllowed = stepSpotlightAllowed;
@@ -2310,6 +2318,7 @@ els.stageCard?.addEventListener('click', async (e) => {
     } else {
       renderAll();
     }
+    scrollTutorialPaneToTop();
     return;
   }
   if (e.target.closest('[data-tut-substep-prev]')) {
@@ -2320,6 +2329,7 @@ els.stageCard?.addEventListener('click', async (e) => {
       } else {
         renderAll();
       }
+      scrollTutorialPaneToTop();
     }
     return;
   }
@@ -2331,6 +2341,7 @@ els.stageCard?.addEventListener('click', async (e) => {
       } else {
         renderAll();
       }
+      scrollTutorialPaneToTop();
     }
     return;
   }
