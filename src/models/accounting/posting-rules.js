@@ -289,9 +289,9 @@ export function createPostingRulesService(db, ledger) {
         { accountId: id, accountCode: acc.code, nonRetryable: true }
       );
     }
-    if (acc.isControlAccount && moduleKey !== '*') {
+    if (acc.isControlAccount) {
       const owner = normalizeOwnerModuleKey(acc.ownerModuleKey);
-      if (owner && owner !== moduleKey) {
+      if (owner && (moduleKey === '*' || owner !== moduleKey)) {
         throw new LedgerError(
           `Cannot map ${label} "${acc.code} ${acc.name}" (Control Account owned by ${getOwnerModuleLabel(owner)}) to a posting rule for "${moduleKey}".`,
           403,

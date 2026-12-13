@@ -193,6 +193,19 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(badRuleRes.status, 403);
     assert.equal(badRuleRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
 
+    // 3b. Wildcard ('*') moduleKey MUST NOT bypass control-account ownership check (#48)
+    const wildcardCtrlRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers: adminHeaders,
+      body: {
+        moduleKey: '*',
+        eventType: 'loan.wildcard_bypass',
+        debitAccountId: interestExpAcc.id,
+        creditAccountId: loanCtrlAcc.id,
+      },
+    });
+    assert.equal(wildcardCtrlRes.status, 403);
+    assert.equal(wildcardCtrlRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
+
     // 4. Create valid posting rule for entry.loan / loan.interest_accrued
     const loanRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
