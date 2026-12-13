@@ -12,6 +12,11 @@
  */
 
 import { actorHasPermission } from '../auth/permissions.js';
+import {
+  CANONICAL_MODULE_REGISTRY,
+  resolveCanonicalModuleId,
+  getModuleDisplayName,
+} from '../shared/module-registry.js';
 
 export const CONTROL_ACCOUNT_ERROR_CODES = Object.freeze({
   MANUAL_POSTING_FORBIDDEN: 'CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN',
@@ -36,50 +41,32 @@ export const ALLOWED_OVERRIDE_CATEGORIES = Object.freeze([
   'MIGRATION_RECONCILIATION',
 ]);
 
-export const CANONICAL_OWNER_MODULES = Object.freeze({
-  'entry.lease': { key: 'entry.lease', moduleType: 'leases', label: 'Entry.Lease' },
-  'entry.loan': { key: 'entry.loan', moduleType: 'loans', label: 'Entry.Loan' },
-  'entry.stock': { key: 'entry.stock', moduleType: 'stock', label: 'Entry.Stock' },
-  'entry.pay': { key: 'entry.pay', moduleType: 'payroll', label: 'Entry.Pay' },
-  'entry.books.ar': { key: 'entry.books.ar', moduleType: 'books', label: 'Entry.Books (AR)' },
-  'entry.books.ap': { key: 'entry.books.ap', moduleType: 'books', label: 'Entry.Books (AP)' },
-});
+export const CANONICAL_OWNER_MODULES = Object.freeze(
+  Object.fromEntries(
+    Object.values(CANONICAL_MODULE_REGISTRY)
+      .filter((m) => m.id !== 'entry.books')
+      .map((m) => [m.id, Object.freeze({ key: m.id, moduleType: m.moduleType, label: m.displayName })])
+  )
+);
 
-const MODULE_KEY_ALIASES = Object.freeze({
-  'entry.lease': 'entry.lease',
-  'erp.leasing': 'entry.lease',
-  leasing: 'entry.lease',
-  leases: 'entry.lease',
-  lease: 'entry.lease',
-  'entry.loan': 'entry.loan',
-  'erp.loans': 'entry.loan',
-  loans: 'entry.loan',
-  loan: 'entry.loan',
-  'entry.stock': 'entry.stock',
-  'erp.stock': 'entry.stock',
-  stock: 'entry.stock',
-  inventory: 'entry.stock',
-  'entry.pay': 'entry.pay',
-  'erp.payroll': 'entry.pay',
-  payroll: 'entry.pay',
-  pay: 'entry.pay',
-  'entry.books.ar': 'entry.books.ar',
-  ar: 'entry.books.ar',
-  'entry.books.ap': 'entry.books.ap',
-  ap: 'entry.books.ap',
-});
-
-export function normalizeOwnerModuleKey(raw) {
-  if (!raw || typeof raw !== 'string') return null;
-  const clean = raw.trim().toLowerCase();
-  if (!clean) return null;
-  return MODULE_KEY_ALIASES[clean] || clean;
+export function normalizeOwnerModuleKey(raw, { strict = false } = {}) {
+  if (!raw || typeof raw !== 'string') {
+    if (strict) {
+      return resolveCanonicalModuleId(raw, { allowWildcard: false, allowExternal: true, strict: true });
+    }
+    return null;
+  }
+  return resolveCanonicalModuleId(raw, {
+    allowWildcard: false,
+    allowExternal: true,
+    strict,
+  });
 }
 
 export function getOwnerModuleLabel(moduleKey) {
   const norm = normalizeOwnerModuleKey(moduleKey);
   if (!norm) return 'Owning Module';
-  return CANONICAL_OWNER_MODULES[norm]?.label || norm;
+  return getModuleDisplayName(norm);
 }
 
 export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({

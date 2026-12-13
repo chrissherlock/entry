@@ -17,6 +17,7 @@ import {
   getOwnerModuleLabel,
   normalizeOwnerModuleKey,
 } from '../ledger/control-accounts.js';
+import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 
 export const POSTING_RULE_ERROR_CODES = Object.freeze({
   UNMAPPED_EVENT_TYPE: 'UNMAPPED_EVENT_TYPE',
@@ -38,10 +39,21 @@ export const ALLOWED_ROLE_SCOPES = Object.freeze([
   'NOVATING_EMPLOYER',
 ]);
 
-export function normalizeRuleModuleKey(raw) {
-  const s = String(raw || '').trim();
-  if (!s || s === '*') return '*';
-  return normalizeOwnerModuleKey(s) || s.toLowerCase();
+export function normalizeRuleModuleKey(raw, { strict = false } = {}) {
+  const s = String(raw ?? '').trim();
+  if (!s) {
+    if (strict) {
+      return resolveCanonicalModuleId(raw, { allowWildcard: true, allowExternal: true, strict: true });
+    }
+    return '*';
+  }
+  if (s === '*') return '*';
+  const resolved = resolveCanonicalModuleId(s, {
+    allowWildcard: true,
+    allowExternal: true,
+    strict,
+  });
+  return resolved || (strict ? null : s.toLowerCase());
 }
 
 export function normalizeRuleEventType(raw) {
@@ -384,7 +396,7 @@ export function createPostingRulesService(db, ledger) {
     actor = null
   ) {
     const resolvedLedger = ledger.resolveLedger(ledgerId);
-    const normModule = normalizeRuleModuleKey(moduleKey);
+    const normModule = normalizeRuleModuleKey(moduleKey, { strict: true });
     const normEvent = normalizeRuleEventType(eventType);
     if (!normEvent || normEvent.length > 100 || !/^[a-z0-9._:-]+$/.test(normEvent)) {
       throw new LedgerError(
@@ -493,7 +505,10 @@ export function createPostingRulesService(db, ledger) {
   function updatePostingRule(ruleId, updates = {}, ledgerId, actor = null) {
     const resolvedLedger = ledger.resolveLedger(ledgerId);
     const existing = getPostingRule(ruleId, resolvedLedger.id);
-    const nextModule = updates.moduleKey !== undefined ? normalizeRuleModuleKey(updates.moduleKey) : existing.moduleKey;
+    const nextModule =
+      updates.moduleKey !== undefined
+        ? normalizeRuleModuleKey(updates.moduleKey, { strict: true })
+        : existing.moduleKey;
     const nextEvent = updates.eventType !== undefined ? normalizeRuleEventType(updates.eventType) : existing.eventType;
     const nextRole = updates.roleScope !== undefined ? normalizeRoleScope(updates.roleScope) : existing.roleScope;
     const nextTax = updates.taxTreatment !== undefined ? normalizeTaxTreatment(updates.taxTreatment) : existing.taxTreatment;
@@ -575,7 +590,7 @@ export function createPostingRulesService(db, ledger) {
     { moduleKey = '*', eventType, roleScope = '*', taxTreatment = 'NONE' } = {}
   ) {
     const resolvedLedger = ledger.resolveLedger(ledgerId);
-    const normModule = normalizeRuleModuleKey(moduleKey);
+    const normModule = normalizeRuleModuleKey(moduleKey, { strict: true });
     const normEvent = normalizeRuleEventType(eventType);
     const normRole = normalizeRoleScope(roleScope);
     const normTax = normalizeTaxTreatment(taxTreatment);
