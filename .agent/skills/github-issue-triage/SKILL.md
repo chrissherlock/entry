@@ -70,7 +70,8 @@ When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
 3. Implement clean, minimal, idiomatic fixes across the batch.
 4. Add or update focused tests covering every bug fix and acceptance criterion.
 5. Run the relevant `node --test` suites and confirm clean `git status` / `git diff --stat`.
-6. Close each completed issue (`gh issue close <num> --comment "..."`) referencing the commit/summary, and report the updated status of the next wave.
+6. Commit each bug fix individually with a structured commit message explaining **True Issue / Root Cause**, **Fix**, and **Tests & Verification** (tests written + results), per `AGENTS.md` §4.
+7. Close each completed issue (`gh issue close <num> --comment "..."`) with a structured closure comment explaining **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and the exact **Commit(s)** SHA(s) that did the work, then report the updated status of the next wave.
 
 ---
 

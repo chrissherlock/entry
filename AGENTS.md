@@ -17,13 +17,17 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
 - **Unmasked data cloning:** Cloning without de-identification (`full_unmasked`) must never be the default, must require an explicit confirmation modal in the UI and `confirmUnmaskedData: true` on the API, and must be permanently audited across Catalog, Source, and Target audit logs.
 - **User migration onboarding:** Migrations/clones must allow choosing which individual users to migrate, support migrating their password with a forced password change on first sign-in, and support disabling migrated users until confirmed by an existing Admin in the target system.
 
-## 4. Bug-Fix Commits & GitHub Issue Closure Hygiene
+## 4. Bug-Fix Commits & GitHub Issue Closure Hygiene (Strict Rule)
 - **One commit per bug fix (when possible):** Commit each bug fix separately rather than bundling unrelated bug fixes into a single commit, so each fix can be reviewed, traced, or reverted independently.
-- **Full explanation in commit messages:** Every bug-fix commit message must include a clear subject line and a descriptive body explaining:
-  1. **Root cause** (what was wrong and why),
-  2. **Fix** (what changed and where), and
-  3. **Verification** (tests or checks run).
-- **Human-readable issue closure comments:** When closing a GitHub issue, write a clear, human-readable closure comment explaining what was wrong, how it was fixed, and how it was verified, and explicitly reference the fixing commit SHA.
+- **Structured bug-fix commit messages:** Every bug-fix commit message must include a clear subject line referencing the issue (`#N`) and a descriptive body with explicit sections:
+  1. **True Issue / Root Cause** — what the underlying problem actually was and why it happened,
+  2. **Fix** — what was changed and where, and
+  3. **Tests & Verification** — what automated tests were written/updated (file paths and scenarios covered) and the test run results.
+- **Structured GitHub issue closure comments:** Every GitHub issue closure comment (never a one-liner or bare SHA) must be clear and human-readable and explicitly cover all four items:
+  1. **True Issue / Root Cause** — what the actual underlying issue was,
+  2. **What Was Fixed** — the concrete changes made,
+  3. **What Was Tested** — the tests written/updated and verification results, and
+  4. **Commit(s)** — the exact commit SHA(s) that did the work.
 
 ## 5. Entry as Financial Authority (Ecosystem & Integration Boundary Rule)
 - **Single Financial Authority:** Follow [devdocs/architecture/entry-financial-authority.md](devdocs/architecture/entry-financial-authority.md) for all roadmap planning, issue triage, and module design. Operational systems (Sales, Purchasing, Inventory, Payroll, Projects, Banking, CRM, Leasing, or other specialised apps) may own their operational records, but **Entry owns all financial consequences** (double-entry posting, sub-ledgers, tax, periods, controls, and audit trails).
