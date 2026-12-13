@@ -38,6 +38,7 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
 - **Small, testable units of work → Unit tests:** Break feature and module work into small, single-responsibility commits (e.g., schema/migration, pure calculation/validation helper, repository/service method). Every small commit must include fast, isolated unit tests (`node --test`, `:memory:` SQLite or pure functions) verifying its invariants and edge cases before moving to the next unit.
 - **Larger feature slices → Integration tests:** As small units compose into a working feature slice (e.g., service + HTTP controller + auth/idempotency + persistence), add integration tests exercising the slice end-to-end across routes, permissions, and SQLite.
 - **Full module completion → Cross-module & release-gate tests:** When feature slices assemble into a complete module, add cross-module contract tests (outbox delivery to `Entry.Books`, control-account tie-out, and `npm run test:accounting` / `npm run check:compatibility` / `npm test`).
+- **Archive completed plans:** Once a plan or specification in `devdocs/plans/` has been implemented in full (and verified by tests), archive it by moving it into `devdocs/plans/completed/` (`git mv devdocs/plans/<plan>.md devdocs/plans/completed/`).
 
 ## GitHub Issue Workflow
 - Follow `.agent/skills/github-issue-triage/SKILL.md` for all GitHub issue triage, wave scheduling, batched execution, and label cleanup tasks.
