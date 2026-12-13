@@ -1,5 +1,5 @@
 /**
- * Core general ledger engine managing bookkeeping systems, hierarchical chart
+ * Core general ledger engine (`Entry.Books`, `books.db` v4) managing ERP ledgers, hierarchical chart
  * of accounts, cost centers/departments, opening balances, immutable journal
  * entries, attachments, period locks, and fiscal year-end close.
  */

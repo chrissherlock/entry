@@ -1,11 +1,13 @@
 /**
- * Standalone & Mountable Express App for `erp.leasing` (`apps/leasing/app.js`).
+ * Standalone & Mountable Express App for unified `Entry.Lease` (`apps/leasing/app.js`).
  *
  * Operates on its own isolated SQLite database (`data/leasing.sqlite` or
  * `<dataDir>/apps/leasing/<slug>.db`), exposes `/health`, `/api/v1/config`,
- * generic LESSOR/LESSEE contract/asset/schedule/loss endpoints, and an
- * API-only transactional outbox dispatcher posting exclusively to
- * `erp.books` (`POST /api/v1/ledger-events`).
+ * commercial AASB 16 & novated packaging contract/asset/schedule/loss endpoints,
+ * standardized control-balance tie-out (`GET /api/v1/reconciliation/control-balances`),
+ * and a 7-state transactional outbox dispatcher + recovery API
+ * (`/api/v1/outbox/{dispatch,recovery,:id/replay,:id/correct}`, `ADR-0010`)
+ * posting exclusively to `Entry.Books` (`POST /api/v1/ledger-events`).
  */
 
 import crypto from 'node:crypto';

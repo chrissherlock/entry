@@ -239,7 +239,7 @@ export function createAuthRouter(deps) {
         return;
       }
 
-      // Resolve target bookkeeping system by slug or ID (or first active system)
+      // Resolve target ERP system by slug or ID (or first active system)
       let targetSys = null;
       if (body.systemSlug) {
         targetSys = catalog.getSystemBySlug(body.systemSlug);

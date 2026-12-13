@@ -4641,7 +4641,7 @@ async function bootstrap() {
   }
 }
 
-// Auth mode tab switcher (Bookkeeping System vs Catalog Admin)
+// Auth mode tab switcher (ERP System vs Catalog Admin)
 for (const btn of els.authModeBtns || []) {
   btn.addEventListener('click', () => setAuthLoginMode(btn.dataset.authMode, { focus: true }));
 }

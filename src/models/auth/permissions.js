@@ -93,7 +93,7 @@ export const PERMISSIONS = [
     label: 'Year-End Close',
     description: 'Preview and close fiscal years, rolling Net Income into Retained Earnings.',
   },
-  // Bookkeeping Systems
+  // ERP Systems & Ledgers
   {
     key: 'systems.create',
     group: 'Bookkeeping Systems',

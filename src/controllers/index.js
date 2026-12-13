@@ -1,6 +1,8 @@
 /**
- * Aggregates all versioned v1 API domain sub-routers under a single Express
- * router instance alongside the `/meta` health/version endpoint.
+ * Aggregates all versioned `/api/v1/*` domain sub-routers (Entry.Books,
+ * Posting Rules, Entry.Core `/api/v1/core/*`, Catalog Admin, and ERP Admin)
+ * alongside `/meta`, `/openapi.json`, and the RFC 8594 legacy operational
+ * deprecation/write-freeze guard (`#64`).
  */
 
 import fs from 'node:fs';

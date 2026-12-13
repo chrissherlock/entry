@@ -1495,7 +1495,7 @@ function ensureAuthTables(db, options = {}) {
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key
   ensureUsersRoleSchema(db);
 
-  // Per-user bookkeeping system access control
+  // Per-user ledger access control
   const userColsAfterRole = db.prepare('PRAGMA table_info(users)').all();
   const userColNamesAfterRole = new Set(userColsAfterRole.map((c) => c.name));
   if (!userColNamesAfterRole.has('all_systems_access')) {

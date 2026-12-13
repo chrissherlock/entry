@@ -1,14 +1,16 @@
 /**
  * Authoritative Ledger Events Inbox (`src/models/accounting/ledger-events.js`).
  *
- * Implements the `erp.books` side of the Transactional Outbox -> Financial
- * Posting contract (Master Plan Section 3B & Section 4.5).
+ * Implements the `Entry.Books` side of the Transactional Outbox -> Financial
+ * Posting contract (`ADR-0006`, `ADR-0010`, `ledger-events 1.1`).
  *
- * Satellite services (such as standalone `erp.leasing`) submit business events
- * with mandatory `Idempotency-Key`, `X-Request-Id`, `entityId`, and `ledgerId`.
- * `erp.books` validates period locks, applies double-entry accounting rules,
- * posts balanced journal entries inside `withTransaction`, and records the
- * deduplicated posting result in `ledger_events_inbox`.
+ * Tier 3 operational modules (e.g., `Entry.Lease`) submit business events with
+ * mandatory `Idempotency-Key`, `X-Request-Id`, `X-Entity-Id`, `X-Ledger-Id`,
+ * and optional `X-Module-Guid`. `Entry.Books` resolves canonical module identity
+ * (`ADR-0007`), applies configurable Posting Rules (`books-api 1.2`), enforces
+ * control-account ownership (`ADR-0006`) and period locks (`423 PERIOD_LOCKED`),
+ * posts balanced double-entry journals inside `withTransaction`, and records
+ * the deduplicated result in `ledger_events_inbox`.
  */
 
 import crypto from 'node:crypto';

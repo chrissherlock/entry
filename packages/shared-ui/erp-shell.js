@@ -2,7 +2,7 @@
  * Shared Entry.ERP Unified Topbar & Portal Launcher (packages/shared-ui/erp-shell.js).
  *
  * Renders the exact Entry.Books `.topbar` chrome across every Entry.ERP module
- * (`/erp`, `/leases`, `/loans`, `/stock`, `/payroll`) using `/styles.css` so
+ * (`/erp`, `/leases`, `/leasing`, `/loans`, `/stock`, `/payroll`) using `/styles.css` so
  * light/dark/auto themes, user identity stack, active system badge, Manual,
  * Settings cog, and Sign Out behave identically everywhere.
  */
@@ -142,7 +142,7 @@ export async function mountErpNav({
                       ${user.timezone ? `<span class="tz-pill">${escapeHtml(user.timezone)}</span>` : ''}
                       <span class="user-profile-chevron" aria-hidden="true">&#9662;</span>
                     </a>
-                    <span class="tz-pill user-active-system-badge" title="Active bookkeeping system (sign out to switch systems)">${escapeHtml(systemBadgeText)}</span>
+                    <span class="tz-pill user-active-system-badge" title="Active ERP system (sign out to switch systems)">${escapeHtml(systemBadgeText)}</span>
                   </div>
                 `
                 : ''
