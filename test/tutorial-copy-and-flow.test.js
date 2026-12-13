@@ -154,3 +154,13 @@ test('#43: Tutorial selector dropdown shows only human-readable title without .t
     /<option value="\$\{escapeHtml\(t\.id\)\}"\$\{t\.id === activeTutorialId \? ' selected' : ''\}>\$\{escapeHtml\(t\.title\)\}<\/option>/
   );
 });
+
+test('#42: Auto-Post visually clicks + Add Line (#add-custom-line) for every row beyond the default 2 rows', () => {
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  const demoFn = shell.match(/async function demonstrateMonthStepInFrame\(step\) \{[\s\S]*?\n\}/);
+  assert.ok(demoFn, 'demonstrateMonthStepInFrame should exist');
+  assert.match(demoFn[0], /prepareEmptyJournalInFrame\(tutorial\.ledgerId,\s*Math\.min\(2,\s*lines\.length\)\)/);
+  assert.match(demoFn[0], /if \(idx >= 2\)/);
+  assert.match(demoFn[0], /selector: '#add-custom-line'/);
+  assert.match(demoFn[0], /performClick: true/);
+});

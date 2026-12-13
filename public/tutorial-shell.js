@@ -313,7 +313,8 @@ async function demonstrateMonthStepInFrame(step) {
   const lines = Array.isArray(step.lines) ? step.lines : [];
   if (!lines.length) return;
 
-  await prepareEmptyJournalInFrame(tutorial.ledgerId, lines.length);
+  // Start with the default 2 rows so multi-line (3+) demos visually click "+ Add Line" for each extra row
+  await prepareEmptyJournalInFrame(tutorial.ledgerId, Math.min(2, lines.length));
 
   const demoSteps = [
     {
@@ -331,6 +332,14 @@ async function demonstrateMonthStepInFrame(step) {
   ];
 
   lines.forEach((line, idx) => {
+    if (idx >= 2) {
+      demoSteps.push({
+        selector: '#add-custom-line',
+        action: 'click',
+        label: `+ Add Line (Row ${idx + 1})`,
+        performClick: true,
+      });
+    }
     const rowSel = `#custom-lines-tbody tr[data-line-index="${idx}"]`;
     demoSteps.push({
       selector: `${rowSel} select[data-field="accountId"]`,
