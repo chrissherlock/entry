@@ -357,6 +357,14 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(disableRes.status, 200);
     assert.equal(disableRes.data.rule.isActive, false);
 
+    // Verify ERP audit log captured books.posting_rule.updated (#49)
+    const sysCtx = catalog.getSystemContext(sys.slug);
+    const erpAudit = sysCtx.erpStore.listErpAuditLogs({ limit: 20 });
+    assert.ok(
+      erpAudit.some((l) => l.action === 'books.posting_rule.updated' && l.targetId === String(loanRule.id)),
+      'Expected books.posting_rule.updated in erp.db audit trail'
+    );
+
     const deleteRes = await reqJson(srv.baseUrl, 'DELETE', `/api/v1/posting-rules/${loanRule.id}`, {
       headers: adminHeaders,
     });

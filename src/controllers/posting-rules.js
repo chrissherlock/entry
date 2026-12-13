@@ -126,6 +126,21 @@ export function createPostingRulesRouter(deps) {
         creditAccountCode: rule.creditAccountCode,
       },
     });
+    req.ctx?.erpStore?.recordErpAudit?.(
+      req.user || 'system',
+      'books.posting_rule.updated',
+      'posting_rule',
+      String(rule.id),
+      {
+        moduleKey: rule.moduleKey,
+        eventType: rule.eventType,
+        isActive: rule.isActive,
+        debitAccountId: rule.debitAccountId,
+        creditAccountId: rule.creditAccountId,
+        taxAccountId: rule.taxAccountId,
+        requestId: req.requestId || '',
+      }
+    );
     res.json({ rule });
   });
 
