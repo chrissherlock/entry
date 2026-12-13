@@ -1874,7 +1874,7 @@ async function refreshAuthAndTutorial() {
           els.courseSelect.innerHTML = availableTutorials
             .map(
               (t) =>
-                `<option value="${escapeHtml(t.id)}"${t.id === activeTutorialId ? ' selected' : ''}>${escapeHtml(t.title)} (${escapeHtml(t.filename)})</option>`
+                `<option value="${escapeHtml(t.id)}"${t.id === activeTutorialId ? ' selected' : ''}>${escapeHtml(t.title)}</option>`
             )
             .join('');
           els.courseSelect.classList.remove('hidden');

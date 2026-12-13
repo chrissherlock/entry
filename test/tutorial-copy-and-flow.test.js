@@ -141,3 +141,16 @@ test('#40: All Mazo Resells Journal steps provide explicit line-by-line Debit/Cr
   }
   assert.ok(multiLineCount >= 20, `Expected >=20 multi-line journal steps, found ${multiLineCount}`);
 });
+
+test('#43: Tutorial selector dropdown shows only human-readable title without .tutorial filename', () => {
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  assert.doesNotMatch(
+    shell,
+    /\$\{escapeHtml\(t\.title\)\} \(\$\{escapeHtml\(t\.filename\)\}\)/,
+    'Tutorial selector options must not append internal .tutorial filename'
+  );
+  assert.match(
+    shell,
+    /<option value="\$\{escapeHtml\(t\.id\)\}"\$\{t\.id === activeTutorialId \? ' selected' : ''\}>\$\{escapeHtml\(t\.title\)\}<\/option>/
+  );
+});
