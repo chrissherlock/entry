@@ -46,7 +46,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleType: 'books',
     displayName: 'Entry.Books',
     moduleVersion: APP_VERSION,
-    dbSchemaVersion: 3,
+    dbSchemaVersion: 4,
     minSupportedDbSchemaVersion: 1,
     provides: { 'books-api': '1.2', 'ledger-events': '1.1' },
     requires: { 'erp-identity': '^1.0' },

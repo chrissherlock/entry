@@ -14,7 +14,7 @@ API compatibility versions and SQLite database migration versions are **related 
 | **Books REST API (`books-api`)** | `1.2` | Semver (`major.minor`, served at `/api/v1/*`) | `MODULE_MANIFESTS.books.provides['books-api']` |
 | **OpenAPI 3.1 Specification** | `1.2.0` | Semver (`major.minor.patch`) | `docs/openapi/v1.json` (`info.version`) |
 | **Ledger Events Contract (`ledger-events`)** | `1.1` (Payload `eventVersion: 1`) | Semver contract + integer payload version | `MODULE_MANIFESTS.books.provides['ledger-events']`, `SUPPORTED_LEDGER_EVENT_VERSIONS` |
-| **Books SQLite Schema (`books.db`)** | `v3` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
+| **Books SQLite Schema (`books.db`)** | `v4` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
 | **Catalog SQLite Schema (`catalog.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
 | **ERP Governance Schema (`erp.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
 | **Leasing SQLite Schema (`leasing.sqlite`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.leases.dbSchemaVersion` |
@@ -48,7 +48,7 @@ API compatibility versions and SQLite database migration versions are **related 
 | :--- | :--- | :--- | :--- | :---: |
 | **Catalog Admin** | `catalog` | `catalog-api 1.0` | — | `v1` |
 | **Entry.ERP Control Plane** | `erp` | `erp-identity 1.0`, `erp-grants 1.0` | — | `v1` |
-| **Entry.Books** | `entry.books` | `books-api 1.2`, `ledger-events 1.1` | `erp-identity ^1.0` | `v3` |
+| **Entry.Books** | `entry.books` | `books-api 1.2`, `ledger-events 1.1` | `erp-identity ^1.0` | `v4` |
 | **Entry.Lease** | `entry.lease` | `leases-api 1.1`, `control-reconciliation 1.1` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |
 | **Entry.Loan** | `entry.loan` | `loans-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0` | `v1` |
 | **Entry.Stock** | `entry.stock` | `stock-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |

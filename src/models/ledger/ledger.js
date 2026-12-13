@@ -2391,7 +2391,13 @@ export function createLedger(db, options = {}) {
           jl.receipt_ref AS receiptRef,
           jl.is_tax_deductible AS isTaxDeductible,
           jl.gift_receipt_ref AS giftReceiptRef,
-          jl.gift_notes AS giftNotes
+          jl.gift_notes AS giftNotes,
+          jl.tx_currency AS txCurrency,
+          jl.tx_amount_cents AS txAmountCents,
+          jl.fx_rate AS fxRate,
+          jl.fx_rate_date AS fxRateDate,
+          jl.fx_rate_source AS fxRateSource,
+          jl.fx_rounding_cents AS fxRoundingCents
         FROM journal_lines jl
         JOIN accounts a ON a.id = jl.account_id
         LEFT JOIN departments d ON d.id = jl.department_id
@@ -2421,6 +2427,21 @@ export function createLedger(db, options = {}) {
             : Boolean(line.isTaxDeductible),
         giftReceiptRef: line.giftReceiptRef ?? null,
         giftNotes: line.giftNotes ?? null,
+        txCurrency: line.txCurrency ?? null,
+        txAmountCents:
+          line.txAmountCents !== null && line.txAmountCents !== undefined
+            ? Number(line.txAmountCents)
+            : null,
+        fxRate:
+          line.fxRate !== null && line.fxRate !== undefined
+            ? Number(line.fxRate)
+            : null,
+        fxRateDate: line.fxRateDate ?? null,
+        fxRateSource: line.fxRateSource ?? null,
+        fxRoundingCents:
+          line.fxRoundingCents !== null && line.fxRoundingCents !== undefined
+            ? Number(line.fxRoundingCents)
+            : null,
       }));
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
@@ -2630,6 +2651,33 @@ export function createLedger(db, options = {}) {
         }
         const giftReceiptRef = normalizeOptText(rawLine.giftReceiptRef ?? rawLine.gift_receipt_ref, 80);
         const giftNotes = normalizeOptText(rawLine.giftNotes ?? rawLine.gift_notes, 300);
+
+        const rawTxCurrency = rawLine.txCurrency ?? rawLine.tx_currency;
+        const txCurrency = rawTxCurrency ? String(rawTxCurrency).trim().toUpperCase() : null;
+        if (txCurrency && !/^[A-Z]{3}$/.test(txCurrency)) {
+          throw new LedgerError(`Invalid ISO-4217 transaction currency "${txCurrency}".`, 400);
+        }
+        const rawTxAmt = rawLine.txAmountCents ?? rawLine.tx_amount_cents;
+        const txAmountCents =
+          rawTxAmt !== undefined && rawTxAmt !== null && rawTxAmt !== ''
+            ? Math.round(Number(rawTxAmt))
+            : null;
+        const rawFxRate = rawLine.fxRate ?? rawLine.fx_rate;
+        const fxRate =
+          rawFxRate !== undefined && rawFxRate !== null && rawFxRate !== ''
+            ? Number(rawFxRate)
+            : null;
+        if (fxRate !== null && (!Number.isFinite(fxRate) || fxRate <= 0)) {
+          throw new LedgerError('fxRate must be a positive finite number.', 400);
+        }
+        const fxRateDate = normalizeOptText(rawLine.fxRateDate ?? rawLine.fx_rate_date, 20);
+        const fxRateSource = normalizeOptText(rawLine.fxRateSource ?? rawLine.fx_rate_source, 60);
+        const rawFxRound = rawLine.fxRoundingCents ?? rawLine.fx_rounding_cents;
+        const fxRoundingCents =
+          rawFxRound !== undefined && rawFxRound !== null && rawFxRound !== ''
+            ? Math.round(Number(rawFxRound))
+            : null;
+
         normalizedLines.push({
           accountId: Number(account.id),
           debitCents,
@@ -2644,6 +2692,12 @@ export function createLedger(db, options = {}) {
           isTaxDeductible,
           giftReceiptRef,
           giftNotes,
+          txCurrency,
+          txAmountCents,
+          fxRate,
+          fxRateDate,
+          fxRateSource,
+          fxRoundingCents,
         });
       }
 
@@ -2718,11 +2772,15 @@ export function createLedger(db, options = {}) {
       const hasDimCols = jlCols.has('project_id') && jlCols.has('location_id');
       const hasMerchantCols = jlCols.has('merchant_name') && jlCols.has('merchant_category') && jlCols.has('receipt_ref');
       const hasGivingCols = jlCols.has('is_tax_deductible') && jlCols.has('gift_receipt_ref') && jlCols.has('gift_notes');
+      const hasTxCurrencyCols = jlCols.has('tx_currency') && jlCols.has('tx_amount_cents') && jlCols.has('fx_rate');
 
       const insertCols = ['entry_id', 'account_id', 'debit_cents', 'credit_cents', 'memo', 'department_id'];
       if (hasDimCols) insertCols.push('project_id', 'location_id');
       if (hasMerchantCols) insertCols.push('merchant_name', 'merchant_category', 'receipt_ref');
       if (hasGivingCols) insertCols.push('is_tax_deductible', 'gift_receipt_ref', 'gift_notes');
+      if (hasTxCurrencyCols) {
+        insertCols.push('tx_currency', 'tx_amount_cents', 'fx_rate', 'fx_rate_date', 'fx_rate_source', 'fx_rounding_cents');
+      }
       const insertLine = db.prepare(
         `INSERT INTO journal_lines (${insertCols.join(', ')}) VALUES (${insertCols.map(() => '?').join(', ')})`
       );
@@ -2740,6 +2798,16 @@ export function createLedger(db, options = {}) {
         if (hasDimCols) vals.push(line.projectId, line.locationId);
         if (hasMerchantCols) vals.push(line.merchantName, line.merchantCategory, line.receiptRef);
         if (hasGivingCols) vals.push(line.isTaxDeductible, line.giftReceiptRef, line.giftNotes);
+        if (hasTxCurrencyCols) {
+          vals.push(
+            line.txCurrency,
+            line.txAmountCents,
+            line.fxRate,
+            line.fxRateDate,
+            line.fxRateSource,
+            line.fxRoundingCents
+          );
+        }
         insertLine.run(...vals);
       }
 

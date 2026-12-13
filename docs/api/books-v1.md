@@ -1,7 +1,7 @@
 # `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`, `books-api 1.2`)
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
-> **Schema & Contract Version:** `books.db` v3 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`).
+> **Schema & Contract Version:** `books.db` v4 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`).
 
 ---
 

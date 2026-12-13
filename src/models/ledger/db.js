@@ -2454,6 +2454,26 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         name: 'add_posting_rules_engine',
         up: (d) => applyPostingRulesMigrationV3(d),
       },
+      {
+        version: 4,
+        name: 'add_journal_line_transaction_currency',
+        up: (d) => {
+          const cols = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+          const additions = [
+            ['tx_currency', 'TEXT DEFAULT NULL'],
+            ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
+            ['fx_rate', 'REAL DEFAULT NULL'],
+            ['fx_rate_date', 'TEXT DEFAULT NULL'],
+            ['fx_rate_source', 'TEXT DEFAULT NULL'],
+            ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
+          ];
+          for (const [col, def] of additions) {
+            if (!cols.has(col)) {
+              d.exec(`ALTER TABLE journal_lines ADD COLUMN ${col} ${def};`);
+            }
+          }
+        },
+      },
     ],
   });
   return db;
