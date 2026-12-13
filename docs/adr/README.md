@@ -1,0 +1,66 @@
+# Architecture Decision Records (ADRs)
+
+## What Is an ADR?
+
+**ADR** stands for **Architecture Decision Record**.
+
+An ADR is a short, focused document that records a single significant architectural decision made in **Entry.ERP**—including *why* the decision was needed, *what* was decided, and *what trade-offs or consequences* follow from it.
+
+Code shows *what* the system does today, but it rarely explains *why* a particular design was chosen over alternatives. ADRs preserve that reasoning permanently in version control so future contributors (and AI coding agents) don't accidentally undo critical invariants or re-debate settled design choices.
+
+---
+
+## Anatomy of an ADR
+
+Every ADR in this directory follows a lightweight, consistent structure:
+
+1. **Metadata Header:** Status (`Proposed`, `Accepted & Implemented`, `Superseded by ADR-XXXX`), Date, related ADRs, and tracked GitHub issues.
+2. **Context:** The problem, constraints, forces, and risks that prompted the decision.
+3. **Decision:** The concrete architectural rule, boundary, schema, or pattern chosen.
+4. **Consequences:** The positive outcomes, trade-offs, operational requirements, and follow-on work resulting from the decision.
+
+### Lifecycle Rules
+- **Numbered sequentially:** `0001-<slug>.md`, `0002-<slug>.md`, etc.
+- **Immutable history:** Once accepted, an ADR is never silently rewritten to contradict its original decision. If the architecture evolves, write a new ADR that explicitly marks the older one as `Superseded by ADR-XXXX`.
+
+---
+
+## Index of Entry.ERP ADRs
+
+| ADR | Title | Status |
+| :--- | :--- | :--- |
+| [ADR-0001](0001-financial-system-of-record-architecture.md) | Financial System of Record & API-First ERP Architecture | Accepted & Implemented |
+| [ADR-0002](0002-accounting-entity-and-ledger-boundaries.md) | Accounting Entity, Ledger & Multi-Entity Boundaries | Accepted & Implemented |
+| [ADR-0003](0003-hybrid-module-and-external-app-architecture.md) | Hybrid Module & External Application Architecture | Accepted & Implemented |
+| [ADR-0004](0004-entry-erp-shell-and-app-extraction.md) | Entry.ERP Single-Origin Express Shell & App Extraction | Accepted & Implemented |
+| [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md) | ERP GUID, Per-ERP Identity DB & 3-Tier Separation of Duties | Accepted & Implemented |
+| [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md) | Control Account Enforcement & Subledger Tie-Out | Accepted & Implemented |
+| [ADR-0007](0007-canonical-module-registry-and-identity.md) | Canonical Module Registry & Stable Module Identity Scheme | Accepted & Implemented |
+| [ADR-0008](0008-cross-module-domain-ownership-matrix.md) | Cross-Module Domain Ownership Matrix | Accepted & Implemented |
+| [ADR-0009](0009-entity-book-type-vs-ui-profile.md) | Separate Entity/Book Accounting Context from UI Profile & Display Preferences | Accepted & Implemented |
+| [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md) | Transactional Outbox & Financial Event Delivery Lifecycle | Accepted & Implemented |
+
+---
+
+## Template for New ADRs
+
+```markdown
+# ADR-XXXX: <Short Decision Title>
+
+- **Status:** Proposed | Accepted & Implemented | Superseded by ADR-YYYY
+- **Date:** YYYY-MM-DD
+- **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md)
+- **Tracks:** Issue `#NN`
+
+## Context
+
+What problem, constraint, or architectural tension are we resolving?
+
+## Decision
+
+What specific design, boundary, or contract are we adopting?
+
+## Consequences
+
+What gets easier, what gets harder, and what follow-on constraints apply?
+```
