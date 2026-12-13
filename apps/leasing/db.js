@@ -113,7 +113,7 @@ export function ensureLeasingSchema(db) {
       external_ref TEXT NOT NULL DEFAULT '',
       description TEXT NOT NULL DEFAULT '',
       payload_json TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'leased', 'posted', 'failed', 'dead_letter', 'corrected', 'replayed')),
       attempts INTEGER NOT NULL DEFAULT 0,
       next_retry_at TEXT,
       last_error TEXT NOT NULL DEFAULT '',
@@ -386,8 +386,27 @@ export function ensureLeasingSchema(db) {
   }
 
   const obCols = new Set(db.prepare('PRAGMA table_info(outbox_events)').all().map((c) => c.name));
-  if (!obCols.has('reversed_by_outbox_id')) {
-    db.exec('ALTER TABLE outbox_events ADD COLUMN reversed_by_outbox_id INTEGER DEFAULT NULL;');
+  const outboxMigrations = [
+    ['reversed_by_outbox_id', 'INTEGER DEFAULT NULL'],
+    ['leased_by', 'TEXT DEFAULT NULL'],
+    ['leased_at', 'TEXT DEFAULT NULL'],
+    ['lease_expires_at', 'TEXT DEFAULT NULL'],
+    ['http_status', 'INTEGER DEFAULT NULL'],
+    ['rejection_code', 'TEXT DEFAULT NULL'],
+    ['rejection_details_json', 'TEXT DEFAULT NULL'],
+    ['superseded_by_event_id', 'INTEGER DEFAULT NULL'],
+    ['corrects_event_id', 'INTEGER DEFAULT NULL'],
+    ['correction_reason', 'TEXT DEFAULT NULL'],
+    ['corrected_by', 'TEXT DEFAULT NULL'],
+    ['corrected_at', 'TEXT DEFAULT NULL'],
+    ['replay_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['replayed_at', 'TEXT DEFAULT NULL'],
+    ['replayed_by', 'TEXT DEFAULT NULL'],
+  ];
+  for (const [col, def] of outboxMigrations) {
+    if (!obCols.has(col)) {
+      db.exec(`ALTER TABLE outbox_events ADD COLUMN ${col} ${def};`);
+    }
   }
 }
 

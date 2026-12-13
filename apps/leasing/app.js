@@ -19,7 +19,13 @@ import { migrateLegacyNovatedFileIfExists } from './migrate-novated.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
 import { LeasingRbacError } from './rbac.js';
-import { dispatchLeasingOutbox } from './outbox-dispatcher.js';
+import {
+  dispatchLeasingOutbox,
+  replayRejectedOutboxEvent,
+  createCorrectedOutboxEvent,
+  getOutboxRecoverySummary,
+  OutboxLifecycleError,
+} from './outbox-dispatcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -329,6 +335,64 @@ export function createLeasingRouter({
       limit: req.query.limit || 50,
     });
     res.json({ events });
+  });
+
+  router.get('/api/v1/outbox/recovery', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(getOutboxRecoverySummary(ctx.leasingDb));
+  });
+
+  router.post('/api/v1/outbox/:id/replay', (req, res, next) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const actorId = req.headers['x-leasing-actor'] || req.user?.username || 'system';
+      const bookId = req.headers['x-entity-id'] || 'default';
+      ctx.enterprise.rbac.assertAuthorized({
+        userId: actorId,
+        bookId,
+        allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+        action: 'OUTBOX_REPLAY',
+      });
+      const result = replayRejectedOutboxEvent(ctx.leasingDb, req.params.id, {
+        actorId,
+        reason: req.body?.reason || '',
+        confirmPeriodReopened: Boolean(req.body?.confirmPeriodReopened),
+      });
+      res.json(result);
+    } catch (err) {
+      if (err instanceof OutboxLifecycleError) {
+        return res.status(err.status).json({ error: err.message, code: err.code, details: err.details, requestId: req.requestId });
+      }
+      next(err);
+    }
+  });
+
+  router.post('/api/v1/outbox/:id/correct', (req, res, next) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const actorId = req.headers['x-leasing-actor'] || req.user?.username || 'system';
+      const bookId = req.headers['x-entity-id'] || 'default';
+      ctx.enterprise.rbac.assertAuthorized({
+        userId: actorId,
+        bookId,
+        allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+        action: 'OUTBOX_CORRECT',
+      });
+      const result = createCorrectedOutboxEvent(ctx.leasingDb, req.params.id, {
+        correctedPayload: req.body?.correctedPayload || null,
+        effectiveDate: req.body?.effectiveDate || null,
+        description: req.body?.description || null,
+        reason: req.body?.reason || '',
+        actorId,
+        authorizeLockedPeriodAdjustment: Boolean(req.body?.authorizeLockedPeriodAdjustment),
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      if (err instanceof OutboxLifecycleError) {
+        return res.status(err.status).json({ error: err.message, code: err.code, details: err.details, requestId: req.requestId });
+      }
+      next(err);
+    }
   });
 
   router.post('/api/v1/outbox/dispatch', async (req, res, next) => {
