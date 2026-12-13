@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Entry Financial System of Record API",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "summary": "Versioned REST API for Entry, an API-first double-entry bookkeeping and financial system of record.",
     "description": "Entry owns the authoritative accounting domain (ledgers, journals, sub-ledgers, tax, periods, approvals, and financial statements). External business applications and first-party modules integrate exclusively through `/api/v1/*`.\n\n### Versioning & Compatibility Policy\n- `/api/v1/*` is backward-compatible for additive fields, endpoints, and event types.\n- Breaking contract changes require a new major path prefix (`/api/v2/*`) with a documented deprecation window.\n\n### Data Representations\n- **Dates:** ISO-8601 calendar date `YYYY-MM-DD` or UTC timestamp `YYYY-MM-DDTHH:mm:ss.sssZ`.\n- **Monetary Amounts:** Integer cents (`*Cents`) in responses; decimal strings (e.g. `\"150.00\"`) or integer cents in command inputs. Floating-point arithmetic is never used for balances.\n- **Identifiers:** Positive integer IDs scoped to the authenticated bookkeeping system (`system.slug`) and ledger (`ledgerId`).\n\n### Idempotency & Correlation\n- Mutating `POST` requests should include an `Idempotency-Key` header (1–255 printable ASCII chars). Matching retries return `Idempotent-Replayed: true`; payload mismatches return HTTP `422`.\n- Every request accepts an optional `X-Request-Id` header and returns `X-Request-Id` on all responses and error envelopes.",
     "license": {
@@ -390,6 +390,125 @@
           "200": { "description": "Control Account Tie-Out report with GL vs subledger variances, status, and manual override drill-downs" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/ledger-events": {
+      "get": {
+        "operationId": "listLedgerEvents",
+        "summary": "List processed authoritative ledger events (ledger-events 1.1)",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "sourceSystem", "in": "query", "schema": { "type": "string" } },
+          { "name": "requestId", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "Processed ledger events" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "postLedgerEvent",
+        "summary": "Post an idempotent financial event from a Tier 3 module via Posting Rules Engine (ledger-events 1.1)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["eventType", "sourceSystem", "payload"],
+                "properties": {
+                  "eventType": { "type": "string" },
+                  "sourceSystem": { "type": "string" },
+                  "sourceModuleGuid": { "type": "string", "nullable": true },
+                  "effectiveDate": { "type": "string", "format": "date" },
+                  "externalRef": { "type": "string" },
+                  "description": { "type": "string" },
+                  "strictPostingRules": {
+                    "type": "boolean",
+                    "description": "When true, reject unmapped events with 422 UNMAPPED_EVENT_TYPE instead of using legacy fallbacks."
+                  },
+                  "payload": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Balanced journal entry posted atomically" },
+          "403": { "description": "Control account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH)" },
+          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE) or inactive account (ACCOUNT_INACTIVE)" }
+        }
+      }
+    },
+    "/posting-rules": {
+      "get": {
+        "operationId": "listPostingRules",
+        "summary": "List configured Posting Rules (books-api 1.2)",
+        "parameters": [
+          { "$ref": "#/components/parameters/LedgerIdQuery" },
+          { "name": "moduleKey", "in": "query", "schema": { "type": "string" } },
+          { "name": "eventType", "in": "query", "schema": { "type": "string" } },
+          { "name": "includeInactive", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": { "description": "Configured posting rules" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "operationId": "upsertPostingRule",
+        "summary": "Create or upsert a Posting Rule mapping (moduleKey, eventType, roleScope, taxTreatment) to GL accounts (books-api 1.2)",
+        "responses": {
+          "201": { "description": "Posting rule saved" },
+          "403": { "description": "Permission denied or control-account owner mismatch" },
+          "422": { "description": "Referenced account is inactive (ACCOUNT_INACTIVE)" }
+        }
+      }
+    },
+    "/posting-rules/accounts": {
+      "get": {
+        "operationId": "listPostingRuleAccounts",
+        "summary": "List active non-system GL accounts eligible for Posting Rules mapping (books-api 1.2)",
+        "parameters": [{ "$ref": "#/components/parameters/LedgerIdQuery" }],
+        "responses": {
+          "200": { "description": "Active accounts list" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/posting-rules/preview": {
+      "post": {
+        "operationId": "previewPostingRule",
+        "summary": "Dry-run preview balanced journal lines for a saved rule or unsaved draftRule (books-api 1.2)",
+        "responses": {
+          "200": { "description": "Previewed balanced journal lines and rendered description" },
+          "422": { "description": "No matching rule (UNMAPPED_EVENT_TYPE)" }
+        }
+      }
+    },
+    "/posting-rules/{id}": {
+      "patch": {
+        "operationId": "updatePostingRule",
+        "summary": "Update or toggle active state of a Posting Rule (books-api 1.2)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Posting rule updated" },
+          "404": { "description": "Posting rule not found" }
+        }
+      },
+      "delete": {
+        "operationId": "deletePostingRule",
+        "summary": "Delete a Posting Rule (books-api 1.2)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Posting rule deleted" },
+          "404": { "description": "Posting rule not found" }
         }
       }
     },

@@ -11,6 +11,7 @@
 
 import { utcNowIso, withTransaction } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
+import { formatCentsToDecimal } from '../ledger/accounting-helpers.js';
 import {
   CONTROL_ACCOUNT_ERROR_CODES,
   getOwnerModuleLabel,
@@ -36,10 +37,6 @@ export const ALLOWED_ROLE_SCOPES = Object.freeze([
   'LESSOR',
   'NOVATING_EMPLOYER',
 ]);
-
-function formatCentsToDecimal(cents) {
-  return (Number(cents) / 100).toFixed(2);
-}
 
 export function normalizeRuleModuleKey(raw) {
   const s = String(raw || '').trim();
