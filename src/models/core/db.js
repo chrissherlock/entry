@@ -1,0 +1,238 @@
+/**
+ * `entry.core` Platform & Cross-Cutting Foundation — SQLite Schema & Migrations
+ * (`src/models/core/db.js`, Layer 0 / Wave 1).
+ *
+ * Strictly bounded to five cross-cutting domains (no subledger business state,
+ * no accounting rule execution):
+ *   Domain A: Book Tenancy & Governance Context (`books`, `book_memberships`, `sod_policies`)
+ *   Domain B: Request, Batch & Idempotency Correlation (`idempotency_records`)
+ *   Domain C: Universal Party Master (`parties`, `party_roles`, `party_payment_rails`)
+ *   Domain D: Evidence Vault, Dated FX Rates & Baseline Confidence (`evidence_documents`, `fx_rates`, `baseline_items`)
+ *   Domain E: Immutable Append-Only Audit Trail (`audit_log_entries`)
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { runMigrations } from '../shared/migrations.js';
+import { APP_VERSION } from '../shared/compatibility.js';
+
+export class CoreError extends Error {
+  constructor(message, status = 400, code = 'CORE_ERROR', details = null) {
+    super(message);
+    this.name = 'CoreError';
+    this.status = status;
+    this.code = code;
+    if (details) this.details = details;
+  }
+}
+
+export function ensureCoreSchema(db) {
+  db.exec(`
+    -- Domain A: Book Tenancy & Governance Context
+    CREATE TABLE IF NOT EXISTS books (
+      book_id              TEXT PRIMARY KEY,
+      name                 TEXT NOT NULL,
+      base_currency        TEXT NOT NULL CHECK (length(base_currency) = 3),
+      profile_mode         TEXT NOT NULL CHECK (profile_mode IN ('MULTI_USER_SOD', 'SOLE_TRADER', 'PERSONAL_BOOK')),
+      fiscal_year_start_md TEXT NOT NULL DEFAULT '07-01',
+      status               TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ARCHIVED')),
+      created_at           TEXT NOT NULL,
+      updated_at           TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS book_memberships (
+      membership_id     TEXT PRIMARY KEY,
+      book_id           TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      actor_id          TEXT NOT NULL,
+      role_key          TEXT NOT NULL CHECK (role_key IN ('OWNER', 'ADMIN', 'PREPARER', 'APPROVER', 'TREASURER', 'AUDITOR', 'VIEWER')),
+      can_prepare       INTEGER NOT NULL DEFAULT 0 CHECK (can_prepare IN (0, 1)),
+      can_approve       INTEGER NOT NULL DEFAULT 0 CHECK (can_approve IN (0, 1)),
+      can_release_funds INTEGER NOT NULL DEFAULT 0 CHECK (can_release_funds IN (0, 1)),
+      is_active         INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_at        TEXT NOT NULL,
+      UNIQUE (book_id, actor_id, role_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS sod_policies (
+      policy_id              TEXT PRIMARY KEY,
+      book_id                TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      action_scope           TEXT NOT NULL,
+      enforce_maker_checker  INTEGER NOT NULL DEFAULT 1 CHECK (enforce_maker_checker IN (0, 1)),
+      allow_self_attested    INTEGER NOT NULL DEFAULT 0 CHECK (allow_self_attested IN (0, 1)),
+      min_approvers          INTEGER NOT NULL DEFAULT 1 CHECK (min_approvers >= 1),
+      amount_threshold_cents INTEGER NULL,
+      updated_at             TEXT NOT NULL,
+      UNIQUE (book_id, action_scope)
+    );
+
+    -- Domain B: Request, Batch & Idempotency Correlation
+    CREATE TABLE IF NOT EXISTS idempotency_records (
+      idempotency_record_id TEXT PRIMARY KEY,
+      book_id               TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      scope_key             TEXT NOT NULL,
+      idempotency_key       TEXT NOT NULL,
+      request_hash          TEXT NOT NULL CHECK (length(request_hash) = 64),
+      resource_type         TEXT NOT NULL,
+      resource_id           TEXT NOT NULL,
+      response_status_code  INTEGER NOT NULL,
+      response_body_json    TEXT NOT NULL,
+      created_at            TEXT NOT NULL,
+      expires_at            TEXT NULL,
+      UNIQUE (book_id, scope_key, idempotency_key)
+    );
+
+    -- Domain C: Universal Party Master
+    CREATE TABLE IF NOT EXISTS parties (
+      party_id             TEXT PRIMARY KEY,
+      book_id              TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      party_type           TEXT NOT NULL CHECK (party_type IN ('ORGANIZATION', 'INDIVIDUAL', 'BANK_OR_LENDER', 'GOVERNMENT_AGENCY')),
+      legal_name           TEXT NOT NULL,
+      display_name         TEXT NOT NULL,
+      tax_identifier_type  TEXT NULL,
+      tax_identifier_value TEXT NULL,
+      country_code         TEXT NULL,
+      contact_email        TEXT NULL,
+      status               TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'ARCHIVED')),
+      created_at           TEXT NOT NULL,
+      updated_at           TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS party_roles (
+      party_role_id     TEXT PRIMARY KEY,
+      book_id           TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      party_id          TEXT NOT NULL REFERENCES parties(party_id) ON DELETE CASCADE,
+      role_type         TEXT NOT NULL CHECK (role_type IN ('CUSTOMER', 'SUPPLIER', 'LENDER', 'BORROWER', 'LESSOR', 'EMPLOYEE', 'TAX_AUTHORITY')),
+      is_primary        INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+      external_ref_code TEXT NULL,
+      created_at        TEXT NOT NULL,
+      UNIQUE (book_id, party_id, role_type)
+    );
+
+    CREATE TABLE IF NOT EXISTS party_payment_rails (
+      payment_rail_id       TEXT PRIMARY KEY,
+      book_id               TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      party_id              TEXT NOT NULL REFERENCES parties(party_id) ON DELETE CASCADE,
+      rail_type             TEXT NOT NULL CHECK (rail_type IN ('AU_BSB_ACCT', 'IBAN', 'SWIFT', 'ACH_ROUTING', 'PAYID', 'CARD_TOKEN')),
+      account_holder_name   TEXT NOT NULL,
+      routing_or_bsb_code   TEXT NULL,
+      account_number_masked TEXT NOT NULL,
+      currency_code         TEXT NOT NULL CHECK (length(currency_code) = 3),
+      is_verified           INTEGER NOT NULL DEFAULT 0 CHECK (is_verified IN (0, 1)),
+      verified_at           TEXT NULL,
+      verified_by_actor_id  TEXT NULL,
+      is_default            INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+    );
+
+    -- Domain D: Evidence Vault, Dated FX Rates & Baseline Confidence
+    CREATE TABLE IF NOT EXISTS evidence_documents (
+      evidence_doc_id      TEXT PRIMARY KEY,
+      book_id              TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      party_id             TEXT NULL REFERENCES parties(party_id) ON DELETE SET NULL,
+      doc_category         TEXT NOT NULL CHECK (doc_category IN ('BANK_STATEMENT', 'RATE_NOTICE', 'LOAN_CONTRACT', 'LEASE_AGREEMENT', 'INVOICE', 'RECEIPT', 'DISPUTE_PACK', 'OTHER')),
+      title                TEXT NOT NULL,
+      storage_uri          TEXT NOT NULL,
+      mime_type            TEXT NOT NULL,
+      file_size_bytes      INTEGER NOT NULL CHECK (file_size_bytes >= 0),
+      sha256_hex           TEXT NOT NULL CHECK (length(sha256_hex) = 64),
+      document_date        TEXT NULL,
+      uploaded_by_actor_id TEXT NOT NULL,
+      request_id           TEXT NULL,
+      created_at           TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS fx_rates (
+      fx_rate_id      TEXT PRIMARY KEY,
+      book_id         TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      from_currency   TEXT NOT NULL CHECK (length(from_currency) = 3),
+      to_currency     TEXT NOT NULL CHECK (length(to_currency) = 3),
+      rate_date       TEXT NOT NULL,
+      rate_scaled_int INTEGER NOT NULL CHECK (rate_scaled_int > 0),
+      rate_scale      INTEGER NOT NULL DEFAULT 1000000 CHECK (rate_scale > 0),
+      source_label    TEXT NOT NULL,
+      evidence_doc_id TEXT NULL REFERENCES evidence_documents(evidence_doc_id) ON DELETE SET NULL,
+      created_at      TEXT NOT NULL,
+      UNIQUE (book_id, from_currency, to_currency, rate_date, source_label),
+      CHECK (from_currency <> to_currency)
+    );
+
+    CREATE TABLE IF NOT EXISTS baseline_items (
+      baseline_item_id   TEXT PRIMARY KEY,
+      book_id            TEXT NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+      target_module      TEXT NOT NULL,
+      target_entity_type TEXT NOT NULL,
+      target_entity_ref  TEXT NULL,
+      baseline_date      TEXT NOT NULL,
+      amount_cents       INTEGER NOT NULL,
+      currency_code      TEXT NOT NULL CHECK (length(currency_code) = 3),
+      confidence_status  TEXT NOT NULL CHECK (confidence_status IN ('VERIFIED', 'ESTIMATED', 'NEEDS_RESEARCH')),
+      research_notes     TEXT NULL,
+      evidence_doc_id    TEXT NULL REFERENCES evidence_documents(evidence_doc_id) ON DELETE SET NULL,
+      resolved_at        TEXT NULL,
+      created_at         TEXT NOT NULL,
+      updated_at         TEXT NOT NULL
+    );
+
+    -- Domain E: Immutable Append-Only Audit Trail
+    CREATE TABLE IF NOT EXISTS audit_log_entries (
+      seq_id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      audit_entry_id    TEXT NOT NULL UNIQUE,
+      book_id           TEXT NOT NULL REFERENCES books(book_id) ON DELETE RESTRICT,
+      occurred_at       TEXT NOT NULL,
+      actor_id          TEXT NOT NULL,
+      profile_mode      TEXT NOT NULL,
+      self_attested     INTEGER NOT NULL DEFAULT 0 CHECK (self_attested IN (0, 1)),
+      module_key        TEXT NOT NULL,
+      action_type       TEXT NOT NULL,
+      entity_type       TEXT NOT NULL,
+      entity_id         TEXT NOT NULL,
+      request_id        TEXT NOT NULL,
+      correlation_id    TEXT NULL,
+      batch_id          TEXT NULL,
+      idempotency_key   TEXT NULL,
+      before_state_json TEXT NULL,
+      after_state_json  TEXT NULL,
+      prev_hash         TEXT NOT NULL DEFAULT '',
+      row_hash          TEXT NOT NULL
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_audit_no_update
+    BEFORE UPDATE ON audit_log_entries
+    BEGIN
+      SELECT RAISE(ABORT, 'audit_log_entries is append-only and cannot be updated.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_audit_no_delete
+    BEFORE DELETE ON audit_log_entries
+    BEGIN
+      SELECT RAISE(ABORT, 'audit_log_entries is append-only and cannot be deleted.');
+    END;
+
+    CREATE INDEX IF NOT EXISTS idx_core_parties_book ON parties(book_id, status);
+    CREATE INDEX IF NOT EXISTS idx_core_evidence_book ON evidence_documents(book_id, doc_category);
+    CREATE INDEX IF NOT EXISTS idx_core_fx_lookup ON fx_rates(book_id, from_currency, to_currency, rate_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_core_baselines_open ON baseline_items(book_id, confidence_status);
+    CREATE INDEX IF NOT EXISTS idx_core_audit_book ON audit_log_entries(book_id, seq_id);
+  `);
+}
+
+export function openCoreDatabase(dbPath = ':memory:') {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  }
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  ensureCoreSchema(db);
+  runMigrations(db, {
+    dbName: 'core',
+    dbPath,
+    appVersion: APP_VERSION,
+    minSupported: 1,
+    migrations: [{ version: 1, name: 'baseline_entry_core_schema', up: () => {} }],
+  });
+  return db;
+}
