@@ -12,6 +12,10 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 > - [ADR-0004: Entry.ERP Single-Origin Express Shell & App Extraction](docs/adr/0004-entry-erp-shell-and-app-extraction.md)
 > - [ADR-0005: ERP GUID, Per-ERP Identity DB & 3-Tier SoD](docs/adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md)
 > - [ADR-0006: Control Account Enforcement & Subledger Tie-Out](docs/adr/0006-control-account-enforcement-and-subledger-tie-out.md)
+> - [ADR-0007: Canonical Module Registry & Stable Module Identity Scheme](docs/adr/0007-canonical-module-registry-and-identity.md)
+> - [ADR-0008: Cross-Module Domain Ownership Matrix](docs/adr/0008-cross-module-domain-ownership-matrix.md)
+> - [ADR-0009: Separate Entity/Book Accounting Context from UI Profile](docs/adr/0009-entity-book-type-vs-ui-profile.md)
+> - [ADR-0010: Transactional Outbox & Financial Event Delivery Lifecycle](docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) ([Developer Guide](devdocs/architecture/transactional-outbox-guide.md))
 > - **[Master Plan: Unifying `erp.books`, Satellite Services, Identity & Configuration](devdocs/architecture/master-plan-unifying-erp-books.md)** *(Implemented & Verified)*
 
 - **Financial Authority:** Entry owns the accounting domain: financial transactions, double-entry posting, sub-ledgers, tax treatment, financial periods, accounting controls, and financial reporting.
