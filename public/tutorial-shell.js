@@ -1878,7 +1878,7 @@ async function refreshAuthAndTutorial() {
               targets: ['#wiz-name', '#wiz-currency', '#wiz-fy-start', '#wiz-fy-end', '#wiz-method', '#wiz-is-tutorial'],
             },
             {
-              text: `**Step 1 (Master System Admin):** Set up **${founderDisplay}** (\`${spec.defaultAdminUsername}\`) under **Master System Administrator (Admin Duties)** with an 8+ char Admin Duty password, then click **Next: Chart of Accounts →**.`,
+              text: `**Step 1 (Master System Admin):** Set up **${founderDisplay}** (\`${spec.defaultAdminUsername}\`) under **Master System Administrator (Admin Duties)**, enter an 8+ char Admin Duty password, re-enter it in **Confirm Admin Duty Password**, then click **Next: Chart of Accounts →**.`,
               targets: ['#wiz-admin-given', '#wiz-admin-family', '#wiz-admin-username', '#wiz-admin-password', '#wiz-admin-password-confirm', '[data-next-step="2"]'],
             },
             {
@@ -1970,7 +1970,8 @@ async function refreshAuthAndTutorial() {
             demoSteps.push(
               { selector: '#wiz-admin-username', action: 'type', label: 'Master Admin Username', value: uname },
               { selector: '#wiz-admin-role', action: 'select', label: 'Admin Role', value: 'admin', matchText: 'System Administrator' },
-              { selector: '#wiz-admin-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true }
+              { selector: '#wiz-admin-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true },
+              { selector: '#wiz-admin-password-confirm', action: 'type', label: 'Confirm Admin Duty Password', value: pw, maskDisplay: true }
             );
             await playDemoInFrame(demoSteps);
             btn.textContent = 'Creating DB…';
