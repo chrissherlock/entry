@@ -82,17 +82,17 @@ SETUP 0.2 "Create the \"Mazo Resells\" DB, Master System Admin & AU Defaults"
   open /settings#system
   requires_admin: true
   action: "Auto-Configure Australia Defaults"
-  spotlight: "#save-system-btn"
-  story: "As Catalog Admin, create a dedicated database for **Mazo Resells** (`AUD` · `Accrual` · FY `1 Jul 2026 – 30 Jun 2027`) and configure its **Master System Administrator (Admin Duties)** with its own Admin Duty password — then configure Australian regional defaults (`AU`, `AUD`, `en-AU`, `Australia/Sydney`)."
+  spotlight: "#sys-toggle-edit-btn"
+  story: "As Catalog Admin, create a dedicated database for **Mazo Resells** (`AUD` · `Accrual` · FY `1 Jul 2026 – 30 Jun 2027`) and configure its **Master System Administrator (Admin Duties)** with its own Admin Duty password — then verify or configure Australian regional defaults (`AU`, `AUD`, `en-AU`, `Australia/Sydney`, `DMY_TEXT · 12h`)."
   concept: "Each **ERP system** has its own independent users, governance database (`erp.db`), and **Dual-Duty** credentials — built on **Entry.Books** as the foundational financial module that all other ERP modules rely on. Creating a new ERP system with a Master System Administrator *never* changes your Catalog Admin password, and keeps platform IT administration cleanly separated from everyday ERP operations and accounting."
-  instruction: "In **Settings → System** on the right, choose Country: `Australia (AU)` (which auto-fills `Australia/Sydney`, `en-AU`, `DD/MM/YYYY`, and `AUD`)." -> "#sys-country"
-  instruction: "Click **Save System Settings** on the right." -> "#save-system-btn"
-  instruction: "Click **Check My Work** (or **Auto-Configure Australia Defaults**) below to advance to Step 0.3!" -> none
-  expect setting country == "AU" hint "Change Country to Australia (AU) in Settings → System and click Save."
+  instruction: "In **Entry.ERP Administration → System Settings** on the right, review **Current System Settings** (`Australia (AU)`, `Australia/Sydney`, `en-AU`, `DMY_TEXT · 12h`, `AUD` may already be pre-filled) and click **Edit Settings** to open the editor." -> "#sys-toggle-edit-btn"
+  instruction: "Verify or choose **Default Country / Region:** `Australia (AU)` (which auto-fills `Australia/Sydney`, `en-AU`, `DMY_TEXT · 12h`, and `AUD`), then click **Save System Settings**." -> "#sys-country" -> "#save-system-btn"
+  instruction: "Click **Check My Work** (or **Auto-Run: Auto-Configure Australia Defaults**) below to advance to **Step 0.3**!" -> none
+  expect setting country == "AU" hint "Change Default Country / Region to Australia (AU) in Entry.ERP Administration → System Settings (click Edit Settings first) and click Save System Settings."
   expect setting defaultCurrency == "AUD" hint "Set Default Currency to AUD."
   expect setting timezone == "Australia/Sydney" hint "Set Timezone to Australia/Sydney."
   expect setting locale == "en-AU" hint "Set Locale to en-AU."
-  expect setting dateFormat == "DMY" hint "Set Date Format to DD/MM/YYYY (DMY)."
+  expect setting dateFormat == "DMY_TEXT" hint "Set Date Format to 29 Nov 2026 (DMY_TEXT)."
   auto set_regional AU
 
 SETUP 0.3 "Verify Mazo Resells System Settings (AUD · Accrual · AU FY)"

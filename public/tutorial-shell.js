@@ -400,9 +400,10 @@ async function demonstrateSetupStepInFrame(stepId) {
   if (stepId === '0.1' || stepId === '0.2' || stepId === '0.3') {
     await ensureFrameLoadedAt('/settings#system');
     await playDemoInFrame([
-      { selector: '#sys-country', action: 'select', label: 'Country', value: 'AU', matchText: 'Australia' },
+      { selector: '#sys-toggle-edit-btn', action: 'click', label: 'Edit Settings', performClick: true },
+      { selector: '#sys-country', action: 'select', label: 'Default Country / Region', value: 'AU', matchText: 'Australia' },
       { selector: '#sys-timezone', action: 'select', label: 'Timezone', value: 'Australia/Sydney', matchText: 'Sydney' },
-      { selector: '#sys-date-format', action: 'select', label: 'Date Format', value: 'DMY', matchText: 'DD/MM/YYYY' },
+      { selector: '#sys-date-format', action: 'select', label: 'Date Format', value: 'DMY_TEXT', matchText: '29 Nov 2026' },
       { selector: '#sys-currency', action: 'select', label: 'Currency', value: 'AUD', matchText: 'AUD' },
       { selector: '#save-system-btn', action: 'click', label: 'Save System Settings', performClick: false },
     ]);

@@ -56,3 +56,21 @@ test('#31: Sign Into Mazo Resells step uses Step 0.2b, ERP System tab, 4 sub-ste
     'Admin Duty sign-in must post ENTRY_AUTH_CHANGED to tutorial parent before redirecting to /settings'
   );
 });
+
+test('#35: System Settings step matches Entry.ERP Administration UI, Edit Settings, DMY_TEXT, and Auto-Run button label', () => {
+  const mazo = fs.readFileSync(mazoPath, 'utf8');
+  const step02Match = mazo.match(/SETUP 0\.2[\s\S]*?(?=\nSETUP 0\.3)/);
+  assert.ok(step02Match, 'SETUP 0.2 block should exist');
+  const step02 = step02Match[0];
+
+  assert.doesNotMatch(step02, /Settings → System/);
+  assert.match(step02, /Entry\.ERP Administration → System Settings/);
+  assert.match(step02, /Edit Settings/);
+  assert.match(step02, /#sys-toggle-edit-btn/);
+  assert.match(step02, /DMY_TEXT/);
+  assert.match(step02, /expect setting dateFormat == "DMY_TEXT"/);
+  assert.match(step02, /Auto-Run: Auto-Configure Australia Defaults/);
+
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  assert.match(shell, /selector: '#sys-toggle-edit-btn', action: 'click'/);
+});
