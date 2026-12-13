@@ -173,6 +173,8 @@ export function buildLinesFromPostingRule(
         ? false
         : effectiveTaxType === 'liability' && !effectiveIsContra;
 
+  const isNonZeroLine = (l) => Number(l.debit) > 0 || Number(l.credit) > 0;
+
   if (taxTreatment === 'TAX_INCLUSIVE') {
     const taxCents = Math.round((cents * bps) / (10000 + bps));
     const netCents = cents - taxCents;
@@ -181,13 +183,13 @@ export function buildLinesFromPostingRule(
         { accountId: Number(rule.debitAccountId), debit: formatCentsToDecimal(cents), credit: '0' },
         { accountId: Number(rule.creditAccountId), debit: '0', credit: formatCentsToDecimal(netCents) },
         { accountId: Number(rule.taxAccountId), debit: '0', credit: formatCentsToDecimal(taxCents) },
-      ].filter((l) => l.debit !== '0.00' || l.credit !== '0.00');
+      ].filter(isNonZeroLine);
     }
     return [
       { accountId: Number(rule.debitAccountId), debit: formatCentsToDecimal(netCents), credit: '0' },
       { accountId: Number(rule.taxAccountId), debit: formatCentsToDecimal(taxCents), credit: '0' },
       { accountId: Number(rule.creditAccountId), debit: '0', credit: formatCentsToDecimal(cents) },
-    ].filter((l) => l.debit !== '0.00' || l.credit !== '0.00');
+    ].filter(isNonZeroLine);
   }
 
   // TAX_EXCLUSIVE
@@ -198,13 +200,13 @@ export function buildLinesFromPostingRule(
       { accountId: Number(rule.debitAccountId), debit: formatCentsToDecimal(grossCents), credit: '0' },
       { accountId: Number(rule.creditAccountId), debit: '0', credit: formatCentsToDecimal(cents) },
       { accountId: Number(rule.taxAccountId), debit: '0', credit: formatCentsToDecimal(taxCents) },
-    ].filter((l) => l.debit !== '0.00' || l.credit !== '0.00');
+    ].filter(isNonZeroLine);
   }
   return [
     { accountId: Number(rule.debitAccountId), debit: formatCentsToDecimal(cents), credit: '0' },
     { accountId: Number(rule.taxAccountId), debit: formatCentsToDecimal(taxCents), credit: '0' },
     { accountId: Number(rule.creditAccountId), debit: '0', credit: formatCentsToDecimal(grossCents) },
-  ].filter((l) => l.debit !== '0.00' || l.credit !== '0.00');
+  ].filter(isNonZeroLine);
 }
 
 export function createPostingRulesService(db, ledger) {

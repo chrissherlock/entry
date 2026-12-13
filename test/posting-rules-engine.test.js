@@ -320,6 +320,21 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(contraPreviewRes.data.lines.find((l) => l.accountId === contraGstAcc.id).debit, '100.00');
     assert.equal(contraPreviewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '1100.00');
 
+    // 6c. Zero-cent tax line (small amount where tax rounds to 0) is omitted (#46)
+    const tinyPreviewRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules/preview', {
+      headers: ownerHeaders,
+      body: {
+        moduleKey: 'entry.stock',
+        eventType: 'stock.purchased',
+        taxTreatment: 'TAX_INCLUSIVE',
+        amountCents: 3, // 10% inclusive = 0 cents tax
+      },
+    });
+    assert.equal(tinyPreviewRes.status, 200);
+    assert.equal(tinyPreviewRes.data.lines.length, 2);
+    assert.equal(tinyPreviewRes.data.lines.find((l) => l.accountId === interestExpAcc.id).debit, '0.03');
+    assert.equal(tinyPreviewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '0.03');
+
     // 7. Unmapped event returns deterministic 422 UNMAPPED_EVENT_TYPE with nonRetryable: true
     const unmappedRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: { ...ownerHeaders, 'Idempotency-Key': 'unknown-evt-001' },
