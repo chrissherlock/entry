@@ -345,6 +345,13 @@ export function createTutorial(db, ledger, auth) {
       scorecard,
       setupSteps,
       setupCompletedCount: completedSetupSet.size,
+      requiredAccounts: (cur.accounts || []).map((a) => ({
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        subtype: a.subtype || '',
+        isContra: Boolean(a.isContra),
+      })),
       months: cur.months || [],
       steps,
       quizzes: (cur.quizzes || []).map((q) => ({

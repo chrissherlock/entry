@@ -164,3 +164,18 @@ test('#42: Auto-Post visually clicks + Add Line (#add-custom-line) for every row
   assert.match(demoFn[0], /selector: '#add-custom-line'/);
   assert.match(demoFn[0], /performClick: true/);
 });
+
+test('#37: Step 0.5 auto-provisioning visually steps through all requiredAccounts in fast playback mode', () => {
+  const tutModel = fs.readFileSync(path.join(rootDir, 'src', 'models', 'tutorials', 'tutorial.js'), 'utf8');
+  assert.match(tutModel, /requiredAccounts:\s*\(cur\.accounts \|\| \[\]\)\.map/);
+
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  const step05Demo = shell.match(/else if \(stepId === '0\.5'\) \{[\s\S]*?\n  \}/);
+  assert.ok(step05Demo, 'Step 0.5 demo block should exist');
+  assert.match(step05Demo[0], /tutorial\?\.requiredAccounts/);
+  assert.match(step05Demo[0], /reqAccounts\.forEach/);
+  assert.match(step05Demo[0], /fast: total > 3/);
+
+  const a11y = fs.readFileSync(path.join(rootDir, 'public', 'a11y.js'), 'utf8');
+  assert.match(a11y, /const fast = Boolean\(options\?\.fast\)/);
+});

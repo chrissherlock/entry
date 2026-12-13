@@ -283,11 +283,11 @@ function ensureFrameLoadedAt(targetUrl) {
   });
 }
 
-async function playDemoInFrame(steps, { endSelector = '', timeoutMs = 35000 } = {}) {
+async function playDemoInFrame(steps, { endSelector = '', fast = false, timeoutMs = 35000 } = {}) {
   if (!Array.isArray(steps) || !steps.length) return;
   const requestId = `demo-${++frameReplySeq}`;
   const promise = waitForFrameReply(requestId, timeoutMs);
-  postToFrame('TUTORIAL_DEMO_PLAYBACK', { requestId, steps, endSelector });
+  postToFrame('TUTORIAL_DEMO_PLAYBACK', { requestId, steps, endSelector, fast });
   await promise;
 }
 
@@ -428,14 +428,36 @@ async function demonstrateSetupStepInFrame(stepId) {
   } else if (stepId === '0.5') {
     await ensureFrameLoadedAt('/');
     postToFrame('TUTORIAL_ACTIVATE_TAB', { tab: 'accounts' });
-    await playDemoInFrame([
+    const reqAccounts = Array.isArray(tutorial?.requiredAccounts) && tutorial.requiredAccounts.length
+      ? tutorial.requiredAccounts
+      : [{ code: '1200', name: 'Merchandise Inventory', type: 'asset', subtype: 'current_asset' }];
+    const total = reqAccounts.length;
+    const demoSteps = [
       { selector: '[data-tab="accounts"]', action: 'click', label: 'Chart of Accounts', performClick: true },
-      { selector: '#acc-code', action: 'type', label: 'Account Code (Sample)', value: '1200' },
-      { selector: '#acc-name', action: 'type', label: 'Account Name (Sample)', value: 'Merchandise Inventory' },
-      { selector: '#acc-type', action: 'select', label: 'Account Type', value: 'asset', matchText: 'Asset' },
-      { selector: '#acc-subtype', action: 'select', label: 'Account Subtype', value: 'current_asset', matchText: 'Current Asset' },
-      { selector: '#account-form button[type="submit"]', action: 'click', label: 'Add Account (+ 43 more AU accounts)', performClick: false },
-    ]);
+    ];
+    reqAccounts.forEach((acc, idx) => {
+      const progress = `${idx + 1}/${total}`;
+      demoSteps.push(
+        { selector: '#acc-code', action: 'type', label: `Account Code (${progress})`, value: String(acc.code) },
+        { selector: '#acc-name', action: 'type', label: `Account Name (${progress})`, value: String(acc.name) },
+        { selector: '#acc-type', action: 'select', label: `Account Type (${progress})`, value: String(acc.type) }
+      );
+      if (acc.subtype) {
+        demoSteps.push({
+          selector: '#acc-subtype',
+          action: 'select',
+          label: `Account Subtype (${progress})`,
+          value: String(acc.subtype),
+        });
+      }
+      demoSteps.push({
+        selector: '#account-form button[type="submit"]',
+        action: 'click',
+        label: `Add Account (${progress}): ${acc.code} ${acc.name}`,
+        performClick: false,
+      });
+    });
+    await playDemoInFrame(demoSteps, { fast: total > 3, timeoutMs: Math.max(45000, total * 1500) });
   }
 }
 

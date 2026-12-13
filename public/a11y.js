@@ -607,6 +607,7 @@ export async function runTutorialDemoPlayback(steps, { endSelector = '' } = {}) 
 
   const runId = ++demoPlaybackRunId;
   const reduced = prefersReducedMotion();
+  const fast = Boolean(options?.fast);
   isDemoPlaybackRunning = true;
 
   try {
@@ -616,8 +617,8 @@ export async function runTutorialDemoPlayback(steps, { endSelector = '' } = {}) 
       if (!el || runId !== demoPlaybackRunId) continue;
 
       spotlightTarget = el;
-      positionSpotlightOnTarget(el, { scroll: true, glide: true });
-      if (!(await demoWait(reduced ? 70 : 320, runId))) return false;
+      positionSpotlightOnTarget(el, { scroll: !fast, glide: !fast });
+      if (!(await demoWait(fast ? 20 : reduced ? 70 : 320, runId))) return false;
 
       // Re-anchor after smooth scroll finishes
       positionSpotlightOnTarget(el, { scroll: false, glide: false });
@@ -637,15 +638,21 @@ export async function runTutorialDemoPlayback(steps, { endSelector = '' } = {}) 
           const optText = String(targetOpt.textContent || '').trim();
           showDemoCallout(el, label, optText);
           // Show visual dropdown opening first, then highlight & select target option
-          renderDemoSelectPreview(el, targetOpt, false);
-          if (!(await demoWait(reduced ? 80 : 280, runId))) return false;
+          if (!fast) {
+            renderDemoSelectPreview(el, targetOpt, false);
+            if (!(await demoWait(reduced ? 80 : 280, runId))) return false;
+          }
 
           el.value = targetOpt.value;
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
-          renderDemoSelectPreview(el, targetOpt, true);
-          if (!(await demoWait(reduced ? 120 : 520, runId))) return false;
-          hideDemoSelectPopover();
+          if (!fast) {
+            renderDemoSelectPreview(el, targetOpt, true);
+            if (!(await demoWait(reduced ? 120 : 520, runId))) return false;
+            hideDemoSelectPopover();
+          } else {
+            if (!(await demoWait(35, runId))) return false;
+          }
         }
         flashAutofillChanged(el);
       } else if (action === 'date') {
@@ -654,13 +661,13 @@ export async function runTutorialDemoPlayback(steps, { endSelector = '' } = {}) 
         el.value = val;
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
-        if (!(await demoWait(reduced ? 90 : 360, runId))) return false;
+        if (!(await demoWait(fast ? 35 : reduced ? 90 : 360, runId))) return false;
         flashAutofillChanged(el);
       } else if (action === 'type') {
         const val = String(step.value ?? '');
         const displayVal = step.maskDisplay ? '••••••••••' : val;
         showDemoCallout(el, label, displayVal);
-        if (reduced || val.length <= 1) {
+        if (fast || reduced || val.length <= 1) {
           el.value = val;
           el.dispatchEvent(new Event('input', { bubbles: true }));
         } else {
@@ -677,25 +684,25 @@ export async function runTutorialDemoPlayback(steps, { endSelector = '' } = {}) 
           el.dispatchEvent(new Event('input', { bubbles: true }));
         }
         el.dispatchEvent(new Event('change', { bubbles: true }));
-        if (!(await demoWait(reduced ? 70 : 200, runId))) return false;
+        if (!(await demoWait(fast ? 35 : reduced ? 70 : 200, runId))) return false;
         flashAutofillChanged(el);
       } else if (action === 'check') {
         const nextChecked = step.checked !== false;
         showDemoCallout(el, label, nextChecked ? 'Checked' : 'Unchecked');
         el.checked = nextChecked;
         el.dispatchEvent(new Event('change', { bubbles: true }));
-        if (!(await demoWait(reduced ? 80 : 300, runId))) return false;
+        if (!(await demoWait(fast ? 35 : reduced ? 80 : 300, runId))) return false;
         flashAutofillChanged(el);
       } else if (action === 'click') {
         showDemoCallout(el, 'Click', step.label || String(el.textContent || '').trim());
         el.classList.add('tutorial-autofill-clicking');
-        if (!(await demoWait(reduced ? 100 : 420, runId))) return false;
+        if (!(await demoWait(fast ? 45 : reduced ? 100 : 420, runId))) return false;
         if (step.performClick) {
           el.click();
         }
         el.classList.remove('tutorial-autofill-clicking');
         flashAutofillChanged(el);
-        if (!(await demoWait(reduced ? 60 : 180, runId))) return false;
+        if (!(await demoWait(fast ? 25 : reduced ? 60 : 180, runId))) return false;
       }
 
       if (!(await demoWait(reduced ? 40 : 140, runId))) return false;
@@ -809,6 +816,7 @@ function initTutorialSpotlightListener() {
     if (msg.type === 'TUTORIAL_DEMO_PLAYBACK') {
       const completed = await runTutorialDemoPlayback(msg.steps || [], {
         endSelector: msg.endSelector || '',
+        fast: Boolean(msg.fast),
       });
       try {
         window.parent.postMessage(
