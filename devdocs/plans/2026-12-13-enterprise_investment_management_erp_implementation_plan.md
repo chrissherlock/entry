@@ -287,7 +287,7 @@ Construct a deterministic, version-controlled regression library encoding textbo
 
 | Standard / Specification | Target Subsystem | Items Requiring Authoritative Verification |
 | ----- | ----- | ----- |
-| **AASB 9 & AASB 121** | Accounting (Phase 2) | Definitive 3-stage ECL mechanics, credit-impaired EIR basis, and monetary vs. non-monetary FX routing (P&L vs. OCI) |
+| **AASB 9 & AASB 121** | Accounting (Phase 2) | Definitive 3-stage ECL mechanics, credit-impaired EIR basis, and monetary vs. non-monetary FX routing (P&L vs. OCI). *Note:* Because Subramani's Wiley series stopped at Volume 2 (no Volume 3 was published for FX, commodities, or credit derivatives), supplement with **AASB 9 / IFRS 9** (or Subramani's *Financial Instruments as per Ind AS*, 2nd Ed.) and **AASB 121 / IAS 21** (or Subramani's *Ind AS 21*) alongside Ramirez (*Accounting for Derivatives*) for FX forwards, cross-currency swaps, credit default swaps, and commodity hedges. |
 | **AASB 7 & AASB 132** | Accounting & Risk (Phase 2/4) | Legally enforceable offsetting/netting criteria vs. AASB 13 portfolio measurement and statutory liquidity/sensitivity disclosure tables |
 | **ITAA 1997 (ATO Rulings)** | Australian Tax (Phase 2) | Specific Div 230 TOFA election thresholds, 45-day franking holding rule mechanics, and CGT demerger/rollover cost-base formulas |
 | **AFMA / RBA Conventions** | Valuation & Fixed Income (Phase 4) | Australian Government Bond (ACGB) and semi-government day-count, ex-interest windows, and compounded AONIA / BBSW reset formulas |
@@ -917,3 +917,222 @@ The table below defines the core declarative rule templates for **Subramani Vol.
 3. **Expression Evaluation & FX Translation:** Each `accounting_rule_line` evaluates its `condition_expression` and `amount_expression` using fixed-point decimal arithmetic, translating local amounts to functional currency using the specified `fx_rate_source`.
 4. **Atomic Commit & Invariant Gate:** Both `journal_batch` records (one `AASB`, one `ITAA_TAX`) commit in a single PostgreSQL transaction. A pre-commit assertion verifies `SUM(debit_functional) = SUM(credit_functional)` (`INV-03`); any imbalance aborts the transaction and routes the event to the accounting exception queue.
 5. **Month-End Deferred Tax Proof (`INV-06`):** At period close, the Deferred Tax Engine compares `AASB` carrying balances against `ITAA_TAX` cost bases per `(legal_entity, portfolio, instrument)`, populates `accounting.deferred_tax_workpaper`, and posts the net DTA/DTL movement split between `PNL` and `OCI`.
+
+## 10. Phase 3 Corporate Actions & Securities Event Engine DDL & State Machine Specification
+
+Built on Simmons & Dalgleish (*Corporate Actions*), Phase 3 manages multi-source announcement cleansing, all five corporate action lifecycles, record-date entitlement determination (including cum/ex/special trading conditions), market claims vs. open-trade transformations, election cutoffs, cross-border withholding tax/reclaims, and the `INV-02` Collectible = Disbursable balancing control.
+
+### 10.1 PostgreSQL OLTP DDL (`005_corporate_actions_engine.sql`)
+
+```sql
+-- ============================================================================
+-- Migration 005: Corporate Actions Raw Ingestion, Golden Copy, Entitlements,
+--                Market Claims, Trade Transformations, Elections & Tax
+-- Reference: Simmons & Dalgleish (Corporate Actions) & ISO 20022 (seev)
+-- ============================================================================
+
+CREATE SCHEMA IF NOT EXISTS corporate_actions;
+
+-- 1. Raw Multi-Source Announcements (ISO 20022 seev / SWIFT MT564 / Vendor Feeds)
+CREATE TABLE corporate_actions.ca_event_raw (
+    raw_event_id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_provider         VARCHAR(64) NOT NULL, -- e.g. 'CUSTODIAN_SEEV', 'BLOOMBERG', 'REFINITIV', 'ASX_CHESS'
+    message_standard        VARCHAR(24) NOT NULL CHECK (message_standard IN ('ISO_20022_SEEV', 'SWIFT_MT564', 'VENDOR_JSON')),
+    external_ca_ref         VARCHAR(128) NOT NULL,
+    instrument_id           UUID REFERENCES instrument.financial_instrument(instrument_id),
+    raw_payload             JSONB NOT NULL,
+    received_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    processing_status       VARCHAR(24) NOT NULL DEFAULT 'PENDING' CHECK (processing_status IN ('PENDING', 'SCRUBBED', 'REJECTED', 'DUPLICATE'))
+);
+
+-- 2. Golden-Copy Corporate Action Record (Versioned for Rework Detection)
+CREATE TABLE corporate_actions.ca_event_golden (
+    ca_event_id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ca_reference_code       VARCHAR(64) NOT NULL,
+    version_no              INTEGER NOT NULL DEFAULT 1,
+    parent_ca_event_id      UUID REFERENCES corporate_actions.ca_event_golden(ca_event_id), -- Links multi-stage events
+    instrument_id           UUID NOT NULL REFERENCES instrument.financial_instrument(instrument_id),
+    event_code              VARCHAR(32) NOT NULL, -- ISO 20022 code: 'DVCA', 'DVOP', 'SPLF', 'RHTS', 'TEND', 'MRGR', 'REDM'
+    event_impact            VARCHAR(24) NOT NULL CHECK (event_impact IN ('BENEFIT', 'REORGANIZATION', 'ISSUER_NOTICE')),
+    lifecycle_type          VARCHAR(32) NOT NULL CHECK (lifecycle_type IN (
+                                'MANDATORY', 'MANDATORY_WITH_OPTIONS', 'VOLUNTARY', 'MULTI_STAGE', 'ISSUER_NOTICE'
+                            )),
+    lifecycle_state         VARCHAR(32) NOT NULL DEFAULT 'ANNOUNCED' CHECK (lifecycle_state IN (
+                                'ANNOUNCED', 'CLEANSED', 'EX_ACCRUED', 'ELECTION_OPEN',
+                                'RECORD_LOCKED', 'POSTED', 'SETTLED', 'CANCELLED'
+                            )),
+    announcement_date       DATE NOT NULL,
+    ex_date                 DATE,
+    record_date             DATE,
+    internal_cutoff_at      TIMESTAMPTZ,
+    market_cutoff_at        TIMESTAMPTZ,
+    payment_date            DATE,
+    -- Entitlement math & rounding rules
+    ratio_numerator         NUMERIC(28,10),
+    ratio_denominator       NUMERIC(28,10),
+    ratio_convention        VARCHAR(24) CHECK (ratio_convention IN ('ADDITIONAL_UNITS', 'NEW_TOTAL_HOLDING')),
+    calc_order              VARCHAR(24) CHECK (calc_order IN ('DIV_MUL_ROUND', 'DIV_ROUND_MUL', 'MUL_DIV_ROUND')),
+    fraction_disposition    VARCHAR(24) CHECK (fraction_disposition IN ('ROUND_UP', 'HALF_UP', 'HALF_DOWN', 'ROUND_DOWN', 'CASH_IN_LIEU')),
+    gross_rate_per_unit     NUMERIC(28,10),
+    payout_ccy              CHAR(3),
+    resultant_instrument_id UUID REFERENCES instrument.financial_instrument(instrument_id),
+    rework_scope            VARCHAR(32) CHECK (rework_scope IN ('NONE', 'COMMS_ONLY', 'ENTITLEMENT_RECALC', 'FULL_REVERSAL')),
+    is_current_version      BOOLEAN NOT NULL DEFAULT TRUE,
+    recorded_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (ca_reference_code, version_no)
+);
+
+-- 3. Corporate Action Options (For Mandatory-with-Options & Voluntary Events)
+CREATE TABLE corporate_actions.ca_event_option (
+    option_id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ca_event_id             UUID NOT NULL REFERENCES corporate_actions.ca_event_golden(ca_event_id),
+    option_number           SMALLINT NOT NULL,
+    option_type             VARCHAR(32) NOT NULL CHECK (option_type IN ('CASH', 'SECU', 'CASH_AND_SECU', 'LAPSE', 'NO_ACTION', 'EXERCISE')),
+    is_default_option       BOOLEAN NOT NULL DEFAULT FALSE,
+    cash_rate_per_unit      NUMERIC(28,10),
+    sec_ratio_numerator     NUMERIC(28,10),
+    sec_ratio_denominator   NUMERIC(28,10),
+    subscription_price      NUMERIC(28,10),
+    resultant_instrument_id UUID REFERENCES instrument.financial_instrument(instrument_id),
+    UNIQUE (ca_event_id, option_number)
+);
+
+-- 4. Portfolio Standing Instructions & Client/PM Elections
+CREATE TABLE corporate_actions.ca_election (
+    election_id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ca_event_id             UUID NOT NULL REFERENCES corporate_actions.ca_event_golden(ca_event_id),
+    option_id               UUID NOT NULL REFERENCES corporate_actions.ca_event_option(option_id),
+    portfolio_account_id    UUID NOT NULL REFERENCES master.financial_account(account_id),
+    elected_qty             NUMERIC(28,10) NOT NULL CHECK (elected_qty >= 0),
+    accepted_qty            NUMERIC(28,10), -- Populated after pro-rata scaling on oversubscribed offers
+    is_standing_instruction BOOLEAN NOT NULL DEFAULT FALSE,
+    election_status         VARCHAR(24) NOT NULL DEFAULT 'SUBMITTED' CHECK (election_status IN (
+                                'SUBMITTED', 'APPROVED', 'SENT_TO_CUSTODIAN', 'ACCEPTED', 'PRO_RATED', 'REJECTED'
+                            )),
+    submitted_by            VARCHAR(128) NOT NULL,
+    submitted_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 5. Record-Date Entitlements (Ownership vs. Location & Fractions Balancing)
+CREATE TABLE corporate_actions.ca_entitlement (
+    entitlement_id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ca_event_id             UUID NOT NULL REFERENCES corporate_actions.ca_event_golden(ca_event_id),
+    account_id              UUID NOT NULL REFERENCES master.financial_account(account_id),
+    account_axis            VARCHAR(16) NOT NULL CHECK (account_axis IN ('OWNERSHIP', 'LOCATION')),
+    option_id               UUID REFERENCES corporate_actions.ca_event_option(option_id),
+    entitled_qty            NUMERIC(28,10) NOT NULL,
+    gross_cash_amount       NUMERIC(28,10) NOT NULL DEFAULT 0,
+    resultant_sec_qty       NUMERIC(28,10) NOT NULL DEFAULT 0,
+    fraction_residual_qty   NUMERIC(28,10) NOT NULL DEFAULT 0,
+    cash_in_lieu_amount     NUMERIC(28,10) NOT NULL DEFAULT 0,
+    posting_stage           VARCHAR(24) NOT NULL DEFAULT 'EX_ACCRUED' CHECK (posting_stage IN ('EX_ACCRUED', 'RECORD_LOCKED', 'SETTLED')),
+    recorded_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (ca_event_id, account_id, option_id)
+);
+
+-- 6. Market Claims (Unsettled Trades on BENEFIT Events)
+CREATE TABLE corporate_actions.ca_claim (
+    claim_id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ca_event_id             UUID NOT NULL REFERENCES corporate_actions.ca_event_golden(ca_event_id),
+    trade_id                UUID NOT NULL REFERENCES trading.trade(trade_id),
+    counterparty_role_id    UUID NOT NULL REFERENCES master.party_role(party_role_id),
+    claim_direction         VARCHAR(16) NOT NULL CHECK (claim_direction IN ('CLAIM_FOR', 'CLAIM_AGAINST')),
+    claimed_qty             NUMERIC(28,10) NOT NULL CHECK (claimed_qty > 0),
+    claim_cash_amount       NUMERIC(28,10) NOT NULL DEFAULT 0,
+    claim_sec_qty           NUMERIC(28,10) NOT NULL DEFAULT 0,
+    claim_status            VARCHAR(24) NOT NULL DEFAULT 'OPEN' CHECK (claim_status IN ('OPEN', 'ISSUED', 'AGREED', 'SETTLED', 'CANCELLED')),
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 7. Open-Trade Transformations (Unsettled Trades on REORGANIZATION Events)
+CREATE TABLE corporate_actions.ca_trade_transformation (
+    transformation_id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ca_event_id             UUID NOT NULL REFERENCES corporate_actions.ca_event_golden(ca_event_id),
+    original_trade_id       UUID NOT NULL REFERENCES trading.trade(trade_id),
+    transformed_trade_id    UUID NOT NULL REFERENCES trading.trade(trade_id),
+    transformation_date     DATE NOT NULL,
+    notes                   VARCHAR(255),
+    recorded_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (ca_event_id, original_trade_id)
+);
+
+-- 8. Cross-Border Withholding Tax, Franking Credits & Tax Reclaims
+CREATE TABLE corporate_actions.ca_tax_entitlement (
+    tax_entitlement_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entitlement_id          UUID NOT NULL REFERENCES corporate_actions.ca_entitlement(entitlement_id),
+    source_country          CHAR(2) NOT NULL,
+    statutory_fwt_rate      NUMERIC(10,6) NOT NULL,
+    treaty_fwt_rate         NUMERIC(10,6) NOT NULL,
+    gross_income_amount     NUMERIC(28,10) NOT NULL,
+    fwt_withheld_amount     NUMERIC(28,10) NOT NULL DEFAULT 0,
+    domestic_tax_amount     NUMERIC(28,10) NOT NULL DEFAULT 0,
+    franking_credit_amount  NUMERIC(28,10) NOT NULL DEFAULT 0,
+    fito_eligible_amount    NUMERIC(28,10) NOT NULL DEFAULT 0,
+    tax_reclaim_receivable  NUMERIC(28,10) NOT NULL DEFAULT 0, -- (statutory - treaty) if held in non-treaty depot
+    net_cash_amount         NUMERIC(28,10) NOT NULL,
+    reclaim_status          VARCHAR(24) NOT NULL DEFAULT 'NOT_APPLICABLE' CHECK (reclaim_status IN (
+                                'NOT_APPLICABLE', 'ELIGIBLE', 'FILED', 'RECEIVED', 'WRITTEN_OFF'
+                            ))
+);
+
+CREATE INDEX idx_ca_golden_dates ON corporate_actions.ca_event_golden(instrument_id, ex_date, record_date, is_current_version);
+CREATE INDEX idx_ca_entitlement_event ON corporate_actions.ca_entitlement(ca_event_id, account_axis);
+CREATE INDEX idx_ca_claim_event ON corporate_actions.ca_claim(ca_event_id, claim_status);
+
+-- Invariant INV-02 Helper View: Collectible = Disbursable Corporate Action Balance
+CREATE OR REPLACE VIEW corporate_actions.vw_invariant_inv02_ca_balance AS
+WITH owner_totals AS (
+    SELECT ca_event_id, SUM(entitled_qty) AS total_owner_qty
+    FROM corporate_actions.ca_entitlement
+    WHERE account_axis = 'OWNERSHIP'
+    GROUP BY ca_event_id
+),
+location_totals AS (
+    SELECT ca_event_id, SUM(entitled_qty) AS total_location_qty
+    FROM corporate_actions.ca_entitlement
+    WHERE account_axis = 'LOCATION'
+    GROUP BY ca_event_id
+),
+claim_totals AS (
+    SELECT
+        ca_event_id,
+        SUM(CASE WHEN claim_direction = 'CLAIM_FOR' THEN claimed_qty ELSE -claimed_qty END) AS net_claim_qty
+    FROM corporate_actions.ca_claim
+    WHERE claim_status <> 'CANCELLED'
+    GROUP BY ca_event_id
+)
+SELECT
+    g.ca_event_id,
+    g.ca_reference_code,
+    COALESCE(o.total_owner_qty, 0) AS disbursable_owner_qty,
+    COALESCE(l.total_location_qty, 0) + COALESCE(c.net_claim_qty, 0) AS collectible_location_plus_claims_qty,
+    COALESCE(o.total_owner_qty, 0) - (COALESCE(l.total_location_qty, 0) + COALESCE(c.net_claim_qty, 0)) AS balance_variance
+FROM corporate_actions.ca_event_golden g
+LEFT JOIN owner_totals o ON o.ca_event_id = g.ca_event_id
+LEFT JOIN location_totals l ON l.ca_event_id = g.ca_event_id
+LEFT JOIN claim_totals c ON c.ca_event_id = g.ca_event_id
+WHERE g.is_current_version = TRUE
+  AND COALESCE(o.total_owner_qty, 0) <> (COALESCE(l.total_location_qty, 0) + COALESCE(c.net_claim_qty, 0));
+```
+
+### 10.2 Five-Lifecycle State Machine & 3-Stage Accounting Integration
+
+```text
+  [ANNOUNCED] --(Multi-source scrub)--> [CLEANSED]
+       |                                     |
+       |                  (If Ex-Date hit)   v
+       |                                [EX_ACCRUED]  --(Stage 1: Pending CA Receivable -> Dirty NAV)
+       |                                     |
+       |             (If Voluntary/Options)  v
+       |                              [ELECTION_OPEN] --(Internal cutoff < Market cutoff; Standing Inst.)
+       |                                     |
+       |               (Record Date + INV-02)v
+       |                              [RECORD_LOCKED] --(Stage 2: Lock Entitlements, Claims/Transforms, Tax)
+       |                                     |
+       |              (Pay/Effective Date)   v
+       |                                 [POSTED]     --(Stage 3: Clear Receivable, Post Cash/Secs/Lots)
+       |                                     |
+       +---(Cancellation/Rework)--->    [SETTLED]     --(Reconciled against Custodian camt/sese)
+```
+
+* **Rework Automation:** Whenever a new `ca_event_golden` version ($n > 1$) is published, the engine compares `(ex_date, record_date, ratio_numerator, ratio_denominator, gross_rate_per_unit)` against version $n-1$. Changes to economic terms automatically set `rework_scope = 'ENTITLEMENT_RECALC'`, reverse prior `EX_ACCRUED` or `RECORD_LOCKED` journal batches via `reverses_batch_id`, and re-run entitlement calculation and `INV-02` verification.
