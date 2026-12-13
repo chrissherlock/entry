@@ -133,7 +133,11 @@ function renderDescriptionTemplate(template, vars = {}) {
  *       Dr TaxAccount    = taxCents
  *       Cr CreditAccount = grossCents
  */
-export function buildLinesFromPostingRule(rule, amountCents, { taxAccountType = null } = {}) {
+export function buildLinesFromPostingRule(
+  rule,
+  amountCents,
+  { taxAccountType = null, taxAccountIsContra = null, taxAccountNormalBalance = null } = {}
+) {
   const cents = Number(amountCents);
   if (!Number.isInteger(cents) || cents <= 0) {
     throw new LedgerError('Event amount must be a positive integer in cents.', 400);
@@ -154,7 +158,20 @@ export function buildLinesFromPostingRule(rule, amountCents, { taxAccountType = 
     ];
   }
 
-  const isOutputTax = String(taxAccountType || rule.taxAccountType || '').toLowerCase() === 'liability';
+  const effectiveTaxType = String(taxAccountType || rule.taxAccountType || '').toLowerCase();
+  const effectiveIsContra =
+    taxAccountIsContra !== null && taxAccountIsContra !== undefined
+      ? Boolean(taxAccountIsContra)
+      : Boolean(rule.taxAccountIsContra);
+  const effectiveNormal = String(
+    taxAccountNormalBalance || rule.taxAccountNormalBalance || ''
+  ).toLowerCase();
+  const isOutputTax =
+    effectiveNormal === 'credit'
+      ? true
+      : effectiveNormal === 'debit'
+        ? false
+        : effectiveTaxType === 'liability' && !effectiveIsContra;
 
   if (taxTreatment === 'TAX_INCLUSIVE') {
     const taxCents = Math.round((cents * bps) / (10000 + bps));
@@ -213,6 +230,9 @@ export function createPostingRulesService(db, ledger) {
       taxAccountCode: row.taxAccountCode || null,
       taxAccountName: row.taxAccountName || null,
       taxAccountType: row.taxAccountType || null,
+      taxAccountIsContra:
+        row.taxAccountId == null ? null : Boolean(row.taxAccountIsContra),
+      taxAccountNormalBalance: row.taxAccountNormalBalance || null,
       taxAccountActive:
         row.taxAccountId == null
           ? null
@@ -250,6 +270,8 @@ export function createPostingRulesService(db, ledger) {
       ta.code AS taxAccountCode,
       ta.name AS taxAccountName,
       ta.type AS taxAccountType,
+      ta.is_contra AS taxAccountIsContra,
+      ta.normal_balance AS taxAccountNormalBalance,
       ta.is_active AS taxAccountActive,
       r.tax_rate_bps AS taxRateBps,
       r.description_template AS descriptionTemplate,

@@ -281,6 +281,45 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(previewRes.data.lines.find((l) => l.accountId === gstPaidAcc.id).debit, '100.00');
     assert.equal(previewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '1100.00');
 
+    // 6b. Contra-liability GST Paid account (type='liability', isContra=true) is debited as input tax (#47)
+    const contraGstRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: {
+        code: '2215',
+        name: 'GST Paid (Clearing) [Contra]',
+        type: 'liability',
+        isContra: true,
+      },
+    });
+    assert.equal(contraGstRes.status, 201);
+    const contraGstAcc = contraGstRes.data.account;
+    const contraRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers: ownerHeaders,
+      body: {
+        moduleKey: 'entry.stock',
+        eventType: 'stock.purchased_contra_gst',
+        taxTreatment: 'TAX_INCLUSIVE',
+        debitAccountId: interestExpAcc.id,
+        creditAccountId: cashAcc.id,
+        taxAccountId: contraGstAcc.id,
+        taxRateBps: 1000,
+      },
+    });
+    assert.equal(contraRuleRes.status, 201);
+    const contraPreviewRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules/preview', {
+      headers: ownerHeaders,
+      body: {
+        moduleKey: 'entry.stock',
+        eventType: 'stock.purchased_contra_gst',
+        taxTreatment: 'TAX_INCLUSIVE',
+        amountCents: 110000,
+      },
+    });
+    assert.equal(contraPreviewRes.status, 200);
+    assert.equal(contraPreviewRes.data.lines.find((l) => l.accountId === interestExpAcc.id).debit, '1000.00');
+    assert.equal(contraPreviewRes.data.lines.find((l) => l.accountId === contraGstAcc.id).debit, '100.00');
+    assert.equal(contraPreviewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '1100.00');
+
     // 7. Unmapped event returns deterministic 422 UNMAPPED_EVENT_TYPE with nonRetryable: true
     const unmappedRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: { ...ownerHeaders, 'Idempotency-Key': 'unknown-evt-001' },
