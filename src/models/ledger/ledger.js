@@ -525,7 +525,9 @@ export function createLedger(db, options = {}) {
       if (Date.parse(normalizedIso) <= Date.parse(ledger.lockThroughDate)) {
         throw new LedgerError(
           `This accounting period is locked through ${ledger.lockThroughDate.slice(0, 10)}. Choose a later date or have an administrator adjust the period lock.`,
-          423
+          423,
+          'PERIOD_LOCKED',
+          { nonRetryable: true, lockThroughDate: ledger.lockThroughDate.slice(0, 10) }
         );
       }
     }
@@ -548,7 +550,9 @@ export function createLedger(db, options = {}) {
     if (period.status === 'closed') {
       throw new LedgerError(
         `Fiscal period ${period.label} (${period.startDate} to ${period.endDate}) is permanently closed. Reopen the period or choose an open date.`,
-        423
+        423,
+        'PERIOD_LOCKED',
+        { nonRetryable: true, periodId: period.id, periodLabel: period.label, periodStatus: 'closed' }
       );
     }
 
@@ -563,7 +567,9 @@ export function createLedger(db, options = {}) {
       }
       throw new LedgerError(
         `Fiscal period ${period.label} is soft-closed. Routine entries are blocked; only adjusting or closing entries by users with period.lock or period.close_year permission are permitted.`,
-        423
+        423,
+        'PERIOD_LOCKED',
+        { nonRetryable: true, periodId: period.id, periodLabel: period.label, periodStatus: 'soft_closed' }
       );
     }
   }
@@ -4071,13 +4077,14 @@ export function createLedger(db, options = {}) {
               entry_date,
               description,
               entry_type,
+              source_channel,
               created_by_user_id,
               created_by_username,
               created_by_timezone,
               created_by_tz_name,
               created_at_local,
               created_at
-            ) VALUES (?, ?, ?, 'closing', ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, 'closing', 'SYSTEM_CLOSE', ?, ?, ?, ?, ?, ?)
           `)
           .run(
             ledger.id,
