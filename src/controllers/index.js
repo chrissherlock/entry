@@ -30,6 +30,7 @@ import { createAccountingCommandsRouter } from './accounting-commands.js';
 import { createIntegrationsRouter } from './integrations.js';
 import { createDimensionsRouter } from './dimensions.js';
 import { createPostingRulesRouter } from './posting-rules.js';
+import { createLegacyOperationalGuard } from '../middleware/legacy-operational-deprecation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OPENAPI_V1_PATH = path.resolve(__dirname, '..', '..', 'docs', 'openapi', 'v1.json');
@@ -47,6 +48,7 @@ export function createApiV1Router(deps) {
     res.send(raw);
   });
 
+  router.use(createLegacyOperationalGuard());
   router.use(createAuthRouter(deps));
   router.use(createTokensRouter(deps));
   router.use(createCatalogRouter(deps));
