@@ -918,11 +918,13 @@ function renderSignedOutSetupStage() {
   }
 
   if (existingMazoSystem) {
+    const savedAdminPw = sessionStorage.getItem('entry_tut_last_admin_pw') || '';
+    const savedAdminUser = sessionStorage.getItem('entry_tut_last_admin_user') || 'matthew';
     els.stageCard.innerHTML = `
-      ${renderSetupBreadcrumbs('0.3')}
+      ${renderSetupBreadcrumbs('0.2')}
       <div class="tut-month-header">
         <div>
-          <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Sign Into Mazo Resells</span>
+          <span class="tut-month-kicker">Setup · Step 0.2b · Sign Into Mazo Resells</span>
           <h3 style="margin: 4px 0 0 0;">Sign Into "${escapeHtml(existingMazoSystem.name)}"</h3>
         </div>
       </div>
@@ -930,30 +932,50 @@ function renderSignedOutSetupStage() {
         <div class="tut-story-box">
           <div class="tut-box-label">Great — You're Signed Out of Catalog Admin!</div>
           <p style="margin: 0;">
-            Your isolated <strong>${escapeHtml(existingMazoSystem.name)}</strong> database is ready. Now sign into it on the right pane as <strong>Matthew Sherlock (<code>matthew</code>)</strong> under <strong>Admin Duty</strong> using the Admin Duty password you set in Step 0.2!
+            Your isolated <strong>${escapeHtml(existingMazoSystem.name)}</strong> ERP system is ready. Now sign into it on the right pane as <strong>Matthew Sherlock (<code>${escapeHtml(savedAdminUser)}</code>)</strong> under <strong>Admin Duty</strong> using the Admin Duty password you set in Step 0.2!
           </p>
         </div>
         <div class="tut-concept-box">
           <div class="tut-box-label">Two-Layer Security &amp; Dual-Duty Admin</div>
           <p style="margin: 0;">
-            Catalog Admin creates databases; <strong>Matthew (<code>matthew</code>)</strong> is the Master System Administrator inside Mazo Resells. Signing in under <strong>Admin Duty</strong> lets Matthew configure system defaults and enable his Operational Duty separately.
+            Catalog Admin creates ERP systems; <strong>Matthew (<code>${escapeHtml(savedAdminUser)}</code>)</strong> is the Master System Administrator inside Mazo Resells. Signing in under <strong>Admin Duty</strong> lets Matthew configure system defaults and enable his Operational Duty separately.
           </p>
         </div>
       </div>
       ${renderInteractiveSubSteps('signedout-mazo-admin', [
         {
-          text: 'In the right pane, select the **Bookkeeping System** tab at the top of the sign-in card.',
+          text: 'In the right pane, select the **ERP System** tab at the top of the sign-in card.',
           targets: ['#auth-mode-system-btn'],
         },
         {
-          text: `Select **${existingMazoSystem.name}** and choose **Admin Duty** for Matthew (Master System Administrator).`,
-          targets: ['#auth-system', '#auth-duty-admin-btn'],
+          text: `Select **${existingMazoSystem.name}** from the **ERP System** dropdown.`,
+          targets: ['#auth-system'],
         },
         {
-          text: 'Enter **Username:** `matthew` and Matthew\'s **Admin Duty password** from Step 0.2, then click **Sign In as Admin**!',
+          text: 'Choose **Admin Duty** under **Sign In Duty** for Matthew (Master System Administrator).',
+          targets: ['#auth-duty-admin-btn'],
+        },
+        {
+          text: `Enter **ERP Username or Email:** \`${savedAdminUser}\` and Matthew's **Admin Duty password** from Step 0.2, then click **Sign In as Admin**!`,
           targets: ['#auth-username', '#auth-password', '#auth-submit-btn'],
         },
       ])}
+      <div class="tut-auto-action-box" style="margin-bottom: 12px;">
+        <div class="tut-action-group-head">
+          <span class="tut-auto-kicker">&#9889; Automated Shortcut</span>
+          <span class="muted" style="font-size: 12px;">Sign in automatically as <code>${escapeHtml(savedAdminUser)}</code> (Admin Duty) and advance to the next step.</span>
+        </div>
+        <div class="actions" style="margin-top: 8px; flex-wrap: wrap; align-items: center; gap: 8px;">
+          ${
+            savedAdminPw
+              ? ''
+              : `<input id="tut-auto-signin-admin-pw" type="password" placeholder="Admin Duty password from Step 0.2" style="flex: 1; min-width: 180px;" aria-label="Matthew Admin Duty password" />`
+          }
+          <button type="button" class="btn btn-auto-action btn-sm" id="tut-auto-signin-admin-btn">
+            &#9889; Do it for me
+          </button>
+        </div>
+      </div>
       <div class="actions">
         <button type="button" class="btn btn-primary btn-sm" id="tut-check-login-btn">
           I've Signed In — Check Now
@@ -1569,7 +1591,7 @@ function renderAll() {
         : awaitingMatthew
           ? 'Step 0.5 · Sign In as Matthew'
           : existingMazoSystem
-            ? 'Step 0.3 · Sign Into Mazo Resells'
+            ? 'Step 0.2b · Sign Into Mazo Resells'
             : 'Step 0.1 · Sign In';
     els.progressFill.style.width = '0%';
     els.controlsBar?.classList.add('hidden');
@@ -1995,6 +2017,12 @@ async function refreshAuthAndTutorial() {
               }),
             });
             const createdFile = provRes?.system?.dbFilename || `${spec.systemSlug}.db`;
+            try {
+              sessionStorage.setItem('entry_tut_last_admin_user', uname);
+              sessionStorage.setItem('entry_tut_last_admin_pw', pw);
+            } catch {
+              // ignore storage errors
+            }
             showToast(`Created ${createdFile} with Master System Admin "${uname}"! Sign out of Catalog Admin and sign into ${spec.systemName} under Admin Duty.`, 'ok');
             navigateFrame('/systems');
             await refreshAuthAndTutorial();
@@ -2009,29 +2037,29 @@ async function refreshAuthAndTutorial() {
         return;
       }
 
-      // Step 0.3: System exists, still signed in as Catalog Admin -> explicitly instruct to SIGN OUT and log into this tutorial's DB!
-      els.progressText.textContent = 'Setup 0.3 · Sign Out & Log In';
+      // Step 0.2b: System exists, still signed in as Catalog Admin -> explicitly instruct to SIGN OUT and log into this tutorial's DB!
+      els.progressText.textContent = 'Setup 0.2b · Sign Out & Log In';
       els.stageCard.innerHTML = `
-        ${renderSetupBreadcrumbs('0.3')}
+        ${renderSetupBreadcrumbs('0.2')}
         <div class="tut-month-header">
           <div>
-            <span class="tut-month-kicker">Setup · Step 0.3 of 5 · Switch From Catalog Admin</span>
+            <span class="tut-month-kicker">Setup · Step 0.2b · Switch From Catalog Admin</span>
             <h3 style="margin: 4px 0 0 0;">Sign Out of Catalog Admin &amp; Sign Into "${escapeHtml(existingTutSys.name)}"</h3>
           </div>
         </div>
         <div class="tut-story-box" style="margin-bottom: 12px;">
-          <div class="tut-box-label">Database Ready (${escapeHtml(existingTutSys.dbFilename || '')})</div>
+          <div class="tut-box-label">ERP System Ready (${escapeHtml(existingTutSys.dbFilename || '')})</div>
           <p style="margin: 0;">
-            Great! Your isolated database <strong>${escapeHtml(existingTutSys.name)}</strong> is created and listed in Catalog Admin. Because the Catalog Administrator only manages databases (and cannot post transactions inside a business), you now need to <strong>sign out of Catalog Admin</strong> and sign into <strong>${escapeHtml(existingTutSys.name)}</strong>.
+            Great! Your isolated ERP system <strong>${escapeHtml(existingTutSys.name)}</strong> is created and listed in Catalog Admin. Because the Catalog Administrator only manages ERP systems (and cannot post transactions inside a business), you now need to <strong>sign out of Catalog Admin</strong> and sign into <strong>${escapeHtml(existingTutSys.name)}</strong>.
           </p>
         </div>
-        ${renderInteractiveSubSteps('catalog-0.3', [
+        ${renderInteractiveSubSteps('catalog-0.2b', [
           {
             text: 'Click **Sign Out** in the top-right of the Catalog Admin console (or click **Sign Out →** below).',
             target: '#sys-logout-btn',
           },
           {
-            text: `On the Sign In card, select the **Bookkeeping System** tab, choose **${existingTutSys.name}**, and select **Admin Duty**.`,
+            text: `On the Sign In card, select the **ERP System** tab, choose **${existingTutSys.name}** from the **ERP System** dropdown, and select **Admin Duty**.`,
             target: '',
           },
           {
@@ -2348,6 +2376,57 @@ els.stageCard?.addEventListener('click', async (e) => {
 
   if (e.target.closest('#tut-check-login-btn')) {
     await refreshAuthAndTutorial();
+    return;
+  }
+
+  if (e.target.closest('#tut-auto-signin-admin-btn')) {
+    const btn = e.target.closest('#tut-auto-signin-admin-btn');
+    if (!existingMazoSystem?.slug) {
+      showToast('Tutorial ERP system not found yet.', 'err');
+      return;
+    }
+    const uname = sessionStorage.getItem('entry_tut_last_admin_user') || 'matthew';
+    const inlinePw = document.getElementById('tut-auto-signin-admin-pw')?.value?.trim() || '';
+    const pw = sessionStorage.getItem('entry_tut_last_admin_pw') || inlinePw;
+    if (!pw) {
+      showToast('Enter Matthew\'s Admin Duty password from Step 0.2 first.', 'err');
+      document.getElementById('tut-auto-signin-admin-pw')?.focus();
+      return;
+    }
+    const origLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Signing in as Admin…';
+    try {
+      await playDemoInFrame([
+        { selector: '#auth-mode-system-btn', action: 'click', label: 'ERP System tab' },
+        { selector: '#auth-system', action: 'select', label: 'ERP System', value: existingMazoSystem.slug, matchText: existingMazoSystem.name },
+        { selector: '#auth-duty-admin-btn', action: 'click', label: 'Admin Duty' },
+        { selector: '#auth-username', action: 'type', label: 'ERP Username or Email', value: uname },
+        { selector: '#auth-password', action: 'type', label: 'Admin Duty Password', value: pw, maskDisplay: true },
+      ]);
+      await api('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          systemSlug: existingMazoSystem.slug,
+          username: uname,
+          password: pw,
+          duty: 'admin',
+        }),
+      });
+      try {
+        sessionStorage.removeItem('entry_tut_last_admin_pw');
+      } catch {
+        // ignore
+      }
+      navigateFrame('/settings#system');
+      await refreshAuthAndTutorial();
+      showToast(`Signed in as ${uname} (Admin Duty).`, 'ok');
+    } catch (err) {
+      showToast(err.message || 'Auto sign-in failed.', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origLabel;
+    }
     return;
   }
 

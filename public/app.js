@@ -4694,6 +4694,9 @@ els.authForm.addEventListener('submit', async (e) => {
       Array.isArray(state.user?.permissions) &&
       !state.user.permissions.includes('ledger.view')
     ) {
+      if (isEmbeddedInTutorial) {
+        window.parent.postMessage({ type: 'ENTRY_AUTH_CHANGED', authenticated: true }, window.location.origin);
+      }
       window.location.assign('/settings');
       return;
     }

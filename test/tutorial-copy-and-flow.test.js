@@ -28,3 +28,31 @@ test('#34: Step 0.2 uses Entry.ERP / Entry.Books terminology and has no duplicat
   assert.doesNotMatch(shell, /New Bookkeeping System Wizard/);
   assert.match(shell, /New ERP System Wizard/);
 });
+
+test('#31: Sign Into Mazo Resells step uses Step 0.2b, ERP System tab, 4 sub-steps, Do it for me, and Admin Duty auto-advance', () => {
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  assert.doesNotMatch(shell, /Step 0\.3 · Sign Into Mazo Resells/);
+  assert.doesNotMatch(shell, /Step 0\.3 of 5 · Sign Into Mazo Resells/);
+  assert.match(shell, /Step 0\.2b · Sign Into Mazo Resells/);
+
+  const adminSignInBlock = shell.match(/renderInteractiveSubSteps\('signedout-mazo-admin', \[[\s\S]*?\]\)/);
+  assert.ok(adminSignInBlock, 'signedout-mazo-admin interactive substeps should exist');
+  const subStepCount = (adminSignInBlock[0].match(/targets:\s*\[/g) || []).length;
+  assert.equal(subStepCount, 4, 'Sign Into Mazo Resells should have 4 distinct sub-steps');
+  assert.match(adminSignInBlock[0], /\*\*ERP System\*\*/);
+  assert.doesNotMatch(adminSignInBlock[0], /Bookkeeping System/);
+  assert.match(adminSignInBlock[0], /#auth-system/);
+  assert.match(adminSignInBlock[0], /#auth-duty-admin-btn/);
+
+  assert.match(shell, /id="tut-auto-signin-admin-btn"/);
+  assert.match(shell, /Do it for me/);
+
+  const appJs = fs.readFileSync(path.join(rootDir, 'public', 'app.js'), 'utf8');
+  const adminRedirectBlock = appJs.match(/!state\.user\.permissions\.includes\('ledger\.view'\)[\s\S]*?window\.location\.assign\('\/settings'\)/);
+  assert.ok(adminRedirectBlock, 'Admin Duty redirect to /settings should exist');
+  assert.match(
+    adminRedirectBlock[0],
+    /ENTRY_AUTH_CHANGED/,
+    'Admin Duty sign-in must post ENTRY_AUTH_CHANGED to tutorial parent before redirecting to /settings'
+  );
+});

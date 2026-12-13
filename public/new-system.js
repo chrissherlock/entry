@@ -875,6 +875,14 @@ els.createBtn.addEventListener('click', async () => {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (payload.isTutorial && payload.initialAdmin?.password) {
+        try {
+          sessionStorage.setItem('entry_tut_last_admin_user', payload.initialAdmin.username || 'matthew');
+          sessionStorage.setItem('entry_tut_last_admin_pw', payload.initialAdmin.password);
+        } catch {
+          // ignore storage errors
+        }
+      }
       if (window.parent && window.parent !== window) {
         try {
           window.parent.postMessage({ type: 'ENTRY_SYSTEM_CREATED' }, window.location.origin);
