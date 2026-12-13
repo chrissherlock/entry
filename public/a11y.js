@@ -837,8 +837,12 @@ function initTutorialSpotlightListener() {
           ? [msg.selector]
           : [];
 
+    const normalizeLegacySelector = (sel) =>
+      String(sel || '')
+        .replace(/\[data-mode="([^"]+)"\]/g, '[data-tx-mode="$1"]')
+        .replace(/#custom-form\b/g, '#custom-tx-form');
     spotlightSubStepIndex = msg.subStepIndex ?? null;
-    spotlightSequence = seq.filter(Boolean);
+    spotlightSequence = seq.filter(Boolean).map(normalizeLegacySelector);
     spotlightSeqIdx = 0;
 
     if (!spotlightSequence.length) {
