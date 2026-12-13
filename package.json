@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "check:compatibility": "node --test test/compatibility-matrix-drift.test.js"
   },
   "keywords": [],
   "author": "",

@@ -1,0 +1,82 @@
+# Entry.Books API & Database Compatibility / Migration Matrix
+
+> **Status:** Authoritative Policy & Compatibility Reference (Issue `#63`)
+> **Machine-Readable Source of Truth:** [`src/models/shared/compatibility.js`](../../src/models/shared/compatibility.js) & [`docs/openapi/v1.json`](../openapi/v1.json)
+
+API compatibility versions and SQLite database migration versions are **related but independently versioned**. A database schema bump (e.g., `books.db` v2 → v3) does not break `/api/v1/*` clients, and an additive API minor bump (`books-api 1.1` → `1.2`) does not require breaking changes to existing modules.
+
+---
+
+## 1. Authoritative Current Version Inventory
+
+| Surface | Authoritative Current Version | Versioning Scheme | Source of Truth |
+| :--- | :---: | :--- | :--- |
+| **Books REST API (`books-api`)** | `1.2` | Semver (`major.minor`, served at `/api/v1/*`) | `MODULE_MANIFESTS.books.provides['books-api']` |
+| **OpenAPI 3.1 Specification** | `1.2.0` | Semver (`major.minor.patch`) | `docs/openapi/v1.json` (`info.version`) |
+| **Ledger Events Contract (`ledger-events`)** | `1.1` (Payload `eventVersion: 1`) | Semver contract + integer payload version | `MODULE_MANIFESTS.books.provides['ledger-events']`, `SUPPORTED_LEDGER_EVENT_VERSIONS` |
+| **Books SQLite Schema (`books.db`)** | `v3` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
+| **Catalog SQLite Schema (`catalog.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
+| **ERP Governance Schema (`erp.db`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
+| **Leasing SQLite Schema (`leasing.sqlite`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.leases.dbSchemaVersion` |
+| **Leases REST API (`leases-api`)** | `1.1` | Semver (`major.minor`) | `MODULE_MANIFESTS.leases.provides['leases-api']` |
+| **Control Reconciliation Contract** | `1.1` | Semver (`major.minor`) | `MODULE_MANIFESTS.leases.provides['control-reconciliation']` |
+| **Backup Archive Format** | `v2` | Monotonic integer | `ARCHIVE_FORMAT_VERSION` |
+| **Signed Change Package Format** | `v1` | Monotonic integer | `CHANGE_PACKAGE_FORMAT_VERSION` |
+
+---
+
+## 2. Backward-Compatibility & Deprecation Rules
+
+1. **Additive Minor Releases (`1.x`):**
+   - Adding new endpoints (e.g., `/api/v1/posting-rules`), optional request fields, additive response properties, or new event types is backward-compatible within `/api/v1/*`.
+   - Clients must ignore unknown JSON response fields.
+2. **Breaking Changes (`/api/v2/*`):**
+   - Removing or renaming required fields, changing monetary representations, or altering error semantics requires a new major path prefix (`/api/v2/*`) or new `eventVersion`.
+3. **Deprecation Policy:**
+   - Deprecated endpoints emit standard `Deprecation: true`, `Sunset: <HTTP-date>`, and `X-Canonical-Module` headers for a minimum **90-day** deprecation window (or one full minor release cycle) before removal.
+   - Deprecated operational write paths inside `Entry.Books` may be placed in read-only mode via `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1` before final removal.
+4. **Minimum Supported Clients:**
+   - All first-party modules and external integrations (`int:*`, `ext:*`) must target `books-api ^1.0` and `ledger-events ^1.0` (`eventVersion: 1`).
+   - Clients targeting control-account tie-out must implement `control-reconciliation ^1.1`.
+   - Clients targeting posting-rules intent resolution without hardcoded account IDs require `books-api >=1.2`.
+
+---
+
+## 3. Module & External Integration Compatibility Matrix
+
+| Module / Client | Canonical ID | Provides | Requires | DB Schema |
+| :--- | :--- | :--- | :--- | :---: |
+| **Catalog Admin** | `catalog` | `catalog-api 1.0` | — | `v1` |
+| **Entry.ERP Control Plane** | `erp` | `erp-identity 1.0`, `erp-grants 1.0` | — | `v1` |
+| **Entry.Books** | `entry.books` | `books-api 1.2`, `ledger-events 1.1` | `erp-identity ^1.0` | `v3` |
+| **Entry.Lease** | `entry.lease` | `leases-api 1.1`, `control-reconciliation 1.1` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |
+| **Entry.Loan** | `entry.loan` | `loans-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0` | `v1` |
+| **Entry.Stock** | `entry.stock` | `stock-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |
+| **Entry.Pay** | `entry.pay` | `payroll-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |
+| **External Integrations** | `int:<slug>` / `ext:<slug>` | — | `books-api ^1.0` (or `>=1.2` for posting rules) | N/A |
+
+---
+
+## 4. Upgrade Sequencing, Migration & Rollback Expectations
+
+1. **Upgrade Order:**
+   1. Upgrade **Catalog Admin** & **Entry.ERP Control Plane** (`catalog.db`, `erp.db`).
+   2. Upgrade **Entry.Books** (`books.db` forward-only migration v1 → v2 → v3).
+   3. Upgrade Tier 3 operational modules (**Entry.Lease**, **Entry.Loan**, **Entry.Stock**, **Entry.Pay**) and external clients.
+2. **Forward-Only Migrations & Automatic Backups:**
+   - Every schema bump runs inside a savepoint-safe transaction (`withTransaction`) after writing an automatic pre-migration disk backup (`<db>.pre-v<N>.bak`) and records its SHA-256 checksum in `schema_migrations`.
+   - Downgrading the application binary against a newer database is blocked immediately with `SCHEMA_NEWER_THAN_APP`.
+   - Opening a database older than `minSupportedDbSchemaVersion` is blocked with `SCHEMA_TOO_OLD`.
+3. **Rollback Procedure:**
+   - Because SQLite schema migrations are forward-only, rolling back an upgrade requires restoring the pre-migration `.pre-v<N>.bak` file (or `.zip` backup archive) alongside the matching previous application binary.
+
+---
+
+## 5. Automated Drift Detection (CI Gate)
+
+Run `npm run check:compatibility` (backed by `test/compatibility-matrix-drift.test.js`) in CI and before release to fail builds on any undocumented drift across:
+- `src/models/shared/compatibility.js`
+- `docs/openapi/v1.json`
+- `docs/api/books-v1.md`
+- `docs/specs/books-api-and-db-compatibility-matrix.md`
+- Live `PRAGMA user_version` produced by `initDb()`
