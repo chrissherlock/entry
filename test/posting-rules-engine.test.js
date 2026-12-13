@@ -335,6 +335,35 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(tinyPreviewRes.data.lines.find((l) => l.accountId === interestExpAcc.id).debit, '0.03');
     assert.equal(tinyPreviewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '0.03');
 
+    // 6d. Unsaved draftRule preview computes exact lines without persisting (#50)
+    const draftPreviewRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules/preview', {
+      headers: ownerHeaders,
+      body: {
+        moduleKey: 'entry.stock',
+        eventType: 'stock.unsaved_draft',
+        taxTreatment: 'TAX_INCLUSIVE',
+        amountCents: 110000,
+        externalRef: 'DRAFT-1',
+        draftRule: {
+          moduleKey: 'entry.stock',
+          eventType: 'stock.unsaved_draft',
+          roleScope: '*',
+          taxTreatment: 'TAX_INCLUSIVE',
+          debitAccountId: interestExpAcc.id,
+          creditAccountId: cashAcc.id,
+          taxAccountId: contraGstAcc.id,
+          taxRateBps: 1000,
+          descriptionTemplate: 'Draft preview {{externalRef}}',
+        },
+      },
+    });
+    assert.equal(draftPreviewRes.status, 200);
+    assert.equal(draftPreviewRes.data.isDraft, true);
+    assert.equal(draftPreviewRes.data.description, 'Draft preview DRAFT-1');
+    assert.equal(draftPreviewRes.data.lines.find((l) => l.accountId === interestExpAcc.id).debit, '1000.00');
+    assert.equal(draftPreviewRes.data.lines.find((l) => l.accountId === contraGstAcc.id).debit, '100.00');
+    assert.equal(draftPreviewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '1100.00');
+
     // 7. Unmapped event returns deterministic 422 UNMAPPED_EVENT_TYPE with nonRetryable: true
     const unmappedRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: { ...ownerHeaders, 'Idempotency-Key': 'unknown-evt-001' },

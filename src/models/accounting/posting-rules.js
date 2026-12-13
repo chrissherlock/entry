@@ -635,16 +635,116 @@ export function createPostingRulesService(db, ledger) {
       amountCents,
       description = '',
       externalRef = '',
+      draftRule = null,
+      debitAccountId = null,
+      creditAccountId = null,
+      taxAccountId = null,
+      taxRateBps = null,
+      descriptionTemplate = '',
     } = {},
     ledgerId
   ) {
     const resolvedLedger = ledger.resolveLedger(ledgerId);
-    const rule = resolvePostingRule(resolvedLedger.id, {
-      moduleKey,
-      eventType,
-      roleScope,
-      taxTreatment,
-    });
+    const effectiveDraft =
+      draftRule && typeof draftRule === 'object'
+        ? draftRule
+        : debitAccountId || creditAccountId
+          ? {
+              moduleKey,
+              eventType,
+              roleScope,
+              taxTreatment,
+              debitAccountId,
+              creditAccountId,
+              taxAccountId,
+              taxRateBps,
+              descriptionTemplate,
+            }
+          : null;
+
+    let rule = null;
+    if (effectiveDraft) {
+      const normModule = normalizeRuleModuleKey(effectiveDraft.moduleKey ?? moduleKey);
+      const normEvent = normalizeRuleEventType(effectiveDraft.eventType ?? eventType);
+      if (!normEvent || normEvent.length > 100 || !/^[a-z0-9._:-]+$/.test(normEvent)) {
+        throw new LedgerError('Valid eventType is required to preview a draft posting rule.', 400);
+      }
+      const normRole = normalizeRoleScope(effectiveDraft.roleScope ?? roleScope);
+      const normTax = normalizeTaxTreatment(effectiveDraft.taxTreatment ?? taxTreatment);
+      const bps = Number(effectiveDraft.taxRateBps ?? 0);
+      if (!Number.isInteger(bps) || bps < 0 || bps > 10000) {
+        throw new LedgerError('taxRateBps must be an integer between 0 and 10000.', 400);
+      }
+      const debitAcc = assertAccountValidForRule(
+        resolvedLedger.id,
+        effectiveDraft.debitAccountId,
+        'Debit account',
+        normModule
+      );
+      const creditAcc = assertAccountValidForRule(
+        resolvedLedger.id,
+        effectiveDraft.creditAccountId,
+        'Credit account',
+        normModule
+      );
+      if (Number(debitAcc.id) === Number(creditAcc.id)) {
+        throw new LedgerError('Debit account and Credit account must be different.', 400);
+      }
+      let taxAccRow = null;
+      if ((normTax === 'TAX_INCLUSIVE' || normTax === 'TAX_EXCLUSIVE') && bps > 0) {
+        if (!effectiveDraft.taxAccountId) {
+          throw new LedgerError(
+            `taxAccountId is required when taxTreatment is ${normTax} with taxRateBps > 0.`,
+            400
+          );
+        }
+        assertAccountValidForRule(resolvedLedger.id, effectiveDraft.taxAccountId, 'Tax account', normModule);
+        taxAccRow = db
+          .prepare(
+            'SELECT id, code, name, type, is_contra AS isContra, normal_balance AS normalBalance FROM accounts WHERE id = ? AND ledger_id = ?'
+          )
+          .get(Number(effectiveDraft.taxAccountId), resolvedLedger.id);
+      } else if (effectiveDraft.taxAccountId) {
+        assertAccountValidForRule(resolvedLedger.id, effectiveDraft.taxAccountId, 'Tax account', normModule);
+        taxAccRow = db
+          .prepare(
+            'SELECT id, code, name, type, is_contra AS isContra, normal_balance AS normalBalance FROM accounts WHERE id = ? AND ledger_id = ?'
+          )
+          .get(Number(effectiveDraft.taxAccountId), resolvedLedger.id);
+      }
+      rule = {
+        id: null,
+        isDraft: true,
+        ledgerId: resolvedLedger.id,
+        moduleKey: normModule,
+        moduleLabel: normModule === '*' ? 'Any Module (*)' : getOwnerModuleLabel(normModule),
+        eventType: normEvent,
+        roleScope: normRole,
+        taxTreatment: normTax,
+        debitAccountId: Number(debitAcc.id),
+        debitAccountCode: debitAcc.code,
+        debitAccountName: debitAcc.name,
+        creditAccountId: Number(creditAcc.id),
+        creditAccountCode: creditAcc.code,
+        creditAccountName: creditAcc.name,
+        taxAccountId: taxAccRow ? Number(taxAccRow.id) : null,
+        taxAccountCode: taxAccRow?.code || null,
+        taxAccountName: taxAccRow?.name || null,
+        taxAccountType: taxAccRow?.type || null,
+        taxAccountIsContra: taxAccRow ? Boolean(taxAccRow.isContra) : null,
+        taxAccountNormalBalance: taxAccRow?.normalBalance || null,
+        taxRateBps: bps,
+        descriptionTemplate: String(effectiveDraft.descriptionTemplate || '').trim().slice(0, 200),
+      };
+    } else {
+      rule = resolvePostingRule(resolvedLedger.id, {
+        moduleKey,
+        eventType,
+        roleScope,
+        taxTreatment,
+      });
+    }
+
     if (!rule) {
       throw new LedgerError(
         `No active posting rule matches (${normalizeRuleModuleKey(moduleKey)}, ${normalizeRuleEventType(eventType)}, role=${normalizeRoleScope(roleScope)}, tax=${normalizeTaxTreatment(taxTreatment)}).`,
@@ -673,6 +773,7 @@ export function createPostingRulesService(db, ledger) {
 
     return {
       rule,
+      isDraft: Boolean(rule.isDraft),
       description: renderedDescription,
       lines,
     };

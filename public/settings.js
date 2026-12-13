@@ -3063,17 +3063,34 @@ els.prForm?.addEventListener('submit', async (e) => {
 els.prPreviewBtn?.addEventListener('click', async () => {
   if (!els.prPreviewBox) return;
   try {
+    const debitAccountId = els.prDebitAccount?.value ? Number(els.prDebitAccount.value) : null;
+    const creditAccountId = els.prCreditAccount?.value ? Number(els.prCreditAccount.value) : null;
+    const taxAccountId = els.prTaxAccount?.value ? Number(els.prTaxAccount.value) : null;
+    const body = {
+      moduleKey: els.prModuleKey?.value || '*',
+      eventType: (els.prEventType?.value || '').trim(),
+      roleScope: els.prRoleScope?.value || '*',
+      taxTreatment: els.prTaxTreatment?.value || 'NONE',
+      amountCents: 110000,
+      externalRef: 'PREVIEW-001',
+    };
+    if (debitAccountId && creditAccountId) {
+      body.draftRule = {
+        moduleKey: body.moduleKey,
+        eventType: body.eventType,
+        roleScope: body.roleScope,
+        taxTreatment: body.taxTreatment,
+        debitAccountId,
+        creditAccountId,
+        taxAccountId,
+        taxRateBps: Number(els.prTaxRateBps?.value || 0),
+        descriptionTemplate: (els.prDescTemplate?.value || '').trim(),
+      };
+    }
     const data = await api('/api/v1/posting-rules/preview', {
       method: 'POST',
       headers: { 'X-Requested-With': 'fetch' },
-      body: JSON.stringify({
-        moduleKey: els.prModuleKey?.value || '*',
-        eventType: (els.prEventType?.value || '').trim(),
-        roleScope: els.prRoleScope?.value || '*',
-        taxTreatment: els.prTaxTreatment?.value || 'NONE',
-        amountCents: 110000,
-        externalRef: 'PREVIEW-001',
-      }),
+      body: JSON.stringify(body),
     });
     const accMap = new Map(postingRuleAccounts.map((a) => [Number(a.id), `${a.code} ${a.name}`]));
     const linesHtml = (data.lines || [])
@@ -3082,7 +3099,8 @@ els.prPreviewBtn?.addEventListener('click', async () => {
           `<div>${l.debit !== '0' && l.debit !== '0.00' ? `<strong>DR</strong> $${escapeHtml(l.debit)}` : `<strong>CR</strong> $${escapeHtml(l.credit)}`} · ${escapeHtml(accMap.get(Number(l.accountId)) || `Account #${l.accountId}`)}</div>`
       )
       .join('');
-    els.prPreviewBox.innerHTML = `<strong>Matched Rule #${data.rule.id}</strong> (${escapeHtml(data.rule.moduleKey)} · <code>${escapeHtml(data.rule.eventType)}</code>) — <em>${escapeHtml(data.description)}</em><div style="margin-top: 6px;">${linesHtml}</div>`;
+    const heading = data.isDraft ? 'Draft Rule Preview (Unsaved)' : `Matched Rule #${data.rule.id}`;
+    els.prPreviewBox.innerHTML = `<strong>${heading}</strong> (${escapeHtml(data.rule.moduleKey)} · <code>${escapeHtml(data.rule.eventType)}</code>) — <em>${escapeHtml(data.description)}</em><div style="margin-top: 6px;">${linesHtml}</div>`;
     els.prPreviewBox.classList.remove('hidden');
   } catch (err) {
     els.prPreviewBox.innerHTML = `<span style="color: #f87171;">${escapeHtml(err.message)}</span>`;
