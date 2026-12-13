@@ -26,17 +26,70 @@ const els = {
   lvResInc: document.getElementById('lv-res-inc'),
   lvResAcc: document.getElementById('lv-res-acc'),
   lvPoolAcc: document.getElementById('lv-pool-acc'),
+  lscEditId: document.getElementById('lsc-edit-id'),
   lscLease: document.getElementById('lsc-lease'),
   lscComp: document.getElementById('lsc-comp'),
   lscTax: document.getElementById('lsc-tax'),
   lscAmt: document.getElementById('lsc-amt'),
   lscFrom: document.getElementById('lsc-from'),
+  lscTo: document.getElementById('lsc-to'),
+  lscSubmitBtn: document.getElementById('lsc-submit-btn'),
+  lscCancelBtn: document.getElementById('lsc-cancel-btn'),
+  payFreqBadge: document.getElementById('lease-pay-freq-badge'),
+  schedSummary: document.getElementById('lease-schedule-summary'),
   lrpType: document.getElementById('lrp-type'),
   lrpYear: document.getElementById('lrp-year'),
   lrpSalary: document.getElementById('lrp-salary'),
 };
 
+const COMPONENT_LABELS = {
+  lease_finance: 'Lease Finance',
+  fuel: 'Fuel / Charging',
+  maintenance: 'Maintenance',
+  rego_ctp: 'Rego & CTP',
+  tyres: 'Tyres',
+  insurance: 'Insurance',
+  roadside: 'Roadside',
+  admin_fee: 'Admin Fee',
+  other: 'Other',
+};
+
+const PAY_FREQ_LABELS = {
+  weekly: 'Weekly',
+  fortnightly: 'Fortnightly',
+  monthly: 'Monthly',
+};
+
 let accounts = [];
+let activeDateFormat = 'DMY';
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+  if (!m) return String(iso);
+  const [, y, mo, d] = m;
+  if (activeDateFormat === 'MDY') return `${mo}/${d}/${y}`;
+  if (activeDateFormat === 'YMD') return `${y}-${mo}-${d}`;
+  return `${d}/${mo}/${y}`;
+}
+
+function scheduleStatus(s, todayIso) {
+  if (s.effectiveFrom && s.effectiveFrom > todayIso) {
+    return { label: 'Scheduled', cls: 'badge-asset' };
+  }
+  if (s.effectiveTo && s.effectiveTo < todayIso) {
+    return { label: 'Superseded', cls: '' };
+  }
+  return { label: 'Active', cls: 'badge-income' };
+}
+
+function resetScheduleForm() {
+  if (els.lscEditId) els.lscEditId.value = '';
+  if (els.lscAmt) els.lscAmt.value = '';
+  if (els.lscTo) els.lscTo.value = '';
+  if (els.lscSubmitBtn) els.lscSubmitBtn.textContent = '+ Add Deduction';
+  els.lscCancelBtn?.classList.add('hidden');
+}
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -111,20 +164,48 @@ function renderActive() {
 
   const leaseById = new Map(leases.map((l) => [Number(l.id), l.vehicleLabel]));
   const scheds = acc.schedules || [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const freqLabel = PAY_FREQ_LABELS[acc.payFrequency] || acc.payFrequency || 'Per Pay';
+  if (els.payFreqBadge) els.payFreqBadge.textContent = `Pay Cycle: ${freqLabel}`;
+
+  let activePreTax = 0;
+  let activePostTax = 0;
+  for (const s of scheds) {
+    const st = scheduleStatus(s, todayIso);
+    if (st.label === 'Active') {
+      if (s.taxType === 'pre_tax') activePreTax += Number(s.amountPerPay || 0);
+      else activePostTax += Number(s.amountPerPay || 0);
+    }
+  }
+  if (els.schedSummary) {
+    els.schedSummary.innerHTML = `
+      <div class="stat-card"><span class="stat-label">Active Pre-Tax / ${esc(freqLabel)}</span><strong class="stat-value">${fmt(activePreTax)}</strong></div>
+      <div class="stat-card"><span class="stat-label">Active Post-Tax (ECM) / ${esc(freqLabel)}</span><strong class="stat-value">${fmt(activePostTax)}</strong></div>
+      <div class="stat-card"><span class="stat-label">Combined Deduction / ${esc(freqLabel)}</span><strong class="stat-value">${fmt(activePreTax + activePostTax)}</strong></div>
+    `;
+  }
+
   schedulesTbody.innerHTML = scheds.length
     ? scheds
-        .map(
-          (s) => `<tr>
-            <td>${esc(s.effectiveFrom)}${s.effectiveTo ? ` &rarr; ${esc(s.effectiveTo)}` : ''}</td>
+        .map((s) => {
+          const st = scheduleStatus(s, todayIso);
+          const compLabel = COMPONENT_LABELS[s.componentType] || s.componentType;
+          const periodLabel = `${esc(formatDate(s.effectiveFrom))} &rarr; ${s.effectiveTo ? esc(formatDate(s.effectiveTo)) : '<span class="muted">Ongoing</span>'}`;
+          return `<tr>
+            <td>${periodLabel}</td>
+            <td><span class="badge ${st.cls}">${st.label}</span></td>
             <td>${s.novatedLeaseId ? esc(leaseById.get(Number(s.novatedLeaseId)) || `#${s.novatedLeaseId}`) : 'Account-level'}</td>
-            <td>${esc(s.componentType)}</td>
+            <td>${esc(compLabel)}</td>
             <td><span class="badge ${s.taxType === 'pre_tax' ? 'badge-income' : 'badge-asset'}">${s.taxType === 'pre_tax' ? 'Pre-Tax' : 'Post-Tax (ECM)'}</span></td>
             <td class="num money">${fmt(s.amountPerPay)}</td>
-            <td><button type="button" class="btn btn-ghost btn-sm" data-del-sched="${s.id}">&times;</button></td>
-          </tr>`
-        )
+            <td style="white-space:nowrap;display:flex;gap:6px;align-items:center;">
+              <button type="button" class="btn btn-ghost btn-sm" data-edit-sched="${s.id}">Edit</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-del-sched="${s.id}" aria-label="Delete deduction" title="Delete deduction" style="width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;">&times;</button>
+            </td>
+          </tr>`;
+        })
         .join('')
-    : '<tr><td colspan="6" class="muted">No deduction schedule items added yet.</td></tr>';
+    : '<tr><td colspan="7" class="muted">No deduction schedule items added yet.</td></tr>';
 }
 
 async function loadAll(selectId = null) {
@@ -141,12 +222,15 @@ async function loadAll(selectId = null) {
       return;
     }
 
-    const [accRes, glRes] = await Promise.all([
+    const [accRes, glRes, meRes] = await Promise.all([
       fetch('/leases/api/v1/accounts', { credentials: 'same-origin' }),
       fetch('/api/v1/accounts', { credentials: 'same-origin' }),
+      fetch('/api/v1/auth/me', { credentials: 'same-origin' }),
     ]);
     const data = await accRes.json();
     const glData = await glRes.json().catch(() => ({}));
+    const meData = await meRes.json().catch(() => ({}));
+    activeDateFormat = meData?.user?.dateFormat || meData?.systemSettings?.dateFormat || 'DMY';
     const glAccounts = (glData.accounts || []).filter((a) => !a.isArchived);
     populateOptionalAccounts(els.lvResAcc, glAccounts.filter((a) => a.type === 'asset'));
     populateOptionalAccounts(els.lvPoolAcc, glAccounts.filter((a) => a.type === 'asset' || a.type === 'liability'));
@@ -194,9 +278,29 @@ fleetEl?.addEventListener('click', (e) => {
   if (lease) openVehicleForm(lease);
 });
 
+els.lscCancelBtn?.addEventListener('click', () => resetScheduleForm());
+
 schedulesTbody?.addEventListener('click', async (e) => {
-  const btn = e.target.closest('button[data-del-sched]');
+  const editBtn = e.target.closest('button[data-edit-sched]');
   const acc = activeAccount();
+  if (editBtn && acc) {
+    const sched = (acc.schedules || []).find((s) => Number(s.id) === Number(editBtn.dataset.editSched));
+    if (sched) {
+      if (els.lscEditId) els.lscEditId.value = String(sched.id);
+      if (els.lscLease) els.lscLease.value = sched.novatedLeaseId ? String(sched.novatedLeaseId) : '';
+      if (els.lscComp) els.lscComp.value = sched.componentType || 'other';
+      if (els.lscTax) els.lscTax.value = sched.taxType || 'pre_tax';
+      if (els.lscAmt) els.lscAmt.value = String(sched.amountPerPay ?? '');
+      if (els.lscFrom) els.lscFrom.value = sched.effectiveFrom || '';
+      if (els.lscTo) els.lscTo.value = sched.effectiveTo || '';
+      if (els.lscSubmitBtn) els.lscSubmitBtn.textContent = 'Save Changes';
+      els.lscCancelBtn?.classList.remove('hidden');
+      els.lscAmt?.focus();
+    }
+    return;
+  }
+
+  const btn = e.target.closest('button[data-del-sched]');
   if (!btn || !acc) return;
   try {
     const res = await fetch(`/leases/api/v1/accounts/${acc.id}/schedules/${btn.dataset.delSched}`, {
@@ -205,7 +309,8 @@ schedulesTbody?.addEventListener('click', async (e) => {
       credentials: 'same-origin',
     });
     if (!res.ok) throw new Error('Failed to remove schedule item');
-    showMsg('Deduction item removed.');
+    resetScheduleForm();
+    showMsg('Deduction item removed (audited).');
     await loadAll(acc.id);
   } catch (err) {
     showMsg(err.message, true);
@@ -278,23 +383,35 @@ document.getElementById('lease-schedule-form')?.addEventListener('submit', async
   e.preventDefault();
   const acc = activeAccount();
   if (!acc) return;
+  const rawAmt = els.lscAmt.value.trim();
+  const amt = Number(rawAmt);
+  if (!rawAmt || !Number.isFinite(amt) || amt <= 0) {
+    showMsg('Enter an Amount / Pay greater than $0.00.', true);
+    els.lscAmt?.focus();
+    return;
+  }
+  const editId = els.lscEditId?.value || '';
   try {
-    const res = await fetch(`/leases/api/v1/accounts/${acc.id}/schedules`, {
-      method: 'POST',
+    const url = editId
+      ? `/leases/api/v1/accounts/${acc.id}/schedules/${editId}`
+      : `/leases/api/v1/accounts/${acc.id}/schedules`;
+    const res = await fetch(url, {
+      method: editId ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       credentials: 'same-origin',
       body: JSON.stringify({
         novatedLeaseId: els.lscLease.value ? Number(els.lscLease.value) : null,
         componentType: els.lscComp.value,
         taxType: els.lscTax.value,
-        amountPerPay: Number(els.lscAmt.value),
+        amountPerPay: amt,
         effectiveFrom: els.lscFrom.value,
+        effectiveTo: els.lscTo?.value || null,
       }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to add deduction');
-    els.lscAmt.value = '';
-    showMsg('Deduction item added.');
+    if (!res.ok) throw new Error(data.error || 'Failed to save deduction');
+    resetScheduleForm();
+    showMsg(editId ? 'Deduction item updated (audited).' : 'Deduction item added (audited).');
     await loadAll(acc.id);
   } catch (err) {
     showMsg(err.message, true);

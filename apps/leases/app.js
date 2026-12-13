@@ -196,7 +196,85 @@ export function createLeaseApp({
       const ctx = getLeaseContext(req);
       const active = ctx.ledger.resolveLedger(getLedgerId(req));
       const result = ctx.service.addScheduleItem(active.id, req.params.id, req.body ?? {});
+      const audit = resolveAudit?.(req);
+      for (const created of result.createdItems || []) {
+        const diffDetails = {
+          app: 'Entry.Lease',
+          packagingAccountId: Number(req.params.id),
+          vehicleId: created.vehicleId,
+          scheduleId: created.id,
+          requestId: req.requestId || '',
+          after: {
+            vehicleId: created.vehicleId,
+            component: created.component,
+            taxType: created.taxType,
+            amountCents: created.amountCents,
+            effectiveFrom: created.effectiveFrom,
+            effectiveTo: created.effectiveTo,
+          },
+        };
+        audit?.record?.({
+          actor: req.user,
+          action: 'novated_lease.schedule_create',
+          targetType: 'system',
+          targetId: active.id,
+          targetLabel: `Deduction #${created.id} (${created.component})`,
+          details: diffDetails,
+        });
+        req.ctx?.erpStore?.recordErpAudit?.(
+          req.user || 'system',
+          'leases.schedule.created',
+          'lease_deduction_schedule',
+          String(created.id),
+          diffDetails
+        );
+      }
       res.status(201).json(result);
+    }
+  );
+
+  router.patch(
+    '/api/v1/accounts/:id/schedules/:scheduleId',
+    requireAuth,
+    requirePermission('novated_leases.manage'),
+    (req, res) => {
+      const ctx = getLeaseContext(req);
+      const active = ctx.ledger.resolveLedger(getLedgerId(req));
+      const result = ctx.service.updateScheduleItem(
+        active.id,
+        req.params.id,
+        req.params.scheduleId,
+        req.body ?? {}
+      );
+      if (result.changes && Object.keys(result.changes).length > 0) {
+        const audit = resolveAudit?.(req);
+        const diffDetails = {
+          app: 'Entry.Lease',
+          packagingAccountId: Number(req.params.id),
+          vehicleId: result.schedule?.vehicleId ?? null,
+          scheduleId: Number(req.params.scheduleId),
+          requestId: req.requestId || '',
+          before: result.before,
+          after: result.after,
+          changes: result.changes,
+        };
+        audit?.record?.({
+          actor: req.user,
+          action: 'novated_lease.schedule_update',
+          targetType: 'system',
+          targetId: active.id,
+          targetLabel: `Deduction #${req.params.scheduleId} (${result.schedule?.component || ''})`,
+          details: diffDetails,
+        });
+        req.ctx?.erpStore?.recordErpAudit?.(
+          req.user || 'system',
+          'leases.schedule.updated',
+          'lease_deduction_schedule',
+          String(req.params.scheduleId),
+          diffDetails
+        );
+      }
+      res.json(result);
     }
   );
 
@@ -208,6 +286,31 @@ export function createLeaseApp({
       const ctx = getLeaseContext(req);
       const active = ctx.ledger.resolveLedger(getLedgerId(req));
       const result = ctx.service.deleteScheduleItem(active.id, req.params.id, req.params.scheduleId);
+      const audit = resolveAudit?.(req);
+      const del = result.deletedItem || {};
+      const diffDetails = {
+        app: 'Entry.Lease',
+        packagingAccountId: Number(req.params.id),
+        vehicleId: del.vehicleId ?? null,
+        scheduleId: Number(req.params.scheduleId),
+        requestId: req.requestId || '',
+        before: del,
+      };
+      audit?.record?.({
+        actor: req.user,
+        action: 'novated_lease.schedule_delete',
+        targetType: 'system',
+        targetId: active.id,
+        targetLabel: `Deduction #${req.params.scheduleId} (${del.component || ''})`,
+        details: diffDetails,
+      });
+      req.ctx?.erpStore?.recordErpAudit?.(
+        req.user || 'system',
+        'leases.schedule.deleted',
+        'lease_deduction_schedule',
+        String(req.params.scheduleId),
+        diffDetails
+      );
       res.json(result);
     }
   );

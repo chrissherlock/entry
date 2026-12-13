@@ -612,13 +612,19 @@ export function createNovatedLease(db, ledger) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
+    const createdItems = [];
     runInTransaction(db, () => {
       for (const item of items) {
         const effectiveFrom = normalizeIsoDate(item.effectiveFrom || body.effectiveFrom);
         if (!effectiveFrom) throw new LedgerError('effectiveFrom (YYYY-MM-DD) is required.', 400);
-        const effectiveTo = item.effectiveTo || body.effectiveTo
-          ? normalizeIsoDate(item.effectiveTo || body.effectiveTo)
-          : null;
+        const rawTo = item.effectiveTo ?? body.effectiveTo ?? null;
+        const effectiveTo = rawTo ? normalizeIsoDate(rawTo) : null;
+        if (rawTo && !effectiveTo) {
+          throw new LedgerError('effectiveTo must be a valid YYYY-MM-DD date.', 400);
+        }
+        if (effectiveTo && effectiveTo < effectiveFrom) {
+          throw new LedgerError('effectiveTo must be on or after effectiveFrom.', 400);
+        }
         const componentType = String(item.componentType || 'other').toLowerCase();
         if (!VALID_COMPONENT_TYPES.has(componentType)) {
           throw new LedgerError(`Invalid componentType "${componentType}".`, 400);
@@ -627,34 +633,183 @@ export function createNovatedLease(db, ledger) {
         if (!VALID_TAX_TYPES.has(taxType)) {
           throw new LedgerError('taxType must be pre_tax or post_tax.', 400);
         }
-        const amountPerPay = round2(Number(item.amountPerPay));
-        if (!Number.isFinite(amountPerPay) || amountPerPay < 0) {
-          throw new LedgerError('amountPerPay must be a non-negative number.', 400);
+        const rawAmt = item.amountPerPay;
+        const amountPerPay =
+          rawAmt === '' || rawAmt === null || rawAmt === undefined ? NaN : round2(Number(rawAmt));
+        if (!Number.isFinite(amountPerPay) || amountPerPay <= 0) {
+          throw new LedgerError('Amount / Pay must be greater than $0.00.', 400);
         }
         const leaseId = item.novatedLeaseId ?? body.novatedLeaseId ?? null;
-        ins.run(
+        const cleanLeaseId = leaseId ? Number(leaseId) : null;
+        const info = ins.run(
           pkg.id,
-          leaseId ? Number(leaseId) : null,
+          cleanLeaseId,
           effectiveFrom,
           effectiveTo,
           componentType,
           taxType,
           amountPerPay
         );
+        createdItems.push({
+          id: Number(info.lastInsertRowid),
+          packagingAccountId: pkg.id,
+          vehicleId: cleanLeaseId,
+          component: componentType,
+          taxType,
+          amountCents: Math.round(amountPerPay * 100),
+          amountPerPay,
+          effectiveFrom,
+          effectiveTo,
+        });
       }
     });
 
-    return { account: getPackagingAccount(resolved.id, pkg.id) };
+    return {
+      createdItems,
+      schedule: createdItems[0] || null,
+      account: getPackagingAccount(resolved.id, pkg.id),
+    };
+  }
+
+  function updateScheduleItem(ledgerId, packagingAccountId, scheduleId, body = {}) {
+    const resolved = ledger.resolveLedger(ledgerId);
+    const pkg = getPackagingAccount(resolved.id, packagingAccountId);
+    const id = Number(scheduleId);
+    const existing = db
+      .prepare(
+        `SELECT id, packaging_account_id AS packagingAccountId, novated_lease_id AS novatedLeaseId,
+                effective_from AS effectiveFrom, effective_to AS effectiveTo,
+                component_type AS componentType, tax_type AS taxType, amount_per_pay AS amountPerPay
+         FROM lease_deduction_schedules
+         WHERE id = ? AND packaging_account_id = ?`
+      )
+      .get(id, pkg.id);
+    if (!existing) throw new LedgerError(`Schedule item #${scheduleId} not found.`, 404);
+
+    const nextEffectiveFrom =
+      body.effectiveFrom !== undefined ? normalizeIsoDate(body.effectiveFrom) : existing.effectiveFrom;
+    if (!nextEffectiveFrom) throw new LedgerError('effectiveFrom (YYYY-MM-DD) is required.', 400);
+
+    let nextEffectiveTo = existing.effectiveTo || null;
+    if (body.effectiveTo !== undefined) {
+      if (body.effectiveTo === null || body.effectiveTo === '') {
+        nextEffectiveTo = null;
+      } else {
+        nextEffectiveTo = normalizeIsoDate(body.effectiveTo);
+        if (!nextEffectiveTo) throw new LedgerError('effectiveTo must be a valid YYYY-MM-DD date.', 400);
+      }
+    }
+    if (nextEffectiveTo && nextEffectiveTo < nextEffectiveFrom) {
+      throw new LedgerError('effectiveTo must be on or after effectiveFrom.', 400);
+    }
+
+    const nextComponent =
+      body.componentType !== undefined
+        ? String(body.componentType || '').toLowerCase()
+        : existing.componentType;
+    if (!VALID_COMPONENT_TYPES.has(nextComponent)) {
+      throw new LedgerError(`Invalid componentType "${nextComponent}".`, 400);
+    }
+
+    const nextTaxType =
+      body.taxType !== undefined ? String(body.taxType || '').toLowerCase() : existing.taxType;
+    if (!VALID_TAX_TYPES.has(nextTaxType)) {
+      throw new LedgerError('taxType must be pre_tax or post_tax.', 400);
+    }
+
+    const rawAmt = body.amountPerPay !== undefined ? body.amountPerPay : existing.amountPerPay;
+    const nextAmount =
+      rawAmt === '' || rawAmt === null || rawAmt === undefined ? NaN : round2(Number(rawAmt));
+    if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+      throw new LedgerError('Amount / Pay must be greater than $0.00.', 400);
+    }
+
+    const nextLeaseId =
+      body.novatedLeaseId !== undefined
+        ? body.novatedLeaseId
+          ? Number(body.novatedLeaseId)
+          : null
+        : existing.novatedLeaseId
+          ? Number(existing.novatedLeaseId)
+          : null;
+
+    const before = {
+      vehicleId: existing.novatedLeaseId ? Number(existing.novatedLeaseId) : null,
+      component: existing.componentType,
+      taxType: existing.taxType,
+      amountCents: Math.round(Number(existing.amountPerPay || 0) * 100),
+      effectiveFrom: existing.effectiveFrom,
+      effectiveTo: existing.effectiveTo || null,
+    };
+    const after = {
+      vehicleId: nextLeaseId,
+      component: nextComponent,
+      taxType: nextTaxType,
+      amountCents: Math.round(nextAmount * 100),
+      effectiveFrom: nextEffectiveFrom,
+      effectiveTo: nextEffectiveTo,
+    };
+    const changes = {};
+    for (const k of Object.keys(after)) {
+      if (before[k] !== after[k]) {
+        changes[k] = { from: before[k], to: after[k] };
+      }
+    }
+
+    db.prepare(
+      `UPDATE lease_deduction_schedules
+       SET novated_lease_id = ?, effective_from = ?, effective_to = ?,
+           component_type = ?, tax_type = ?, amount_per_pay = ?
+       WHERE id = ? AND packaging_account_id = ?`
+    ).run(
+      nextLeaseId,
+      nextEffectiveFrom,
+      nextEffectiveTo,
+      nextComponent,
+      nextTaxType,
+      nextAmount,
+      id,
+      pkg.id
+    );
+
+    return {
+      schedule: { id, packagingAccountId: pkg.id, ...after, amountPerPay: nextAmount },
+      before,
+      after,
+      changes,
+      account: getPackagingAccount(resolved.id, pkg.id),
+    };
   }
 
   function deleteScheduleItem(ledgerId, packagingAccountId, scheduleId) {
     const resolved = ledger.resolveLedger(ledgerId);
     const pkg = getPackagingAccount(resolved.id, packagingAccountId);
-    const info = db
-      .prepare('DELETE FROM lease_deduction_schedules WHERE id = ? AND packaging_account_id = ?')
-      .run(Number(scheduleId), pkg.id);
-    if (!info.changes) throw new LedgerError(`Schedule item #${scheduleId} not found.`, 404);
-    return { deletedId: Number(scheduleId), account: getPackagingAccount(resolved.id, pkg.id) };
+    const id = Number(scheduleId);
+    const existing = db
+      .prepare(
+        `SELECT id, novated_lease_id AS novatedLeaseId, effective_from AS effectiveFrom,
+                effective_to AS effectiveTo, component_type AS componentType,
+                tax_type AS taxType, amount_per_pay AS amountPerPay
+         FROM lease_deduction_schedules
+         WHERE id = ? AND packaging_account_id = ?`
+      )
+      .get(id, pkg.id);
+    if (!existing) throw new LedgerError(`Schedule item #${scheduleId} not found.`, 404);
+    db.prepare('DELETE FROM lease_deduction_schedules WHERE id = ? AND packaging_account_id = ?').run(
+      id,
+      pkg.id
+    );
+    const deletedItem = {
+      id,
+      packagingAccountId: pkg.id,
+      vehicleId: existing.novatedLeaseId ? Number(existing.novatedLeaseId) : null,
+      component: existing.componentType,
+      taxType: existing.taxType,
+      amountCents: Math.round(Number(existing.amountPerPay || 0) * 100),
+      effectiveFrom: existing.effectiveFrom,
+      effectiveTo: existing.effectiveTo || null,
+    };
+    return { deletedId: id, deletedItem, account: getPackagingAccount(resolved.id, pkg.id) };
   }
 
   function addEvent(ledgerId, packagingAccountId, body = {}) {
@@ -748,6 +903,7 @@ export function createNovatedLease(db, ledger) {
     recordTerminationSettlement,
     deleteLease,
     addScheduleItem,
+    updateScheduleItem,
     deleteScheduleItem,
     addEvent,
     deleteEvent,
