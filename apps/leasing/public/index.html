@@ -24,7 +24,7 @@
         <div class="card-header">
           <div>
             <h2>Lease Contracts (Lessor &amp; Lessee)</h2>
-            <p class="muted">Manage single and master equipment leases, schedules, casualty values, and financial postings to Entry.Books.</p>
+            <p class="muted">Manage commercial and equipment leases, financial terms, GL account mappings, schedule-driven payments, and linked reversals in Entry.Books.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="lsg-new-contract-btn" class="btn btn-primary btn-sm">+ New Contract</button>
@@ -32,7 +32,8 @@
         </div>
 
         <form id="lsg-contract-form" class="hidden" novalidate style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:14px;">
-          <h3 style="margin:0 0 10px;">New Lease Contract</h3>
+          <input type="hidden" id="lc-edit-id" value="" />
+          <h3 id="lc-form-title" style="margin:0 0 10px;">New Lease Contract</h3>
           <div class="form-row">
             <div class="field field-grow"><label for="lc-title">Contract Title</label><input id="lc-title" placeholder="e.g. Master Fleet Equipment Lease 2026" required /></div>
             <div class="field"><label for="lc-num">Contract #</label><input id="lc-num" placeholder="ML-2026-001" /></div>
@@ -66,9 +67,52 @@
               </select>
             </div>
           </div>
+          <div class="form-row">
+            <div class="field"><label for="lc-payment">Periodic Payment ($)</label><input id="lc-payment" type="number" step="0.01" min="0" placeholder="0.00" /></div>
+            <div class="field">
+              <label for="lc-freq">Payment Frequency</label>
+              <select id="lc-freq">
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annually">Annually</option>
+                <option value="fortnightly">Fortnightly</option>
+                <option value="weekly">Weekly</option>
+              </select>
+            </div>
+            <div class="field"><label for="lc-rate">Annual Rate (%)</label><input id="lc-rate" type="number" step="0.01" min="0" placeholder="6.50" /></div>
+            <div class="field"><label for="lc-principal">Principal / ROU Value ($)</label><input id="lc-principal" type="number" step="0.01" min="0" placeholder="0.00" /></div>
+            <div class="field">
+              <label for="lc-tax">Tax Treatment</label>
+              <select id="lc-tax">
+                <option value="NONE">None</option>
+                <option value="TAX_INCLUSIVE">Tax Inclusive (GST)</option>
+                <option value="TAX_EXCLUSIVE">Tax Exclusive (+GST)</option>
+                <option value="GST_FREE">GST Free</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field field-grow"><label for="lc-debit-acc">Debit GL Account (Entry.Books)</label><select id="lc-debit-acc"></select></div>
+            <div class="field field-grow"><label for="lc-credit-acc">Credit GL Account (Entry.Books)</label><select id="lc-credit-acc"></select></div>
+          </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button type="button" id="lsg-cancel-contract-btn" class="btn btn-ghost btn-sm">Cancel</button>
-            <button type="submit" class="btn btn-primary btn-sm">Save Contract</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="lc-submit-btn">Save Contract</button>
+          </div>
+        </form>
+
+        <form id="lsg-payment-form" class="hidden" novalidate style="padding:14px;border:1px solid var(--border);border-radius:10px;margin-bottom:14px;background:var(--surface-2,rgba(255,255,255,0.03));">
+          <input type="hidden" id="lp-contract-id" value="" />
+          <h3 id="lp-title" style="margin:0 0 10px;">Record Scheduled Lease Payment</h3>
+          <div class="form-row">
+            <div class="field"><label for="lp-date">Payment Date</label><input id="lp-date" type="date" required /></div>
+            <div class="field"><label for="lp-amount">Amount ($)</label><input id="lp-amount" type="number" step="0.01" min="0.01" placeholder="0.00" required /></div>
+            <div class="field field-grow"><label for="lp-desc">Description</label><input id="lp-desc" type="text" placeholder="Scheduled lease rental payment" /></div>
+          </div>
+          <div id="lp-preview" class="muted" style="margin:6px 0 10px;font-size:0.88rem;"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="lp-cancel-btn" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="lp-submit-btn">Post Payment to Entry.Books</button>
           </div>
         </form>
 
@@ -77,9 +121,9 @@
             <thead>
               <tr>
                 <th>Contract</th>
-                <th>Role</th>
-                <th>Type</th>
+                <th>Role / Type</th>
                 <th>Counterparty</th>
+                <th>Payment Terms</th>
                 <th>Status</th>
                 <th>Term</th>
                 <th>Actions</th>
@@ -88,6 +132,31 @@
             <tbody id="lsg-contracts-tbody">
               <tr><td colspan="7" class="muted">Loading lease contracts…</td></tr>
             </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="lsg-history-card" class="card hidden">
+        <div class="card-header">
+          <div>
+            <h2 id="lsg-history-title">Contract Ledger History</h2>
+            <p class="muted">Posted financial events synced to Entry.Books with one-click linked reversal.</p>
+          </div>
+          <button type="button" id="lsg-history-close-btn" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Event</th>
+                <th>Description</th>
+                <th class="num">Amount</th>
+                <th>Status / Journal</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="lsg-history-tbody"></tbody>
           </table>
         </div>
       </section>

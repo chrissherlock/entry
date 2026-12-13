@@ -363,6 +363,32 @@ export function ensureLeasingSchema(db) {
   if (!lcCols.has('book_mode')) {
     db.exec("ALTER TABLE lease_contracts ADD COLUMN book_mode TEXT NOT NULL DEFAULT 'COMMERCIAL';");
   }
+  if (!lcCols.has('periodic_payment_cents')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN periodic_payment_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!lcCols.has('payment_frequency')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN payment_frequency TEXT NOT NULL DEFAULT 'monthly';");
+  }
+  if (!lcCols.has('annual_rate_bps')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN annual_rate_bps INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!lcCols.has('principal_cents')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN principal_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!lcCols.has('tax_treatment')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'NONE';");
+  }
+  if (!lcCols.has('debit_account_id')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN debit_account_id INTEGER DEFAULT NULL;');
+  }
+  if (!lcCols.has('credit_account_id')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN credit_account_id INTEGER DEFAULT NULL;');
+  }
+
+  const obCols = new Set(db.prepare('PRAGMA table_info(outbox_events)').all().map((c) => c.name));
+  if (!obCols.has('reversed_by_outbox_id')) {
+    db.exec('ALTER TABLE outbox_events ADD COLUMN reversed_by_outbox_id INTEGER DEFAULT NULL;');
+  }
 }
 
 export function openLeasingDatabase(dbPath) {

@@ -161,6 +161,18 @@ export function createLeasingRouter({
     res.json({ contract: ctx.service.getContract(req.params.id) });
   });
 
+  router.patch('/api/v1/contracts/:id', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const contract = ctx.service.updateContract(req.params.id, req.body ?? {});
+    res.json({ contract });
+  });
+
+  router.get('/api/v1/contracts/:id/events', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const events = ctx.service.listContractEvents(req.params.id);
+    res.json({ events });
+  });
+
   router.post('/api/v1/contracts/:id/assets', (req, res) => {
     const ctx = getLeasingContext(req);
     const contract = ctx.service.addAsset(req.params.id, req.body ?? {});
@@ -193,21 +205,30 @@ export function createLeasingRouter({
         'lease.expired': 'expired',
         'lease.asset_disposed': 'expired',
       };
+      const existingContract = ctx.service.getContract(req.params.id);
+      const debitAccountId = body.debitAccountId ?? existingContract.debitAccountId ?? null;
+      const creditAccountId = body.creditAccountId ?? existingContract.creditAccountId ?? null;
       const result = ctx.service.transitionAndEmitEvent(req.params.id, {
         nextStatus: statusMap[body.eventType] || null,
         eventType: body.eventType,
         effectiveDate: body.effectiveDate,
         amountCents: body.amountCents,
-        debitAccountId: body.debitAccountId,
-        creditAccountId: body.creditAccountId,
+        debitAccountId,
+        creditAccountId,
         description: body.description,
-        extraPayload: body.payload || {},
+        extraPayload: {
+          ...(existingContract.taxTreatment && existingContract.taxTreatment !== 'NONE'
+            ? { taxTreatment: existingContract.taxTreatment }
+            : {}),
+          ...(body.payload || {}),
+        },
         idempotencyKey: req.headers['idempotency-key'] || body.idempotencyKey || '',
         requestId: req.requestId,
       });
 
       const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
       let dispatch = null;
+      let dispatchError = null;
       if (localCfg.autoDispatchOutbox !== false && body.autoDispatch !== false && (req.headers.cookie || req.headers.authorization || localCfg.apiToken)) {
         try {
           const erpBooksBaseUrl =
@@ -218,12 +239,84 @@ export function createLeasingRouter({
           else if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
           else if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
           dispatch = await dispatchLeasingOutbox(ctx.leasingDb, { erpBooksBaseUrl, authHeaders });
-        } catch {
-          // Non-fatal: event remains safely queued in outbox_events for automatic retry
+          const evtResult = (dispatch?.results || []).find(
+            (r) => Number(r.outboxEventId) === Number(result.outboxEventId)
+          );
+          if (evtResult && evtResult.status !== 'posted') {
+            dispatchError = evtResult.error || `Dispatch failed (${evtResult.status})`;
+          }
+        } catch (err) {
+          dispatchError = String(err?.message || err);
         }
       }
 
-      res.status(201).json({ ...result, dispatch });
+      res.status(201).json({ ...result, dispatch, dispatchError });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/v1/contracts/:id/events/:outboxId/reverse', async (req, res, next) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const events = ctx.service.listContractEvents(req.params.id);
+      const orig = events.find((e) => Number(e.id) === Number(req.params.outboxId));
+      if (!orig) {
+        return res.status(404).json({ error: `Outbox event #${req.params.outboxId} not found.` });
+      }
+      if (orig.reversedByOutboxId) {
+        return res.status(409).json({ error: `Event #${orig.id} has already been reversed.` });
+      }
+      if (orig.status !== 'posted' || !orig.journalEntryId) {
+        return res.status(400).json({ error: 'Only posted events synced to Entry.Books can be reversed.' });
+      }
+      const contract = ctx.service.getContract(req.params.id);
+      const origDebit = orig.payload?.debitAccountId || contract.debitAccountId || null;
+      const origCredit = orig.payload?.creditAccountId || contract.creditAccountId || null;
+      const reason = String(req.body?.reason || 'Reversed from Entry.Lease').trim();
+
+      const revResult = ctx.service.transitionAndEmitEvent(req.params.id, {
+        eventType: 'lease.modified',
+        effectiveDate: req.body?.reversalDate || new Date().toISOString().slice(0, 10),
+        amountCents: orig.amountCents,
+        debitAccountId: origCredit,
+        creditAccountId: origDebit,
+        description: `Reversal of JE #${orig.journalEntryId}: ${orig.description || orig.eventType} (${reason})`,
+        extraPayload: {
+          reversesOutboxId: orig.id,
+          reversesJournalEntryId: orig.journalEntryId,
+          reason,
+        },
+        requestId: req.requestId,
+      });
+
+      const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
+      let dispatch = null;
+      let dispatchError = null;
+      const erpBooksBaseUrl =
+        req.body?.erpBooksBaseUrl ||
+        (req.get('host') ? `${req.protocol}://${req.get('host')}` : localCfg.erpBooksBaseUrl);
+      const authHeaders = {};
+      if (localCfg.apiToken) authHeaders.Authorization = `Bearer ${localCfg.apiToken}`;
+      else if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      else if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+
+      dispatch = await dispatchLeasingOutbox(ctx.leasingDb, { erpBooksBaseUrl, authHeaders });
+      const revDispatch = (dispatch?.results || []).find(
+        (r) => Number(r.outboxEventId) === Number(revResult.outboxEventId)
+      );
+      if (!revDispatch || revDispatch.status !== 'posted') {
+        dispatchError = revDispatch?.error || 'Failed to post reversal to Entry.Books.';
+        return res.status(502).json({ error: dispatchError, dispatch });
+      }
+
+      ctx.service.markOutboxReversed(orig.id, revResult.outboxEventId);
+      res.status(201).json({
+        reversedOutboxId: orig.id,
+        reversalOutboxId: revResult.outboxEventId,
+        journalEntryId: revDispatch.journalEntryId,
+        dispatch,
+      });
     } catch (err) {
       next(err);
     }

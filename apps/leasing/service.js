@@ -54,31 +54,45 @@ export function createLeasingService(db) {
       isMasterLease: Boolean(row.isMasterLease),
       rofrEnabled: Boolean(row.rofrEnabled),
       subleaseAllowed: Boolean(row.subleaseAllowed),
+      periodicPaymentCents: Number(row.periodicPaymentCents || 0),
+      paymentFrequency: row.paymentFrequency || 'monthly',
+      annualRateBps: Number(row.annualRateBps || 0),
+      principalCents: Number(row.principalCents || 0),
+      taxTreatment: row.taxTreatment || 'NONE',
+      debitAccountId: row.debitAccountId ? Number(row.debitAccountId) : null,
+      creditAccountId: row.creditAccountId ? Number(row.creditAccountId) : null,
       assets,
       schedules,
       lossSchedules,
     };
   }
 
+  const CONTRACT_SELECT = `
+    SELECT id, entity_id AS entityId, ledger_id AS ledgerId, role, lease_type AS leaseType,
+           is_master_lease AS isMasterLease, parent_master_id AS parentMasterId,
+           contract_number AS contractNumber, title, counterparty_name AS counterpartyName,
+           status, currency, interim_start_date AS interimStartDate,
+           primary_start_date AS primaryStartDate, maturity_date AS maturityDate,
+           commitment_fee_cents AS commitmentFeeCents,
+           nonutilization_fee_cents AS nonutilizationFeeCents,
+           purchase_option_type AS purchaseOptionType,
+           purchase_option_cents AS purchaseOptionCents,
+           renewal_option_notes AS renewalOptionNotes, rofr_enabled AS rofrEnabled,
+           upgrade_rights_notes AS upgradeRightsNotes, sublease_allowed AS subleaseAllowed,
+           lessor_put_notes AS lessorPutNotes, default_remedies_notes AS defaultRemediesNotes,
+           periodic_payment_cents AS periodicPaymentCents,
+           payment_frequency AS paymentFrequency,
+           annual_rate_bps AS annualRateBps,
+           principal_cents AS principalCents,
+           tax_treatment AS taxTreatment,
+           debit_account_id AS debitAccountId,
+           credit_account_id AS creditAccountId,
+           created_at AS createdAt, updated_at AS updatedAt
+    FROM lease_contracts
+  `;
+
   function getContract(id) {
-    const row = db
-      .prepare(`
-        SELECT id, entity_id AS entityId, ledger_id AS ledgerId, role, lease_type AS leaseType,
-               is_master_lease AS isMasterLease, parent_master_id AS parentMasterId,
-               contract_number AS contractNumber, title, counterparty_name AS counterpartyName,
-               status, currency, interim_start_date AS interimStartDate,
-               primary_start_date AS primaryStartDate, maturity_date AS maturityDate,
-               commitment_fee_cents AS commitmentFeeCents,
-               nonutilization_fee_cents AS nonutilizationFeeCents,
-               purchase_option_type AS purchaseOptionType,
-               purchase_option_cents AS purchaseOptionCents,
-               renewal_option_notes AS renewalOptionNotes, rofr_enabled AS rofrEnabled,
-               upgrade_rights_notes AS upgradeRightsNotes, sublease_allowed AS subleaseAllowed,
-               lessor_put_notes AS lessorPutNotes, default_remedies_notes AS defaultRemediesNotes,
-               created_at AS createdAt, updated_at AS updatedAt
-        FROM lease_contracts WHERE id = ?
-      `)
-      .get(Number(id));
+    const row = db.prepare(`${CONTRACT_SELECT} WHERE id = ?`).get(Number(id));
     if (!row) throw new LedgerError(`Lease contract #${id} not found.`, 404);
     return mapContract(row);
   }
@@ -95,25 +109,7 @@ export function createLeasingService(db) {
       params.push(Number(ledgerId));
     }
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = db
-      .prepare(`
-        SELECT id, entity_id AS entityId, ledger_id AS ledgerId, role, lease_type AS leaseType,
-               is_master_lease AS isMasterLease, parent_master_id AS parentMasterId,
-               contract_number AS contractNumber, title, counterparty_name AS counterpartyName,
-               status, currency, interim_start_date AS interimStartDate,
-               primary_start_date AS primaryStartDate, maturity_date AS maturityDate,
-               commitment_fee_cents AS commitmentFeeCents,
-               nonutilization_fee_cents AS nonutilizationFeeCents,
-               purchase_option_type AS purchaseOptionType,
-               purchase_option_cents AS purchaseOptionCents,
-               renewal_option_notes AS renewalOptionNotes, rofr_enabled AS rofrEnabled,
-               upgrade_rights_notes AS upgradeRightsNotes, sublease_allowed AS subleaseAllowed,
-               lessor_put_notes AS lessorPutNotes, default_remedies_notes AS defaultRemediesNotes,
-               created_at AS createdAt, updated_at AS updatedAt
-        FROM lease_contracts ${where}
-        ORDER BY id DESC
-      `)
-      .all(...params);
+    const rows = db.prepare(`${CONTRACT_SELECT} ${where} ORDER BY id DESC`).all(...params);
     return rows.map(mapContract);
   }
 
@@ -128,6 +124,17 @@ export function createLeasingService(db) {
     if (!['finance', 'operating', 'service', 'novated'].includes(leaseType)) {
       throw new LedgerError('leaseType must be finance, operating, service, or novated.', 400);
     }
+    const periodicPaymentCents = Math.max(0, Math.round(Number(body.periodicPaymentCents || 0)));
+    const paymentFrequency = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annually'].includes(
+      String(body.paymentFrequency || 'monthly').toLowerCase()
+    )
+      ? String(body.paymentFrequency || 'monthly').toLowerCase()
+      : 'monthly';
+    const annualRateBps = Math.max(0, Math.round(Number(body.annualRateBps || 0)));
+    const principalCents = Math.max(0, Math.round(Number(body.principalCents || 0)));
+    const taxTreatment = String(body.taxTreatment || 'NONE').toUpperCase();
+    const debitAccountId = body.debitAccountId ? Number(body.debitAccountId) : null;
+    const creditAccountId = body.creditAccountId ? Number(body.creditAccountId) : null;
     const now = utcNowIso();
     const id = withTransaction(db, () => {
       const info = db
@@ -140,8 +147,10 @@ export function createLeasingService(db) {
             purchase_option_type, purchase_option_cents,
             renewal_option_notes, rofr_enabled, upgrade_rights_notes,
             sublease_allowed, lessor_put_notes, default_remedies_notes,
+            periodic_payment_cents, payment_frequency, annual_rate_bps,
+            principal_cents, tax_treatment, debit_account_id, credit_account_id,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           String(body.entityId || 'default'),
@@ -167,12 +176,146 @@ export function createLeasingService(db) {
           body.subleaseAllowed ? 1 : 0,
           String(body.lessorPutNotes || ''),
           String(body.defaultRemediesNotes || ''),
+          periodicPaymentCents,
+          paymentFrequency,
+          annualRateBps,
+          principalCents,
+          taxTreatment,
+          debitAccountId,
+          creditAccountId,
           now,
           now
         );
-      return Number(info.lastInsertRowid);
+      const newId = Number(info.lastInsertRowid);
+      if (periodicPaymentCents > 0) {
+        db.prepare(`
+          INSERT INTO lease_schedules (
+            contract_id, effective_from, effective_to, frequency, timing,
+            payment_structure, amount_cents
+          ) VALUES (?, ?, ?, ?, 'advance', 'level', ?)
+        `).run(
+          newId,
+          body.primaryStartDate || now.slice(0, 10),
+          body.maturityDate || null,
+          paymentFrequency,
+          periodicPaymentCents
+        );
+      }
+      return newId;
     });
     return getContract(id);
+  }
+
+  function updateContract(contractId, body = {}) {
+    const existing = getContract(contractId);
+    const title = body.title !== undefined ? String(body.title || '').trim() : existing.title;
+    if (!title) throw new LedgerError('Contract title is required.', 400);
+    const role = body.role !== undefined ? String(body.role).toUpperCase() : existing.role;
+    if (!['LESSOR', 'LESSEE'].includes(role)) throw new LedgerError('role must be LESSOR or LESSEE.', 400);
+    const leaseType = body.leaseType !== undefined ? String(body.leaseType).toLowerCase() : existing.leaseType;
+    if (!['finance', 'operating', 'service', 'novated'].includes(leaseType)) {
+      throw new LedgerError('leaseType must be finance, operating, service, or novated.', 400);
+    }
+    const periodicPaymentCents =
+      body.periodicPaymentCents !== undefined
+        ? Math.max(0, Math.round(Number(body.periodicPaymentCents || 0)))
+        : existing.periodicPaymentCents;
+    const paymentFrequency =
+      body.paymentFrequency !== undefined
+        ? String(body.paymentFrequency || 'monthly').toLowerCase()
+        : existing.paymentFrequency;
+    const annualRateBps =
+      body.annualRateBps !== undefined
+        ? Math.max(0, Math.round(Number(body.annualRateBps || 0)))
+        : existing.annualRateBps;
+    const principalCents =
+      body.principalCents !== undefined
+        ? Math.max(0, Math.round(Number(body.principalCents || 0)))
+        : existing.principalCents;
+    const taxTreatment =
+      body.taxTreatment !== undefined
+        ? String(body.taxTreatment || 'NONE').toUpperCase()
+        : existing.taxTreatment;
+    const debitAccountId =
+      body.debitAccountId !== undefined
+        ? body.debitAccountId
+          ? Number(body.debitAccountId)
+          : null
+        : existing.debitAccountId;
+    const creditAccountId =
+      body.creditAccountId !== undefined
+        ? body.creditAccountId
+          ? Number(body.creditAccountId)
+          : null
+        : existing.creditAccountId;
+
+    withTransaction(db, () => {
+      db.prepare(`
+        UPDATE lease_contracts
+        SET title = ?, contract_number = ?, counterparty_name = ?, role = ?, lease_type = ?,
+            primary_start_date = ?, maturity_date = ?, purchase_option_type = ?,
+            periodic_payment_cents = ?, payment_frequency = ?, annual_rate_bps = ?,
+            principal_cents = ?, tax_treatment = ?, debit_account_id = ?, credit_account_id = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).run(
+        title,
+        body.contractNumber !== undefined ? String(body.contractNumber || '').trim() : existing.contractNumber,
+        body.counterpartyName !== undefined ? String(body.counterpartyName || '').trim() : existing.counterpartyName,
+        role,
+        leaseType,
+        body.primaryStartDate !== undefined ? body.primaryStartDate || null : existing.primaryStartDate,
+        body.maturityDate !== undefined ? body.maturityDate || null : existing.maturityDate,
+        body.purchaseOptionType !== undefined ? body.purchaseOptionType || 'none' : existing.purchaseOptionType,
+        periodicPaymentCents,
+        paymentFrequency,
+        annualRateBps,
+        principalCents,
+        taxTreatment,
+        debitAccountId,
+        creditAccountId,
+        utcNowIso(),
+        existing.id
+      );
+    });
+    return getContract(existing.id);
+  }
+
+  function listContractEvents(contractId) {
+    const contract = getContract(contractId);
+    const rows = db
+      .prepare(`
+        SELECT id, idempotency_key AS idempotencyKey, contract_id AS contractId,
+               event_type AS eventType, effective_date AS effectiveDate,
+               external_ref AS externalRef, description, payload_json AS payloadJson,
+               status, attempts, last_error AS lastError,
+               journal_entry_id AS journalEntryId, request_id AS requestId,
+               reversed_by_outbox_id AS reversedByOutboxId,
+               posted_at AS postedAt, created_at AS createdAt
+        FROM outbox_events
+        WHERE contract_id = ?
+        ORDER BY id DESC
+      `)
+      .all(contract.id);
+    return rows.map((r) => {
+      let payload = {};
+      try { payload = JSON.parse(r.payloadJson || '{}'); } catch { /* ignore */ }
+      return {
+        ...r,
+        id: Number(r.id),
+        journalEntryId: r.journalEntryId ? Number(r.journalEntryId) : null,
+        reversedByOutboxId: r.reversedByOutboxId ? Number(r.reversedByOutboxId) : null,
+        amountCents: Number(payload.amountCents || 0),
+        payload,
+      };
+    });
+  }
+
+  function markOutboxReversed(outboxId, reversalOutboxId) {
+    db.prepare('UPDATE outbox_events SET reversed_by_outbox_id = ? WHERE id = ?').run(
+      Number(reversalOutboxId),
+      Number(outboxId)
+    );
   }
 
   function addAsset(contractId, body = {}) {
@@ -381,6 +524,7 @@ export function createLeasingService(db) {
 
   return {
     createContract,
+    updateContract,
     listContracts,
     getContract,
     addAsset,
@@ -388,5 +532,7 @@ export function createLeasingService(db) {
     addLossSchedule,
     transitionAndEmitEvent,
     listOutboxEvents,
+    listContractEvents,
+    markOutboxReversed,
   };
 }
