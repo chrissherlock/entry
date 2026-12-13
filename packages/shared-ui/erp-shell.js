@@ -272,7 +272,7 @@ async function initPortal() {
           <div>
             ${
               isAllowed
-                ? `<a href="${escapeHtml(app.path)}" class="btn ${isLive ? 'btn-primary' : 'btn-ghost'} btn-sm">
+                ? `<a href="${escapeHtml(app.path)}" data-erp-app="${escapeHtml(app.key)}" class="btn ${isLive ? 'btn-primary' : 'btn-ghost'} btn-sm">
                     ${escapeHtml(actionLabel)}
                   </a>`
                 : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Ask an ERP Administrator to update your module grants in Entry.ERP Administration">

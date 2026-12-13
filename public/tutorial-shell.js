@@ -890,22 +890,22 @@ function renderSignedOutSetupStage() {
         <div class="tut-concept-box">
           <div class="tut-box-label">Matthew's Login Credentials</div>
           <p style="margin: 0;">
-            <strong>Username:</strong> <code>matthew</code><br/>
-            <strong>Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose in Step 0.4)</em>
+            <strong>ERP Username or Email:</strong> <code>matthew</code><br/>
+            <strong>Operator Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose in Step 0.4)</em>
           </p>
         </div>
       </div>
       ${renderInteractiveSubSteps('signedout-matthew', [
         {
-          text: 'In the right pane, click the **Bookkeeping System** tab at the top of the sign-in card.',
+          text: 'In the right pane, click the **ERP System** tab at the top of the sign-in card.',
           targets: ['#auth-mode-system-btn'],
         },
         {
-          text: `Select **${existingMazoSystem.name}** in the **Bookkeeping System** dropdown and ensure **Operational Duty** is selected.`,
+          text: `Select **${existingMazoSystem.name}** in the **ERP System** dropdown and ensure **Operational Duty** is selected under **Sign In Duty**.`,
           targets: ['#auth-system', '#auth-duty-operator-btn'],
         },
         {
-          text: 'Enter **Username:** `matthew` and Matthew\'s Operational password, then click **Sign In as Operator**!',
+          text: 'Enter **ERP Username or Email:** `matthew` and Matthew\'s **Operator Password**, then click **Sign In as Operator**!',
           targets: ['#auth-username', '#auth-password', '#auth-submit-btn'],
         },
       ])}
@@ -1099,10 +1099,10 @@ function renderSetupStage() {
       <div class="tut-concept-box" style="margin-bottom: 12px; border-left: 3px solid var(--primary);">
         <div class="tut-box-label">Switch to Matthew's Operational Duty (Business Owner)</div>
         <p style="margin: 0 0 8px 0; font-size: 13px;">
-          You are currently signed in as <strong>${escapeHtml(currentUser?.username || 'matthew')}</strong> under <strong>${currentUser?.activeDuty === 'admin' ? 'Admin Duty' : 'non-operator'}</strong>. To run Mazo Resells with proper Separation of Duties, sign out of Admin Duty and sign back in under <strong>Bookkeeping System → Mazo Resells → Operational Duty</strong> using:
+          You are currently signed in as <strong>${escapeHtml(currentUser?.username || 'matthew')}</strong> under <strong>${currentUser?.activeDuty === 'admin' ? 'Admin Duty' : 'non-operator'}</strong>. To run Mazo Resells with proper Separation of Duties, sign out of Admin Duty and sign back in under <strong>ERP System → Mazo Resells → Operational Duty</strong> using:
         </p>
         <p style="margin: 0 0 10px 0; font-size: 13px;">
-          <strong>Username:</strong> <code>matthew</code> &nbsp;·&nbsp; <strong>Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose)</em>
+          <strong>ERP Username or Email:</strong> <code>matthew</code> &nbsp;·&nbsp; <strong>Operator Password:</strong> <code>mazoresells</code> <em>(if auto-created, or the password you chose)</em>
         </p>
         <button type="button" class="btn btn-primary btn-sm" id="tut-switch-to-matthew-btn">
           Sign Out of Admin &rarr; Sign In as Matthew
@@ -1335,7 +1335,7 @@ function getTutorialOperatorUser() {
       <div class="tut-concept-box" style="margin-bottom: 12px;">
         <div class="tut-box-label">How to Switch to ${escapeHtml(operator.displayName)}</div>
         <p style="margin: 0 0 8px 0; font-size: 13px;">
-          Click the button below to sign out of <code>${escapeHtml(currentUser?.username || 'admin')}</code>, then sign back in under <strong>Bookkeeping System → Operational Duty</strong> using:
+          Click the button below to sign out of <code>${escapeHtml(currentUser?.username || 'admin')}</code>, then sign back in under <strong>ERP System → Operational Duty</strong> using:
         </p>
         <p style="margin: 0; font-size: 13px;">
           <strong>Username:</strong> <code>${escapeHtml(operator.username)}</code>${pwHint}

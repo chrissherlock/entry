@@ -74,3 +74,21 @@ test('#35: System Settings step matches Entry.ERP Administration UI, Edit Settin
   const shell = fs.readFileSync(shellPath, 'utf8');
   assert.match(shell, /selector: '#sys-toggle-edit-btn', action: 'click'/);
 });
+
+test('#36: Step 0.5 uses ERP System sign-in copy, ERP Username or Email, Operator Password, and guides through Entry.ERP App Launcher to Entry.Books', () => {
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  const matthewSignIn = shell.match(/renderInteractiveSubSteps\('signedout-matthew', \[[\s\S]*?\]\)/);
+  assert.ok(matthewSignIn, 'signedout-matthew substeps should exist');
+  assert.doesNotMatch(matthewSignIn[0], /Bookkeeping System/i);
+  assert.match(matthewSignIn[0], /\*\*ERP System\*\*/);
+  assert.match(matthewSignIn[0], /ERP Username or Email/);
+  assert.match(matthewSignIn[0], /Operator Password/);
+  assert.doesNotMatch(shell, /Bookkeeping System →/);
+
+  const mazo = fs.readFileSync(mazoPath, 'utf8');
+  const step05Match = mazo.match(/SETUP 0\.5[\s\S]*?(?=\nMONTH 1)/);
+  assert.ok(step05Match, 'SETUP 0.5 block should exist');
+  assert.match(step05Match[0], /open \/erp/);
+  assert.match(step05Match[0], /Open Entry\.Books/);
+  assert.match(step05Match[0], /data-erp-app/);
+});
