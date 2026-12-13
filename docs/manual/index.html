@@ -45,13 +45,12 @@
             <a href="mod-payroll.html" class="manual-nav-link">7. Entry.Pay (Payroll)</a>
             <a href="mod-stock.html" class="manual-nav-link">8. Entry.Stock (Inventory)</a>
             <a href="mod-loans.html" class="manual-nav-link">9. Entry.Loan (Loan Audit)</a>
-            <a href="mod-leases.html" class="manual-nav-link">10. Entry.Lease (Novated)</a>
-            <a href="mod-leasing.html" class="manual-nav-link">11. erp.leasing (Commercial)</a>
+            <a href="mod-leasing.html" class="manual-nav-link">10. Entry.Lease (Commercial &amp; Novated)</a>
           </nav>
           <p class="sidebar-label" style="margin-top:12px;">Part IV · Admin & Reference</p>
           <nav class="manual-nav-list">
-            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">12. Catalog & User Admin</a>
-            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">13. Cheat Sheet & Glossary</a>
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">11. Catalog & User Admin</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">12. Cheat Sheet & Glossary</a>
             <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Tutorials & DSL</a>
           </nav>
         </aside>
@@ -65,7 +64,7 @@
 <ol>
   <li><strong>Part I — Entry.ERP Platform:</strong> Navigating the Workspace Hub (<code>/erp</code>), unified topbar, entity context, per-module configuration, and Central Diagnostics.</li>
   <li><strong>Part II — Entry.Books (The Financial Foundation):</strong> Learn double-entry bookkeeping from scratch and master everyday transactions, financial reports, Tax/GST/BAS, AP/AR, Fixed Assets, Year-End Close, and 4-Eyes internal controls.</li>
-  <li><strong>Part III — Entry.ERP Operational Modules:</strong> Dedicated guides for <strong>Entry.Pay</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Lease</strong>, and <strong><code>erp.leasing</code></strong> — each feeding financial consequences cleanly into Entry.Books.</li>
+  <li><strong>Part III — Entry.ERP Operational Modules:</strong> Dedicated guides for <strong>Entry.Pay</strong>, <strong>Entry.Stock</strong>, <strong>Entry.Loan</strong>, and <strong>Entry.Lease</strong> (Commercial &amp; Novated Leasing) — each feeding financial consequences cleanly into Entry.Books.</li>
   <li><strong>Part IV — Administration &amp; Reference:</strong> Catalog Administration, Per-App User Access, DEV &rarr; TEST &rarr; PROD pipelines, Cheat Sheet &amp; Glossary, and Interactive Tutorials.</li>
 </ol>
 
@@ -85,7 +84,7 @@
     <div class="flow-node"><strong>Entry.Books General Ledger</strong><br />Balanced Double-Entry Postings</div>
   </div>
   <div class="flow-row">
-    <div class="flow-node"><strong>Entry.Loan (<code>/loans</code>)</strong>, <strong>Entry.Lease (<code>/leases</code>)</strong> &amp; <strong><code>erp.leasing</code> (<code>/leasing</code>)</strong><br />Loan Interest Audits, Novated &amp; Commercial Leases</div>
+    <div class="flow-node"><strong>Entry.Loan (<code>/loans</code>)</strong> &amp; <strong>Entry.Lease (<code>/leases</code> / <code>/leasing</code>)</strong><br />Loan Interest Audits, Commercial &amp; Novated Leases</div>
     <span class="flow-arrow">&rarr;</span>
     <div class="flow-node"><strong>Entry.Books General Ledger</strong><br />Live Balances &amp; Outbox Financial Events</div>
   </div>
@@ -127,8 +126,7 @@
       <tr><td><a href="mod-payroll.html"><strong>7. Entry.Pay — Payroll &amp; Pay Runs</strong></a></td><td>Recording payroll runs, CSV paste &amp; import, PAYG withholding, Superannuation, and balanced postings to Entry.Books.</td></tr>
       <tr><td><a href="mod-stock.html"><strong>8. Entry.Stock — Perpetual Inventory &amp; COGS</strong></a></td><td>SKU setup, Weighted-Average &amp; FIFO costing, Purchases, Sales/COGS, Physical Count shrinkage adjustments, and Movement History.</td></tr>
       <tr><td><a href="mod-loans.html"><strong>9. Entry.Loan — Home Loan &amp; Offset Audit</strong></a></td><td>Loan facilities, rate history, multi-offset links, daily interest formula, What-If assumption overrides, and Bank Statement variance reconciliation.</td></tr>
-      <tr><td><a href="mod-leases.html"><strong>10. Entry.Lease — Novated Leases &amp; Tax Savings</strong></a></td><td>Packaging accounts, multi-vehicle fleet editing (diff-audited), live residual GL balances, deduction schedules, and Australian FY/FBT tax savings reports.</td></tr>
-      <tr><td><a href="mod-leasing.html"><strong>11. erp.leasing — Commercial &amp; Equipment Leasing</strong></a></td><td>Generic <code>LESSOR</code> &amp; <code>LESSEE</code> master and single leases, assets, flexible schedules, casualty/stipulated loss schedules, and transactional outbox posting to Entry.Books.</td></tr>
+      <tr><td><a href="mod-leasing.html"><strong>10. Entry.Lease — Commercial, Equipment &amp; Novated Leasing</strong></a></td><td>Unified <code>LESSOR</code>, <code>LESSEE</code> &amp; <code>NOVATED_PACKAGING</code> leasing: AASB 16 / ASC 842 schedules, casualty values, packaging accounts, multi-vehicle fleet editing, Australian FY/FBT tax savings, and transactional outbox posting to Entry.Books.</td></tr>
     </tbody>
   </table>
 </div>
@@ -138,8 +136,8 @@
   <table class="ledger-table">
     <thead><tr><th>Chapter</th><th>What You Will Learn</th></tr></thead>
     <tbody>
-      <tr><td><a href="07-catalog-and-system-administration.html"><strong>12. Catalog, Users &amp; System Administration</strong></a></td><td>Database-per-system catalog, Per-App User Entitlements, Shared Identity, DEV &rarr; TEST &rarr; PROD pipelines, Backups, and Central Diagnostics.</td></tr>
-      <tr><td><a href="06-appendices-and-practice-lab.html"><strong>13. Cheat Sheet, Glossary &amp; Practice Lab</strong></a></td><td>Flow-of-Value Cheat Sheet (20 common events), Plain-English Glossary, 12-Step Capstone Lab, and macOS/Linux service guide.</td></tr>
+      <tr><td><a href="07-catalog-and-system-administration.html"><strong>11. Catalog, Users &amp; System Administration</strong></a></td><td>Database-per-system catalog, Per-App User Entitlements, Shared Identity, DEV &rarr; TEST &rarr; PROD pipelines, Backups, and Central Diagnostics.</td></tr>
+      <tr><td><a href="06-appendices-and-practice-lab.html"><strong>12. Cheat Sheet, Glossary &amp; Practice Lab</strong></a></td><td>Flow-of-Value Cheat Sheet (20 common events), Plain-English Glossary, 12-Step Capstone Lab, and macOS/Linux service guide.</td></tr>
       <tr><td><a href="appendix-tutorial-guide.html"><strong>Appendix A: Interactive Tutorials &amp; DSL</strong></a></td><td>Guided split-screen courses, Tutorial Systems, Factory Reset, and the complete Tutorial DSL reference.</td></tr>
     </tbody>
   </table>

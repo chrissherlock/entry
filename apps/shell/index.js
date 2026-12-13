@@ -27,7 +27,7 @@ export const DEFAULT_ERP_APPS = Object.freeze([
   {
     key: 'leases',
     name: 'Entry.Lease',
-    subtitle: 'Salary-Packaged Novated Leases, Fleet & Tax Savings',
+    subtitle: 'Commercial, Equipment & Salary-Packaged Novated Leasing (AASB 16 / ASC 842)',
     path: '/leases',
     category: 'operational_app',
     status: 'active',

@@ -13,11 +13,11 @@ initTheme();
 const APP_BRANDS = {
   erp: { mark: '⊞', title: 'Entry.ERP', subtitle: 'Bookkeeping & business applications', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
   entry: { mark: '⇄', title: 'Entry.Books', subtitle: 'Double-entry bookkeeping', manualPath: '/manual/02-getting-started-and-daily-bookkeeping.html' },
-  leases: { mark: '🚗', title: 'Entry.Lease', subtitle: 'Salary-packaged novated leases & tax savings', manualPath: '/manual/mod-leases.html' },
+  leases: { mark: '📄', title: 'Entry.Lease', subtitle: 'Commercial, equipment & novated leasing', manualPath: '/manual/mod-leasing.html' },
   loans: { mark: '🏠', title: 'Entry.Loan', subtitle: 'Home loan & offset daily interest audit', manualPath: '/manual/mod-loans.html' },
   stock: { mark: '📦', title: 'Entry.Stock', subtitle: 'Perpetual inventory & costing', manualPath: '/manual/mod-stock.html' },
   payroll: { mark: '💼', title: 'Entry.Pay', subtitle: 'Payroll register & pay runs', manualPath: '/manual/mod-payroll.html' },
-  leasing: { mark: '📄', title: 'erp.leasing', subtitle: 'Commercial & equipment leasing', manualPath: '/manual/mod-leasing.html' },
+  leasing: { mark: '📄', title: 'Entry.Lease', subtitle: 'Commercial, equipment & novated leasing', manualPath: '/manual/mod-leasing.html' },
 };
 
 const APP_CARD_VISUALS = {
