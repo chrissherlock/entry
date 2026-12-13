@@ -138,28 +138,66 @@ function renderActive() {
   if (!leases.length) {
     fleetEl.innerHTML = `<p class="muted">Account <strong>${esc(acc.employeeName)} · ${esc(acc.providerName)}</strong> has no vehicles yet.</p>`;
   } else {
-    fleetEl.innerHTML = leases
-      .map(
-        (l) => `<article class="stat-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <strong>${esc(l.vehicleLabel)}</strong>
-            <span class="badge badge-asset">${esc(l.status)}</span>
-          </div>
-          <p class="muted" style="margin:6px 0;font-size:13px;">
-            ${esc(l.financierName || 'Financier')} · ${esc(l.leaseStartDate)} &rarr; ${esc(l.leaseEndDate)}
-          </p>
-          <p style="margin:0 0 6px;font-size:13px;">
-            FBT Base: <strong>${fmt(l.fbtBaseCost)}</strong> · Residual: <strong>${fmt(l.residualValueIncGst || l.residualValueExGst)}</strong>
-          </p>
-          ${
-            l.residualAccountBalance
-              ? `<p class="muted" style="margin:0 0 8px;font-size:12px;">Residual Savings (${esc(l.residualAccountBalance.code)}): <strong>${fmt(l.residualAccountBalance.balance)}</strong></p>`
-              : ''
-          }
-          <button type="button" class="btn btn-ghost btn-sm" data-edit-lease="${l.id}">Edit Vehicle</button>
-        </article>`
-      )
+    const rowsHtml = leases
+      .map((l) => {
+        const targetRes = Number(l.residualValueIncGst || l.residualValueExGst || 0);
+        const savedRes = Number(l.residualAccountBalance?.balance || 0);
+        const pct = targetRes > 0 ? Math.max(0, Math.min(100, Math.round((savedRes / targetRes) * 100))) : 0;
+        const statusLower = String(l.status || 'active').toLowerCase();
+        const statusClass = statusLower === 'active' ? 'badge-income' : 'badge-liability';
+        const statusLabel = statusLower.charAt(0).toUpperCase() + statusLower.slice(1);
+        const residualCell =
+          targetRes > 0
+            ? `<div style="min-width:170px;">
+                <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;white-space:nowrap;">
+                  <strong>${fmt(targetRes)}</strong>
+                  <span class="muted">${pct}% (${fmt(savedRes)} saved)</span>
+                </div>
+                <div role="progressbar" aria-label="Residual savings progress for ${esc(l.vehicleLabel)}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" style="height:6px;border-radius:999px;background:var(--border);overflow:hidden;margin-top:4px;">
+                  <div style="height:100%;width:${pct}%;background:var(--primary);border-radius:999px;"></div>
+                </div>
+                ${
+                  l.residualAccountBalance
+                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">GL ${esc(l.residualAccountBalance.code)}</div>`
+                    : ''
+                }
+              </div>`
+            : `<div style="min-width:140px;">
+                <span class="badge" style="font-size:11px;">Unset / Estimated</span>
+                ${
+                  l.residualAccountBalance
+                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">Saved (${esc(l.residualAccountBalance.code)}): <strong>${fmt(savedRes)}</strong></div>`
+                    : ''
+                }
+              </div>`;
+        return `<tr>
+          <td><strong>${esc(l.vehicleLabel)}</strong></td>
+          <td>${esc(l.financierName || '—')}</td>
+          <td style="white-space:nowrap;">${esc(l.leaseStartDate)} &rarr; ${esc(l.leaseEndDate)}</td>
+          <td class="num money" style="white-space:nowrap;">${fmt(l.fbtBaseCost)}</td>
+          <td>${residualCell}</td>
+          <td><span class="badge ${statusClass}">${esc(statusLabel)}</span></td>
+          <td class="num" style="white-space:nowrap;">
+            <button type="button" class="btn btn-ghost btn-sm" data-edit-lease="${l.id}">Edit</button>
+          </td>
+        </tr>`;
+      })
       .join('');
+
+    fleetEl.innerHTML = `<table class="data-table" aria-label="Vehicles and Residual Progress">
+      <thead>
+        <tr>
+          <th>Vehicle</th>
+          <th>Financier</th>
+          <th>Lease Term</th>
+          <th class="num">FBT Base</th>
+          <th>Residual &amp; Progress</th>
+          <th>Status</th>
+          <th class="num">Actions</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
   }
 
   const leaseById = new Map(leases.map((l) => [Number(l.id), l.vehicleLabel]));

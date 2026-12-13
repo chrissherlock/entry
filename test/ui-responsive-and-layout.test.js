@@ -29,3 +29,16 @@ test('#32: Topbar CSS uses container queries, wrapping flex controls, and hides 
   assert.match(css, /@media \(max-width: 1220px\)/);
   assert.match(css, /\.user-profile-link \.tz-pill \{\s*display:\s*none;/);
 });
+
+test('#52: Novated Lease Vehicles & Residual Progress uses a responsive table with progressbar and Unset fallback', () => {
+  const html = fs.readFileSync(path.join(rootDir, 'apps', 'leases', 'public', 'index.html'), 'utf8');
+  assert.match(html, /id="lease-fleet-list" class="table-wrap"/);
+  assert.doesNotMatch(html, /id="lease-fleet-list" class="summary-grid"/);
+
+  const js = fs.readFileSync(path.join(rootDir, 'apps', 'leases', 'public', 'leases-app.js'), 'utf8');
+  assert.match(js, /aria-label="Vehicles and Residual Progress"/);
+  assert.match(js, /<th>Residual &amp; Progress<\/th>/);
+  assert.match(js, /role="progressbar"/);
+  assert.match(js, /Unset \/ Estimated/);
+  assert.match(js, /data-edit-lease="\$\{l\.id\}"/);
+});
