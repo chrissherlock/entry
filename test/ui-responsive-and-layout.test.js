@@ -42,3 +42,15 @@ test('#52: Novated Lease Vehicles & Residual Progress uses a responsive table wi
   assert.match(js, /Unset \/ Estimated/);
   assert.match(js, /data-edit-lease="\$\{l\.id\}"/);
 });
+
+test('#44: Tutorial step progress uses full-width vertical stepper without 22-char truncation or chevron pills', () => {
+  const shell = fs.readFileSync(path.join(rootDir, 'public', 'tutorial-shell.js'), 'utf8');
+  assert.doesNotMatch(shell, /s\.title\.length > 22/, 'Month step titles must not be truncated at 22 characters');
+  assert.doesNotMatch(shell, /tut-crumb-sep/, 'Floating chevron separators should be removed');
+  assert.match(shell, /class="tut-stepper"/);
+  assert.match(shell, /aria-current="step"/);
+
+  const css = fs.readFileSync(path.join(rootDir, 'public', 'styles.css'), 'utf8');
+  assert.match(css, /\.tut-stepper-item:not\(:last-child\)::before/);
+  assert.match(css, /\.tut-stepper-label \{[\s\S]*?white-space:\s*normal/);
+});

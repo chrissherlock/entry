@@ -870,18 +870,20 @@ function getSetupBreadcrumbDefs() {
 
 function renderSubstepBreadcrumbs(items) {
   if (!items || !items.length) return '';
-  const parts = [];
-  items.forEach((item, idx) => {
-    const cls = item.done ? 'done' : item.current ? 'current' : '';
-    const icon = item.done ? '&#10003;' : item.current ? '&#9654;' : '&#9675;';
-    parts.push(
-      `<span class="tut-crumb ${cls}" title="${escapeHtml(item.fullTitle || item.label)}"><span>${icon}</span><span>${escapeHtml(item.label)}</span></span>`
-    );
-    if (idx < items.length - 1) {
-      parts.push('<span class="tut-crumb-sep" aria-hidden="true">&rsaquo;</span>');
-    }
+  const rows = items.map((item) => {
+    const cls = item.done ? 'done' : item.current ? 'current' : 'upcoming';
+    const icon = item.done ? '&#10003;' : item.current ? '&#9654;' : '&bull;';
+    const ariaCurrent = item.current ? ' aria-current="step"' : '';
+    const statusText = item.done ? 'Done' : item.current ? 'Current' : '';
+    return `
+      <li class="tut-stepper-item ${cls}"${ariaCurrent} title="${escapeHtml(item.fullTitle || item.label)}">
+        <span class="tut-stepper-node" aria-hidden="true">${icon}</span>
+        <span class="tut-stepper-label">${escapeHtml(item.label)}</span>
+        ${statusText ? `<span class="tut-stepper-state">${statusText}</span>` : ''}
+      </li>
+    `;
   });
-  return `<nav class="tut-breadcrumbs" aria-label="Sub-step progress">${parts.join('')}</nav>`;
+  return `<nav class="tut-breadcrumbs tut-stepper-wrap" aria-label="Step progress"><ol class="tut-stepper">${rows.join('')}</ol></nav>`;
 }
 
 function renderSetupBreadcrumbs(activeId, doneSet = null) {
@@ -1500,7 +1502,7 @@ function getTutorialOperatorUser() {
 
   const monthBreadcrumbs = renderSubstepBreadcrumbs(
     monthSteps.map((s) => ({
-      label: `${s.id} ${s.title.length > 22 ? `${s.title.slice(0, 21)}…` : s.title}`,
+      label: `${s.id} ${s.title}`,
       fullTitle: `Step ${s.id}: ${s.title}`,
       done: Boolean(s.completed),
       current: Boolean(activeStep && s.id === activeStep.id),

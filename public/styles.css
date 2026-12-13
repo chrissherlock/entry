@@ -2855,48 +2855,114 @@ select:disabled {
 }
 
 .tut-breadcrumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 8px 10px;
+  display: block;
+  padding: 10px 12px;
   margin-bottom: 12px;
   background: var(--surface-subtle, #f8fafc);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 11.5px;
-  line-height: 1.3;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 
-.tut-crumb {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: #ffffff;
+.tut-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tut-stepper-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
   color: var(--muted);
   font-weight: 500;
 }
 
-.tut-crumb.done {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
+.tut-stepper-item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  top: 24px;
+  bottom: -8px;
+  width: 2px;
+  background: var(--border);
+}
+
+.tut-stepper-item.done:not(:last-child)::before {
+  background: #34d399;
+}
+
+.tut-stepper-node {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  position: relative;
+  z-index: 1;
+}
+
+.tut-stepper-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tut-stepper-state {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.tut-stepper-item.done {
   color: #065f46;
 }
 
-.tut-crumb.current {
+.tut-stepper-item.done .tut-stepper-node {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #065f46;
+}
+
+.tut-stepper-item.done .tut-stepper-state {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.tut-stepper-item.current {
   background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
   font-weight: 700;
 }
 
-.tut-crumb-sep {
-  color: #9ca3af;
-  font-weight: 600;
-  user-select: none;
+.tut-stepper-item.current .tut-stepper-node {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.tut-stepper-item.current .tut-stepper-state {
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .tut-month-kicker {
@@ -3369,17 +3435,27 @@ tr.tutorial-highlight td {
   border-color: rgba(59, 130, 246, 0.45);
 }
 
-:root[data-theme="dark"] .tut-crumb.done,
+:root[data-theme="dark"] .tut-stepper-item.done {
+  color: #a7f3d0;
+}
+
+:root[data-theme="dark"] .tut-stepper-item.done .tut-stepper-node,
+:root[data-theme="dark"] .tut-stepper-item.done .tut-stepper-state,
 :root[data-theme="dark"] .tut-month-pill.done {
   background: #064e3b;
   border-color: #059669;
   color: #a7f3d0;
 }
 
-:root[data-theme="dark"] .tut-crumb.current,
+:root[data-theme="dark"] .tut-stepper-item.current,
 :root[data-theme="dark"] .tut-month-pill.current {
   background: rgba(37, 99, 235, 0.28);
   border-color: #60a5fa;
+  color: #dbeafe;
+}
+
+:root[data-theme="dark"] .tut-stepper-item.current .tut-stepper-state {
+  background: rgba(59, 130, 246, 0.35);
   color: #dbeafe;
 }
 
