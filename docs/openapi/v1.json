@@ -512,6 +512,58 @@
         }
       }
     },
+    "/core/context/authorize": {
+      "post": {
+        "operationId": "authorizeCoreGovernanceContext",
+        "summary": "Evaluate book tenancy and SoD governance rules (core-api 1.0)",
+        "responses": {
+          "200": { "description": "Governance authorization result" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "description": "SOD_MAKER_CHECKER_VIOLATION" }
+        }
+      }
+    },
+    "/core/parties": {
+      "get": {
+        "operationId": "listCoreParties",
+        "summary": "List canonical multi-role parties for a book (core-api 1.0)",
+        "responses": { "200": { "description": "List of parties" } }
+      },
+      "post": {
+        "operationId": "upsertCoreParty",
+        "summary": "Idempotently upsert a canonical party and roles (requires Idempotency-Key)",
+        "responses": {
+          "201": { "description": "Party created or replayed" },
+          "422": { "description": "IDEMPOTENCY_PAYLOAD_MISMATCH" }
+        }
+      }
+    },
+    "/core/evidence": {
+      "get": {
+        "operationId": "listCoreEvidence",
+        "summary": "List registered SHA-256 evidence documents (core-api 1.0)",
+        "responses": { "200": { "description": "List of evidence documents" } }
+      },
+      "post": {
+        "operationId": "registerCoreEvidence",
+        "summary": "Idempotently register an evidence document with SHA-256 digest (requires Idempotency-Key)",
+        "responses": { "201": { "description": "Evidence document registered" } }
+      }
+    },
+    "/core/fx/convert": {
+      "post": {
+        "operationId": "convertCoreFxInteger",
+        "summary": "Deterministic BigInt scaled-integer FX conversion (core-api 1.0)",
+        "responses": { "200": { "description": "Converted integer cents and applied rate provenance" } }
+      }
+    },
+    "/core/audit-log/verify": {
+      "get": {
+        "operationId": "verifyCoreAuditChain",
+        "summary": "Verify SHA-256 hash chain integrity of entry.core audit_log_entries (core-api 1.0)",
+        "responses": { "200": { "description": "Audit chain verification result" } }
+      }
+    },
     "/diagnostics": {
       "get": {
         "operationId": "getAdminDiagnostics",

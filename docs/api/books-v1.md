@@ -202,3 +202,15 @@ All report endpoints require `ledger.view`:
 - `GET/POST /api/v1/catalog/packages`, `GET /api/v1/catalog/packages/:id/export`, `POST /api/v1/catalog/packages/import`, `POST /api/v1/catalog/packages/:id/diff`, `POST /api/v1/catalog/packages/:id/verify-test`, `POST /api/v1/catalog/packages/:id/apply`
 - `GET/POST /api/v1/catalog/admins`, `PATCH /api/v1/catalog/admins/:id`, `POST /api/v1/catalog/me/password`
 - `GET /api/v1/catalog/defaults`, `PATCH /api/v1/catalog/settings`, `GET /api/v1/catalog/diagnostics`
+
+---
+
+## 12. `entry.core` Platform Foundation (`core-api 1.0`, `/api/v1/core/*`)
+
+Cross-cutting Wave 1 platform primitives (`core.db` v1, `src/controllers/core.js`):
+- **Book Tenancy & SoD Governance:** `POST /api/v1/core/books`, `POST /api/v1/core/context/authorize` (`MULTI_USER_SOD` `409 SOD_MAKER_CHECKER_VIOLATION`, `SOLE_TRADER` `selfAttested: true`, `PERSONAL_BOOK`).
+- **Universal Party Master:** `POST /api/v1/core/parties` *(requires `Idempotency-Key`)*, `GET /api/v1/core/parties?book_id=...&role_type=...`.
+- **Evidence Vault:** `POST /api/v1/core/evidence` *(requires `Idempotency-Key`, validates 64-char SHA-256 hex digest)*, `GET /api/v1/core/evidence?book_id=...&doc_category=...`.
+- **Scaled-Integer FX Rates:** `POST /api/v1/core/fx/rates`, `POST /api/v1/core/fx/convert` (exact `BigInt` half-up integer conversion).
+- **Baseline Calibration Confidence:** `POST /api/v1/core/baselines`, `GET /api/v1/core/baselines/open?book_id=...`, `POST /api/v1/core/baselines/:id/verify`.
+- **Tamper-Evident Audit Trail:** `POST /api/v1/core/audit-log`, `GET /api/v1/core/audit-log?book_id=...`, `GET /api/v1/core/audit-log/verify?book_id=...` (verifies SHA-256 `prev_hash` → `row_hash` chain).

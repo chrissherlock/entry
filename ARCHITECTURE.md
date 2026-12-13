@@ -94,10 +94,23 @@ Every **ERP System** is a self-contained group of related modules linked by an i
 * **Tier 2 — Entry.ERP Control Plane (`/erp` & `/erp/settings`, `data/erps/<erp_guid>/erp.db`):** Implemented in `src/models/erp/erp-db.js`. Owns per-ERP global settings (`erp_settings`), ERP Admin grants (`user_erp_grants`), granular per-module grants (`user_module_grants`: `operational_role` + `is_module_admin`), and the ERP governance audit trail (`erp_audit_logs`), with automatic lossless startup migration from legacy `Entry.Books` databases.
 * **Tier 3 — Isolated Modules (`books`, `leases`, `loans`, `stock`, `payroll`):** Each module owns its own isolated SQLite database and communicates across strict versioned `/api/v1/*` boundaries carrying `X-ERP-Id: <erp_guid>`, `X-Module-Guid`, `X-Request-Id`, and `Idempotency-Key`.
 
-## 8. Control Account Enforcement & Subledger Tie-Out (`books.db` v2 / `ADR-0006`)
+## 8. Control Account Enforcement, Posting Rules & Schema Evolution (`books.db` v4 / `ADR-0006`)
 
-To guarantee that General Ledger control balances (e.g., Lease Liability, Right-of-Use Asset, Novated Packaging Pool) stay reconciled with their owning subledger modules:
+To guarantee that General Ledger control balances (e.g., Lease Liability, Right-of-Use Asset, Novated Packaging Pool) stay reconciled with their owning subledger modules while evolving cleanly:
 
-* **Forward-Only Schema v2 (`src/models/ledger/control-accounts.js`, `src/models/ledger/db.js`):** Adds control metadata to `accounts` (`is_control_account`, `owner_module_key`, `owner_module_guid`, `allow_manual_override`) and provenance/override metadata to `journal_entries` (`source_channel`, `source_module_key`, `source_module_guid`, `override_category`, `override_reason`, `override_authorized_by`, `override_authorized_at`), with automatic pre-migration `.pre-v2.bak` backups and SHA-256 `schema_migrations` tracking.
-* **Compatibility Contracts (`src/models/shared/compatibility.js`):** `Entry.Books` declares `dbSchemaVersion: 3`, `books-api: 1.2`, and `ledger-events: 1.1` (adding the **Configurable Posting Rules Engine** in `src/models/accounting/posting-rules.js` & `/api/v1/posting-rules/*` so Tier 3 modules emit pure business intent without hardcoding GL accounts); `Entry.Lease` declares `leases-api: 1.1` and `control-reconciliation: 1.1`.
+* **Forward-Only `books.db` Migrations (`src/models/ledger/db.js`):**
+  * **v2 (`ADR-0006`):** Control account metadata on `accounts` (`is_control_account`, `owner_module_key`, `owner_module_guid`, `allow_manual_override`) and provenance/override metadata on `journal_entries` (`source_channel`, `source_module_key`, `source_module_guid`, `override_category`, `override_reason`, `override_authorized_by`, `override_authorized_at`).
+  * **v3 (`books-api 1.2`):** Configurable Posting Rules Engine (`posting_rules` table, `src/models/accounting/posting-rules.js`, `/api/v1/posting-rules/*`) mapping `(moduleKey, eventType, roleScope, taxTreatment)` to explicit GL accounts without hardcoding account IDs in Tier 3 modules.
+  * **v4 (`#61`):** Transaction-currency provenance columns on `journal_lines` (`tx_currency`, `tx_amount_cents`, `fx_rate`, `fx_rate_date`, `fx_rate_source`, `fx_rounding_cents`) while keeping functional-currency balances authoritative.
+* **Compatibility Contracts (`src/models/shared/compatibility.js`):** `Entry.Books` declares `dbSchemaVersion: 4`, `books-api: 1.2`, and `ledger-events: 1.1`; `Entry.Core` declares `dbSchemaVersion: 1` and `core-api: 1.0`; `Entry.Lease` declares `leases-api: 1.1` and `control-reconciliation: 1.1`. Verified in CI via `npm run check:compatibility`.
 * **Subledger Reconciliation Contract:** Owning modules expose `GET /api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD`, and `Entry.Books` aggregates GL vs. subledger balances and manual override drill-downs via `GET /api/v1/reports/control-account-tie-out?asOf=YYYY-MM-DD` (rendered in the Reports → **Control Account Tie-Out** tab).
+
+## 9. `entry.core` Platform Foundation (`core.db` v1 / `/api/v1/core/*`)
+
+Implemented in `src/models/core/` and exposed at `/api/v1/core/*` (`src/controllers/core.js`), `entry.core` provides five strictly bounded cross-cutting platform domains (with zero subledger business state or accounting rule execution):
+
+* **Domain A — Book Tenancy & SoD Governance (`governance.js`):** `books`, `book_memberships`, `sod_policies`, and `POST /api/v1/core/context/authorize` (`MULTI_USER_SOD`, `SOLE_TRADER`, `PERSONAL_BOOK`).
+* **Domain B — Scoped Idempotency Registry (`idempotency.js`):** `idempotency_records` with canonical SHA-256 request hashing and `422 IDEMPOTENCY_PAYLOAD_MISMATCH` guards.
+* **Domain C — Universal Party Master (`parties.js`):** Multi-role `parties`, `party_roles`, and verified `party_payment_rails` (`POST/GET /api/v1/core/parties`).
+* **Domain D — Evidence Vault, Scaled-Integer FX & Baselines (`reference-data.js`):** SHA-256 `evidence_documents`, BigInt half-up `fx_rates` conversion, and `NEEDS_RESEARCH` → `VERIFIED` `baseline_items`.
+* **Domain E — Tamper-Evident Audit Trail (`audit.js`):** Append-only SQLite-trigger-protected `audit_log_entries` with cryptographic SHA-256 `prev_hash` → `row_hash` chaining (`GET /api/v1/core/audit-log/verify`).

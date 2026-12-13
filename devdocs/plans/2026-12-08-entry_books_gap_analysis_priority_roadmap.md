@@ -1,7 +1,7 @@
 # `Entry.Books` — Audited Architectural & Functional Gap Analysis
 
-> **Context:** `Entry.Books` (`books.db` v2, `books-api 1.1`) serves as the mandatory financial foundation and single system of record for Entry.ERP.
-> **Last Audited Against Codebase:** 2026-12-08 (pruned to reflect only **true remaining gaps**; already-implemented capabilities are summarized in Section 6 for reference).
+> **Context:** `Entry.Books` (`books.db` v4, `books-api 1.2`) serves as the mandatory financial foundation and single system of record for Entry.ERP.
+> **Last Audited Against Codebase:** 2026-12-14 (pruned to reflect only **true remaining gaps**; already-implemented capabilities are summarized in Section 6 for reference).
 
 ---
 
@@ -11,7 +11,6 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
-| **Deterministic Period-Lock / Inactive-Account Rejection & DLQ Recovery** | `CONTROL_ACCOUNT_OWNER_MISMATCH`, `UNMAPPED_EVENT_TYPE`, and `ACCOUNT_INACTIVE` return non-retryable codes, but `assertDateNotLocked` (`423`) lacks a structured `PERIOD_LOCKED` code and there is no UI DLQ recovery queue. | Add deterministic `PERIOD_LOCKED` code with `details.nonRetryable`, tag `closeFiscalYear` entries with `source_channel = 'SYSTEM_CLOSE'`, and add a **Dead-Letter Queue (DLQ) & Posting-Date Override** workflow. | **Do Next** |
 | **Multi-Entity Consolidation** | Catalog Admin isolates multiple ERP systems cleanly, but there is no cross-system rollup. | Intercompany due-to/due-from account linking, elimination rules, and consolidated P&L / Balance Sheet rollups across multiple ERP systems (e.g., trading company + trust + personal books). | **Defer Until Needed** |
 
 ---
@@ -33,8 +32,7 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
-| **True Cash-Basis GST Tax-Point Tracking** | `reportingBasis: 'cash'` is stored in `tax_settings`, but GST return totals still aggregate by journal/invoice date rather than actual cash settlement date on AP/AR. | Track GST tax-point timing against actual cash receipt/payment settlements when `reportingBasis = 'cash'`. | **Do Soon** *(Business Books)* |
-| **Immutable Lodged BAS Snapshots & Prior-Period Adjustments** | Re-running a historical BAS query recalculates live from current ledger lines; a backdated entry into an already-lodged quarter silently changes prior BAS figures. | Persist immutable **lodged BAS snapshots** and surface any subsequent backdated entries in a lodged period as explicit **prior-period BAS adjustments**. | **Do Soon** *(Business Books)* |
+| **Cash-Basis GST & Lodged BAS UI / Controller Wiring** | Core cash-basis GST tax-point allocation engine & immutable SHA-256 lodged BAS snapshot/adjustment engine exist (`src/models/finance/cash-gst-engine.js`, `#57`), but are not yet wired into the Books Tax/BAS UI worksheet. | Wire `cash-gst-engine.js` into `/api/v1/tax/returns` and the **Operations → Tax / BAS** UI for one-click lodgement snapshots and prior-period adjustment display. | **Do Soon** *(Business Books)* |
 
 ---
 
@@ -45,7 +43,7 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
 | **Project & Location Filtering Across Statements** | `GET /api/v1/dimensions/summary` reports by `project` and `location`, and P&L supports `departmentId`, but Balance Sheet & Income Statement do not yet filter or break out columns by `projectId` / `locationId`. | Extend `projectId` and `locationId` query filters (and optional side-by-side dimensional columns) to Balance Sheet and Income Statement endpoints and UI. | **Defer Until Felt** |
-| **Multi-Currency FX Phase 2 (Foreign-Currency Lines & Revaluation)** | Phase 1 currency registry & exchange-rate engine exist, but journal lines remain functional-currency only and automated realized/unrealized FX revaluation postings are not yet implemented. | Transaction vs. functional currency amounts on `journal_lines`, automatic **realized FX gain/loss** on AP/AR settlement, and period-end **unrealized FX revaluation** runs (`fx.revalue`). | **Skip for Now** *(Unless FX is required)* |
+| **Multi-Currency FX Phase 2 (Automated Settlement & Revaluation)** | Phase 1 currency registry/FX engine (`src/models/finance/fx.js`) and `books.db` v4 transaction-currency `journal_lines` (`tx_currency`, `tx_amount_cents`, `fx_rate`, `fx_rate_date`, `fx_rate_source`, `#61`) are implemented; automated realized/unrealized FX postings are deferred. | Automatic **realized FX gain/loss** on AP/AR settlement and period-end **unrealized FX revaluation** runs (`fx.revalue`). | **Skip for Now** *(Unless FX is required)* |
 | **Direct-Method Cash Flow & Multi-Scenario Budgets** | Indirect-method Cash Flow and single-scenario 12-month Budgets are implemented. | Optional Direct-Method Cash Flow view and named budget versions (Original Budget vs. Reforecast). | **Defer Until Felt** |
 
 ---
@@ -54,7 +52,7 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
-| **Retiring Legacy Operational Stubs inside `Entry.Books`** | Legacy `novated_leases` / `stock` routes and tables still coexist inside `Entry.Books` alongside the extracted Tier 3 apps (`Entry.Lease`, `Entry.Stock`, `Entry.Loan`, `Entry.Pay`). | Deprecate and cleanly sever legacy operational endpoints once all users and tests migrate exclusively to Tier 3 apps. | **Do Soon** |
+| **Final Removal of Retired Legacy Operational Tables (`books.db` Stage 4)** | Legacy operational routes (`/inventory`, `/payroll`, `/loan-audits`, `/novated-leases`) emit RFC 8594 `Deprecation`/`Sunset`/`X-Canonical-Module` headers and support `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1` write-freeze (`#64`); final route/table drop awaits Stage 3 parity sign-off. | Complete Stage 3 migration parity checks and drop legacy tables in a future `books.db` migration after the Sunset window. | **Do Soon** |
 | **Tamper-Evident Audit Hash Chaining & Accountant Export Pack** | Structured audit logs exist in `books.db` and `erp.db`, and attachments store SHA-256 checksums, but `audit_logs` rows are not hash-chained and there is no one-click auditor ZIP bundle. | Cryptographic `prev_hash` + `row_hash` chaining on `audit_logs`, plus a one-click **Auditor Export Package** (ZIP containing Trial Balance, GL CSV, CoA, Audit Log, and attachments). | **Defer Until Felt** |
 | **SQLite Batch-Write Contention** | Adequate for single-user / small-team load, but concurrent heavy batch imports (payroll + lease accruals + bank CSV) could contend on SQLite write locks. | Busy-timeout tuning and serialized write-queue / batch-posting endpoints for `books.db` under high concurrency. | **Defer Until Felt** |
 
@@ -65,6 +63,11 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 The following capabilities were previously listed as gaps and are **verified as implemented** in the codebase:
 
 - **Configurable Posting Rules Engine (`books.db` v3, `books-api 1.2`):** `posting_rules` table (`src/models/accounting/posting-rules.js`, `/api/v1/posting-rules/*`, Settings → **Posting Rules** tab) mapping `(moduleKey, eventType, roleScope, taxTreatment)` to Debit/Credit/Tax GL accounts with exact integer-cent tax splits, control-account ownership validation, dry-run preview, and `422 UNMAPPED_EVENT_TYPE` (`nonRetryable: true`).
+- **Deterministic `PERIOD_LOCKED`, `SYSTEM_CLOSE` & Outbox Recovery (`#65`, `ADR-0010`):** `assertDateNotLocked` returns `423 PERIOD_LOCKED` (`nonRetryable: true`), `closeFiscalYear` tags `source_channel = 'SYSTEM_CLOSE'`, and `apps/leasing/outbox-dispatcher.js` implements the 7-state outbox lifecycle (worker leases, `dead_letter`, controlled `replayed`, linked `corrected`, and `/api/v1/outbox/recovery`).
+- **Cash-Basis GST Allocation & Immutable Lodged BAS Engine (`#57`):** `src/models/finance/cash-gst-engine.js` implements ATO Div 29 cash vs. accrual GST attribution (partial payments, multi-invoice allocations, mixed taxable/GST-free lines, refunds, bad debts) and SHA-256 frozen lodged BAS snapshots + post-lodgement adjustments.
+- **Transaction-Currency Aware `journal_lines` (`books.db` v4, `#61`):** Forward-only migration v4 adds `tx_currency`, `tx_amount_cents`, `fx_rate`, `fx_rate_date`, `fx_rate_source`, and `fx_rounding_cents` to `journal_lines`.
+- **Legacy Operational Deprecation & Write-Freeze Guard (`#64`):** `src/middleware/legacy-operational-deprecation.js` emits RFC 8594 `Deprecation`/`Sunset`/`X-Canonical-Module` headers and supports `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1` (`410 LEGACY_OPERATIONAL_WRITE_RETIRED`).
+- **`entry.core` Platform Foundation (`core.db` v1, `/api/v1/core/*`):** Shared Book Tenancy & SoD Governance, Scoped Idempotency, Universal Party Master, SHA-256 Evidence Vault, BigInt FX Conversion, Baseline Calibration, and SHA-256 Hash-Chained Audit Trail (`src/models/core/*`, `src/controllers/core.js`).
 - **Control Account Enforcement & Subledger Tie-Out (`ADR-0006`):** `books.db` v2 migration, `is_control_account` / `owner_module_key` / `owner_module_guid` / `allow_manual_override`, manual posting/ownership/reversal guards, Admin Duty CoA locks, `books:control_account_override` RBAC, dead-lettered `CONTROL_ACCOUNT_OWNER_MISMATCH`, and `GET /api/v1/reports/control-account-tie-out` (`src/models/ledger/control-accounts.js`).
 - **Formal Year-End Close & Soft/Hard Period Locks:** Monthly `open` → `soft_closed` → `closed` fiscal periods with dependency-enforced checklists (`src/models/ledger/periods.js`), `assertDateNotLocked` (`423`, allowing only adjusting/closing entries by authorized roles in `soft_closed`), and automated `closeFiscalYear` sweeping P&L into Retained Earnings (`src/models/ledger/ledger.js`).
 - **Auto-Reversing Accruals & Recurring Templates:** Supported via `auto_reverse` / `reverse_date` on `journal_entries` and `src/models/ledger/recurring.js`.

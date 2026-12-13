@@ -42,6 +42,15 @@ export const MODULE_MANIFESTS = Object.freeze({
     provides: { 'erp-identity': '1.0', 'erp-grants': '1.0' },
     requires: {},
   }),
+  core: Object.freeze({
+    moduleType: 'core',
+    displayName: 'Entry.Core Platform Foundation',
+    moduleVersion: APP_VERSION,
+    dbSchemaVersion: 1,
+    minSupportedDbSchemaVersion: 1,
+    provides: { 'core-api': '1.0' },
+    requires: { 'erp-identity': '^1.0' },
+  }),
   books: Object.freeze({
     moduleType: 'books',
     displayName: 'Entry.Books',
