@@ -34,5 +34,10 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
 - **No duplicated accounting or direct DB writes:** External or satellite applications must submit business intent/events over versioned `/api/v1/*` APIs (`POST /api/v1/accounting/commands` or `POST /api/v1/ledger-events`) with `Idempotency-Key`, `X-Module-Guid`, and correlation IDs and consume committed facts from the transactional outbox—never write directly to Entry's SQLite databases or duplicate Entry's accounting/tax rules.
 - **Control Account Integrity (`ADR-0006`):** Control accounts (`is_control_account = 1`, owned by a module such as `entry.lease`) must never be casually mutated via manual UI/import postings or cross-module API calls. Respect `validateControlAccountLines`, `assertReversalOrigin`, Admin Duty configuration locks, and `books:control_account_override` governance on all ledger mutations.
 
+## 6. Incremental Development, Atomic Commits & Layered Testing Cadence (Strict Rule)
+- **Small, testable units of work → Unit tests:** Break feature and module work into small, single-responsibility commits (e.g., schema/migration, pure calculation/validation helper, repository/service method). Every small commit must include fast, isolated unit tests (`node --test`, `:memory:` SQLite or pure functions) verifying its invariants and edge cases before moving to the next unit.
+- **Larger feature slices → Integration tests:** As small units compose into a working feature slice (e.g., service + HTTP controller + auth/idempotency + persistence), add integration tests exercising the slice end-to-end across routes, permissions, and SQLite.
+- **Full module completion → Cross-module & release-gate tests:** When feature slices assemble into a complete module, add cross-module contract tests (outbox delivery to `Entry.Books`, control-account tie-out, and `npm run test:accounting` / `npm run check:compatibility` / `npm test`).
+
 ## GitHub Issue Workflow
 - Follow `.agent/skills/github-issue-triage/SKILL.md` for all GitHub issue triage, wave scheduling, batched execution, and label cleanup tasks.
