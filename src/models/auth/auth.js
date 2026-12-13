@@ -278,6 +278,7 @@ function mapSystemSettings(row) {
     rejectCommonPasswords: row?.rejectCommonPasswords === undefined ? true : Boolean(row.rejectCommonPasswords),
     loginMaxAttempts: Number(row?.loginMaxAttempts ?? 5),
     loginLockoutMinutes: Number(row?.loginLockoutMinutes ?? 15),
+    disableLoginLockout: Boolean(row?.disableLoginLockout),
     updatedAt: normalizeUtcTimestamp(row?.updatedAt),
   };
 }
@@ -767,6 +768,7 @@ export function createAuth(db) {
       reject_common_passwords AS rejectCommonPasswords,
       login_max_attempts AS loginMaxAttempts,
       login_lockout_minutes AS loginLockoutMinutes,
+      disable_login_lockout AS disableLoginLockout,
       updated_at AS updatedAt
     FROM system_settings
     WHERE id = 1
@@ -1857,6 +1859,10 @@ export function createAuth(db) {
         120,
         'Lockout duration (minutes)'
       ),
+      disableLoginLockout:
+        updates.disableLoginLockout !== undefined
+          ? Boolean(updates.disableLoginLockout)
+          : Boolean(existing.disableLoginLockout),
     };
 
     const changes = {};
@@ -1871,6 +1877,7 @@ export function createAuth(db) {
       'rejectCommonPasswords',
       'loginMaxAttempts',
       'loginLockoutMinutes',
+      'disableLoginLockout',
     ]) {
       if (next[key] !== existing[key]) {
         changes[key] = { from: existing[key], to: next[key] };
@@ -1881,7 +1888,7 @@ export function createAuth(db) {
       UPDATE system_settings
       SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?,
           min_password_length = ?, reject_common_passwords = ?, login_max_attempts = ?, login_lockout_minutes = ?,
-          updated_at = ?
+          disable_login_lockout = ?, updated_at = ?
       WHERE id = 1
     `).run(
       next.country,
@@ -1894,6 +1901,7 @@ export function createAuth(db) {
       next.rejectCommonPasswords ? 1 : 0,
       next.loginMaxAttempts,
       next.loginLockoutMinutes,
+      next.disableLoginLockout ? 1 : 0,
       utcNowIso()
     );
 

@@ -721,10 +721,46 @@ export function createApp(dbOrCatalog, options = {}) {
   const authLockoutDisabled =
     options.disableAuthLockout === true || process.env.ENTRY_DISABLE_AUTH_LOCKOUT === '1';
 
+  function shouldSkipAuthLockout(req) {
+    if (authLockoutDisabled) return true;
+    const body = req.body ?? {};
+    if (body.mode === 'catalog') return false;
+    try {
+      if (isMultiDb) {
+        let targetSys = null;
+        if (body.systemSlug) {
+          targetSys = catalog.getSystemBySlug(body.systemSlug);
+        } else if (body.ledgerId !== undefined && body.ledgerId !== null && body.ledgerId !== '') {
+          targetSys = catalog.getSystemById(body.ledgerId) || catalog.getSystemBySlug(body.ledgerId);
+        } else {
+          targetSys = catalog.listSystems({ includeArchived: false })[0] || null;
+        }
+        if (!targetSys?.isTutorial) return false;
+        if (catalog.getCatalogSettings()?.disableTutorialAccountLockout) {
+          return true;
+        }
+        const ctx = catalog.getSystemContext(targetSys.slug);
+        if (ctx?.auth?.getSystemSettings?.()?.disableLoginLockout) {
+          return true;
+        }
+        return false;
+      }
+      // Single-DB mode: only allow disableLoginLockout on tutorial ledgers
+      const activeLedger = fallbackCtx?.ledger?.resolveLedger?.(body.ledgerId);
+      const isTut = Boolean(activeLedger && /^tutorial:|mazo\s*resells/i.test(activeLedger.name || ''));
+      if (isTut && fallbackCtx?.auth?.getSystemSettings?.()?.disableLoginLockout) {
+        return true;
+      }
+    } catch {
+      // Fail closed: keep lockout active on lookup errors
+    }
+    return false;
+  }
+
   const authLockout = createAuthLockoutMiddleware({
     maxAttempts: options.authLockout?.maxAttempts ?? 5,
     lockoutMs: options.authLockout?.lockoutMs ?? 15 * 60 * 1000,
-    skip: () => authLockoutDisabled,
+    skip: shouldSkipAuthLockout,
   });
 
   app.use('/api/v1/auth', enforceNoStoreAuthHeaders);

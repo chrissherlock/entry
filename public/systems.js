@@ -2115,6 +2115,8 @@ async function loadCatalogDiagnostics(reqId = '') {
     lastCatalogDiagnostics = data;
     const dbgEl = document.getElementById('cat-debug-logging-toggle');
     if (dbgEl) dbgEl.checked = Boolean(data.debugLogging);
+    const tutLockEl = document.getElementById('cat-disable-tutorial-lockout-toggle');
+    if (tutLockEl) tutLockEl.checked = Boolean(data.disableTutorialAccountLockout);
     const errPathEl = document.getElementById('cat-diag-err-path');
     if (errPathEl) errPathEl.textContent = data.logLocations?.errorLog || '~/Library/Logs/entry.err.log';
     const outPathEl = document.getElementById('cat-diag-out-path');
@@ -2171,11 +2173,17 @@ document.getElementById('cat-diag-filter-btn')?.addEventListener('click', () => 
 document.getElementById('cat-debug-save-btn')?.addEventListener('click', async () => {
   try {
     const debugLogging = Boolean(document.getElementById('cat-debug-logging-toggle')?.checked);
+    const disableTutorialAccountLockout = Boolean(
+      document.getElementById('cat-disable-tutorial-lockout-toggle')?.checked
+    );
     await api('/api/v1/catalog/settings', {
       method: 'PATCH',
-      body: JSON.stringify({ debugLogging }),
+      body: JSON.stringify({ debugLogging, disableTutorialAccountLockout }),
     });
-    showFeedback(`Debug logging ${debugLogging ? 'enabled' : 'disabled'}.`, 'ok');
+    showFeedback(
+      `Saved platform settings (debug logging ${debugLogging ? 'enabled' : 'disabled'}, tutorial account locking ${disableTutorialAccountLockout ? 'disabled' : 'enabled'}).`,
+      'ok'
+    );
   } catch (err) {
     showFeedback(err.message, 'err');
   }

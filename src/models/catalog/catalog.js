@@ -541,6 +541,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   if (!catSetCols.has('debug_logging')) {
     catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN debug_logging INTEGER NOT NULL DEFAULT 0 CHECK (debug_logging IN (0, 1))');
   }
+  if (!catSetCols.has('disable_tutorial_account_lockout')) {
+    catalogDb.exec('ALTER TABLE catalog_settings ADD COLUMN disable_tutorial_account_lockout INTEGER NOT NULL DEFAULT 0 CHECK (disable_tutorial_account_lockout IN (0, 1))');
+  }
   const sysColsForModules = new Set(
     catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
   );
@@ -739,13 +742,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const row = catalogDb
       .prepare(
         `SELECT country, timezone, locale, date_format AS dateFormat, time_format AS timeFormat,
-                default_currency AS defaultCurrency, debug_logging AS debugLogging, updated_at AS updatedAt
+                default_currency AS defaultCurrency, debug_logging AS debugLogging,
+                disable_tutorial_account_lockout AS disableTutorialAccountLockout,
+                updated_at AS updatedAt
          FROM catalog_settings WHERE id = 1`
       )
       .get();
     return {
       ...mapCatalogSettings(row),
       debugLogging: Boolean(row?.debugLogging),
+      disableTutorialAccountLockout: Boolean(row?.disableTutorialAccountLockout),
     };
   }
 
@@ -765,11 +771,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           : cur.defaultCurrency,
       debugLogging:
         updates.debugLogging !== undefined ? Boolean(updates.debugLogging) : Boolean(cur.debugLogging),
+      disableTutorialAccountLockout:
+        updates.disableTutorialAccountLockout !== undefined
+          ? Boolean(updates.disableTutorialAccountLockout)
+          : Boolean(cur.disableTutorialAccountLockout),
     };
     catalogDb
       .prepare(
         `UPDATE catalog_settings
-         SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, debug_logging = ?, updated_at = ?
+         SET country = ?, timezone = ?, locale = ?, date_format = ?, time_format = ?, default_currency = ?, debug_logging = ?, disable_tutorial_account_lockout = ?, updated_at = ?
          WHERE id = 1`
       )
       .run(
@@ -780,6 +790,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         next.timeFormat,
         next.defaultCurrency,
         next.debugLogging ? 1 : 0,
+        next.disableTutorialAccountLockout ? 1 : 0,
         utcNowIso()
       );
     recordCatalogAudit(actorUsername, 'catalog.settings_update', '', 'Global Defaults', next);

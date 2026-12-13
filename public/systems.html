@@ -432,11 +432,17 @@
             </div>
 
             <div class="system-access-box" style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-              <label class="toggle-inline" style="gap: 10px;">
-                <input type="checkbox" id="cat-debug-logging-toggle" />
-                <span><strong>Enable Debug / Verbose Server Logging</strong> <span class="muted">(persisted in catalog settings)</span></span>
-              </label>
-              <button type="button" id="cat-debug-save-btn" class="btn btn-primary btn-sm">Save Debug Setting</button>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <label class="toggle-inline" style="gap: 10px;">
+                  <input type="checkbox" id="cat-debug-logging-toggle" />
+                  <span><strong>Enable Debug / Verbose Server Logging</strong> <span class="muted">(persisted in catalog settings)</span></span>
+                </label>
+                <label class="toggle-inline" style="gap: 10px;">
+                  <input type="checkbox" id="cat-disable-tutorial-lockout-toggle" />
+                  <span><strong>Disable Account Locking for Tutorials</strong> <span class="muted">(prevents failed-login lockouts on tutorial systems; production systems remain protected)</span></span>
+                </label>
+              </div>
+              <button type="button" id="cat-debug-save-btn" class="btn btn-primary btn-sm">Save Platform Settings</button>
             </div>
 
             <div id="cat-diag-modules-grid" class="summary-grid" style="margin-bottom: 14px;"></div>

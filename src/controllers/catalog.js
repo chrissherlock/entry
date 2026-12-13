@@ -106,6 +106,7 @@ export function createCatalogRouter(deps) {
     res.json({
       service: 'Entry.ERP Catalog',
       debugLogging: Boolean(settings.debugLogging),
+      disableTutorialAccountLockout: Boolean(settings.disableTutorialAccountLockout),
       logLocations: {
         errorLog: '~/Library/Logs/entry.err.log',
         outputLog: '~/Library/Logs/entry.out.log',

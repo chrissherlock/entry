@@ -1244,6 +1244,7 @@ function ensureAuthTables(db, options = {}) {
       reject_common_passwords INTEGER NOT NULL DEFAULT 1,
       login_max_attempts INTEGER NOT NULL DEFAULT 5,
       login_lockout_minutes INTEGER NOT NULL DEFAULT 15,
+      disable_login_lockout INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -1486,6 +1487,9 @@ function ensureAuthTables(db, options = {}) {
   }
   if (!sysSettingsColNames.has('login_lockout_minutes')) {
     db.exec('ALTER TABLE system_settings ADD COLUMN login_lockout_minutes INTEGER NOT NULL DEFAULT 15;');
+  }
+  if (!sysSettingsColNames.has('disable_login_lockout')) {
+    db.exec('ALTER TABLE system_settings ADD COLUMN disable_login_lockout INTEGER NOT NULL DEFAULT 0;');
   }
 
   // Migrate legacy 2-role CHECK constraint on users.role to full RBAC roles foreign key

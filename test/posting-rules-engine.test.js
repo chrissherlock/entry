@@ -231,7 +231,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       headers: ownerHeaders,
     });
     assert.equal(jeListRes.status, 200);
-    const postedJe = jeListRes.data.entries.find((e) => e.id === postEventRes.data.journalEntryId);
+    const postedJe = jeListRes.data.journalEntries.find((e) => e.id === postEventRes.data.journalEntryId);
     assert.ok(postedJe);
     assert.equal(postedJe.description, 'Monthly loan interest accrual (HL-001)');
     assert.equal(postedJe.lines.find((l) => l.accountId === interestExpAcc.id).debitCents, 145000);

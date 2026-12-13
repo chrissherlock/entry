@@ -131,6 +131,7 @@ const els = {
   secRejectCommonPw: document.getElementById('sec-reject-common-pw'),
   secLockoutAttempts: document.getElementById('sec-lockout-attempts'),
   secLockoutMinutes: document.getElementById('sec-lockout-minutes'),
+  secDisableLoginLockout: document.getElementById('sec-disable-login-lockout'),
   saveSecurityBtn: document.getElementById('save-security-btn'),
   // My Settings (All Users)
   myProfileForm: document.getElementById('my-profile-form'),
@@ -1078,6 +1079,7 @@ function summarizeAuditDetails(action, details = {}) {
     rejectCommonPasswords: 'block common passwords',
     loginMaxAttempts: 'login lockout attempts',
     loginLockoutMinutes: 'lockout duration (min)',
+    disableLoginLockout: 'disable tutorial account locking',
   };
 
   if (details.useSystemRegional) {
@@ -1523,6 +1525,7 @@ function populateSecurityHardeningForm(settings) {
   if (els.secRejectCommonPw) els.secRejectCommonPw.checked = settings.rejectCommonPasswords !== false;
   if (els.secLockoutAttempts) els.secLockoutAttempts.value = String(settings.loginMaxAttempts ?? 5);
   if (els.secLockoutMinutes) els.secLockoutMinutes.value = String(settings.loginLockoutMinutes ?? 15);
+  if (els.secDisableLoginLockout) els.secDisableLoginLockout.checked = Boolean(settings.disableLoginLockout);
 }
 
 els.secForm?.addEventListener('submit', async (e) => {
@@ -1533,6 +1536,7 @@ els.secForm?.addEventListener('submit', async (e) => {
     rejectCommonPasswords: Boolean(els.secRejectCommonPw.checked),
     loginMaxAttempts: Number(els.secLockoutAttempts.value),
     loginLockoutMinutes: Number(els.secLockoutMinutes.value),
+    disableLoginLockout: Boolean(els.secDisableLoginLockout?.checked),
   };
   els.saveSecurityBtn.disabled = true;
   els.saveSecurityBtn.textContent = 'Saving...';
