@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DOMAIN_OWNERSHIP_MATRIX,
+  DomainOwnershipError,
+  assertDomainWriteAuthority,
+  canModuleReadDomain,
+} from '../src/models/shared/domain-ownership.js';
+import { CANONICAL_MODULE_REGISTRY } from '../src/models/shared/module-registry.js';
+
+test('#56: Every domain in DOMAIN_OWNERSHIP_MATRIX has exactly one canonical authoritative owner', () => {
+  const entries = Object.values(DOMAIN_OWNERSHIP_MATRIX);
+  assert.equal(entries.length, 8);
+  for (const e of entries) {
+    assert.ok(
+      CANONICAL_MODULE_REGISTRY[e.authoritativeOwner],
+      `Domain ${e.domain} owner ${e.authoritativeOwner} must be in CANONICAL_MODULE_REGISTRY`
+    );
+    assert.equal(e.correctionAuthority, e.authoritativeOwner);
+    assert.ok(e.authoritativeWrites.length > 0);
+  }
+});
+
+test('#56: Treasury vs Books bank reconciliation and Loan bank-statement boundaries prevent duplicate writes', () => {
+  // Treasury owns bank statements & transaction identity; Books and Loan are read-only consumers
+  assert.equal(assertDomainWriteAuthority('bank_statements_and_feeds', 'entry.treasury').authoritativeOwner, 'entry.treasury');
+  assert.equal(canModuleReadDomain('bank_statements_and_feeds', 'entry.books'), true);
+  assert.equal(canModuleReadDomain('bank_statements_and_feeds', 'entry.loan'), true);
+
+  assert.throws(
+    () => assertDomainWriteAuthority('bank_statements_and_feeds', 'entry.loan'),
+    (err) => err instanceof DomainOwnershipError && err.code === 'DOMAIN_OWNERSHIP_VIOLATION'
+  );
+  assert.throws(
+    () => assertDomainWriteAuthority('bank_statements_and_feeds', 'entry.books'),
+    (err) => err instanceof DomainOwnershipError && err.code === 'DOMAIN_OWNERSHIP_VIOLATION'
+  );
+
+  // Books owns GL reconciliation outcomes; Treasury cannot write GL reconciliation
+  assert.equal(assertDomainWriteAuthority('gl_bank_reconciliation', 'entry.books').authoritativeOwner, 'entry.books');
+  assert.throws(
+    () => assertDomainWriteAuthority('gl_bank_reconciliation', 'entry.treasury'),
+    (err) => err instanceof DomainOwnershipError && err.code === 'DOMAIN_OWNERSHIP_VIOLATION'
+  );
+});
+
+test('#56: Assets vs Books depreciation and Lease/Payroll/Tax novated boundaries enforce single write authority', () => {
+  // Assets owns schedules; Books owns posted depreciation journals
+  assert.equal(assertDomainWriteAuthority('fixed_asset_register_and_schedules', 'entry.assets').authoritativeOwner, 'entry.assets');
+  assert.throws(() => assertDomainWriteAuthority('fixed_asset_register_and_schedules', 'entry.books'));
+  assert.equal(assertDomainWriteAuthority('depreciation_journals_and_statutory_ledger', 'entry.books').authoritativeOwner, 'entry.books');
+  assert.throws(() => assertDomainWriteAuthority('depreciation_journals_and_statutory_ledger', 'entry.assets'));
+
+  // Novated Lease -> Payroll -> Tax non-overlapping ownership (also resolves legacy aliases!)
+  assert.equal(assertDomainWriteAuthority('novated_deduction_schedules', 'erp.leasing').authoritativeOwner, 'entry.lease');
+  assert.throws(() => assertDomainWriteAuthority('novated_deduction_schedules', 'entry.pay'));
+  assert.equal(assertDomainWriteAuthority('payroll_deduction_execution', 'erp.payroll').authoritativeOwner, 'entry.pay');
+  assert.throws(() => assertDomainWriteAuthority('payroll_deduction_execution', 'entry.lease'));
+  assert.equal(assertDomainWriteAuthority('fbt_and_statutory_tax_reporting', 'entry.tax').authoritativeOwner, 'entry.tax');
+  assert.throws(() => assertDomainWriteAuthority('fbt_and_statutory_tax_reporting', 'entry.lease'));
+});
