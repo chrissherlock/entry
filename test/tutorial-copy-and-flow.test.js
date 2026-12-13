@@ -92,3 +92,22 @@ test('#36: Step 0.5 uses ERP System sign-in copy, ERP Username or Email, Operato
   assert.match(step05Match[0], /Open Entry\.Books/);
   assert.match(step05Match[0], /data-erp-app/);
 });
+
+test('#38: Step 1.1 does not auto-reload iframe to Transactions tab and all Journal steps use Journal (not General Journal)', () => {
+  const mazo = fs.readFileSync(mazoPath, 'utf8');
+  assert.doesNotMatch(mazo, /General Journal/i, 'mazo-resells-y1.tutorial should use Journal, not General Journal');
+  assert.match(mazo, /Open the \*\*Transactions\*\* tab and select \*\*Journal\*\* mode/);
+
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  assert.doesNotMatch(shell, /General Journal/i, 'tutorial-shell.js should use Journal, not General Journal');
+
+  const phaseHandlers = [...shell.matchAll(/const phaseBtn = e\.target\.closest\('\[data-tut-phase\]'\);[\s\S]*?return;/g)];
+  assert.ok(phaseHandlers.length >= 1, 'data-tut-phase handler should exist');
+  for (const h of phaseHandlers) {
+    assert.match(
+      h[0],
+      /if \(framePath !== '\/'\)/,
+      'Switching to Month 1 should not reload / when the iframe is already on /'
+    );
+  }
+});

@@ -1450,7 +1450,7 @@ function getTutorialOperatorUser() {
           : `
         <div class="tut-manual-box">
           <p style="margin: 0 0 8px 0; font-size: 13px;">
-            Fill in the <strong>${activeStep.lines.length} Debit/Credit lines</strong> in Entry's General Journal form on the right, then click <strong>Post Journal Entry</strong> (or Validate below)!
+            Fill in the <strong>${activeStep.lines.length} Debit/Credit lines</strong> in Entry's Journal form on the right, then click <strong>Post Journal Entry</strong> (or Validate below)!
           </p>
           ${hintsHtml}
           ${validationHtml}
@@ -1483,7 +1483,7 @@ function getTutorialOperatorUser() {
       ]
     : actionMode === 'manual'
       ? [
-          { text: 'Open the **Transactions** tab and switch to **General Journal** mode on the right.', target: '[data-mode="custom"]' },
+          { text: 'Open the **Transactions** tab and switch to **Journal** mode on the right.', targets: ['[data-tab="transactions"]', '[data-tx-mode="custom"]'] },
           { text: `Enter the **${activeStep.lines.length} balanced Debit/Credit lines** and click **Post Journal Entry** (or click **Validate & Post Entry** below).`, target: '#custom-form button[type="submit"]' },
           { text: 'Verify the balances updated, then advance to the next step!', target: '' },
         ]
@@ -2507,12 +2507,17 @@ els.stageCard?.addEventListener('click', async (e) => {
       const s = getActiveSetupStep();
       if (s?.targetUrl) navigateFrame(s.targetUrl);
     } else if (viewingPhase !== 'background' && tutorial?.ledgerId) {
-      navigateFrame('/');
-      els.appFrame.addEventListener(
-        'load',
-        () => postToFrame('TUTORIAL_RELOAD_STATE', { ledgerId: tutorial.ledgerId }),
-        { once: true }
-      );
+      const framePath = els.appFrame?.contentWindow?.location?.pathname || '/';
+      if (framePath !== '/') {
+        navigateFrame('/');
+        els.appFrame.addEventListener(
+          'load',
+          () => postToFrame('TUTORIAL_RELOAD_STATE', { ledgerId: tutorial.ledgerId }),
+          { once: true }
+        );
+      } else {
+        postToFrame('TUTORIAL_RELOAD_STATE', { ledgerId: tutorial.ledgerId });
+      }
     }
     renderAll();
     return;
