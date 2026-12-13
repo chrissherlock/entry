@@ -111,3 +111,33 @@ test('#38: Step 1.1 does not auto-reload iframe to Transactions tab and all Jour
     );
   }
 });
+
+test('#40: All Mazo Resells Journal steps provide explicit line-by-line Debit/Credit amounts and + Add Line for 3+ rows', () => {
+  const mazo = fs.readFileSync(mazoPath, 'utf8');
+  assert.doesNotMatch(
+    mazo,
+    /Record the \d+ balanced lines/,
+    'No compressed "Record the N balanced lines" instructions should remain'
+  );
+
+  // Verify Step 1.3 (3-line GST equipment purchase) has exact line-by-line instructions + Add Line
+  const step13 = mazo.match(/STEP 1\.3[\s\S]*?(?=\n\s*STEP 1\.4)/);
+  assert.ok(step13, 'STEP 1.3 should exist');
+  assert.match(step13[0], /\*\*Line 1:\*\* Select `1500 Store & Studio Equipment` and enter `2000\.00` in \*\*Debit \(\$\)\*\*/);
+  assert.match(step13[0], /\*\*Line 2:\*\* Select `2210 GST Paid \(Clearing\) \[Contra\]` and enter `200\.00` in \*\*Debit \(\$\)\*\*/);
+  assert.match(step13[0], /\+ Add Line.*#add-custom-line/);
+  assert.match(step13[0], /\*\*Line 3:\*\* Select `1000 Cash at Bank` and enter `2200\.00` in \*\*Credit \(\$\)\*\*/);
+
+  // Verify every 3+ line STEP includes + Add Line targeting #add-custom-line
+  const stepBlocks = mazo.split(/\n(?=\s*STEP\s+)/).slice(1);
+  let multiLineCount = 0;
+  for (const blk of stepBlocks) {
+    const dcLines = blk.match(/^\s+(?:DR|CR)\s+\d+/gm) || [];
+    if (dcLines.length >= 3) {
+      multiLineCount += 1;
+      assert.match(blk, /\+ Add Line/, `Multi-line step must mention + Add Line:\n${blk.slice(0, 120)}`);
+      assert.match(blk, /#add-custom-line/, `Multi-line step must target #add-custom-line:\n${blk.slice(0, 120)}`);
+    }
+  }
+  assert.ok(multiLineCount >= 20, `Expected >=20 multi-line journal steps, found ${multiLineCount}`);
+});

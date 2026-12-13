@@ -1476,17 +1476,57 @@ function getTutorialOperatorUser() {
     }))
   );
 
+  const buildDefaultJournalSubSteps = (step) => {
+    const sub = [
+      {
+        text: `Open the **Transactions** tab and select **Journal** mode on the right for **${step.title}** (${step.entryDate || ''}).`,
+        targets: ['[data-tab="transactions"]', '[data-tx-mode="custom"]'],
+      },
+    ];
+    const stepLines = step.lines || [];
+    let totalDr = 0;
+    let totalCr = 0;
+    stepLines.forEach((line, idx) => {
+      const lineNum = idx + 1;
+      const isDr = Number(line.debitCents || 0) > 0;
+      const amtCents = isDr ? Number(line.debitCents || 0) : Number(line.creditCents || 0);
+      if (isDr) totalDr += amtCents;
+      else totalCr += amtCents;
+      const acct = ledgerAccounts.find((a) => String(a.code) === String(line.accountCode));
+      const acctLabel = acct
+        ? `${acct.code} ${acct.name}${acct.isContra ? ' [Contra]' : ''}`
+        : `${line.accountCode}${line.accountName ? ` ${line.accountName}` : ''}`;
+      if (lineNum === 3) {
+        const extra = stepLines.length - 2;
+        sub.push({
+          text:
+            extra === 1
+              ? 'Click **+ Add Line** at the bottom of the journal table to create a 3rd row.'
+              : `Click **+ Add Line** at the bottom of the journal table **${extra} times** so the table has **${stepLines.length} rows**.`,
+          target: '#add-custom-line',
+        });
+      }
+      sub.push({
+        text: `**Line ${lineNum}:** Select \`${acctLabel}\` and enter \`${(amtCents / 100).toFixed(2)}\` in **${isDr ? 'Debit ($)' : 'Credit ($)'}**.`,
+        target: '#custom-lines-tbody',
+      });
+    });
+    const fmtTotal = (c) =>
+      `$${(c / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    sub.push({
+      text: `Verify that total **Debits (${fmtTotal(totalDr)}) = Credits (${fmtTotal(totalCr)})**, then click **Post Journal Entry** (or click **Auto-Post Step ${step.id} →** below).`,
+      target: '#custom-tx-form button[type="submit"]',
+    });
+    return sub;
+  };
+
   const defaultMonthSubSteps = activeStep.isYearEndClose
     ? [
         { text: 'Open the **Operations** tab on the right to review Fiscal Periods.', target: '[data-tab="operations"]' },
         { text: 'Click **Run Year-End Close →** below to close Year 1 and unlock the Scorecard.', target: '' },
       ]
     : actionMode === 'manual'
-      ? [
-          { text: 'Open the **Transactions** tab and switch to **Journal** mode on the right.', targets: ['[data-tab="transactions"]', '[data-tx-mode="custom"]'] },
-          { text: `Enter the **${activeStep.lines.length} balanced Debit/Credit lines** and click **Post Journal Entry** (or click **Validate & Post Entry** below).`, target: '#custom-form button[type="submit"]' },
-          { text: 'Verify the balances updated, then advance to the next step!', target: '' },
-        ]
+      ? buildDefaultJournalSubSteps(activeStep)
       : [
           { text: 'Review the Debit/Credit journal lines below in the **Transactions** view on the right.', target: '[data-tab="transactions"]' },
           { text: `Click **Auto-Post Step ${activeStep.id} →** (or **Next Step →**) to post this entry and move to the next step.`, target: '' },
