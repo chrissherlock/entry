@@ -72,7 +72,7 @@ SETUP 0.1 "Sign In as Catalog Administrator"
   requires_admin: false
   action: "Continue"
   story: "Welcome to **Mazo Resells (Year 1)**! Because Entry isolates every business in its own SQLite database, we first sign in as the **Catalog Administrator** on the right pane to create a dedicated `tutorial-mazo-resells.db` system for Matthew."
-  concept: "The Catalog Administrator (`catalog.db`) creates, backs up, archives, and deletes isolated bookkeeping databases without touching your real business books."
+  concept: "The Catalog Administrator (`catalog.db`) creates, backs up, archives, and deletes isolated **ERP systems** (each built on **Entry.Books**) without touching your live business books."
   instruction: "In the right pane, click the **Catalog Admin** tab at the top of the sign-in card." -> "#auth-mode-catalog-btn"
   instruction: "Enter your **Catalog Administrator** username (e.g. `admin`) and password, then click **Sign In to Catalog Admin**." -> "#auth-username" -> "#auth-password" -> "#auth-submit-btn"
   instruction: "This left pane will immediately advance to Step 0.2 and open the New System Wizard for **Mazo Resells**!" -> none
@@ -84,7 +84,7 @@ SETUP 0.2 "Create the \"Mazo Resells\" DB, Master System Admin & AU Defaults"
   action: "Auto-Configure Australia Defaults"
   spotlight: "#save-system-btn"
   story: "As Catalog Admin, create a dedicated database for **Mazo Resells** (`AUD` · `Accrual` · FY `1 Jul 2026 – 30 Jun 2027`) and configure its **Master System Administrator (Admin Duties)** with its own Admin Duty password — then configure Australian regional defaults (`AU`, `AUD`, `en-AU`, `Australia/Sydney`)."
-  concept: "Each bookkeeping system database has its own independent users and **Dual-Duty** credentials — creating a new system with a Master System Administrator *never* changes your Catalog Admin password, and keeps IT administration cleanly separated from operational bookkeeping."
+  concept: "Each **ERP system** has its own independent users, governance database (`erp.db`), and **Dual-Duty** credentials — built on **Entry.Books** as the foundational financial module that all other ERP modules rely on. Creating a new ERP system with a Master System Administrator *never* changes your Catalog Admin password, and keeps platform IT administration cleanly separated from everyday ERP operations and accounting."
   instruction: "In **Settings → System** on the right, choose Country: `Australia (AU)` (which auto-fills `Australia/Sydney`, `en-AU`, `DD/MM/YYYY`, and `AUD`)." -> "#sys-country"
   instruction: "Click **Save System Settings** on the right." -> "#save-system-btn"
   instruction: "Click **Check My Work** (or **Auto-Configure Australia Defaults**) below to advance to Step 0.3!" -> none

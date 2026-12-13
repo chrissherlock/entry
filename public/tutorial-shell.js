@@ -1040,7 +1040,7 @@ function renderSetupStage() {
         </div>
       </div>
       <p style="margin: 0 0 12px 0; font-size: 13.5px;">
-        Australian settings, the <strong>Mazo Resells</strong> bookkeeping system, all 44 Australian accounts, and Matthew's <strong>Business Owner</strong> user account are all configured. Time to start Month 1!
+        Australian settings, the <strong>Mazo Resells</strong> ERP system (<strong>Entry.Books</strong>), all 44 Australian accounts, and Matthew's <strong>Business Owner</strong> user account are all configured. Time to start Month 1!
       </p>
       <div class="actions">
         <button type="button" class="btn btn-primary" data-tut-phase="1">
@@ -1877,7 +1877,7 @@ async function refreshAuthAndTutorial() {
           <div class="tut-story-box" style="margin-bottom: 12px;">
             <div class="tut-box-label">Walk Through the New System Wizard</div>
             <p style="margin: 0;">
-              You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Use the <strong>New Bookkeeping System Wizard</strong> in the right pane to create a brand-new, isolated tutorial database for <strong>${escapeHtml(spec.businessName)}</strong>:
+              You are signed in as <strong>Catalog Administrator</strong> (<code>${escapeHtml(me.user.username)}</code>). Use the <strong>New ERP System Wizard</strong> in the right pane to create a brand-new, isolated tutorial ERP system for <strong>${escapeHtml(spec.businessName)}</strong>:
             </p>
           </div>
           ${renderInteractiveSubSteps('catalog-0.2', [
@@ -2559,7 +2559,7 @@ els.replayBtn?.addEventListener('click', async () => {
 async function handleFactoryResetTutorialDb() {
   if (
     !window.confirm(
-      'Factory-reset the tutorial system to its initial state? This permanently deletes the tutorial database (Tutorial: Mazo Resells) and takes you back to Step 0.1. Your real bookkeeping systems will NOT be touched.'
+      'Factory-reset the tutorial system to its initial state? This permanently deletes the tutorial database (Tutorial: Mazo Resells) and takes you back to Step 0.1. Your real ERP systems will NOT be touched.'
     )
   ) {
     return;
