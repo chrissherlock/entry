@@ -39,6 +39,10 @@ body {
 }
 
 .topbar {
+  container-type: inline-size;
+  container-name: topbar;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding: 16px 0;
@@ -100,32 +104,79 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  max-width: 100%;
 }
 
 .topbar-controls {
   display: flex;
   align-items: flex-start;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-left: auto;
   gap: 6px;
   min-width: 0;
-  flex-shrink: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
 }
 
 .topbar-controls button,
 .topbar-controls .btn {
   padding: 0 10px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1220px) {
   .topbar-inner,
   .topbar-controls,
   .user-menu {
     flex-wrap: wrap;
+  }
+  .user-profile-link .tz-pill {
+    display: none;
+  }
+  .user-name {
+    max-width: 115px;
+  }
+}
+
+@container topbar (max-width: 1220px) {
+  .topbar-inner,
+  .topbar-controls,
+  .user-menu {
+    flex-wrap: wrap;
+  }
+  .user-profile-link .tz-pill {
+    display: none;
+  }
+  .user-name {
+    max-width: 115px;
+  }
+}
+
+@media (max-width: 820px) {
+  .topbar-controls {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+  .user-menu {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@container topbar (max-width: 820px) {
+  .topbar-controls {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+  .user-menu {
+    width: 100%;
+    justify-content: flex-start;
   }
 }
 
@@ -896,9 +947,10 @@ select:disabled {
 .user-menu {
   display: inline-flex;
   align-items: flex-start;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+  max-width: 100%;
 }
 
 .topbar-controls .btn,
