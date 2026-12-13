@@ -23,6 +23,27 @@ export class ModuleIdentityError extends Error {
 export const EXTERNAL_MODULE_ID_PATTERN = /^(?:int|ext):[a-z][a-z0-9_-]{1,47}$/;
 
 export const CANONICAL_MODULE_REGISTRY = Object.freeze({
+  'entry.core': Object.freeze({
+    id: 'entry.core',
+    displayName: 'Entry.Core',
+    packageName: 'src/models/core',
+    moduleType: 'core',
+    apiNamespace: '/api/v1/core',
+    eventNamespace: 'core',
+    controlAccountOwnerKey: 'entry.core',
+    owner: 'first-party',
+    lifecycleStatus: 'core',
+    capabilities: Object.freeze([
+      'governance.sod',
+      'idempotency.registry',
+      'party.master',
+      'evidence.vault',
+      'fx.rates',
+      'baseline.calibration',
+      'audit.hash_chain',
+    ]),
+    legacyAliases: Object.freeze(['entry.core', 'erp.core', 'Entry.Core', 'core']),
+  }),
   'entry.books': Object.freeze({
     id: 'entry.books',
     displayName: 'Entry.Books',
