@@ -179,3 +179,18 @@ test('#37: Step 0.5 auto-provisioning visually steps through all requiredAccount
   const a11y = fs.readFileSync(path.join(rootDir, 'public', 'a11y.js'), 'utf8');
   assert.match(a11y, /const fast = Boolean\(options\?\.fast\)/);
 });
+
+test('#41: Tutorial month step layout renders 3 distinct boxes (Business Story, Step Explanation, Accounting Concept) with narrative stories', () => {
+  const shell = fs.readFileSync(shellPath, 'utf8');
+  assert.match(shell, /class="tut-story-box"/);
+  assert.match(shell, /class="tut-step-explain-box"/);
+  assert.match(shell, /What's Happening in Step/);
+  assert.match(shell, /class="tut-concept-box"/);
+
+  const mazo = fs.readFileSync(mazoPath, 'utf8');
+  // Month 3 story should read as engaging narrative rather than a parenthetical journal-figure list
+  const m3 = mazo.match(/MONTH 3[\s\S]*?(?=\n\s*STEP 3\.1)/);
+  assert.ok(m3, 'MONTH 3 block should exist');
+  assert.doesNotMatch(m3[0], /\$3,000 AUD goods \+ \$300/);
+  assert.match(m3[0], /Japanese streetwear tees/);
+});

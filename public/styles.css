@@ -3435,6 +3435,22 @@ tr.tutorial-highlight td {
   border-color: rgba(59, 130, 246, 0.45);
 }
 
+.tut-step-explain-box {
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #a7f3d0;
+  border-left: 4px solid #059669;
+  background: #ecfdf5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+:root[data-theme="dark"] .tut-step-explain-box {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  border-left-color: #34d399;
+}
+
 :root[data-theme="dark"] .tut-stepper-item.done {
   color: #a7f3d0;
 }

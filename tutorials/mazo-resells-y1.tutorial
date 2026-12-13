@@ -140,7 +140,7 @@ SETUP 0.5 "Launch Entry.Books & Set Up Matthew's Australian Chart of Accounts (4
   auto provision_accounts
 
 MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
-  story: "Matthew registers Mazo Resells (ABN + GST), opens a business bank account, invests $10,000 of personal savings, and secures an $8,000 startup loan from his parents. He buys a DSLR camera, lighting rig, and UV counterfeit-detection lights ($2,200 inc. GST), prepays a 12-month Shopify plan ($660 inc. GST), and buys his first bulk lot of sneakers and hoodies on 30-day credit ($6,600 inc. GST)."
+  story: "It's Day 1 of Mazo Resells! Matthew clears space in his bedroom, registers his ABN and GST, opens a dedicated business bank account, and brings together seed capital from his own savings and a supportive family loan. With photography gear, UV authentication lights, a fresh Shopify storefront, and his first wholesale sneaker shipment arriving on 30-day supplier terms, Mazo Resells is officially open for business."
 
   STEP 1.1 "Owner's Capital Injection" on 2026-07-01
     description: "Owner's Capital Injection — Matthew invests personal savings"
@@ -202,7 +202,7 @@ MONTH 1 "Bedroom Setup & Initial Sourcing (Solo Operator)" (Jul 2026) quarter=1
     CR 2000 6600.00
 
 MONTH 2 "The First Drop, Shipping Supplies & Early Payment Discount" (Aug 2026) quarter=1
-  story: "Matthew buys shipping boxes, bubble wrap, and tamper-evident tags ($330 inc. GST). His first online drop sells 12 pairs of sneakers and 6 hoodies for $5,500 gross (inc. $500 GST); Stripe deducts a 2% gateway fee ($110 inc. $10 GST) and deposits $5,390. Those items cost $2,900 from inventory. Matthew pays his wholesaler early and earns a $150 prompt-payment discount."
+  story: "Launch month! Matthew stocks up on sturdy shipping boxes and tamper-evident tags, hits publish on his very first online sneaker and hoodie drop, and watches orders roll in through Stripe. After packing every parcel and tracking the true cost of the stock that left his shelves, he settles his wholesaler's invoice ahead of schedule and earns a welcome early-payment discount."
 
   STEP 2.1 "Packaging & Shipping Consumables" on 2026-08-02
     description: "Shipping boxes, bubble wrap, and tamper-evident tags (inc. GST)"
@@ -258,7 +258,7 @@ MONTH 2 "The First Drop, Shipping Supplies & Early Payment Discount" (Aug 2026) 
     CR 4200 150.00
 
 MONTH 3 "Importing Grail Pieces & First Quarter Adjustments" (Sep 2026) quarter=1
-  story: "Matthew imports rare Japanese streetwear tees ($3,000 AUD goods + $300 international DHL freight = $3,300 capitalized Landed Cost, plus $330 Australian Import GST). At quarter-end, he records 3 months of equipment depreciation ($125), amortizes 3 months of Shopify ($150), makes his quarterly loan repayment ($600 principal + $100 interest), and lodges his Q1 BAS for a $400 GST refund."
+  story: "With momentum building, Matthew sources a coveted batch of rare Japanese streetwear tees shipped in via international DHL air freight. As his first quarter wraps up, he shifts gears from hustling stock to closing Q1 cleanly—accounting for wear on his studio gear, recognizing his first quarter of Shopify usage, paying down his family startup loan, and lodging his very first BAS with the ATO."
 
   STEP 3.1 "International Import (Landed Cost + Import GST)" on 2026-09-08
     description: "Japanese streetwear tees ($3,000) + DHL freight ($300) + Import GST"
@@ -320,7 +320,7 @@ MONTH 3 "Importing Grail Pieces & First Quarter Adjustments" (Sep 2026) quarter=
     CR 2210 900.00
 
 MONTH 4 "Hiccup #1 — Counterfeit Trap & Box Damage" (Oct 2026) quarter=2
-  story: "Matthew buys rare sneakers off a private seller for $800 cash (no GST) only to discover under UV light that they are worthless fakes—requiring a total write-off. Days later, a garage leak damages three Nike boxes, reducing their resale value by $250 (written down under Lower of Cost or Net Realizable Value)."
+  story: "Every real reseller hits bumps in the road—and October brings two in the same week. First, a private cash deal turns sour when Matthew's UV light exposes a pair of high-grade counterfeits that can never be sold. Days later, a leaky garage roof soaks three Nike collector boxes, forcing Matthew to face the real-world impact of inventory loss and damaged packaging."
 
   STEP 4.1 "Buying Inventory from Private Seller" on 2026-10-05
     description: "Cash purchase of rare sneakers from private seller (no GST)"
@@ -353,7 +353,7 @@ MONTH 4 "Hiccup #1 — Counterfeit Trap & Box Damage" (Oct 2026) quarter=2
     CR 1200 250.00
 
 MONTH 5 "Paid Advertising, Viral Drop & Owner’s Drawings" (Nov 2026) quarter=2
-  story: "Matthew spends $1,100 (inc. $100 GST) on Instagram and TikTok ads. A reel goes viral, driving $9,900 gross sales (inc. $900 GST), $198 (inc. $18 GST) in Stripe fees, and $4,600 in COGS. Matthew transfers $1,500 to his personal bank account as Owner’s Drawings (reducing Equity, not Profit)."
+  story: "Matthew bounces back with a bold push on Instagram and TikTok. One behind-the-scenes sneaker authentication reel explodes overnight, driving his biggest online drop yet and clearing out shelves fast. With healthy cash finally sitting in the business bank account, Matthew takes his very first personal draw to reward himself—learning how to keep personal spending cleanly separated from business profit."
 
   STEP 5.1 "Instagram & TikTok Paid Ads" on 2026-11-04
     description: "Paid social media ad campaign (inc. GST)"
@@ -406,7 +406,7 @@ MONTH 5 "Paid Advertising, Viral Drop & Owner’s Drawings" (Nov 2026) quarter=2
     CR 1000 1500.00
 
 MONTH 6 "Sneaker Convention Booth & Consignment Sales" (Dec 2026) quarter=2
-  story: "Matthew rents a booth at Sneakerland ($550 inc. $50 GST) and withdraws a $500 cash float. At the event, he sells a collector's Off-White Jordans on 20% consignment for $3,300 (keeping $600 commission + $60 GST, and recording $2,640 as Consignor Payable liability). He pays out the consignor and re-banks his $500 float."
+  story: "Sneakerland comes to town! Matthew books a convention booth, grabs a cash float for in-person buyers, and spends an electric weekend meeting collectors face to face. A local collector asks Matthew to sell a grail pair of Off-White Jordans on consignment—introducing Matthew to agency accounting, where you hold someone else's money before paying them out and banking your float back."
 
   STEP 6.1 "Convention Booth Fee" on 2026-12-03
     description: "Sneakerland convention exhibitor booth rental (inc. GST)"
@@ -467,7 +467,7 @@ MONTH 6 "Sneaker Convention Booth & Consignment Sales" (Dec 2026) quarter=2
     CR 1010 500.00
 
 MONTH 7 "Hiccup #2 — B2B Wardrobe Invoice & Bad Debt" (Jan 2027) quarter=3
-  story: "A music video production company buys $2,200 (inc. $200 GST) of vintage hoodies on a 14-day invoice (COGS: $1,050), then goes bankrupt without paying—forcing a Bad Debt write-off. Separately, an online buyer wins a $330 (inc. $30 GST) credit card chargeback because signature-on-delivery wasn't enabled."
+  story: "A music-video stylist reaches out for a bulk vintage hoodie order on 14-day trade credit—Matthew's first B2B invoice! Unfortunately, the production company goes bust before paying, handing Matthew a tough lesson in credit risk. In the same week, an online buyer wins a credit card chargeback after a parcel is left without a signature."
 
   STEP 7.1 "B2B Wardrobe Sale on Invoice" on 2027-01-05
     description: "Vintage hoodies sold on 14-day invoice to production company (inc. GST)"
@@ -519,7 +519,7 @@ MONTH 7 "Hiccup #2 — B2B Wardrobe Invoice & Bad Debt" (Jan 2027) quarter=3
     CR 1000 330.00
 
 MONTH 8 "VIP Pre-Orders & Heavy Restocking" (Feb 2027) quarter=3
-  story: "Customers pay $4,400 (inc. $400 GST) upfront for a VIP sneaker pre-order—recorded as Unearned Pre-Order Revenue (Liability) until delivery. Matthew buys $7,700 (inc. $700 GST) of stock, then ships the pre-orders (COGS: $2,400), converting the liability into Sales Revenue."
+  story: "Loyal fans are clamoring for Matthew's next curated release, so he launches a VIP pre-order campaign and collects deposits upfront before the stock even lands. He uses the cash flow to restock heavily, then fulfills every pre-order—seeing firsthand why customer deposits sit as a liability until the sneakers actually ship."
 
   STEP 8.1 "Collecting Pre-Order Deposits" on 2027-02-04
     description: "VIP sneaker pre-order upfront deposits ($4,400 inc. GST)"
@@ -568,7 +568,7 @@ MONTH 8 "VIP Pre-Orders & Heavy Restocking" (Feb 2027) quarter=3
     CR 1200 2400.00
 
 MONTH 9 "Growth Milestone — Hiring First Staff Member!" (Mar 2027) quarter=3
-  story: "Overwhelmed by weekly drops and filming, Matthew hires Chloe as a permanent part-time Operations & Content Assistant. He pays for mandatory Workers' Comp insurance ($660 inc. $60 GST), runs Chloe's first payroll ($1,600 gross wages, $240 PAYG tax withheld, $184 Superannuation at 11.5%), accrues $120 in Annual Leave entitlement, and remits the PAYG and Super liabilities."
+  story: "Weekly drops, filming, and packing have officially outgrown a solo operation! Matthew hires his first employee—Chloe—as a part-time Operations & Content Assistant. Becoming an employer brings real Australian compliance milestones: mandatory Workers' Comp insurance, running Chloe's first payroll with PAYG tax and 11.5% Superannuation, accruing Annual Leave, and remitting statutory liabilities on time."
 
   STEP 9.1 "Workers' Compensation Insurance" on 2027-03-01
     description: "Mandatory Workers' Comp insurance policy for hiring staff (inc. GST)"
@@ -624,7 +624,7 @@ MONTH 9 "Growth Milestone — Hiring First Staff Member!" (Mar 2027) quarter=3
     CR 1000 424.00
 
 MONTH 10 "Equipment Upgrade, Asset Disposal Loss & Trademark" (Apr 2027) quarter=4
-  story: "Matthew sells his starter camera setup (cost $1,000, accumulated depreciation $250, book value $750) for $550 (inc. $50 GST)—recording a $250 Loss on Disposal. He buys a pro 360° product spinner and lighting rig ($2,750 inc. $250 GST) and registers the \"Mazo Resells\" trademark ($1,650 inc. $150 GST) as an Intangible Asset."
+  story: "With Chloe elevating Mazo Resells' content, Matthew upgrades from his starter camera rig to a professional 360° product spinner and studio lighting setup—selling his old gear at a small disposal loss along the way. To protect the growing brand before expanding further, he also registers the official 'Mazo Resells' trademark."
 
   STEP 10.1 "Selling Starter Camera at a Loss" on 2027-04-06
     description: "Disposed of starter camera setup ($1,000 cost, $250 accum. depr.) for $550 inc. GST"
@@ -670,7 +670,7 @@ MONTH 10 "Equipment Upgrade, Asset Disposal Loss & Trademark" (Apr 2027) quarter
     CR 1000 1650.00
 
 MONTH 11 "Signing the Lease for the First Retail Store!" (May 2027) quarter=4
-  story: "Bedroom shelves are bursting, so Matthew leases a retail sneaker boutique—paying a $4,500 refundable security bond (Asset, no GST) and $3,300 first month's rent (inc. $300 GST). He takes out a $15,000 fit-out loan and pays contractors $16,500 (inc. $1,500 GST) to install custom acrylic sneaker walls and glass display counters (Leasehold Improvements)."
+  story: "Bedroom shelves are bursting at the seams—it's time for Mazo Resells' first physical retail boutique! Matthew signs a commercial shop lease, lodges a refundable security bond, secures a dedicated store fit-out loan, and brings in contractors to build custom acrylic sneaker walls and glass display counters."
 
   STEP 11.1 "Retail Lease Security Bond & First Month Rent" on 2027-05-01
     description: "Refundable $4,500 retail bond (no GST) + first month rent ($3,300 inc. GST)"
@@ -711,7 +711,7 @@ MONTH 11 "Signing the Lease for the First Retail Store!" (May 2027) quarter=4
     CR 1000 16500.00
 
 MONTH 12 "Grand Store Opening & Year-End Closing" (Jun 2027) quarter=4
-  story: "Mazo Resells opens its flagship boutique! Matthew runs a $1,650 (inc. $150 GST) local launch campaign and puts $600 in the retail cash register float. Grand opening week brings in $13,200 gross (inc. $1,200 GST)—$3,300 cash and $9,900 EFTPOS (less $165 inc. $15 GST terminal fees), against $6,200 COGS. Matthew promotes Chloe and hires a casual retail assistant (Liam) for a $3,200 payroll run, then closes Year 1 nominal accounts into Retained Earnings."
+  story: "Grand opening month! Mazo Resells throws open the doors to its flagship boutique with a local launch campaign, a stocked cash register float, and lines out the door across cash and EFTPOS sales. Matthew promotes Chloe, welcomes casual retail assistant Liam for his biggest payroll run yet, and completes the Year-End Close to lock in a landmark first financial year."
 
   STEP 12.1 "Grand Opening Marketing Blitz" on 2027-06-02
     description: "Flagship boutique launch advertising campaign (inc. GST)"

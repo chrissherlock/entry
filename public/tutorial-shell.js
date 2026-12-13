@@ -1567,6 +1567,21 @@ function getTutorialOperatorUser() {
   const monthSubSteps = normalizeSubSteps(activeStep.instructionSteps, []);
   const effectiveMonthSubSteps = monthSubSteps.length ? monthSubSteps : defaultMonthSubSteps;
 
+  const buildStepExplanation = (step) => {
+    if (step.explanation) return step.explanation;
+    if (step.isYearEndClose) {
+      return `Matthew is closing out **Year 1** on **${step.entryDate || '30 Jun'}** — sweeping all Revenue and Expense accounts into **Retained Earnings** and locking the fiscal year so Year 2 starts with clean P&L accounts.`;
+    }
+    const lines = step.lines || [];
+    const fmtAmt = (c) => `$${(Number(c || 0) / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const totalCents = lines
+      .filter((l) => l.side === 'debit' || Number(l.debitCents || 0) > 0)
+      .reduce((s, l) => s + Number(l.amountCents || l.debitCents || 0), 0);
+    const totalPart = totalCents > 0 ? ` (**${fmtAmt(totalCents)}** total)` : '';
+    const datePart = step.entryDate ? `On **${step.entryDate}**, ` : '';
+    return `${datePart}**${step.title}**: ${step.description || 'Record this transaction in Entry.Books'}${totalPart}. Follow the line-by-line steps below to post this event cleanly.`;
+  };
+
   els.stageCard.innerHTML = `
     ${monthBreadcrumbs}
     <div class="tut-month-header">
@@ -1576,10 +1591,14 @@ function getTutorialOperatorUser() {
       </div>
     </div>
 
-    <div class="tut-left-two-stack">
+    <div class="tut-left-two-stack tut-left-three-stack">
       <div class="tut-story-box">
         <div class="tut-box-label">The Business Story</div>
         <p style="margin: 0;">${formatDslText(monthMeta.story)}</p>
+      </div>
+      <div class="tut-step-explain-box">
+        <div class="tut-box-label">What's Happening in Step ${escapeHtml(activeStep.id)}</div>
+        <p style="margin: 0;">${formatDslText(buildStepExplanation(activeStep))}</p>
       </div>
       <div class="tut-concept-box">
         <div class="tut-box-label">Accounting Concept — ${escapeHtml(activeStep.title)}</div>
