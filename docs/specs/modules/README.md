@@ -1,0 +1,19 @@
+# Entry.ERP Canonical Module Specifications (`docs/specs/modules/`)
+
+This directory holds the **11 canonical, code-verified Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
+
+Each specification documents the module's live domain boundaries, isolated SQLite tables, REST API surface, transactional outbox events & recommended default Posting Rules, Control Accounts, and RBAC / SoD rules.
+
+| # | Module | Canonical Key | Layer | Specification |
+| :---: | :--- | :--- | :---: | :--- |
+| 1 | **Entry.Books** | `entry.books` (`books`) | Core | [entry-books.md](entry-books.md) |
+| 2 | **Entry.Lease** | `entry.lease` (`leases`) | Layer 2 | [entry-lease.md](entry-lease.md) |
+| 3 | **Entry.Loan** | `entry.loan` (`loans`) | Layer 2 | [entry-loan.md](entry-loan.md) |
+| 4 | **Entry.Treasury** | `entry.treasury` (`treasury`) | Layer 2 | [entry-treasury.md](entry-treasury.md) |
+| 5 | **Entry.Payables** | `entry.payables` (`payables`) | Layer 3 | [entry-payables.md](entry-payables.md) |
+| 6 | **Entry.Pay** | `entry.pay` (`payroll`) | Layer 3 | [entry-pay.md](entry-pay.md) |
+| 7 | **Entry.Stock** | `entry.stock` (`stock`) | Layer 3 | [entry-stock.md](entry-stock.md) |
+| 8 | **Entry.Tax** | `entry.tax` (`tax`) | Layer 3 | [entry-tax.md](entry-tax.md) |
+| 9 | **Entry.Assets** | `entry.assets` (`assets`) | Layer 4 | [entry-assets.md](entry-assets.md) |
+| 10 | **Entry.Projects** | `entry.projects` (`projects`) | Layer 4 | [entry-projects.md](entry-projects.md) |
+| 11 | **Entry.Investments** | `entry.investments` (`investments`) | Layer 4 | [entry-investments.md](entry-investments.md) |

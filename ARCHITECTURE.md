@@ -13,7 +13,7 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 > - [ADR-0005: ERP GUID, Per-ERP Identity DB & 3-Tier SoD](docs/adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md)
 > - [ADR-0006: Control Account Enforcement & Subledger Tie-Out](docs/adr/0006-control-account-enforcement-and-subledger-tie-out.md)
 > - [ADR-0007: Canonical Module Registry & Stable Module Identity Scheme](docs/adr/0007-canonical-module-registry-and-identity.md)
-> - [ADR-0008: Cross-Module Domain Ownership Matrix](docs/adr/0008-cross-module-domain-ownership-matrix.md) ([11-Domain ERP Ownership Matrix](docs/specs/erp-module-ownership-matrix.md), `#68`; [Investment Staged Delivery & Precision Boundary](docs/specs/investment-management-staged-delivery.md), `#70`)
+> - [ADR-0008: Cross-Module Domain Ownership Matrix](docs/adr/0008-cross-module-domain-ownership-matrix.md) ([11-Domain ERP Ownership Matrix](docs/specs/erp-module-ownership-matrix.md), `#68`; [All 11 Canonical Module Specs](docs/specs/modules/README.md); [Investment Staged Delivery & Precision Boundary](docs/specs/investment-management-staged-delivery.md), `#70`)
 > - [ADR-0009: Separate Entity/Book Accounting Context from UI Profile](docs/adr/0009-entity-book-type-vs-ui-profile.md) ([UI & Entity Conversion Spec](docs/specs/system-ui-and-entity-conversion.md))
 > - [ADR-0010: Transactional Outbox & Financial Event Delivery Lifecycle](docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) ([Developer Guide](devdocs/architecture/transactional-outbox-guide.md), [Commands vs. Trusted Events Boundary](docs/specs/commands-vs-trusted-events-boundary.md))
 > - [ADR-0011: Canonical Lease Module Consolidation](docs/adr/0011-canonical-lease-module-consolidation.md) (`#66`)
