@@ -3,12 +3,18 @@
  * CSV import, spot/period-end rate lookup, and deterministic FX conversion.
  */
 
+import {
+  computeRealizedFxGainLoss,
+  runUnrealizedFxRevaluation,
+} from '../models/finance/fx-revaluation.js';
+
 export function createFxRouter(deps) {
   const {
     express,
     ledger,
     fx,
     audit,
+    resolveDb,
     requireAuth,
     requirePermission,
     getLedgerId,
@@ -118,6 +124,37 @@ export function createFxRouter(deps) {
       details: { id: result.id },
     });
     res.json(result);
+  });
+
+  router.post('/fx/realized', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json(computeRealizedFxGainLoss(req.body ?? {}));
+  });
+
+  router.post('/fx/revalue', requireAuth, requirePermission('fx.revalue'), (req, res) => {
+    const active = ledger.resolveLedger(getLedgerId(req));
+    const body = req.body ?? {};
+    const result = runUnrealizedFxRevaluation(resolveDb(req), ledger, active.id, {
+      asOfDate: body.asOfDate,
+      baseCurrency: body.baseCurrency || active.currency || 'AUD',
+      closingRates: body.closingRates || {},
+      fxGainLossAccountId: body.fxGainLossAccountId,
+      post: Boolean(body.post),
+      actor: req.user,
+    });
+    if (result.postedJournalEntry) {
+      audit?.record?.({
+        actor: req.user,
+        action: 'fx.revaluation_post',
+        targetType: 'journal_entry',
+        targetId: result.postedJournalEntry.id,
+        targetLabel: result.postedJournalEntry.description,
+        details: {
+          asOfDate: result.asOfDate,
+          totalUnrealizedGainLossCents: result.totalUnrealizedGainLossCents,
+        },
+      });
+    }
+    res.status(result.postedJournalEntry ? 201 : 200).json(result);
   });
 
   router.post('/fx/convert', requireAuth, requirePermission('ledger.view'), (req, res) => {

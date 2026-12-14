@@ -18,6 +18,7 @@ import {
   verifyAuditLogChain,
   buildAuditorExportBundle,
 } from '../models/ledger/audit-chain.js';
+import { consolidateEntityReports } from '../models/ledger/consolidation.js';
 
 export function createReportsRouter(deps) {
   const {
@@ -53,6 +54,10 @@ export function createReportsRouter(deps) {
       toDate: typeof req.query.toDate === 'string' ? req.query.toDate : undefined,
     });
     res.json(bundle);
+  });
+
+  router.post('/reports/consolidated', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    res.json(consolidateEntityReports(req.body ?? {}));
   });
 
   router.get('/reports/dimensional-statement', requireAuth, requirePermission('ledger.view'), (req, res) => {
