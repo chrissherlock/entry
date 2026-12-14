@@ -66,42 +66,90 @@
             <button type="button" id="lease-add-vehicle-btn" class="btn btn-primary btn-sm">+ Add Vehicle</button>
           </div>
 
-          <form id="lease-vehicle-form" class="hidden" novalidate style="margin-bottom:16px;padding:14px;border:1px solid var(--border);border-radius:10px;">
+          <form id="lease-vehicle-form" class="hidden" novalidate style="margin-bottom:16px;padding:16px;border:1px solid var(--border);border-radius:10px;">
             <input type="hidden" id="lv-edit-id" value="" />
-            <h3 id="lv-form-title" style="margin:0 0 10px;">Add Novated Lease Vehicle</h3>
-            <div class="form-row">
-              <div class="field field-grow"><label for="lv-label">Vehicle Label</label><input id="lv-label" placeholder="e.g. 2025 Kia EV6 Air" required /></div>
-              <div class="field"><label for="lv-financier">Financier</label><input id="lv-financier" placeholder="e.g. Macquarie Leasing" /></div>
-              <div class="field">
-                <label for="lv-status">Status</label>
-                <select id="lv-status">
-                  <option value="active">Active</option>
-                  <option value="quoted">Quoted</option>
-                  <option value="terminating">Terminating</option>
-                  <option value="written_off">Written Off</option>
-                  <option value="closed">Closed</option>
-                </select>
+            <input type="hidden" id="lv-res-estimated" value="0" />
+            <input type="hidden" id="lv-ato-bps" value="" />
+            <h3 id="lv-form-title" style="margin:0 0 12px;">Add Novated Lease Vehicle</h3>
+
+            <fieldset style="border:1px solid var(--border);border-radius:8px;padding:12px;margin:0 0 12px;">
+              <legend style="font-weight:700;font-size:13px;padding:0 6px;">Section A: Contract Terms (Fixed at Inception)</legend>
+              <div class="form-row">
+                <div class="field field-grow"><label for="lv-label">Vehicle Label</label><input id="lv-label" placeholder="e.g. 2025 Kia EV6 Air" required /></div>
+                <div class="field"><label for="lv-financier">Financier</label><input id="lv-financier" placeholder="e.g. Macquarie Leasing" /></div>
+                <div class="field">
+                  <label for="lv-status">Status</label>
+                  <select id="lv-status">
+                    <option value="active">Active</option>
+                    <option value="quoted">Quoted</option>
+                    <option value="terminating">Terminating</option>
+                    <option value="written_off">Written Off</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                </div>
               </div>
-            </div>
-            <div class="form-row">
-              <div class="field"><label for="lv-start">Lease Start</label><input id="lv-start" type="date" required /></div>
-              <div class="field"><label for="lv-end">Lease End</label><input id="lv-end" type="date" required /></div>
-              <div class="field"><label for="lv-fbt-base">FBT Base Cost ($)</label><input id="lv-fbt-base" type="number" step="0.01" min="0" value="0" /></div>
-              <div class="field">
-                <label for="lv-fbt-treat">FBT Treatment</label>
-                <select id="lv-fbt-treat">
-                  <option value="statutory_fraction">Statutory Fraction (20% ECM)</option>
-                  <option value="ev_exempt">EV FBT Exempt</option>
-                  <option value="operating_cost">Operating Cost Method</option>
-                </select>
+              <div class="form-row">
+                <div class="field"><label for="lv-start">Lease Start</label><input id="lv-start" type="date" required /></div>
+                <div class="field"><label for="lv-end">Lease End</label><input id="lv-end" type="date" required /></div>
+                <div class="field"><label for="lv-fbt-base">FBT Base Cost ($)</label><input id="lv-fbt-base" type="number" step="0.01" min="0" value="0" /></div>
+                <div class="field">
+                  <label for="lv-fbt-treat">FBT Treatment</label>
+                  <select id="lv-fbt-treat">
+                    <option value="statutory_fraction">Statutory Fraction (20% ECM)</option>
+                    <option value="ev_exempt">EV FBT Exempt</option>
+                    <option value="operating_cost">Operating Cost Method</option>
+                  </select>
+                </div>
               </div>
-            </div>
-            <div class="form-row">
-              <div class="field"><label for="lv-res-ex">Residual Ex-GST ($)</label><input id="lv-res-ex" type="number" step="0.01" min="0" value="0" /></div>
-              <div class="field"><label for="lv-res-inc">Residual Inc-GST ($)</label><input id="lv-res-inc" type="number" step="0.01" min="0" value="0" /></div>
-              <div class="field"><label for="lv-res-acc">Residual Savings GL (optional)</label><select id="lv-res-acc"></select></div>
-              <div class="field"><label for="lv-pool-acc">Packaging Pool GL (optional)</label><select id="lv-pool-acc"></select></div>
-            </div>
+              <div class="form-row" style="align-items:flex-end;">
+                <div class="field">
+                  <label for="lv-res-ex">Contractual Residual Ex-GST ($) <span id="lv-res-est-badge" class="badge badge-asset hidden" style="margin-left:4px;font-size:10.5px;">Estimated</span></label>
+                  <input id="lv-res-ex" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field">
+                  <label for="lv-res-inc">Contractual Residual Inc-GST ($)</label>
+                  <input id="lv-res-inc" type="number" step="0.01" min="0" value="0" />
+                </div>
+                <div class="field" style="flex:0 0 auto;">
+                  <button type="button" id="lv-estimate-ato-btn" class="btn btn-ghost btn-sm">Estimate from ATO Minimum</button>
+                </div>
+              </div>
+              <p class="muted" style="font-size:12px;margin:4px 0 0;">
+                Fixed lump-sum balloon payable at lease end (does not change month to month). Editing Ex-GST or Inc-GST automatically updates the paired 10% GST amount.
+              </p>
+            </fieldset>
+
+            <fieldset style="border:1px solid var(--border);border-radius:8px;padding:12px;margin:0 0 12px;">
+              <legend style="font-weight:700;font-size:13px;padding:0 6px;">Section B: Linked General Ledger Accounts</legend>
+              <div class="form-row">
+                <div class="field"><label for="lv-res-acc">Residual Savings GL (optional)</label><select id="lv-res-acc"></select></div>
+                <div class="field"><label for="lv-pool-acc">Packaging Pool GL (optional)</label><select id="lv-pool-acc"></select></div>
+              </div>
+            </fieldset>
+
+            <fieldset style="border:1px solid var(--border);border-radius:8px;padding:12px;margin:0 0 12px;">
+              <legend style="font-weight:700;font-size:13px;padding:0 6px;">Section C: Existing Lease Opening Balances &amp; Payout Quote</legend>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:10px;cursor:pointer;">
+                <input type="checkbox" id="lv-midterm-toggle" />
+                <span>This lease started before I began tracking in Entry.ERP (Mid-Term Onboarding)</span>
+              </label>
+              <div id="lv-midterm-fields" class="hidden" style="margin-bottom:10px;">
+                <div class="form-row">
+                  <div class="field"><label for="lv-midterm-date">Opening Balance As-Of Date</label><input id="lv-midterm-date" type="date" /></div>
+                  <div class="field"><label for="lv-open-res">Residual Savings Opening Balance ($)</label><input id="lv-open-res" type="number" step="0.01" min="0" value="0" /></div>
+                  <div class="field"><label for="lv-open-pool">Packaging Pool Opening Balance ($)</label><input id="lv-open-pool" type="number" step="0.01" min="0" value="0" /></div>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+                  <input type="checkbox" id="lv-post-opening" checked />
+                  <span>Post Opening Balances to Entry.Books (posts balanced opening journal; reverses prior opening journal if edited)</span>
+                </label>
+              </div>
+              <div class="form-row" style="margin-top:8px;">
+                <div class="field"><label for="lv-payout-quote">Latest Early Payout Quote ($ — Informational)</label><input id="lv-payout-quote" type="number" step="0.01" min="0" placeholder="Optional financier quote" /></div>
+                <div class="field"><label for="lv-payout-date">Payout Quote Date</label><input id="lv-payout-date" type="date" /></div>
+              </div>
+            </fieldset>
+
             <div style="display:flex;gap:8px;justify-content:flex-end;">
               <button type="button" id="lv-cancel-btn" class="btn btn-ghost btn-sm">Cancel</button>
               <button type="submit" class="btn btn-primary btn-sm" id="lv-submit-btn">Save Vehicle</button>

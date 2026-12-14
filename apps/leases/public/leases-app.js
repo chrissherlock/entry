@@ -24,8 +24,20 @@ const els = {
   lvFbtTreat: document.getElementById('lv-fbt-treat'),
   lvResEx: document.getElementById('lv-res-ex'),
   lvResInc: document.getElementById('lv-res-inc'),
+  lvResEstimated: document.getElementById('lv-res-estimated'),
+  lvAtoBps: document.getElementById('lv-ato-bps'),
+  lvResEstBadge: document.getElementById('lv-res-est-badge'),
+  lvEstimateAtoBtn: document.getElementById('lv-estimate-ato-btn'),
   lvResAcc: document.getElementById('lv-res-acc'),
   lvPoolAcc: document.getElementById('lv-pool-acc'),
+  lvMidtermToggle: document.getElementById('lv-midterm-toggle'),
+  lvMidtermFields: document.getElementById('lv-midterm-fields'),
+  lvMidtermDate: document.getElementById('lv-midterm-date'),
+  lvOpenRes: document.getElementById('lv-open-res'),
+  lvOpenPool: document.getElementById('lv-open-pool'),
+  lvPostOpening: document.getElementById('lv-post-opening'),
+  lvPayoutQuote: document.getElementById('lv-payout-quote'),
+  lvPayoutDate: document.getElementById('lv-payout-date'),
   lscEditId: document.getElementById('lsc-edit-id'),
   lscLease: document.getElementById('lsc-lease'),
   lscComp: document.getElementById('lsc-comp'),
@@ -141,34 +153,44 @@ function renderActive() {
     const rowsHtml = leases
       .map((l) => {
         const targetRes = Number(l.residualValueIncGst || l.residualValueExGst || 0);
-        const savedRes = Number(l.residualAccountBalance?.balance || 0);
+        const resAccInfo = l.residualAccount || l.residualAccountBalance || null;
+        const savedRes = Number(resAccInfo?.balance || 0);
         const pct = targetRes > 0 ? Math.max(0, Math.min(100, Math.round((savedRes / targetRes) * 100))) : 0;
         const statusLower = String(l.status || 'active').toLowerCase();
         const statusClass = statusLower === 'active' ? 'badge-income' : 'badge-liability';
         const statusLabel = statusLower.charAt(0).toUpperCase() + statusLower.slice(1);
+        const estPill = l.residualIsEstimated
+          ? '<span class="badge badge-asset" style="font-size:10.5px;margin-left:4px;">Estimated</span>'
+          : '';
+        const payoutMeta =
+          l.latestPayoutQuote !== null && l.latestPayoutQuote !== undefined
+            ? `<div class="muted" style="font-size:11px;margin-top:2px;">Payout quote: ${fmt(l.latestPayoutQuote)}${l.latestPayoutQuoteDate ? ` as of ${esc(formatDate(l.latestPayoutQuoteDate))}` : ''}</div>`
+            : '';
         const residualCell =
           targetRes > 0
-            ? `<div style="min-width:170px;">
+            ? `<div style="min-width:185px;">
                 <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;white-space:nowrap;">
-                  <strong>${fmt(targetRes)}</strong>
+                  <span><strong>${fmt(targetRes)}</strong>${estPill}</span>
                   <span class="muted">${pct}% (${fmt(savedRes)} saved)</span>
                 </div>
                 <div role="progressbar" aria-label="Residual savings progress for ${esc(l.vehicleLabel)}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" style="height:6px;border-radius:999px;background:var(--border);overflow:hidden;margin-top:4px;">
                   <div style="height:100%;width:${pct}%;background:var(--primary);border-radius:999px;"></div>
                 </div>
                 ${
-                  l.residualAccountBalance
-                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">GL ${esc(l.residualAccountBalance.code)}</div>`
+                  resAccInfo
+                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">GL ${esc(resAccInfo.code)}</div>`
                     : ''
                 }
+                ${payoutMeta}
               </div>`
             : `<div style="min-width:140px;">
                 <span class="badge" style="font-size:11px;">Unset / Estimated</span>
                 ${
-                  l.residualAccountBalance
-                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">Saved (${esc(l.residualAccountBalance.code)}): <strong>${fmt(savedRes)}</strong></div>`
+                  resAccInfo
+                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">Saved (${esc(resAccInfo.code)}): <strong>${fmt(savedRes)}</strong></div>`
                     : ''
                 }
+                ${payoutMeta}
               </div>`;
         return `<tr>
           <td><strong>${esc(l.vehicleLabel)}</strong></td>
@@ -284,6 +306,11 @@ async function loadAll(selectId = null) {
   }
 }
 
+function syncMidtermVisibility() {
+  if (!els.lvMidtermToggle || !els.lvMidtermFields) return;
+  els.lvMidtermFields.classList.toggle('hidden', !els.lvMidtermToggle.checked);
+}
+
 function openVehicleForm(lease = null) {
   els.lvEditId.value = lease ? String(lease.id) : '';
   els.lvTitle.textContent = lease ? `Edit Vehicle: ${lease.vehicleLabel}` : 'Add Novated Lease Vehicle';
@@ -297,10 +324,65 @@ function openVehicleForm(lease = null) {
   els.lvFbtTreat.value = lease?.fbtTreatment || 'statutory_fraction';
   els.lvResEx.value = lease?.residualValueExGst ?? 0;
   els.lvResInc.value = lease?.residualValueIncGst ?? 0;
+  if (els.lvResEstimated) els.lvResEstimated.value = lease?.residualIsEstimated ? '1' : '0';
+  if (els.lvAtoBps) els.lvAtoBps.value = lease?.atoMinimumResidualBps ? String(lease.atoMinimumResidualBps) : '';
+  els.lvResEstBadge?.classList.toggle('hidden', !lease?.residualIsEstimated);
   els.lvResAcc.value = lease?.residualAssetAccountId ? String(lease.residualAssetAccountId) : '';
   els.lvPoolAcc.value = lease?.poolLiabilityAccountId ? String(lease.poolLiabilityAccountId) : '';
+
+  const startMs = Date.parse(`${els.lvStart.value}T00:00:00Z`);
+  const isPastStart = Number.isFinite(startMs) && Date.now() - startMs > 30 * 86_400_000;
+  const hasMidterm = Boolean(lease?.openingResidualSavings || lease?.openingPackagingPool || (isPastStart && !lease?.openingJournalEntryId));
+  if (els.lvMidtermToggle) els.lvMidtermToggle.checked = hasMidterm;
+  if (els.lvMidtermDate) els.lvMidtermDate.value = lease?.midtermAsOfDate || today;
+  if (els.lvOpenRes) els.lvOpenRes.value = lease?.openingResidualSavings ?? 0;
+  if (els.lvOpenPool) els.lvOpenPool.value = lease?.openingPackagingPool ?? 0;
+  if (els.lvPostOpening) els.lvPostOpening.checked = !lease?.openingJournalEntryId;
+  if (els.lvPayoutQuote) els.lvPayoutQuote.value = lease?.latestPayoutQuote ?? '';
+  if (els.lvPayoutDate) els.lvPayoutDate.value = lease?.latestPayoutQuoteDate || '';
+  syncMidtermVisibility();
   vehicleForm.classList.remove('hidden');
 }
+
+// Linked Ex-GST <-> Inc-GST 10% GST auto-calculation (integer-cent math)
+els.lvResEx?.addEventListener('input', () => {
+  const exCents = Math.max(0, Math.round(Number(els.lvResEx.value || 0) * 100));
+  const incCents = Math.round((exCents * 11) / 10);
+  if (els.lvResInc) els.lvResInc.value = (incCents / 100).toFixed(2);
+  if (els.lvResEstimated) els.lvResEstimated.value = '0';
+  els.lvResEstBadge?.classList.add('hidden');
+});
+
+els.lvResInc?.addEventListener('input', () => {
+  const incCents = Math.max(0, Math.round(Number(els.lvResInc.value || 0) * 100));
+  const exCents = Math.round((incCents * 10) / 11);
+  if (els.lvResEx) els.lvResEx.value = (exCents / 100).toFixed(2);
+  if (els.lvResEstimated) els.lvResEstimated.value = '0';
+  els.lvResEstBadge?.classList.add('hidden');
+});
+
+els.lvEstimateAtoBtn?.addEventListener('click', async () => {
+  try {
+    const qs = new URLSearchParams({
+      leaseStart: els.lvStart?.value || '',
+      leaseEnd: els.lvEnd?.value || '',
+      fbtBaseCost: String(Number(els.lvFbtBase?.value || 0)),
+    });
+    const res = await fetch(`/leases/api/v1/ato-residual-estimate?${qs}`, { credentials: 'same-origin' });
+    const est = await res.json();
+    if (!res.ok) throw new Error(est.error || 'Failed to estimate ATO residual');
+    if (els.lvResEx) els.lvResEx.value = Number(est.residualExGst || 0).toFixed(2);
+    if (els.lvResInc) els.lvResInc.value = Number(est.residualIncGst || 0).toFixed(2);
+    if (els.lvResEstimated) els.lvResEstimated.value = '1';
+    if (els.lvAtoBps) els.lvAtoBps.value = String(est.atoMinimumResidualBps || '');
+    els.lvResEstBadge?.classList.remove('hidden');
+    showMsg(`Estimated ${est.termYears}-year ATO minimum residual (${est.atoMinimumResidualPct}%): ${fmt(est.residualExGst)} Ex-GST / ${fmt(est.residualIncGst)} Inc-GST.`);
+  } catch (err) {
+    showMsg(err.message, true);
+  }
+});
+
+els.lvMidtermToggle?.addEventListener('change', syncMidtermVisibility);
 
 selectEl?.addEventListener('change', renderActive);
 document.getElementById('lease-new-account-btn')?.addEventListener('click', () => newAccForm.classList.toggle('hidden'));
@@ -403,8 +485,16 @@ vehicleForm?.addEventListener('submit', async (e) => {
         fbtTreatment: els.lvFbtTreat.value,
         residualValueExGst: Number(els.lvResEx.value || 0),
         residualValueIncGst: Number(els.lvResInc.value || 0),
+        residualIsEstimated: els.lvResEstimated?.value === '1',
+        atoMinimumResidualBps: els.lvAtoBps?.value ? Number(els.lvAtoBps.value) : null,
         residualAssetAccountId: els.lvResAcc.value ? Number(els.lvResAcc.value) : null,
         poolLiabilityAccountId: els.lvPoolAcc.value ? Number(els.lvPoolAcc.value) : null,
+        midtermAsOfDate: els.lvMidtermToggle?.checked ? (els.lvMidtermDate?.value || null) : null,
+        openingResidualSavings: els.lvMidtermToggle?.checked ? Number(els.lvOpenRes?.value || 0) : 0,
+        openingPackagingPool: els.lvMidtermToggle?.checked ? Number(els.lvOpenPool?.value || 0) : 0,
+        postOpeningBalancesToBooks: Boolean(els.lvMidtermToggle?.checked && els.lvPostOpening?.checked),
+        latestPayoutQuote: els.lvPayoutQuote?.value !== '' ? Number(els.lvPayoutQuote.value) : null,
+        latestPayoutQuoteDate: els.lvPayoutDate?.value || null,
       }),
     });
     const data = await res.json();

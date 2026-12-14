@@ -56,7 +56,7 @@ test('Frontend JS syntax guard: all public/*.js, packages/shared-ui/*.js, and sa
   const dirs = [
     path.join(root, 'public'),
     path.join(root, 'packages/shared-ui'),
-    ...['treasury', 'payables', 'tax', 'assets', 'projects', 'investments'].map((m) =>
+    ...['leases', 'leasing', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments'].map((m) =>
       path.join(root, 'apps', m, 'public')
     ),
   ];
@@ -67,4 +67,32 @@ test('Frontend JS syntax guard: all public/*.js, packages/shared-ui/*.js, and sa
       execFileSync(process.execPath, ['--check', path.join(dir, file)], { stdio: 'pipe' });
     }
   }
+});
+
+test('Novated Vehicle UI redesign: 3-section form, ATO estimator, Estimated badge, mid-term onboarding & separate payout quote', () => {
+  const html = fs.readFileSync(path.join(root, 'apps/leases/public/index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(root, 'apps/leases/public/leases-app.js'), 'utf8');
+
+  const inlineScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].filter((m) => m[1].trim().length > 0);
+  assert.equal(inlineScripts.length, 0, 'apps/leases/public/index.html must not contain inline scripts');
+  for (const id of [
+    'id="lv-res-ex"',
+    'id="lv-res-inc"',
+    'id="lv-estimate-ato-btn"',
+    'id="lv-res-est-badge"',
+    'id="lv-midterm-toggle"',
+    'id="lv-midterm-fields"',
+    'id="lv-midterm-date"',
+    'id="lv-open-res"',
+    'id="lv-open-pool"',
+    'id="lv-post-opening"',
+    'id="lv-payout-quote"',
+    'id="lv-payout-date"',
+  ]) {
+    assert.ok(html.includes(id), `apps/leases/public/index.html must include ${id}`);
+  }
+  assert.ok(js.includes('/leases/api/v1/ato-residual-estimate'), 'leases-app.js must call ATO residual estimator endpoint');
+  assert.ok(js.includes('residualIsEstimated'), 'leases-app.js must submit residualIsEstimated');
+  assert.ok(js.includes('postOpeningBalances'), 'leases-app.js must submit postOpeningBalances');
+  assert.ok(js.includes('latestPayoutQuote'), 'leases-app.js must submit latestPayoutQuote');
 });
