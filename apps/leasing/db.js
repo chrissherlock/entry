@@ -408,6 +408,90 @@ export function ensureLeasingSchema(db) {
       db.exec(`ALTER TABLE outbox_events ADD COLUMN ${col} ${def};`);
     }
   }
+
+  // Tier 1 AASB 16 Remediation Schema Additions (ERP.Leasing Remediation Plan §3.1-§3.4)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS lease_initial_conditions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      condition_type TEXT NOT NULL CHECK (condition_type IN (
+        'INITIAL_DIRECT_COST', 'PREPAID_RENT', 'LEASE_INCENTIVE', 'RESTORATION_PROVISION'
+      )),
+      description TEXT NOT NULL DEFAULT '',
+      amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+      is_future_value INTEGER NOT NULL DEFAULT 0 CHECK (is_future_value IN (0, 1)),
+      discount_rate_annual REAL,
+      pv_cents INTEGER NOT NULL DEFAULT 0,
+      source_module TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source_module IN ('MANUAL', 'PAYABLES', 'TREASURY')),
+      source_ref TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_lease_init_cond_contract ON lease_initial_conditions(contract_id);
+
+    CREATE TABLE IF NOT EXISTS lease_reclassifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      as_of_date TEXT NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      total_current_cents INTEGER NOT NULL DEFAULT 0,
+      total_non_current_cents INTEGER NOT NULL DEFAULT 0,
+      contract_count INTEGER NOT NULL DEFAULT 0,
+      auto_reverse_date TEXT NOT NULL,
+      breakdown_json TEXT NOT NULL DEFAULT '[]',
+      outbox_event_id INTEGER REFERENCES outbox_events(id) ON DELETE SET NULL,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_lease_reclass_date ON lease_reclassifications(as_of_date, entity_id, ledger_id);
+
+    CREATE TABLE IF NOT EXISTS lease_modifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      modification_type TEXT NOT NULL CHECK (modification_type IN (
+        'EARLY_TERMINATION', 'PARTIAL_SCOPE_REDUCTION', 'TERM_EXTENSION_REASSESSMENT', 'CPI_INDEX_ESCALATION'
+      )),
+      effective_date TEXT NOT NULL,
+      recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      schedule_version INTEGER NOT NULL DEFAULT 2,
+      prior_liability_cents INTEGER NOT NULL DEFAULT 0,
+      new_liability_cents INTEGER NOT NULL DEFAULT 0,
+      liability_adjustment_cents INTEGER NOT NULL DEFAULT 0,
+      prior_rou_asset_cents INTEGER NOT NULL DEFAULT 0,
+      new_rou_asset_cents INTEGER NOT NULL DEFAULT 0,
+      rou_adjustment_cents INTEGER NOT NULL DEFAULT 0,
+      pnl_gain_loss_cents INTEGER NOT NULL DEFAULT 0,
+      scope_reduction_pct REAL NOT NULL DEFAULT 0,
+      revised_ibr_annual REAL,
+      revised_monthly_payment_cents INTEGER,
+      revised_remaining_months INTEGER,
+      reason TEXT NOT NULL DEFAULT '',
+      approved_by TEXT NOT NULL DEFAULT 'system',
+      outbox_event_id INTEGER REFERENCES outbox_events(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lease_modifications_contract ON lease_modifications(contract_id, effective_date);
+  `);
+
+  const classCols = new Set(db.prepare('PRAGMA table_info(lease_classifications)').all().map((c) => c.name));
+  if (!classCols.has('prepayments_cents')) {
+    db.exec('ALTER TABLE lease_classifications ADD COLUMN prepayments_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!classCols.has('restoration_provision_cents')) {
+    db.exec('ALTER TABLE lease_classifications ADD COLUMN restoration_provision_cents INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  const schedCols = new Set(db.prepare('PRAGMA table_info(lease_accounting_schedules)').all().map((c) => c.name));
+  if (!schedCols.has('schedule_version')) {
+    db.exec('ALTER TABLE lease_accounting_schedules ADD COLUMN schedule_version INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!schedCols.has('is_active')) {
+    db.exec('ALTER TABLE lease_accounting_schedules ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!schedCols.has('effective_from')) {
+    db.exec('ALTER TABLE lease_accounting_schedules ADD COLUMN effective_from TEXT DEFAULT NULL;');
+  }
+  if (!schedCols.has('recorded_at')) {
+    db.exec('ALTER TABLE lease_accounting_schedules ADD COLUMN recorded_at TEXT DEFAULT NULL;');
+  }
 }
 
 export function openLeasingDatabase(dbPath) {

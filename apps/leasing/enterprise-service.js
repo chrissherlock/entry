@@ -18,6 +18,7 @@ import {
   calculateLeaseVsBorrowToBuy,
   calculateLessorYieldAndSlv,
   classifyAndMeasureLease,
+  computeInitialRouValuation,
   evaluateUsTrueLeaseGuardrails,
 } from './accounting-engine.js';
 
@@ -177,6 +178,63 @@ export function createLeasingEnterpriseService(db) {
     });
   }
 
+  // --- AASB 16.24 Structured Initial RoU Condition Lines ---
+  function addInitialCondition(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASE_ADMINISTRATOR', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'INITIAL_CONDITION_ADD',
+    });
+    const conditionType = String(input.conditionType || '').toUpperCase();
+    const allowed = ['INITIAL_DIRECT_COST', 'PREPAID_RENT', 'LEASE_INCENTIVE', 'RESTORATION_PROVISION'];
+    if (!allowed.includes(conditionType)) {
+      throw new LedgerError(`Invalid conditionType "${input.conditionType}". Expected: ${allowed.join(', ')}.`, 400);
+    }
+    const amountCents = Math.round(Number(input.amountCents || 0));
+    if (amountCents < 0) {
+      throw new LedgerError('amountCents must be non-negative.', 400);
+    }
+    const isFv = input.isFutureValue ? 1 : 0;
+    const rate = input.discountRateAnnual !== undefined && input.discountRateAnnual !== null
+      ? Number(input.discountRateAnnual)
+      : (Number(c.annual_rate_bps || 600) / 10000);
+    const termMonths = Math.max(1, Number(input.termMonths || 36));
+    const pvCents =
+      conditionType === 'RESTORATION_PROVISION' && isFv && amountCents > 0 && rate > 0
+        ? Math.round(amountCents / Math.pow(1 + rate / 12, termMonths))
+        : amountCents;
+    const sourceModule = String(input.sourceModule || 'MANUAL').toUpperCase();
+    const info = db
+      .prepare(
+        `INSERT INTO lease_initial_conditions (
+           contract_id, condition_type, description, amount_cents, is_future_value,
+           discount_rate_annual, pv_cents, source_module, source_ref
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        c.id,
+        conditionType,
+        String(input.description || '').trim(),
+        amountCents,
+        isFv,
+        rate,
+        pvCents,
+        ['MANUAL', 'PAYABLES', 'TREASURY'].includes(sourceModule) ? sourceModule : 'MANUAL',
+        String(input.sourceRef || '').trim()
+      );
+    return db.prepare('SELECT * FROM lease_initial_conditions WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function listInitialConditions(contractId) {
+    getContractOrThrow(db, contractId);
+    return db
+      .prepare('SELECT * FROM lease_initial_conditions WHERE contract_id = ? ORDER BY id ASC')
+      .all(Number(contractId));
+  }
+
   // --- AASB 16 / ASC 842 Classification, Schedule Persistence & CPI Resets (SoD Guardrail #3) ---
   function classifyContract(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
     const c = getContractOrThrow(db, contractId);
@@ -187,80 +245,113 @@ export function createLeasingEnterpriseService(db) {
       contract: c,
       action: 'CLASSIFICATION_APPROVE',
     });
+    const storedConditions = db
+      .prepare('SELECT * FROM lease_initial_conditions WHERE contract_id = ? ORDER BY id ASC')
+      .all(c.id);
+    const mergedConditions = [
+      ...storedConditions,
+      ...(Array.isArray(input.initialConditions) ? input.initialConditions : []),
+    ];
     const measured = classifyAndMeasureLease({
       ...input,
+      initialConditions: mergedConditions,
       accountingStandard: input.accountingStandard || c.accounting_standard || 'AASB16_IFRS16',
       role: input.role || c.role || 'LESSEE',
     });
 
-    const info = db
-      .prepare(
-        `INSERT INTO lease_classifications (
-           contract_id, accounting_standard, classification, economic_life_months,
-           fair_market_value_cents, discount_rate_annual, discount_rate_type,
-           pv_mlp_cents, initial_rou_asset_cents, initial_direct_costs_cents,
-           lease_incentives_cents, approved_by, approved_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`
-      )
-      .run(
-        c.id,
-        measured.accountingStandard,
-        measured.classification,
-        Number(input.economicLifeMonths || 60),
-        Math.round(Number(input.fairMarketValueCents || 0)),
-        Number(input.discountRateAnnual || 0.06),
-        String(input.discountRateType || 'IBR').toUpperCase(),
-        measured.pvMlpCents,
-        measured.initialRouAssetCents,
-        Math.round(Number(input.initialDirectCostsCents || 0)),
-        Math.round(Number(input.leaseIncentivesCents || 0)),
-        String(userId)
-      );
-    const classId = Number(info.lastInsertRowid);
-
-    db.prepare('DELETE FROM lease_accounting_schedules WHERE contract_id = ?').run(c.id);
-    const insRow = db.prepare(
-      `INSERT INTO lease_accounting_schedules (
-         contract_id, classification_id, accounting_standard, period_no, period_date,
-         opening_liability_cents, interest_expense_cents, lease_payment_cents,
-         closing_liability_cents, opening_rou_asset_cents, rou_amortization_cents,
-         closing_rou_asset_cents, straight_line_expense_cents, lessor_unearned_income_amort_cents
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of measured.schedule) {
-      insRow.run(
-        c.id,
-        classId,
-        measured.accountingStandard,
-        row.periodNo,
-        row.periodDate,
-        row.openingLiabilityCents,
-        row.interestExpenseCents,
-        row.leasePaymentCents,
-        row.closingLiabilityCents,
-        row.openingRouAssetCents,
-        row.rouAmortizationCents,
-        row.closingRouAssetCents,
-        row.straightLineExpenseCents,
-        row.lessorUnearnedIncomeAmortCents
-      );
-    }
-
-    rbac.recordApprovalLog({
-      aggregateType: 'lease_classification',
-      aggregateId: classId,
-      action: 'CLASSIFICATION_APPROVE',
-      actorUserId: userId,
-      actorRole: authInfo.roleKey,
-      approvalAmountCents: measured.initialLiabilityCents,
-      decision: 'APPROVED',
-      reason: `${measured.accountingStandard} -> ${measured.classification}`,
-    });
-
-    return {
-      classificationId: classId,
-      ...measured,
+    const val = measured.rouValuation || {
+      initialDirectCostsCents: Math.round(Number(input.initialDirectCostsCents || 0)),
+      prepaymentsCents: Math.round(Number(input.prepaymentsCents || 0)),
+      leaseIncentivesCents: Math.round(Number(input.leaseIncentivesCents || 0)),
+      restorationProvisionPvCents: Math.round(Number(input.restorationProvisionCents || 0)),
     };
+
+    return withTransaction(db, () => {
+      const info = db
+        .prepare(
+          `INSERT INTO lease_classifications (
+             contract_id, accounting_standard, classification, economic_life_months,
+             fair_market_value_cents, discount_rate_annual, discount_rate_type,
+             pv_mlp_cents, initial_rou_asset_cents, initial_direct_costs_cents,
+             lease_incentives_cents, prepayments_cents, restoration_provision_cents,
+             approved_by, approved_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`
+        )
+        .run(
+          c.id,
+          measured.accountingStandard,
+          measured.classification,
+          Number(input.economicLifeMonths || 60),
+          Math.round(Number(input.fairMarketValueCents || 0)),
+          Number(input.discountRateAnnual || 0.06),
+          String(input.discountRateType || 'IBR').toUpperCase(),
+          measured.pvMlpCents,
+          measured.initialRouAssetCents,
+          val.initialDirectCostsCents,
+          val.leaseIncentivesCents,
+          val.prepaymentsCents,
+          val.restorationProvisionPvCents,
+          String(userId)
+        );
+      const classId = Number(info.lastInsertRowid);
+
+      // Bi-temporal immutability: deactivate prior active slices instead of deleting history
+      const maxVerRow = db
+        .prepare('SELECT COALESCE(MAX(schedule_version), 0) AS mv FROM lease_accounting_schedules WHERE contract_id = ?')
+        .get(c.id);
+      const nextVersion = Number(maxVerRow?.mv || 0) + 1;
+      db.prepare('UPDATE lease_accounting_schedules SET is_active = 0 WHERE contract_id = ? AND is_active = 1').run(c.id);
+
+      const nowIso = new Date().toISOString();
+      const effFrom = measured.schedule[0]?.periodDate || String(input.startDate || nowIso.slice(0, 10)).slice(0, 10);
+      const insRow = db.prepare(
+        `INSERT INTO lease_accounting_schedules (
+           contract_id, classification_id, accounting_standard, period_no, period_date,
+           opening_liability_cents, interest_expense_cents, lease_payment_cents,
+           closing_liability_cents, opening_rou_asset_cents, rou_amortization_cents,
+           closing_rou_asset_cents, straight_line_expense_cents, lessor_unearned_income_amort_cents,
+           schedule_version, is_active, effective_from, recorded_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      );
+      for (const row of measured.schedule) {
+        insRow.run(
+          c.id,
+          classId,
+          measured.accountingStandard,
+          row.periodNo,
+          row.periodDate,
+          row.openingLiabilityCents,
+          row.interestExpenseCents,
+          row.leasePaymentCents,
+          row.closingLiabilityCents,
+          row.openingRouAssetCents,
+          row.rouAmortizationCents,
+          row.closingRouAssetCents,
+          row.straightLineExpenseCents,
+          row.lessorUnearnedIncomeAmortCents,
+          nextVersion,
+          effFrom,
+          nowIso
+        );
+      }
+
+      rbac.recordApprovalLog({
+        aggregateType: 'lease_classification',
+        aggregateId: classId,
+        action: 'CLASSIFICATION_APPROVE',
+        actorUserId: userId,
+        actorRole: authInfo.roleKey,
+        approvalAmountCents: measured.initialLiabilityCents,
+        decision: 'APPROVED',
+        reason: `${measured.accountingStandard} -> ${measured.classification}`,
+      });
+
+      return {
+        classificationId: classId,
+        scheduleVersion: nextVersion,
+        ...measured,
+      };
+    });
   }
 
   function applyContractCpiReset(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
@@ -611,7 +702,7 @@ export function createLeasingEnterpriseService(db) {
           `SELECT closing_liability_cents AS closingLiabilityCents,
                   closing_rou_asset_cents AS closingRouAssetCents
            FROM lease_accounting_schedules
-           WHERE contract_id = ? AND period_date <= ?
+           WHERE contract_id = ? AND is_active = 1 AND period_date <= ?
            ORDER BY period_date DESC, period_no DESC
            LIMIT 1`
         )
@@ -767,6 +858,8 @@ export function createLeasingEnterpriseService(db) {
     submitCreditReview,
     approveCreditReview,
     recordAuditReview,
+    addInitialCondition,
+    listInitialConditions,
     classifyContract,
     applyContractCpiReset,
     addComplianceDoc,

@@ -29,6 +29,99 @@ export function presentValueOfAnnuity(paymentCents, periodicRate, periods, inAdv
 }
 
 /**
+ * Complete AASB 16.24 Initial RoU Asset Valuation Formula:
+ * RoU_initial = PV(Lease Payments) + Initial Direct Costs + Prepayments
+ *               - Lease Incentives + PV(Restoration / Make-Good)
+ * Also synthesizes the balanced Day-1 capitalization journal lines.
+ */
+export function computeInitialRouValuation({
+  pvLeasePaymentsCents = 0,
+  conditions = [],
+  prepaymentsCents = 0,
+  initialDirectCostsCents = 0,
+  restorationProvisionCents = 0,
+  leaseIncentivesCents = 0,
+  discountRateAnnual = 0.06,
+  termMonths = 36,
+} = {}) {
+  const pvLiab = Math.max(0, roundCents(pvLeasePaymentsCents));
+  const r = (Number(discountRateAnnual) || 0) / 12;
+  const n = Math.max(1, Number(termMonths) || 12);
+
+  let idc = Math.max(0, roundCents(initialDirectCostsCents));
+  let prepaid = Math.max(0, roundCents(prepaymentsCents));
+  let incentives = Math.max(0, roundCents(leaseIncentivesCents));
+  let restorationPv = Math.max(0, roundCents(restorationProvisionCents));
+
+  const normalizedConditions = [];
+  for (const cond of conditions || []) {
+    const type = String(cond.conditionType || cond.condition_type || '').toUpperCase();
+    const rawAmt = Math.max(0, roundCents(cond.amountCents ?? cond.amount_cents ?? 0));
+    const isFv = Boolean(cond.isFutureValue ?? cond.is_future_value);
+    const rateAnnual = cond.discountRateAnnual ?? cond.discount_rate_annual ?? discountRateAnnual;
+    const condR = (Number(rateAnnual) || 0) / 12;
+    let pvAmt = rawAmt;
+    if (type === 'RESTORATION_PROVISION' && isFv && rawAmt > 0) {
+      pvAmt = condR > 0 ? roundCents(rawAmt / Math.pow(1 + condR, n)) : rawAmt;
+    }
+    if (type === 'INITIAL_DIRECT_COST') idc += pvAmt;
+    else if (type === 'PREPAID_RENT') prepaid += pvAmt;
+    else if (type === 'LEASE_INCENTIVE') incentives += pvAmt;
+    else if (type === 'RESTORATION_PROVISION') restorationPv += pvAmt;
+
+    normalizedConditions.push({
+      conditionType: type,
+      amountCents: rawAmt,
+      isFutureValue: isFv,
+      pvCents: pvAmt,
+      sourceModule: String(cond.sourceModule || cond.source_module || 'MANUAL').toUpperCase(),
+      sourceRef: String(cond.sourceRef || cond.source_ref || ''),
+    });
+  }
+
+  const initialRouAssetCents = Math.max(0, pvLiab + idc + prepaid - incentives + restorationPv);
+
+  // Balanced Day-1 capitalization journal lines
+  const journalLines = [];
+  if (initialRouAssetCents > 0) {
+    journalLines.push({ role: 'ROU_ASSET', side: 'DEBIT', amountCents: initialRouAssetCents });
+  }
+  if (incentives > 0) {
+    journalLines.push({ role: 'LEASE_INCENTIVE_RECEIVABLE_OR_CASH', side: 'DEBIT', amountCents: incentives });
+  }
+  if (pvLiab > 0) {
+    journalLines.push({ role: 'LEASE_LIABILITY', side: 'CREDIT', amountCents: pvLiab });
+  }
+  if (idc > 0) {
+    journalLines.push({ role: 'INITIAL_DIRECT_COSTS_PAYABLE_OR_CASH', side: 'CREDIT', amountCents: idc });
+  }
+  if (prepaid > 0) {
+    journalLines.push({ role: 'PREPAID_RENT_OR_CASH', side: 'CREDIT', amountCents: prepaid });
+  }
+  if (restorationPv > 0) {
+    journalLines.push({ role: 'RESTORATION_PROVISION_LIABILITY', side: 'CREDIT', amountCents: restorationPv });
+  }
+  const totalDebitsCents = journalLines.filter((l) => l.side === 'DEBIT').reduce((s, l) => s + l.amountCents, 0);
+  const totalCreditsCents = journalLines.filter((l) => l.side === 'CREDIT').reduce((s, l) => s + l.amountCents, 0);
+
+  return {
+    pvLeasePaymentsCents: pvLiab,
+    initialDirectCostsCents: idc,
+    prepaymentsCents: prepaid,
+    leaseIncentivesCents: incentives,
+    restorationProvisionPvCents: restorationPv,
+    initialRouAssetCents,
+    conditions: normalizedConditions,
+    initialJournal: {
+      balanced: totalDebitsCents === totalCreditsCents,
+      totalDebitsCents,
+      totalCreditsCents,
+      lines: journalLines,
+    },
+  };
+}
+
+/**
  * Classifies a lease and builds its full period-by-period accounting schedule
  * under AASB 16 / IFRS 16 or ASC 842 (or legacy FAS 13).
  */
@@ -46,6 +139,7 @@ export function classifyAndMeasureLease({
   initialDirectCostsCents = 0,
   restorationProvisionCents = 0,
   leaseIncentivesCents = 0,
+  initialConditions = [],
   purchaseOptionCents = 0,
   purchaseOptionReasonablyCertain = false,
   residualGuaranteeCents = 0,
@@ -114,14 +208,17 @@ export function classifyAndMeasureLease({
     Number(residualGuaranteeCents || 0);
   const pvTerminal = terminalCents > 0 ? roundCents(terminalCents / Math.pow(1 + r, n)) : 0;
   const initialLiabilityCents = pvPayments + pvTerminal;
-  const initialRouAssetCents = Math.max(
-    0,
-    initialLiabilityCents +
-      roundCents(prepaymentsCents) +
-      roundCents(initialDirectCostsCents) +
-      roundCents(restorationProvisionCents) -
-      roundCents(leaseIncentivesCents)
-  );
+  const rouValuation = computeInitialRouValuation({
+    pvLeasePaymentsCents: initialLiabilityCents,
+    conditions: initialConditions,
+    prepaymentsCents,
+    initialDirectCostsCents,
+    restorationProvisionCents,
+    leaseIncentivesCents,
+    discountRateAnnual,
+    termMonths: n,
+  });
+  const initialRouAssetCents = rouValuation.initialRouAssetCents;
 
   // Determine classification
   const termRatio = economicLifeMonths > 0 ? n / economicLifeMonths : 0;
@@ -148,7 +245,11 @@ export function classifyAndMeasureLease({
     }
   }
 
-  const totalCashOut = roundCents(monthlyPaymentCents) * n + roundCents(prepaymentsCents) - roundCents(leaseIncentivesCents) + roundCents(initialDirectCostsCents);
+  const totalCashOut =
+    roundCents(monthlyPaymentCents) * n +
+    rouValuation.prepaymentsCents -
+    rouValuation.leaseIncentivesCents +
+    rouValuation.initialDirectCostsCents;
   const straightLinePerPeriod = roundCents(totalCashOut / n);
   const straightLineRouDepr = roundCents(initialRouAssetCents / n);
 
@@ -201,6 +302,7 @@ export function classifyAndMeasureLease({
     pvMlpCents: initialLiabilityCents,
     initialLiabilityCents,
     initialRouAssetCents,
+    rouValuation,
     schedule,
   };
 }
