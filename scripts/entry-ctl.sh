@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Entry.ERP process control script (start | stop | restart | status | logs)
+#
+# Automatically uses macOS launchd (`com.entry.bookkeeping`) when the
+# LaunchAgent plist is installed, and falls back to standalone PID-file
+# management (`node src/index.js`) otherwise.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+LABEL="com.entry.bookkeeping"
+PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
+GUI_DOMAIN="gui/$(id -u)"
+SERVICE_TARGET="${GUI_DOMAIN}/${LABEL}"
+
+PORT="${PORT:-3000}"
+HEALTH_URL="http://127.0.0.1:${PORT}/livez"
+PID_FILE="${REPO_DIR}/.entry.pid"
+LOG_DIR="${HOME}/Library/Logs"
+OUT_LOG="${LOG_DIR}/entry.out.log"
+ERR_LOG="${LOG_DIR}/entry.err.log"
+
+is_macos_launchd() {
+  [[ "$(uname -s)" == "Darwin" && -f "$PLIST" ]]
+}
+
+is_launchd_loaded() {
+  launchctl print "$SERVICE_TARGET" >/dev/null 2>&1
+}
+
+get_running_pid() {
+  if [[ -f "$PID_FILE" ]]; then
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      echo "$pid"
+      return 0
+    fi
+  fi
+  pgrep -f "node.*${REPO_DIR}/src/index\.js" 2>/dev/null | head -n 1 || true
+}
+
+wait_for_health() {
+  local tries=30
+  for ((i = 1; i <= tries; i++)); do
+    if curl -fsS --max-time 1 "$HEALTH_URL" >/dev/null 2>&1; then
+      echo "Entry is up and healthy at http://localhost:${PORT}"
+      return 0
+    fi
+    sleep 0.3
+  done
+  echo "Warning: Entry did not respond at ${HEALTH_URL} within 9 seconds. Check ${ERR_LOG}." >&2
+  return 1
+}
+
+cmd_start() {
+  if is_macos_launchd; then
+    if is_launchd_loaded; then
+      echo "Entry LaunchAgent (${LABEL}) is already loaded."
+      launchctl kickstart "$SERVICE_TARGET" >/dev/null 2>&1 || true
+    else
+      echo "Starting Entry via launchd (${LABEL})..."
+      launchctl bootstrap "$GUI_DOMAIN" "$PLIST"
+    fi
+    wait_for_health
+    return
+  fi
+
+  local existing
+  existing="$(get_running_pid)"
+  if [[ -n "$existing" ]]; then
+    echo "Entry is already running (PID ${existing})."
+    return 0
+  fi
+
+  mkdir -p "$LOG_DIR"
+  echo "Starting Entry in background (standalone mode)..."
+  (
+    cd "$REPO_DIR"
+    nohup node src/index.js >>"$OUT_LOG" 2>>"$ERR_LOG" </dev/null &
+    echo $! >"$PID_FILE"
+  )
+  wait_for_health
+}
+
+cmd_stop() {
+  if is_macos_launchd; then
+    if is_launchd_loaded; then
+      echo "Stopping Entry via launchd (${LABEL})..."
+      launchctl bootout "$SERVICE_TARGET" 2>/dev/null || launchctl bootout "$GUI_DOMAIN" "$PLIST" 2>/dev/null || true
+      sleep 0.5
+      echo "Entry stopped."
+    else
+      echo "Entry LaunchAgent (${LABEL}) is not running."
+    fi
+    return 0
+  fi
+
+  local pid
+  pid="$(get_running_pid)"
+  if [[ -z "$pid" ]]; then
+    rm -f "$PID_FILE"
+    echo "Entry is not running."
+    return 0
+  fi
+
+  echo "Stopping Entry (PID ${pid})..."
+  kill -TERM "$pid" 2>/dev/null || true
+  for ((i = 1; i <= 25; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$PID_FILE"
+      echo "Entry stopped."
+      return 0
+    fi
+    sleep 0.2
+  done
+
+  echo "Force-killing Entry (PID ${pid})..."
+  kill -KILL "$pid" 2>/dev/null || true
+  rm -f "$PID_FILE"
+  echo "Entry stopped."
+}
+
+cmd_restart() {
+  if is_macos_launchd; then
+    if is_launchd_loaded; then
+      echo "Restarting Entry via launchd (${LABEL})..."
+      launchctl kickstart -k "$SERVICE_TARGET"
+    else
+      echo "Bootstrapping Entry via launchd (${LABEL})..."
+      launchctl bootstrap "$GUI_DOMAIN" "$PLIST"
+    fi
+    wait_for_health
+    return
+  fi
+
+  cmd_stop
+  cmd_start
+}
+
+cmd_status() {
+  local mode="standalone"
+  if is_macos_launchd; then
+    mode="launchd (${LABEL})"
+  fi
+  local pid
+  pid="$(get_running_pid)"
+
+  echo "Mode:   ${mode}"
+  if [[ -n "$pid" ]]; then
+    echo "PID:    ${pid}"
+  else
+    echo "PID:    not running"
+  fi
+
+  if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1; then
+    echo "Health: OK (${HEALTH_URL})"
+  else
+    echo "Health: DOWN (${HEALTH_URL})"
+    return 1
+  fi
+}
+
+cmd_logs() {
+  echo "Tailing ${OUT_LOG} and ${ERR_LOG} (Ctrl+C to exit)..."
+  tail -n 40 -f "$OUT_LOG" "$ERR_LOG"
+}
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") <start|stop|restart|status|logs>
+
+Commands:
+  start    Start Entry (launchd if installed, otherwise standalone background Node)
+  stop     Gracefully stop Entry
+  restart  Restart Entry and wait until /livez responds healthy
+  status   Show service mode, PID, and live health check
+  logs     Tail stdout and stderr logs
+EOF
+}
+
+case "${1:-}" in
+  start)   cmd_start ;;
+  stop)    cmd_stop ;;
+  restart) cmd_restart ;;
+  status)  cmd_status ;;
+  logs)    cmd_logs ;;
+  *)       usage; exit 1 ;;
+esac

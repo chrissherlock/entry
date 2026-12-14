@@ -6,6 +6,11 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "app:start": "bash scripts/entry-ctl.sh start",
+    "app:stop": "bash scripts/entry-ctl.sh stop",
+    "app:restart": "bash scripts/entry-ctl.sh restart",
+    "app:status": "bash scripts/entry-ctl.sh status",
+    "app:logs": "bash scripts/entry-ctl.sh logs",
     "test": "node --test",
     "test:accounting": "node --test test/accounting-correctness-suite.test.js",
     "check:compatibility": "node --test test/compatibility-matrix-drift.test.js"
