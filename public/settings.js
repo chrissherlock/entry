@@ -3683,6 +3683,27 @@ document.getElementById('erp-conv-apply-btn')?.addEventListener('click', async (
 
 loadEntityGovernanceCard();
 
+document.getElementById('pr-seed-defaults-btn')?.addEventListener('click', async () => {
+  const btn = document.getElementById('pr-seed-defaults-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/v1/posting-rules/seed-defaults', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const acctMsg = res.accountsCreated?.length ? `, created ${res.accountsCreated.length} standard account(s)` : '';
+    showFeedback(
+      `Loaded recommended defaults: ${res.rulesCreated} rule(s) created${acctMsg}, ${res.rulesSkippedExisting} existing rule(s) preserved.`,
+      'ok'
+    );
+    if (typeof loadPostingRulesTab === 'function') await loadPostingRulesTab();
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
 /* ---------------- Configurable Posting Rules Engine ---------------- */
 
 let postingRuleAccounts = [];

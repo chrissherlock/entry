@@ -29,6 +29,7 @@ import {
 } from '../ledger/db.js';
 import { validatePasswordPolicy } from '../auth/password-policy.js';
 import { seedModuleControlAccounts } from '../ledger/control-accounts.js';
+import { seedDefaultPostingRulesForModules } from '../accounting/posting-rule-presets.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { createLedger, LedgerError } from '../ledger/ledger.js';
 import {
@@ -2141,10 +2142,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       provisionedTypes.push(modType);
     }
 
-    // Safely flag matching control accounts in books.db for provisioned modules
+    // Safely flag matching control accounts and seed default Posting Rules in books.db for provisioned modules
     if (provisionedTypes.length > 0) {
       try {
-        const ctx = getSystemContext(sys.id);
+        const ctx = getSystemContext(sys.slug);
         const modMap = new Map((sys.modules || []).map((m) => [m.moduleType, m.moduleGuid]));
         const ledgers = ctx.db.prepare('SELECT id FROM ledgers').all();
         for (const l of ledgers) {
@@ -2154,6 +2155,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               createMissing: false,
             });
           }
+          const gstRegistered = Boolean(ctx.erpStore?.getEntityContext?.()?.taxRegistrations?.gstRegistered);
+          seedDefaultPostingRulesForModules(ctx.db, {
+            ledgerId: l.id,
+            modules: provisionedTypes,
+            gstRegistered,
+            actor: actorUsername,
+          });
         }
       } catch {
         // Non-fatal: control account flagging can also be configured in Chart of Accounts

@@ -4,6 +4,7 @@
  */
 
 import { createPostingRulesService } from '../models/accounting/posting-rules.js';
+import { seedDefaultPostingRulesForModules } from '../models/accounting/posting-rule-presets.js';
 
 export function createPostingRulesRouter(deps) {
   const {
@@ -70,6 +71,36 @@ export function createPostingRulesRouter(deps) {
     const ledgerId = getLedgerId(req);
     const preview = svc.previewPostingRule(req.body ?? {}, ledgerId);
     res.json(preview);
+  });
+
+  router.post('/posting-rules/seed-defaults', requireAuth, requireManageOrAdminDuty, (req, res) => {
+    const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
+    const ledgerId = getLedgerId(req);
+    const body = req.body ?? {};
+    const enabledFromSystem = Array.isArray(req.system?.modules)
+      ? req.system.modules.filter((m) => m.status === 'active' && m.moduleType !== 'books').map((m) => m.moduleType)
+      : null;
+    const modules = Array.isArray(body.modules) && body.modules.length > 0 ? body.modules : enabledFromSystem;
+    const gstRegistered =
+      body.gstRegistered !== undefined
+        ? Boolean(body.gstRegistered)
+        : Boolean(req.ctx?.erpStore?.getEntityContext?.()?.taxRegistrations?.gstRegistered);
+
+    const result = seedDefaultPostingRulesForModules(db, {
+      ledgerId,
+      modules,
+      gstRegistered,
+      actor: req.user,
+    });
+    audit?.record?.({
+      actor: req.user,
+      action: 'posting_rule.seed_defaults',
+      targetType: 'posting_rule',
+      targetId: String(ledgerId),
+      targetLabel: `Seeded ${result.rulesCreated} default rules`,
+      details: result,
+    });
+    res.json(result);
   });
 
   router.post('/posting-rules', requireAuth, requireManageOrAdminDuty, (req, res) => {

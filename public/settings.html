@@ -1347,7 +1347,12 @@
                   Map Tier 3 module business events <code>(module, eventType, role, taxTreatment)</code> to explicit General Ledger accounts so satellite apps never hardcode account IDs.
                 </p>
               </div>
-              <button type="button" class="btn btn-ghost btn-sm" id="pr-refresh-btn">Refresh</button>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="pr-seed-defaults-btn" title="Non-destructively seed recommended default Posting Rules for all enabled ERP modules">
+                  Load Recommended Defaults
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="pr-refresh-btn">Refresh</button>
+              </div>
             </div>
 
             <form id="posting-rule-form" class="form-grid" style="margin-bottom: 18px;">
@@ -1359,6 +1364,12 @@
                     <option value="entry.loan">Entry.Loan (entry.loan)</option>
                     <option value="entry.stock">Entry.Stock (entry.stock)</option>
                     <option value="entry.pay">Entry.Pay (entry.pay)</option>
+                    <option value="entry.treasury">Entry.Treasury (entry.treasury)</option>
+                    <option value="entry.payables">Entry.Payables (entry.payables)</option>
+                    <option value="entry.tax">Entry.Tax (entry.tax)</option>
+                    <option value="entry.assets">Entry.Assets (entry.assets)</option>
+                    <option value="entry.projects">Entry.Projects (entry.projects)</option>
+                    <option value="entry.investments">Entry.Investments (entry.investments)</option>
                     <option value="*">Any Module (*)</option>
                   </select>
                 </div>

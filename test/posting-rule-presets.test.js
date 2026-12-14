@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createDatabase } from '../src/models/ledger/db.js';
+import { createCatalog } from '../src/models/catalog/catalog.js';
+import { createApp } from '../src/app.js';
 import { seedDefaultPostingRulesForModules } from '../src/models/accounting/posting-rule-presets.js';
 
 describe('Posting Rule Presets Engine — Unit Tests', () => {
@@ -77,5 +79,74 @@ describe('Posting Rule Presets Engine — Unit Tests', () => {
     });
     const after = db.prepare('SELECT description_template AS tpl FROM posting_rules WHERE id = ?').get(gstRule.id);
     assert.equal(after.tpl, 'Custom AP Rule');
+  });
+});
+
+
+describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () => {
+  it('auto-seeds default Posting Rules on createSystem, on enabling a new module, and via POST /api/v1/posting-rules/seed-defaults', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-http-'));
+    const catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    });
+
+    const sys = catalog.createSystem(
+      {
+        name: 'Preset ERP',
+        currency: 'AUD',
+        environment: 'prod',
+        initialAdmin: {
+          username: 'erp.admin',
+          givenName: 'Alex',
+          familyName: 'Admin',
+          password: 'ErpAdminPassword123!',
+          adminRole: 'admin',
+        },
+      },
+      'sysadmin'
+    );
+
+    const ctx = catalog.getSystemContext(sys.slug);
+    // 1. Auto-seeded on createSystem for default active modules (leases, loans, stock, payroll)
+    const initialCount = ctx.db.prepare('SELECT COUNT(*) AS c FROM posting_rules').get().c;
+    assert.ok(initialCount >= 10, `Expected >= 10 auto-seeded rules on createSystem, got ${initialCount}`);
+
+    // 2. Enabling/provisioning Entry.Investments automatically seeds investment.* rules
+    catalog.provisionErpModules(sys.id, ['investments'], 'sysadmin');
+    const invRules = ctx.db.prepare("SELECT COUNT(*) AS c FROM posting_rules WHERE module_key = 'entry.investments'").get().c;
+    assert.equal(invRules, 4);
+
+    // 3. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty
+    const app = createApp(catalog, { erpDataDir: tmpDir });
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const loginRes = await fetch(`${base}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'erp.admin',
+          password: 'ErpAdminPassword123!',
+          duty: 'admin',
+          systemSlug: sys.slug,
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+      const seedRes = await fetch(`${base}/api/v1/posting-rules/seed-defaults`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: cookie },
+        body: JSON.stringify({ modules: ['treasury'] }),
+      });
+      assert.equal(seedRes.status, 200);
+      const seedBody = await seedRes.json();
+      assert.equal(seedBody.rulesCreated, 3);
+      assert.deepEqual(seedBody.modulesProcessed, ['treasury']);
+    } finally {
+      server.close();
+      catalog.closeAll?.();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
