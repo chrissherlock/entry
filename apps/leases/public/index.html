@@ -12,20 +12,18 @@
     <div id="erp-nav-root"></div>
 
     <main id="main-content" tabindex="-1" class="container">
-      <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
-        <a href="/manual/leasing-introduction.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" title="Plain-English guide to commercial &amp; novated leasing">? New to Leasing?</a>
-      </div>
       <div id="lease-feedback" class="toast hidden" role="status" aria-live="polite"></div>
 
       <section class="card" style="margin-bottom: 18px;">
-        <div class="card-header">
-          <div>
-            <h2>Packaging Accounts &amp; Vehicle Fleet</h2>
-            <p class="muted">Manage salary-packaged vehicles, deduction schedules, residual progress, and FY/FBT tax savings.</p>
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:0;">
+          <div style="flex:1 1 280px;min-width:0;">
+            <h2 style="margin:0 0 4px;">Packaging Accounts &amp; Vehicle Fleet</h2>
+            <p class="muted" style="margin:0;">Manage salary-packaged vehicles, deduction schedules, residual progress, and FY/FBT tax savings.</p>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <select id="lease-account-select" aria-label="Select packaging account"></select>
-            <button type="button" id="lease-new-account-btn" class="btn btn-primary btn-sm">+ New Packaging Account</button>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:0 0 auto;">
+            <select id="lease-account-select" aria-label="Select packaging account" style="width:auto;min-width:220px;margin:0;"></select>
+            <button type="button" id="lease-new-account-btn" class="btn btn-primary btn-sm" style="white-space:nowrap;">+ New Packaging Account</button>
+            <a href="/manual/leasing-introduction.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" title="Plain-English guide to commercial &amp; novated leasing" style="white-space:nowrap;">? Guide</a>
           </div>
         </div>
 

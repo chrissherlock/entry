@@ -12,20 +12,19 @@
     <div id="erp-nav-root"></div>
 
     <main id="main-content" tabindex="-1" class="container">
-      <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
-        <a href="/manual/leasing-introduction.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" title="Plain-English guide to commercial &amp; novated leasing">? New to Leasing?</a>
-      </div>
-
       <div id="lsg-feedback" class="toast hidden" role="status" aria-live="polite"></div>
 
       <!-- Commercial Leasing Sub-Navigation Tabs -->
-      <div class="segmented" role="tablist" aria-label="Commercial leasing workspace" id="lsg-subtabs" style="margin-bottom:16px;flex-wrap:wrap;">
-        <button type="button" class="seg-btn active" role="tab" aria-selected="true" aria-controls="panel-contracts" data-lsg-tab="contracts">Contracts &amp; AASB 16</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-modifications" data-lsg-tab="modifications">Modifications &amp; CPI</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-disclosures" data-lsg-tab="disclosures">Disclosures &amp; Reclass</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-simulator" data-lsg-tab="simulator">What-If Simulator</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-pipeline" data-lsg-tab="pipeline">Critical Dates &amp; Sync</button>
-        <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-enterprise" data-lsg-tab="enterprise">Subleases, FX &amp; IBR</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;">
+        <div class="segmented" role="tablist" aria-label="Commercial leasing workspace" id="lsg-subtabs" style="flex-wrap:wrap;">
+          <button type="button" class="seg-btn active" role="tab" aria-selected="true" aria-controls="panel-contracts" data-lsg-tab="contracts">Contracts &amp; AASB 16</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-modifications" data-lsg-tab="modifications">Modifications &amp; CPI</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-disclosures" data-lsg-tab="disclosures">Disclosures &amp; Reclass</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-simulator" data-lsg-tab="simulator">What-If Simulator</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-pipeline" data-lsg-tab="pipeline">Critical Dates &amp; Sync</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-enterprise" data-lsg-tab="enterprise">Subleases, FX &amp; IBR</button>
+        </div>
+        <a href="/manual/leasing-introduction.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" title="Plain-English guide to commercial &amp; novated leasing" style="white-space:nowrap;">? Guide</a>
       </div>
 
       <!-- ==================== TAB 1: CONTRACTS & AASB 16 ==================== -->
