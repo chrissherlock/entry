@@ -257,8 +257,8 @@ export function createApp(dbOrCatalog, options = {}) {
     return header.slice(7).trim();
   }
 
-  // CSRF defense-in-depth: require custom X-Requested-With header on mutating cookie-authenticated API calls
-  app.use('/api/v1', (req, res, next) => {
+  // CSRF defense-in-depth: require matching Origin and custom X-Requested-With on simple-form mutating cookie-authenticated API calls
+  const enforceCsrfProtection = (req, res, next) => {
     if (extractBearerToken(req)) {
       next();
       return;
@@ -277,11 +277,11 @@ export function createApp(dbOrCatalog, options = {}) {
       try {
         const originHost = new URL(origin).host;
         if (originHost !== req.headers.host) {
-          res.status(403).json({ error: 'Cross-origin state-mutating request blocked.' });
+          res.status(403).json({ error: 'Cross-origin state-mutating request blocked.', code: 'CSRF_ORIGIN_MISMATCH' });
           return;
         }
       } catch {
-        res.status(403).json({ error: 'Invalid Origin header.' });
+        res.status(403).json({ error: 'Invalid Origin header.', code: 'CSRF_INVALID_ORIGIN' });
         return;
       }
     }
@@ -293,11 +293,12 @@ export function createApp(dbOrCatalog, options = {}) {
       ct.includes('multipart/form-data') ||
       ct.includes('text/plain');
     if (hasCookie && isSimpleFormContent && !hasCustomHeader) {
-      res.status(403).json({ error: 'Missing X-Requested-With header on state-mutating request.' });
+      res.status(403).json({ error: 'Missing X-Requested-With header on state-mutating request.', code: 'CSRF_HEADER_REQUIRED' });
       return;
     }
     next();
-  });
+  };
+  app.use('/api/v1', enforceCsrfProtection);
 
   // Attach multi-DB session context (Bearer Service Token, Catalog Admin, OR System DB)
   app.use((req, res, next) => {
@@ -1022,7 +1023,8 @@ export function createApp(dbOrCatalog, options = {}) {
           activeUserCount = 1;
         }
       }
-      const ledgerId = Number(req.headers['x-ledger-id'] || 1) || 1;
+      const candidateLedgerId = req.headers['x-ledger-id'] || 1;
+      const ledgerId = resolveAuthorizedLedgerId(req.user, candidateLedgerId);
       const body = req.body ?? {};
       const result = erpStore.applyEntityConversion({
         targetContext: body.targetContext ?? body,
@@ -1242,11 +1244,25 @@ export function createApp(dbOrCatalog, options = {}) {
 
   // Central Diagnostics aggregation across erp.books and registered canonical modules (ADR-0011)
   app.get('/api/v1/erp/diagnostics', requireAuth, (req, res) => {
+    const isAdminOrCatalog =
+      req.user?.isCatalogAdmin === true ||
+      String(req.user?.activeDuty || '').toLowerCase() === 'admin' ||
+      actorHasPermission(req.user, 'audit.view');
+    if (!isAdminOrCatalog) {
+      return res.status(403).json({
+        error: 'Viewing ERP diagnostics requires audit.view permission or Admin Duty.',
+        code: 'DIAGNOSTICS_FORBIDDEN',
+      });
+    }
     const searchRequestId = String(req.query.requestId || '').trim();
     const recentErrors = systemLogger.getRecentErrors ? systemLogger.getRecentErrors() : [];
-    const filteredErrors = searchRequestId
-      ? recentErrors.filter((e) => String(e.requestId || '').includes(searchRequestId))
+    const activeSlug = isMultiDb && !req.user?.isCatalogAdmin ? req.system?.slug || '' : '';
+    const tenantErrors = activeSlug
+      ? recentErrors.filter((e) => !e.systemSlug || e.systemSlug === activeSlug)
       : recentErrors;
+    const filteredErrors = searchRequestId
+      ? tenantErrors.filter((e) => String(e.requestId || '').includes(searchRequestId))
+      : tenantErrors;
     res.json({
       service: 'Entry.ERP',
       requestId: req.requestId || '',
@@ -1429,6 +1445,22 @@ export function createApp(dbOrCatalog, options = {}) {
   const investmentsApp = createInvestmentsApp(erpAppOpts);
   const assetsApp = createAssetsApp(erpAppOpts);
   const leasingApp = createLeasingRouter(erpAppOpts);
+  const SATELLITE_API_PREFIXES = [
+    '/leases/api/v1',
+    '/leasing/api/v1',
+    '/treasury/api/v1',
+    '/loans/api/v1',
+    '/stock/api/v1',
+    '/payroll/api/v1',
+    '/payables/api/v1',
+    '/tax/api/v1',
+    '/projects/api/v1',
+    '/investments/api/v1',
+    '/assets/api/v1',
+  ];
+  for (const prefix of SATELLITE_API_PREFIXES) {
+    app.use(prefix, enforceCsrfProtection, apiReadRateLimiter, apiWriteRateLimiter);
+  }
   // Legacy /leases compatibility adapter (ADR-0011): apps/leasing (/leasing) is the
   // single canonical Lease module. Legacy novated-lease routes remain reachable with
   // explicit deprecation headers until legacy UI bookmarks are sunset.

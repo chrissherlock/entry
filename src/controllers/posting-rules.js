@@ -18,8 +18,19 @@ export function createPostingRulesRouter(deps) {
   } = deps;
   const router = express.Router();
 
+  const hasBooksGovernanceAdmin = (req) => {
+    if (req.user?.isCatalogAdmin === true) return true;
+    if (String(req.user?.activeDuty || '').toLowerCase() !== 'admin') return false;
+    const erpStore = req.ctx?.erpStore;
+    if (erpStore && req.user?.id) {
+      const grants = erpStore.getUserGrants(req.user.id);
+      return Boolean(grants?.isErpAdmin || grants?.modules?.books?.isModuleAdmin);
+    }
+    return false;
+  };
+
   const requireManageOrAdminDuty = (req, res, next) => {
-    if (String(req.user?.activeDuty || '').toLowerCase() === 'admin' || req.user?.isCatalogAdmin === true) {
+    if (hasBooksGovernanceAdmin(req)) {
       next();
       return;
     }
@@ -27,7 +38,7 @@ export function createPostingRulesRouter(deps) {
   };
 
   const requireViewOrAdminDuty = (req, res, next) => {
-    if (String(req.user?.activeDuty || '').toLowerCase() === 'admin' || req.user?.isCatalogAdmin === true) {
+    if (hasBooksGovernanceAdmin(req)) {
       next();
       return;
     }

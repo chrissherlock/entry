@@ -3,14 +3,18 @@
  */
 
 export function createAccountingCommandsRouter(deps) {
-  const { express, accountingCommands, requireAuth, getLedgerId } = deps;
+  const { express, accountingCommands, requireAuth, requirePermission, getLedgerId } = deps;
   const router = express.Router();
+  const requireLedgerView =
+    typeof requirePermission === 'function'
+      ? requirePermission('ledger.view')
+      : (_req, _res, next) => next();
 
   router.get('/accounting/commands/contracts', requireAuth, (_req, res) => {
     res.json({ contracts: accountingCommands.listContracts() });
   });
 
-  router.get('/accounting/commands', requireAuth, (req, res) => {
+  router.get('/accounting/commands', requireAuth, requireLedgerView, (req, res) => {
     const ledgerId = getLedgerId(req);
     const commands = accountingCommands.listCommands(ledgerId, {
       sourceSystem: req.query.sourceSystem || '',
