@@ -248,9 +248,9 @@ function renderActive() {
   }
   if (els.schedSummary) {
     els.schedSummary.innerHTML = `
-      <div class="stat-card"><span class="stat-label">Active Pre-Tax / ${esc(freqLabel)}</span><strong class="stat-value">${fmt(activePreTax)}</strong></div>
-      <div class="stat-card"><span class="stat-label">Active Post-Tax (ECM) / ${esc(freqLabel)}</span><strong class="stat-value">${fmt(activePostTax)}</strong></div>
-      <div class="stat-card"><span class="stat-label">Combined Deduction / ${esc(freqLabel)}</span><strong class="stat-value">${fmt(activePreTax + activePostTax)}</strong></div>
+      <div class="stat-card stat-accent-assets" style="justify-content:space-between;"><span class="stat-label">Active Pre-Tax (${esc(freqLabel)})</span><strong class="stat-value">${fmt(activePreTax)}</strong></div>
+      <div class="stat-card stat-accent-liabilities" style="justify-content:space-between;"><span class="stat-label">Active Post-Tax ECM (${esc(freqLabel)})</span><strong class="stat-value">${fmt(activePostTax)}</strong></div>
+      <div class="stat-card stat-accent-income" style="justify-content:space-between;"><span class="stat-label">Combined Deduction (${esc(freqLabel)})</span><strong class="stat-value">${fmt(activePreTax + activePostTax)}</strong></div>
     `;
   }
 

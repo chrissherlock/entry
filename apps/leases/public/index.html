@@ -155,13 +155,14 @@
         </section>
 
         <section class="card" style="margin-bottom: 18px;">
-          <div class="card-header">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
             <div>
-              <h2>Deduction Schedules</h2>
-              <p class="muted">Effective-dated pre-tax and post-tax (ECM) deductions per pay cycle. <span id="lease-pay-freq-badge" class="badge" style="margin-left:6px;"></span></p>
+              <h2 style="margin:0 0 4px;">Deduction Schedules</h2>
+              <p class="muted" style="margin:0;">Effective-dated pre-tax and post-tax (ECM) deductions per pay cycle.</p>
             </div>
+            <span id="lease-pay-freq-badge" class="badge badge-asset" style="white-space:nowrap;"></span>
           </div>
-          <div id="lease-schedule-summary" class="summary-grid" style="margin-bottom:14px;"></div>
+          <div id="lease-schedule-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;"></div>
           <form id="lease-schedule-form" novalidate style="margin-bottom:14px;">
             <input type="hidden" id="lsc-edit-id" value="" />
             <div class="form-row" style="align-items:flex-end;">
