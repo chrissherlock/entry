@@ -317,12 +317,18 @@ export function createAccountingCommands(
       } else if (cleanType === 'journal.reverse') {
         const reversed = ledger.voidJournalEntry(
           payload.entryId,
-          payload.reason || (cleanExtRef ? `Reversed via ${cleanSource || 'command'}:${cleanExtRef}` : 'Reversed via accounting command'),
+          {
+            reason:
+              payload.reason ||
+              (cleanExtRef ? `Reversed via ${cleanSource || 'command'}:${cleanExtRef}` : 'Reversed via accounting command'),
+            reversalDate: payload.reversalDate || undefined,
+            controlOverride: payload.controlOverride || null,
+          },
           activeLedger.id,
           actor
         );
         resourceType = 'journal_entry';
-        resourceId = Number(reversed?.reversal?.id || reversed?.id || payload.entryId || 0) || null;
+        resourceId = Number(reversed?.reversalEntry?.id || reversed?.reversal?.id || reversed?.id || payload.entryId || 0) || null;
         journalEntryId = resourceId;
         result = reversed;
       }

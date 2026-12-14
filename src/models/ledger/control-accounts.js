@@ -680,13 +680,6 @@ export function assertReversalOrigin(
   ErrorClass = Error
 ) {
   const sourceChannel = String(originalJournal?.sourceChannel || originalJournal?.source_channel || 'MANUAL_UI');
-  if (sourceChannel !== 'SUBLEDGER_API') {
-    return null;
-  }
-  if (callerContext.channel === 'SUBLEDGER_API') {
-    return null;
-  }
-
   const accountIds = [
     ...new Set(
       originalLines
@@ -711,13 +704,28 @@ export function assertReversalOrigin(
     return null;
   }
 
+  // Enforce ownership matching on SUBLEDGER_API reversals (#91)
+  if (callerContext.channel === 'SUBLEDGER_API') {
+    const moduleKey = normalizeOwnerModuleKey(callerContext.moduleKey);
+    const moduleGuid = callerContext.moduleGuid ? String(callerContext.moduleGuid).trim() : null;
+    for (const acc of controlAccounts) {
+      verifySubledgerAccountOwnership(acc, { ...callerContext, moduleKey, moduleGuid }, ErrorClass);
+    }
+    return null;
+  }
+
+  // Manual reversal touching a control account (whether SUBLEDGER_API or prior MANUAL_UI override) requires explicit override (#91)
   if (!overrideInput || overrideInput.enabled === false) {
     const first = controlAccounts[0];
     const ownerKey = normalizeOwnerModuleKey(first.ownerModuleKey);
     const ownerLabel = getOwnerModuleLabel(ownerKey);
+    const msg =
+      sourceChannel === 'SUBLEDGER_API'
+        ? `Journal entry #${originalJournal.id} was posted by ${ownerLabel} to Control Account "${first.code} ${first.name}" and cannot be manually reversed in Entry.Books. Emit a reversal or compensating adjustment from ${ownerLabel} instead.`
+        : `Journal entry #${originalJournal.id} touches Control Account "${first.code} ${first.name}" and requires an authorized Control Account Override to reverse manually.`;
     throw makeControlError(
       ErrorClass,
-      `Journal entry #${originalJournal.id} was posted by ${ownerLabel} to Control Account "${first.code} ${first.name}" and cannot be manually reversed in Entry.Books. Emit a reversal or compensating adjustment from ${ownerLabel} instead.`,
+      msg,
       403,
       CONTROL_ACCOUNT_ERROR_CODES.REVERSAL_FORBIDDEN,
       {

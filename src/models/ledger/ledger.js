@@ -521,19 +521,20 @@ export function createLedger(db, options = {}) {
 
   function assertDateNotLocked(ledger, dateIso, { entryType = 'standard', actor = null } = {}) {
     const normalizedIso = normalizeUtcTimestamp(dateIso);
+    const dateYmd = normalizedIso.slice(0, 10);
     if (ledger?.lockThroughDate) {
-      if (Date.parse(normalizedIso) <= Date.parse(ledger.lockThroughDate)) {
+      const lockYmd = normalizeUtcTimestamp(ledger.lockThroughDate).slice(0, 10);
+      if (dateYmd <= lockYmd) {
         throw new LedgerError(
-          `This accounting period is locked through ${ledger.lockThroughDate.slice(0, 10)}. Choose a later date or have an administrator adjust the period lock.`,
+          `This accounting period is locked through ${lockYmd}. Choose a later date or have an administrator adjust the period lock.`,
           423,
           'PERIOD_LOCKED',
-          { nonRetryable: true, lockThroughDate: ledger.lockThroughDate.slice(0, 10) }
+          { nonRetryable: true, lockThroughDate: lockYmd }
         );
       }
     }
 
     if (!ledger?.id) return;
-    const dateYmd = normalizedIso.slice(0, 10);
     const period = db
       .prepare(`
         SELECT id, label, start_date AS startDate, end_date AS endDate, status
@@ -3851,14 +3852,14 @@ export function createLedger(db, options = {}) {
             a.type IN ('income', 'expense')
             OR (a.type = 'equity' AND a.subtype = 'dividends_draws')
           )
-          AND je.entry_date <= ?
+          AND substr(je.entry_date, 1, 10) <= ?
         GROUP BY a.id
         ORDER BY
           CASE a.type WHEN 'income' THEN 1 WHEN 'expense' THEN 2 ELSE 3 END ASC,
           a.code ASC,
           a.id ASC
       `)
-      .all(ledgerId, periodEndIso);
+      .all(ledgerId, String(periodEndIso).slice(0, 10));
 
     const closingLines = [];
     let totalIncomeCents = 0;
