@@ -1,10 +1,10 @@
 # Technical Specification: `entry.loan` Bank Interest Statement Audit & Retroactive Adjustment Engine
 
 <!-- lifecycle-metadata -->
-> **Status:** `Approved`
+> **Status:** `Implemented`
 > **Owner:** entry.loan
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 2 (Loan Interest Audit Engine)
+> **Roadmap Stage:** Wave 2 / Layer 2 (Loan Interest Audit Engine — Implemented in `apps/loans/interest-engine.js`)
 > **Linked Issues:** #68, #69
 
 **Module:** `entry.loan` (Wave 2 — Core Capital & Liquidity)  

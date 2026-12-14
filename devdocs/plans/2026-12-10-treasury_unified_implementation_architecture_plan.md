@@ -1,10 +1,10 @@
 # Entry.Treasury (`entry.treasury`) — Unified Implementation & Architecture Plan
 
 <!-- lifecycle-metadata -->
-> **Status:** `Approved`
+> **Status:** `Implemented`
 > **Owner:** entry.treasury
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 2 (Treasury & Bank Feeds)
+> **Roadmap Stage:** Wave 2 / Layer 2 (Treasury & Bank Feeds — Implemented in `apps/treasury/*`)
 > **Linked Issues:** #68, #69
 
 > **Architectural Scope & Disclaimer:** This specification defines **`entry.treasury`** (`Entry.Treasury` / `ERP.Treasury`), the unified cash, liquidity, bank-account, payments, and short-term forecasting module for **Entry.ERP**. It synthesizes corporate treasury operations, cash concentration, and control frameworks (Rajendra, *The Handbook of Global Corporate Treasury*; Moir, *Managing Corporate Liquidity*; AFP, *Essentials of Treasury Management*, 4th ed.) with dual-profile **`BUSINESS`** and **`PERSONAL`** workflows, Australian 100% mortgage offset account integration, value-dated cleared-balance tracking, Role-Based Access Control (RBAC) with Front/Middle/Back Segregation of Duties (and compensating sole-trader controls), and seamless onboarding from the **Discovery & Baseline Calibration Wizard**.
