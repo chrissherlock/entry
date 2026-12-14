@@ -29,7 +29,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
       name: 'Wave 2 Capital & Liquidity',
       slug: 'wave2-int',
       environment: 'prod',
-      enabledModules: ['leases', 'loans'],
+      enabledModules: ['leases', 'loans', 'treasury'],
       adminUser: {
         username: 'admin.w2',
         givenName: 'Admin',

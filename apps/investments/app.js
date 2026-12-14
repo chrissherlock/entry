@@ -10,7 +10,7 @@ import { createInvestmentsService, InvestmentsError } from './service.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth } = {}) {
+export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -37,6 +37,10 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+  const appAccessMw =
+    typeof requireAppAccess === 'function'
+      ? requireAppAccess('investments', 'Entry.Investments')
+      : (_req, _res, next) => next();
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -46,6 +50,8 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Investments', moduleKey: 'entry.investments', status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  router.use('/api/v1', authMw, appAccessMw);
 
   router.get('/api/v1/securities', authMw, (req, res) => {
     try {

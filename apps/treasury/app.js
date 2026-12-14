@@ -23,6 +23,7 @@ export function createTreasuryApp({
   inMemory = false,
   resolveSystemSlug,
   requireAuth,
+  requireAppAccess = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -58,6 +59,10 @@ export function createTreasuryApp({
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+  const appAccessMw =
+    typeof requireAppAccess === 'function'
+      ? requireAppAccess('treasury', 'Entry.Treasury')
+      : (_req, _res, next) => next();
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -72,6 +77,8 @@ export function createTreasuryApp({
       timestamp: new Date().toISOString(),
     });
   });
+
+  router.use('/api/v1', authMw, appAccessMw);
 
   router.get('/api/v1/accounts', authMw, (req, res) => {
     try {
@@ -132,9 +139,20 @@ export function createTreasuryApp({
   router.post('/api/v1/payments', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      // Strip client-supplied actor and governance fields (Issue #71)
+      const {
+        initiatedBy: _ignoredInit,
+        approvedBy: _ignoredAppr,
+        governanceMode: _ignoredGov,
+        selfAttested: _ignoredSelf,
+        ...safeBody
+      } = req.body ?? {};
+      const erpGov = req.ctx?.erpStore?.getEntityContext?.()?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+      const serverGovernanceMode = erpGov === 'SINGLE_OWNER' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
       const payment = ctx.service.initiatePayment({
-        ...(req.body ?? {}),
-        initiatedBy: req.body?.initiatedBy || req.user?.username || 'operator',
+        ...safeBody,
+        initiatedBy: req.user?.username || 'operator',
+        governanceMode: serverGovernanceMode,
       });
       res.status(201).json({ payment });
     } catch (err) {
@@ -145,9 +163,10 @@ export function createTreasuryApp({
   router.post('/api/v1/payments/:id/approve', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      // Derive approver exclusively from authenticated session (Issue #71)
       const payment = ctx.service.approvePayment({
         paymentId: req.params.id,
-        approverId: req.body?.approverId || req.user?.username || 'approver',
+        approverId: req.user?.username || 'approver',
       });
       res.json({ payment });
     } catch (err) {

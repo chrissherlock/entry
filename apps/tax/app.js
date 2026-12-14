@@ -16,6 +16,7 @@ export function createTaxApp({
   inMemory = false,
   resolveSystemSlug,
   requireAuth,
+  requireAppAccess = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -43,6 +44,10 @@ export function createTaxApp({
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+  const appAccessMw =
+    typeof requireAppAccess === 'function'
+      ? requireAppAccess('tax', 'Entry.Tax')
+      : (_req, _res, next) => next();
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -52,6 +57,8 @@ export function createTaxApp({
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Tax', moduleKey: 'entry.tax', status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  router.use('/api/v1', authMw, appAccessMw);
 
   router.post('/api/v1/periods', authMw, (req, res) => {
     try {

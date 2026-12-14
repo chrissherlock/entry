@@ -65,10 +65,12 @@ export function createCommercialRouter(deps) {
 
   router.post('/commercial/purchase-requests', requireAuth, (req, res) => {
     try {
+      // Strip client-supplied actor fields and derive exclusively from req.user (Issue #71)
+      const { requester: _ignoredReq, approver: _ignoredAppr, ...safeBody } = req.body ?? {};
       const purchaseRequest = getService(req).createPurchaseRequest({
-        ...(req.body ?? {}),
+        ...safeBody,
         ledgerId: getLedgerId(req),
-        requester: req.body?.requester || req.user?.username || 'buyer',
+        requester: req.user?.username || 'buyer',
       });
       res.status(201).json({ purchaseRequest });
     } catch (err) {
@@ -79,7 +81,7 @@ export function createCommercialRouter(deps) {
   router.post('/commercial/purchase-requests/:id/approve', requireAuth, (req, res) => {
     try {
       const purchaseRequest = getService(req).approvePurchaseRequest(req.params.id, {
-        approver: req.body?.approver || req.user?.username,
+        approver: req.user?.username,
       });
       res.json({ purchaseRequest });
     } catch (err) {

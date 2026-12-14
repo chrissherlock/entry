@@ -11,7 +11,7 @@ import { createJobCostingService } from './job-costing.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth } = {}) {
+export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -38,6 +38,10 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+  const appAccessMw =
+    typeof requireAppAccess === 'function'
+      ? requireAppAccess('projects', 'Entry.Projects')
+      : (_req, _res, next) => next();
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -47,6 +51,8 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Projects', moduleKey: 'entry.projects', status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  router.use('/api/v1', authMw, appAccessMw);
 
   router.post('/api/v1/projects', authMw, (req, res) => {
     try {
@@ -66,10 +72,11 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
 
   router.post('/api/v1/wbs/:id/approve-capex-gate', authMw, (req, res) => {
     try {
+      // Derive attestedBy exclusively from authenticated session (Issue #71)
       res.json({
         wbs: getContext(req).service.approveCapitalizationGate({
           wbsElementId: req.params.id,
-          attestedBy: req.body?.attestedBy || req.user?.username || 'cfo',
+          attestedBy: req.user?.username || 'cfo',
           notes: req.body?.notes || '',
         }),
       });

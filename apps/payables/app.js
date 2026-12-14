@@ -16,6 +16,7 @@ export function createPayablesApp({
   inMemory = false,
   resolveSystemSlug,
   requireAuth,
+  requireAppAccess = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -43,6 +44,10 @@ export function createPayablesApp({
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+  const appAccessMw =
+    typeof requireAppAccess === 'function'
+      ? requireAppAccess('payables', 'Entry.Payables')
+      : (_req, _res, next) => next();
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -52,6 +57,8 @@ export function createPayablesApp({
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Payables', moduleKey: 'entry.books.ap', status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  router.use('/api/v1', authMw, appAccessMw);
 
   router.post('/api/v1/suppliers', authMw, (req, res) => {
     try {
@@ -91,9 +98,11 @@ export function createPayablesApp({
 
   router.post('/api/v1/payment-batches', authMw, (req, res) => {
     try {
+      // Strip client-supplied actor fields and derive exclusively from req.user (Issue #71)
+      const { preparedBy: _ignoredPrep, approvedBy: _ignoredAppr, approverId: _ignoredApprId, ...safeBody } = req.body ?? {};
       const batch = getContext(req).service.createPaymentBatch({
-        ...(req.body ?? {}),
-        preparedBy: req.body?.preparedBy || req.user?.username || 'ap.processor',
+        ...safeBody,
+        preparedBy: req.user?.username || 'ap.processor',
       });
       res.status(201).json({ batch });
     } catch (err) {
@@ -105,7 +114,7 @@ export function createPayablesApp({
     try {
       const batch = getContext(req).service.approvePaymentBatch({
         batchId: req.params.id,
-        approverId: req.body?.approverId || req.user?.username || 'ap.approver',
+        approverId: req.user?.username || 'ap.approver',
       });
       res.json({ batch });
     } catch (err) {

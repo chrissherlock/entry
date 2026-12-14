@@ -29,7 +29,7 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
       name: 'Layer 4 Projects & Wealth',
       slug: 'layer4-int',
       environment: 'prod',
-      enabledModules: ['leases', 'loans'],
+      enabledModules: ['leases', 'loans', 'projects', 'investments', 'assets'],
       adminUser: {
         username: 'admin.l4',
         givenName: 'Admin',

@@ -10,7 +10,7 @@ import { createAssetsService, AssetsError } from './service.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth } = {}) {
+export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -37,6 +37,10 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+  const appAccessMw =
+    typeof requireAppAccess === 'function'
+      ? requireAppAccess('assets', 'Entry.Assets')
+      : (_req, _res, next) => next();
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -46,6 +50,8 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Assets', moduleKey: 'entry.assets', status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  router.use('/api/v1', authMw, appAccessMw);
 
   router.post('/api/v1/assets', authMw, (req, res) => {
     try {

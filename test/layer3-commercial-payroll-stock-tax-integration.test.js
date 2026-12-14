@@ -29,7 +29,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
       name: 'Layer 3 Commercial Ops',
       slug: 'layer3-int',
       environment: 'prod',
-      enabledModules: ['leases', 'loans', 'stock', 'payroll'],
+      enabledModules: ['leases', 'loans', 'stock', 'payroll', 'payables', 'tax'],
       adminUser: {
         username: 'admin.l3',
         givenName: 'Admin',
