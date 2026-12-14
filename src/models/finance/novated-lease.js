@@ -24,11 +24,58 @@ import {
   VALID_TAX_TYPES,
 } from './novated-lease-engine.js';
 
+import {
+  estimateAtoMinimumResidual,
+  exGstToIncGstCents,
+} from './ato-residual.js';
+
 export function createNovatedLease(db, ledger) {
+  // Ensure mid-term onboarding columns exist on both legacy books.db and isolated apps/leases DB
+  try {
+    const nlCols = new Set(db.prepare('PRAGMA table_info(novated_leases)').all().map((c) => c.name));
+    if (nlCols.size > 0) {
+      const additions = [
+        ['residual_is_estimated', 'INTEGER NOT NULL DEFAULT 0'],
+        ['ato_minimum_residual_bps', 'INTEGER DEFAULT NULL'],
+        ['midterm_as_of_date', 'TEXT DEFAULT NULL'],
+        ['opening_residual_savings_cents', 'INTEGER NOT NULL DEFAULT 0'],
+        ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
+        ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
+        ['latest_payout_quote_cents', 'INTEGER DEFAULT NULL'],
+        ['latest_payout_quote_date', 'TEXT DEFAULT NULL'],
+      ];
+      for (const [col, def] of additions) {
+        if (!nlCols.has(col)) db.exec(`ALTER TABLE novated_leases ADD COLUMN ${col} ${def};`);
+      }
+    }
+  } catch {
+    // ignore if table not yet created
+  }
   function getAccountLiveBalance(ledgerId, accountId) {
     if (!accountId) return null;
     if (typeof ledger?.getAccountLiveBalance === 'function') {
       return ledger.getAccountLiveBalance(ledgerId, accountId);
+    }
+    if (typeof ledger?.getAccountLedger === 'function') {
+      try {
+        const reg = ledger.getAccountLedger(Number(accountId), {}, ledgerId);
+        if (reg?.account) {
+          const bal =
+            reg.closingBalanceCents !== undefined
+              ? Number(reg.closingBalanceCents) / 100
+              : Number(reg.closingBalance ?? 0);
+          return {
+            id: Number(reg.account.id),
+            code: reg.account.code,
+            name: reg.account.name,
+            type: reg.account.type,
+            normalBalance: reg.account.normalBalance,
+            balance: round2(bal),
+          };
+        }
+      } catch {
+        // fall through
+      }
     }
     const acc = db
       .prepare('SELECT id, code, name, type, normal_balance AS normalBalance FROM accounts WHERE id = ? AND ledger_id = ?')
@@ -100,6 +147,20 @@ export function createNovatedLease(db, ledger) {
       monthlyLeaseGst: Number(row.monthlyLeaseGst || 0),
       residualValueExGst: Number(row.residualValueExGst || 0),
       residualValueIncGst: residualTarget,
+      residualIsEstimated: Boolean(row.residualIsEstimated),
+      atoMinimumResidualBps:
+        row.atoMinimumResidualBps !== null && row.atoMinimumResidualBps !== undefined
+          ? Number(row.atoMinimumResidualBps)
+          : null,
+      midtermAsOfDate: row.midtermAsOfDate || null,
+      openingResidualSavings: Number((Number(row.openingResidualSavingsCents || 0) / 100).toFixed(2)),
+      openingPackagingPool: Number((Number(row.openingPackagingPoolCents || 0) / 100).toFixed(2)),
+      openingJournalEntryId: row.openingJournalEntryId ? Number(row.openingJournalEntryId) : null,
+      latestPayoutQuote:
+        row.latestPayoutQuoteCents !== null && row.latestPayoutQuoteCents !== undefined
+          ? Number((Number(row.latestPayoutQuoteCents) / 100).toFixed(2))
+          : null,
+      latestPayoutQuoteDate: row.latestPayoutQuoteDate || null,
       residualAssetAccountId: row.residualAssetAccountId ? Number(row.residualAssetAccountId) : null,
       poolLiabilityAccountId: row.poolLiabilityAccountId ? Number(row.poolLiabilityAccountId) : null,
       residualAccount,
@@ -164,6 +225,14 @@ export function createNovatedLease(db, ledger) {
           annual_ecm_target AS annualEcmTarget, monthly_lease_net AS monthlyLeaseNet,
           monthly_lease_gst AS monthlyLeaseGst, residual_value_ex_gst AS residualValueExGst,
           residual_value_inc_gst AS residualValueIncGst,
+          residual_is_estimated AS residualIsEstimated,
+          ato_minimum_residual_bps AS atoMinimumResidualBps,
+          midterm_as_of_date AS midtermAsOfDate,
+          opening_residual_savings_cents AS openingResidualSavingsCents,
+          opening_packaging_pool_cents AS openingPackagingPoolCents,
+          opening_journal_entry_id AS openingJournalEntryId,
+          latest_payout_quote_cents AS latestPayoutQuoteCents,
+          latest_payout_quote_date AS latestPayoutQuoteDate,
           residual_asset_account_id AS residualAssetAccountId,
           pool_liability_account_id AS poolLiabilityAccountId,
           settlement_insurer_payout AS settlementInsurerPayout,
@@ -351,7 +420,55 @@ export function createNovatedLease(db, ledger) {
     const residualInc =
       body.residualValueIncGst !== undefined && body.residualValueIncGst !== ''
         ? round2(Number(body.residualValueIncGst))
-        : round2(residualEx * 1.1);
+        : Number((exGstToIncGstCents(Math.round(residualEx * 100)) / 100).toFixed(2));
+    const residualIsEstimated = body.residualIsEstimated ? 1 : 0;
+    const atoMinimumResidualBps =
+      body.atoMinimumResidualBps !== undefined && body.atoMinimumResidualBps !== null && body.atoMinimumResidualBps !== ''
+        ? Math.round(Number(body.atoMinimumResidualBps))
+        : null;
+    const midtermAsOfDate = body.midtermAsOfDate ? normalizeIsoDate(body.midtermAsOfDate) : null;
+    const openingResCents = Math.max(0, Math.round(Number(body.openingResidualSavings || 0) * 100));
+    const openingPoolCents = Math.max(0, Math.round(Number(body.openingPackagingPool || 0) * 100));
+    const latestQuoteCents =
+      body.latestPayoutQuote !== undefined && body.latestPayoutQuote !== null && body.latestPayoutQuote !== ''
+        ? Math.max(0, Math.round(Number(body.latestPayoutQuote) * 100))
+        : null;
+    const latestQuoteDate = body.latestPayoutQuoteDate ? normalizeIsoDate(body.latestPayoutQuoteDate) : null;
+    const resAccId = body.residualAssetAccountId ? Number(body.residualAssetAccountId) : null;
+    const poolAccId = body.poolLiabilityAccountId ? Number(body.poolLiabilityAccountId) : null;
+
+    let openingJournalEntryId = null;
+    if (body.postOpeningBalancesToBooks && (openingResCents > 0 || openingPoolCents > 0)) {
+      const openingLines = [];
+      let totalDrCents = 0;
+      if (openingResCents > 0 && resAccId) {
+        openingLines.push({ accountId: resAccId, debit: (openingResCents / 100).toFixed(2), credit: '0' });
+        totalDrCents += openingResCents;
+      }
+      if (openingPoolCents > 0 && poolAccId) {
+        openingLines.push({ accountId: poolAccId, debit: (openingPoolCents / 100).toFixed(2), credit: '0' });
+        totalDrCents += openingPoolCents;
+      }
+      if (totalDrCents > 0 && ledger && typeof ledger.createJournalEntry === 'function') {
+        const accountsList = ledger.listAccounts(resolved.id).filter((a) => !a.isArchived);
+        const equityAcc =
+          accountsList.find((a) => a.type === 'equity' && /opening|retained|equity/i.test(a.name)) ||
+          accountsList.find((a) => a.type === 'equity');
+        if (equityAcc) {
+          openingLines.push({ accountId: equityAcc.id, debit: '0', credit: (totalDrCents / 100).toFixed(2) });
+          const je = ledger.createJournalEntry(
+            {
+              entryDate: midtermAsOfDate || utcNowIso().slice(0, 10),
+              description: `Mid-term novated lease opening balances — ${vehicleLabel.slice(0, 80)}`,
+              entryType: 'opening',
+              lines: openingLines,
+            },
+            resolved.id
+          );
+          openingJournalEntryId = Number(je.id);
+        }
+      }
+    }
 
     const now = utcNowIso();
     const info = db
@@ -361,8 +478,11 @@ export function createNovatedLease(db, ledger) {
           lease_start_date, lease_end_date, termination_date,
           fbt_base_cost, fbt_treatment, statutory_rate, annual_ecm_target,
           monthly_lease_net, monthly_lease_gst, residual_value_ex_gst, residual_value_inc_gst,
+          residual_is_estimated, ato_minimum_residual_bps, midterm_as_of_date,
+          opening_residual_savings_cents, opening_packaging_pool_cents, opening_journal_entry_id,
+          latest_payout_quote_cents, latest_payout_quote_date,
           residual_asset_account_id, pool_liability_account_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         pkg.id,
@@ -381,14 +501,23 @@ export function createNovatedLease(db, ledger) {
         round2(Number(body.monthlyLeaseGst || 0)),
         residualEx,
         residualInc,
-        body.residualAssetAccountId ? Number(body.residualAssetAccountId) : null,
-        body.poolLiabilityAccountId ? Number(body.poolLiabilityAccountId) : null,
+        residualIsEstimated,
+        atoMinimumResidualBps,
+        midtermAsOfDate,
+        openingResCents,
+        openingPoolCents,
+        openingJournalEntryId,
+        latestQuoteCents,
+        latestQuoteDate,
+        resAccId,
+        poolAccId,
         now,
         now
       );
 
     return {
       leaseId: Number(info.lastInsertRowid),
+      openingJournalEntryId,
       account: getPackagingAccount(resolved.id, pkg.id),
     };
   }
@@ -450,6 +579,40 @@ export function createNovatedLease(db, ledger) {
       monthlyLeaseGst: round2(Number(body.monthlyLeaseGst ?? existing.monthlyLeaseGst)),
       residualValueExGst: round2(Number(body.residualValueExGst ?? existing.residualValueExGst)),
       residualValueIncGst: round2(Number(body.residualValueIncGst ?? existing.residualValueIncGst)),
+      residualIsEstimated:
+        body.residualIsEstimated !== undefined ? Boolean(body.residualIsEstimated) : Boolean(existing.residualIsEstimated),
+      atoMinimumResidualBps:
+        body.atoMinimumResidualBps !== undefined
+          ? body.atoMinimumResidualBps === null || body.atoMinimumResidualBps === ''
+            ? null
+            : Math.round(Number(body.atoMinimumResidualBps))
+          : existing.atoMinimumResidualBps,
+      midtermAsOfDate:
+        body.midtermAsOfDate !== undefined
+          ? body.midtermAsOfDate
+            ? normalizeIsoDate(body.midtermAsOfDate)
+            : null
+          : existing.midtermAsOfDate,
+      openingResidualSavings:
+        body.openingResidualSavings !== undefined
+          ? round2(Math.max(0, Number(body.openingResidualSavings || 0)))
+          : Number(existing.openingResidualSavings || 0),
+      openingPackagingPool:
+        body.openingPackagingPool !== undefined
+          ? round2(Math.max(0, Number(body.openingPackagingPool || 0)))
+          : Number(existing.openingPackagingPool || 0),
+      latestPayoutQuote:
+        body.latestPayoutQuote !== undefined
+          ? body.latestPayoutQuote === null || body.latestPayoutQuote === ''
+            ? null
+            : round2(Math.max(0, Number(body.latestPayoutQuote)))
+          : existing.latestPayoutQuote,
+      latestPayoutQuoteDate:
+        body.latestPayoutQuoteDate !== undefined
+          ? body.latestPayoutQuoteDate
+            ? normalizeIsoDate(body.latestPayoutQuoteDate)
+            : null
+          : existing.latestPayoutQuoteDate,
       residualAssetAccountId:
         body.residualAssetAccountId !== undefined
           ? body.residualAssetAccountId
@@ -463,6 +626,52 @@ export function createNovatedLease(db, ledger) {
             : null
           : existing.poolLiabilityAccountId,
     };
+
+    let nextOpeningJournalEntryId = existing.openingJournalEntryId || null;
+    const openResCents = Math.round(nextValues.openingResidualSavings * 100);
+    const openPoolCents = Math.round(nextValues.openingPackagingPool * 100);
+    if (body.postOpeningBalancesToBooks && (openResCents > 0 || openPoolCents > 0)) {
+      if (nextOpeningJournalEntryId && ledger && typeof ledger.voidJournalEntry === 'function') {
+        try {
+          ledger.voidJournalEntry(
+            nextOpeningJournalEntryId,
+            'Superseded by updated mid-term opening balances',
+            resolved.id
+          );
+        } catch {
+          // ignore if already voided
+        }
+      }
+      const openingLines = [];
+      let totalDrCents = 0;
+      if (openResCents > 0 && nextValues.residualAssetAccountId) {
+        openingLines.push({ accountId: nextValues.residualAssetAccountId, debit: (openResCents / 100).toFixed(2), credit: '0' });
+        totalDrCents += openResCents;
+      }
+      if (openPoolCents > 0 && nextValues.poolLiabilityAccountId) {
+        openingLines.push({ accountId: nextValues.poolLiabilityAccountId, debit: (openPoolCents / 100).toFixed(2), credit: '0' });
+        totalDrCents += openPoolCents;
+      }
+      if (totalDrCents > 0 && ledger && typeof ledger.createJournalEntry === 'function') {
+        const accountsList = ledger.listAccounts(resolved.id).filter((a) => !a.isArchived);
+        const equityAcc =
+          accountsList.find((a) => a.type === 'equity' && /opening|retained|equity/i.test(a.name)) ||
+          accountsList.find((a) => a.type === 'equity');
+        if (equityAcc) {
+          openingLines.push({ accountId: equityAcc.id, debit: '0', credit: (totalDrCents / 100).toFixed(2) });
+          const je = ledger.createJournalEntry(
+            {
+              entryDate: nextValues.midtermAsOfDate || utcNowIso().slice(0, 10),
+              description: `Mid-term novated lease opening balances — ${nextValues.vehicleLabel.slice(0, 80)}`,
+              entryType: 'opening',
+              lines: openingLines,
+            },
+            resolved.id
+          );
+          nextOpeningJournalEntryId = Number(je.id);
+        }
+      }
+    }
 
     const changes = {};
     for (const [key, nextVal] of Object.entries(nextValues)) {
@@ -480,6 +689,9 @@ export function createNovatedLease(db, ledger) {
           fbt_base_cost = ?, fbt_treatment = ?, statutory_rate = ?, annual_ecm_target = ?,
           monthly_lease_net = ?, monthly_lease_gst = ?,
           residual_value_ex_gst = ?, residual_value_inc_gst = ?,
+          residual_is_estimated = ?, ato_minimum_residual_bps = ?, midterm_as_of_date = ?,
+          opening_residual_savings_cents = ?, opening_packaging_pool_cents = ?, opening_journal_entry_id = ?,
+          latest_payout_quote_cents = ?, latest_payout_quote_date = ?,
           residual_asset_account_id = ?, pool_liability_account_id = ?, updated_at = ?
       WHERE id = ? AND packaging_account_id = ?
     `).run(
@@ -498,6 +710,14 @@ export function createNovatedLease(db, ledger) {
       nextValues.monthlyLeaseGst,
       nextValues.residualValueExGst,
       nextValues.residualValueIncGst,
+      nextValues.residualIsEstimated ? 1 : 0,
+      nextValues.atoMinimumResidualBps,
+      nextValues.midtermAsOfDate,
+      openResCents,
+      openPoolCents,
+      nextOpeningJournalEntryId,
+      nextValues.latestPayoutQuote !== null ? Math.round(nextValues.latestPayoutQuote * 100) : null,
+      nextValues.latestPayoutQuoteDate,
       nextValues.residualAssetAccountId,
       nextValues.poolLiabilityAccountId,
       utcNowIso(),

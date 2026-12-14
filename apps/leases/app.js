@@ -10,6 +10,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createNovatedLease } from '../../src/models/finance/novated-lease.js';
+import { estimateAtoMinimumResidual } from '../../src/models/finance/ato-residual.js';
 import { openLeaseDatabase } from './db.js';
 import { migrateLeasesFromEntryDb } from './migrate.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
@@ -116,6 +117,16 @@ export function createLeaseApp({
       isolatedDatabase: true,
       migration: ctx.migration,
     });
+  });
+
+  router.get('/api/v1/ato-residual-estimate', requireAuth, (req, res) => {
+    const result = estimateAtoMinimumResidual({
+      leaseStartDate: req.query.leaseStart || req.query.leaseStartDate,
+      leaseEndDate: req.query.leaseEnd || req.query.leaseEndDate,
+      fbtBaseCost: req.query.fbtBaseCost !== undefined ? Number(req.query.fbtBaseCost) : 0,
+      termYears: req.query.termYears ? Number(req.query.termYears) : null,
+    });
+    res.json(result);
   });
 
   router.get('/api/v1/accounts', requireAuth, requirePermission('ledger.view'), (req, res) => {

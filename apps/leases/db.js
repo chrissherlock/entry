@@ -106,6 +106,24 @@ export function ensureLeaseAppSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_lease_events_lookup
       ON lease_ledger_events (packaging_account_id, event_date DESC, id DESC);
   `);
+
+  // Forward-only additive columns for Novated Lease UI & Mid-Term Onboarding
+  const nlCols = new Set(db.prepare('PRAGMA table_info(novated_leases)').all().map((c) => c.name));
+  const nlAdditions = [
+    ['residual_is_estimated', 'INTEGER NOT NULL DEFAULT 0'],
+    ['ato_minimum_residual_bps', 'INTEGER DEFAULT NULL'],
+    ['midterm_as_of_date', 'TEXT DEFAULT NULL'],
+    ['opening_residual_savings_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_packaging_pool_cents', 'INTEGER NOT NULL DEFAULT 0'],
+    ['opening_journal_entry_id', 'INTEGER DEFAULT NULL'],
+    ['latest_payout_quote_cents', 'INTEGER DEFAULT NULL'],
+    ['latest_payout_quote_date', 'TEXT DEFAULT NULL'],
+  ];
+  for (const [col, def] of nlAdditions) {
+    if (!nlCols.has(col)) {
+      db.exec(`ALTER TABLE novated_leases ADD COLUMN ${col} ${def};`);
+    }
+  }
 }
 
 export function openLeaseDatabase(dbPath) {
