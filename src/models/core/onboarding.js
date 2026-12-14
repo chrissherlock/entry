@@ -462,13 +462,270 @@ export function createOnboardingService(db, { referenceData = null, audit = null
     return listDiscoveryItems(bookId).find((i) => i.promptKey === String(promptKey));
   }
 
+  function normalizeMerchant(raw) {
+    return String(raw || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+  }
+
+  /**
+   * Ingest staged bank/card/POS transactions during DISCOVERY/CALIBRATING.
+   * Automatically advances DISCOVERY -> CALIBRATING on first statement import.
+   */
+  function ingestStagingTransactions({ bookId, transactions = [] } = {}) {
+    const session = getSession(bookId);
+    if (!session) throw new CoreError(`Onboarding session not found for book "${bookId}".`, 404, 'ONBOARDING_NOT_FOUND');
+    if (session.onboardingState === 'LIVE') {
+      throw new CoreError('Cannot ingest onboarding staging transactions after LIVE cutover.', 409, 'ALREADY_LIVE');
+    }
+    const now = utcNowIso();
+    const stmt = db.prepare(`
+      INSERT INTO onboarding_staging_transactions (
+        staging_tx_id, book_id, tx_date, merchant_raw, merchant_normalized,
+        amount_cents, category, is_owner_drawing_suspect, owner_tag_status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const inserted = [];
+    for (const tx of Array.isArray(transactions) ? transactions : []) {
+      const id = `stg_${crypto.randomBytes(6).toString('hex')}`;
+      const rawMerch = String(tx.merchant || tx.merchantRaw || tx.description || 'UNKNOWN').trim();
+      const normMerch = normalizeMerchant(rawMerch);
+      const isSuspect = tx.isOwnerDrawingSuspect ? 1 : 0;
+      const tagStatus = tx.ownerTagStatus || 'NONE';
+      stmt.run(
+        id,
+        String(bookId),
+        String(tx.txDate || tx.date || now.slice(0, 10)).slice(0, 10),
+        rawMerch,
+        normMerch,
+        Math.round(Number(tx.amountCents || 0)),
+        tx.category ? String(tx.category) : null,
+        isSuspect,
+        tagStatus,
+        now
+      );
+      inserted.push(id);
+    }
+
+    if (inserted.length > 0 && session.onboardingState === 'DISCOVERY') {
+      db.prepare("UPDATE onboarding_sessions SET onboarding_state = 'CALIBRATING', updated_at = ? WHERE book_id = ?").run(
+        now,
+        String(bookId)
+      );
+    }
+
+    return {
+      ingestedCount: inserted.length,
+      session: getSession(bookId),
+      detectedPatterns: detectRecurringPatterns(bookId),
+    };
+  }
+
+  function tagStagingTransaction({ bookId, stagingTxId, category = null, ownerTagStatus = null } = {}) {
+    const row = db
+      .prepare('SELECT staging_tx_id AS stagingTxId FROM onboarding_staging_transactions WHERE book_id = ? AND staging_tx_id = ?')
+      .get(String(bookId), String(stagingTxId));
+    if (!row) throw new CoreError(`Staging transaction "${stagingTxId}" not found.`, 404, 'STAGING_TX_NOT_FOUND');
+
+    const cleanTag = ownerTagStatus ? String(ownerTagStatus).trim().toUpperCase() : null;
+    if (cleanTag && !['NONE', 'BUSINESS', 'PERSONAL_DRAWING'].includes(cleanTag)) {
+      throw new CoreError(`Invalid ownerTagStatus "${ownerTagStatus}".`, 400, 'INVALID_OWNER_TAG');
+    }
+
+    db.prepare(`
+      UPDATE onboarding_staging_transactions
+      SET category = COALESCE(?, category),
+          owner_tag_status = COALESCE(?, owner_tag_status)
+      WHERE book_id = ? AND staging_tx_id = ?
+    `).run(category ? String(category) : null, cleanTag, String(bookId), String(stagingTxId));
+
+    return db
+      .prepare(`
+        SELECT staging_tx_id AS stagingTxId, tx_date AS txDate, merchant_raw AS merchantRaw,
+               merchant_normalized AS merchantNormalized, amount_cents AS amountCents,
+               category, is_owner_drawing_suspect AS isOwnerDrawingSuspect,
+               owner_tag_status AS ownerTagStatus
+        FROM onboarding_staging_transactions
+        WHERE book_id = ? AND staging_tx_id = ?
+      `)
+      .get(String(bookId), String(stagingTxId));
+  }
+
+  /**
+   * Cluster repeated merchants by date interval and emit "Did We Catch This?" cards
+   * for recurring outflows not yet linked to a discovery item.
+   */
+  function detectRecurringPatterns(bookId) {
+    const rows = db
+      .prepare(`
+        SELECT staging_tx_id AS stagingTxId, tx_date AS txDate, merchant_normalized AS merchant,
+               amount_cents AS amountCents, category, matched_item_id AS matchedItemId
+        FROM onboarding_staging_transactions
+        WHERE book_id = ?
+        ORDER BY merchant_normalized ASC, tx_date ASC
+      `)
+      .all(String(bookId));
+
+    const byMerchant = new Map();
+    for (const r of rows) {
+      if (!byMerchant.has(r.merchant)) byMerchant.set(r.merchant, []);
+      byMerchant.get(r.merchant).push(r);
+    }
+
+    const items = listDiscoveryItems(bookId);
+    const knownTitles = items.map((i) => normalizeMerchant(i.title));
+    const cards = [];
+
+    for (const [merchant, txs] of byMerchant.entries()) {
+      if (txs.length < 2) continue;
+      const dates = txs.map((t) => new Date(`${t.txDate}T00:00:00Z`).getTime()).sort((a, b) => a - b);
+      let totalGapDays = 0;
+      for (let i = 1; i < dates.length; i += 1) {
+        totalGapDays += Math.round((dates[i] - dates[i - 1]) / 86400000);
+      }
+      const avgGapDays = Math.round(totalGapDays / (dates.length - 1));
+      let inferredCadence = 'MONTHLY';
+      if (avgGapDays <= 2) inferredCadence = 'DAILY';
+      else if (avgGapDays <= 9) inferredCadence = 'WEEKLY';
+      else if (avgGapDays <= 18) inferredCadence = 'FORTNIGHTLY';
+      else if (avgGapDays <= 40) inferredCadence = 'MONTHLY';
+      else if (avgGapDays <= 110) inferredCadence = 'QUARTERLY';
+      else inferredCadence = 'ANNUAL';
+
+      const avgAmountCents = Math.round(
+        txs.reduce((s, t) => s + Math.abs(Number(t.amountCents || 0)), 0) / txs.length
+      );
+      const alreadyCaptured = knownTitles.some((kt) => kt.includes(merchant) || merchant.includes(kt));
+      if (!alreadyCaptured) {
+        cards.push({
+          cardType: 'DID_WE_CATCH_THIS',
+          merchant,
+          occurrenceCount: txs.length,
+          avgIntervalDays: avgGapDays,
+          inferredCadence,
+          avgAmountCents,
+          normalized: normalizeFrequencyAndSinkingFund({
+            amountCents: avgAmountCents,
+            cadence: inferredCadence,
+          }),
+        });
+      }
+    }
+    return cards;
+  }
+
+  /**
+   * 4-Pillar Sufficiency & Readiness Gate ("Enough to Start").
+   */
+  function evaluateSufficiencyGate(bookId) {
+    const session = getSession(bookId);
+    if (!session) throw new CoreError(`Onboarding session not found for book "${bookId}".`, 404, 'ONBOARDING_NOT_FOUND');
+
+    const items = listDiscoveryItems(bookId);
+    const staging = db
+      .prepare(`
+        SELECT tx_date AS txDate, category, is_owner_drawing_suspect AS isOwnerDrawingSuspect,
+               owner_tag_status AS ownerTagStatus
+        FROM onboarding_staging_transactions
+        WHERE book_id = ?
+        ORDER BY tx_date ASC
+      `)
+      .all(String(bookId));
+
+    // Pillar 1: 100% of BLOCKING_ANCHOR items verified or explicitly provisional/estimated
+    const anchors = items.filter((i) => i.impactTier === 'BLOCKING_ANCHOR');
+    const blockingResearchItems = anchors.filter((i) => i.confidenceStatus === 'NEEDS_RESEARCH');
+    const pillar1Passed = anchors.length > 0 && blockingResearchItems.length === 0;
+
+    // Pillar 2: >= 85% of MATERIAL_RECURRING items captured (VERIFIED or ESTIMATED)
+    const material = items.filter((i) => i.impactTier === 'MATERIAL_RECURRING');
+    const materialCaptured = material.filter((i) => i.confidenceStatus !== 'NEEDS_RESEARCH');
+    const materialPct = material.length === 0 ? 100 : Math.round((materialCaptured.length / material.length) * 100);
+    const pillar2Passed = materialPct >= 85;
+
+    // Pillar 3: >= 1 full pay/billing cycle (>= 14 days span) observed AND uncategorized < 10%
+    let observedDays = 0;
+    if (staging.length >= 2) {
+      const firstMs = new Date(`${staging[0].txDate}T00:00:00Z`).getTime();
+      const lastMs = new Date(`${staging[staging.length - 1].txDate}T00:00:00Z`).getTime();
+      observedDays = Math.max(0, Math.round((lastMs - firstMs) / 86400000));
+    }
+    const uncategorizedCount = staging.filter((s) => !s.category).length;
+    const uncategorizedPct =
+      staging.length === 0 ? 100 : Math.round((uncategorizedCount / staging.length) * 100);
+    const pillar3Passed = staging.length > 0 && observedDays >= 14 && uncategorizedPct < 10;
+
+    // Pillar 4 (BUSINESS only): 0 untagged owner-drawing suspects in staging
+    const untaggedOwnerDrawings =
+      session.bookProfile === 'BUSINESS'
+        ? staging.filter((s) => Number(s.isOwnerDrawingSuspect) === 1 && s.ownerTagStatus === 'NONE').length
+        : 0;
+    const pillar4Passed = session.bookProfile !== 'BUSINESS' || untaggedOwnerDrawings === 0;
+
+    let recommendation;
+    if (!pillar1Passed) {
+      recommendation = 'RESEARCH_REQUIRED';
+    } else if (pillar1Passed && pillar2Passed && pillar3Passed && pillar4Passed) {
+      recommendation = 'READY_FOR_CUTOVER';
+    } else if (!pillar3Passed || !pillar2Passed) {
+      recommendation = 'KEEP_OBSERVING';
+    } else {
+      recommendation = 'RESEARCH_REQUIRED';
+    }
+
+    return {
+      bookId: session.bookId,
+      bookProfile: session.bookProfile,
+      onboardingState: session.onboardingState,
+      recommendation,
+      canUseKnownGapsOverride: pillar1Passed && pillar4Passed,
+      pillars: {
+        coreAnchors: {
+          passed: pillar1Passed,
+          total: anchors.length,
+          blockingResearchCount: blockingResearchItems.length,
+          blockingItems: blockingResearchItems.map((b) => ({
+            promptKey: b.promptKey,
+            title: b.title,
+            whereToLookHint: b.whereToLookHint,
+          })),
+        },
+        recurringObligations: {
+          passed: pillar2Passed,
+          captured: materialCaptured.length,
+          total: material.length,
+          coveragePct: materialPct,
+        },
+        observationCoverage: {
+          passed: pillar3Passed,
+          transactionCount: staging.length,
+          observedDays,
+          uncategorizedPct,
+        },
+        businessCatchUp: {
+          applicable: session.bookProfile === 'BUSINESS',
+          passed: pillar4Passed,
+          untaggedOwnerDrawings,
+        },
+      },
+    };
+  }
+
   return {
     getSession,
     listDiscoveryItems,
     startOrResumeOnboarding,
     transitionOnboardingState,
     upsertDiscoveryItem,
-    // Placeholders for Slices 3 & 4 wired on the same service
+    ingestStagingTransactions,
+    tagStagingTransaction,
+    detectRecurringPatterns,
+    evaluateSufficiencyGate,
+    // Placeholders for Slice 4 wired on the same service
     _deps: { referenceData, audit },
   };
 }
