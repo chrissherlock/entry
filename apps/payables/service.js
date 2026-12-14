@@ -8,7 +8,7 @@
  */
 
 import crypto from 'node:crypto';
-import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 export class PayablesError extends Error {
@@ -374,62 +374,23 @@ export function createPayablesService(db) {
       .get(Number(batchId));
   }
 
-  async function dispatchPayablesOutbox({ erpBooksBaseUrl, authHeaders = {}, fetchImpl = globalThis.fetch, limit = 25 } = {}) {
-    const rows = db
-      .prepare("SELECT * FROM payables_events_outbox WHERE status IN ('pending', 'failed') ORDER BY id ASC LIMIT ?")
-      .all(Math.min(100, Math.max(1, Number(limit || 25))));
-    const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
-    const results = [];
-    for (const evt of rows) {
-      const requestId = `req_ap_${crypto.randomBytes(6).toString('hex')}`;
-      const payload = JSON.parse(evt.payload_json || '{}');
-      try {
-        const res = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': evt.idempotency_key,
-            'X-Request-Id': requestId,
-            'X-Entity-Id': String(evt.entity_id || 'default'),
-            'X-Ledger-Id': String(evt.ledger_id || 1),
-            'X-Entry-Module-Auth': signModuleDispatchHeader({
-              moduleKey: 'entry.books.ap',
-              idempotencyKey: evt.idempotency_key,
-            }),
-            ...authHeaders,
-          },
-          body: JSON.stringify({
-            eventType: evt.event_type,
-            sourceSystem: 'entry.books.ap',
-            entityId: evt.entity_id,
-            ledgerId: Number(evt.ledger_id),
-            effectiveDate: evt.effective_date,
-            externalRef: evt.external_ref,
-            description: evt.description,
-            payload,
-          }),
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
-        const postedAt = utcNowIso();
-        db.prepare("UPDATE payables_events_outbox SET status = 'posted', attempts = attempts + 1, request_id = ?, journal_entry_id = ?, posted_at = ? WHERE id = ?")
-          .run(requestId, Number(body.journalEntryId || 0), postedAt, evt.id);
-        if (payload.invoiceId) {
+  async function dispatchPayablesOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25 } = {}) {
+    return dispatchSharedOutbox(db, {
+      tableName: 'payables_events_outbox',
+      sourceSystem: 'entry.books.ap',
+      requestPrefix: 'req_ap',
+      erpBooksBaseUrl,
+      authHeaders,
+      moduleGuid,
+      fetchImpl,
+      limit,
+      onPosted: (_evt, payload, body) => {
+        if (payload?.invoiceId) {
           db.prepare("UPDATE payables_invoices SET posting_status = 'POSTED', journal_entry_id = ? WHERE id = ?")
             .run(Number(body.journalEntryId || 0), Number(payload.invoiceId));
         }
-        results.push({ outboxEventId: evt.id, status: 'posted', journalEntryId: Number(body.journalEntryId || 0) });
-      } catch (err) {
-        db.prepare("UPDATE payables_events_outbox SET status = 'failed', attempts = attempts + 1, last_error = ? WHERE id = ?")
-          .run(String(err.message || err).slice(0, 500), evt.id);
-        results.push({ outboxEventId: evt.id, status: 'failed', error: String(err.message || err) });
-      }
-    }
-    return {
-      processed: results.length,
-      postedCount: results.filter((r) => r.status === 'posted').length,
-      results,
-    };
+      },
+    });
   }
 
   return {

@@ -77,6 +77,7 @@ export async function dispatchLeasingOutbox(
     leaseTtlSeconds = 60,
     fetchImpl = globalThis.fetch,
     limit = 25,
+    maxAttempts = 5,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
@@ -199,7 +200,7 @@ export async function dispatchLeasingOutbox(
       });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
-      const isDeadLetter = Boolean(err?.nonRetryable);
+      const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
       const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
       const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();

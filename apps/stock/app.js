@@ -14,7 +14,12 @@ import { openStockDatabase } from './db.js';
 import { createConsumablesService } from './consumables.js';
 import { createWarehouseEngine, WarehouseError } from './warehouse-engine.js';
 import { migrateStockFromEntryDb } from './migrate.js';
-import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
+import {
+  mountStandardModuleEndpoints,
+  resolveTrustedErpBooksBaseUrl,
+  UntrustedServiceUrlError,
+} from '../../packages/shared-config/index.js';
+import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -231,6 +236,37 @@ export function createStockApp({
       const eng = createWarehouseEngine(getStockContext(req).stockDb);
       res.json({ alerts: eng.getReorderAlerts(), valuation: eng.getTotalValuationSummary() });
     } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.get('/api/v1/outbox', requireAuth, (req, res) => {
+    const { stockDb } = getStockContext(req);
+    const events = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
+    res.json({ events });
+  });
+
+  router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
+    try {
+      const { stockDb } = getStockContext(req);
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
+      const authHeaders = { 'X-Requested-With': 'fetch' };
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      const out = await dispatchSharedOutbox(stockDb, {
+        tableName: 'stock_outbox',
+        sourceSystem: 'entry.stock',
+        requestPrefix: 'req_stk',
+        erpBooksBaseUrl: baseUrl,
+        authHeaders,
+        moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+        limit: req.body?.limit || 25,
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      handleWhErr(res, err);
+    }
   });
 
   router.closeAll = () => {

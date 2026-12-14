@@ -1,0 +1,224 @@
+/**
+ * Shared Resilient Transactional Outbox Dispatcher (`packages/shared-outbox/index.js`).
+ *
+ * Addresses Issues #80 (Entry.Stock outbox dispatcher) and #94 (backoff, attempt caps,
+ * dead-lettering, safe JSON parsing, X-Module-Guid, and HMAC producer auth across satellites).
+ */
+
+import crypto from 'node:crypto';
+import { utcNowIso, withTransaction } from '../../src/models/ledger/db.js';
+import { signModuleDispatchHeader } from '../shared-config/index.js';
+
+const PERMANENT_REJECTION_CODES = new Set([
+  'CONTROL_ACCOUNT_OWNER_MISMATCH',
+  'CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN',
+  'CONTROL_ACCOUNT_REVERSAL_FORBIDDEN',
+  'UNMAPPED_EVENT_TYPE',
+  'PERIOD_LOCKED',
+  'ARBITRARY_POSTING_LINES_FORBIDDEN',
+  'UNTRUSTED_EVENT_PRODUCER',
+  'UNSUPPORTED_EVENT_VERSION',
+]);
+
+function isPermanentRejection(httpStatus, code, details) {
+  if (details?.nonRetryable) return true;
+  if (code && PERMANENT_REJECTION_CODES.has(String(code))) return true;
+  if ([400, 403, 404, 422, 423].includes(Number(httpStatus))) return true;
+  return false;
+}
+
+function getTableColumns(db, tableName) {
+  try {
+    return new Set(db.prepare(`PRAGMA table_info(${tableName})`).all().map((c) => c.name));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Dispatches pending/retryable outbox rows from any satellite outbox table
+ * to Entry.Books (`POST /api/v1/ledger-events`) with:
+ * - Exponential backoff (`next_retry_at` when column exists)
+ * - Max attempt cap (`maxAttempts`) transitioning exhausted rows to `dead_letter`
+ * - Immediate `dead_letter` on permanent 4xx rejections or malformed JSON payloads
+ * - `X-Module-Guid` and HMAC `X-Entry-Module-Auth` producer authentication
+ */
+export async function dispatchSharedOutbox(
+  db,
+  {
+    tableName,
+    sourceSystem,
+    requestPrefix = 'req_out',
+    erpBooksBaseUrl,
+    authHeaders = {},
+    moduleGuid = null,
+    fetchImpl = globalThis.fetch,
+    limit = 25,
+    maxAttempts = 5,
+    onPosted = null,
+  } = {}
+) {
+  if (!erpBooksBaseUrl) {
+    throw new Error(`erpBooksBaseUrl is required to dispatch ${sourceSystem} outbox events.`);
+  }
+  const cols = getTableColumns(db, tableName);
+  const hasNextRetry = cols.has('next_retry_at');
+  const hasEntityId = cols.has('entity_id');
+  const hasLedgerId = cols.has('ledger_id');
+  const hasExternalRef = cols.has('external_ref');
+  const hasDescription = cols.has('description');
+  const hasRequestId = cols.has('request_id');
+  const hasJournalEntryId = cols.has('journal_entry_id');
+  const hasPostedAt = cols.has('posted_at');
+  const hasLastError = cols.has('last_error');
+  const hasAttempts = cols.has('attempts');
+
+  const nowIso = utcNowIso();
+  const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
+  const whereRetry = hasNextRetry
+    ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
+    : "status IN ('pending', 'failed')";
+  const rows = hasNextRetry
+    ? db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(nowIso, maxRows)
+    : db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(maxRows);
+
+  const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
+  const results = [];
+
+  for (const evt of rows) {
+    const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
+    const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
+    const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
+    const ledgerId = hasLedgerId ? Number(evt.ledger_id || 1) : 1;
+    const externalRef = hasExternalRef ? String(evt.external_ref || '') : String(evt.aggregate_id || '');
+    const description = hasDescription ? String(evt.description || '') : `[${sourceSystem}] ${evt.event_type}`;
+
+    let payload;
+    try {
+      payload = JSON.parse(evt.payload_json || '{}');
+    } catch (parseErr) {
+      withTransaction(db, () => {
+        const setParts = ["status = 'dead_letter'"];
+        const params = [];
+        if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
+        if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
+        if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
+        if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+        params.push(evt.id);
+        db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
+      });
+      results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: `Malformed payload_json: ${parseErr.message}` });
+      continue;
+    }
+
+    try {
+      const res = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          'Idempotency-Key': idemKey,
+          'X-Request-Id': requestId,
+          'X-Entity-Id': entityId,
+          'X-Ledger-Id': String(ledgerId),
+          'X-Entry-Module-Auth': signModuleDispatchHeader({
+            moduleKey: sourceSystem,
+            moduleGuid: moduleGuid || '',
+            idempotencyKey: idemKey,
+          }),
+          ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          eventType: evt.event_type,
+          sourceSystem,
+          ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
+          entityId,
+          ledgerId,
+          effectiveDate: evt.effective_date,
+          externalRef,
+          description,
+          payload,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errMsg = (typeof body.error === 'string' ? body.error : body.error?.message) || `HTTP ${res.status}`;
+        const err = new Error(errMsg);
+        err.httpStatus = res.status;
+        err.code = body.code || body.error?.code || null;
+        err.details = body.details || body.error?.details || null;
+        err.nonRetryable = isPermanentRejection(res.status, err.code, err.details);
+        throw err;
+      }
+
+      const postedAt = utcNowIso();
+      withTransaction(db, () => {
+        const setParts = ["status = 'posted'"];
+        const params = [];
+        if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
+        if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+        if (hasJournalEntryId) { setParts.push('journal_entry_id = ?'); params.push(Number(body.journalEntryId || 0)); }
+        if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
+        if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
+        if (hasLastError) { setParts.push("last_error = ''"); }
+        params.push(evt.id);
+        db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
+        if (typeof onPosted === 'function') {
+          onPosted(evt, payload, body);
+        }
+      });
+      results.push({
+        outboxEventId: Number(evt.id),
+        eventType: evt.event_type,
+        status: 'posted',
+        journalEntryId: Number(body.journalEntryId || 0),
+        requestId,
+      });
+    } catch (err) {
+      const nextAttempts = Number(evt.attempts || 0) + 1;
+      const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
+      const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
+      const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
+      const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
+
+      withTransaction(db, () => {
+        const updateStatus = (st) => {
+          const setParts = ['status = ?'];
+          const params = [st];
+          if (hasAttempts) { setParts.push('attempts = ?'); params.push(nextAttempts); }
+          if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
+          if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
+          if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+          params.push(evt.id);
+          db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
+        };
+        try {
+          updateStatus(nextStatus);
+        } catch {
+          // Fallback if legacy table CHECK constraint doesn't include 'dead_letter'
+          updateStatus('failed');
+        }
+      });
+
+      results.push({
+        outboxEventId: Number(evt.id),
+        eventType: evt.event_type,
+        status: nextStatus,
+        code: err?.code || null,
+        error: String(err?.message || err),
+        requestId,
+      });
+    }
+  }
+
+  const posted = results.filter((r) => r.status === 'posted').length;
+  return {
+    processed: results.length,
+    posted,
+    postedCount: posted,
+    failed: results.filter((r) => r.status === 'failed').length,
+    deadLettered: results.filter((r) => r.status === 'dead_letter').length,
+    results,
+  };
+}

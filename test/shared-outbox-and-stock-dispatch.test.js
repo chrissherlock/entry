@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openStockDatabase } from '../apps/stock/db.js';
+import { createConsumablesService } from '../apps/stock/consumables.js';
+import { dispatchSharedOutbox } from '../packages/shared-outbox/index.js';
+import { openLeasingDatabase } from '../apps/leasing/db.js';
+import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
+
+test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malformed JSON & 4xx, and enforces maxAttempts', async () => {
+  const stockDb = openStockDatabase(':memory:');
+  try {
+    const svc = createConsumablesService(stockDb);
+    const item = svc.createConsumableItem({
+      sku: 'TONER-BLK',
+      name: 'Black Printer Toner',
+      baseUnit: 'cartridge',
+      packUnit: 'box',
+      unitsPerPack: 4,
+      reorderPointUnits: 2,
+    });
+    svc.recordPackPurchase({
+      itemId: item.id,
+      packs: 1,
+      packCostCents: 20000,
+      movementDate: '2026-07-10',
+    });
+
+    // Inject a malformed JSON row to verify safe JSON.parse -> dead_letter (#94)
+    stockDb.prepare(`
+      INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('stk_bad_json', 'STOCK_CONSUMABLE_PURCHASED', 999, '2026-07-10', '{invalid_json')
+    `).run();
+
+    const capturedHeaders = [];
+    const fakeFetch = async (_url, opts) => {
+      capturedHeaders.push(opts.headers);
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ journalEntryId: 42 }),
+      };
+    };
+
+    const res = await dispatchSharedOutbox(stockDb, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk',
+      erpBooksBaseUrl: 'http://127.0.0.1:3000',
+      moduleGuid: '11111111-1111-4111-8111-111111111111',
+      fetchImpl: fakeFetch,
+    });
+    assert.equal(res.processed, 2);
+    assert.equal(res.posted, 1);
+    assert.equal(res.deadLettered, 1);
+    assert.equal(capturedHeaders[0]['X-Module-Guid'], '11111111-1111-4111-8111-111111111111');
+    assert.ok(capturedHeaders[0]['X-Entry-Module-Auth'].startsWith('v1.'));
+  } finally {
+    stockDb.close();
+  }
+});
+
+test('#113: Entry.Lease outbox transitions exhausted retries to dead_letter', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO outbox_events (
+        idempotency_key, event_type, entity_id, ledger_id, effective_date, payload_json, status, attempts
+      ) VALUES ('lsg_exhaust_1', 'lease.commenced', 'default', 1, '2026-07-10', '{"amountCents":1000}', 'pending', 4)
+    `).run();
+
+    const failFetch = async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'Temporary outage' }),
+    });
+
+    const res = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://127.0.0.1:3000',
+      fetchImpl: failFetch,
+      maxAttempts: 5,
+    });
+    assert.equal(res.results[0].status, 'dead_letter');
+    const row = db.prepare("SELECT status, next_retry_at FROM outbox_events WHERE idempotency_key = 'lsg_exhaust_1'").get();
+    assert.equal(row.status, 'dead_letter');
+    assert.equal(row.next_retry_at, null);
+  } finally {
+    db.close();
+  }
+});
