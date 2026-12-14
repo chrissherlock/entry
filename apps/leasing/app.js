@@ -15,7 +15,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
-import { getLocalConfig, mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
+import {
+  getLocalConfig,
+  mountStandardModuleEndpoints,
+  resolveTrustedErpBooksBaseUrl,
+  UntrustedServiceUrlError,
+} from '../../packages/shared-config/index.js';
 import { openLeasingDatabase } from './db.js';
 import { migrateLegacyNovatedFileIfExists } from './migrate-novated.js';
 import { createLeasingService } from './service.js';
@@ -59,6 +64,7 @@ export function createLeasingRouter({
   requireAuth = (_req, _res, next) => next(),
   requireAppAccess = null,
   verifyContextToken = null,
+  erpBooksBaseUrl: serverErpBooksBaseUrl = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -239,9 +245,7 @@ export function createLeasingRouter({
       let dispatchError = null;
       if (localCfg.autoDispatchOutbox !== false && body.autoDispatch !== false && (req.headers.cookie || req.headers.authorization || localCfg.apiToken)) {
         try {
-          const erpBooksBaseUrl =
-            body.erpBooksBaseUrl ||
-            (req.get('host') ? `${req.protocol}://${req.get('host')}` : localCfg.erpBooksBaseUrl);
+          const erpBooksBaseUrl = resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl });
           const authHeaders = {};
           if (localCfg.apiToken) authHeaders.Authorization = `Bearer ${localCfg.apiToken}`;
           else if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
@@ -254,6 +258,9 @@ export function createLeasingRouter({
             dispatchError = evtResult.error || `Dispatch failed (${evtResult.status})`;
           }
         } catch (err) {
+          if (err instanceof UntrustedServiceUrlError) {
+            return res.status(err.status).json({ error: { code: err.code, message: err.message, requestId: req.requestId || '' } });
+          }
           dispatchError = String(err?.message || err);
         }
       }
@@ -301,9 +308,7 @@ export function createLeasingRouter({
       const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
       let dispatch = null;
       let dispatchError = null;
-      const erpBooksBaseUrl =
-        req.body?.erpBooksBaseUrl ||
-        (req.get('host') ? `${req.protocol}://${req.get('host')}` : localCfg.erpBooksBaseUrl);
+      const erpBooksBaseUrl = resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl });
       const authHeaders = {};
       if (localCfg.apiToken) authHeaders.Authorization = `Bearer ${localCfg.apiToken}`;
       else if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
@@ -409,10 +414,7 @@ export function createLeasingRouter({
         action: 'OUTBOX_DISPATCH',
       });
       const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
-      const erpBooksBaseUrl =
-        req.body?.erpBooksBaseUrl ||
-        localCfg.erpBooksBaseUrl ||
-        `${req.protocol}://${req.get('host')}`;
+      const erpBooksBaseUrl = resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl });
 
       const authHeaders = {};
       if (req.body?.apiToken || localCfg.apiToken) {
@@ -580,7 +582,7 @@ export function createLeasingRouter({
   router.getLeasingContextForSlug = (slug) => getLeasingContext({ _forcedSlug: slug });
 
   router.use((err, req, res, next) => {
-    if (err instanceof LeasingRbacError) {
+    if (err instanceof LeasingRbacError || err instanceof UntrustedServiceUrlError) {
       return res.status(err.status).json({
         error: { code: err.code, message: err.message, requestId: req.requestId || '' },
       });

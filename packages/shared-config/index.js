@@ -9,6 +9,11 @@
  */
 
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+export {
+  UntrustedServiceUrlError,
+  assertTrustedServiceUrl,
+  resolveTrustedErpBooksBaseUrl,
+} from './trusted-url.js';
 
 export function ensureLocalConfigTable(db) {
   db.exec(`

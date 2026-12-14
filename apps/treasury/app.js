@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
 import { createTreasuryService, TreasuryError } from './service.js';
 import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+import {
+  resolveTrustedErpBooksBaseUrl,
+  UntrustedServiceUrlError,
+} from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -187,8 +191,7 @@ export function createTreasuryApp({
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      const baseUrl =
-        req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
@@ -202,6 +205,9 @@ export function createTreasuryApp({
       });
       res.json(out);
     } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
       handleError(res, req, err);
     }
   });

@@ -33,6 +33,7 @@ import { createProjectsApp } from '../apps/projects/app.js';
 import { createInvestmentsApp } from '../apps/investments/app.js';
 import { createAssetsApp } from '../apps/assets/app.js';
 import { createLeasingRouter } from '../apps/leasing/app.js';
+import { assertTrustedServiceUrl } from '../packages/shared-config/index.js';
 import { createLedgerEventsRouter } from './controllers/ledger-events.js';
 import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
 import { openLoanDatabase } from '../apps/loans/db.js';
@@ -645,9 +646,10 @@ export function createApp(dbOrCatalog, options = {}) {
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {
       if (moduleKey !== 'entry.lease') return null;
-      const remoteUrl = String(req.query?.leasingBaseUrl || process.env.ENTRY_LEASING_BASE_URL || '').trim();
+      // Never accept client-supplied req.query.leasingBaseUrl (prevents SSRF & credential exfiltration, #72)
+      const remoteUrl = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
       if (remoteUrl) {
-        const cleanBase = remoteUrl.replace(/\/+$/, '');
+        const cleanBase = assertTrustedServiceUrl(remoteUrl, { allowLoopback: true });
         const url = `${cleanBase}/api/v1/reconciliation/control-balances?asOf=${encodeURIComponent(asOfDate)}&ledgerId=${encodeURIComponent(String(ledgerId || 1))}`;
         const headers = {
           'X-Request-Id': req.requestId || '',

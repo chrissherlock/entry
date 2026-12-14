@@ -6,6 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openAssetsDatabase } from './db.js';
 import { createAssetsService, AssetsError } from './service.js';
+import {
+  resolveTrustedErpBooksBaseUrl,
+  UntrustedServiceUrlError,
+} from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -79,12 +83,15 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
 
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
-      const baseUrl = req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = { 'X-Requested-With': 'fetch' };
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       res.json(await getContext(req).service.dispatchAssetsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders }));
     } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
       handleError(res, req, err);
     }
   });

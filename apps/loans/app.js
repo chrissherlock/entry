@@ -22,7 +22,11 @@ import {
   dispatchLoanOutbox,
   getLoanControlBalances,
 } from './outbox-dispatcher.js';
-import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
+import {
+  mountStandardModuleEndpoints,
+  resolveTrustedErpBooksBaseUrl,
+  UntrustedServiceUrlError,
+} from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -214,18 +218,25 @@ export function createLoanApp({
   });
 
   router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
-    const ctx = getLoanContext(req);
-    const baseUrl = req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
-    const authHeaders = { 'X-Requested-With': 'fetch' };
-    if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
-    if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-    const out = await dispatchLoanOutbox(ctx.loanDb, {
-      erpBooksBaseUrl: baseUrl,
-      authHeaders,
-      moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
-      limit: req.body?.limit || 25,
-    });
-    res.json(out);
+    try {
+      const ctx = getLoanContext(req);
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
+      const authHeaders = { 'X-Requested-With': 'fetch' };
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      const out = await dispatchLoanOutbox(ctx.loanDb, {
+        erpBooksBaseUrl: baseUrl,
+        authHeaders,
+        moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+        limit: req.body?.limit || 25,
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
   });
 
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {

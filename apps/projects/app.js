@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { openProjectsDatabase } from './db.js';
 import { createProjectsService, ProjectsError } from './service.js';
 import { createJobCostingService } from './job-costing.js';
+import {
+  resolveTrustedErpBooksBaseUrl,
+  UntrustedServiceUrlError,
+} from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -103,12 +107,15 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
 
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
-      const baseUrl = req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = { 'X-Requested-With': 'fetch' };
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       res.json(await getContext(req).service.dispatchProjectsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders }));
     } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
       handleError(res, req, err);
     }
   });

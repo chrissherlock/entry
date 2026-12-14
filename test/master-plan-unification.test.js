@@ -93,6 +93,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
   const standaloneLeasingDbPath = path.join(tmpDir, 'leasing.sqlite');
   const leasingApp = createStandaloneLeasingApp({
     dbPath: standaloneLeasingDbPath,
+    erpBooksBaseUrl: erpBooksBase,
     verifyContextToken: (token) => erpBooksApp.erpApps.sharedIdentity.verifyContextToken(token),
     requireAuth: (_req, res) => res.status(401).json({ error: 'Shared identity token required' }),
   });
