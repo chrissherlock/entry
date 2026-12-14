@@ -55,6 +55,63 @@ export function ensureStockAppSchema(db) {
       ON inventory_items(ledger_id, is_active, sku);
     CREATE INDEX IF NOT EXISTS idx_inventory_movements_item
       ON inventory_movements(item_id, movement_date, id);
+
+    -- Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
+    CREATE TABLE IF NOT EXISTS stock_consumable_items (
+      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id             TEXT NOT NULL DEFAULT 'default',
+      sku_or_code         TEXT NOT NULL,
+      name                TEXT NOT NULL,
+      item_class          TEXT NOT NULL DEFAULT 'CONSUMABLE' CHECK (item_class IN ('RESALE', 'CONSUMABLE', 'MATERIAL')),
+      profile_category    TEXT NOT NULL DEFAULT 'general',
+      unit_name           TEXT NOT NULL DEFAULT 'unit',
+      pack_name           TEXT NOT NULL DEFAULT 'pack',
+      pack_size_units     INTEGER NOT NULL DEFAULT 1 CHECK (pack_size_units > 0),
+      reorder_point_units INTEGER NOT NULL DEFAULT 0,
+      reorder_qty_units   INTEGER NOT NULL DEFAULT 0,
+      on_hand_units       INTEGER NOT NULL DEFAULT 0,
+      tax_deductible      INTEGER NOT NULL DEFAULT 0 CHECK (tax_deductible IN (0, 1)),
+      created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (book_id, sku_or_code)
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_batches (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      consumable_item_id INTEGER NOT NULL REFERENCES stock_consumable_items(id) ON DELETE CASCADE,
+      batch_code         TEXT NOT NULL DEFAULT '',
+      received_date      TEXT NOT NULL,
+      expiry_date        TEXT,
+      expiry_type        TEXT NOT NULL DEFAULT 'BEST_BEFORE' CHECK (expiry_type IN ('EXPIRY', 'USE_BY', 'BEST_BEFORE')),
+      units_received     INTEGER NOT NULL DEFAULT 0,
+      units_remaining    INTEGER NOT NULL DEFAULT 0,
+      total_cost_cents   INTEGER NOT NULL DEFAULT 0,
+      unit_cost_microcents INTEGER NOT NULL DEFAULT 0,
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_consumable_movements (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      consumable_item_id INTEGER NOT NULL REFERENCES stock_consumable_items(id) ON DELETE CASCADE,
+      batch_id           INTEGER REFERENCES stock_batches(id) ON DELETE SET NULL,
+      movement_type      TEXT NOT NULL CHECK (movement_type IN ('PURCHASE_IN', 'CONSUME_OUT', 'WASTE_OR_SPOILAGE', 'STOCKTAKE_ADJ')),
+      units_delta        INTEGER NOT NULL,
+      value_cents        INTEGER NOT NULL DEFAULT 0,
+      movement_date      TEXT NOT NULL,
+      notes              TEXT NOT NULL DEFAULT '',
+      created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_outbox (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key  TEXT NOT NULL UNIQUE,
+      event_type       TEXT NOT NULL,
+      aggregate_id     INTEGER NOT NULL,
+      effective_date   TEXT NOT NULL,
+      payload_json     TEXT NOT NULL,
+      status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      journal_entry_id INTEGER,
+      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
   `);
 }
 
