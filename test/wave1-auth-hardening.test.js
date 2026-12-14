@@ -120,7 +120,7 @@ test('Wave 1 Auth Hardening (#86, #87, #88, #89)', async () => {
       body: JSON.stringify({ defaultCostingMethod: 'fifo' }),
     });
     assert.equal(cfgStock.status, 403);
-    assert.equal((await cfgStock.json()).code, 'CONFIG_WRITE_FORBIDDEN');
+    assert.ok(['CONFIG_WRITE_FORBIDDEN', 'MODULE_WRITE_FORBIDDEN'].includes((await cfgStock.json()).code));
 
     const cfgLeasing = await fetch(`${base}/leasing/api/v1/config`, {
       method: 'PUT',

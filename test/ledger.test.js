@@ -128,10 +128,13 @@ test('re-saving opening balances replaces previous opening entry cleanly and han
   });
 
   const entries = ledger.listJournalEntries();
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0].entryDate, '2026-01-02T00:00:00.000Z');
-  assert.equal(entries[0].totalDebitCents, 75000);
-  assert.equal(entries[0].totalCreditCents, 75000);
+  // #77: prior opening entry is immutably reversed (original + reversal + new opening = 3)
+  assert.equal(entries.length, 3);
+  const activeOpenings = entries.filter((e) => e.entryType === 'opening' && !e.voidedByEntryId);
+  assert.equal(activeOpenings.length, 1);
+  assert.equal(activeOpenings[0].entryDate, '2026-01-02T00:00:00.000Z');
+  assert.equal(activeOpenings[0].totalDebitCents, 75000);
+  assert.equal(activeOpenings[0].totalCreditCents, 75000);
 
   const summary = ledger.getSummary();
   assert.equal(summary.totals.assetsCents, -25000);
@@ -139,9 +142,10 @@ test('re-saving opening balances replaces previous opening entry cleanly and han
   assert.equal(summary.totals.equityCents, -75000);
   assert.equal(summary.totals.isAccountingEquationBalanced, true);
 
-  // Clearing all balances removes the opening entry
+  // Clearing all balances immutably reverses the active opening entry (0 active openings, $0 balances)
   ledger.saveOpeningBalances({ entryDate: '2026-01-02', balances: [] });
-  assert.equal(ledger.listJournalEntries().length, 0);
+  assert.equal(ledger.getOpeningBalances().entry, null);
+  assert.equal(ledger.getSummary().totals.assetsCents, 0);
 
   db.close();
 });
@@ -177,10 +181,17 @@ test('accounts can be created and deleted only when unused and non-system', () =
     (err) => err instanceof LedgerError && err.status === 409
   );
 
-  // Clear opening balance, then deletion succeeds
+  // #77: Even after clearing opening balances via reversal, historical journal lines keep petty immutable (cannot delete)
   ledger.saveOpeningBalances({ entryDate: '2026-01-01', balances: [] });
-  const deleted = ledger.deleteAccount(petty.id);
-  assert.equal(deleted.deletedId, petty.id);
+  assert.throws(
+    () => ledger.deleteAccount(petty.id),
+    (err) => err instanceof LedgerError && err.status === 409
+  );
+
+  // A genuinely unused non-system account can be deleted cleanly
+  const unusedAcc = ledger.createAccount({ code: '1051', name: 'Unused Cash', type: 'asset' });
+  const deleted = ledger.deleteAccount(unusedAcc.id);
+  assert.equal(deleted.deletedId, unusedAcc.id);
 
   db.close();
 });
