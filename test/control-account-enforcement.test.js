@@ -264,7 +264,7 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
     const mismatchRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: { ...adminHeaders, 'Idempotency-Key': 'pay-mismatch-001' },
       body: {
-        eventType: 'lease.commenced',
+        eventType: 'operational.expense',
         sourceSystem: 'entry.pay',
         effectiveDate: '2026-12-08',
         description: 'Cross-module intrusion attempt',
