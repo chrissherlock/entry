@@ -895,6 +895,10 @@ export function createApp(dbOrCatalog, options = {}) {
       erpGuid,
       metadata: erpStore ? erpStore.getErpMetadata() : { erpGuid, slug: req.system?.slug || 'default', name: req.system?.name || 'Entry.ERP' },
       globalSettings: erpStore ? erpStore.getGlobalSettings() : auth.getSystemSettings(),
+      systemDefaultUiPreferences: erpStore
+        ? erpStore.getSystemDefaultUiPreferences()
+        : { uiProfile: 'FULL_ACCOUNTING', showAccountingDetails: true },
+      entityContext: erpStore ? erpStore.getEntityContext() : null,
       modules: isMultiDb && erpGuid ? catalog.listErpModules(erpGuid) : [],
     });
   });
@@ -909,6 +913,94 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     const globalSettings = erpStore.updateGlobalSettings(req.body ?? {}, req.user);
     return res.json({ erpGuid, globalSettings });
+  });
+
+  app.put('/api/v1/erp/settings/ui-default', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
+    if (!erpStore) {
+      return res.status(400).json({ error: 'System-default UI preferences require multi-database ERP mode.' });
+    }
+    try {
+      const systemDefaultUiPreferences = erpStore.setSystemDefaultUiPreferences(req.body ?? {}, req.user);
+      return res.json({ erpGuid, systemDefaultUiPreferences });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Invalid UI preferences.',
+        code: err.code || 'INVALID_UI_PROFILE',
+      });
+    }
+  });
+
+  app.post('/api/v1/erp/entity-conversion/preview', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Entity conversion requires multi-database ERP mode.' });
+    }
+    try {
+      const booksDb = req.ctx?.db || null;
+      let activeUserCount = 1;
+      if (booksDb) {
+        try {
+          activeUserCount = Number(booksDb.prepare('SELECT COUNT(*) AS c FROM users WHERE is_active = 1').get()?.c || 1);
+        } catch {
+          activeUserCount = 1;
+        }
+      }
+      const preview = erpStore.previewEntityConversion({
+        targetContext: req.body?.targetContext ?? req.body ?? {},
+        booksDb,
+        activeUserCount,
+      });
+      return res.json({ erpGuid, ...preview });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Invalid entity conversion request.',
+        code: err.code || 'INVALID_ENTITY_CONVERSION',
+      });
+    }
+  });
+
+  app.post('/api/v1/erp/entity-conversion/apply', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Entity conversion requires multi-database ERP mode.' });
+    }
+    try {
+      const booksDb = req.ctx?.db || null;
+      let activeUserCount = 1;
+      if (booksDb) {
+        try {
+          activeUserCount = Number(booksDb.prepare('SELECT COUNT(*) AS c FROM users WHERE is_active = 1').get()?.c || 1);
+        } catch {
+          activeUserCount = 1;
+        }
+      }
+      const ledgerId = Number(req.headers['x-ledger-id'] || 1) || 1;
+      const body = req.body ?? {};
+      const result = erpStore.applyEntityConversion({
+        targetContext: body.targetContext ?? body,
+        confirmConversion: body.confirmConversion === true,
+        addStarterAccountCodes: Array.isArray(body.addStarterAccountCodes) ? body.addStarterAccountCodes : [],
+        defaultUiProfile: body.defaultUiProfile || null,
+        actor: req.user,
+        booksDb,
+        booksLedger: ledger,
+        ledgerId,
+        activeUserCount,
+      });
+      return res.json({ erpGuid, ...result });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Entity conversion failed.',
+        code: err.code || 'ENTITY_CONVERSION_FAILED',
+      });
+    }
   });
 
   app.get('/api/v1/erp/users/:id/grants', requireAuth, requireErpAdminDuty, (req, res) => {
@@ -1107,6 +1199,16 @@ export function createApp(dbOrCatalog, options = {}) {
       },
       canAccessApp: canUserAccessErpApp,
       isModuleEnabled: isModuleEnabledForRequest,
+      resolveUiPreferences: (req, user) => {
+        const erpStore = req?.ctx?.erpStore || null;
+        if (!erpStore) return null;
+        return erpStore.getEffectiveUiPreferences(user?.id || null);
+      },
+      saveUiPreferences: (req, user, _erpCtx, payload) => {
+        const erpStore = req?.ctx?.erpStore || null;
+        if (!erpStore || !user?.id) return null;
+        return erpStore.setUserUiPreferences(user.id, payload);
+      },
     })
   );
 

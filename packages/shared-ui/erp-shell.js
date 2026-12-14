@@ -70,6 +70,11 @@ async function fetchSessionAndApps() {
     erpGuid: appsPayload.erpGuid || '',
     isErpAdmin: Boolean(appsPayload.isErpAdmin),
     activeDuty: appsPayload.activeDuty || me?.user?.activeDuty || 'operator',
+    uiPreferences: appsPayload.uiPreferences || {
+      uiProfile: 'FULL_ACCOUNTING',
+      showAccountingDetails: true,
+      source: 'system_default',
+    },
   };
 }
 
@@ -105,10 +110,17 @@ export async function mountErpNav({
   const brandTitle = title || brand.title;
   const brandSubtitle = subtitle || brand.subtitle;
 
-  const { me } = await fetchSessionAndApps();
+  const { me, uiPreferences } = await fetchSessionAndApps();
   const isAuth = Boolean(me.authenticated && me.user);
   const user = me.user || null;
   const system = me.system || null;
+  const currentUiProfile = uiPreferences?.uiProfile || 'FULL_ACCOUNTING';
+  const nextUiProfile = currentUiProfile === 'SIMPLIFIED_PERSONAL' ? 'FULL_ACCOUNTING' : 'SIMPLIFIED_PERSONAL';
+  const uiLensLabel = currentUiProfile === 'SIMPLIFIED_PERSONAL' ? 'Personal UI' : 'Full ERP UI';
+  const uiLensTitle =
+    currentUiProfile === 'SIMPLIFIED_PERSONAL'
+      ? 'Switch your personal view to Full ERP UI (does not alter system data or other users)'
+      : 'Switch your personal view to Personal Finances UI (does not alter system data or other users)';
 
   if (user?.theme) {
     applyTheme(user.theme, { persist: false, timezone: user.timezone });
@@ -148,6 +160,11 @@ export async function mountErpNav({
                 : ''
             }
             ${
+              isAuth
+                ? `<button type="button" class="btn btn-ghost btn-sm" id="erp-ui-lens-toggle" data-next-profile="${escapeHtml(nextUiProfile)}" title="${escapeHtml(uiLensTitle)}">${escapeHtml(uiLensLabel)}</button>`
+                : ''
+            }
+            ${
               activeAppKey === 'erp'
                 ? `<a href="/" class="btn btn-primary btn-sm">Entry.Books &rarr;</a>`
                 : `<a href="/erp" class="btn btn-ghost btn-sm" title="Open Entry.ERP App Launcher">⊞ Entry.ERP</a>`
@@ -173,6 +190,33 @@ export async function mountErpNav({
   `;
 
   initTheme({ timezone: user?.timezone });
+
+  const lensToggleBtn = host.querySelector('#erp-ui-lens-toggle');
+  lensToggleBtn?.addEventListener('click', async () => {
+    const targetProfile = lensToggleBtn.getAttribute('data-next-profile') || 'FULL_ACCOUNTING';
+    lensToggleBtn.disabled = true;
+    try {
+      const res = await fetch('/api/v1/erp/ui-preferences', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          uiProfile: targetProfile,
+          showAccountingDetails: targetProfile === 'FULL_ACCOUNTING',
+        }),
+      });
+      if (res.ok) {
+        window.location.reload();
+      } else {
+        lensToggleBtn.disabled = false;
+      }
+    } catch {
+      lensToggleBtn.disabled = false;
+    }
+  });
 
   const signOutBtn = host.querySelector('#erp-nav-signout');
   signOutBtn?.addEventListener('click', async () => {

@@ -129,6 +129,8 @@ export function createErpShellRouter({
   resolveErpContext = null,
   canAccessApp = null,
   isModuleEnabled = null,
+  resolveUiPreferences = null,
+  saveUiPreferences = null,
 } = {}) {
   const router = express.Router();
   const uiPrefsByKey = new Map();
@@ -138,11 +140,23 @@ export function createErpShellRouter({
   }
 
   function getUiPrefs(req, user, erpCtx) {
+    if (typeof resolveUiPreferences === 'function') {
+      const resolved = resolveUiPreferences(req, user, erpCtx);
+      if (resolved) return resolved;
+    }
     const stored = uiPrefsByKey.get(prefKeyFor(req, user, erpCtx));
-    if (stored) return stored;
+    const systemDefault = { uiProfile: 'FULL_ACCOUNTING', showAccountingDetails: true };
+    if (stored) {
+      return {
+        ...stored,
+        source: 'user_override',
+        systemDefault,
+      };
+    }
     return {
-      uiProfile: 'FULL_ACCOUNTING',
-      showAccountingDetails: true,
+      ...systemDefault,
+      source: 'system_default',
+      systemDefault,
     };
   }
 
@@ -166,6 +180,8 @@ export function createErpShellRouter({
       uiProfile: nav.uiProfile,
       showAccountingDetails: nav.showAccountingDetails,
       shellMode: nav.shellMode,
+      source: prefs.source || 'system_default',
+      systemDefault: prefs.systemDefault || { uiProfile: nav.uiProfile, showAccountingDetails: nav.showAccountingDetails },
       terminology: nav.terminology,
       starterCatalog: STARTER_CATALOG_TEMPLATES[templateKey],
     });
@@ -178,29 +194,62 @@ export function createErpShellRouter({
     }
     const erpCtx = typeof resolveErpContext === 'function' ? resolveErpContext(req, user) : null;
     const body = req.body ?? {};
-    const current = getUiPrefs(req, user, erpCtx);
-    const nextProfile = body.uiProfile !== undefined ? String(body.uiProfile).trim().toUpperCase() : current.uiProfile;
-    if (!UI_PROFILES.includes(nextProfile)) {
-      return res.status(400).json({
-        error: `Invalid uiProfile "${body.uiProfile}". Supported profiles: ${UI_PROFILES.join(', ')}.`,
-        code: 'INVALID_UI_PROFILE',
-      });
+    const resetToSystemDefault = Boolean(body.resetToSystemDefault);
+
+    let savedPrefs;
+    if (typeof saveUiPreferences === 'function') {
+      try {
+        savedPrefs = saveUiPreferences(req, user, erpCtx, {
+          uiProfile: body.uiProfile,
+          showAccountingDetails: body.showAccountingDetails,
+          resetToSystemDefault,
+        });
+      } catch (err) {
+        return res.status(err.status || 400).json({
+          error: err.message || 'Invalid UI preferences.',
+          code: err.code || 'INVALID_UI_PROFILE',
+        });
+      }
     }
-    const nextShowDetails =
-      body.showAccountingDetails !== undefined
-        ? Boolean(body.showAccountingDetails)
-        : nextProfile === 'FULL_ACCOUNTING';
-    const nextPrefs = {
-      uiProfile: nextProfile,
-      showAccountingDetails: nextShowDetails,
-    };
-    uiPrefsByKey.set(prefKeyFor(req, user, erpCtx), nextPrefs);
-    const nav = buildShellNavigationModel({ apps: [], uiPreferences: nextPrefs });
-    const templateKey = nextProfile === 'SIMPLIFIED_PERSONAL' ? 'PERSONAL' : 'BUSINESS';
+
+    if (!savedPrefs) {
+      if (resetToSystemDefault) {
+        uiPrefsByKey.delete(prefKeyFor(req, user, erpCtx));
+        savedPrefs = getUiPrefs(req, user, erpCtx);
+      } else {
+        const current = getUiPrefs(req, user, erpCtx);
+        const nextProfile = body.uiProfile !== undefined ? String(body.uiProfile).trim().toUpperCase() : current.uiProfile;
+        if (!UI_PROFILES.includes(nextProfile)) {
+          return res.status(400).json({
+            error: `Invalid uiProfile "${body.uiProfile}". Supported profiles: ${UI_PROFILES.join(', ')}.`,
+            code: 'INVALID_UI_PROFILE',
+          });
+        }
+        const nextShowDetails =
+          body.showAccountingDetails !== undefined
+            ? Boolean(body.showAccountingDetails)
+            : nextProfile === 'FULL_ACCOUNTING';
+        const nextPrefs = {
+          uiProfile: nextProfile,
+          showAccountingDetails: nextShowDetails,
+        };
+        uiPrefsByKey.set(prefKeyFor(req, user, erpCtx), nextPrefs);
+        savedPrefs = {
+          ...nextPrefs,
+          source: 'user_override',
+          systemDefault: current.systemDefault || { uiProfile: 'FULL_ACCOUNTING', showAccountingDetails: true },
+        };
+      }
+    }
+
+    const nav = buildShellNavigationModel({ apps: [], uiPreferences: savedPrefs });
+    const templateKey = savedPrefs.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'PERSONAL' : 'BUSINESS';
     return res.json({
       uiProfile: nav.uiProfile,
       showAccountingDetails: nav.showAccountingDetails,
       shellMode: nav.shellMode,
+      source: savedPrefs.source || 'user_override',
+      systemDefault: savedPrefs.systemDefault || { uiProfile: nav.uiProfile, showAccountingDetails: nav.showAccountingDetails },
       terminology: nav.terminology,
       starterCatalog: STARTER_CATALOG_TEMPLATES[templateKey],
     });
@@ -243,6 +292,8 @@ export function createErpShellRouter({
         uiProfile: navModel.uiProfile,
         showAccountingDetails: navModel.showAccountingDetails,
         shellMode: navModel.shellMode,
+        source: uiPrefs.source || 'system_default',
+        systemDefault: uiPrefs.systemDefault || { uiProfile: navModel.uiProfile, showAccountingDetails: navModel.showAccountingDetails },
       },
       terminology: navModel.terminology,
       apps: navModel.apps,
