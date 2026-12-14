@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const root = process.cwd();
 
@@ -49,4 +50,21 @@ test('Issues #100, #101, #102, #118, #119: Settings UI fixes and WCAG accessibil
   assert.ok(settingsHtml.includes('aria-controls="panel-posting-rules"'));
   assert.ok(onboardingHtml.includes('aria-label="90-Day Staging CSV rows"'));
   assert.ok(settingsJs.includes("replace(/'/g, '&#39;')"));
+});
+
+test('Frontend JS syntax guard: all public/*.js, packages/shared-ui/*.js, and satellite app scripts parse cleanly', () => {
+  const dirs = [
+    path.join(root, 'public'),
+    path.join(root, 'packages/shared-ui'),
+    ...['treasury', 'payables', 'tax', 'assets', 'projects', 'investments'].map((m) =>
+      path.join(root, 'apps', m, 'public')
+    ),
+  ];
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.js')) continue;
+      execFileSync(process.execPath, ['--check', path.join(dir, file)], { stdio: 'pipe' });
+    }
+  }
 });
