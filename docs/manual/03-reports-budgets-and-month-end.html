@@ -292,6 +292,16 @@
   <li>When you lodge and pay the ATO/HMRC/tax authority (or receive a refund), choose the <strong>Settlement Date</strong> and <strong>Bank Account</strong> at the bottom of the report and click <strong><code>Post Settlement</code></strong>. Entry posts one balanced journal entry that clears both <code>2200 Tax Collected</code> and <code>2210 Tax Paid</code> to <code>$0.00</code> and records the net cash payment or refund.</li>
 </ol>
 
+<h3 id="3-6-4-cash-basis-gst-and-lodged-bas-snapshots">3.6.4 Cash-Basis GST &amp; Immutable Lodged BAS Snapshots</h3>
+<p>In the <strong>Immutable Lodged BAS Snapshots (SHA-256)</strong> panel at the bottom of your Tax / BAS report, choose <strong>Accrual Basis</strong> or <strong>Cash Basis</strong> (ATO Division 29 cash settlement attribution) and click <strong><code>Lodge &amp; Freeze BAS Snapshot</code></strong>. Lodged snapshots are protected by SQLite immutability triggers and stamped with a verifiable SHA-256 digest; any late invoices or corrections discovered after lodgement are recorded as explicit <strong>Post-Lodgement Adjustments</strong> rather than altering historical lodgement figures.</p>
+
+<h3 id="3-6-5-bank-rules-qif-mt940-and-advanced-reporting">3.6.5 Bank Categorization Rules, QIF/MT940 &amp; Advanced Reporting</h3>
+<ul>
+  <li><strong>Extended Statement Imports &amp; Overlap Fingerprinting:</strong> Bank reconciliation auto-detects <strong>CSV</strong>, <strong>OFX/QFX</strong>, <strong>QIF</strong>, and <strong>SWIFT MT940</strong> statements and fingerprints every line with SHA-256 so overlapping date ranges never create duplicate rows.</li>
+  <li><strong>Categorization Rules &amp; Auto-Transfer Pairing:</strong> Define priority-ordered narration rules (<code>/api/v1/reconciliations/rules</code>) mapping descriptions to GL accounts, merchants, tax codes, and dimensions. Equal-and-opposite inter-account transfers (credit card repayments, offset sweeps within &plusmn;3 days) are automatically paired as transfers so cash sweeps are never double-counted.</li>
+  <li><strong>Dimensional Statements, Direct Cash Flow &amp; Multi-Scenario Budgets:</strong> Filter P&amp;L and Balance Sheet by <code>projectId</code> and <code>locationId</code> (<code>/api/v1/reports/dimensional-statement</code>), run a <strong>Direct-Method Cash Flow Statement</strong> (<code>/api/v1/reports/cash-flow-direct</code>), and compare named budget scenarios such as <em>Original</em> vs. <em>Reforecast</em> (<code>/api/v1/reports/budget-scenarios/compare</code>).</li>
+</ul>
+
 <hr />
 
 <h2 id="3-7-control-accounts-and-subledger-reconciliation">3.7 Control Accounts &amp; Subledger Reconciliation</h2>

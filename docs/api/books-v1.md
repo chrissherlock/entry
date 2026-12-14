@@ -214,3 +214,33 @@ Cross-cutting Wave 1 platform primitives (`core.db` v1, `src/controllers/core.js
 - **Scaled-Integer FX Rates:** `POST /api/v1/core/fx/rates`, `POST /api/v1/core/fx/convert` (exact `BigInt` half-up integer conversion).
 - **Baseline Calibration Confidence:** `POST /api/v1/core/baselines`, `GET /api/v1/core/baselines/open?book_id=...`, `POST /api/v1/core/baselines/:id/verify`.
 - **Tamper-Evident Audit Trail:** `POST /api/v1/core/audit-log`, `GET /api/v1/core/audit-log?book_id=...`, `GET /api/v1/core/audit-log/verify?book_id=...` (verifies SHA-256 `prev_hash` → `row_hash` chain).
+
+---
+
+## 15. Banking Rules, Cash-Basis BAS, Reporting Extensions, FX Phase 2 & Audit Governance (`books-api 1.2+`)
+
+### Bank Categorization Rules & Auto-Transfer Pairing
+- `GET /api/v1/reconciliations/rules` — List priority-ordered bank narration categorization rules.
+- `POST /api/v1/reconciliations/rules` — Create a rule (`name`, `pattern`, `matchType: contains|starts_with|regex`, `direction: any|debit|credit`, `minAmountCents`, `maxAmountCents`, `targetAccountId`, `merchantName`, `taxCodeId`, `departmentId`, `projectId`, `locationId`, `priority`).
+- `PATCH /api/v1/reconciliations/rules/:ruleId` & `DELETE /api/v1/reconciliations/rules/:ruleId` — Update or delete a rule.
+- `POST /api/v1/reconciliations/rules/categorize` — Annotates imported statement lines (`{ accountId, lines, windowDays }`) with automatic inter-account transfer pairing (taking precedence over expense rules) and highest-priority rule matches.
+- Statement parser (`POST /api/v1/reconciliations/:id/import`) auto-detects **CSV**, **OFX**, **QIF**, and **SWIFT MT940** with deterministic SHA-256 overlap fingerprinting.
+
+### Cash-Basis GST Worksheet & Immutable Lodged BAS Snapshots
+- `GET /api/v1/tax/bas-worksheet?basis=CASH|ACCRUAL&startDate=...&endDate=...` — Computes ATO Div 29 Cash or Accrual BAS boxes (`G1`, `1A`, `1B`, `NET`).
+- `GET /api/v1/tax/bas-snapshots` — Lists frozen lodged BAS snapshots with live SHA-256 integrity verification (`hashValid`).
+- `POST /api/v1/tax/bas-snapshots` — Freezes an immutable SHA-256 lodged BAS snapshot (protected by SQLite `BEFORE UPDATE` / `BEFORE DELETE` triggers).
+- `GET /api/v1/tax/bas-snapshots/:id/adjustments` & `POST /api/v1/tax/bas-snapshots/:id/adjustments` — Lists or records explicit post-lodgement prior-period adjustments (reason ≥ 10 chars) without mutating the lodged snapshot.
+
+### Dimensional Statements, Direct Cash Flow, Multi-Scenario Budgets & Consolidation
+- `GET /api/v1/reports/dimensional-statement?statementType=income_statement|balance_sheet&departmentId=...&projectId=...&locationId=...` — Dimensional P&L and Balance Sheet filtering.
+- `GET /api/v1/reports/cash-flow-direct?fromDate=...&toDate=...` — Direct-Method Statement of Cash Flows (Operating / Investing / Financing + Opening/Closing Cash reconciliation).
+- `GET /api/v1/reports/budget-scenarios`, `POST /api/v1/reports/budget-scenarios`, `GET /api/v1/reports/budget-scenarios/compare?fiscalYear=...&baselineScenario=Original&comparisonScenario=Reforecast` — Named multi-scenario budgets.
+- `POST /api/v1/reports/consolidated` — Multi-entity Balance Sheet & Income Statement consolidation with balanced intercompany elimination validation.
+
+### Multi-Currency FX Phase 2, Audit Hash Chain & Legacy Retirement Readiness
+- `POST /api/v1/fx/realized` — Exact integer-cent realized FX gain/loss on receivable/payable settlement.
+- `POST /api/v1/fx/revalue` (`fx.revalue`) — Period-end unrealized FX revaluation across open `books.db` v4 foreign-currency monetary lines (`tx_currency != baseCurrency`) with optional balanced journal posting (`post: true`).
+- `GET /api/v1/reports/audit-chain/verify` (`audit.view`) — Seals and mathematically verifies the SHA-256 `prev_hash` → `row_hash` chain on `audit_logs`.
+- `GET /api/v1/reports/auditor-export` (`audit.view`) — Returns a SHA-256 signed Auditor Export Package (Chart of Accounts, Trial Balance, Balance Sheet, Income Statement, GL entries, and verified Audit Log chain).
+- `GET /api/v1/reports/legacy-retirement-readiness` (`audit.view`) — Stage 3 parity audit across all 11 legacy operational tables gating Stage 4 drops (`scripts/retire-legacy-operational.mjs`, `ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1`).

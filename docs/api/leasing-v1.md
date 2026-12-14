@@ -27,6 +27,20 @@
 - `POST /leasing/api/v1/contracts/:id/payment-lines`, `GET /leasing/api/v1/collections/aging`
 - `POST /leasing/api/v1/securitization/pools`
 - `POST /leasing/api/v1/contracts/:id/novated-deed`, `POST /leasing/api/v1/novated-deeds/:id/schedules`, `POST /leasing/api/v1/novated-deeds/:id/pool`, `POST /leasing/api/v1/novated-deeds/:id/revert`
+- `GET /leases/api/v1/ato-residual-estimate?fbtBaseCost=...&termYears=...` — Computes ATO 1–5 year minimum residual percentages (`65.63%`–`28.13%`) in exact integer cents (Ex-GST and Inc-GST).
+
+## Tier 1 & Tier 2 AASB 16 Remediation Endpoints (Surfaced in 6-Tab `/leasing/` UI)
+- **AASB 16.24 Initial RoU Conditions:** `GET/POST /leasing/api/v1/contracts/:id/initial-conditions` (`INITIAL_DIRECT_COST`, `PREPAID_RENT`, `LEASE_INCENTIVE`, `RESTORATION_PROVISION`).
+- **Current vs. Non-Current Liability Reclassification:** `POST /leasing/api/v1/reclassifications/run` (splits next-12m principal with zero net impact and next-day auto-reverse date).
+- **Bi-Temporal Lease Modifications & Batch CPI:** `POST /leasing/api/v1/contracts/:id/modifications` (`PARTIAL_SCOPE_REDUCTION`, `TERM_EXTENSION_REASSESSMENT`, `CPI_INDEX_ESCALATION`, `EARLY_TERMINATION`) and `POST /leasing/api/v1/modifications/batch-cpi` (retains original IBR per AASB 16.42(b)).
+- **AASB 16 Statutory Disclosure Pack:** `GET /leasing/api/v1/disclosures/aasb16?fromDate=...&toDate=...` (reconciled maturity ladder, liability & RoU roll-forward, weighted-average term/IBR, short-term lease expense).
+- **Entry.Assets RoU Sync, Subleases, FX, IBR Curve, What-If & Critical Dates:**
+  - `GET /leasing/api/v1/assets-sync/events`
+  - `POST /leasing/api/v1/subleases` (AASB 16.B58 Finance vs. Operating sublease classification)
+  - `PATCH /leasing/api/v1/contracts/:id/currency` & `POST /leasing/api/v1/contracts/:id/fx-remeasure` (AASB 121 asymmetric FX remeasurement)
+  - `POST /leasing/api/v1/ibr-curves` & `GET /leasing/api/v1/ibr-curves/lookup`
+  - `POST /leasing/api/v1/simulator/what-if` (stateless Day-1 capitalization & Year-1 EBITDA uplift simulator)
+  - `GET /leasing/api/v1/alerts/critical-dates?asOfDate=...&horizonMonths=12`
 
 ## Authoritative `erp.books` Ledger Event Types (`POST /api/v1/ledger-events`)
 `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_PACKAGING_POOL_DISBURSED`, `LEASE_NOVATION_REVERTED`.

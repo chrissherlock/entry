@@ -192,7 +192,7 @@ Entry is an **API-first accounting platform and financial system of record** at 
 - [ ] **Direct-Method Cash Flow Statement**
   - [ ] Add Direct-Method Cash Flow reporting alongside the existing Indirect-Method statement.
 - [ ] **Multi-Scenario Budgeting & Rolling Forecasts**
-  - [ ] Support multiple named budget versions per fiscal year (e.g., Original Budget, Q2 Reforecast, Best Case, Worst Case).
+  - [x] Support multiple named budget versions per fiscal year (e.g., Original Budget, Q2 Reforecast, Best Case, Worst Case) via `GET/POST /api/v1/reports/budget-scenarios` and `/compare`.
 - [ ] **Financial Ratios & Management KPIs**
   - [ ] Compute standard ratios automatically: Current Ratio, Quick Ratio, Debt-to-Equity, Gross/Operating/Net Margin, AR Days (DSO), AP Days (DPO), Inventory Turnover, and Cash Conversion Cycle.
 - [ ] **Export & Distribution**
@@ -204,11 +204,11 @@ Entry is an **API-first accounting platform and financial system of record** at 
 
 - [x] **Control Account Enforcement & Subledger Tie-Out (`ADR-0006`)**
   - [x] Forward-only `books.db` v2 migration with control account metadata (`is_control_account`, `owner_module_key`, `owner_module_guid`, `allow_manual_override`), journal provenance & override attribution, Admin Duty CoA locks, `books:control_account_override` RBAC, dead-lettered cross-module outbox rejection, and `GET /api/v1/reports/control-account-tie-out`.
-- [ ] **Tamper-Evident Audit Log**
-  - [ ] Add cryptographic hash chaining (`prev_hash` + `row_hash`) to `audit_logs` so any out-of-band SQLite tampering is mathematically detectable.
+- [x] **Tamper-Evident Audit Log**
+  - [x] Add cryptographic hash chaining (`prev_hash` + `row_hash`) to `audit_logs` (`src/models/ledger/audit-chain.js`, `GET /api/v1/reports/audit-chain/verify`) so any out-of-band SQLite tampering is mathematically detectable.
 - [ ] **Document Retention & Compliance**
   - [ ] Enforce configurable statutory retention policies (e.g., 5–7 years) preventing premature deletion of attachments or closed fiscal years.
-  - [ ] Add an **Auditor Export Package** (one-click ZIP containing Trial Balance, full GL CSV, Chart of Accounts, Audit Log, and supporting attachments).
+  - [x] Add an **Auditor Export Package** (`GET /api/v1/reports/auditor-export` returning SHA-256 signed Trial Balance, Balance Sheet, Income Statement, Chart of Accounts, GL entries, and verified Audit Log chain).
 - [ ] **Authentication & Enterprise Security**
   - [ ] Add TOTP Multi-Factor Authentication (MFA / 2FA) and recovery codes for all users.
   - [ ] Support SSO (OIDC / SAML 2.0) and scoped OAuth2 / webhook signing for external integrations.

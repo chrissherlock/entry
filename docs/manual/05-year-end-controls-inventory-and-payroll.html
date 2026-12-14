@@ -411,6 +411,17 @@ AUD 57.50</div>
   <li><strong>Pool Reconciliation &amp; Actual Tax/GST Savings Report:</strong> Compare payroll deductions collected against financier payments, running-cost disbursements, and reimbursements, then run the <strong>Actual Tax &amp; GST Savings Report</strong> by <strong>Australian Financial Year (1 Jul &ndash; 30 Jun)</strong> or <strong>FBT Year (1 Apr &ndash; 31 Mar)</strong> to see exact Income Tax + 2% Medicare Levy savings (progressive Stage 3 brackets), net GST credits captured, and true net benefit vs. after-tax ownership.</li>
 </ul>
 
+<hr />
+
+<h2 id="5-7-audit-hash-chaining-fx-consolidation-and-legacy-retirement">5.7 Tamper-Evident Audit Chain, Auditor Export, FX Revaluation &amp; Consolidation</h2>
+<ul>
+  <li><strong>Tamper-Evident Audit Log Hash Chaining:</strong> Entry seals <code>audit_logs</code> rows with cryptographic SHA-256 <code>prev_hash</code> &rarr; <code>row_hash</code> links (<code>GET /api/v1/reports/audit-chain/verify</code>), mathematically detecting any out-of-band SQLite modification or deletion.</li>
+  <li><strong>One-Click Auditor Export Package:</strong> <code>GET /api/v1/reports/auditor-export</code> assembles your Chart of Accounts, Trial Balance, Balance Sheet, Income Statement, General Ledger entries, and verified Audit Log chain into a single SHA-256 signed JSON bundle.</li>
+  <li><strong>Multi-Currency FX Phase 2 &amp; Multi-Entity Consolidation:</strong> Compute realized FX gain/loss on settlement (<code>POST /api/v1/fx/realized</code>), run period-end unrealized FX revaluation across foreign-currency monetary lines (<code>POST /api/v1/fx/revalue</code>), and roll up multiple ERP entities with balanced intercompany eliminations (<code>POST /api/v1/reports/consolidated</code>).</li>
+  <li><strong>Staged Legacy Operational Retirement (Stages 1&ndash;4):</strong> Check Stage 3 parity via <code>GET /api/v1/reports/legacy-retirement-readiness</code>, archive legacy rows and execute guarded Stage 4 table drops via <code>scripts/retire-legacy-operational.mjs</code> (automatic <code>.pre-stage4-drop.bak</code> backup), and unmount legacy routes via <code>ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES=1</code>.</li>
+  <li><strong>Process Control Script:</strong> Manage the local server cleanly via <code>./scripts/entry-ctl.sh start|stop|restart|status|logs</code> (or <code>npm run app:restart</code>).</li>
+</ul>
+
           </div>
           <footer class="manual-chapter-footer">
             <a href="04-ap-ar-and-fixed-assets.html" class="btn btn-ghost btn-sm">&larr; 4. Suppliers (AP), Customers (AR) &amp; Assets</a>

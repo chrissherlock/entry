@@ -4,7 +4,7 @@
 > **Status:** `In Progress`
 > **Owner:** entry.lease
 > **Updated:** 2026-12-15
-> **Roadmap Stage:** Remediation Wave 1 (Core AASB 16 & SAP CLM Parity)
+> **Roadmap Stage:** Remediation Wave 1 (Tier 1, Tier 2 & Commercial UI Complete; Tier 3 Pending)
 
 This plan outlines the phased remediation of Entry's `ERP.Leasing` (`Lease`) module to close the functional, statutory, and multi-entity gaps identified against **SAP Contract and Lease Management (CLM / RE-FX-LA)** while preserving Entry's native **AASB 16** and **ITAA 1997** dual-basis architecture.
 
