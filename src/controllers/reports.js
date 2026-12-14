@@ -5,6 +5,7 @@
  */
 
 import { computeControlAccountTieOut } from '../models/ledger/control-accounts.js';
+import { inspectLegacyOperationalTables } from '../models/ledger/legacy-parity.js';
 
 export function createReportsRouter(deps) {
   const {
@@ -19,6 +20,11 @@ export function createReportsRouter(deps) {
     getLedgerId,
   } = deps;
   const router = express.Router();
+
+  router.get('/reports/legacy-retirement-readiness', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const db = resolveDb(req);
+    res.json(inspectLegacyOperationalTables(db));
+  });
 
   router.get('/reports/trial-balance', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ledgerId = getLedgerId(req);

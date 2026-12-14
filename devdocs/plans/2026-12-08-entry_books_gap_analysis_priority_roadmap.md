@@ -3,12 +3,12 @@
 <!-- lifecycle-metadata -->
 > **Status:** `In Progress`
 > **Owner:** entry.books
-> **Updated:** 2026-12-14
+> **Updated:** 2026-12-15
 > **Roadmap Stage:** Layer 0 / Wave 1 (Core Books Hardening)
 > **Linked Issues:** #55-#69
 
 > **Context:** `Entry.Books` (`books.db` v4, `books-api 1.2`) serves as the mandatory financial foundation and single system of record for Entry.ERP.
-> **Last Audited Against Codebase:** 2026-12-14 (pruned to reflect only **true remaining gaps**; already-implemented capabilities are summarized in Section 6 for reference).
+> **Last Audited Against Codebase:** 2026-12-15 (all "Do Soon" gaps implemented and moved to Section 6; remaining rows are strictly "Defer Until Felt" / "Skip for Now").
 
 ---
 
@@ -28,18 +28,15 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
-| **Categorization Rules & Auto-Transfer Pairing** | Imported bank lines must be matched against existing entries or posted manually; inter-account sweeps (credit card repayments, offset sweeps) can be accidentally double-counted. | Rule engine mapping bank narration patterns to default Account, Merchant, Tax Code, and Dimension, plus automatic pairing of inter-account transfers. | **Do Soon** |
 | **Extended Statement Formats & Overlap Fingerprinting** | Supports CSV and OFX; lacks QIF/MT940/CAMT.053 and deterministic row-level overlap deduplication hashes across re-imported date ranges. | Deterministic transaction fingerprinting (hash of account, date, amount, narration, sequence) and optional QIF / MT940 / CAMT.053 parsers. | **Defer Until Felt** |
 
 ---
 
 ## 3. Tax & Statutory Compliance Extensions *(Australian Business Books)*
 
-> *Already built:* Jurisdiction presets (AU GST/BAS, UK VAT, US Sales Tax), custom basis-point tax codes, inclusive/exclusive taxed transactions, BAS box reporting (`G1`, `G10`, `G11`, `1A`, `1B`, `W1`, `W2`, `NET`), and one-click tax settlement posting (`src/models/finance/tax.js`).
+> *Already built:* Jurisdiction presets (AU GST/BAS, UK VAT, US Sales Tax), custom basis-point tax codes, inclusive/exclusive taxed transactions, BAS box reporting (`G1`, `G10`, `G11`, `1A`, `1B`, `W1`, `W2`, `NET`), Cash-Basis GST worksheet, immutable SHA-256 lodged BAS snapshots + prior-period adjustments (`src/models/finance/tax.js`, `src/models/finance/bas-snapshots.js`, `public/tax.js`), and one-click tax settlement posting.
 
-| Gap | Current State / Risk | What Needs to Be Built | Triage |
-| :--- | :--- | :--- | :---: |
-| **Cash-Basis GST & Lodged BAS UI / Controller Wiring** | Core cash-basis GST tax-point allocation engine & immutable SHA-256 lodged BAS snapshot/adjustment engine exist (`src/models/finance/cash-gst-engine.js`, `#57`), but are not yet wired into the Books Tax/BAS UI worksheet. | Wire `cash-gst-engine.js` into `/api/v1/tax/returns` and the **Operations → Tax / BAS** UI for one-click lodgement snapshots and prior-period adjustment display. | **Do Soon** *(Business Books)* |
+*All "Do Soon" Tax & Statutory Compliance gaps are now implemented.*
 
 ---
 
@@ -59,7 +56,7 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 | Gap | Current State / Risk | What Needs to Be Built | Triage |
 | :--- | :--- | :--- | :---: |
-| **Final Removal of Retired Legacy Operational Tables (`books.db` Stage 4)** | Legacy operational routes (`/inventory`, `/payroll`, `/loan-audits`, `/novated-leases`) emit RFC 8594 `Deprecation`/`Sunset`/`X-Canonical-Module` headers and support `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1` write-freeze (`#64`); final route/table drop awaits Stage 3 parity sign-off. | Complete Stage 3 migration parity checks and drop legacy tables in a future `books.db` migration after the Sunset window. | **Do Soon** |
+| **Final Removal of Retired Legacy Operational Tables (`books.db` Stage 4)** | Stages 1–3 complete: RFC 8594 deprecation headers, `ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES=1` write-freeze, and `GET /api/v1/reports/legacy-retirement-readiness` Stage 3 parity inspector (`src/models/ledger/legacy-parity.js`) are live; physical table drop awaits post-Sunset window (`2027-06-30`). | Execute Stage 4 table drop migration after Sunset window once `stage4Ready: true` across all environments. | **Defer Until Sunset** |
 | **Tamper-Evident Audit Hash Chaining & Accountant Export Pack** | Structured audit logs exist in `books.db` and `erp.db`, and attachments store SHA-256 checksums, but `audit_logs` rows are not hash-chained and there is no one-click auditor ZIP bundle. | Cryptographic `prev_hash` + `row_hash` chaining on `audit_logs`, plus a one-click **Auditor Export Package** (ZIP containing Trial Balance, GL CSV, CoA, Audit Log, and attachments). | **Defer Until Felt** |
 | **SQLite Batch-Write Contention** | Adequate for single-user / small-team load, but concurrent heavy batch imports (payroll + lease accruals + bank CSV) could contend on SQLite write locks. | Busy-timeout tuning and serialized write-queue / batch-posting endpoints for `books.db` under high concurrency. | **Defer Until Felt** |
 
@@ -69,6 +66,9 @@ Because `Entry.Books` is the central financial authority for all isolated Tier 3
 
 The following capabilities were previously listed as gaps and are **verified as implemented** in the codebase:
 
+- **Bank Categorization Rules & Auto-Transfer Pairing:** `bank_categorization_rules` table (`src/models/ledger/bank-rules.js`, `/api/v1/reconciliations/rules/*`) with priority-ordered narration matching (`contains`/`starts_with`/`regex`, direction, amount bounds) and `detectInterAccountTransfers()` pairing equal-and-opposite credit card repayments and offset sweeps within ±3 days.
+- **Cash-Basis GST Worksheet & Immutable Lodged BAS Snapshots (`#57`):** `src/models/finance/bas-snapshots.js`, `/api/v1/tax/bas-worksheet`, `/api/v1/tax/bas-snapshots`, `/api/v1/tax/bas-snapshots/:id/adjustments`, SQLite `BEFORE UPDATE`/`BEFORE DELETE` immutability triggers, SHA-256 digest verification, and **Operations → Tax / BAS** UI panel (`public/tax.js`).
+- **Stage 3 Legacy Operational Parity Inspector (`#64`):** `src/models/ledger/legacy-parity.js` and `GET /api/v1/reports/legacy-retirement-readiness` auditing all 11 legacy tables across 4 domains to gate Stage 4 table drops.
 - **Configurable Posting Rules Engine (`books.db` v3, `books-api 1.2`):** `posting_rules` table (`src/models/accounting/posting-rules.js`, `/api/v1/posting-rules/*`, Settings → **Posting Rules** tab) mapping `(moduleKey, eventType, roleScope, taxTreatment)` to Debit/Credit/Tax GL accounts with exact integer-cent tax splits, control-account ownership validation, dry-run preview, and `422 UNMAPPED_EVENT_TYPE` (`nonRetryable: true`).
 - **Deterministic `PERIOD_LOCKED`, `SYSTEM_CLOSE` & Outbox Recovery (`#65`, `ADR-0010`):** `assertDateNotLocked` returns `423 PERIOD_LOCKED` (`nonRetryable: true`), `closeFiscalYear` tags `source_channel = 'SYSTEM_CLOSE'`, and `apps/leasing/outbox-dispatcher.js` implements the 7-state outbox lifecycle (worker leases, `dead_letter`, controlled `replayed`, linked `corrected`, and `/api/v1/outbox/recovery`).
 - **Cash-Basis GST Allocation & Immutable Lodged BAS Engine (`#57`):** `src/models/finance/cash-gst-engine.js` implements ATO Div 29 cash vs. accrual GST attribution (partial payments, multi-invoice allocations, mixed taxable/GST-free lines, refunds, bad debts) and SHA-256 frozen lodged BAS snapshots + post-lodgement adjustments.
