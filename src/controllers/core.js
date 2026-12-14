@@ -8,6 +8,8 @@
 import path from 'node:path';
 import { openCoreDatabase, createEntryCoreService, CoreError } from '../models/core/index.js';
 import { formatCentsToDecimal } from '../models/ledger/accounting-helpers.js';
+import { actorHasPermission } from '../models/auth/permissions.js';
+import { ERP_MODULE_TYPES } from '../models/erp/erp-db.js';
 
 export function createCoreRouter({
   express,
@@ -340,13 +342,128 @@ export function createCoreRouter({
     return { assetAcc, liabilityAcc, equityAcc };
   }
 
+  function normalizeTargetModuleKey(targetModule) {
+    const raw = String(targetModule || 'entry.books').trim().toLowerCase().replace(/^entry\./, '').replace(/^erp\./, '');
+    if (raw === 'lease' || raw === 'leasing') return 'leases';
+    if (raw === 'loan') return 'loans';
+    if (raw === 'pay') return 'payroll';
+    if (raw === 'entry' || raw === '') return 'books';
+    return ERP_MODULE_TYPES.includes(raw) ? raw : 'books';
+  }
+
+  function resolveDiscoveryAccess(req) {
+    const erpStore = req.ctx?.erpStore || null;
+    const user = req.user || null;
+    if (erpStore && user?.id) {
+      const grants = erpStore.getUserGrants(user.id);
+      const viewableModules = [];
+      const editableModules = [];
+      for (const mod of ERP_MODULE_TYPES) {
+        const g = grants?.modules?.[mod];
+        if (!g) continue;
+        if (g.operationalRole !== 'none' || g.isModuleAdmin) viewableModules.push(mod);
+        if (['operator', 'approver', 'owner'].includes(g.operationalRole)) editableModules.push(mod);
+      }
+      const booksRole = grants?.modules?.books?.operationalRole || 'none';
+      const canCommitCutover =
+        ['approver', 'owner'].includes(booksRole) || actorHasPermission(user, 'opening_balances.manage');
+      return {
+        enforced: true,
+        viewableModules,
+        editableModules,
+        canCommitCutover,
+      };
+    }
+    return {
+      enforced: false,
+      viewableModules: [...ERP_MODULE_TYPES],
+      editableModules: [...ERP_MODULE_TYPES],
+      canCommitCutover: true,
+    };
+  }
+
+  router.get('/core/onboarding/status', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const bookId = String(req.query.bookId || req.system?.slug || 'default').trim();
+      const access = resolveDiscoveryAccess(req);
+      const session = svc.onboarding.getSession(bookId);
+      const items = session ? svc.onboarding.listDiscoveryItems(bookId) : [];
+      const refinementQueue = session ? svc.onboarding.listRefinementQueue(bookId) : [];
+      const pendingRefinements = refinementQueue.filter((r) => String(r.status || '').toUpperCase() !== 'RESOLVED');
+
+      let journalCount = 0;
+      if (req.ctx?.db) {
+        try {
+          journalCount = Number(req.ctx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get()?.c || 0);
+        } catch {
+          journalCount = 0;
+        }
+      }
+
+      const enabledModules = Array.isArray(req.system?.modules)
+        ? req.system.modules.filter((m) => m.status === 'active').map((m) => m.moduleType)
+        : [...ERP_MODULE_TYPES];
+
+      const calibratedModSet = new Set(items.map((it) => normalizeTargetModuleKey(it.targetModule)));
+      const uncalibratedModules =
+        session?.state === 'LIVE'
+          ? enabledModules.filter((m) => m !== 'books' && !calibratedModSet.has(m) && access.editableModules.includes(m))
+          : [];
+
+      const entityContext = req.ctx?.erpStore ? req.ctx.erpStore.getEntityContext() : null;
+      const defaultBookProfile = entityContext?.bookPurpose === 'HOUSEHOLD' ? 'PERSONAL' : 'BUSINESS';
+
+      res.json({
+        bookId,
+        hasSession: Boolean(session),
+        state: session?.state || 'NOT_STARTED',
+        bookProfile: session?.bookProfile || defaultBookProfile,
+        isEmptyBooks: journalCount === 0,
+        journalCount,
+        pendingRefinementsCount: pendingRefinements.length,
+        enabledModules,
+        viewableModules: access.viewableModules,
+        editableModules: access.editableModules,
+        uncalibratedModules,
+        canCommitCutover: access.canCommitCutover,
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  function ensureCoreBookExists(svc, bookId, bookProfile, system = null) {
+    const cleanId = String(bookId || '').trim();
+    if (!cleanId) return;
+    try {
+      const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
+      if (existing) return;
+      const now = new Date().toISOString();
+      const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
+      const currency = String(system?.currency || 'AUD').trim().toUpperCase().slice(0, 3) || 'AUD';
+      const name = String(system?.name || cleanId).trim() || cleanId;
+      svc.db
+        .prepare(
+          `INSERT OR IGNORE INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?)`
+        )
+        .run(cleanId, name, currency, profileMode, now, now);
+    } catch {
+      // ignore if schema differs
+    }
+  }
+
   router.post('/core/onboarding/sessions', authMw, (req, res) => {
     try {
       const svc = getService();
       const b = req.body || {};
+      const bookId = b.book_id ?? b.bookId ?? req.system?.slug ?? 'default';
+      const bookProfile = b.book_profile ?? b.bookProfile ?? 'PERSONAL';
+      ensureCoreBookExists(svc, bookId, bookProfile, req.system);
       const out = svc.onboarding.startOrResumeOnboarding({
-        bookId: b.book_id ?? b.bookId,
-        bookProfile: b.book_profile ?? b.bookProfile ?? 'PERSONAL',
+        bookId,
+        bookProfile,
         observationWindowDays: b.observation_window_days ?? b.observationWindowDays ?? 60,
       });
       res.status(201).json({
@@ -366,12 +483,29 @@ export function createCoreRouter({
       if (!session) {
         return res.status(404).json({ error: `Onboarding session not found for book "${bookId}".`, code: 'ONBOARDING_NOT_FOUND' });
       }
+      const access = resolveDiscoveryAccess(req);
+      const allItems = svc.onboarding.listDiscoveryItems(bookId);
+      const filteredItems = allItems
+        .filter((it) => !access.enforced || access.viewableModules.includes(normalizeTargetModuleKey(it.targetModule)))
+        .map((it) => ({
+          ...it,
+          moduleKey: normalizeTargetModuleKey(it.targetModule),
+          canEdit: !access.enforced || access.editableModules.includes(normalizeTargetModuleKey(it.targetModule)),
+        }));
+      const allRefinements = svc.onboarding.listRefinementQueue(bookId);
+      const filteredRefinements = allRefinements.filter(
+        (r) => !access.enforced || access.viewableModules.includes(normalizeTargetModuleKey(r.targetModule || 'entry.books'))
+      );
+
       return res.json({
         session,
-        items: svc.onboarding.listDiscoveryItems(bookId),
+        items: filteredItems,
         scorecard: svc.onboarding.evaluateSufficiencyGate(bookId),
         detectedPatterns: svc.onboarding.detectRecurringPatterns(bookId),
-        refinementQueue: svc.onboarding.listRefinementQueue(bookId),
+        refinementQueue: filteredRefinements,
+        viewableModules: access.viewableModules,
+        editableModules: access.editableModules,
+        canCommitCutover: access.canCommitCutover,
       });
     } catch (err) {
       return handleError(res, req, err);
@@ -382,6 +516,15 @@ export function createCoreRouter({
     try {
       const svc = getService();
       const b = req.body || {};
+      const access = resolveDiscoveryAccess(req);
+      const targetModKey = normalizeTargetModuleKey(b.target_module ?? b.targetModule ?? 'entry.books');
+      if (access.enforced && !access.editableModules.includes(targetModKey)) {
+        return res.status(403).json({
+          error: `You do not have operational write access to module "${targetModKey}" for Discovery.`,
+          code: 'MODULE_DISCOVERY_FORBIDDEN',
+          moduleKey: targetModKey,
+        });
+      }
       const item = svc.onboarding.upsertDiscoveryItem({
         bookId: req.params.bookId,
         promptKey: b.prompt_key ?? b.promptKey,
@@ -405,6 +548,55 @@ export function createCoreRouter({
       });
     } catch (err) {
       handleError(res, req, err);
+    }
+  });
+
+  router.post('/core/onboarding/sessions/:bookId/module-calibrate', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const modKey = normalizeTargetModuleKey(b.moduleKey ?? b.targetModule);
+      const access = resolveDiscoveryAccess(req);
+      if (access.enforced && !access.editableModules.includes(modKey)) {
+        return res.status(403).json({
+          error: `You do not have operational write access to calibrate module "${modKey}".`,
+          code: 'MODULE_DISCOVERY_FORBIDDEN',
+          moduleKey: modKey,
+        });
+      }
+      const bookId = req.params.bookId;
+      ensureCoreBookExists(svc, bookId, b.bookProfile || 'PERSONAL', req.system);
+      let session = svc.onboarding.getSession(bookId);
+      if (!session) {
+        const started = svc.onboarding.startOrResumeOnboarding({
+          bookId,
+          bookProfile: b.bookProfile || 'PERSONAL',
+        });
+        session = started.session;
+      }
+      const startFromZero = Boolean(b.startFromZero);
+      const amountCents = startFromZero ? 0 : Math.round(Number(b.amountCents || 0));
+      const item = svc.onboarding.upsertDiscoveryItem({
+        bookId,
+        promptKey: `module_opening_${modKey}`,
+        title: b.title || `Opening Calibration — ${modKey}`,
+        category: `${modKey}_opening`,
+        accountClass: b.accountClass || 'asset',
+        impactTier: 'MINOR_OPTIONAL',
+        confidenceStatus: startFromZero ? 'VERIFIED' : (b.confidenceStatus || 'ESTIMATED'),
+        amountCents,
+        cadence: 'ONE_OFF',
+        targetModule: `entry.${modKey}`,
+        notes: b.notes || (startFromZero ? 'Started module from $0.00 opening balance.' : 'Post-cutover module calibration.'),
+      });
+      return res.status(201).json({
+        calibrated: true,
+        moduleKey: modKey,
+        item,
+        scorecard: svc.onboarding.evaluateSufficiencyGate(bookId),
+      });
+    } catch (err) {
+      return handleError(res, req, err);
     }
   });
 
@@ -446,6 +638,13 @@ export function createCoreRouter({
 
   router.post('/core/onboarding/sessions/:bookId/cutover', authMw, (req, res) => {
     try {
+      const access = resolveDiscoveryAccess(req);
+      if (access.enforced && !access.canCommitCutover) {
+        return res.status(403).json({
+          error: 'Entry.Books Approver/Owner role or opening_balances.manage permission is required to commit Starter Cutover.',
+          code: 'CUTOVER_PERMISSION_REQUIRED',
+        });
+      }
       const svc = getService();
       const b = req.body || {};
       const targetLedgerId = typeof getLedgerId === 'function' ? getLedgerId(req) : 1;
@@ -518,6 +717,13 @@ export function createCoreRouter({
 
   router.post('/core/onboarding/sessions/:bookId/refinements/:baselineItemId/resolve', authMw, (req, res) => {
     try {
+      const access = resolveDiscoveryAccess(req);
+      if (access.enforced && !access.canCommitCutover) {
+        return res.status(403).json({
+          error: 'Entry.Books Approver/Owner role or opening_balances.manage permission is required to post Refinement True-Up journals.',
+          code: 'CUTOVER_PERMISSION_REQUIRED',
+        });
+      }
       const svc = getService();
       const b = req.body || {};
       const targetLedgerId = typeof getLedgerId === 'function' ? getLedgerId(req) : 1;
