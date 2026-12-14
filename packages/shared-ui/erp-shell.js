@@ -230,6 +230,57 @@ export async function mountErpNav({
       window.location.assign('/');
     }
   });
+
+  // Smart non-blocking Discovery & New-Module Calibration banner (skip on /onboarding itself)
+  if (isAuth && window.location.pathname !== '/onboarding') {
+    try {
+      const obRes = await fetch('/api/v1/core/onboarding/status', { credentials: 'same-origin' }).catch(() => null);
+      const ob = obRes && obRes.ok ? await obRes.json().catch(() => null) : null;
+      if (ob) {
+        const dismissKey = `entry_ob_banner_dismissed:${ob.bookId}:${ob.state}:${(ob.uncalibratedModules || []).join(',')}`;
+        const isDismissed = sessionStorage.getItem(dismissKey) === '1';
+        let bannerText = '';
+        let bannerHref = '/onboarding';
+        let bannerCta = 'Open Discovery Wizard →';
+
+        const activeMod = activeAppKey === 'entry' ? 'books' : activeAppKey;
+        if (ob.state === 'LIVE' && Array.isArray(ob.uncalibratedModules) && ob.uncalibratedModules.includes(activeMod)) {
+          bannerText = `New module (${activeMod}) is enabled and ready for opening-balance calibration (or start cleanly from $0.00).`;
+          bannerHref = `/onboarding?module=${encodeURIComponent(activeMod)}`;
+          bannerCta = `Calibrate ${activeMod} →`;
+        } else if (ob.state !== 'LIVE' && (ob.isEmptyBooks || ob.hasSession)) {
+          bannerText = ob.hasSession
+            ? `Discovery & Baseline Calibration is in progress (${ob.state}). Resume anytime to complete your opening baseline.`
+            : 'New bookkeeping system detected — start the guided Discovery Phase to map your accounts and opening balances.';
+          bannerCta = ob.hasSession ? 'Resume Discovery →' : 'Start Discovery →';
+        } else if (ob.state === 'LIVE' && Number(ob.pendingRefinementsCount || 0) > 0 && activeAppKey === 'erp') {
+          bannerText = `You have ${ob.pendingRefinementsCount} estimated opening anchor(s) waiting in your Refinement Queue.`;
+          bannerCta = 'Review Refinements →';
+        }
+
+        if (bannerText && !isDismissed) {
+          const banner = document.createElement('div');
+          banner.id = 'erp-discovery-banner';
+          banner.style.cssText =
+            'background:var(--surface-2, #eef2ff);border-bottom:1px solid var(--border, #dbeafe);padding:8px 16px;font-size:13px;';
+          banner.innerHTML = `<div class="container" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <span><strong>Discovery &amp; Calibration:</strong> ${escapeHtml(bannerText)}</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <a href="${bannerHref}" class="btn btn-primary btn-sm">${escapeHtml(bannerCta)}</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="erp-discovery-dismiss-btn" aria-label="Dismiss banner">Dismiss</button>
+            </div>
+          </div>`;
+          host.appendChild(banner);
+          banner.querySelector('#erp-discovery-dismiss-btn')?.addEventListener('click', () => {
+            sessionStorage.setItem(dismissKey, '1');
+            banner.remove();
+          });
+        }
+      }
+    } catch {
+      // non-fatal banner probe
+    }
+  }
 }
 
 async function initPortal() {
