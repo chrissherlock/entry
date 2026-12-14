@@ -8,7 +8,7 @@
  *   -> Partial Goods Received (with backorder tracking) -> 3-Way Match.
  */
 
-import { utcNowIso } from '../ledger/db.js';
+import { utcNowIso, withTransaction } from '../ledger/db.js';
 import { formatCentsToDecimal } from '../ledger/accounting-helpers.js';
 
 export class CommercialError extends Error {
@@ -240,78 +240,125 @@ export function createCommercialLifecycleService(db, ledger = null) {
   }
 
   function invoiceSalesOrder(salesOrderId, { entryDate = new Date().toISOString().slice(0, 10), actor = null } = {}) {
-    const so = db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(Number(salesOrderId));
-    if (!so) throw new CommercialError('Sales order not found.', 404, 'SALES_ORDER_NOT_FOUND');
-    if (so.delivered_qty <= 0) {
-      throw new CommercialError('Cannot invoice sales order before any delivery/fulfilment.', 409, 'NOT_DELIVERED');
-    }
-    const now = utcNowIso();
-    let journalEntryId = null;
-    const gl = resolveGlAccounts(so.ledger_id);
-    if (gl && ledger && so.total_cents > 0) {
-      const lines = [
-        { accountId: gl.arAcc.id, debit: formatCentsToDecimal(so.total_cents), credit: '0' },
-      ];
-      if (so.tax_cents > 0 && gl.taxLiabAcc) {
-        lines.push({ accountId: gl.revAcc.id, debit: '0', credit: formatCentsToDecimal(so.subtotal_cents) });
-        lines.push({ accountId: gl.taxLiabAcc.id, debit: '0', credit: formatCentsToDecimal(so.tax_cents) });
-      } else {
-        lines.push({ accountId: gl.revAcc.id, debit: '0', credit: formatCentsToDecimal(so.total_cents) });
+    return withTransaction(db, () => {
+      const so = db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(Number(salesOrderId));
+      if (!so) throw new CommercialError('Sales order not found.', 404, 'SALES_ORDER_NOT_FOUND');
+      if (so.delivered_qty <= 0) {
+        throw new CommercialError('Cannot invoice sales order before any delivery/fulfilment.', 409, 'NOT_DELIVERED');
       }
-      const je = ledger.createJournalEntry(
-        {
-          entryDate: String(entryDate).slice(0, 10),
-          description: `Sales Invoice ${so.order_number} — ${so.customer_name}`,
-          entryType: 'standard',
-          lines,
-        },
-        so.ledger_id,
-        actor
+      // Invoice strictly proportional to delivered quantity and prevent double-invoicing (#92)
+      const deliveredRatioTotal =
+        so.delivered_qty >= so.ordered_qty
+          ? Number(so.total_cents)
+          : Math.round((Number(so.total_cents) * Number(so.delivered_qty)) / Number(so.ordered_qty));
+      const alreadyInvoiced = Number(so.invoiced_cents || 0);
+      const deltaCents = deliveredRatioTotal - alreadyInvoiced;
+      if (deltaCents <= 0) {
+        throw new CommercialError(
+          'All delivered quantity for this sales order has already been invoiced.',
+          409,
+          'ALREADY_INVOICED'
+        );
+      }
+
+      const deltaTaxCents =
+        so.tax_cents > 0 && so.total_cents > 0
+          ? Math.round((deltaCents * Number(so.tax_cents)) / Number(so.total_cents))
+          : 0;
+      const deltaSubtotalCents = deltaCents - deltaTaxCents;
+
+      const now = utcNowIso();
+      let journalEntryId = null;
+      const gl = resolveGlAccounts(so.ledger_id);
+      if (gl && ledger && deltaCents > 0) {
+        const lines = [
+          { accountId: gl.arAcc.id, debit: formatCentsToDecimal(deltaCents), credit: '0' },
+        ];
+        if (deltaTaxCents > 0 && gl.taxLiabAcc) {
+          lines.push({ accountId: gl.revAcc.id, debit: '0', credit: formatCentsToDecimal(deltaSubtotalCents) });
+          lines.push({ accountId: gl.taxLiabAcc.id, debit: '0', credit: formatCentsToDecimal(deltaTaxCents) });
+        } else {
+          lines.push({ accountId: gl.revAcc.id, debit: '0', credit: formatCentsToDecimal(deltaCents) });
+        }
+        const je = ledger.createJournalEntry(
+          {
+            entryDate: String(entryDate).slice(0, 10),
+            description: `Sales Invoice ${so.order_number} — ${so.customer_name}`,
+            entryType: 'standard',
+            lines,
+          },
+          so.ledger_id,
+          actor
+        );
+        journalEntryId = je.id;
+      }
+      const nextInvoiced = alreadyInvoiced + deltaCents;
+      const nextStatus = nextInvoiced >= Number(so.total_cents) ? 'INVOICED' : so.status;
+      db.prepare('UPDATE commercial_sales_orders SET invoiced_cents = ?, status = ?, updated_at = ? WHERE id = ?').run(
+        nextInvoiced,
+        nextStatus,
+        now,
+        so.id
       );
-      journalEntryId = je.id;
-    }
-    db.prepare("UPDATE commercial_sales_orders SET invoiced_cents = total_cents, status = 'INVOICED', updated_at = ? WHERE id = ?").run(now, so.id);
-    return {
-      salesOrder: db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(so.id),
-      journalEntryId,
-    };
+      return {
+        salesOrder: db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(so.id),
+        invoicedDeltaCents: deltaCents,
+        journalEntryId,
+      };
+    });
   }
 
   function issueCreditNote(salesOrderId, { creditCents, reason = 'Customer return / credit note', entryDate = new Date().toISOString().slice(0, 10), actor = null } = {}) {
-    const so = db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(Number(salesOrderId));
-    if (!so) throw new CommercialError('Sales order not found.', 404, 'SALES_ORDER_NOT_FOUND');
-    const amt = Math.round(Number(creditCents || 0));
-    if (amt <= 0 || amt > so.invoiced_cents - so.credited_cents) {
-      throw new CommercialError('creditCents must be > 0 and <= remaining invoiced balance.', 400, 'INVALID_CREDIT_AMOUNT');
-    }
-    let journalEntryId = null;
-    const gl = resolveGlAccounts(so.ledger_id);
-    if (gl && ledger) {
-      const je = ledger.createJournalEntry(
-        {
-          entryDate: String(entryDate).slice(0, 10),
-          description: `Credit Note ${so.order_number} — ${reason}`,
-          entryType: 'standard',
-          lines: [
-            { accountId: gl.revAcc.id, debit: formatCentsToDecimal(amt), credit: '0' },
-            { accountId: gl.arAcc.id, debit: '0', credit: formatCentsToDecimal(amt) },
-          ],
-        },
-        so.ledger_id,
-        actor
+    return withTransaction(db, () => {
+      const so = db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(Number(salesOrderId));
+      if (!so) throw new CommercialError('Sales order not found.', 404, 'SALES_ORDER_NOT_FOUND');
+      const amt = Math.round(Number(creditCents || 0));
+      if (amt <= 0 || amt > so.invoiced_cents - so.credited_cents) {
+        throw new CommercialError('creditCents must be > 0 and <= remaining invoiced balance.', 400, 'INVALID_CREDIT_AMOUNT');
+      }
+      // Reverse proportional GST Collected on taxed sales orders (#92)
+      const creditTaxCents =
+        so.tax_cents > 0 && so.total_cents > 0
+          ? Math.round((amt * Number(so.tax_cents)) / Number(so.total_cents))
+          : 0;
+      const creditSubtotalCents = amt - creditTaxCents;
+
+      let journalEntryId = null;
+      const gl = resolveGlAccounts(so.ledger_id);
+      if (gl && ledger) {
+        const lines = [];
+        if (creditTaxCents > 0 && gl.taxLiabAcc) {
+          lines.push({ accountId: gl.revAcc.id, debit: formatCentsToDecimal(creditSubtotalCents), credit: '0' });
+          lines.push({ accountId: gl.taxLiabAcc.id, debit: formatCentsToDecimal(creditTaxCents), credit: '0' });
+        } else {
+          lines.push({ accountId: gl.revAcc.id, debit: formatCentsToDecimal(amt), credit: '0' });
+        }
+        lines.push({ accountId: gl.arAcc.id, debit: '0', credit: formatCentsToDecimal(amt) });
+
+        const je = ledger.createJournalEntry(
+          {
+            entryDate: String(entryDate).slice(0, 10),
+            description: `Credit Note ${so.order_number} — ${reason}`,
+            entryType: 'standard',
+            lines,
+          },
+          so.ledger_id,
+          actor
+        );
+        journalEntryId = je.id;
+      }
+      const now = utcNowIso();
+      db.prepare("UPDATE commercial_sales_orders SET credited_cents = credited_cents + ?, status = 'CREDITED', updated_at = ? WHERE id = ?").run(
+        amt,
+        now,
+        so.id
       );
-      journalEntryId = je.id;
-    }
-    const now = utcNowIso();
-    db.prepare("UPDATE commercial_sales_orders SET credited_cents = credited_cents + ?, status = 'CREDITED', updated_at = ? WHERE id = ?").run(
-      amt,
-      now,
-      so.id
-    );
-    return {
-      salesOrder: db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(so.id),
-      journalEntryId,
-    };
+      return {
+        salesOrder: db.prepare('SELECT * FROM commercial_sales_orders WHERE id = ?').get(so.id),
+        creditTaxCents,
+        journalEntryId,
+      };
+    });
   }
 
   function createPurchaseRequest({ ledgerId = 1, requestNumber, requester = 'buyer', supplierName, description = '', quantity = 1, unitCostCents = 0 } = {}) {
