@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Discovery &amp; Onboarding Wizard — Entry.ERP</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="erp-nav-root"></div>
+
+    <main class="container" style="padding: 20px 0 48px;">
+      <section class="card" style="margin-bottom: 16px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0 0 6px;">Discovery &amp; Baseline Calibration Wizard</h2>
+            <p class="muted" style="margin:0;font-size:13px;">
+              Map your financial anchors by ERP module, ingest optional 90-day staging CSV transactions, commit your Starter Opening Baseline, and refine estimates anytime.
+            </p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span id="ob-state-badge" class="badge badge-asset">Loading&hellip;</span>
+            <a href="/erp" class="btn btn-ghost btn-sm">&larr; Entry.ERP Portal</a>
+            <a href="/" class="btn btn-primary btn-sm">Open Entry.Books</a>
+          </div>
+        </div>
+        <div id="ob-feedback" class="hidden" style="margin-top:12px;"></div>
+      </section>
+
+      <!-- Step 1: Start / Resume Discovery -->
+      <section id="ob-start-card" class="card hidden" style="margin-bottom: 16px;">
+        <h3 style="margin:0 0 8px;">1. Start Discovery Session</h3>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;">
+          Choose the question pack that matches this system. Discovery cards are automatically filtered to the ERP modules enabled for this system and granted to your account.
+        </p>
+        <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+          <div class="field" style="margin:0;min-width:240px;">
+            <label for="ob-profile-select">Question Pack Profile</label>
+            <select id="ob-profile-select">
+              <option value="PERSONAL">Personal &amp; Household (AU)</option>
+              <option value="BUSINESS">Small Business &amp; Enterprise (AU)</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary" id="ob-start-btn">Start Discovery Phase &rarr;</button>
+        </div>
+      </section>
+
+      <!-- Module Calibration Card (shown when ?module=<key> or uncalibrated modules exist on LIVE) -->
+      <section id="ob-module-cal-card" class="card hidden" style="margin-bottom: 16px; border-left: 4px solid var(--accent);">
+        <h3 id="ob-module-cal-title" style="margin:0 0 6px;">Calibrate Newly Enabled Module</h3>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;">
+          This module was enabled after initial cutover. Record its opening balance anchor (or start cleanly from $0.00) without re-running full system cutover.
+        </p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="field" style="margin:0;min-width:180px;">
+            <label for="ob-mod-cal-amount">Opening Amount ($)</label>
+            <input id="ob-mod-cal-amount" type="number" step="0.01" min="0" placeholder="0.00" />
+          </div>
+          <div class="field" style="margin:0;min-width:160px;">
+            <label for="ob-mod-cal-confidence">Confidence</label>
+            <select id="ob-mod-cal-confidence">
+              <option value="VERIFIED">Verified</option>
+              <option value="ESTIMATED">Estimated (Refine Later)</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="ob-mod-cal-save-btn">Save Module Anchor</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="ob-mod-cal-zero-btn">Start from $0.00</button>
+        </div>
+      </section>
+
+      <!-- Step 2: Per-Module Discovery Cards -->
+      <section id="ob-items-section" class="card hidden" style="margin-bottom: 16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">2. Financial Discovery Anchors (Filtered by Your Module Roles)</h3>
+            <p id="ob-rbac-note" class="muted" style="margin:4px 0 0;font-size:12px;"></p>
+          </div>
+          <span id="ob-score-pill" class="badge badge-asset">Readiness: —</span>
+        </div>
+        <div id="ob-items-list" style="display:grid;gap:12px;"></div>
+      </section>
+
+      <!-- Step 3: 90-Day Staging CSV Ingest -->
+      <section id="ob-staging-section" class="card hidden" style="margin-bottom: 16px;">
+        <h3 style="margin:0 0 6px;">3. Optional 90-Day Staging Import &amp; Recurring Pattern Detection</h3>
+        <p class="muted" style="margin:0 0 10px;font-size:12px;">
+          Paste simple CSV rows (<code>YYYY-MM-DD,Description,Amount</code> — negative for expenses) to detect recurring bills and income before cutover.
+        </p>
+        <textarea id="ob-staging-csv" rows="4" style="width:100%;font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder="2026-07-01,Origin Electricity,-185.50&#10;2026-07-15,Employer Payroll,3200.00"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm" id="ob-staging-ingest-btn">Ingest Staging Rows</button>
+          <span id="ob-patterns-summary" class="muted" style="font-size:12px;"></span>
+        </div>
+      </section>
+
+      <!-- Step 4: Starter Cutover & Post-Cutover Refinement Queue -->
+      <section id="ob-cutover-section" class="card hidden" style="margin-bottom: 16px;">
+        <h3 style="margin:0 0 6px;">4. Starter Cutover &amp; Refinement Queue</h3>
+        <div id="ob-cutover-controls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
+          <div class="field" style="margin:0;">
+            <label for="ob-cutover-date">Cutover Date</label>
+            <input id="ob-cutover-date" type="date" />
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin-bottom:8px;">
+            <input type="checkbox" id="ob-allow-gaps" />
+            <span>Allow Known Gaps Override (Provisional Cutover)</span>
+          </label>
+          <button type="button" class="btn btn-primary" id="ob-cutover-btn">Commit Starter Cutover</button>
+        </div>
+        <p id="ob-cutover-perm-note" class="muted hidden" style="font-size:12px;margin:0 0 12px;">
+          Only users with Entry.Books Approver/Owner role (or <code>opening_balances.manage</code>) can commit Starter Cutover or post Refinement True-Up journals.
+        </p>
+
+        <h4 style="margin:12px 0 8px;font-size:14px;">Refinement Queue (Estimated / Needs Research Items)</h4>
+        <div id="ob-refinements-list" style="display:grid;gap:10px;"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/onboarding.js"></script>
+  </body>
+</html>
