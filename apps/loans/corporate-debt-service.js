@@ -495,6 +495,166 @@ export function createCorporateLoanService(db) {
     };
   }
 
+  // --- §3.1 Current vs. Non-Current Debt Reclassification (AASB 101 & AASB 101.74) ---
+  function reclassifyLoanLiabilities(
+    { asOfDate = utcNowIso().slice(0, 10), entityId = 'default', ledgerId = 1, emitOutbox = true } = {},
+    { userId = 'system' } = {}
+  ) {
+    const cleanDate = String(asOfDate).slice(0, 10);
+    const horizonDate = addMonthsIso(cleanDate, 12);
+    const autoReverseDate = addDaysIso(cleanDate, 1);
+
+    const tranches = db
+      .prepare(
+        `SELECT t.*, f.facility_code AS facilityCode, f.name AS facilityName,
+                f.covenant_breach_active AS covenantBreachActive,
+                f.covenant_waiver_date AS covenantWaiverDate
+         FROM loan_tranches t
+         JOIN loan_master_facilities f ON f.id = t.facility_id
+         WHERE t.status = 'ACTIVE' AND f.entity_id = ? AND f.ledger_id = ?
+         ORDER BY t.id ASC`
+      )
+      .all(String(entityId), Number(ledgerId));
+
+    let totalCarryingCents = 0;
+    let totalCurrentCents = 0;
+    let totalNonCurrentCents = 0;
+    let covenantBreachCount = 0;
+    const breakdown = [];
+
+    for (const tr of tranches) {
+      const sched = db
+        .prepare(
+          `SELECT * FROM loan_tranche_schedules
+           WHERE tranche_id = ? AND is_active = 1
+           ORDER BY period_date ASC, period_no ASC`
+        )
+        .all(tr.id);
+
+      let carryingPrincipal = tr.outstanding_principal_cents;
+      let remainingUnamortFee = tr.unamortized_fee_cents;
+      if (sched.length > 0) {
+        let lastPast = null;
+        let pastFeeAmort = 0;
+        for (const r of sched) {
+          if (String(r.period_date).slice(0, 10) <= cleanDate) {
+            lastPast = r;
+            pastFeeAmort += Number(r.fee_amortization_cents || 0);
+          } else break;
+        }
+        if (lastPast) {
+          carryingPrincipal = Number(lastPast.closing_principal_cents);
+          remainingUnamortFee = Math.max(0, tr.establishment_fee_cents - pastFeeAmort);
+        } else {
+          carryingPrincipal = Number(sched[0].opening_principal_cents);
+          remainingUnamortFee = tr.establishment_fee_cents;
+        }
+      }
+      const carryingCents = Math.max(0, carryingPrincipal - remainingUnamortFee);
+      if (carryingCents === 0) continue;
+
+      // AASB 101.74: Unresolved covenant breach without pre-balance-date waiver forces 100% Current
+      const hasPreBalanceWaiver =
+        tr.covenantWaiverDate && String(tr.covenantWaiverDate).slice(0, 10) <= cleanDate;
+      const forcedCurrentByBreach = Boolean(tr.covenantBreachActive) && !hasPreBalanceWaiver;
+
+      let currentCents = 0;
+      if (forcedCurrentByBreach) {
+        currentCents = carryingCents;
+        covenantBreachCount += 1;
+      } else {
+        let next12mPrincipal = 0;
+        let next12mFeeAmort = 0;
+        for (const r of sched) {
+          const pd = String(r.period_date).slice(0, 10);
+          if (pd > cleanDate && pd <= horizonDate) {
+            next12mPrincipal += Number(r.principal_repayment_cents || 0);
+            next12mFeeAmort += Number(r.fee_amortization_cents || 0);
+          }
+        }
+        currentCents = Math.min(carryingCents, Math.max(0, next12mPrincipal - next12mFeeAmort));
+      }
+      const nonCurrentCents = carryingCents - currentCents;
+
+      totalCarryingCents += carryingCents;
+      totalCurrentCents += currentCents;
+      totalNonCurrentCents += nonCurrentCents;
+      breakdown.push({
+        trancheId: tr.id,
+        trancheCode: tr.tranche_code,
+        facilityCode: tr.facilityCode,
+        carryingCents,
+        currentCents,
+        nonCurrentCents,
+        forcedCurrentByBreach,
+      });
+    }
+
+    return withTransaction(db, () => {
+      let outboxEvent = null;
+      if (emitOutbox && totalCurrentCents > 0) {
+        outboxEvent = enqueueLoanOutboxEvent(db, {
+          eventType: 'LOAN_LIABILITY_RECLASSIFIED',
+          facilityId: tranches[0]?.facility_id || 0,
+          entityId: String(entityId),
+          ledgerId: Number(ledgerId),
+          effectiveDate: cleanDate,
+          externalRef: `LOAN-RECLASS-${cleanDate}`,
+          description: `Period-end Current vs. Non-Current debt reclassification as at ${cleanDate} (auto-reverses ${autoReverseDate})`,
+          idempotencyKey: `loan:reclass:${entityId}:${ledgerId}:${cleanDate}:${totalCurrentCents}`,
+          payload: {
+            asOfDate: cleanDate,
+            autoReverseDate,
+            amountCents: totalCurrentCents,
+            totalCarryingCents,
+            totalCurrentCents,
+            totalNonCurrentCents,
+            covenantBreachReclassifiedCount: covenantBreachCount,
+            journalLinesSpec: [
+              { role: 'BORROWINGS_NON_CURRENT', side: 'DEBIT', amountCents: totalCurrentCents },
+              { role: 'BORROWINGS_CURRENT', side: 'CREDIT', amountCents: totalCurrentCents },
+            ],
+          },
+        });
+      }
+
+      const info = db
+        .prepare(
+          `INSERT INTO loan_reclassifications (
+             as_of_date, entity_id, ledger_id, total_carrying_cents, total_current_cents,
+             total_non_current_cents, covenant_breach_reclassified_count, auto_reverse_date,
+             breakdown_json, outbox_event_id, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          cleanDate,
+          String(entityId),
+          Number(ledgerId),
+          totalCarryingCents,
+          totalCurrentCents,
+          totalNonCurrentCents,
+          covenantBreachCount,
+          autoReverseDate,
+          JSON.stringify(breakdown),
+          outboxEvent?.id || null,
+          String(userId)
+        );
+
+      return {
+        reclassificationId: Number(info.lastInsertRowid),
+        asOfDate: cleanDate,
+        autoReverseDate,
+        totalCarryingCents,
+        totalCurrentCents,
+        totalNonCurrentCents,
+        netImpactCents: totalCarryingCents - (totalCurrentCents + totalNonCurrentCents),
+        covenantBreachReclassifiedCount: covenantBreachCount,
+        breakdown,
+        outboxEvent,
+      };
+    });
+  }
+
   return {
     getMasterFacility,
     createMasterFacility,
@@ -502,5 +662,6 @@ export function createCorporateLoanService(db) {
     drawTranche,
     repayTranchePrincipal,
     accrueUndrawnCommitmentFee,
+    reclassifyLoanLiabilities,
   };
 }

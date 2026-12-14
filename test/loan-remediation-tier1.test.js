@@ -73,3 +73,48 @@ test('Entry.Loan Remediation §3.2: Master Facility revolving headroom, syndicat
     db.close();
   }
 });
+
+test('Entry.Loan Remediation §3.1: Current vs. Non-Current reclassification and AASB 101.74 covenant breach rule', () => {
+  const db = openLoanDatabase(':memory:');
+  const svc = createCorporateLoanService(db);
+  try {
+    const fac = svc.createMasterFacility({
+      facilityCode: 'TERM-RECLASS-01',
+      name: 'Equipment Term Loan',
+      facilityType: 'TERM',
+      totalCommitmentCents: 5_000_000_00,
+      expiryDate: '2030-06-30',
+    });
+    svc.drawTranche(fac.id, {
+      trancheCode: 'TERM-T1',
+      drawdownDate: '2026-07-01',
+      principalCents: 3_600_000_00,
+      annualRateBps: 600,
+      termMonths: 36,
+      repaymentType: 'AMORTIZING',
+    });
+
+    // Normal split as of 2027-06-30: both Current and Non-Current > 0, zero net impact
+    const normal = svc.reclassifyLoanLiabilities({ asOfDate: '2027-06-30' });
+    assert.equal(normal.netImpactCents, 0);
+    assert.equal(normal.covenantBreachReclassifiedCount, 0);
+    assert.ok(normal.totalCurrentCents > 0);
+    assert.ok(normal.totalNonCurrentCents > 0);
+    assert.equal(normal.autoReverseDate, '2027-07-01');
+
+    // Unresolved covenant breach without pre-balance-date waiver -> 100% Current per AASB 101.74
+    svc.setFacilityCovenantStatus(fac.id, { breachActive: true, waiverDate: null });
+    const breached = svc.reclassifyLoanLiabilities({ asOfDate: '2027-06-30', emitOutbox: false });
+    assert.equal(breached.covenantBreachReclassifiedCount, 1);
+    assert.equal(breached.totalCurrentCents, breached.totalCarryingCents);
+    assert.equal(breached.totalNonCurrentCents, 0);
+
+    // Pre-balance-date waiver (2027-06-28 <= 2027-06-30) restores Non-Current presentation
+    svc.setFacilityCovenantStatus(fac.id, { breachActive: true, waiverDate: '2027-06-28' });
+    const waived = svc.reclassifyLoanLiabilities({ asOfDate: '2027-06-30', emitOutbox: false });
+    assert.equal(waived.covenantBreachReclassifiedCount, 0);
+    assert.ok(waived.totalNonCurrentCents > 0);
+  } finally {
+    db.close();
+  }
+});
