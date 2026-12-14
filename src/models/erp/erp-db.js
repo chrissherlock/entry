@@ -22,6 +22,7 @@ import {
 } from '../shared/book-context-policy.js';
 import {
   evaluateSodConflicts,
+  mapLegacyGlobalRoleToModuleGrants,
   validateDomainRole,
   validateWaiverSubmission,
 } from './sod-conflict-matrix.js';
@@ -300,15 +301,18 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
 
     const defaultOpRole = inferDefaultOperationalRole(userRow);
+    const mappedPreset = mapLegacyGlobalRoleToModuleGrants(userRow.role);
     const insertMod = erpDb.prepare(
-      `INSERT OR IGNORE INTO user_module_grants (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO user_module_grants (user_id, module_type, module_guid, operational_role, domain_role, is_module_admin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     );
     for (const modType of ERP_MODULE_TYPES) {
       const allowed = allApps || (allowedSet ? allowedSet.has(modType) : modType === 'books');
-      const opRole = allowed ? defaultOpRole : 'none';
+      const presetSpec = mappedPreset?.[modType];
+      const opRole = allowed ? (presetSpec ? presetSpec.operationalRole : defaultOpRole) : 'none';
+      const domRole = allowed && presetSpec ? presetSpec.domainRole || '' : '';
       const modAdmin = isErpAdmin && allowed ? 1 : 0;
-      insertMod.run(uid, modType, moduleGuidByType.get(modType) || '', opRole, modAdmin, ts);
+      insertMod.run(uid, modType, moduleGuidByType.get(modType) || '', opRole, domRole, modAdmin, ts);
     }
   }
 
