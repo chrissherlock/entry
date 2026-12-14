@@ -13,6 +13,11 @@ import {
   listBudgetScenarios,
   compareBudgetScenarios,
 } from '../models/ledger/reporting-extensions.js';
+import {
+  sealAuditLogChain,
+  verifyAuditLogChain,
+  buildAuditorExportBundle,
+} from '../models/ledger/audit-chain.js';
 
 export function createReportsRouter(deps) {
   const {
@@ -31,6 +36,23 @@ export function createReportsRouter(deps) {
   router.get('/reports/legacy-retirement-readiness', requireAuth, requirePermission('audit.view'), (req, res) => {
     const db = resolveDb(req);
     res.json(inspectLegacyOperationalTables(db));
+  });
+
+  router.get('/reports/audit-chain/verify', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const db = resolveDb(req);
+    sealAuditLogChain(db);
+    res.json(verifyAuditLogChain(db));
+  });
+
+  router.get('/reports/auditor-export', requireAuth, requirePermission('audit.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const bundle = buildAuditorExportBundle(resolveDb(req), ledger, reports, active.id, {
+      asOfDate: typeof req.query.asOfDate === 'string' ? req.query.asOfDate : undefined,
+      fromDate: typeof req.query.fromDate === 'string' ? req.query.fromDate : undefined,
+      toDate: typeof req.query.toDate === 'string' ? req.query.toDate : undefined,
+    });
+    res.json(bundle);
   });
 
   router.get('/reports/dimensional-statement', requireAuth, requirePermission('ledger.view'), (req, res) => {
