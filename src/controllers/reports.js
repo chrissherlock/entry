@@ -6,6 +6,13 @@
 
 import { computeControlAccountTieOut } from '../models/ledger/control-accounts.js';
 import { inspectLegacyOperationalTables } from '../models/ledger/legacy-parity.js';
+import {
+  getDimensionalStatement,
+  getDirectMethodCashFlow,
+  upsertBudgetScenarioLine,
+  listBudgetScenarios,
+  compareBudgetScenarios,
+} from '../models/ledger/reporting-extensions.js';
 
 export function createReportsRouter(deps) {
   const {
@@ -24,6 +31,60 @@ export function createReportsRouter(deps) {
   router.get('/reports/legacy-retirement-readiness', requireAuth, requirePermission('audit.view'), (req, res) => {
     const db = resolveDb(req);
     res.json(inspectLegacyOperationalTables(db));
+  });
+
+  router.get('/reports/dimensional-statement', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json(
+      getDimensionalStatement(resolveDb(req), active.id, {
+        statementType: req.query.statementType || 'income_statement',
+        fromDate: req.query.fromDate,
+        toDate: req.query.toDate,
+        asOfDate: req.query.asOfDate,
+        departmentId: req.query.departmentId,
+        projectId: req.query.projectId,
+        locationId: req.query.locationId,
+      })
+    );
+  });
+
+  router.get('/reports/cash-flow-direct', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json(
+      getDirectMethodCashFlow(resolveDb(req), active.id, {
+        fromDate: req.query.fromDate,
+        toDate: req.query.toDate,
+      })
+    );
+  });
+
+  router.get('/reports/budget-scenarios', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json({
+      scenarios: listBudgetScenarios(resolveDb(req), active.id, req.query.fiscalYear || null),
+    });
+  });
+
+  router.post('/reports/budget-scenarios', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const line = upsertBudgetScenarioLine(resolveDb(req), active.id, req.body ?? {});
+    res.status(201).json({ line });
+  });
+
+  router.get('/reports/budget-scenarios/compare', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json(
+      compareBudgetScenarios(resolveDb(req), active.id, {
+        fiscalYear: req.query.fiscalYear,
+        baselineScenario: req.query.baselineScenario || 'Original',
+        comparisonScenario: req.query.comparisonScenario || 'Reforecast',
+      })
+    );
   });
 
   router.get('/reports/trial-balance', requireAuth, requirePermission('ledger.view'), (req, res) => {
