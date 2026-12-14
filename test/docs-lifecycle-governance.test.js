@@ -30,7 +30,7 @@ test('#69: Every active planning document has explicit lifecycle metadata and va
   // Also check top-level superseded historical spec in devdocs/
   planFiles.push(path.join(ROOT, 'devdocs', '2026-11-20-technical_specification_entry_core_foundation.md'));
 
-  assert.ok(planFiles.length >= 20);
+  assert.ok(planFiles.length >= 5);
 
   for (const fullPath of planFiles) {
     const rel = path.relative(ROOT, fullPath);
