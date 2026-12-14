@@ -155,6 +155,61 @@
             <div id="sys-overview-grid" class="review-grid" style="margin-bottom: 0;"></div>
           </div>
 
+          <div class="card" id="erp-entity-governance-card" style="margin-bottom: 18px;">
+            <div class="card-header">
+              <div>
+                <h2>Entity Type, Governance Mode &amp; Default UI Profile</h2>
+                <p class="muted">
+                  Configure whether this ERP system is a <strong>Personal / Single-Owner</strong> household book (informational SoD checks) or a <strong>Business Multi-User</strong> ERP (enforced Segregation of Duties &amp; waivers), plus the default UI lens.
+                </p>
+              </div>
+              <span id="erp-gov-mode-badge" class="badge badge-asset">Loading&hellip;</span>
+            </div>
+
+            <div class="wizard-grid" style="margin-bottom: 12px;">
+              <div class="field">
+                <label for="erp-conv-entity-type">Legal / Entity Type</label>
+                <select id="erp-conv-entity-type">
+                  <option value="INDIVIDUAL_HOUSEHOLD">Individual / Household (Personal)</option>
+                  <option value="SOLE_TRADER">Sole Trader</option>
+                  <option value="COMPANY_PTY_LTD">Company (Pty Ltd)</option>
+                  <option value="TRUST">Family / Unit Trust</option>
+                  <option value="PARTNERSHIP">Partnership</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="erp-conv-book-purpose">Book Purpose</label>
+                <select id="erp-conv-book-purpose">
+                  <option value="HOUSEHOLD">Household / Personal Finances</option>
+                  <option value="BUSINESS_OPERATING">Business Operating ERP</option>
+                  <option value="INVESTMENT_PORTFOLIO">Investment Portfolio</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="erp-conv-gov-mode">Governance &amp; SoD Mode</label>
+                <select id="erp-conv-gov-mode">
+                  <option value="SINGLE_OWNER">Single Owner (Personal — Informational SoD)</option>
+                  <option value="DUAL_DUTY_MAKER_CHECKER">Dual-Duty Maker-Checker (Business — Enforced SoD &amp; Waivers)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="erp-conv-ui-default">System Default UI Profile</label>
+                <select id="erp-conv-ui-default">
+                  <option value="SIMPLIFIED_PERSONAL">Personal Finances UI (Simplified)</option>
+                  <option value="FULL_ACCOUNTING">Full ERP Accounting UI</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="erp-conv-preview-box" class="system-access-box hidden" style="margin-bottom: 12px; padding: 10px; border-radius: 8px; font-size: 12px;"></div>
+            <p id="erp-conv-feedback" class="hidden" style="margin: 0 0 10px; font-size: 13px;"></p>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-ghost btn-sm" id="erp-conv-preview-btn">Preview Conversion</button>
+              <button type="button" class="btn btn-primary btn-sm" id="erp-conv-apply-btn">Save Entity &amp; Governance Mode</button>
+            </div>
+          </div>
+
           <div class="card hidden" id="sys-edit-card">
             <div class="card-header">
               <div>

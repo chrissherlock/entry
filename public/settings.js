@@ -2931,8 +2931,17 @@ function renderSodEvaluationPanel(sodEvaluation) {
 
   if (saveBtn) saveBtn.disabled = critical > 0 && sodEvaluation.governanceMode !== 'SINGLE_OWNER';
 
+  const singleOwnerHint =
+    critical > 0 && sodEvaluation.governanceMode !== 'SINGLE_OWNER'
+      ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:6px;background:var(--surface-2, #eef2ff);font-size:12px;">
+          <strong>Personal / Single-Owner system?</strong> This system is currently in <code>DUAL_DUTY_MAKER_CHECKER</code> (Business) mode. Switch <strong>Governance &amp; SoD Mode</strong> to <code>Single Owner (Personal)</code> under <strong>System Settings</strong> to make SoD checks informational and unblock self-grants.
+        </div>`
+      : '';
+
   const defaultExpiry = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  list.innerHTML = sodEvaluation.conflicts
+  list.innerHTML =
+    singleOwnerHint +
+    sodEvaluation.conflicts
     .map((c) => {
       const sevCls =
         c.severity === 'CRITICAL'
@@ -3131,6 +3140,101 @@ document.getElementById('erp-module-grants-form')?.addEventListener('submit', as
     }
   }
 });
+
+/* ---------------- Entity Type, Governance Mode & Default UI Profile ---------------- */
+
+async function loadEntityGovernanceCard() {
+  const badge = document.getElementById('erp-gov-mode-badge');
+  const entSel = document.getElementById('erp-conv-entity-type');
+  const purpSel = document.getElementById('erp-conv-book-purpose');
+  const govSel = document.getElementById('erp-conv-gov-mode');
+  const uiSel = document.getElementById('erp-conv-ui-default');
+  if (!entSel || !govSel) return;
+
+  try {
+    const data = await api('/api/v1/erp/settings');
+    const ec = data.entityContext;
+    const uiDef = data.systemDefaultUiPreferences;
+    if (ec) {
+      entSel.value = ec.entityType || 'COMPANY_PTY_LTD';
+      if (purpSel) purpSel.value = ec.bookPurpose || 'BUSINESS_OPERATING';
+      govSel.value = ec.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+      if (badge) {
+        badge.textContent =
+          ec.governanceMode === 'SINGLE_OWNER' ? 'Single Owner (Personal)' : 'Dual-Duty Maker-Checker (Business)';
+        badge.className = ec.governanceMode === 'SINGLE_OWNER' ? 'badge badge-income' : 'badge badge-asset';
+      }
+    }
+    if (uiDef && uiSel) {
+      uiSel.value = uiDef.uiProfile || 'FULL_ACCOUNTING';
+    }
+  } catch {
+    if (badge) badge.textContent = 'Unavailable';
+  }
+}
+
+function readEntityConversionPayload() {
+  return {
+    targetContext: {
+      entityType: document.getElementById('erp-conv-entity-type')?.value || 'COMPANY_PTY_LTD',
+      bookPurpose: document.getElementById('erp-conv-book-purpose')?.value || 'BUSINESS_OPERATING',
+      governanceMode: document.getElementById('erp-conv-gov-mode')?.value || 'DUAL_DUTY_MAKER_CHECKER',
+    },
+    defaultUiProfile: document.getElementById('erp-conv-ui-default')?.value || 'FULL_ACCOUNTING',
+  };
+}
+
+document.getElementById('erp-conv-preview-btn')?.addEventListener('click', async () => {
+  const box = document.getElementById('erp-conv-preview-box');
+  const fb = document.getElementById('erp-conv-feedback');
+  if (fb) fb.className = 'hidden';
+  try {
+    const res = await api('/api/v1/erp/entity-conversion/preview', {
+      method: 'POST',
+      body: JSON.stringify(readEntityConversionPayload()),
+    });
+    if (box) {
+      const warns = (res.warnings || []).map((w) => `<li><strong>${escapeHtml(w.code)}:</strong> ${escapeHtml(w.message)}</li>`).join('');
+      const starters = (res.missingStarterAccounts || []).map((a) => `${a.code} ${a.name}`).join(', ');
+      box.innerHTML =
+        (warns ? `<ul style="margin:0 0 6px;padding-left:18px;">${warns}</ul>` : '<div class="muted">No conversion warnings detected.</div>') +
+        (starters ? `<div class="muted">Optional missing starter accounts: ${escapeHtml(starters)}</div>` : '');
+      box.classList.remove('hidden');
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'feedback err';
+    }
+  }
+});
+
+document.getElementById('erp-conv-apply-btn')?.addEventListener('click', async () => {
+  const fb = document.getElementById('erp-conv-feedback');
+  if (fb) fb.className = 'hidden';
+  try {
+    const payload = readEntityConversionPayload();
+    await api('/api/v1/erp/entity-conversion/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        confirmConversion: true,
+      }),
+    });
+    if (fb) {
+      fb.textContent = 'Saved Entity Type, Governance Mode & Default UI Profile.';
+      fb.className = 'feedback ok';
+    }
+    await loadEntityGovernanceCard();
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'feedback err';
+    }
+  }
+});
+
+loadEntityGovernanceCard();
 
 /* ---------------- Configurable Posting Rules Engine ---------------- */
 
