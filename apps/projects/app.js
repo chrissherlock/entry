@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openProjectsDatabase } from './db.js';
 import { createProjectsService, ProjectsError } from './service.js';
+import { createJobCostingService } from './job-costing.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -103,6 +104,42 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
     } catch (err) {
       handleError(res, req, err);
     }
+  });
+
+  // Issue #29: Job Costing, Time & Billable Expense Capture, WIP & Profitability
+  router.post('/api/v1/projects/:id/quote', authMw, (req, res) => {
+    try {
+      const quote = createJobCostingService(getContext(req).projectsDb).setJobQuote({ projectId: req.params.id, ...(req.body ?? {}) });
+      res.json({ quote });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/projects/:id/time-entries', authMw, (req, res) => {
+    try {
+      const entry = createJobCostingService(getContext(req).projectsDb).recordTimeEntry({ projectId: req.params.id, ...(req.body ?? {}) });
+      res.status(201).json({ entry });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/projects/:id/billable-expenses', authMw, (req, res) => {
+    try {
+      const expense = createJobCostingService(getContext(req).projectsDb).recordBillableExpense({ projectId: req.params.id, ...(req.body ?? {}) });
+      res.status(201).json({ expense });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/projects/:id/bill-wip', authMw, (req, res) => {
+    try {
+      const billing = createJobCostingService(getContext(req).projectsDb).billUnbilledWip({ projectId: req.params.id, ...(req.body ?? {}) });
+      res.json(billing);
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/projects/:id/profitability', authMw, (req, res) => {
+    try {
+      const profitability = createJobCostingService(getContext(req).projectsDb).getProjectProfitability(req.params.id);
+      res.json({ profitability });
+    } catch (err) { handleError(res, req, err); }
   });
 
   router.closeAll = () => {

@@ -143,5 +143,132 @@ export function createReportsRouter(deps) {
     }
   );
 
+  // Issue #29: Dimensional Management Profitability (by Department / Project / Customer)
+  router.get('/reports/dimensional-profitability', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const db = typeof resolveDb === 'function' ? resolveDb(req) : req.ctx?.db;
+    const groupBy = String(req.query.groupBy || 'department').toLowerCase();
+    if (!db) return res.json({ groupBy, rows: [] });
+
+    let rows = [];
+    if (groupBy === 'department') {
+      rows = db
+        .prepare(
+          `SELECT COALESCE(d.name, 'Unassigned') AS dimensionName,
+                  COALESCE(SUM(CASE WHEN a.type = 'income' THEN jl.credit_cents - jl.debit_cents ELSE 0 END), 0) AS revenueCents,
+                  COALESCE(SUM(CASE WHEN a.type = 'expense' THEN jl.debit_cents - jl.credit_cents ELSE 0 END), 0) AS expenseCents
+           FROM journal_lines jl
+           JOIN journal_entries je ON je.id = jl.entry_id
+           JOIN accounts a ON a.id = jl.account_id
+           LEFT JOIN departments d ON d.id = jl.department_id
+           WHERE je.ledger_id = ? AND a.type IN ('income', 'expense')
+           GROUP BY COALESCE(d.name, 'Unassigned')
+           ORDER BY revenueCents DESC`
+        )
+        .all(ledgerId)
+        .map((r) => {
+          const rev = Number(r.revenueCents || 0);
+          const exp = Number(r.expenseCents || 0);
+          const net = rev - exp;
+          return {
+            dimensionName: r.dimensionName,
+            revenueCents: rev,
+            expenseCents: exp,
+            netProfitCents: net,
+            marginPct: rev > 0 ? Number(((net / rev) * 100).toFixed(2)) : 0,
+          };
+        });
+    } else if (groupBy === 'customer') {
+      rows = db
+        .prepare(
+          `SELECT COALESCE(c.name, 'Unknown Customer') AS dimensionName,
+                  COALESCE(SUM(i.total_cents), 0) AS revenueCents,
+                  0 AS expenseCents
+           FROM invoices i
+           LEFT JOIN contacts c ON c.id = i.customer_id
+           WHERE i.ledger_id = ? AND i.status != 'void'
+           GROUP BY COALESCE(c.name, 'Unknown Customer')
+           ORDER BY revenueCents DESC`
+        )
+        .all(ledgerId)
+        .map((r) => ({
+          dimensionName: r.dimensionName,
+          revenueCents: Number(r.revenueCents || 0),
+          expenseCents: 0,
+          netProfitCents: Number(r.revenueCents || 0),
+          marginPct: Number(r.revenueCents || 0) > 0 ? 100 : 0,
+        }));
+    }
+    res.json({ ledgerId, groupBy, rows });
+  });
+
+  // Issue #29: Rolling Cash-Flow & Working-Capital Forecast (30/60/90 days)
+  router.get('/reports/rolling-cashflow-forecast', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const db = typeof resolveDb === 'function' ? resolveDb(req) : req.ctx?.db;
+    const horizonDays = Math.max(7, Math.min(365, Number(req.query.horizonDays || 90)));
+    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    if (!db) return res.json({ asOfDate, horizonDays, currentCashCents: 0, buckets: [] });
+
+    const cashRow = db
+      .prepare(
+        `SELECT COALESCE(SUM(jl.debit_cents - jl.credit_cents), 0) AS cashCents
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.entry_id
+         JOIN accounts a ON a.id = jl.account_id
+         WHERE je.ledger_id = ? AND a.subtype = 'cash_bank'`
+      )
+      .get(ledgerId);
+    const currentCashCents = Number(cashRow?.cashCents || 0);
+
+    const openAr = db
+      .prepare("SELECT due_date AS dueDate, (total_cents - paid_cents) AS openCents FROM invoices WHERE ledger_id = ? AND status IN ('open', 'partial')")
+      .all(ledgerId);
+    const openAp = db
+      .prepare("SELECT due_date AS dueDate, (total_cents - paid_cents) AS openCents FROM bills WHERE ledger_id = ? AND status IN ('open', 'partial')")
+      .all(ledgerId);
+
+    const baseMs = Date.parse(`${asOfDate}T00:00:00Z`);
+    const windows = [30, 60, 90].filter((d) => d <= horizonDays);
+    if (!windows.includes(horizonDays)) windows.push(horizonDays);
+
+    let prevDays = -9999;
+    let runningCash = currentCashCents;
+    const buckets = windows.map((maxDays) => {
+      const inflowsCents = openAr
+        .filter((r) => {
+          const diff = Math.floor((Date.parse(`${r.dueDate}T00:00:00Z`) - baseMs) / 86400000);
+          return diff > prevDays && diff <= maxDays;
+        })
+        .reduce((s, r) => s + Number(r.openCents || 0), 0);
+      const outflowsCents = openAp
+        .filter((r) => {
+          const diff = Math.floor((Date.parse(`${r.dueDate}T00:00:00Z`) - baseMs) / 86400000);
+          return diff > prevDays && diff <= maxDays;
+        })
+        .reduce((s, r) => s + Number(r.openCents || 0), 0);
+      const netFlowCents = inflowsCents - outflowsCents;
+      runningCash += netFlowCents;
+      const bucket = {
+        horizonDays: maxDays,
+        expectedInflowsCents: inflowsCents,
+        expectedOutflowsCents: outflowsCents,
+        netWorkingCapitalFlowCents: netFlowCents,
+        projectedClosingCashCents: runningCash,
+      };
+      prevDays = maxDays;
+      return bucket;
+    });
+
+    res.json({
+      ledgerId,
+      asOfDate,
+      horizonDays,
+      currentCashCents,
+      projectedEndCashCents: runningCash,
+      buckets,
+    });
+  });
+
   return router;
 }
