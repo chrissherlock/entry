@@ -239,7 +239,15 @@ describe('System UI Preferences & Entity Conversion — HTTP Integration Tests',
       allAppsAccess: true,
     });
 
-    // Remove 1200 & 2000 from booksDb so we can verify opt-in non-destructive starter CoA creation over HTTP
+    // Remove 1200 & 2000 (and any auto-seeded posting rules referencing them) so we can verify opt-in starter CoA creation over HTTP
+    ctx.db
+      .prepare(
+        `DELETE FROM posting_rules
+         WHERE debit_account_id IN (SELECT id FROM accounts WHERE code IN ('1200', '2000'))
+            OR credit_account_id IN (SELECT id FROM accounts WHERE code IN ('1200', '2000'))
+            OR tax_account_id IN (SELECT id FROM accounts WHERE code IN ('1200', '2000'))`
+      )
+      .run();
     ctx.db.prepare("DELETE FROM accounts WHERE code IN ('1200', '2000')").run();
 
     const app = createApp(catalog, { erpDataDir: tmpDir });

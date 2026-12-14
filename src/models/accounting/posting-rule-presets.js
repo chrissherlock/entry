@@ -332,11 +332,12 @@ function normalizeModuleList(modules) {
   return out;
 }
 
-function ensureAccountByCode(db, ledgerId, code, accountsCreated) {
+function ensureAccountByCode(db, ledgerId, code, accountsCreated, { createMissingAccounts = true } = {}) {
   const existing = db
     .prepare('SELECT id, code, name FROM accounts WHERE ledger_id = ? AND code = ?')
     .get(ledgerId, code);
   if (existing) return existing.id;
+  if (!createMissingAccounts) return null;
 
   const spec = STANDARD_MODULE_ACCOUNTS[code];
   if (!spec) return null;
@@ -405,7 +406,7 @@ function ensureAccountByCode(db, ledgerId, code, accountsCreated) {
  */
 export function seedDefaultPostingRulesForModules(
   db,
-  { ledgerId = 1, modules = null, gstRegistered = false, actor = 'system' } = {}
+  { ledgerId = 1, modules = null, gstRegistered = false, createMissingAccounts = true, actor = 'system' } = {}
 ) {
   if (!db) {
     return { modulesProcessed: [], accountsCreated: [], rulesCreated: 0, rulesSkippedExisting: 0 };
@@ -437,8 +438,8 @@ export function seedDefaultPostingRulesForModules(
   for (const mod of targetModules) {
     const presets = MODULE_POSTING_RULE_PRESETS[mod] || [];
     for (const p of presets) {
-      const debitId = ensureAccountByCode(db, ledgerId, p.debitCode, accountsCreated);
-      const creditId = ensureAccountByCode(db, ledgerId, p.creditCode, accountsCreated);
+      const debitId = ensureAccountByCode(db, ledgerId, p.debitCode, accountsCreated, { createMissingAccounts });
+      const creditId = ensureAccountByCode(db, ledgerId, p.creditCode, accountsCreated, { createMissingAccounts });
       if (!debitId || !creditId) continue;
 
       const variants = [
@@ -450,7 +451,7 @@ export function seedDefaultPostingRulesForModules(
       ];
 
       if (gstRegistered && p.gstVariant) {
-        const taxAccId = ensureAccountByCode(db, ledgerId, p.gstVariant.taxCode, accountsCreated);
+        const taxAccId = ensureAccountByCode(db, ledgerId, p.gstVariant.taxCode, accountsCreated, { createMissingAccounts });
         if (taxAccId) {
           variants.push({
             taxTreatment: normalizeTaxTreatment(p.gstVariant.taxTreatment),

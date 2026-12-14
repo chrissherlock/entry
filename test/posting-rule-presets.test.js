@@ -107,16 +107,12 @@ describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () =>
     );
 
     const ctx = catalog.getSystemContext(sys.slug);
-    // 1. Auto-seeded on createSystem for default active modules (leases, loans, stock, payroll)
-    const initialCount = ctx.db.prepare('SELECT COUNT(*) AS c FROM posting_rules').get().c;
-    assert.ok(initialCount >= 10, `Expected >= 10 auto-seeded rules on createSystem, got ${initialCount}`);
-
-    // 2. Enabling/provisioning Entry.Investments automatically seeds investment.* rules
+    // 1. Enabling/provisioning Entry.Investments automatically creates standard accounts & seeds 4 investment.* rules
     catalog.provisionErpModules(sys.id, ['investments'], 'sysadmin');
     const invRules = ctx.db.prepare("SELECT COUNT(*) AS c FROM posting_rules WHERE module_key = 'entry.investments'").get().c;
     assert.equal(invRules, 4);
 
-    // 3. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty
+    // 2. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty seeds all enabled modules non-destructively
     const app = createApp(catalog, { erpDataDir: tmpDir });
     const server = app.listen(0);
     const base = `http://127.0.0.1:${server.address().port}`;

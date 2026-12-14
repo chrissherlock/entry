@@ -2148,18 +2148,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         const ctx = getSystemContext(sys.slug);
         const modMap = new Map((sys.modules || []).map((m) => [m.moduleType, m.moduleGuid]));
         const ledgers = ctx.db.prepare('SELECT id FROM ledgers').all();
+        const explicitModuleProvision = Array.isArray(moduleTypes) && moduleTypes.length > 0;
         for (const l of ledgers) {
-          for (const modType of provisionedTypes) {
-            seedModuleControlAccounts(ctx.db, l.id, modType, {
-              moduleGuid: modMap.get(modType) || null,
-              createMissing: false,
-            });
+          if (explicitModuleProvision) {
+            for (const modType of provisionedTypes) {
+              seedModuleControlAccounts(ctx.db, l.id, modType, {
+                moduleGuid: modMap.get(modType) || null,
+                createMissing: false,
+              });
+            }
           }
           const gstRegistered = Boolean(ctx.erpStore?.getEntityContext?.()?.taxRegistrations?.gstRegistered);
           seedDefaultPostingRulesForModules(ctx.db, {
             ledgerId: l.id,
             modules: provisionedTypes,
             gstRegistered,
+            createMissingAccounts: explicitModuleProvision,
             actor: actorUsername,
           });
         }
