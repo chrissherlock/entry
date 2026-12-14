@@ -202,3 +202,57 @@ test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extingui
     db.close();
   }
 });
+
+test('Entry.Loan Remediation §3.4: AASB 7 maturity buckets, AASB 107.44A roll-forward, and Net Debt Summary', () => {
+  const db = openLoanDatabase(':memory:');
+  const svc = createCorporateLoanService(db);
+  try {
+    const fac = svc.createMasterFacility({
+      facilityCode: 'DISC-FAC-01',
+      name: 'Senior Term Debt',
+      facilityType: 'TERM',
+      totalCommitmentCents: 10_000_000_00,
+      expiryDate: '2032-06-30',
+    });
+    svc.drawTranche(fac.id, {
+      trancheCode: 'DISC-T1',
+      drawdownDate: '2026-07-01',
+      principalCents: 6_000_000_00,
+      establishmentFeeCents: 60_000_00,
+      annualRateBps: 600,
+      termMonths: 60,
+      repaymentType: 'AMORTIZING',
+    });
+
+    const pack = svc.getStatutoryDisclosurePack({
+      fromDate: '2026-07-01',
+      toDate: '2027-06-30',
+      leaseLiabilitiesCents: 1_500_000_00,
+      unrestrictedCashCents: 2_000_000_00,
+    });
+
+    assert.ok(pack.maturityAnalysisAasb7.lessThan1YearCents > 0);
+    assert.ok(pack.maturityAnalysisAasb7.oneToTwoYearsCents > 0);
+    assert.ok(pack.maturityAnalysisAasb7.twoToFiveYearsCents > 0);
+    assert.equal(
+      pack.maturityAnalysisAasb7.totalUndiscountedCashFlowsCents -
+        pack.maturityAnalysisAasb7.impliedFutureInterestAndFeesCents,
+      pack.maturityAnalysisAasb7.totalCarryingValueCents
+    );
+
+    const rf = pack.financingRollForwardAasb107;
+    assert.equal(
+      rf.openingBorrowingsCents + rf.cashChanges.netCashFinancingCents + rf.nonCashChanges.totalNonCashCents,
+      rf.closingBorrowingsCents,
+      'AASB 107.44A financing roll-forward must tie opening + cash + non-cash = closing'
+    );
+
+    assert.equal(pack.facilityUtilizationSchedule.length, 1);
+    assert.equal(
+      pack.netDebtSummary.netDebtCents,
+      pack.netDebtSummary.borrowingsCarryingValueCents + 1_500_000_00 - 2_000_000_00
+    );
+  } finally {
+    db.close();
+  }
+});

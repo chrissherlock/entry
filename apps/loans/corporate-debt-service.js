@@ -892,6 +892,178 @@ export function createCorporateLoanService(db) {
     });
   }
 
+  // --- §3.4 Statutory Disclosure Pack (AASB 7, AASB 107.44A & Net Debt Summary) ---
+  function getStatutoryDisclosurePack({
+    fromDate = `${new Date().getUTCFullYear()}-07-01`,
+    toDate = utcNowIso().slice(0, 10),
+    entityId = 'default',
+    ledgerId = 1,
+    leaseLiabilitiesCents = 0,
+    unrestrictedCashCents = 0,
+  } = {}) {
+    const cleanFrom = String(fromDate).slice(0, 10);
+    const cleanTo = String(toDate).slice(0, 10);
+    const dayBeforeFrom = addDaysIso(cleanFrom, -1);
+    const h1 = addMonthsIso(cleanTo, 12);
+    const h2 = addMonthsIso(cleanTo, 24);
+    const h5 = addMonthsIso(cleanTo, 60);
+
+    const tranches = db
+      .prepare(
+        `SELECT t.*, f.facility_code AS facilityCode, f.name AS facilityName,
+                f.total_commitment_cents AS totalCommitmentCents, f.expiry_date AS expiryDate
+         FROM loan_tranches t
+         JOIN loan_master_facilities f ON f.id = t.facility_id
+         WHERE f.entity_id = ? AND f.ledger_id = ?
+         ORDER BY t.id ASC`
+      )
+      .all(String(entityId), Number(ledgerId));
+
+    let lessThan1YearCents = 0;
+    let oneToTwoYearsCents = 0;
+    let twoToFiveYearsCents = 0;
+    let overFiveYearsCents = 0;
+    let totalCarryingValueCents = 0;
+
+    let openingBorrowingsCents = 0;
+    let cashDrawdownsCents = 0;
+    let cashRepaymentsCents = 0;
+    let nonCashFeeAmortCents = 0;
+    let nonCashModPnlCents = 0;
+
+    for (const tr of tranches) {
+      const sched = db
+        .prepare('SELECT * FROM loan_tranche_schedules WHERE tranche_id = ? AND is_active = 1 ORDER BY period_date ASC, period_no ASC')
+        .all(tr.id);
+
+      // Opening carrying balance as at dayBeforeFrom
+      if (String(tr.drawdown_date).slice(0, 10) <= dayBeforeFrom) {
+        let lastBefore = null;
+        let pastFee = 0;
+        for (const r of sched) {
+          if (String(r.period_date).slice(0, 10) <= dayBeforeFrom) {
+            lastBefore = r;
+            pastFee += Number(r.fee_amortization_cents || 0);
+          } else break;
+        }
+        const openPrin = lastBefore ? Number(lastBefore.closing_principal_cents) : tr.original_principal_cents;
+        openingBorrowingsCents += Math.max(0, openPrin - Math.max(0, tr.establishment_fee_cents - pastFee));
+      } else if (String(tr.drawdown_date).slice(0, 10) >= cleanFrom && String(tr.drawdown_date).slice(0, 10) <= cleanTo) {
+        cashDrawdownsCents += Number(tr.original_principal_cents) - Number(tr.establishment_fee_cents);
+      }
+
+      // Period cash repayments & non-cash EIR fee amortization in [cleanFrom, cleanTo]
+      for (const r of sched) {
+        const pd = String(r.period_date).slice(0, 10);
+        if (pd >= cleanFrom && pd <= cleanTo) {
+          cashRepaymentsCents += Number(r.principal_repayment_cents || 0);
+          nonCashFeeAmortCents += Number(r.fee_amortization_cents || 0);
+        }
+      }
+
+      // Closing carrying value & AASB 7 undiscounted maturity buckets as of cleanTo
+      if (tr.status === 'ACTIVE') {
+        let lastTo = null;
+        let toFee = 0;
+        for (const r of sched) {
+          if (String(r.period_date).slice(0, 10) <= cleanTo) {
+            lastTo = r;
+            toFee += Number(r.fee_amortization_cents || 0);
+          } else break;
+        }
+        const closePrin = lastTo ? Number(lastTo.closing_principal_cents) : tr.outstanding_principal_cents;
+        const closeUnamort = Math.max(0, tr.establishment_fee_cents - toFee);
+        totalCarryingValueCents += Math.max(0, closePrin - closeUnamort);
+
+        for (const r of sched) {
+          const pd = String(r.period_date).slice(0, 10);
+          if (pd <= cleanTo) continue;
+          const cf = Number(r.principal_repayment_cents || 0) + Number(r.interest_cents || 0);
+          if (pd <= h1) lessThan1YearCents += cf;
+          else if (pd <= h2) oneToTwoYearsCents += cf;
+          else if (pd <= h5) twoToFiveYearsCents += cf;
+          else overFiveYearsCents += cf;
+        }
+      }
+    }
+
+    const modRows = db
+      .prepare(
+        `SELECT m.pnl_gain_loss_cents AS pnl, m.fee_writeoff_cents AS feeWo
+         FROM loan_modifications m
+         JOIN loan_tranches t ON t.id = m.tranche_id
+         JOIN loan_master_facilities f ON f.id = t.facility_id
+         WHERE f.entity_id = ? AND f.ledger_id = ?
+           AND m.effective_date >= ? AND m.effective_date <= ?`
+      )
+      .all(String(entityId), Number(ledgerId), cleanFrom, cleanTo);
+    for (const m of modRows) {
+      nonCashModPnlCents += Number(m.feeWo || 0) - Number(m.pnl || 0);
+    }
+
+    const totalUndiscountedCashFlowsCents =
+      lessThan1YearCents + oneToTwoYearsCents + twoToFiveYearsCents + overFiveYearsCents;
+
+    const facilities = db
+      .prepare("SELECT id FROM loan_master_facilities WHERE entity_id = ? AND ledger_id = ? AND status = 'ACTIVE'")
+      .all(String(entityId), Number(ledgerId))
+      .map((r) => getMasterFacility(r.id));
+
+    const leaseLiab = Math.max(0, Math.round(Number(leaseLiabilitiesCents || 0)));
+    const cash = Math.max(0, Math.round(Number(unrestrictedCashCents || 0)));
+    const grossDebtCents = totalCarryingValueCents + leaseLiab;
+    const netDebtCents = grossDebtCents - cash;
+
+    return {
+      standards: ['AASB 7', 'AASB 107.44A', 'AASB 101'],
+      fromDate: cleanFrom,
+      toDate: cleanTo,
+      entityId: String(entityId),
+      ledgerId: Number(ledgerId),
+      maturityAnalysisAasb7: {
+        lessThan1YearCents,
+        oneToTwoYearsCents,
+        twoToFiveYearsCents,
+        overFiveYearsCents,
+        totalUndiscountedCashFlowsCents,
+        totalCarryingValueCents,
+        impliedFutureInterestAndFeesCents: totalUndiscountedCashFlowsCents - totalCarryingValueCents,
+      },
+      financingRollForwardAasb107: {
+        openingBorrowingsCents,
+        cashChanges: {
+          drawdownsNetOfFeesCents: cashDrawdownsCents,
+          principalRepaymentsCents: -cashRepaymentsCents,
+          netCashFinancingCents: cashDrawdownsCents - cashRepaymentsCents,
+        },
+        nonCashChanges: {
+          eirFeeAmortizationCents: nonCashFeeAmortCents,
+          modificationAndExtinguishmentCents: nonCashModPnlCents,
+          totalNonCashCents: nonCashFeeAmortCents + nonCashModPnlCents,
+        },
+        closingBorrowingsCents: totalCarryingValueCents,
+      },
+      facilityUtilizationSchedule: facilities.map((f) => ({
+        facilityId: f.id,
+        facilityCode: f.facilityCode,
+        name: f.name,
+        facilityType: f.facilityType,
+        expiryDate: f.expiryDate,
+        totalCommitmentCents: f.totalCommitmentCents,
+        drawnPrincipalCents: f.drawnPrincipalCents,
+        availableLimitCents: f.availableLimitCents,
+        utilizationPct: f.utilizationPct,
+      })),
+      netDebtSummary: {
+        borrowingsCarryingValueCents: totalCarryingValueCents,
+        leaseLiabilitiesCents: leaseLiab,
+        grossDebtCents,
+        lessUnrestrictedCashCents: cash,
+        netDebtCents,
+      },
+    };
+  }
+
   return {
     getMasterFacility,
     createMasterFacility,
@@ -901,5 +1073,6 @@ export function createCorporateLoanService(db) {
     accrueUndrawnCommitmentFee,
     reclassifyLoanLiabilities,
     applyLoanModification,
+    getStatutoryDisclosurePack,
   };
 }

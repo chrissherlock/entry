@@ -22,6 +22,7 @@ import {
   dispatchLoanOutbox,
   getLoanControlBalances,
 } from './outbox-dispatcher.js';
+import { createCorporateLoanService, CorporateLoanError } from './corporate-debt-service.js';
 import {
   mountStandardModuleEndpoints,
   resolveTrustedErpBooksBaseUrl,
@@ -237,6 +238,92 @@ export function createLoanApp({
       }
       throw err;
     }
+  });
+
+  // --- Entry.Loan Tier 1 Corporate Debt & AASB 9/101/7 Remediation Routes ---
+  const handleCorpErr = (res, err) => {
+    if (err instanceof CorporateLoanError) {
+      return res.status(err.status).json({ error: err.message, code: err.code, details: err.details || null });
+    }
+    return res.status(500).json({ error: err?.message || 'Internal corporate loan error' });
+  };
+
+  router.post('/api/v1/master-facilities', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      const facility = svc.createMasterFacility(req.body ?? {}, { userId: req.user?.username || 'system' });
+      res.status(201).json({ facility });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/master-facilities/:id', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      res.json({ facility: svc.getMasterFacility(req.params.id) });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.patch('/api/v1/master-facilities/:id/covenant-status', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      const facility = svc.setFacilityCovenantStatus(req.params.id, req.body ?? {});
+      res.json({ facility });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/master-facilities/:id/tranches', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      const result = svc.drawTranche(req.params.id, req.body ?? {}, { userId: req.user?.username || 'system' });
+      res.status(201).json(result);
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/master-facilities/:id/commitment-fee', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      const result = svc.accrueUndrawnCommitmentFee(req.params.id, req.body ?? {});
+      res.status(201).json(result);
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/tranches/:id/repay', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      res.json(svc.repayTranchePrincipal(req.params.id, req.body ?? {}));
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/tranches/:id/modifications', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      const result = svc.applyLoanModification(req.params.id, req.body ?? {}, { userId: req.user?.username || 'system' });
+      res.status(201).json(result);
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/reclassifications/run', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      const result = svc.reclassifyLoanLiabilities(req.body ?? {}, { userId: req.user?.username || 'system' });
+      res.status(201).json(result);
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/disclosures/statutory', requireAuth, (req, res) => {
+    try {
+      const svc = createCorporateLoanService(getLoanContext(req).loanDb);
+      res.json(
+        svc.getStatutoryDisclosurePack({
+          fromDate: req.query.fromDate || undefined,
+          toDate: req.query.toDate || undefined,
+          entityId: req.query.entityId || 'default',
+          ledgerId: req.query.ledgerId ? Number(req.query.ledgerId) : 1,
+          leaseLiabilitiesCents: req.query.leaseLiabilitiesCents ? Number(req.query.leaseLiabilitiesCents) : 0,
+          unrestrictedCashCents: req.query.unrestrictedCashCents ? Number(req.query.unrestrictedCashCents) : 0,
+        })
+      );
+    } catch (err) { handleCorpErr(res, err); }
   });
 
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
