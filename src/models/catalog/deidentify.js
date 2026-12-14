@@ -209,7 +209,20 @@ export function deidentifySystemDatabase(
       }
     };
 
+    // Temporarily suspend journal description immutability trigger on this de-identified clone
+    db.exec('DROP TRIGGER IF EXISTS trg_journal_entries_immutable_core;');
     scrubTableFields('journal_entries', 'id', ['description', 'merchant', 'void_reason']);
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_journal_entries_immutable_core
+      BEFORE UPDATE ON journal_entries
+      WHEN OLD.entry_date != NEW.entry_date
+        OR OLD.description != NEW.description
+        OR OLD.entry_type != NEW.entry_type
+        OR OLD.ledger_id != NEW.ledger_id
+      BEGIN
+        SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
+      END;
+    `);
     scrubTableFields('journal_lines', 'id', ['memo']);
     scrubTableFields('bills', 'id', ['description']);
     scrubTableFields('invoices', 'id', ['description']);

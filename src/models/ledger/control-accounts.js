@@ -237,17 +237,24 @@ export function applyControlAccountMigrationV2(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
     END;
-
-    CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
-    BEFORE UPDATE ON journal_lines
-    WHEN OLD.entry_id != NEW.entry_id
-      OR OLD.account_id != NEW.account_id
-      OR OLD.debit_cents != NEW.debit_cents
-      OR OLD.credit_cents != NEW.credit_cents
-    BEGIN
-      SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
-    END;
   `);
+
+  const hasJournalLines = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'journal_lines'").get()
+  );
+  if (hasJournalLines) {
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
+      BEFORE UPDATE ON journal_lines
+      WHEN OLD.entry_id != NEW.entry_id
+        OR OLD.account_id != NEW.account_id
+        OR OLD.debit_cents != NEW.debit_cents
+        OR OLD.credit_cents != NEW.credit_cents
+      BEGIN
+        SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
+      END;
+    `);
+  }
 
   const jeCols = new Set(db.prepare('PRAGMA table_info(journal_entries)').all().map((c) => c.name));
   if (!jeCols.has('source_channel')) {
