@@ -1,5 +1,12 @@
 # User Manual Update Plan: Introduction to Leasing (`erp.leasing`)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** docs/manual
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 1 (Leasing Documentation)
+> **Linked Issues:** #66, #69
+
 > **Objective:** Add a beginner-friendly, comprehensive explanation of **Commercial (Business) Leasing** and **Personal (Novated) Leasing** to the Entry.ERP offline User Manual, positioned at the start of the unified **`erp.leasing`** section (reflecting the merge of `Entry.Lease (Novated)` and `erp.leasing (Commercial)`).
 
 ---

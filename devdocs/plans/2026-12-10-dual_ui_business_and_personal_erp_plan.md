@@ -1,5 +1,12 @@
 # Entry.ERP Dual-UI Architecture Plan (`BUSINESS` vs. `PERSONAL`)
 
+<!-- lifecycle-metadata -->
+> **Status:** `In Progress`
+> **Owner:** entry.books / apps/shell
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 1 (ADR-0009 Entity vs UI Profile)
+> **Linked Issues:** #58, #69
+
 > **Objective:** Deliver two tailored user interfaces—a full-featured **Business UI** and a life- and personal-finance-focused **Personal UI**—across every module in `Entry.ERP` on top of **one unified backend and accounting engine** (`Entry.Books`, `Entry.Lease`, and supporting modules), with zero loss of functionality and an explicit **"Show Accounting Details"** power-user escape hatch.
 >
 > **Core Principle:** Double-entry accounting, multi-currency integer-cent precision, scheduled cashflows, compliance ticklers, audit trails, and linked reversals are shared identically across both editions. Only the **presentation shell, terminology, workflow ergonomics, and default visibility** adapt to the active `book_profile`.

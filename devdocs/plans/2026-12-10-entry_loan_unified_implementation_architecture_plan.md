@@ -1,5 +1,12 @@
 # Entry.Loan (`entry.loan`) — Unified Implementation & Architecture Plan
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.loan
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2 (Unified Loan Module)
+> **Linked Issues:** #68, #69
+
 > **Architectural Scope & Disclaimer:** This specification defines **`entry.loan`** (`Entry.Loan` / `ERP.Loans`), the unified debt, credit facility, mortgage, and consumer-credit module for **Entry.ERP**. It synthesizes corporate credit analysis, debt structuring, and workout frameworks (Ganguin & Bilardello, *Fundamentals of Corporate Credit Analysis*; Moyer, *Distressed Debt Analysis*; Brealey, Myers & Allen, *Principles of Corporate Finance*) with **IFRS 9 / AASB 9** and **ASC 310** amortised-cost accounting, Australian residential mortgage mechanics (100% offset accounts, redraw buffers, split tranches), **independent bank-interest verification & statement auditing**, Role-Based Access Control (RBAC) with Segregation of Duties (and compensating sole-trader controls), and seamless onboarding from the **Discovery & Baseline Calibration Wizard**.
 >
 > **Financial Authority Boundary:** `entry.loan` owns loan contracts, facility limits, tranches, daily interest accruals, amortization & offset schedules, bank-interest statement audits, covenants, collateral links, delinquency/workout state machines, and debt-payoff analytics. **`Entry.Books` (`erp.books`)** remains the sole authoritative General Ledger—owning accounts, Configurable Posting Rules Engine (`books-api 1.2`), double-entry journal postings, period locks, control-account enforcement (`owner_module_key = 'entry.loan'`), and financial statements.

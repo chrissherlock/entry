@@ -1,5 +1,12 @@
 # `Entry.Payroll` Module Specification (`devdocs/specs/entry-payroll-spec.md`)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.pay
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2 (Payroll Expansion)
+> **Linked Issues:** #68, #69
+
 ## 1. Purpose, Boundary & Architectural Position
 
 `Entry.Payroll` is the **operational payroll subledger, entitlement accrual engine, and statutory compliance orchestrator** for `Entry`. It models worker engagement lifecycles, earnings and time-event ingestion, deterministic gross-to-net calculation, leave and on-cost liability tracking, pay-run governance, and statutory reporting payloads—while keeping **General Ledger posting in `Entry.Books`** and **cash disbursement in `Entry.Treasury`**.

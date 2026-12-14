@@ -1,5 +1,12 @@
 # Improvement Plan: Novated Lease UI & Mid-Term Onboarding (`erp.leasing`)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.lease
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2 (Novated Onboarding UX)
+> **Linked Issues:** #66
+
 > **Objective:** Resolve the usability, data-model, and ledger-integration gaps in the Novated Lease vehicle form (`Edit Vehicle` / `Vehicles & Residual Progress`) so learners and personal-finance users can cleanly distinguish fixed end-of-term residuals from moving payout quotes, estimate unknown residuals using ATO minimums, and onboard existing mid-term leases with accurate opening balances into `Entry.Books`.
 >
 > **Architectural Alignment:** Designed for the unified **`erp.leasing`** module (merging `10. Entry.Lease (Novated)` into `erp.leasing` under the `NOVATED_PACKAGING` profile) while keeping **`Entry.Books`** (`books.db` v3 / `books-api 1.2`) as the authoritative, immutable General Ledger.

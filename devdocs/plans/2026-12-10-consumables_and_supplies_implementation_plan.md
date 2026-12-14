@@ -1,5 +1,12 @@
 # Entry.Stock — Consumables & Supplies Implementation Plan (`BUSINESS` & `PERSONAL`)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.stock
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 3 (Inventory & Supplies)
+> **Linked Issues:** #28, #68
+
 > **Objective:** Add first-class support for **Consumables and Supplies** (such as packaging bags, rubber bands, water conditioners, printer toner/ink, and shop/office supplies in `BUSINESS`, and groceries, canned goods, pantry staples, household supplies, and IT/gear consumables in `PERSONAL`) inside **`Entry.Stock`** and the **Catalog / Item Master**, with tailored `BUSINESS` and `PERSONAL` interfaces over a single shared backend and `Entry.Books` ledger integration.
 >
 > **Shared Operational Truth:** Both business operators (e.g., tight-margin retail/fish shops) and personal users care deeply about **"what am I running low on?"** and **"what's expiring soon?"**. Low-stock/reorder thresholds and expiry/use-by/shelf-life tracking are **core shared engine capabilities** for both profiles—not a personal-only feature—while presentation, margin/cost analytics, tax/GST/FBT controls, and governance adapt to `book_profile` (`BUSINESS` | `PERSONAL`).

@@ -1,5 +1,12 @@
 # Entry.Lease (`entry.lease`) — Unified Implementation & Remediation Plan
 
+<!-- lifecycle-metadata -->
+> **Status:** `Implemented`
+> **Owner:** entry.lease
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 1 (Canonical Lease Consolidation — ADR-0011)
+> **Linked Issues:** #66
+
 > **Architectural Scope & Disclaimer:** This plan unifies the existing `erp.leasing` commercial scaffolding and `Entry.Lease` (Novated) into a **single authoritative leasing module (`entry.lease`)** inside Entry.ERP. It merges the full equipment-leasing lifecycle from Nevitt & Fabozzi (*Equipment Leasing*, 4th ed.) and Contino (*The Complete Equipment-Leasing Handbook* and *Equipment Leasing and Financing: A Product Sales and Business Profit Strategy*, 2019) with modern **AASB 16 / IFRS 16** and **ASC 842** accounting engines, the Australian **Novated Lease (`NOVATED_PACKAGING`)** profile, immediate remediation of current UI and General Ledger defects, Role-Based Access Control (RBAC) with Segregation of Duties (and compensating sole-trader controls), and synchronized **Mazo** and **Personal Finances** tutorial rollouts.
 >
 > **Financial Authority Boundary:** `entry.lease` owns operational contracts, schedules, pricing/valuation models, compliance artifacts, and subledger amortization. **`Entry.Books` (`erp.books`)** remains the sole authoritative General Ledger—owning accounts, double-entry postings, period locks, control-account enforcement (`owner_module_key = 'entry.lease'`), and financial statements.

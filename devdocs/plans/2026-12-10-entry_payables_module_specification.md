@@ -1,5 +1,12 @@
 # Entry.Payables (`entry.payables`) — Module Specification
 
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.books.ap
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2 (Payables & Procurement)
+> **Linked Issues:** #27, #68
+
 > **Architectural Scope & Authority Boundary:** This specification defines **`entry.payables`** (`Entry.Payables`) for **Entry.ERP**, synthesized from Christine H. Doxey’s *The New Accounts Payable Toolkit* (2021), Mary S. Schaeffer’s *Essentials of Accounts Payable* (2002) and *Accounts Payable Best Practices* (2004), and Fred Sollish & John Semanik’s *The Procurement and Supply Manager’s Desk Reference* (2nd ed., 2012).
 >
 > **`Entry.Books` (`erp.books`)** remains the sole authoritative General Ledger—owning Chart of Accounts, Posting Rules Engine mappings, immutable double-entry postings, period locks, control-account enforcement (`owner_module_key = 'entry.payables'`), and financial statements. **`Entry.Treasury` (`entry.treasury`)** owns bank/card account masters, bank-feed/statement ingestion, value-dated cleared balances, payment-file execution/release, and bank-to-book reconciliation. **`Entry.Loan`** and **`Entry.Lease`** own debt amortization/interest audits and ROU/lease schedules, while **`Entry.Inventory`**, **`Entry.Assets`**, and **`Entry.Tax`** consume/provide stock receipts, capital asset capitalization, and tax/regulatory classification.

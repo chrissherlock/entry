@@ -1,5 +1,13 @@
 # Entry.ERP Horizontal Module Expansion Plan (`BUSINESS` & `PERSONAL` Dual-UI)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Superseded`
+> **Owner:** entry.erp
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Superseded Draft
+> **Linked Issues:** #69
+> **Superseded By:** [2026-12-10-entry_erp_horizontal_module_expansion_plan_v2.md](2026-12-10-entry_erp_horizontal_module_expansion_plan_v2.md)
+
 > **Objective:** Define the horizontal ERP modules required to elevate `Entry.ERP` from its initial core (`Entry.ERP Administration`, `Entry.Books`, `Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`) toward full SAP / Oracle-grade functional breadth—excluding industry-specific verticals—while preserving a **single unified accounting engine (`Entry.Books`)** and **dual-UI (`BUSINESS` vs. `PERSONAL`) presentation** across every module.
 >
 > **Core Architectural Rule:** Every operational subledger owns its domain workflows and records, emits idempotent financial events (`Idempotency-Key`, `X-Request-Id`) to `Entry.Books` (`POST /api/v1/ledger-events`), never mutates GL balances directly, and adapts its UI terminology, defaults, and visibility to `book_profile` (`BUSINESS` | `PERSONAL`) with a `show_accounting_details` escape hatch.

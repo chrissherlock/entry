@@ -1,5 +1,12 @@
 # Technical Specification: `entry.loan` Bank Interest Statement Audit & Retroactive Adjustment Engine
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.loan
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2 (Loan Interest Audit Engine)
+> **Linked Issues:** #68, #69
+
 **Module:** `entry.loan` (Wave 2 — Core Capital & Liquidity)  
 **Integrations:** `entry.core` (Party Master, Evidence Vault, Audit Log, Notification Dispatch), `entry.treasury` (Value-Dated Feeds & Daily Cleared Balances), `erp.books` (Authoritative General Ledger via Outbox)  
 **Document Type:** Engineering & Domain Technical Specification  

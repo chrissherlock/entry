@@ -1,5 +1,12 @@
 # Entry.Treasury (`entry.treasury`) — Unified Implementation & Architecture Plan
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.treasury
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2 (Treasury & Bank Feeds)
+> **Linked Issues:** #68, #69
+
 > **Architectural Scope & Disclaimer:** This specification defines **`entry.treasury`** (`Entry.Treasury` / `ERP.Treasury`), the unified cash, liquidity, bank-account, payments, and short-term forecasting module for **Entry.ERP**. It synthesizes corporate treasury operations, cash concentration, and control frameworks (Rajendra, *The Handbook of Global Corporate Treasury*; Moir, *Managing Corporate Liquidity*; AFP, *Essentials of Treasury Management*, 4th ed.) with dual-profile **`BUSINESS`** and **`PERSONAL`** workflows, Australian 100% mortgage offset account integration, value-dated cleared-balance tracking, Role-Based Access Control (RBAC) with Front/Middle/Back Segregation of Duties (and compensating sole-trader controls), and seamless onboarding from the **Discovery & Baseline Calibration Wizard**.
 >
 > **Financial Authority Boundary:** `entry.treasury` owns bank account masters, bank-feed/statement ingestion (CSV, OFX, MT940, ISO 20022 `camt.053`), value-dated balances (Ledger vs. Cleared/Available vs. Float), payment/transfer execution queues, sweeps/pooling/netting rules, multi-horizon cash-flow forecasts, short-term deposit/money-market instruments, bank fee analysis, and counterparty limits. **`Entry.Books` (`erp.books`)** remains the sole authoritative General Ledger—owning accounts, Configurable Posting Rules Engine (`books-api 1.2`), double-entry journal postings, period locks, control-account enforcement (`owner_module_key = 'entry.treasury'`), and financial statements. **`entry.loan`** owns debt contracts, amortization, and interest audits, consuming `entry.treasury` daily cleared offset balances and bank-feed interest charges.

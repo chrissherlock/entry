@@ -1,5 +1,12 @@
 # `Entry.Books` — Audited Architectural & Functional Gap Analysis
 
+<!-- lifecycle-metadata -->
+> **Status:** `In Progress`
+> **Owner:** entry.books
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Layer 0 / Wave 1 (Core Books Hardening)
+> **Linked Issues:** #55-#69
+
 > **Context:** `Entry.Books` (`books.db` v4, `books-api 1.2`) serves as the mandatory financial foundation and single system of record for Entry.ERP.
 > **Last Audited Against Codebase:** 2026-12-14 (pruned to reflect only **true remaining gaps**; already-implemented capabilities are summarized in Section 6 for reference).
 

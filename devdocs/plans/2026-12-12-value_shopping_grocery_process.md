@@ -1,5 +1,12 @@
 # Value-Shopping Grocery Process (Busy-Person Edition)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** personal.ops
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 3+ (Personal Ops Workflow)
+> **Linked Issues:** #69
+
 This system separates **one-time setup** from a **repeatable weekly loop** so you capture most of the savings from Coles and Woolworths promotional cycles without spending hours reading catalogues or driving between multiple stores.
 
 ---

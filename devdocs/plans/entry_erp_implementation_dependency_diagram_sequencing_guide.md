@@ -1,5 +1,12 @@
 # Entry.ERP — Implementation Dependency Diagram & Sequencing Guide
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.erp
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Companion to Authoritative Master ERP Roadmap
+> **Linked Issues:** #69
+
 > **Source Reviewed:** `combined-plans.md` — explicitly mapping all **13 plan files** (`[1/13]` through `[13/13]`) into an implementation dependency graph and priority order.
 
 ## 1. Source Plan Index (`combined-plans.md`)

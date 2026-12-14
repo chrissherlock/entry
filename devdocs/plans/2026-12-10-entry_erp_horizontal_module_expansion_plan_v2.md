@@ -1,5 +1,13 @@
 # Entry.ERP Horizontal Module Expansion Plan (V2)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.erp
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2-3 (Horizontal Expansion — governed by Unified Roadmap)
+> **Linked Issues:** #68, #69
+> **Supersedes:** [2026-12-10-entry_erp_horizontal_module_expansion_plan.md](2026-12-10-entry_erp_horizontal_module_expansion_plan.md)
+
 > **Scope & Principles:** This plan defines the horizontal, non-industry-specific modules required for **Entry.ERP** to reach enterprise completeness comparable to SAP or Oracle while keeping **Entry.Books** as the single financial source of truth and supporting both `BUSINESS` and `PERSONAL` UI profiles (`STANDARD` and `ACCOUNTANT` modes) over a unified backend.
 
 ---

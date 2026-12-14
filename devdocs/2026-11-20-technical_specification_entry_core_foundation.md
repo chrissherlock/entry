@@ -1,5 +1,13 @@
 # Technical Specification: `entry.core` Platform & Cross-Cutting Foundation
 
+<!-- lifecycle-metadata -->
+> **Status:** `Superseded`
+> **Owner:** entry.core
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Layer 0 (Core Foundation — Completed)
+> **Linked Issues:** #69
+> **Superseded By:** [plans/completed/2026-12-12-technical_specification_entry_core_foundation.md](plans/completed/2026-12-12-technical_specification_entry_core_foundation.md)
+
 **Module:** `entry.core` (Wave 1 — Foundation Layer)
 
 **Consumers:** `erp.books`, `entry.treasury`, `entry.loan`, `entry.lease`, `entry.payables`, `entry.receivables`, `entry.assets`, `entry.tax`, and downstream modules

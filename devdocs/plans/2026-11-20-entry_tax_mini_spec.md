@@ -1,5 +1,12 @@
 # `entry.tax` Mini Specification (v0.1 — Redraw Deductibility & Core Tax Engine)
 
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.tax
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 2+ (Statutory Tax & FBT)
+> **Linked Issues:** #68, #69
+
 ## 1. Purpose & Architectural Boundaries
 
 `entry.tax` classifies, aggregates, and packages tax-relevant financial facts across `erp.books` and operational subledgers (`entry.loan`, `entry.lease`, `entry.payables`, `entry.receivables`, `entry.assets`, `entry.investments`) into audit-ready workpapers and accountant review packs.

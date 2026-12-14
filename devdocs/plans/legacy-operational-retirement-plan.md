@@ -1,5 +1,12 @@
 # Legacy Operational Endpoints & Tables Retirement Plan (`Entry.Books`)
 
+<!-- lifecycle-metadata -->
+> **Status:** `In Progress`
+> **Owner:** entry.books
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 1 (Legacy Module Retirement)
+> **Linked Issues:** #62, #66
+
 > **Status:** Active Staged Retirement Plan (Issue `#64`)
 > **Enforcement Guard:** [`src/middleware/legacy-operational-deprecation.js`](../../src/middleware/legacy-operational-deprecation.js)
 

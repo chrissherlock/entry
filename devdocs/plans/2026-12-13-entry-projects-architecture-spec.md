@@ -1,5 +1,12 @@
 # Entry.Projects (`entry.projects`) — First-Pass Architecture & Implementation Specification
 
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.projects
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Wave 4 (Projects & Job Costing)
+> **Linked Issues:** #29, #68
+
 **Architectural Scope & Source Coverage:** This specification defines **`entry.projects`** (`Entry.Projects`), the project structuring, job-costing, capital-work-in-progress (CIP), and client-billable WIP subledger for **Entry.ERP**. It synthesizes six core reference frameworks—PMI's *Practice Standard for Work Breakdown Structures* (2nd ed.), Horngren's *Cost Accounting* (16th Global ed.), Peterson's *Construction Accounting and Financial Management* (3rd ed.), Callahan, Stetz & Brooks's *Project Management Accounting*, Kimball & Ross's *The Data Warehouse Toolkit* (3rd ed.), and Silverston's *The Data Model Resource Book* (Vols. 1–2)—into a single relational OLTP subledger and analytical star-schema blueprint aligned with the **Entry.ERP** global specification.
 
 **Financial Authority Boundary:** `entry.projects` owns portfolios/programs/projects, Work Breakdown Structure (WBS) trees and dictionaries, control accounts, cost-code budgets, change orders, committed-cost tracking, labor/material/subcontractor/equipment job-cost entries, Earned Value Management (EVM), Percentage-of-Completion (PoC) WIP schedules, and capitalization gates. **`Entry.Books` (`erp.books`)** remains the sole authoritative General Ledger—owning the Chart of Accounts, Configurable Posting Rules Engine (`books-api 1.2`), immutable double-entry postings, fiscal period locks, control-account enforcement (`owner_module_key = 'entry.projects'`), and statutory financial statements.

@@ -1,5 +1,12 @@
 # Entry.ERP — Unified Module Architecture & Implementation Roadmap
 
+<!-- lifecycle-metadata -->
+> **Status:** `Approved`
+> **Owner:** entry.erp (Master Roadmap)
+> **Updated:** 2026-12-14
+> **Roadmap Stage:** Authoritative Master ERP Roadmap (Level 3)
+> **Linked Issues:** #69
+
 > **Document Status:** Master Roadmap (`devdocs/plans/entry-erp-roadmap.md`)  
 > **Architectural Scope:** Defines the end-to-end module topology, financial authority boundaries, cross-module integration contracts, and phased Wave 1–5 delivery roadmap for **Entry.ERP**, supporting both **`BUSINESS`** (multi-user SoD & sole trader) and **`PERSONAL`** book profiles on a single deterministic integer-cent engine.
 >
