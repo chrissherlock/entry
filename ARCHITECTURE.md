@@ -15,7 +15,7 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 > - [ADR-0007: Canonical Module Registry & Stable Module Identity Scheme](docs/adr/0007-canonical-module-registry-and-identity.md)
 > - [ADR-0008: Cross-Module Domain Ownership Matrix](docs/adr/0008-cross-module-domain-ownership-matrix.md)
 > - [ADR-0009: Separate Entity/Book Accounting Context from UI Profile](docs/adr/0009-entity-book-type-vs-ui-profile.md)
-> - [ADR-0010: Transactional Outbox & Financial Event Delivery Lifecycle](docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) ([Developer Guide](devdocs/architecture/transactional-outbox-guide.md))
+> - [ADR-0010: Transactional Outbox & Financial Event Delivery Lifecycle](docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) ([Developer Guide](devdocs/architecture/transactional-outbox-guide.md), [Commands vs. Trusted Events Boundary](docs/specs/commands-vs-trusted-events-boundary.md))
 > - [ADR-0011: Canonical Lease Module Consolidation](docs/adr/0011-canonical-lease-module-consolidation.md) (`#66`)
 > - **[Master Plan: Unifying `erp.books`, Satellite Services, Identity & Configuration](devdocs/architecture/master-plan-unifying-erp-books.md)** *(Implemented & Verified)*
 

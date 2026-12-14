@@ -23,13 +23,18 @@ export function createLedgerEventsRouter({
   router.get('/ledger-events', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const db = resolveDb(req);
     const svc = createLedgerEventsService(db, ledger);
-    const events = svc.listLedgerEvents({
+    const opts = {
       ledgerId: getLedgerId(req),
       sourceSystem: req.query.sourceSystem || '',
       requestId: req.query.requestId || '',
       limit: req.query.limit || 50,
-    });
-    res.json({ events });
+    };
+    const events = svc.listLedgerEvents(opts);
+    if (String(req.query.includeRejections || '') === '1' || req.query.includeRejections === 'true') {
+      const rejections = svc.listLedgerEventRejections(opts);
+      return res.json({ events, rejections });
+    }
+    return res.json({ events });
   });
 
   router.post('/ledger-events', requireAuth, requirePermission('journal.create'), (req, res) => {

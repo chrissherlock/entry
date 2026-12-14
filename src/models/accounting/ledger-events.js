@@ -24,6 +24,104 @@ import {
   normalizeRuleModuleKey,
   POSTING_RULE_ERROR_CODES,
 } from './posting-rules.js';
+import { resolveCanonicalModuleId } from '../shared/module-registry.js';
+
+export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
+  'entry.lease': ['lease.', 'LEASE_'],
+  'entry.loan': ['loan.', 'LOAN_'],
+  'entry.stock': ['stock.', 'STOCK_'],
+  'entry.pay': ['payroll.', 'PAYROLL_'],
+  'entry.books': ['operational.', 'books.', 'BOOKS_'],
+});
+
+const FORBIDDEN_RAW_LINE_KEYS = Object.freeze([
+  'journalLines',
+  'postingLines',
+  'glLines',
+  'debits',
+  'credits',
+]);
+
+export function resolveEventNamespaceOwner(eventType) {
+  const raw = String(eventType || '').trim();
+  for (const [moduleKey, prefixes] of Object.entries(TRUSTED_EVENT_PRODUCER_NAMESPACES)) {
+    if (moduleKey === 'entry.books') continue;
+    for (const prefix of prefixes) {
+      if (raw.startsWith(prefix) || raw.toLowerCase().startsWith(prefix.toLowerCase())) {
+        return moduleKey;
+      }
+    }
+  }
+  return null;
+}
+
+export function assertTrustedEventProducer({ sourceSystem, eventType, actor } = {}) {
+  const namespaceOwner = resolveEventNamespaceOwner(eventType);
+  if (!namespaceOwner) return;
+
+  const actorUsername = String(actor?.username || '').trim().toLowerCase();
+  if (actorUsername.startsWith('int:') || actorUsername.startsWith('ext:')) {
+    throw new LedgerError(
+      `External integration identity "${actor.username}" is not authorized to publish privileged first-party event "${eventType}". Use POST /api/v1/accounting/commands instead.`,
+      403,
+      'UNTRUSTED_EVENT_PRODUCER',
+      {
+        eventType,
+        requiredProducer: namespaceOwner,
+        actorUsername: actor.username,
+        nonRetryable: true,
+      }
+    );
+  }
+
+  const canonicalSource = resolveCanonicalModuleId(sourceSystem, { allowExternal: false });
+  if (!canonicalSource || canonicalSource !== namespaceOwner) {
+    throw new LedgerError(
+      `Source "${sourceSystem || 'external'}" is not authorized to publish privileged "${namespaceOwner}" event "${eventType}". External callers must submit business intent via POST /api/v1/accounting/commands.`,
+      403,
+      'UNTRUSTED_EVENT_PRODUCER',
+      {
+        eventType,
+        sourceSystem: sourceSystem || 'external',
+        canonicalSource: canonicalSource || null,
+        requiredProducer: namespaceOwner,
+        nonRetryable: true,
+      }
+    );
+  }
+}
+
+export function assertNoArbitraryEventLines(eventType, payload = {}) {
+  if (!payload || typeof payload !== 'object') return;
+  for (const key of FORBIDDEN_RAW_LINE_KEYS) {
+    if (payload[key] !== undefined) {
+      throw new LedgerError(
+        `Ledger event "${eventType}" does not accept arbitrary posting lines ("${key}"). Entry.Books derives double-entry postings via Posting Rules.`,
+        400,
+        'ARBITRARY_POSTING_LINES_FORBIDDEN',
+        { eventType, forbiddenKey: key, nonRetryable: true }
+      );
+    }
+  }
+  if (Array.isArray(payload.lines)) {
+    for (const line of payload.lines) {
+      if (
+        line &&
+        (line.debit !== undefined ||
+          line.credit !== undefined ||
+          line.debitCents !== undefined ||
+          line.creditCents !== undefined)
+      ) {
+        throw new LedgerError(
+          `Ledger event "${eventType}" does not allow raw debit/credit posting lines. Submit structured business event fields instead.`,
+          400,
+          'ARBITRARY_POSTING_LINES_FORBIDDEN',
+          { eventType, nonRetryable: true }
+        );
+      }
+    }
+  }
+}
 
 export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'lease.accepted',
@@ -71,6 +169,24 @@ export function ensureLedgerEventsSchema(db) {
       ON ledger_events_inbox(ledger_id, event_type, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ledger_events_inbox_req
       ON ledger_events_inbox(request_id);
+
+    CREATE TABLE IF NOT EXISTS ledger_events_rejections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL DEFAULT '',
+      event_type TEXT NOT NULL DEFAULT '',
+      source_system TEXT NOT NULL DEFAULT 'external',
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      external_ref TEXT NOT NULL DEFAULT '',
+      request_id TEXT NOT NULL DEFAULT '',
+      error_code TEXT NOT NULL,
+      error_message TEXT NOT NULL,
+      http_status INTEGER NOT NULL DEFAULT 400,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ledger_events_rejections_lookup
+      ON ledger_events_rejections(ledger_id, created_at DESC);
   `);
 }
 
@@ -215,6 +331,39 @@ export function createLedgerEventsService(db, ledger) {
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
     const cleanRef = String(externalRef || '').trim().slice(0, 120);
 
+    const recordRejection = (err) => {
+      try {
+        db.prepare(
+          `INSERT INTO ledger_events_rejections (
+             idempotency_key, event_type, source_system, entity_id, ledger_id,
+             external_ref, request_id, error_code, error_message, http_status, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          cleanKey,
+          rawType,
+          cleanSource,
+          cleanEntity,
+          resolvedLedger.id,
+          cleanRef,
+          String(requestId || ''),
+          String(err?.code || `HTTP_${err?.status || 400}`),
+          String(err?.message || err).slice(0, 500),
+          Number(err?.status || 400),
+          utcNowIso()
+        );
+      } catch {
+        // best-effort durable rejection audit
+      }
+    };
+
+    try {
+      assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, actor });
+      assertNoArbitraryEventLines(rawType, payload);
+    } catch (err) {
+      recordRejection(err);
+      throw err;
+    }
+
     // Resolve configurable posting rule (Event Intent -> Journal)
     const postingRulesSvc = createPostingRulesService(db, ledger);
     const hasExplicitAccounts =
@@ -229,7 +378,7 @@ export function createLedgerEventsService(db, ledger) {
       : null;
 
     if (!matchedRule && (!matchedSupported || strictPostingRules)) {
-      throw new LedgerError(
+      const err = new LedgerError(
         `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
         422,
         POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
@@ -239,6 +388,8 @@ export function createLedgerEventsService(db, ledger) {
           nonRetryable: true,
         }
       );
+      recordRejection(err);
+      throw err;
     }
 
     const cleanType = matchedSupported || normalizeRuleEventType(rawType);
@@ -280,79 +431,113 @@ export function createLedgerEventsService(db, ledger) {
       };
     }
 
-    return withTransaction(db, () => {
-      let lines;
-      let ruleDesc = '';
-      if (matchedRule) {
-        const amountCents = parsePositiveCents(
-          payload.amountCents !== undefined ? payload.amountCents : payload.amount,
-          'Event amount'
-        );
-        lines = buildLinesFromPostingRule(matchedRule, amountCents);
-        ruleDesc = postingRulesSvc.renderDescriptionTemplate(matchedRule.descriptionTemplate, {
-          moduleKey: matchedRule.moduleKey,
-          eventType: cleanType,
-          externalRef: cleanRef,
-          role: String(payload?.role || '*').toUpperCase(),
-        });
-      } else {
-        lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
-      }
-
-      const cleanDesc =
-        String(description || '').trim().slice(0, 200) ||
-        ruleDesc ||
-        `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
-
-      const journalEntry = ledger.createJournalEntry(
-        {
-          entryDate: validDate,
-          description: cleanDesc,
-          entryType: 'standard',
-          lines,
-        },
-        resolvedLedger.id,
-        actor,
-        {
-          channel: 'SUBLEDGER_API',
-          moduleKey: cleanSource,
-          moduleGuid: sourceModuleGuid || null,
-          requestId: String(requestId || ''),
+    try {
+      return withTransaction(db, () => {
+        let lines;
+        let ruleDesc = '';
+        if (matchedRule) {
+          const amountCents = parsePositiveCents(
+            payload.amountCents !== undefined ? payload.amountCents : payload.amount,
+            'Event amount'
+          );
+          lines = buildLinesFromPostingRule(matchedRule, amountCents);
+          ruleDesc = postingRulesSvc.renderDescriptionTemplate(matchedRule.descriptionTemplate, {
+            moduleKey: matchedRule.moduleKey,
+            eventType: cleanType,
+            externalRef: cleanRef,
+            role: String(payload?.role || '*').toUpperCase(),
+          });
+        } else {
+          lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
         }
-      );
 
-      const now = utcNowIso();
-      const info = db
-        .prepare(`
-          INSERT INTO ledger_events_inbox (
-            idempotency_key, event_type, source_system, entity_id, ledger_id,
-            external_ref, request_id, payload_hash, journal_entry_id, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          cleanKey,
-          cleanType,
-          cleanSource,
-          cleanEntity,
+        const cleanDesc =
+          String(description || '').trim().slice(0, 200) ||
+          ruleDesc ||
+          `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
+
+        const journalEntry = ledger.createJournalEntry(
+          {
+            entryDate: validDate,
+            description: cleanDesc,
+            entryType: 'standard',
+            lines,
+          },
           resolvedLedger.id,
-          cleanRef,
-          String(requestId || ''),
-          hash,
-          Number(journalEntry.id),
-          now
+          actor,
+          {
+            channel: 'SUBLEDGER_API',
+            moduleKey: cleanSource,
+            moduleGuid: sourceModuleGuid || null,
+            requestId: String(requestId || ''),
+          }
         );
 
-      return {
-        eventId: Number(info.lastInsertRowid),
-        eventType: cleanType,
-        journalEntryId: Number(journalEntry.id),
-        postingRuleId: matchedRule ? matchedRule.id : null,
-        status: 'posted',
-        idempotentReplay: false,
-        requestId: String(requestId || ''),
-        createdAt: now,
-      };
-    });
+        const now = utcNowIso();
+        const info = db
+          .prepare(`
+            INSERT INTO ledger_events_inbox (
+              idempotency_key, event_type, source_system, entity_id, ledger_id,
+              external_ref, request_id, payload_hash, journal_entry_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            cleanKey,
+            cleanType,
+            cleanSource,
+            cleanEntity,
+            resolvedLedger.id,
+            cleanRef,
+            String(requestId || ''),
+            hash,
+            Number(journalEntry.id),
+            now
+          );
+
+        return {
+          eventId: Number(info.lastInsertRowid),
+          eventType: cleanType,
+          journalEntryId: Number(journalEntry.id),
+          postingRuleId: matchedRule ? matchedRule.id : null,
+          status: 'posted',
+          idempotentReplay: false,
+          requestId: String(requestId || ''),
+          createdAt: now,
+        };
+      });
+    } catch (err) {
+      recordRejection(err);
+      throw err;
+    }
+  }
+
+  function listLedgerEventRejections({ ledgerId = null, sourceSystem = '', requestId = '', limit = 50 } = {}) {
+    const resolvedLedger = ledger.resolveLedger(ledgerId);
+    const clauses = ['ledger_id = ?'];
+    const params = [resolvedLedger.id];
+    if (sourceSystem) {
+      clauses.push('source_system = ?');
+      params.push(String(sourceSystem).trim());
+    }
+    if (requestId) {
+      clauses.push('request_id = ?');
+      params.push(String(requestId).trim());
+    }
+    const max = Math.min(200, Math.max(1, Number(limit || 50)));
+    params.push(max);
+    return db
+      .prepare(`
+        SELECT id AS rejectionId, idempotency_key AS idempotencyKey, event_type AS eventType,
+               source_system AS sourceSystem, entity_id AS entityId, ledger_id AS ledgerId,
+               external_ref AS externalRef, request_id AS requestId,
+               error_code AS errorCode, error_message AS errorMessage,
+               http_status AS httpStatus, created_at AS createdAt
+        FROM ledger_events_rejections
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY id DESC
+        LIMIT ?
+      `)
+      .all(...params);
   }
 
   function listLedgerEvents({ ledgerId = null, sourceSystem = '', requestId = '', limit = 50 } = {}) {
@@ -386,5 +571,6 @@ export function createLedgerEventsService(db, ledger) {
   return {
     processLedgerEvent,
     listLedgerEvents,
+    listLedgerEventRejections,
   };
 }
