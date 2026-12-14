@@ -386,6 +386,21 @@ export function createLedgerEventsService(db, ledger) {
       const invAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /investment|portfolio|securities|equities/i, 'Investment Holdings Account');
       const costBasisCents = Number(payload.costBasisCents);
       const realizedGainCents = Number(payload.realizedGainCents || 0);
+      const netSettlementCents =
+        payload.netSettlementCents !== undefined ? Number(payload.netSettlementCents) : amountCents;
+      if (Number.isSafeInteger(costBasisCents) && costBasisCents > 0 && Number.isSafeInteger(netSettlementCents) && netSettlementCents < 0) {
+        // Negative net settlement (brokerage fee > gross proceeds): Cr Cash (-net), Cr Investment (costBasis), Dr Capital Loss (costBasis - net)
+        const cashOutCents = -netSettlementCents;
+        const lossCents = costBasisCents + cashOutCents;
+        const lossAcc =
+          ledger.listAccounts(ledgerId).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
+          resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
+        return [
+          { accountId: lossAcc.id, debit: (lossCents / 100).toFixed(2), credit: '0' },
+          { accountId: invAcc.id, debit: '0', credit: (costBasisCents / 100).toFixed(2) },
+          { accountId: cashAcc.id, debit: '0', credit: (cashOutCents / 100).toFixed(2) },
+        ];
+      }
       if (Number.isSafeInteger(costBasisCents) && costBasisCents > 0 && realizedGainCents !== 0 && costBasisCents + realizedGainCents === amountCents) {
         const lines = [
           { accountId: cashAcc.id, debit: amountDec, credit: '0' },

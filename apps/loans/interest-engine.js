@@ -116,10 +116,21 @@ export function computeDailyLoanAccruals({
   }
 
   let runningPrincipal = Math.round(Number(openingPrincipalCents || 0));
+  // Carry forward the latest cleared offset balance strictly prior to periodStart (#109)
   let lastKnownOffset = 0;
+  let priorOffsetDate = '';
+  for (const [d, bal] of offsetByDate.entries()) {
+    if (d < dates[0] && d >= priorOffsetDate) {
+      priorOffsetDate = d;
+      lastKnownOffset = bal;
+    }
+  }
   let cumulativeMicrocents = 0n;
   let roundedDailyCentsTotal = 0n;
   const dailyRows = [];
+
+  const is30360 = String(dayCountConvention || '').toUpperCase() === '30_360';
+  const lastPeriodDate = dates[dates.length - 1];
 
   for (const isoDate of dates) {
     const openingDayPrincipal = runningPrincipal;
@@ -141,11 +152,30 @@ export function computeDailyLoanAccruals({
     const effRateBps = resolveRateBps(isoDate);
     const divisor = getDayCountDivisor(dayCountConvention, isoDate);
 
-    // daily_microcents = round(netInterestBaseCents * effRateBps * MICROCENTS_PER_CENT / (BPS_SCALE * divisor))
-    const rawDailyMicro = roundHalfUpBigInt(
-      BigInt(netInterestBaseCents) * BigInt(effRateBps) * MICROCENTS_PER_CENT,
-      BPS_SCALE * divisor
-    );
+    let dayWeight = 1n;
+    if (is30360) {
+      const yr = Number(isoDate.slice(0, 4));
+      const mo = Number(isoDate.slice(5, 7));
+      const dy = Number(isoDate.slice(8, 10));
+      if (dy === 31) {
+        dayWeight = 0n;
+      } else if (mo === 2) {
+        const leap = (yr % 4 === 0 && yr % 100 !== 0) || yr % 400 === 0;
+        const lastFebDay = leap ? 29 : 28;
+        if (dy === lastFebDay && (dates.length >= lastFebDay || isoDate < lastPeriodDate)) {
+          dayWeight = leap ? 2n : 3n;
+        }
+      }
+    }
+
+    // daily_microcents = round(netInterestBaseCents * effRateBps * dayWeight * MICROCENTS_PER_CENT / (BPS_SCALE * divisor))
+    const rawDailyMicro =
+      dayWeight === 0n
+        ? 0n
+        : roundHalfUpBigInt(
+            BigInt(netInterestBaseCents) * BigInt(effRateBps) * dayWeight * MICROCENTS_PER_CENT,
+            BPS_SCALE * divisor
+          );
 
     let appliedDailyMicro = rawDailyMicro;
     if (roundingMode === 'ROUND_DAILY_CENTS') {

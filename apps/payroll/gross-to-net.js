@@ -167,7 +167,7 @@ export function calculateEmployeePayLine({
 
   // Step 7: Balanced GL Journal Synthesis
   const journalLines = [
-    { role: 'GROSS_WAGES_EXPENSE', side: 'DEBIT', amountCents: grossEarningsCents },
+    ...(grossEarningsCents > 0 ? [{ role: 'GROSS_WAGES_EXPENSE', side: 'DEBIT', amountCents: grossEarningsCents }] : []),
     ...(employerSuperCents > 0 ? [{ role: 'EMPLOYER_SUPER_EXPENSE', side: 'DEBIT', amountCents: employerSuperCents }] : []),
     ...(employerPayrollTaxCents > 0 ? [{ role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: employerPayrollTaxCents }] : []),
     ...(leaveLiabilityDeltaCents > 0 ? [{ role: 'LEAVE_ACCRUAL_EXPENSE', side: 'DEBIT', amountCents: leaveLiabilityDeltaCents }] : []),

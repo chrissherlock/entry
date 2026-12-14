@@ -185,7 +185,9 @@ export function buildLinesFromPostingRule(
   const isNonZeroLine = (l) => Number(l.debit) > 0 || Number(l.credit) > 0;
 
   if (taxTreatment === 'TAX_INCLUSIVE') {
-    const taxCents = Math.round((cents * bps) / (10000 + bps));
+    const num = BigInt(cents) * BigInt(bps);
+    const den = BigInt(10000 + bps);
+    const taxCents = Number((num * 2n + den) / (2n * den));
     const netCents = cents - taxCents;
     if (isOutputTax) {
       return [
@@ -202,7 +204,7 @@ export function buildLinesFromPostingRule(
   }
 
   // TAX_EXCLUSIVE
-  const taxCents = Math.round((cents * bps) / 10000);
+  const taxCents = Number((BigInt(cents) * BigInt(bps) * 2n + 10000n) / 20000n);
   const grossCents = cents + taxCents;
   if (isOutputTax) {
     return [

@@ -326,7 +326,10 @@ export function createInvestmentsService(db) {
               tradeId,
               securityId: sec.id,
               side: 'SELL',
-              amountCents: settle.netSettlementCents,
+              amountCents: Math.max(1, settle.netSettlementCents > 0 ? settle.netSettlementCents : Math.abs(settle.netSettlementCents) + totalCostBasisCents),
+              netSettlementCents: settle.netSettlementCents,
+              grossProceedsCents: settle.grossCents,
+              feeCents: settle.feeCents,
               costBasisCents: totalCostBasisCents,
               realizedGainCents: totalRealizedGainCents,
             })

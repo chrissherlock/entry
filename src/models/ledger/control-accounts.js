@@ -226,6 +226,27 @@ export function applyControlAccountMigrationV2(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
     END;
+
+    -- Defense-in-depth SQLite immutability triggers on posted journal_entries & journal_lines (#122)
+    CREATE TRIGGER IF NOT EXISTS trg_journal_entries_immutable_core
+    BEFORE UPDATE ON journal_entries
+    WHEN OLD.entry_date != NEW.entry_date
+      OR OLD.description != NEW.description
+      OR OLD.entry_type != NEW.entry_type
+      OR OLD.ledger_id != NEW.ledger_id
+    BEGIN
+      SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
+    BEFORE UPDATE ON journal_lines
+    WHEN OLD.entry_id != NEW.entry_id
+      OR OLD.account_id != NEW.account_id
+      OR OLD.debit_cents != NEW.debit_cents
+      OR OLD.credit_cents != NEW.credit_cents
+    BEGIN
+      SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
+    END;
   `);
 
   const jeCols = new Set(db.prepare('PRAGMA table_info(journal_entries)').all().map((c) => c.name));
