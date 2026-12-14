@@ -7,6 +7,12 @@
 import { normalizeUtcTimestamp, runInTransaction, utcNowIso } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
+import {
+  detectStatementFormat,
+  parseQifStatement,
+  parseMt940Statement,
+  deduplicateStatementLines,
+} from './statement-parsers.js';
 
 function endOfDayIso(dateStr) {
   const iso = validateDate(dateStr);
@@ -238,15 +244,46 @@ function parseCsvStatement(text, { dateFormat = 'DMY', invertSign = false } = {}
   return { format: 'csv', transactions };
 }
 
-export function parseBankStatement(content, { dateFormat = 'DMY', invertSign = false } = {}) {
+export function parseBankStatement(
+  content,
+  { dateFormat = 'DMY', invertSign = false, accountId = 0, existingFingerprints = [] } = {}
+) {
   const text = String(content || '').trim();
   if (!text) {
     throw new LedgerError('Uploaded statement file is empty.', 400);
   }
-  if (/<OFX>/i.test(text) || /<STMTTRN>/i.test(text)) {
-    return parseOfxStatement(text, { invertSign });
+  const fmt = detectStatementFormat(text);
+  let parsed;
+  if (fmt === 'QIF') {
+    const raw = parseQifStatement(text, { dateFormat, accountId }).map((tx, idx) => ({
+      id: `qif-${idx + 1}`,
+      date: tx.date,
+      description: tx.description,
+      amountCents: invertSign ? -tx.amountCents : tx.amountCents,
+      reference: tx.reference,
+    }));
+    parsed = { format: 'qif', transactions: raw };
+  } else if (fmt === 'MT940') {
+    const raw = parseMt940Statement(text, { accountId }).map((tx, idx) => ({
+      id: `mt940-${idx + 1}`,
+      date: tx.date,
+      description: tx.description,
+      amountCents: invertSign ? -tx.amountCents : tx.amountCents,
+      reference: tx.reference,
+    }));
+    parsed = { format: 'mt940', transactions: raw };
+  } else if (fmt === 'OFX') {
+    parsed = parseOfxStatement(text, { invertSign });
+  } else {
+    parsed = parseCsvStatement(text, { dateFormat, invertSign });
   }
-  return parseCsvStatement(text, { dateFormat, invertSign });
+
+  const dedup = deduplicateStatementLines(accountId, parsed.transactions, existingFingerprints);
+  return {
+    format: parsed.format,
+    transactions: dedup.unique,
+    duplicateCount: dedup.duplicateCount,
+  };
 }
 
 /* ============================================================================
