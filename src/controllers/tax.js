@@ -3,6 +3,14 @@
  * taxed transactions, tax return reporting, and tax settlement entries.
  */
 
+import {
+  computeBasWorksheet,
+  lodgeBasSnapshot,
+  listBasSnapshots,
+  recordBasAdjustment,
+  listBasAdjustments,
+} from '../models/finance/bas-snapshots.js';
+
 export function createTaxRouter(deps) {
   const {
     express,
@@ -10,6 +18,7 @@ export function createTaxRouter(deps) {
     reports,
     tax,
     audit,
+    resolveDb,
     requireAuth,
     requirePermission,
     getLedgerId,
@@ -168,6 +177,75 @@ export function createTaxRouter(deps) {
       report,
       ...(shouldIncludeState(req) ? { state: buildStatePayload(active.id, req.user) } : {}),
     });
+  });
+
+  // --- Cash-Basis vs. Accrual BAS Worksheet & Immutable Lodged BAS Snapshots (#57) ---
+  router.get('/tax/bas-worksheet', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const worksheet = computeBasWorksheet(resolveDb(req), tax, active.id, {
+      startDate: typeof req.query.startDate === 'string' ? req.query.startDate : undefined,
+      endDate: typeof req.query.endDate === 'string' ? req.query.endDate : undefined,
+      basis: typeof req.query.basis === 'string' ? req.query.basis : undefined,
+    });
+    res.json({ worksheet });
+  });
+
+  router.get('/tax/bas-snapshots', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json({ snapshots: listBasSnapshots(resolveDb(req), active.id) });
+  });
+
+  router.post('/tax/bas-snapshots', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const body = req.body ?? {};
+    const snapshot = lodgeBasSnapshot(resolveDb(req), tax, active.id, {
+      startDate: body.startDate,
+      endDate: body.endDate,
+      basis: body.basis,
+      actor: req.user,
+    });
+    audit.record({
+      actor: req.user,
+      action: 'tax.bas_snapshot_lodge',
+      targetType: 'bas_snapshot',
+      targetId: snapshot.id,
+      targetLabel: `BAS ${snapshot.basis} (${snapshot.periodStart} → ${snapshot.periodEnd})`,
+      details: {
+        basis: snapshot.basis,
+        netGstPayableCents: snapshot.netGstPayableCents,
+        snapshotHash: snapshot.snapshotHash,
+      },
+    });
+    res.status(201).json({ snapshot });
+  });
+
+  router.get('/tax/bas-snapshots/:id/adjustments', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json({ adjustments: listBasAdjustments(resolveDb(req), active.id, req.params.id) });
+  });
+
+  router.post('/tax/bas-snapshots/:id/adjustments', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const adjustment = recordBasAdjustment(resolveDb(req), active.id, req.params.id, req.body ?? {}, req.user);
+    audit.record({
+      actor: req.user,
+      action: 'tax.bas_snapshot_adjustment',
+      targetType: 'bas_snapshot',
+      targetId: Number(req.params.id),
+      targetLabel: `BAS Adjustment #${adjustment.id}`,
+      details: {
+        delta1aCents: adjustment.delta1aCents,
+        delta1bCents: adjustment.delta1bCents,
+        netDeltaPayableCents: adjustment.netDeltaPayableCents,
+        reason: adjustment.reason,
+      },
+    });
+    res.status(201).json({ adjustment });
   });
 
   return router;

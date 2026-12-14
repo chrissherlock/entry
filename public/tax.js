@@ -394,36 +394,123 @@ export function renderTaxReturnReport(data, { escapeHtml, formatCents, hasPerm, 
         </div>`
           : ''
       }
+      <div class="tax-settle-box" style="margin-top:16px;" data-bas-start="${escapeHtml(report.period.startDate)}" data-bas-end="${escapeHtml(report.period.endDate)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <h4 style="margin:0 0 2px;">Immutable Lodged BAS Snapshots (SHA-256)</h4>
+            <p class="muted" style="margin:0;font-size:12.5px;">Freeze an immutable Cash or Accrual BAS lodgement snapshot. Later changes are tracked as explicit prior-period adjustments.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="bas-snapshot-basis" aria-label="BAS reporting basis" style="width:auto;min-width:130px;margin:0;">
+              <option value="ACCRUAL"${String(settings.reportingBasis || '').toUpperCase() === 'ACCRUAL' ? ' selected' : ''}>Accrual Basis</option>
+              <option value="CASH"${String(settings.reportingBasis || '').toUpperCase() === 'CASH' ? ' selected' : ''}>Cash Basis</option>
+            </select>
+            ${
+              canPost
+                ? '<button type="button" class="btn btn-primary btn-sm" id="bas-lodge-snapshot-btn">Lodge &amp; Freeze BAS Snapshot</button>'
+                : ''
+            }
+          </div>
+        </div>
+        <div id="bas-snapshots-list" class="muted" style="font-size:13px;">Loading lodged snapshots…</div>
+      </div>
     </div>
   `;
 }
 
 export function bindTaxReturnActions(container, { api, ledgerUrl, showToast, onSettled }) {
   const form = container?.querySelector('#tax-settle-form');
-  if (!form) return;
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const startDate = form.dataset.start;
-    const endDate = form.dataset.end;
-    const settlementDate = form.querySelector('#tax-settle-date')?.value;
-    const bankAccountId = Number(form.querySelector('#tax-settle-bank')?.value);
-    const btn = form.querySelector('#tax-settle-btn');
-    if (!bankAccountId) {
-      showToast('Select a bank account for the settlement.', 'err');
-      return;
-    }
-    if (btn) btn.disabled = true;
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const startDate = form.dataset.start;
+      const endDate = form.dataset.end;
+      const settlementDate = form.querySelector('#tax-settle-date')?.value;
+      const bankAccountId = Number(form.querySelector('#tax-settle-bank')?.value);
+      const btn = form.querySelector('#tax-settle-btn');
+      if (!bankAccountId) {
+        showToast('Select a bank account for the settlement.', 'err');
+        return;
+      }
+      if (btn) btn.disabled = true;
+      try {
+        const data = await api(ledgerUrl('/api/v1/tax/settle'), {
+          method: 'POST',
+          body: JSON.stringify({ startDate, endDate, settlementDate, bankAccountId }),
+        });
+        showToast(`Posted settlement entry "${data.entry.description}".`, 'ok');
+        if (onSettled) onSettled(data);
+      } catch (err) {
+        showToast(err.message, 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  const snapBox = container?.querySelector('[data-bas-start]');
+  const listEl = container?.querySelector('#bas-snapshots-list');
+  const lodgeBtn = container?.querySelector('#bas-lodge-snapshot-btn');
+  const basisSel = container?.querySelector('#bas-snapshot-basis');
+
+  async function refreshSnapshots() {
+    if (!listEl) return;
     try {
-      const data = await api(ledgerUrl('/api/v1/tax/settle'), {
-        method: 'POST',
-        body: JSON.stringify({ startDate, endDate, settlementDate, bankAccountId }),
-      });
-      showToast(`Posted settlement entry "${data.entry.description}".`, 'ok');
-      if (onSettled) onSettled(data);
+      const data = await api(ledgerUrl('/api/v1/tax/bas-snapshots'));
+      const snaps = data.snapshots || [];
+      if (!snaps.length) {
+        listEl.innerHTML = '<span class="muted">No BAS snapshots lodged yet.</span>';
+        return;
+      }
+      listEl.innerHTML = `
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr><th>Period</th><th>Basis</th><th class="num">1A GST</th><th class="num">1B GST</th><th class="num">Net Payable</th><th>SHA-256 Digest</th><th>Adjustments</th></tr>
+            </thead>
+            <tbody>
+              ${snaps
+                .map(
+                  (s) => `<tr>
+                    <td>${escapeHtml(s.periodStart)} &rarr; ${escapeHtml(s.periodEnd)}</td>
+                    <td><span class="badge badge-asset">${escapeHtml(s.basis)}</span></td>
+                    <td class="num money">$${(s.label1aGstCollectedCents / 100).toFixed(2)}</td>
+                    <td class="num money">$${(s.label1bGstPaidCents / 100).toFixed(2)}</td>
+                    <td class="num money"><strong>$${(s.netGstPayableCents / 100).toFixed(2)}</strong></td>
+                    <td><code>${escapeHtml(String(s.snapshotHash || '').slice(0, 12))}…</code> ${s.hashValid ? '<span class="badge badge-income">Verified</span>' : '<span class="badge badge-liability">Mismatch</span>'}</td>
+                    <td>${Number(s.adjustmentCount || 0)}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
     } catch (err) {
-      showToast(err.message, 'err');
-    } finally {
-      if (btn) btn.disabled = false;
+      listEl.innerHTML = `<span class="muted">${escapeHtml(err.message)}</span>`;
     }
-  });
+  }
+
+  if (lodgeBtn && snapBox) {
+    lodgeBtn.addEventListener('click', async () => {
+      lodgeBtn.disabled = true;
+      try {
+        const res = await api(ledgerUrl('/api/v1/tax/bas-snapshots'), {
+          method: 'POST',
+          body: JSON.stringify({
+            startDate: snapBox.dataset.basStart,
+            endDate: snapBox.dataset.basEnd,
+            basis: basisSel?.value || 'ACCRUAL',
+          }),
+        });
+        showToast(`Lodged immutable ${res.snapshot.basis} BAS snapshot (${res.snapshot.snapshotHash.slice(0, 10)}…).`, 'ok');
+        await refreshSnapshots();
+      } catch (err) {
+        showToast(err.message, 'err');
+      } finally {
+        lodgeBtn.disabled = false;
+      }
+    });
+  }
+
+  if (listEl) refreshSnapshots();
 }
