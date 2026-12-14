@@ -1096,6 +1096,9 @@ function summarizeAuditDetails(action, details = {}) {
     fullName: 'formatted name',
     displayName: 'name',
     role: 'role',
+    adminRole: 'admin role',
+    theme: 'theme',
+    appAccess: 'app access',
     systemAccess: 'system access',
     country: 'country',
     timezone: 'timezone',
@@ -1124,8 +1127,13 @@ function summarizeAuditDetails(action, details = {}) {
   }
 
   for (const [key, label] of Object.entries(fieldLabels)) {
-    if (details[key]) {
-      parts.push(`${label}: ${details[key].from} → ${details[key].to}`);
+    if (details[key] !== undefined && details[key] !== null) {
+      const val = details[key];
+      if (typeof val === 'object' && ('from' in val || 'to' in val)) {
+        parts.push(`${label}: ${formatDiffValue(val.from)} → ${formatDiffValue(val.to)}`);
+      } else {
+        parts.push(`${label}: ${formatDiffValue(val)}`);
+      }
     }
   }
   if (details.isDisabled) {
@@ -1149,6 +1157,20 @@ function summarizeAuditDetails(action, details = {}) {
       );
     } else {
       parts.push('password reset');
+    }
+  }
+
+  // Generic fallback so any recorded audit details key never silently renders as '—'
+  if (parts.length === 0) {
+    for (const [key, val] of Object.entries(details)) {
+      if (val === undefined || val === null || key === 'requestId') continue;
+      if (typeof val === 'object' && !Array.isArray(val) && ('from' in val || 'to' in val)) {
+        parts.push(`${key}: ${formatDiffValue(val.from)} → ${formatDiffValue(val.to)}`);
+      } else if (typeof val === 'object' && !Array.isArray(val)) {
+        parts.push(`${key}: ${JSON.stringify(val)}`);
+      } else {
+        parts.push(`${key}: ${formatDiffValue(val)}`);
+      }
     }
   }
 
