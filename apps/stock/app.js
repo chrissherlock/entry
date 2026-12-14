@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createInventory } from '../../src/models/operations/inventory.js';
 import { openStockDatabase } from './db.js';
 import { createConsumablesService } from './consumables.js';
+import { createWarehouseEngine, WarehouseError } from './warehouse-engine.js';
 import { migrateStockFromEntryDb } from './migrate.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
@@ -170,6 +171,66 @@ export function createStockApp({
         horizonDays: Number(req.query.horizonDays || 14),
       }),
     });
+  });
+
+  // Issue #28: Multi-Location Warehouses, UoM Conversions, Transfers, Adjustments & Landed Costs
+  const handleWhErr = (res, err) =>
+    res.status(err instanceof WarehouseError ? err.status : 500).json({ error: err.message, code: err.code || 'WAREHOUSE_ERROR' });
+
+  router.post('/api/v1/locations', requireAuth, (req, res) => {
+    try {
+      const location = createWarehouseEngine(getStockContext(req).stockDb).createLocation(req.body ?? {});
+      res.status(201).json({ location });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.post('/api/v1/uoms', requireAuth, (req, res) => {
+    try {
+      const uom = createWarehouseEngine(getStockContext(req).stockDb).registerUom(req.body ?? {});
+      res.status(201).json({ uom });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.post('/api/v1/locations/receive', requireAuth, (req, res) => {
+    try {
+      const balance = createWarehouseEngine(getStockContext(req).stockDb).receiveAtLocation(req.body ?? {});
+      res.status(201).json({ balance });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.post('/api/v1/transfers', requireAuth, (req, res) => {
+    try {
+      const transfer = createWarehouseEngine(getStockContext(req).stockDb).dispatchTransfer(req.body ?? {});
+      res.status(201).json({ transfer });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.post('/api/v1/transfers/:id/receive', requireAuth, (req, res) => {
+    try {
+      const transfer = createWarehouseEngine(getStockContext(req).stockDb).receiveTransfer(req.params.id);
+      res.json({ transfer });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.post('/api/v1/adjustments', requireAuth, (req, res) => {
+    try {
+      const adjustment = createWarehouseEngine(getStockContext(req).stockDb).recordReasonAdjustment(req.body ?? {});
+      res.status(201).json({ adjustment });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.post('/api/v1/landed-costs', requireAuth, (req, res) => {
+    try {
+      const allocation = createWarehouseEngine(getStockContext(req).stockDb).allocateLandedCost(req.body ?? {});
+      res.status(201).json({ allocation });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.get('/api/v1/reorder-alerts', requireAuth, (req, res) => {
+    try {
+      const eng = createWarehouseEngine(getStockContext(req).stockDb);
+      res.json({ alerts: eng.getReorderAlerts(), valuation: eng.getTotalValuationSummary() });
+    } catch (err) { handleWhErr(res, err); }
   });
 
   router.closeAll = () => {
