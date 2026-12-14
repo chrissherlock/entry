@@ -1,10 +1,10 @@
 # Entry.Projects (`entry.projects`) — First-Pass Architecture & Implementation Specification
 
 <!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `Implemented`
 > **Owner:** entry.projects
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 4 (Projects & Job Costing)
+> **Roadmap Stage:** Wave 4 / Layer 4 (Projects & Job Costing — Implemented in `apps/projects/*`)
 > **Linked Issues:** #29, #68
 
 **Architectural Scope & Source Coverage:** This specification defines **`entry.projects`** (`Entry.Projects`), the project structuring, job-costing, capital-work-in-progress (CIP), and client-billable WIP subledger for **Entry.ERP**. It synthesizes six core reference frameworks—PMI's *Practice Standard for Work Breakdown Structures* (2nd ed.), Horngren's *Cost Accounting* (16th Global ed.), Peterson's *Construction Accounting and Financial Management* (3rd ed.), Callahan, Stetz & Brooks's *Project Management Accounting*, Kimball & Ross's *The Data Warehouse Toolkit* (3rd ed.), and Silverston's *The Data Model Resource Book* (Vols. 1–2)—into a single relational OLTP subledger and analytical star-schema blueprint aligned with the **Entry.ERP** global specification.

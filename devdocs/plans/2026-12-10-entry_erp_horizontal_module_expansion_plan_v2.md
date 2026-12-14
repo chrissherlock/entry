@@ -1,10 +1,10 @@
 # Entry.ERP Horizontal Module Expansion Plan (V2)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Approved`
+> **Status:** `Implemented`
 > **Owner:** entry.erp
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 2-3 (Horizontal Expansion — governed by Unified Roadmap)
+> **Roadmap Stage:** Wave 2-4 / Layer 4 (Horizontal Expansion — Treasury, Payables, Tax, Assets, Projects & Investments Stage 1 MVP mounted)
 > **Linked Issues:** #68, #69
 > **Supersedes:** [2026-12-10-entry_erp_horizontal_module_expansion_plan.md](2026-12-10-entry_erp_horizontal_module_expansion_plan.md)
 

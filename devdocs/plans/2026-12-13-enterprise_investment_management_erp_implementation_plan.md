@@ -1,10 +1,10 @@
 # Enterprise Investment Management & Accounting ERP Module: Comprehensive Implementation Plan
 
 <!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `In Progress`
 > **Owner:** entry.investments
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 3+ (Staged Investment Management — see docs/specs/investment-management-staged-delivery.md)
+> **Roadmap Stage:** Wave 4 / Layer 4 (Stage 1 MVP Implemented in `apps/investments/*`; Stages 2-3 staged per `docs/specs/investment-management-staged-delivery.md`)
 > **Linked Issues:** #68, #70
 
 This implementation blueprint translates the full 14-text reference corpus—including *Accounting for Investments, Volume 1: Equities* and *Volume 2: Fixed Income* (Subramani, 2011)—into a production-grade, six-subsystem **Enterprise Investment Management & Accounting ERP Module**. Because the two Subramani EPUB uploads arrived as compressed binaries, the accounting workflows below incorporate Subramani's canonical scope across equities, derivatives, and fixed income, with specific chapter-level journal edge cases flagged for verification against the text during Phase 2.
