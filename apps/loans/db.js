@@ -115,6 +115,44 @@ export function ensureLoanAppSchema(db) {
       ON loan_statements (facility_id, period_end DESC, id DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_daily_schedules_unique_day
       ON loan_daily_schedules (facility_id, schedule_date);
+
+    -- Layer 2: Transactional Outbox & Exact Micro-Cent Statement Audits
+    CREATE TABLE IF NOT EXISTS loan_events_outbox (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key  TEXT NOT NULL UNIQUE,
+      request_id       TEXT NOT NULL DEFAULT '',
+      event_type       TEXT NOT NULL,
+      facility_id      INTEGER NOT NULL DEFAULT 0,
+      entity_id        TEXT NOT NULL DEFAULT 'default',
+      ledger_id        INTEGER NOT NULL DEFAULT 1,
+      effective_date   TEXT NOT NULL,
+      external_ref     TEXT NOT NULL DEFAULT '',
+      description      TEXT NOT NULL DEFAULT '',
+      payload_json     TEXT NOT NULL,
+      status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      attempts         INTEGER NOT NULL DEFAULT 0,
+      next_retry_at    TEXT,
+      last_error       TEXT NOT NULL DEFAULT '',
+      journal_entry_id INTEGER,
+      posted_at        TEXT,
+      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_statement_audits (
+      id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+      facility_id               INTEGER NOT NULL DEFAULT 0,
+      period_start              TEXT NOT NULL,
+      period_end                TEXT NOT NULL,
+      calculated_interest_cents INTEGER NOT NULL,
+      bank_charged_cents        INTEGER NOT NULL,
+      variance_cents            INTEGER NOT NULL,
+      audit_status              TEXT NOT NULL CHECK (audit_status IN ('EXACT_MATCH', 'ROUNDING_TOLERANCE', 'UNEXPLAINED_OVERCHARGE', 'UNEXPLAINED_UNDERCHARGE')),
+      treasury_account_id       INTEGER,
+      created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_loan_outbox_status
+      ON loan_events_outbox (status, next_retry_at);
   `);
 }
 
