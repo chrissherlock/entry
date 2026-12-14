@@ -276,6 +276,32 @@ export const CANONICAL_MODULE_REGISTRY = Object.freeze({
       'tax',
     ]),
   }),
+  'entry.projects': Object.freeze({
+    id: 'entry.projects',
+    displayName: 'Entry.Projects',
+    packageName: 'apps/projects',
+    moduleType: 'projects',
+    apiNamespace: '/projects/api/v1',
+    eventNamespace: 'project',
+    controlAccountOwnerKey: 'entry.projects',
+    owner: 'first-party',
+    lifecycleStatus: 'planned',
+    capabilities: Object.freeze(['subledger.projects', 'wip.tracking', 'outbox.publisher']),
+    legacyAliases: Object.freeze(['entry.projects', 'erp.projects', 'Entry.Projects', 'projects']),
+  }),
+  'entry.investments': Object.freeze({
+    id: 'entry.investments',
+    displayName: 'Entry.Investments',
+    packageName: 'apps/investments',
+    moduleType: 'investments',
+    apiNamespace: '/investments/api/v1',
+    eventNamespace: 'investment',
+    controlAccountOwnerKey: 'entry.investments',
+    owner: 'first-party',
+    lifecycleStatus: 'planned',
+    capabilities: Object.freeze(['subledger.investments', 'tax_lots', 'outbox.publisher']),
+    legacyAliases: Object.freeze(['entry.investments', 'erp.investments', 'Entry.Investments', 'investments']),
+  }),
 });
 
 /**

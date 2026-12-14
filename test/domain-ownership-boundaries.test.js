@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DOMAIN_OWNERSHIP_MATRIX,
+  ERP_MODULE_OWNERSHIP_MATRIX,
   DomainOwnershipError,
   assertDomainWriteAuthority,
   canModuleReadDomain,
@@ -58,4 +59,43 @@ test('#56: Assets vs Books depreciation and Lease/Payroll/Tax novated boundaries
   assert.throws(() => assertDomainWriteAuthority('payroll_deduction_execution', 'entry.lease'));
   assert.equal(assertDomainWriteAuthority('fbt_and_statutory_tax_reporting', 'entry.tax').authoritativeOwner, 'entry.tax');
   assert.throws(() => assertDomainWriteAuthority('fbt_and_statutory_tax_reporting', 'entry.lease'));
+});
+
+test('#68: ERP_MODULE_OWNERSHIP_MATRIX covers all 11 ERP domains with complete 7-attribute boundaries and zero overlapping operational owners', () => {
+  const requiredDomains = [
+    'payables_procurement',
+    'receivables_collections',
+    'inventory_stock',
+    'fixed_assets',
+    'payroll',
+    'tax',
+    'treasury',
+    'loans',
+    'leasing',
+    'projects',
+    'investments',
+  ];
+  const entries = Object.values(ERP_MODULE_OWNERSHIP_MATRIX);
+  assert.equal(entries.length, requiredDomains.length);
+
+  const seenOperationalOwners = new Set();
+  for (const key of requiredDomains) {
+    const entry = ERP_MODULE_OWNERSHIP_MATRIX[key];
+    assert.ok(entry, `Missing required domain "${key}"`);
+    assert.ok(
+      CANONICAL_MODULE_REGISTRY[entry.operationalOwner],
+      `Operational owner "${entry.operationalOwner}" must be registered in CANONICAL_MODULE_REGISTRY`
+    );
+    assert.equal(entry.accountingOwner, 'entry.books', `Domain "${key}" must have entry.books as single accounting owner`);
+    assert.ok(!seenOperationalOwners.has(entry.operationalOwner), `Duplicate operational owner "${entry.operationalOwner}"`);
+    seenOperationalOwners.add(entry.operationalOwner);
+    assert.ok(entry.controlAccountRelation.length > 10);
+    assert.ok(Array.isArray(entry.commandsAndEvents) && entry.commandsAndEvents.length > 0);
+    assert.ok(entry.reconciliation?.owner && entry.reconciliation?.cadence && entry.reconciliation?.exceptionHandling);
+    assert.ok(entry.correctionAndRetention.length > 10);
+    assert.ok(entry.governanceAndBoundaries.length > 10);
+    assert.ok(
+      ['books_native', 'extracted_module', 'books_native_to_planned_module', 'planned_module'].includes(entry.deploymentModel)
+    );
+  }
 });
