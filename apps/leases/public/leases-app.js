@@ -192,11 +192,11 @@ function renderActive() {
                 }
                 ${payoutMeta}
               </div>`
-            : `<div style="min-width:140px;">
-                <span class="badge" style="font-size:11px;">Unset / Estimated</span>
+            : `<div style="min-width:150px;">
+                <div><span class="badge badge-asset" style="font-size:11px;">Unset / Estimated</span></div>
                 ${
                   resAccInfo
-                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">Saved (${esc(resAccInfo.code)}): <strong>${fmt(savedRes)}</strong></div>`
+                    ? `<div class="muted" style="font-size:11.5px;margin-top:4px;white-space:nowrap;">Saved (${esc(resAccInfo.code)}): <strong>${fmt(savedRes)}</strong></div>`
                     : ''
                 }
                 ${payoutMeta}
@@ -204,18 +204,18 @@ function renderActive() {
         return `<tr>
           <td><strong>${esc(l.vehicleLabel)}</strong></td>
           <td>${esc(l.financierName || '—')}</td>
-          <td style="white-space:nowrap;">${esc(l.leaseStartDate)} &rarr; ${esc(l.leaseEndDate)}</td>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${esc(formatDate(l.leaseStartDate))} &rarr; ${esc(formatDate(l.leaseEndDate))}</td>
           <td class="num money" style="white-space:nowrap;">${fmt(l.fbtBaseCost)}</td>
           <td>${residualCell}</td>
-          <td><span class="badge ${statusClass}">${esc(statusLabel)}</span></td>
+          <td style="white-space:nowrap;"><span class="badge ${statusClass}">${esc(statusLabel)}</span></td>
           <td class="num" style="white-space:nowrap;">
-            <button type="button" class="btn btn-ghost btn-sm" data-edit-lease="${l.id}">Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-edit-lease="${l.id}" style="min-height:32px;padding:4px 12px;">Edit</button>
           </td>
         </tr>`;
       })
       .join('');
 
-    fleetEl.innerHTML = `<table class="data-table" aria-label="Vehicles and Residual Progress">
+    fleetEl.innerHTML = `<table class="ledger-table" aria-label="Vehicles and Residual Progress">
       <thead>
         <tr>
           <th>Vehicle</th>
