@@ -3,11 +3,19 @@
 <!-- lifecycle-metadata -->
 > **Status:** `In Progress`
 > **Owner:** entry.investments
-> **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 4 / Layer 4 (Stage 1 MVP Implemented in `apps/investments/*`; Stages 2-3 staged per `docs/specs/investment-management-staged-delivery.md`)
+> **Updated:** 2026-12-15
+> **Roadmap Stage:** Wave 4 / Layer 4 (Stage 1 MVP Implemented in `apps/investments/*`; Stages 2–3 staged per `docs/specs/investment-management-staged-delivery.md`)
 > **Linked Issues:** #68, #70
 
-This implementation blueprint translates the full 14-text reference corpus—including *Accounting for Investments, Volume 1: Equities* and *Volume 2: Fixed Income* (Subramani, 2011)—into a production-grade, six-subsystem **Enterprise Investment Management & Accounting ERP Module**. Because the two Subramani EPUB uploads arrived as compressed binaries, the accounting workflows below incorporate Subramani's canonical scope across equities, derivatives, and fixed income, with specific chapter-level journal edge cases flagged for verification against the text during Phase 2.
+> **Entry.ERP Architecture & Current-Practice Alignment (2026-12-15):**
+> This blueprint has been aligned to **Entry.ERP's actual production architecture** rather than a greenfield PostgreSQL/microservices stack:
+> - **Persistence (`node:sqlite`):** `Entry.Investments` runs on an isolated per-system SQLite database (`data/apps/investments/<slug>.db` via Node's built-in `node:sqlite` `DatabaseSync`), using forward-only `PRAGMA user_version` migrations, automatic `.pre-v<N>.bak` backups, and SHA-256 `schema_migrations` tracking. PostgreSQL is an optional future driver adapter, **not** the current persistence layer.
+> - **Precision:** Exact integer cents (`INTEGER`) and `BigInt` micro-units (`1e6` / `1e8`, persisted as `INTEGER` or canonical decimal `TEXT` in SQLite) — never IEEE 754 floating-point math.
+> - **Financial Authority (`ADR-0001` / `ADR-0006`):** `Entry.Investments` owns instruments, holdings, tax lots, corporate actions, and valuation snapshots, while **`Entry.Books` remains the sole General Ledger** fed via a 7-state transactional outbox (`POST /api/v1/ledger-events` with `Idempotency-Key`, `X-Module-Guid`, `X-Request-Id`), `books-api 1.2` Posting Rules, and `control-reconciliation 1.1` (`GET /investments/api/v1/reconciliation/control-balances`).
+> - **Platform Reuse:** Reuses `Entry.Core` (`core.db` Universal Party Master, SHA-256 Evidence Vault, BigInt FX, Hash-Chained Audit Trail), `identity.db` + `erp.db` (3-Tier SoD, Dual-Duty Admin/Operator, `requireAppAccess('investments')`), `Entry.Loan` (Loan-to-Hedge IRS linkage already live in `apps/loans/treasury-remediation-tools.js`), and the Dual-UI Shell (`PersonalShell` *"Shares, ETFs & Portfolio"* vs. `BusinessShell` *`Entry.Investments`*, CSP-safe vanilla ES modules mounting `#erp-nav-root`).
+> - **Already Shipped (Stage 1 MVP):** `apps/investments/{db,service,outbox-dispatcher,app}.js`, `apps/investments/public/{index.html,investments-app.js}`, `BigInt` tax-lot tracking, FIFO disposal & realized capital gain/loss (including negative net settlement when fee > gross), transactional outbox, and control-account tie-out.
+
+This implementation blueprint translates the full 14-text reference corpus—including *Accounting for Investments, Volume 1: Equities* and *Volume 2: Fixed Income* (Subramani, 2011)—into a phased **Entry.Investments** module. Because the two Subramani EPUB uploads arrived as compressed binaries, the accounting workflows below incorporate Subramani's canonical scope across equities, derivatives, and fixed income, with specific chapter-level journal edge cases flagged for verification during Stage 2.
 
 ## 1. Governing Reference Map & Architectural Invariants
 
@@ -28,12 +36,12 @@ This implementation blueprint translates the full 14-text reference corpus—inc
 
 Every service, database migration, and nightly batch control must enforce six architectural rules:
 
-1. **Strict OLTP / OLAP Separation:** Operational capture, double-entry ledgers, and accounting postings execute in an ACID relational OLTP store (e.g., PostgreSQL); analytical time-series, attribution, and BI queries execute against a downstream Kimball dimensional warehouse populated via append-only change feeds.
-2. **Dual-Axis Quantity & Value Double-Entry:** Every securities movement posts symmetrically across **Ownership** (trading books, investment portfolios, custody clients) and **Location** (CSD/custodian depots, clearing houses, repo/sec-lending counterparties, unsettled market claims). Every monetary movement balances debits and credits per legal entity, book, and currency.
-3. **Bi-Temporal Immutability:** Operational ledger rows, market snapshots, and accounting journals are append-only. Corrections post as explicit reversal-and-rebook pairs carrying both `effective_date` (economic/trade/value date) and `recorded_at` (system timestamp), preserving full point-in-time auditability.
-4. **Parallel Statutory & Australian Tax Books:** A single economic event simultaneously feeds the **AASB Statutory Ledger** and the **ITAA 1997 Tax Ledger** via distinct rule sets, avoiding manual spreadsheet adjustments for TOFA, CGT cost-base modifications, Div 775 FX realizations, or FWT offsets.
-5. **Fixed-Point Monetary Precision:** All prices, quantities, accrued interest, FX rates, and journal amounts use exact arbitrary-precision decimals (e.g., `NUMERIC(28,10)` in storage, fixed-point decimal arithmetic in application code)—avoiding IEEE 754 binary floating-point rounding drift in ledgers.
-6. **Segregation of Duties (RBAC):** Front Office (trade entry/analytics), Middle Office (valuation governance, risk limits, performance/attribution), and Back Office (confirmation, settlement, corporate action elections, accounting close, reconciliations) operate under isolated permission scopes and maker-checker approval gates.
+1. **Isolated Subledger OLTP + Lightweight Reporting Snapshots:** Operational capture, lots, and subledger events execute inside `Entry.Investments`'s isolated `node:sqlite` database (`data/apps/investments/<slug>.db`) with WAL mode and forward-only migrations; GL postings flow asynchronously via the transactional outbox to `Entry.Books` (`POST /api/v1/ledger-events`). Analytical performance/attribution snapshots are stored in dedicated append-only snapshot tables (with optional future export to an external analytical warehouse if scale demands it).
+2. **Dual-Axis Quantity & Value Double-Entry:** Every securities movement posts symmetrically across **Ownership** (trading books, investment portfolios, custody clients) and **Location** (CSD/custodian depots, clearing houses, repo/sec-lending counterparties, unsettled market claims). Every monetary movement balances debits and credits per legal entity, book, and currency inside `Entry.Books`.
+3. **Bi-Temporal Immutability:** Operational ledger rows, market snapshots, and accounting journals are append-only. Corrections post as explicit reversal-and-rebook pairs carrying both `effective_date` (economic/trade/value date) and `recorded_at` (ISO-8601 UTC system timestamp), preserving full point-in-time auditability.
+4. **Parallel Statutory & Australian Tax Books:** A single economic event simultaneously feeds the **AASB Statutory Ledger** (via `Entry.Books` Posting Rules) and the **ITAA 1997 Tax Ledger** (CGT lots, 12-month discount, TOFA, Div 775 FX, franking/FWT offsets) without manual spreadsheet adjustments.
+5. **Exact Integer-Cent & `BigInt` Micro-Unit Precision:** All monetary amounts use exact integer cents (`INTEGER`), and quantities, prices, accrued interest, and FX rates use `BigInt` fixed-point scaling (`1e6` / `1e8`, stored as `INTEGER` or canonical decimal `TEXT` in SQLite)—avoiding IEEE 754 binary floating-point rounding drift in ledgers.
+6. **Entry.ERP 3-Tier SoD & Dual-Duty Governance:** Permissions are enforced via `erp.db` (`requireAppAccess('investments')`, operational tiers `viewer`/`operator`/`approver`/`owner`, plus Module Admin under Admin Duty) and maker-checker approval gates (`approver !== preparer`) rather than a separate standalone IAM system.
 
 ## 2. Target System Architecture & Service Topology
 
@@ -69,28 +77,26 @@ Every service, database migration, and nightly batch control must enforce six ar
      +-----------------------------------+         +-----------------------------------+
 ```
 
-### Repository & Module Structure
+### Repository & Module Structure (Entry.ERP Layout)
 
-Organize the codebase as a modular monorepo (or bounded-context microservices) using hyphenated `kebab-case` directory/file naming and explicit domain-action service verbs:
+Implement all subsystems directly inside Entry.ERP's existing pure-Node ESM structure (`"type": "module"`, zero build step, `node:sqlite`, `node:test`), reusing `src/models/core/*` and `packages/shared-*`:
 
 ```text
-erp-investments/
-├── packages/
-│   ├── master-reference/          # Party, Agreements, Instrument Core + Subtypes
-│   ├── trade-settlement/          # Capture, Enrich, Validate, Match, Settle, Lots
-│   ├── corporate-actions/         # Cleanse, Elect, Entitle, Transform, Claim, Tax
-│   ├── valuation-risk/            # Bootstrap Curves, Price, OAS Lattice, KRD, DTS
-│   ├── accounting-tax/            # Rule Engine, Sub-Ledger Journals, AASB & ITAA Books
-│   ├── performance-attribution/   # Dirty NAV, TWR/MWR, Benchmarks, Attribution, GIPS
-│   ├── reconciliation-controls/   # Depot/Nostro/Cash/GL/NAV Break Detection & Workflow
-│   └── warehouse-etl/             # CDC Pipelines, SCD2 Loaders, Kimball Fact Builders
-├── schemas/
-│   ├── oltp-migrations/           # Versioned SQL DDL migrations per subsystem
-│   ├── olap-warehouse/            # Star-schema DDL & dbt/SQL transformation models
-│   └── event-contracts/           # Versioned JSON Schema / Protobuf event payloads
-└── test-suites/
-    ├── golden-fixtures/           # Deterministic worked examples (Subramani/Fabozzi/Bacon/Simmons)
-    └── invariant-verifiers/       # Automated ledger, balance, and attribution assertions
+apps/investments/
+├── db.js                          # Isolated SQLite DB (data/apps/investments/<slug>.db) & forward-only migrations
+├── service.js                     # Stage 1 MVP: Portfolios, Instruments, BigInt Tax Lots, FIFO Disposals (LIVE)
+├── outbox-dispatcher.js           # 7-state transactional outbox -> Entry.Books POST /api/v1/ledger-events (LIVE)
+├── app.js                         # Express router (/investments, /investments/api/v1/*, /health, /config) (LIVE)
+├── corporate-actions.js           # Stage 2: Dividends, DRP, Splits, Rights, FWT & Franking Credits
+├── fixed-income-engine.js         # Stage 3: Clean/Dirty Pricing, Accrued Interest, EIR, Duration/DV01
+├── valuation-performance.js       # Stage 3: Mark-to-Market Snapshots, TWR/MWR, Benchmarks & Attribution
+└── public/
+    ├── index.html                 # CSP-safe vanilla HTML mounting #erp-nav-root (LIVE)
+    └── investments-app.js         # Vanilla ES module workbench (PersonalShell & BusinessShell aware) (LIVE)
+src/models/core/                   # Shared Party Master, Evidence Vault, BigInt FX, Hash-Chained Audit (LIVE)
+test/
+├── layer4-investments-mvp.test.js # Stage 1 MVP & FIFO tests (LIVE)
+└── investments-stage2-*.test.js   # Stage 2–3 unit + integration tests (per AGENTS.md small-commit cadence)
 ```
 
 ### Canonical Cross-Subsystem Event Contracts
@@ -208,12 +214,12 @@ Driven by a declarative **Accounting Event Rule Engine** (`event_type` + `asset_
 
 Delivery is structured into **7 phases (Phase 0 through Phase 6)** so each phase ships a verifiable, reconciled vertical slice rather than deferring integration to the end. Timelines below are indicative ranges for a mid-sized engineering team (4–6 engineers + 1 quant/domain analyst + 1 QA/reconciliation specialist) and will vary based on legacy ERP integration complexity.
 
-### Phase 0: Architecture Foundation & Standards Verification (Weeks 1–4)
-* **Deliverables:**
-  * Monorepo scaffolding, CI/CD pipelines, PostgreSQL OLTP + analytical warehouse provisioning, idempotent event bus, RBAC & audit-logging middleware, and exact fixed-point decimal math libraries.
-  * Completed statutory & market-convention sign-off pack (AASB 9 ECL, AASB 121 FX routing, AASB 7/132 netting/disclosures, GIPS 2020 deltas, ISO 20022 `seev`/`sese`/`camt` mappings, AFMA/RBA Australian bond/AONIA/BBSW conventions).
-  * Text extraction and chapter-indexing of the two Subramani EPUBs to build deterministic accounting test fixtures.
-* **Exit Gate:** Architecture Decision Records (ADRs) approved; golden-fixture test runner green in CI.
+### Phase 0 & Stage 1 MVP: Entry.ERP Foundation & Core Equities (`Completed`)
+* **Already Shipped in Entry.ERP (`apps/investments/*`):**
+  * Isolated per-system `node:sqlite` database (`data/apps/investments/<slug>.db`), standardized `/investments/health` & `/investments/api/v1/config`, `requireAppAccess('investments')` RBAC, and `mountErpNav()` Dual-UI shell (`PersonalShell` *"Shares, ETFs & Portfolio"* / `BusinessShell` *`Entry.Investments`*).
+  * Exact `BigInt` micro-unit quantity & integer-cent cost-base tracking, FIFO tax-lot relief, realized capital gain/loss (including negative net settlement when brokerage > gross), transactional outbox to `Entry.Books` (`POST /api/v1/ledger-events`), Posting Rules presets, and `control-reconciliation 1.1` tie-out.
+  * Cross-module Loan-to-Hedge IRS linkage already live in `apps/loans/treasury-remediation-tools.js`.
+* **Delivery Cadence for Remaining Phases:** Follow `AGENTS.md` §4 & §6 (small testable commits with `node:test` unit tests → vertical-slice integration tests) and `docs/specs/investment-management-staged-delivery.md` (Stage 2: Corporate Actions, Franking/FWT, CGT 12-Month Discount & Dividends; Stage 3: Fixed Income, Derivatives, Hedge Accounting & Performance/Attribution).
 
 ### Phase 1: Enterprise Master, Instrument Core & Trade/Settlement Sub-Ledger (Weeks 5–12)
 * **Deliverables:**
@@ -309,9 +315,22 @@ Construct a deterministic, version-controlled regression library encoding textbo
 * **Attribution Residual Creep:** Drive attribution from trade-date holdings *and* intraday transaction flows rather than buy-and-hold snapshots, routing residuals exceeding tolerance to a mandatory Middle-Office investigation queue.
 * **Performance Methodology Drift:** Lock return methodologies, fee bases, and benchmark splice histories inside versioned, compliance-approved `performance_policy` records—never allowing ad-hoc overrides in reporting queries.
 
-## 8. Phase 1 PostgreSQL OLTP DDL Migration Scripts
+## 8. Reference Logical DDL & Entry.ERP SQLite Adaptation Guide
 
-The following versioned SQL migrations implement the Phase 1 OLTP foundation in PostgreSQL 15+. All monetary, quantity, price, and rate fields use `NUMERIC(28,10)` to enforce fixed-point precision, and ledger tables enforce bi-temporal immutability and Ownership = Location double-entry conservation.
+> **SQLite Implementation Note (`node:sqlite` Current Practice):**
+> Entry.ERP uses `node:sqlite` (`DatabaseSync`) — **not PostgreSQL**. The logical DDL below is retained as a domain reference model; when implementing Stage 2–3 tables inside `apps/investments/db.js`, apply these mandatory Entry SQLite conventions:
+>
+> | Reference DDL Type / Construct | Entry.ERP `node:sqlite` Equivalent |
+> | :--- | :--- |
+> | `CREATE SCHEMA master;` / `master.party` | Flat prefixed tables (`inv_*`) inside `data/apps/investments/<slug>.db` (or reuse `Entry.Core` `core.db` `parties` table via party ID) |
+> | `UUID PRIMARY KEY DEFAULT gen_random_uuid()` | `INTEGER PRIMARY KEY AUTOINCREMENT` or `TEXT PRIMARY KEY` populated via Node `crypto.randomUUID()` |
+> | `NUMERIC(28,10)` (monetary amounts) | `INTEGER` exact integer cents (`*_cents`) |
+> | `NUMERIC(28,10)` (quantities / prices / FX rates) | `INTEGER` / `TEXT` scaled `BigInt` micro-units (`*_micros`, `1e6` / `1e8`) |
+> | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | `TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))` (UTC ISO-8601) |
+> | `BOOLEAN` / `JSONB` | `INTEGER NOT NULL DEFAULT 0 CHECK (... IN (0, 1))` / `TEXT` (`*_json`) |
+> | `CREATE EXTENSION "pgcrypto"` | Not used — use Node's built-in `node:crypto` |
+
+The reference DDL below documents the logical entities, relationships, and constraints for future Stage 2–3 migrations (portable to PostgreSQL if Entry adds a PostgreSQL driver adapter in the future).
 
 ### Migration `001_core_master_and_agreements.sql`
 
