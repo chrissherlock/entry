@@ -18,6 +18,7 @@ import {
   calculateLeaseVsBorrowToBuy,
   calculateLessorYieldAndSlv,
   classifyAndMeasureLease,
+  computeCurrentNonCurrentSplit,
   computeInitialRouValuation,
   evaluateUsTrueLeaseGuardrails,
 } from './accounting-engine.js';
@@ -852,6 +853,126 @@ export function createLeasingEnterpriseService(db) {
     };
   }
 
+  // --- §3.1 Period-End Current vs. Non-Current Lease Liability Reclassification ---
+  function reclassifyLeaseLiabilities(
+    { asOfDate = new Date().toISOString().slice(0, 10), entityId = 'default', ledgerId = 1, emitOutbox = true } = {},
+    { userId = 'system', bookId = 'default' } = {}
+  ) {
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+      action: 'LIABILITY_RECLASSIFY',
+    });
+    const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const contracts = db
+      .prepare(
+        `SELECT id, contract_number AS contractNumber, title, entity_id AS entityId, ledger_id AS ledgerId
+         FROM lease_contracts
+         WHERE role = 'LESSEE' AND status IN ('active', 'accepted', 'modified')
+           AND entity_id = ? AND ledger_id = ?`
+      )
+      .all(String(entityId), Number(ledgerId));
+
+    let totalCarryingCents = 0;
+    let totalCurrentCents = 0;
+    let totalNonCurrentCents = 0;
+    let autoReverseDate = null;
+    const breakdown = [];
+
+    for (const c of contracts) {
+      const schedRows = db
+        .prepare(
+          `SELECT period_no, period_date, opening_liability_cents, closing_liability_cents
+           FROM lease_accounting_schedules
+           WHERE contract_id = ? AND is_active = 1
+           ORDER BY period_date ASC, period_no ASC`
+        )
+        .all(c.id);
+      const split = computeCurrentNonCurrentSplit(schedRows, cleanDate);
+      if (!autoReverseDate) autoReverseDate = split.autoReverseDate;
+      if (split.carryingLiabilityCents === 0) continue;
+      totalCarryingCents += split.carryingLiabilityCents;
+      totalCurrentCents += split.currentLiabilityCents;
+      totalNonCurrentCents += split.nonCurrentLiabilityCents;
+      breakdown.push({
+        contractId: c.id,
+        contractNumber: c.contractNumber,
+        title: c.title,
+        carryingLiabilityCents: split.carryingLiabilityCents,
+        currentLiabilityCents: split.currentLiabilityCents,
+        nonCurrentLiabilityCents: split.nonCurrentLiabilityCents,
+      });
+    }
+
+    if (!autoReverseDate) {
+      const [y, m, d] = cleanDate.split('-').map(Number);
+      autoReverseDate = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + 1)).toISOString().slice(0, 10);
+    }
+
+    return withTransaction(db, () => {
+      let outboxEvent = null;
+      if (emitOutbox && totalCurrentCents > 0) {
+        outboxEvent = enqueueOutbox(db, {
+          contractId: breakdown[0]?.contractId || null,
+          eventType: 'LEASE_LIABILITY_RECLASSIFIED',
+          entityId: String(entityId),
+          ledgerId: Number(ledgerId),
+          effectiveDate: cleanDate,
+          externalRef: `RECLASS-${cleanDate}`,
+          description: `Period-end Current vs. Non-Current lease liability reclassification as at ${cleanDate} (auto-reverses ${autoReverseDate})`,
+          idempotencyKey: `leasing:reclass:${entityId}:${ledgerId}:${cleanDate}:${totalCurrentCents}`,
+          payload: {
+            asOfDate: cleanDate,
+            autoReverseDate,
+            amountCents: totalCurrentCents,
+            totalCarryingCents,
+            totalCurrentCents,
+            totalNonCurrentCents,
+            contractCount: breakdown.length,
+            journalLinesSpec: [
+              { role: 'LEASE_LIABILITY_NON_CURRENT', side: 'DEBIT', amountCents: totalCurrentCents },
+              { role: 'LEASE_LIABILITY_CURRENT', side: 'CREDIT', amountCents: totalCurrentCents },
+            ],
+          },
+        });
+      }
+
+      const info = db
+        .prepare(
+          `INSERT INTO lease_reclassifications (
+             as_of_date, entity_id, ledger_id, total_current_cents, total_non_current_cents,
+             contract_count, auto_reverse_date, breakdown_json, outbox_event_id, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          cleanDate,
+          String(entityId),
+          Number(ledgerId),
+          totalCurrentCents,
+          totalNonCurrentCents,
+          breakdown.length,
+          autoReverseDate,
+          JSON.stringify(breakdown),
+          outboxEvent?.id || null,
+          String(userId)
+        );
+
+      return {
+        reclassificationId: Number(info.lastInsertRowid),
+        asOfDate: cleanDate,
+        autoReverseDate,
+        totalCarryingCents,
+        totalCurrentCents,
+        totalNonCurrentCents,
+        netLiabilityImpactCents: totalCarryingCents - (totalCurrentCents + totalNonCurrentCents),
+        contractCount: breakdown.length,
+        breakdown,
+        outboxEvent,
+      };
+    });
+  }
+
   return {
     rbac,
     updateContractMetadata,
@@ -861,6 +982,7 @@ export function createLeasingEnterpriseService(db) {
     addInitialCondition,
     listInitialConditions,
     classifyContract,
+    reclassifyLeaseLiabilities,
     applyContractCpiReset,
     addComplianceDoc,
     listExpiringComplianceDocs,

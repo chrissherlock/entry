@@ -15,6 +15,81 @@ function addMonthsIso(dateIso, months) {
   return dt.toISOString().slice(0, 10);
 }
 
+function addDaysIso(dateIso, days) {
+  const clean = String(dateIso || '2026-07-01').slice(0, 10);
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Splits a lease's carrying liability as of `asOfDate` into Current (<= 12 months
+ * scheduled principal reduction) and Non-Current (> 12 months) per AASB 16 / AASB 101.
+ */
+export function computeCurrentNonCurrentSplit(scheduleRows = [], asOfDate) {
+  const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const horizonDate = addMonthsIso(cleanDate, 12);
+  const sorted = [...(scheduleRows || [])].sort((a, b) => {
+    const da = String(a.periodDate || a.period_date || '');
+    const db = String(b.periodDate || b.period_date || '');
+    return da.localeCompare(db) || Number(a.periodNo ?? a.period_no ?? 0) - Number(b.periodNo ?? b.period_no ?? 0);
+  });
+
+  if (sorted.length === 0) {
+    return {
+      asOfDate: cleanDate,
+      horizonDate,
+      carryingLiabilityCents: 0,
+      currentLiabilityCents: 0,
+      nonCurrentLiabilityCents: 0,
+    };
+  }
+
+  let carryingLiabilityCents = 0;
+  let lastPastRow = null;
+  for (const row of sorted) {
+    const pd = String(row.periodDate || row.period_date || '').slice(0, 10);
+    if (pd <= cleanDate) {
+      lastPastRow = row;
+    } else {
+      break;
+    }
+  }
+  if (lastPastRow) {
+    carryingLiabilityCents = Math.max(
+      0,
+      roundCents(lastPastRow.closingLiabilityCents ?? lastPastRow.closing_liability_cents ?? 0)
+    );
+  } else {
+    carryingLiabilityCents = Math.max(
+      0,
+      roundCents(sorted[0].openingLiabilityCents ?? sorted[0].opening_liability_cents ?? 0)
+    );
+  }
+
+  let next12mPrincipal = 0;
+  for (const row of sorted) {
+    const pd = String(row.periodDate || row.period_date || '').slice(0, 10);
+    if (pd > cleanDate && pd <= horizonDate) {
+      const open = roundCents(row.openingLiabilityCents ?? row.opening_liability_cents ?? 0);
+      const close = roundCents(row.closingLiabilityCents ?? row.closing_liability_cents ?? 0);
+      next12mPrincipal += Math.max(0, open - close);
+    }
+  }
+
+  const currentLiabilityCents = Math.min(carryingLiabilityCents, Math.max(0, next12mPrincipal));
+  const nonCurrentLiabilityCents = carryingLiabilityCents - currentLiabilityCents;
+
+  return {
+    asOfDate: cleanDate,
+    horizonDate,
+    autoReverseDate: addDaysIso(cleanDate, 1),
+    carryingLiabilityCents,
+    currentLiabilityCents,
+    nonCurrentLiabilityCents,
+  };
+}
+
 export function presentValueOfAnnuity(paymentCents, periodicRate, periods, inAdvance = false) {
   const n = Math.max(0, Number(periods) || 0);
   const pmt = Number(paymentCents) || 0;

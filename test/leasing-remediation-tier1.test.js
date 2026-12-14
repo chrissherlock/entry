@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { createLeasingService } from '../apps/leasing/service.js';
 import { createLeasingEnterpriseService } from '../apps/leasing/enterprise-service.js';
-import { computeInitialRouValuation } from '../apps/leasing/accounting-engine.js';
+import { computeInitialRouValuation, computeCurrentNonCurrentSplit } from '../apps/leasing/accounting-engine.js';
 
 test('ERP.Leasing Remediation §3.3: AASB 16.24 complete initial RoU formula and balanced Day-1 journal', () => {
   const val = computeInitialRouValuation({
@@ -88,6 +88,47 @@ test('ERP.Leasing Remediation §3.3: persisted initial condition lines feed clas
       .get(contract.id).cnt;
     assert.equal(Number(v1Count), 36);
     assert.equal(Number(v2Count), 36);
+  } finally {
+    db.close();
+  }
+});
+
+test('ERP.Leasing Remediation §3.1: Current vs. Non-Current reclassification sums next-12-month principal with zero net impact', () => {
+  const db = openLeasingDatabase(':memory:');
+  const core = createLeasingService(db);
+  const ent = createLeasingEnterpriseService(db);
+  try {
+    const contract = core.createContract({
+      contractNumber: 'LSE-RECLASS-001',
+      title: 'Warehouse Lease',
+      role: 'LESSEE',
+      counterpartyName: 'Goodman',
+      startDate: '2026-07-01',
+      endDate: '2029-06-30',
+      monthlyPaymentCents: 100_000,
+    });
+    db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(contract.id);
+    const c1 = ent.classifyContract(contract.id, {
+      termMonths: 36,
+      monthlyPaymentCents: 100_000,
+      discountRateAnnual: 0.06,
+      startDate: '2026-07-01',
+    });
+
+    // At 2027-06-30 (after 12 periods, 24 remaining): Current = sum of principal in months 13..24, Non-Current = months 25..36
+    const reclass = ent.reclassifyLeaseLiabilities({ asOfDate: '2027-06-30' });
+    assert.equal(reclass.contractCount, 1);
+    assert.equal(reclass.netLiabilityImpactCents, 0);
+    assert.equal(reclass.totalCurrentCents + reclass.totalNonCurrentCents, reclass.totalCarryingCents);
+    assert.ok(reclass.totalCurrentCents > 0);
+    assert.ok(reclass.totalNonCurrentCents > 0);
+    assert.equal(reclass.autoReverseDate, '2027-07-01');
+    assert.ok(reclass.outboxEvent?.id);
+
+    // Pure function check: at 2028-06-30 (only 12 months remaining), 100% is Current and $0 is Non-Current
+    const finalYearSplit = computeCurrentNonCurrentSplit(c1.schedule, '2028-06-30');
+    assert.equal(finalYearSplit.currentLiabilityCents, finalYearSplit.carryingLiabilityCents);
+    assert.equal(finalYearSplit.nonCurrentLiabilityCents, 0);
   } finally {
     db.close();
   }
