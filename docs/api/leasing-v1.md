@@ -41,6 +41,13 @@
   - `POST /leasing/api/v1/ibr-curves` & `GET /leasing/api/v1/ibr-curves/lookup`
   - `POST /leasing/api/v1/simulator/what-if` (stateless Day-1 capitalization & Year-1 EBITDA uplift simulator)
   - `GET /leasing/api/v1/alerts/critical-dates?asOfDate=...&horizonMonths=12`
+- **Phase 6 Operational Tooling & Book-to-Tax Workpapers:**
+  - `GET /leasing/api/v1/reconciliations/gl-and-tax?fromDate=...&toDate=...&taxRate=0.30` (AASB 16 vs. ITAA 1997 DTA/DTL workpaper + GL control balances)
+  - `POST /leasing/api/v1/period-end/run-batch` (dry-run or commit monthly interest/depreciation + Current/Non-Current reclassification)
+  - `POST /leasing/api/v1/tools/exemption-check` (AASB 16.5–8 short-term & low-value exemption wizard)
+  - `POST /leasing/api/v1/tools/verify-invoice` (lessor invoice vs. scheduled base rent variance check)
+  - `POST /leasing/api/v1/tools/bulk-import` (bulk legacy lease portfolio onboarding)
+  - `GET/POST /leasing/api/v1/contracts/:id/documents` (immutable SHA-256 contract document vault)
 
 ## Authoritative `erp.books` Ledger Event Types (`POST /api/v1/ledger-events`)
 `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_RESIDUAL_DISPOSED`, `LEASE_CREDIT_ADJUSTMENT`, `LEASE_NOVATED_DEDUCTION_POSTED`, `LEASE_PACKAGING_POOL_DISBURSED`, `LEASE_NOVATION_REVERTED`.

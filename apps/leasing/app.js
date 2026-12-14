@@ -25,6 +25,15 @@ import { openLeasingDatabase } from './db.js';
 import { migrateLegacyNovatedFileIfExists } from './migrate-novated.js';
 import { createLeasingService } from './service.js';
 import { createLeasingEnterpriseService } from './enterprise-service.js';
+import {
+  computeGlAndTaxWorkpaper,
+  runLeasePeriodEndBatch,
+  evaluateLeaseExemptionWizard,
+  verifyLessorInvoice,
+  bulkImportLeaseContracts,
+  attachLeaseDocument,
+  listLeaseDocuments,
+} from './operational-tools.js';
 import { LeasingRbacError } from './rbac.js';
 import {
   dispatchLeasingOutbox,
@@ -685,6 +694,68 @@ export function createLeasingRouter({
         horizonMonths: req.query.horizonMonths ? Number(req.query.horizonMonths) : 12,
       })
     );
+  });
+
+  // --- ERP.Leasing Phase 6 Operational Tooling & Book-to-Tax Workpapers (§6.1–§6.2) ---
+  router.get('/api/v1/reconciliations/gl-and-tax', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(
+      computeGlAndTaxWorkpaper(ctx.leasingDb, ctx.enterprise, {
+        fromDate: req.query.fromDate || undefined,
+        toDate: req.query.toDate || req.query.asOfDate || undefined,
+        taxRate: req.query.taxRate ? Number(req.query.taxRate) : 0.30,
+        entityId: req.query.entityId || null,
+        ledgerId: req.query.ledgerId || null,
+      })
+    );
+  });
+
+  router.post('/api/v1/period-end/run-batch', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const body = req.body ?? {};
+    const result = runLeasePeriodEndBatch(
+      ctx.leasingDb,
+      ctx.enterprise,
+      {
+        periodDate: body.periodDate,
+        dryRun: body.dryRun !== false,
+        includeReclassification: body.includeReclassification !== false,
+        entityId: body.entityId || null,
+        ledgerId: body.ledgerId || null,
+      },
+      actorCtx(req)
+    );
+    res.status(result.dryRun ? 200 : 201).json(result);
+  });
+
+  router.post('/api/v1/tools/exemption-check', (req, res) => {
+    res.json(evaluateLeaseExemptionWizard(req.body ?? {}));
+  });
+
+  router.post('/api/v1/tools/verify-invoice', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(verifyLessorInvoice(ctx.leasingDb, req.body ?? {}));
+  });
+
+  router.post('/api/v1/tools/bulk-import', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const rows = Array.isArray(req.body) ? req.body : req.body?.contracts || [];
+    res.status(201).json(bulkImportLeaseContracts(ctx.service, rows));
+  });
+
+  router.get('/api/v1/contracts/:id/documents', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json({ documents: listLeaseDocuments(ctx.leasingDb, req.params.id) });
+  });
+
+  router.post('/api/v1/contracts/:id/documents', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const { userId: uploadedBy } = resolveActorAndBook(req, ctx);
+    const doc = attachLeaseDocument(ctx.leasingDb, req.params.id, {
+      ...(req.body ?? {}),
+      uploadedBy,
+    });
+    res.status(201).json({ document: doc });
   });
 
   // Standardized Tier 3 Subledger Control Account Reconciliation Endpoint (v1.1.0)
