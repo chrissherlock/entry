@@ -1355,7 +1355,7 @@
               </div>
             </div>
 
-            <form id="posting-rule-form" class="form-grid" style="margin-bottom: 18px;">
+            <form id="posting-rule-form" class="form-grid" autocomplete="off" style="margin-bottom: 18px;">
               <div class="form-row">
                 <div class="field">
                   <label for="pr-module-key">Source Module</label>
@@ -1375,7 +1375,7 @@
                 </div>
                 <div class="field field-grow">
                   <label for="pr-event-type">Event Type (e.g. <code>loan.interest_accrued</code>, <code>lease.commenced</code>)</label>
-                  <input id="pr-event-type" type="text" required placeholder="e.g. loan.interest_accrued" />
+                  <input id="pr-event-type" type="text" required autocomplete="off" data-1p-ignore data-lpignore="true" placeholder="e.g. loan.interest_accrued" />
                 </div>
                 <div class="field">
                   <label for="pr-role-scope">Role Scope</label>
