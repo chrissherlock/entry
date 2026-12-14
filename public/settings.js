@@ -555,7 +555,14 @@ function updateMyRegionalPreview() {
 
 function closeEditForm() {
   els.editUserForm.reset();
-  els.editUserCard.classList.add('hidden');
+  if (activeBladeUserId) {
+    const target = users.find((u) => u.id === activeBladeUserId);
+    if (target) {
+      openUserDetailBlade(target, 'overview');
+      return;
+    }
+  }
+  showUsersBlade('directory');
 }
 
 const ROLE_CATEGORY_ORDER = [
@@ -771,19 +778,40 @@ function renderUserSystemsCell(u) {
 function renderUsersTable() {
   if (!hasPerm('users.manage')) return;
   const selfId = currentUser?.id;
-  els.usersTbody.innerHTML = users
+  const searchQuery = String(document.getElementById('users-search-input')?.value || '').trim().toLowerCase();
+  const statusFilter = String(document.getElementById('users-status-filter')?.value || 'all');
+
+  const filtered = users.filter((u) => {
+    if (statusFilter === 'active' && u.isDisabled) return false;
+    if (statusFilter === 'disabled' && !u.isDisabled) return false;
+    if (searchQuery) {
+      const hay = `${u.displayName || ''} ${u.formattedName || ''} ${u.username || ''} ${u.email || ''}`.toLowerCase();
+      if (!hay.includes(searchQuery)) return false;
+    }
+    return true;
+  });
+
+  const countBadge = document.getElementById('users-count-badge');
+  if (countBadge) {
+    countBadge.textContent = `${filtered.length} ${filtered.length === 1 ? 'user' : 'users'}`;
+  }
+
+  if (!filtered.length) {
+    els.usersTbody.innerHTML = '<tr><td colspan="7" class="empty-state">No users match your search or filter.</td></tr>';
+    return;
+  }
+
+  els.usersTbody.innerHTML = filtered
     .map((u) => {
       const isSelf = u.id === selfId;
-      const selfTag = isSelf ? '<span class="badge badge-system">You</span>' : '';
+      const selfTag = isSelf ? ' <span class="badge badge-system">You</span>' : '';
       const opRoleKey = u.operationalRole || u.role;
       const roleLabel = u.operationalRoleName || u.roleName || opRoleKey;
       const adminLabel = u.adminRoleName || u.adminRole;
       let roleBadge;
       if (u.adminRole && u.adminRole === opRoleKey) {
-        // Admin-Duty-only account (no separate operational role yet) — show a single clear badge
         roleBadge = `<span class="badge badge-equity" title="Admin Duty role">Admin: ${escapeHtml(adminLabel)}</span>`;
       } else if (u.adminRole) {
-        // Dual-Duty account: distinct Operational + Admin roles
         roleBadge =
           `<span class="badge badge-${roleBadgeClass(opRoleKey)}" title="Operational Duty role">Operator: ${escapeHtml(roleLabel)}</span> ` +
           `<span class="badge badge-equity" title="Separate Admin Duty role">Admin: ${escapeHtml(adminLabel)}</span>`;
@@ -804,7 +832,7 @@ function renderUsersTable() {
         : `<button type="button" class="btn-danger-sm" data-toggle-user="${u.id}" data-next-disabled="true" ${isSelf ? 'disabled title="You cannot disable your own account"' : ''}>Disable</button>`;
 
       return `
-        <tr class="${u.isDisabled ? 'row-disabled' : ''}">
+        <tr class="${u.isDisabled ? 'row-disabled' : ''}" data-user-row="${u.id}" style="cursor:pointer;">
           <td>
             <div class="user-cell-name">${escapeHtml(u.displayName)}${selfTag}</div>
             <div class="user-cell-username">${escapeHtml(u.username)}${u.email ? ` · ${escapeHtml(u.email)}` : ''}</div>
@@ -820,7 +848,7 @@ function renderUsersTable() {
             <div class="row-actions">
               <button type="button" class="btn btn-ghost btn-sm" data-view-user="${u.id}">View</button>
               <button type="button" class="btn btn-ghost btn-sm" data-edit-user="${u.id}">Edit</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-erp-grants="${u.id}" title="Configure ERP Admin &amp; per-module Operational/Admin grants">Module Grants&hellip;</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-erp-grants="${u.id}" title="Configure ERP Admin &amp; per-module Operational/Admin grants">Roles &amp; SoD</button>
               ${toggleBtn}
             </div>
           </td>
@@ -1899,10 +1927,31 @@ els.createUserForm.addEventListener('submit', async (e) => {
     }
     renderUsersTable();
     renderAuditTrail();
+    const chosenTplKey = String(document.getElementById('new-user-job-template')?.value || '').trim();
+    if (chosenTplKey && data.user?.id) {
+      try {
+        const cat = await ensureErpRbacCatalog();
+        const tpl = (cat.jobRoleTemplates || []).find((t) => t.key === chosenTplKey);
+        if (tpl?.modules) {
+          await api(`/api/v1/erp/users/${data.user.id}/grants`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isErpAdmin: Boolean(payload.adminRole), modules: tpl.modules }),
+          });
+        }
+      } catch {
+        // user can fine-tune in the Per-Module Roles tab
+      }
+    }
     showFeedback(
       `Created user "${data.user.formattedName}" (${data.user.roleName || data.user.role}, ${data.user.timezone}).`,
       'ok'
     );
+    const createdUser = users.find((u) => u.id === data.user?.id) || data.user;
+    if (createdUser) {
+      openUserDetailBlade(createdUser, 'roles');
+    } else {
+      showUsersBlade('directory');
+    }
   } catch (err) {
     showFeedback(err.message, 'err');
   }
@@ -1979,20 +2028,228 @@ function openViewUserCard(target) {
     </div>
   `;
   els.editUserCard?.classList.add('hidden');
+  document.getElementById('user-blade-roles-card')?.classList.add('hidden');
   card.classList.remove('hidden');
-  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  renderUserOverviewModulesSummary(target);
 }
 
+/* ---------------- Azure-Style Users Directory & Blade Navigation ---------------- */
+
+let activeBladeUserId = null;
+let activeBladeTab = 'overview';
+
+function showUsersBlade(viewName) {
+  const dirView = document.getElementById('users-directory-view');
+  const createView = document.getElementById('users-create-view');
+  const detailView = document.getElementById('users-detail-view');
+  dirView?.classList.toggle('hidden', viewName !== 'directory');
+  createView?.classList.toggle('hidden', viewName !== 'create');
+  detailView?.classList.toggle('hidden', viewName !== 'detail');
+  if (viewName === 'directory') {
+    activeBladeUserId = null;
+    viewedUserId = null;
+    els.editUserCard?.classList.add('hidden');
+    document.getElementById('view-user-card')?.classList.add('hidden');
+    document.getElementById('user-blade-roles-card')?.classList.add('hidden');
+  }
+}
+
+async function populateCreateUserJobTemplates() {
+  const sel = document.getElementById('new-user-job-template');
+  if (!sel || sel.options.length > 1) return;
+  const cat = await ensureErpRbacCatalog();
+  if (Array.isArray(cat.jobRoleTemplates)) {
+    sel.innerHTML =
+      '<option value="">Custom / Manual (use baseline Entry.Books role below)</option>' +
+      cat.jobRoleTemplates
+        .map((t) => `<option value="${escapeHtml(t.key)}">${escapeHtml(t.label)}</option>`)
+        .join('');
+  }
+}
+
+async function renderUserOverviewModulesSummary(target) {
+  const box = document.getElementById('view-user-modules-summary');
+  if (!box || !target?.id) return;
+  box.innerHTML = '<div class="muted" style="font-size:12px;">Loading per-module ERP grants…</div>';
+  try {
+    const data = await api(`/api/v1/erp/users/${target.id}/grants`);
+    const mods = data.grants?.modules || {};
+    const activeMods = Object.entries(mods).filter(([, m]) => m.operationalRole !== 'none' || m.isModuleAdmin);
+    const pills = activeMods.length
+      ? activeMods
+          .map(
+            ([k, m]) =>
+              `<span class="badge badge-asset" style="margin:2px;">${escapeHtml(k)}: ${escapeHtml(m.operationalRole)}${m.domainRole ? ` (${escapeHtml(m.domainRole)})` : ''}${m.isModuleAdmin ? ' + Admin' : ''}</span>`
+          )
+          .join(' ')
+      : '<span class="muted">No active ERP module grants.</span>';
+    const sod = data.sodEvaluation;
+    const sodText =
+      sod && sod.conflicts?.length
+        ? `<span class="badge ${sod.summary?.critical ? 'badge-expense' : sod.summary?.unwaivedHigh ? 'badge-liability' : 'badge-asset'}">${sod.conflicts.length} SoD notice(s)</span>`
+        : '<span class="badge badge-income">Zero SoD Conflicts</span>';
+    box.innerHTML = `<div class="system-access-box" style="padding:12px;border-radius:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+        <strong style="font-size:13px;">Assigned Per-Module ERP Roles</strong>
+        ${sodText}
+      </div>
+      <div>${pills}</div>
+    </div>`;
+  } catch {
+    box.innerHTML = '';
+  }
+}
+
+function updateUserBladeHeader(target) {
+  const isSelf = target.id === currentUser?.id;
+  const bcName = document.getElementById('user-blade-breadcrumb-name');
+  const selfBadge = document.getElementById('user-blade-self-badge');
+  const statusBadge = document.getElementById('user-blade-status-badge');
+  const toggleBtn = document.getElementById('user-blade-toggle-status-btn');
+  if (bcName) bcName.textContent = `${target.formattedName || target.displayName} (@${target.username})`;
+  selfBadge?.classList.toggle('hidden', !isSelf);
+  if (statusBadge) {
+    statusBadge.textContent = target.isDisabled ? 'Disabled' : 'Active';
+    statusBadge.className = target.isDisabled ? 'badge badge-expense' : 'badge badge-income';
+  }
+  if (toggleBtn) {
+    toggleBtn.textContent = target.isDisabled ? 'Enable User' : 'Disable User';
+    toggleBtn.disabled = isSelf && !target.isDisabled;
+    toggleBtn.dataset.userId = String(target.id);
+    toggleBtn.dataset.nextDisabled = target.isDisabled ? 'false' : 'true';
+  }
+}
+
+function setActiveUserBladeTab(tabName) {
+  activeBladeTab = tabName;
+  document.querySelectorAll('button[data-user-blade-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-user-blade-tab') === tabName;
+    btn.className = active ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm';
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.getElementById('view-user-card')?.classList.toggle('hidden', tabName !== 'overview');
+  els.editUserCard?.classList.toggle('hidden', tabName !== 'edit');
+  document.getElementById('user-blade-roles-card')?.classList.toggle('hidden', tabName !== 'roles');
+}
+
+function populateEditUserFormForTarget(target) {
+  els.editUserTitle.textContent = `Edit ${target.formattedName || target.displayName}`;
+  els.editUserId.value = String(target.id);
+  els.editUserUsername.value = target.username;
+  if (els.editUserEmail) els.editUserEmail.value = target.email || '';
+  els.editUserTitleInput.value = target.title || '';
+  els.editUserGiven.value = target.givenName || '';
+  els.editUserMiddle.value = target.middleNames || '';
+  els.editUserFamily.value = target.familyName || '';
+  els.editUserSuffix.value = target.suffix || '';
+  els.editUserOrder.value = target.nameOrder || 'given_first';
+  els.editUserMononym.checked = Boolean(target.isMononym);
+  toggleMononymFields(
+    Boolean(target.isMononym),
+    els.editUserGivenLabel,
+    els.editUserMiddleWrap,
+    els.editUserFamilyWrap,
+    els.editUserOrderWrap
+  );
+  els.editUserRole.value = target.operationalRole || target.role;
+  if (els.editUserAdminRole) els.editUserAdminRole.value = target.adminRole || '';
+  els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
+  if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
+  syncEditPasswordButtons(target);
+  const opDutyHint = document.getElementById('edit-user-op-duty-hint');
+  if (opDutyHint) {
+    if (target.hasOperationalDuty === false) {
+      opDutyHint.textContent =
+        'This account currently has Admin Duty only. To enable Operational sign-in, select an Operational Role (e.g. Business Owner or Accountant) and click "Set Operational Password…".';
+      opDutyHint.classList.remove('hidden');
+    } else {
+      opDutyHint.classList.add('hidden');
+    }
+  }
+  if (els.editUserSystemMode) {
+    els.editUserSystemMode.value = target.role === 'admin' || target.allSystemsAccess ? 'all' : 'selected';
+  }
+  renderSystemAccessCheckboxes(els.editUserSystemsList, target.allowedLedgerIds || []);
+  syncSystemAccessControl(els.editUserRole, els.editUserSystemMode, els.editUserSystemAdminNote, els.editUserSystemsList);
+  if (els.editUserAppMode) {
+    els.editUserAppMode.value = target.role === 'admin' || target.allAppsAccess !== false ? 'all' : 'selected';
+  }
+  renderAppAccessCheckboxes(els.editUserAppsList, target.allowedAppKeys || []);
+  syncSystemAccessControl(els.editUserRole, els.editUserAppMode, els.editUserAppAdminNote, els.editUserAppsList);
+}
+
+async function openUserDetailBlade(target, initialTab = 'overview') {
+  if (!target) return;
+  activeBladeUserId = target.id;
+  hideFeedback();
+  updateUserBladeHeader(target);
+  showUsersBlade('detail');
+  if (initialTab === 'overview') {
+    openViewUserCard(target);
+    setActiveUserBladeTab('overview');
+  } else if (initialTab === 'edit') {
+    populateEditUserFormForTarget(target);
+    setActiveUserBladeTab('edit');
+    els.editUserGiven?.focus();
+  } else if (initialTab === 'roles') {
+    setActiveUserBladeTab('roles');
+    await loadUserBladeRolesTab(target);
+  }
+}
+
+document.getElementById('users-new-btn')?.addEventListener('click', async () => {
+  hideFeedback();
+  await populateCreateUserJobTemplates();
+  showUsersBlade('create');
+  document.getElementById('new-user-given')?.focus();
+});
+document.getElementById('users-create-back-btn')?.addEventListener('click', () => showUsersBlade('directory'));
+document.getElementById('users-detail-back-btn')?.addEventListener('click', () => showUsersBlade('directory'));
+document.getElementById('users-search-input')?.addEventListener('input', renderUsersTable);
+document.getElementById('users-status-filter')?.addEventListener('change', renderUsersTable);
+
+document.querySelectorAll('button[data-user-blade-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tab = btn.getAttribute('data-user-blade-tab');
+    const target = users.find((u) => u.id === activeBladeUserId);
+    if (target) openUserDetailBlade(target, tab);
+  });
+});
+
+document.getElementById('view-user-roles-btn')?.addEventListener('click', () => {
+  const target = users.find((u) => u.id === activeBladeUserId);
+  if (target) openUserDetailBlade(target, 'roles');
+});
+
+document.getElementById('user-blade-toggle-status-btn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const id = Number(btn.dataset.userId || 0);
+  const nextDisabled = btn.dataset.nextDisabled === 'true';
+  if (!id) return;
+  try {
+    const data = await api(`/api/v1/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isDisabled: nextDisabled }),
+    });
+    users = data.users;
+    if (data.auditLogs) auditLogs = data.auditLogs;
+    renderUsersTable();
+    renderAuditTrail();
+    const updated = users.find((u) => u.id === id);
+    if (updated) updateUserBladeHeader(updated);
+    showFeedback(nextDisabled ? `Disabled "${data.user.displayName}".` : `Re-enabled "${data.user.displayName}".`, 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
 document.getElementById('close-view-user')?.addEventListener('click', () => {
-  viewedUserId = null;
-  document.getElementById('view-user-card')?.classList.add('hidden');
+  showUsersBlade('directory');
 });
 
 document.getElementById('view-user-edit-btn')?.addEventListener('click', () => {
-  if (!viewedUserId) return;
-  document.getElementById('view-user-card')?.classList.add('hidden');
-  const btn = els.usersTbody?.querySelector(`button[data-edit-user="${viewedUserId}"]`);
-  if (btn) btn.click();
+  const target = users.find((u) => u.id === (activeBladeUserId || viewedUserId));
+  if (target) openUserDetailBlade(target, 'edit');
 });
 
 els.usersTbody.addEventListener('click', async (e) => {
@@ -2000,7 +2257,7 @@ els.usersTbody.addEventListener('click', async (e) => {
   if (viewBtn) {
     const id = Number(viewBtn.dataset.viewUser);
     const target = users.find((u) => u.id === id);
-    if (target) openViewUserCard(target);
+    if (target) openUserDetailBlade(target, 'overview');
     return;
   }
 
@@ -2008,77 +2265,15 @@ els.usersTbody.addEventListener('click', async (e) => {
   if (grantsBtn) {
     const id = Number(grantsBtn.dataset.erpGrants);
     const target = users.find((u) => u.id === id);
-    if (target) openErpGrantsDialog(target);
+    if (target) openUserDetailBlade(target, 'roles');
     return;
   }
 
   const editBtn = e.target.closest('button[data-edit-user]');
   if (editBtn) {
-    document.getElementById('view-user-card')?.classList.add('hidden');
     const id = Number(editBtn.dataset.editUser);
     const target = users.find((u) => u.id === id);
-    if (!target) return;
-    hideFeedback();
-    els.editUserTitle.textContent = `Edit ${target.formattedName || target.displayName}`;
-    els.editUserId.value = String(target.id);
-    els.editUserUsername.value = target.username;
-    if (els.editUserEmail) els.editUserEmail.value = target.email || '';
-    els.editUserTitleInput.value = target.title || '';
-    els.editUserGiven.value = target.givenName || '';
-    els.editUserMiddle.value = target.middleNames || '';
-    els.editUserFamily.value = target.familyName || '';
-    els.editUserSuffix.value = target.suffix || '';
-    els.editUserOrder.value = target.nameOrder || 'given_first';
-    els.editUserMononym.checked = Boolean(target.isMononym);
-    toggleMononymFields(
-      Boolean(target.isMononym),
-      els.editUserGivenLabel,
-      els.editUserMiddleWrap,
-      els.editUserFamilyWrap,
-      els.editUserOrderWrap
-    );
-    els.editUserRole.value = target.operationalRole || target.role;
-    if (els.editUserAdminRole) els.editUserAdminRole.value = target.adminRole || '';
-    els.editUserTimezone.innerHTML = buildTimezoneOptionsHtml(target.timezone || 'UTC');
-    if (els.editUserTheme) els.editUserTheme.value = target.theme || 'light';
-
-    syncEditPasswordButtons(target);
-
-    const opDutyHint = document.getElementById('edit-user-op-duty-hint');
-    if (opDutyHint) {
-      if (target.hasOperationalDuty === false) {
-        opDutyHint.textContent =
-          'This account currently has Admin Duty only. To enable Operational sign-in, select an Operational Role (e.g. Business Owner or Accountant) and click "Set Operational Password…".';
-        opDutyHint.classList.remove('hidden');
-      } else {
-        opDutyHint.classList.add('hidden');
-      }
-    }
-    if (els.editUserSystemMode) {
-      els.editUserSystemMode.value =
-        target.role === 'admin' || target.allSystemsAccess ? 'all' : 'selected';
-    }
-    renderSystemAccessCheckboxes(els.editUserSystemsList, target.allowedLedgerIds || []);
-    syncSystemAccessControl(
-      els.editUserRole,
-      els.editUserSystemMode,
-      els.editUserSystemAdminNote,
-      els.editUserSystemsList
-    );
-    if (els.editUserAppMode) {
-      els.editUserAppMode.value =
-        target.role === 'admin' || target.allAppsAccess !== false ? 'all' : 'selected';
-    }
-    renderAppAccessCheckboxes(els.editUserAppsList, target.allowedAppKeys || []);
-    syncSystemAccessControl(
-      els.editUserRole,
-      els.editUserAppMode,
-      els.editUserAppAdminNote,
-      els.editUserAppsList
-    );
-    els.editUserCard.classList.remove('hidden');
-    els.editUserCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    els.editUserGiven.focus();
+    if (target) openUserDetailBlade(target, 'edit');
     return;
   }
 
@@ -2105,6 +2300,14 @@ els.usersTbody.addEventListener('click', async (e) => {
     } catch (err) {
       showFeedback(err.message, 'err');
     }
+    return;
+  }
+
+  const row = e.target.closest('tr[data-user-row]');
+  if (row) {
+    const id = Number(row.dataset.userRow);
+    const target = users.find((u) => u.id === id);
+    if (target) openUserDetailBlade(target, 'overview');
   }
 });
 
@@ -3090,7 +3293,251 @@ document.getElementById('erp-grants-apply-template-btn')?.addEventListener('clic
 document.getElementById('edit-user-open-erp-grants-btn')?.addEventListener('click', () => {
   const userId = Number(document.getElementById('edit-user-id')?.value || 0);
   const target = users.find((u) => Number(u.id) === userId);
-  if (target) openErpGrantsDialog(target);
+  if (target) openUserDetailBlade(target, 'roles');
+});
+
+/* ---------------- Full-Width User Blade: Per-Module Roles & SoD Tab ---------------- */
+
+function readBladeRolesMatrix() {
+  const card = document.getElementById('user-blade-roles-card');
+  const isErpAdmin = Boolean(document.getElementById('blade-roles-is-erp-admin')?.checked);
+  const modules = {};
+  for (const m of ERP_GRANTS_MODULES) {
+    const opSel = card?.querySelector(`select[data-blade-op-role="${m.key}"]`);
+    const domSel = card?.querySelector(`select[data-blade-domain-role="${m.key}"]`);
+    const admChk = card?.querySelector(`input[data-blade-mod-admin="${m.key}"]`);
+    modules[m.key] = {
+      operationalRole: opSel?.value || 'none',
+      domainRole: domSel?.value || '',
+      isModuleAdmin: Boolean(admChk?.checked),
+    };
+  }
+  return { isErpAdmin, modules };
+}
+
+function renderBladeSodPanel(sodEvaluation) {
+  const badge = document.getElementById('blade-roles-sod-badge');
+  const list = document.getElementById('blade-roles-sod-list');
+  const saveBtn = document.getElementById('blade-roles-save-btn');
+  if (!badge || !list) return;
+
+  if (!sodEvaluation || !Array.isArray(sodEvaluation.conflicts) || sodEvaluation.conflicts.length === 0) {
+    badge.textContent = 'No Conflicts';
+    badge.className = 'badge badge-income';
+    list.innerHTML = '<span class="muted">Zero cross-module or intra-module Segregation of Duties conflicts detected.</span>';
+    if (saveBtn) saveBtn.disabled = false;
+    return;
+  }
+
+  const { critical = 0, unwaivedHigh = 0, medium = 0 } = sodEvaluation.summary || {};
+  if (sodEvaluation.governanceMode === 'SINGLE_OWNER') {
+    badge.textContent = `${sodEvaluation.conflicts.length} Informational (Personal / Single-Owner)`;
+    badge.className = 'badge badge-asset';
+  } else if (critical > 0) {
+    badge.textContent = `${critical} CRITICAL (Blocked)`;
+    badge.className = 'badge badge-expense';
+  } else if (unwaivedHigh > 0) {
+    badge.textContent = `${unwaivedHigh} HIGH (Waiver Required)`;
+    badge.className = 'badge badge-liability';
+  } else if (medium > 0) {
+    badge.textContent = `${medium} Warning(s)`;
+    badge.className = 'badge badge-asset';
+  } else {
+    badge.textContent = 'Waived / Clear';
+    badge.className = 'badge badge-income';
+  }
+
+  if (saveBtn) saveBtn.disabled = critical > 0 && sodEvaluation.governanceMode !== 'SINGLE_OWNER';
+
+  const singleOwnerHint =
+    critical > 0 && sodEvaluation.governanceMode !== 'SINGLE_OWNER'
+      ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:6px;background:var(--surface-2, #eef2ff);font-size:12px;">
+          <strong>Personal / Single-Owner system?</strong> This system is currently in <code>DUAL_DUTY_MAKER_CHECKER</code> (Business) mode. Switch <strong>Governance &amp; SoD Mode</strong> to <code>Single Owner (Personal)</code> under <strong>System Settings</strong> to make SoD checks informational.
+        </div>`
+      : '';
+
+  const defaultExpiry = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  list.innerHTML =
+    singleOwnerHint +
+    sodEvaluation.conflicts
+      .map((c) => {
+        const sevCls =
+          c.severity === 'CRITICAL'
+            ? 'badge-expense'
+            : c.severity === 'HIGH'
+              ? c.status === 'WAIVED'
+                ? 'badge-income'
+                : 'badge-liability'
+              : 'badge-asset';
+        const waiverBlock =
+          c.status === 'WAIVER_REQUIRED'
+            ? `<div style="margin-top:8px;padding:8px;border:1px dashed var(--border);border-radius:6px;display:grid;grid-template-columns:1fr 160px;gap:8px;">
+                <div>
+                  <label style="font-size:11px;font-weight:600;display:block;margin-bottom:3px;">Risk Acceptance Waiver — Mitigating Control (min 15 chars)</label>
+                  <input type="text" data-blade-waiver-control="${escapeHtml(c.ruleCode)}" placeholder="e.g. Director reviews signed monthly bank statements and AP batch runs." style="width:100%;font-size:12px;" />
+                </div>
+                <div>
+                  <label style="font-size:11px;font-weight:600;display:block;margin-bottom:3px;">Waiver Expiry Date</label>
+                  <input type="date" data-blade-waiver-expiry="${escapeHtml(c.ruleCode)}" value="${defaultExpiry}" style="width:100%;font-size:12px;" />
+                </div>
+              </div>`
+            : c.status === 'WAIVED' && c.waiver
+              ? `<div class="muted" style="margin-top:4px;">Waived until ${escapeHtml(String(c.waiver.expiresAt).slice(0, 10))} — ${escapeHtml(c.waiver.mitigatingControl)}</div>`
+              : '';
+        return `<div style="padding:8px 0;border-bottom:1px solid var(--border);">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="badge ${sevCls}">${escapeHtml(c.severity)}</span>
+            <strong>${escapeHtml(c.ruleCode)}: ${escapeHtml(c.title)}</strong>
+            <span class="muted">[${escapeHtml((c.involvedModules || []).join(' + '))}]</span>
+          </div>
+          <div class="muted" style="margin-top:3px;">${escapeHtml(c.detail)}</div>
+          ${waiverBlock}
+        </div>`;
+      })
+      .join('');
+}
+
+async function refreshBladeLiveSodPreview() {
+  const userId = Number(document.getElementById('blade-roles-user-id')?.value || 0);
+  if (!userId) return;
+  const { isErpAdmin, modules } = readBladeRolesMatrix();
+  try {
+    const res = await api(`/api/v1/erp/users/${userId}/grants/preview-sod`, {
+      method: 'POST',
+      body: JSON.stringify({ isErpAdmin, modules }),
+    });
+    renderBladeSodPanel(res.sodEvaluation);
+  } catch {
+    // ignore preview errors
+  }
+}
+
+async function loadUserBladeRolesTab(targetUser) {
+  const card = document.getElementById('user-blade-roles-card');
+  const idInput = document.getElementById('blade-roles-user-id');
+  const erpAdminChk = document.getElementById('blade-roles-is-erp-admin');
+  const tplSelect = document.getElementById('blade-roles-template-select');
+  const tbody = document.getElementById('blade-roles-modules-tbody');
+  const fb = document.getElementById('blade-roles-feedback');
+  if (!card || !tbody || !targetUser) return;
+
+  idInput.value = String(targetUser.id);
+  if (fb) {
+    fb.className = 'hidden';
+    fb.textContent = '';
+  }
+
+  const catalog = await ensureErpRbacCatalog();
+  if (tplSelect && Array.isArray(catalog.jobRoleTemplates)) {
+    tplSelect.innerHTML =
+      '<option value="">Select a Job Role Template…</option>' +
+      catalog.jobRoleTemplates
+        .map((t) => `<option value="${escapeHtml(t.key)}">${escapeHtml(t.label)}</option>`)
+        .join('');
+  }
+
+  let grants = targetUser.erpGrants || null;
+  let sodEvaluation = null;
+  try {
+    const data = await api(`/api/v1/erp/users/${targetUser.id}/grants`);
+    grants = data.grants || grants;
+    sodEvaluation = data.sodEvaluation || null;
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'feedback err';
+    }
+  }
+
+  erpAdminChk.checked = Boolean(grants?.isErpAdmin);
+  const roleOptions = ['none', 'viewer', 'operator', 'approver', 'owner'];
+  const roleLabels = { none: 'No Access', viewer: 'Viewer (Read-Only)', operator: 'Operator', approver: 'Approver', owner: 'Owner' };
+
+  tbody.innerHTML = ERP_GRANTS_MODULES.map((m) => {
+    const g = grants?.modules?.[m.key] || { operationalRole: 'none', domainRole: '', isModuleAdmin: false };
+    const opts = roleOptions
+      .map((r) => `<option value="${r}" ${g.operationalRole === r ? 'selected' : ''}>${roleLabels[r]}</option>`)
+      .join('');
+    const domainRoles = catalog.moduleRoleCatalog?.[m.key]?.domainRoles || [{ key: '', label: 'Standard Tier' }];
+    const domOpts = domainRoles
+      .map((dr) => `<option value="${escapeHtml(dr.key)}" ${g.domainRole === dr.key ? 'selected' : ''}>${escapeHtml(dr.label)}</option>`)
+      .join('');
+    const hasSpecialist = domainRoles.length > 1;
+    return `<tr>
+      <td><strong>${escapeHtml(m.label)}</strong></td>
+      <td><select data-blade-op-role="${m.key}" style="width:100%;">${opts}</select></td>
+      <td><select data-blade-domain-role="${m.key}" style="width:100%;" ${!hasSpecialist ? 'disabled' : ''}>${domOpts}</select></td>
+      <td style="text-align:center;">
+        <input type="checkbox" data-blade-mod-admin="${m.key}" ${g.isModuleAdmin ? 'checked' : ''} aria-label="Module Admin for ${escapeHtml(m.label)}" />
+      </td>
+    </tr>`;
+  }).join('');
+
+  tbody.querySelectorAll('select, input[type="checkbox"]').forEach((el) => {
+    el.addEventListener('change', () => refreshBladeLiveSodPreview());
+  });
+  renderBladeSodPanel(sodEvaluation);
+}
+
+document.getElementById('blade-roles-is-erp-admin')?.addEventListener('change', () => refreshBladeLiveSodPreview());
+
+document.getElementById('blade-roles-apply-template-btn')?.addEventListener('click', () => {
+  const card = document.getElementById('user-blade-roles-card');
+  const key = document.getElementById('blade-roles-template-select')?.value;
+  if (!card || !key || !erpRbacCatalog?.jobRoleTemplates) return;
+  const tpl = erpRbacCatalog.jobRoleTemplates.find((t) => t.key === key);
+  if (!tpl) return;
+  for (const m of ERP_GRANTS_MODULES) {
+    const spec = tpl.modules?.[m.key] || { operationalRole: 'none', domainRole: '' };
+    const opSel = card.querySelector(`select[data-blade-op-role="${m.key}"]`);
+    const domSel = card.querySelector(`select[data-blade-domain-role="${m.key}"]`);
+    if (opSel) opSel.value = spec.operationalRole || 'none';
+    if (domSel) domSel.value = spec.domainRole || '';
+  }
+  refreshBladeLiveSodPreview();
+});
+
+document.getElementById('user-blade-roles-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const card = document.getElementById('user-blade-roles-card');
+  const userId = Number(document.getElementById('blade-roles-user-id')?.value || 0);
+  const fb = document.getElementById('blade-roles-feedback');
+  if (!userId || !card) return;
+
+  const { isErpAdmin, modules } = readBladeRolesMatrix();
+  const waivers = [];
+  card.querySelectorAll('input[data-blade-waiver-control]').forEach((inp) => {
+    const ruleCode = inp.getAttribute('data-blade-waiver-control');
+    const mitigatingControl = inp.value.trim();
+    const expInp = card.querySelector(`input[data-blade-waiver-expiry="${ruleCode}"]`);
+    const expDate = expInp?.value ? `${expInp.value}T23:59:59Z` : '';
+    if (mitigatingControl) {
+      waivers.push({ ruleCode, mitigatingControl, expiresAt: expDate });
+    }
+  });
+
+  try {
+    const res = await api(`/api/v1/erp/users/${userId}/grants`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isErpAdmin, modules, waivers }),
+    });
+    if (fb) {
+      fb.textContent = 'Saved Per-Module Roles & SoD Grants.';
+      fb.className = 'feedback ok';
+    }
+    if (res.sodEvaluation) renderBladeSodPanel(res.sodEvaluation);
+    const refreshed = await api('/api/v1/users');
+    if (Array.isArray(refreshed.users)) {
+      users = refreshed.users;
+      renderUsersTable();
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err.message;
+      fb.className = 'feedback err';
+    }
+    if (err.sodEvaluation) renderBladeSodPanel(err.sodEvaluation);
+  }
 });
 
 document.getElementById('erp-grants-close-btn')?.addEventListener('click', () => {

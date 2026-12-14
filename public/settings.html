@@ -547,20 +547,77 @@
 
         </section>
 
-        <!-- TAB 2: User Management (Admins Only) -->
+        <!-- TAB 2: User Management (Admins Only — Azure-style Directory + Blades) -->
         <section id="panel-users" class="panel hidden" role="tabpanel">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2>Create User</h2>
-                <p class="muted">
-                  Add a new account. New users inherit System Settings by default unless a specific
-                  timezone is chosen.
-                </p>
+          <!-- VIEW 1: All Users Directory (Default) -->
+          <div id="users-directory-view">
+            <div class="card">
+              <div class="card-header" style="align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <h2>Users Directory</h2>
+                  <p class="muted">
+                    Select any user to view their profile, edit credentials, or configure per-module ERP roles &amp; SoD conflicts.
+                  </p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="users-new-btn">
+                  + New User
+                </button>
+              </div>
+
+              <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+                <input
+                  type="search"
+                  id="users-search-input"
+                  placeholder="Search by name, username, or email…"
+                  aria-label="Search users"
+                  style="flex:1;min-width:220px;"
+                />
+                <select id="users-status-filter" aria-label="Filter by status" style="min-width:150px;">
+                  <option value="all">All Statuses</option>
+                  <option value="active">Active Only</option>
+                  <option value="disabled">Disabled Only</option>
+                </select>
+                <span id="users-count-badge" class="badge badge-asset">0 users</span>
+              </div>
+
+              <div class="table-wrap">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Role &amp; Duties</th>
+                      <th>Systems</th>
+                      <th>Timezone</th>
+                      <th>Status</th>
+                      <th>Created</th>
+                      <th class="num">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="users-tbody"></tbody>
+                </table>
               </div>
             </div>
+          </div>
 
-            <form id="create-user-form" novalidate>
+          <!-- VIEW 2: Create New User Blade -->
+          <div id="users-create-view" class="hidden">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="users-create-back-btn">
+                &larr; Back to All Users
+              </button>
+              <span class="muted" style="font-size:13px;">Users / <strong>New User</strong></span>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Create New User</h2>
+                  <p class="muted">
+                    Add a new account. Choose a Job Role Template to pre-configure clean, SoD-compliant per-module roles, then fine-tune on the next screen.
+                  </p>
+                </div>
+              </div>
+
+              <form id="create-user-form" novalidate>
               <div class="system-access-box" style="margin-bottom: 14px;">
                 <div style="font-weight: 600; font-size: 14px; margin-bottom: 10px;">
                   Personal Details
@@ -684,6 +741,14 @@
                     />
                   </div>
                 </div>
+                <div class="wizard-grid" style="margin-bottom: 10px;">
+                  <div class="field field-span-2">
+                    <label for="new-user-job-template">Job Role Template (Recommended — sets clean per-module ERP grants)</label>
+                    <select id="new-user-job-template" name="jobRoleTemplate">
+                      <option value="">Custom / Manual (use baseline Entry.Books role below)</option>
+                    </select>
+                  </div>
+                </div>
                 <div class="wizard-grid" style="margin-bottom: 12px;">
                   <div class="field">
                     <label for="new-user-role">Operational Role</label>
@@ -756,24 +821,57 @@
                 </div>
                 <div id="new-user-apps-list" class="system-access-grid hidden"></div>
               </div>
-            </form>
+              </form>
+            </div>
           </div>
 
-          <div id="view-user-card" class="card hidden" style="margin-bottom: 18px;">
-            <div class="card-header">
-              <div>
-                <h2 id="view-user-title">User Details</h2>
-                <p class="muted" id="view-user-subtitle">Read-only account &amp; duty summary.</p>
+          <!-- VIEW 3: Unified User Detail Blade (Overview / Edit Profile / Per-Module Roles & SoD) -->
+          <div id="users-detail-view" class="hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-ghost btn-sm" id="users-detail-back-btn">
+                  &larr; Back to All Users
+                </button>
+                <span class="muted" style="font-size:13px;">Users / <strong id="user-blade-breadcrumb-name">User</strong></span>
+                <span id="user-blade-self-badge" class="badge badge-system hidden">You</span>
+                <span id="user-blade-status-badge" class="badge badge-income">Active</span>
               </div>
-              <div class="actions" style="margin-top: 0;">
-                <button type="button" class="btn btn-primary btn-sm" id="view-user-edit-btn">Edit User</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="close-view-user">Close</button>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="btn btn-ghost btn-sm" id="user-blade-toggle-status-btn">Disable</button>
               </div>
             </div>
-            <div id="view-user-body"></div>
-          </div>
 
-          <div id="edit-user-card" class="card user-edit-card hidden">
+            <div class="card" style="margin-bottom:14px;padding:10px 14px;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;" role="tablist" aria-label="User detail sections">
+                <button type="button" class="btn btn-primary btn-sm" data-user-blade-tab="overview" role="tab" aria-selected="true">
+                  Overview
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" data-user-blade-tab="edit" role="tab" aria-selected="false">
+                  Edit Profile &amp; Passwords
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" data-user-blade-tab="roles" role="tab" aria-selected="false">
+                  Per-Module Roles &amp; SoD Conflicts
+                </button>
+              </div>
+            </div>
+
+            <div id="view-user-card" class="card hidden" style="margin-bottom: 18px;">
+              <div class="card-header">
+                <div>
+                  <h2 id="view-user-title">User Details</h2>
+                  <p class="muted" id="view-user-subtitle">Read-only account, duty &amp; module summary.</p>
+                </div>
+                <div class="actions" style="margin-top: 0;">
+                  <button type="button" class="btn btn-primary btn-sm" id="view-user-edit-btn">Edit Profile</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="view-user-roles-btn">Manage Per-Module Roles &amp; SoD</button>
+                  <button type="button" class="btn btn-ghost btn-sm hidden" id="close-view-user">Close</button>
+                </div>
+              </div>
+              <div id="view-user-body"></div>
+              <div id="view-user-modules-summary" style="margin-top:14px;"></div>
+            </div>
+
+            <div id="edit-user-card" class="card user-edit-card hidden">
             <div class="card-header">
               <div>
                 <h2 id="edit-user-heading">Edit User</h2>
@@ -975,34 +1073,70 @@
                 </div>
                 <div id="edit-user-apps-list" class="system-access-grid hidden"></div>
               </div>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2>All Users</h2>
-                <p class="muted">
-                  Disabling a user immediately signs them out and blocks login until re-enabled.
-                </p>
-              </div>
+              </form>
             </div>
 
-            <div class="table-wrap">
-              <table class="ledger-table">
-                <thead>
-                  <tr>
-                    <th>User</th>
-                    <th>Role</th>
-                    <th>Systems</th>
-                    <th>Timezone</th>
-                    <th>Status</th>
-                    <th>Created</th>
-                    <th class="num">Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="users-tbody"></tbody>
-              </table>
+            <!-- TAB 3 OF USER BLADE: Full-Width Per-Module Roles & SoD Conflicts -->
+            <div id="user-blade-roles-card" class="card hidden">
+              <div class="card-header">
+                <div>
+                  <h2 id="blade-roles-title">Per-Module Roles &amp; SoD Conflicts</h2>
+                  <p id="blade-roles-subtitle" class="muted">
+                    Assign granular operational tiers and specialist roles per ERP module with live cross-module Segregation of Duties checks.
+                  </p>
+                </div>
+              </div>
+
+              <form id="user-blade-roles-form" novalidate>
+                <input type="hidden" id="blade-roles-user-id" />
+
+                <div class="system-access-box" style="margin-bottom:14px;padding:12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                  <div style="flex:1;min-width:240px;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+                      <input type="checkbox" id="blade-roles-is-erp-admin" />
+                      <span>ERP Administrator (Admin Duty)</span>
+                    </label>
+                    <p class="muted" style="margin:4px 0 0 24px;font-size:12px;">
+                      Manages Users, Per-Module Roles, Global ERP Settings, and Audit Logs when signed in under Admin Duty.
+                    </p>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <label for="blade-roles-template-select" class="muted" style="font-size:12px;font-weight:600;">Job Role Template:</label>
+                    <select id="blade-roles-template-select" style="min-width:220px;">
+                      <option value="">Select a template&hellip;</option>
+                    </select>
+                    <button type="button" class="btn btn-ghost btn-sm" id="blade-roles-apply-template-btn">Apply</button>
+                  </div>
+                </div>
+
+                <div class="table-wrap" style="margin-bottom:14px;">
+                  <table class="ledger-table">
+                    <thead>
+                      <tr>
+                        <th>ERP Module</th>
+                        <th>Operational Tier</th>
+                        <th>Specialist Role (Optional)</th>
+                        <th style="text-align:center;">Module Admin</th>
+                      </tr>
+                    </thead>
+                    <tbody id="blade-roles-modules-tbody"></tbody>
+                  </table>
+                </div>
+
+                <div id="blade-roles-sod-panel" class="system-access-box" style="margin-bottom:14px;padding:12px;border-radius:8px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                    <strong style="font-size:13px;">Cross-Module Segregation of Duties (SoD) Check</strong>
+                    <span id="blade-roles-sod-badge" class="badge badge-income">Checking&hellip;</span>
+                  </div>
+                  <div id="blade-roles-sod-list" style="font-size:12px;"></div>
+                </div>
+
+                <p id="blade-roles-feedback" class="hidden" style="margin:0 0 12px;font-size:13px;"></p>
+
+                <div style="display:flex;justify-content:flex-end;gap:8px;">
+                  <button type="submit" class="btn btn-primary btn-sm" id="blade-roles-save-btn">Save Per-Module Roles</button>
+                </div>
+              </form>
             </div>
           </div>
         </section>
