@@ -14,6 +14,19 @@ import { utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { runMigrations } from '../shared/migrations.js';
 import { APP_VERSION } from '../shared/compatibility.js';
+import {
+  ENTITY_TYPES,
+  BOOK_PURPOSES,
+  GOVERNANCE_MODES,
+  UI_PROFILES,
+} from '../shared/book-context-policy.js';
+
+export const BUSINESS_STARTER_ACCOUNTS = Object.freeze([
+  { code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' },
+  { code: '2000', name: 'Accounts Payable', type: 'liability', subtype: 'current_liability' },
+  { code: '2100', name: 'GST Collected', type: 'liability', subtype: 'current_liability' },
+  { code: '2110', name: 'GST Paid (Input Tax Credits)', type: 'liability', subtype: 'current_liability' },
+]);
 
 export const ERP_MODULE_TYPES = [
   'books',
@@ -136,6 +149,34 @@ export function openErpDatabase(erpDbPath) {
       ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
       COMMIT;
     `);
+  }
+
+  // Per-user UI preference overrides (Spec: system-ui-and-entity-conversion.md, ADR-0009)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_ui_preferences (
+      user_id INTEGER PRIMARY KEY,
+      ui_profile TEXT NOT NULL CHECK (ui_profile IN ('SIMPLIFIED_PERSONAL', 'FULL_ACCOUNTING')),
+      show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+  `);
+
+  // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
+  const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
+  const settingsAdditions = [
+    ["default_ui_profile", "TEXT NOT NULL DEFAULT 'FULL_ACCOUNTING'"],
+    ["default_show_accounting_details", "INTEGER NOT NULL DEFAULT 1"],
+    ["entity_type", "TEXT NOT NULL DEFAULT 'COMPANY_PTY_LTD'"],
+    ["book_purpose", "TEXT NOT NULL DEFAULT 'BUSINESS_OPERATING'"],
+    ["gst_registered", "INTEGER NOT NULL DEFAULT 1"],
+    ["payg_withholding_registered", "INTEGER NOT NULL DEFAULT 1"],
+    ["fbt_registered", "INTEGER NOT NULL DEFAULT 0"],
+    ["governance_mode", "TEXT NOT NULL DEFAULT 'DUAL_DUTY_MAKER_CHECKER'"],
+  ];
+  for (const [col, def] of settingsAdditions) {
+    if (!settingsCols.has(col)) {
+      db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
+    }
   }
 
   runMigrations(db, {
@@ -560,6 +601,322 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return modGrant.operationalRole !== 'none';
   }
 
+  function ensureSettingsRow() {
+    const row = erpDb.prepare('SELECT id FROM erp_settings WHERE id = 1').get();
+    if (!row) {
+      erpDb.prepare('INSERT INTO erp_settings (id) VALUES (1)').run();
+    }
+  }
+
+  function getSystemDefaultUiPreferences() {
+    ensureSettingsRow();
+    const r = erpDb
+      .prepare('SELECT default_ui_profile AS uiProfile, default_show_accounting_details AS showDetails FROM erp_settings WHERE id = 1')
+      .get();
+    return {
+      uiProfile: UI_PROFILES.includes(r?.uiProfile) ? r.uiProfile : 'FULL_ACCOUNTING',
+      showAccountingDetails: Boolean(r?.showDetails),
+    };
+  }
+
+  function setSystemDefaultUiPreferences({ uiProfile, showAccountingDetails } = {}, actor = 'admin') {
+    ensureSettingsRow();
+    const before = getSystemDefaultUiPreferences();
+    const nextProfile = uiProfile !== undefined ? String(uiProfile).trim().toUpperCase() : before.uiProfile;
+    if (!UI_PROFILES.includes(nextProfile)) {
+      const err = new Error(`Invalid uiProfile "${uiProfile}". Expected: ${UI_PROFILES.join(', ')}.`);
+      err.status = 400;
+      err.code = 'INVALID_UI_PROFILE';
+      throw err;
+    }
+    const nextShow =
+      showAccountingDetails !== undefined
+        ? Boolean(showAccountingDetails)
+        : nextProfile === 'FULL_ACCOUNTING';
+    erpDb
+      .prepare(
+        `UPDATE erp_settings
+         SET default_ui_profile = ?, default_show_accounting_details = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = 1`
+      )
+      .run(nextProfile, nextShow ? 1 : 0);
+    const after = getSystemDefaultUiPreferences();
+    recordErpAudit(actor, 'erp.ui_default.updated', 'erp_settings', '1', { before, after });
+    return after;
+  }
+
+  function getEffectiveUiPreferences(userId) {
+    const systemDefault = getSystemDefaultUiPreferences();
+    const uid = Number(userId);
+    if (Number.isInteger(uid) && uid > 0) {
+      const override = erpDb
+        .prepare('SELECT ui_profile AS uiProfile, show_accounting_details AS showDetails FROM user_ui_preferences WHERE user_id = ?')
+        .get(uid);
+      if (override) {
+        return {
+          uiProfile: override.uiProfile,
+          showAccountingDetails: Boolean(override.showDetails),
+          source: 'user_override',
+          systemDefault,
+        };
+      }
+    }
+    return {
+      ...systemDefault,
+      source: 'system_default',
+      systemDefault,
+    };
+  }
+
+  function setUserUiPreferences(userId, { uiProfile, showAccountingDetails, resetToSystemDefault = false } = {}) {
+    const uid = Number(userId);
+    if (!Number.isInteger(uid) || uid <= 0) {
+      const err = new Error('Valid userId is required.');
+      err.status = 400;
+      err.code = 'INVALID_USER_ID';
+      throw err;
+    }
+    if (resetToSystemDefault) {
+      erpDb.prepare('DELETE FROM user_ui_preferences WHERE user_id = ?').run(uid);
+      return getEffectiveUiPreferences(uid);
+    }
+    const cur = getEffectiveUiPreferences(uid);
+    const nextProfile = uiProfile !== undefined ? String(uiProfile).trim().toUpperCase() : cur.uiProfile;
+    if (!UI_PROFILES.includes(nextProfile)) {
+      const err = new Error(`Invalid uiProfile "${uiProfile}". Expected: ${UI_PROFILES.join(', ')}.`);
+      err.status = 400;
+      err.code = 'INVALID_UI_PROFILE';
+      throw err;
+    }
+    const nextShow =
+      showAccountingDetails !== undefined
+        ? Boolean(showAccountingDetails)
+        : nextProfile === 'FULL_ACCOUNTING';
+    erpDb
+      .prepare(
+        `INSERT INTO user_ui_preferences (user_id, ui_profile, show_accounting_details, updated_at)
+         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+         ON CONFLICT(user_id) DO UPDATE SET
+           ui_profile = excluded.ui_profile,
+           show_accounting_details = excluded.show_accounting_details,
+           updated_at = excluded.updated_at`
+      )
+      .run(uid, nextProfile, nextShow ? 1 : 0);
+    return getEffectiveUiPreferences(uid);
+  }
+
+  function getEntityContext() {
+    ensureSettingsRow();
+    const r = erpDb
+      .prepare(
+        `SELECT entity_type AS entityType, book_purpose AS bookPurpose,
+                gst_registered AS gstRegistered,
+                payg_withholding_registered AS paygWithholdingRegistered,
+                fbt_registered AS fbtRegistered,
+                governance_mode AS governanceMode
+         FROM erp_settings WHERE id = 1`
+      )
+      .get();
+    return {
+      entityType: ENTITY_TYPES.includes(r?.entityType) ? r.entityType : 'COMPANY_PTY_LTD',
+      bookPurpose: BOOK_PURPOSES.includes(r?.bookPurpose) ? r.bookPurpose : 'BUSINESS_OPERATING',
+      taxRegistrations: {
+        gstRegistered: Boolean(r?.gstRegistered),
+        paygWithholdingRegistered: Boolean(r?.paygWithholdingRegistered),
+        fbtRegistered: Boolean(r?.fbtRegistered),
+      },
+      governanceMode: GOVERNANCE_MODES.includes(r?.governanceMode) ? r.governanceMode : 'DUAL_DUTY_MAKER_CHECKER',
+    };
+  }
+
+  function normalizeTargetEntityContext(input = {}, current = getEntityContext()) {
+    const entityType = input.entityType ? String(input.entityType).trim().toUpperCase() : current.entityType;
+    const bookPurpose = input.bookPurpose ? String(input.bookPurpose).trim().toUpperCase() : current.bookPurpose;
+    const governanceMode = input.governanceMode ? String(input.governanceMode).trim().toUpperCase() : current.governanceMode;
+    if (!ENTITY_TYPES.includes(entityType)) {
+      const err = new Error(`Invalid entityType "${entityType}".`);
+      err.status = 400;
+      err.code = 'INVALID_ENTITY_TYPE';
+      throw err;
+    }
+    if (!BOOK_PURPOSES.includes(bookPurpose)) {
+      const err = new Error(`Invalid bookPurpose "${bookPurpose}".`);
+      err.status = 400;
+      err.code = 'INVALID_BOOK_PURPOSE';
+      throw err;
+    }
+    if (!GOVERNANCE_MODES.includes(governanceMode)) {
+      const err = new Error(`Invalid governanceMode "${governanceMode}".`);
+      err.status = 400;
+      err.code = 'INVALID_GOVERNANCE_MODE';
+      throw err;
+    }
+    const tr = input.taxRegistrations || {};
+    return {
+      entityType,
+      bookPurpose,
+      taxRegistrations: {
+        gstRegistered: tr.gstRegistered !== undefined ? Boolean(tr.gstRegistered) : current.taxRegistrations.gstRegistered,
+        paygWithholdingRegistered:
+          tr.paygWithholdingRegistered !== undefined
+            ? Boolean(tr.paygWithholdingRegistered)
+            : current.taxRegistrations.paygWithholdingRegistered,
+        fbtRegistered: tr.fbtRegistered !== undefined ? Boolean(tr.fbtRegistered) : current.taxRegistrations.fbtRegistered,
+      },
+      governanceMode,
+    };
+  }
+
+  function previewEntityConversion({ targetContext = {}, booksDb: targetBooksDb = booksDb, activeUserCount = 1 } = {}) {
+    const currentContext = getEntityContext();
+    const resolvedTarget = normalizeTargetEntityContext(targetContext, currentContext);
+    const warnings = [];
+
+    // 1. Check for existing business-only data when moving toward HOUSEHOLD
+    if (resolvedTarget.bookPurpose === 'HOUSEHOLD' && targetBooksDb) {
+      const checks = [
+        { table: 'bills', label: 'Accounts Payable bills' },
+        { table: 'invoices', label: 'Accounts Receivable invoices' },
+        { table: 'payroll_runs', label: 'Payroll runs' },
+      ];
+      const found = [];
+      for (const c of checks) {
+        try {
+          const cnt = Number(targetBooksDb.prepare(`SELECT COUNT(*) AS c FROM ${c.table}`).get()?.c || 0);
+          if (cnt > 0) found.push(`${cnt} ${c.label}`);
+        } catch {
+          // table may not exist in older DBs
+        }
+      }
+      if (found.length > 0) {
+        warnings.push({
+          code: 'EXISTING_BUSINESS_DATA_DETECTED',
+          severity: 'warning',
+          message: `Existing business records detected (${found.join(', ')}). They will NOT be deleted and remain accessible via "Show Accounting Details".`,
+          details: found,
+        });
+      }
+    }
+
+    // 2. Warn if downgrading governance to SINGLE_OWNER while multiple active users exist
+    if (resolvedTarget.governanceMode === 'SINGLE_OWNER' && Number(activeUserCount || 1) > 1) {
+      warnings.push({
+        code: 'MULTI_USER_GOVERNANCE_WARNING',
+        severity: 'warning',
+        message: `This system currently has ${activeUserCount} active users. Switching to SINGLE_OWNER reduces Segregation of Duties guardrails.`,
+        activeUserCount: Number(activeUserCount),
+      });
+    }
+
+    // 3. Non-destructive missing starter CoA preview when upgrading to BUSINESS_OPERATING
+    const missingStarterAccounts = [];
+    const suggestedModules = [];
+    if (resolvedTarget.bookPurpose === 'BUSINESS_OPERATING') {
+      suggestedModules.push('payables', 'tax', 'assets', 'treasury');
+      if (targetBooksDb) {
+        try {
+          const existingCodes = new Set(
+            targetBooksDb.prepare('SELECT code FROM accounts').all().map((r) => String(r.code))
+          );
+          for (const starter of BUSINESS_STARTER_ACCOUNTS) {
+            if (!existingCodes.has(starter.code)) {
+              missingStarterAccounts.push(starter);
+            }
+          }
+        } catch {
+          // ignore if booksDb not provided
+        }
+      }
+    }
+
+    return {
+      currentContext,
+      targetContext: resolvedTarget,
+      warnings,
+      missingStarterAccounts,
+      suggestedModules,
+    };
+  }
+
+  function applyEntityConversion({
+    targetContext = {},
+    confirmConversion = false,
+    addStarterAccountCodes = [],
+    defaultUiProfile = null,
+    actor = 'admin',
+    booksDb: targetBooksDb = booksDb,
+    booksLedger = null,
+    ledgerId = 1,
+    activeUserCount = 1,
+  } = {}) {
+    if (confirmConversion !== true) {
+      const err = new Error('Explicit confirmation (confirmConversion: true) is required to convert Entity/Tax/Governance context.');
+      err.status = 409;
+      err.code = 'CONVERSION_CONFIRMATION_REQUIRED';
+      throw err;
+    }
+
+    const preview = previewEntityConversion({ targetContext, booksDb: targetBooksDb, activeUserCount });
+    const next = preview.targetContext;
+
+    ensureSettingsRow();
+    erpDb
+      .prepare(
+        `UPDATE erp_settings
+         SET entity_type = ?, book_purpose = ?,
+             gst_registered = ?, payg_withholding_registered = ?, fbt_registered = ?,
+             governance_mode = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = 1`
+      )
+      .run(
+        next.entityType,
+        next.bookPurpose,
+        next.taxRegistrations.gstRegistered ? 1 : 0,
+        next.taxRegistrations.paygWithholdingRegistered ? 1 : 0,
+        next.taxRegistrations.fbtRegistered ? 1 : 0,
+        next.governanceMode
+      );
+
+    if (defaultUiProfile && UI_PROFILES.includes(String(defaultUiProfile).toUpperCase())) {
+      setSystemDefaultUiPreferences({ uiProfile: defaultUiProfile }, actor);
+    }
+
+    // Opt-in non-destructive starter CoA additions (never mutates/deletes existing accounts)
+    const addedAccounts = [];
+    if (Array.isArray(addStarterAccountCodes) && addStarterAccountCodes.length > 0 && booksLedger && typeof booksLedger.createAccount === 'function') {
+      const wanted = new Set(addStarterAccountCodes.map((c) => String(c).trim()));
+      for (const starter of preview.missingStarterAccounts) {
+        if (!wanted.has(starter.code)) continue;
+        try {
+          const created = booksLedger.createAccount(
+            { code: starter.code, name: starter.name, type: starter.type, subtype: starter.subtype },
+            ledgerId,
+            { actor: typeof actor === 'object' ? actor : null }
+          );
+          addedAccounts.push({ id: created.id, code: created.code, name: created.name });
+        } catch {
+          // skip if already exists or constrained
+        }
+      }
+    }
+
+    recordErpAudit(actor, 'erp.entity_context.converted', 'erp_settings', '1', {
+      before: preview.currentContext,
+      after: next,
+      warnings: preview.warnings,
+      addedAccounts,
+    });
+
+    return {
+      entityContext: getEntityContext(),
+      systemDefaultUiPreferences: getSystemDefaultUiPreferences(),
+      warnings: preview.warnings,
+      addedAccounts,
+    };
+  }
+
   function close() {
     try {
       erpDb.close();
@@ -578,6 +935,13 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     getErpMetadata,
     getGlobalSettings,
     updateGlobalSettings,
+    getSystemDefaultUiPreferences,
+    setSystemDefaultUiPreferences,
+    getEffectiveUiPreferences,
+    setUserUiPreferences,
+    getEntityContext,
+    previewEntityConversion,
+    applyEntityConversion,
     getUserGrants,
     setUserGrants,
     syncUserGrantsFromAppAccess,
