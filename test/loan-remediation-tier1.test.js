@@ -118,3 +118,87 @@ test('Entry.Loan Remediation §3.1: Current vs. Non-Current reclassification and
     db.close();
   }
 });
+
+test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extinguishment vs non-substantial) and early payoff', () => {
+  const db = openLoanDatabase(':memory:');
+  const svc = createCorporateLoanService(db);
+  try {
+    const fac = svc.createMasterFacility({
+      facilityCode: 'MOD-FAC-01',
+      name: 'Corporate Refi Facility',
+      facilityType: 'TERM',
+      totalCommitmentCents: 20_000_000_00,
+      expiryDate: '2035-06-30',
+    });
+
+    // Tranche A: small rate tweak (6.0% -> 6.25%) -> < 10% PV delta -> NON_SUBSTANTIAL_MODIFICATION
+    const tA = svc.drawTranche(fac.id, {
+      trancheCode: 'MOD-TA',
+      drawdownDate: '2026-07-01',
+      principalCents: 1_000_000_00,
+      annualRateBps: 600,
+      termMonths: 36,
+      repaymentType: 'BULLET',
+    });
+    const origEirA = tA.originalEirAnnual;
+    const nonSub = svc.applyLoanModification(tA.tranche.id, {
+      modificationType: 'REFINANCING_MODIFICATION',
+      effectiveDate: '2027-07-01',
+      revisedAnnualRateBps: 625,
+      revisedTermMonths: 24,
+      reason: 'Minor margin reset',
+    });
+    assert.equal(nonSub.isSubstantialModification, false);
+    assert.equal(nonSub.accountingTreatment, 'NON_SUBSTANTIAL_MODIFICATION');
+    assert.ok(nonSub.pvDeltaPct < 0.10);
+    const afterA = db.prepare('SELECT original_eir_annual FROM loan_tranches WHERE id = ?').get(tA.tranche.id);
+    assert.equal(afterA.original_eir_annual, origEirA, 'Non-substantial modification must retain original EIR');
+
+    // Tranche B: major refinancing (6.0% -> 14.0% over 60m bullet) -> >= 10% PV delta -> EXTINGUISHMENT
+    const tB = svc.drawTranche(fac.id, {
+      trancheCode: 'MOD-TB',
+      drawdownDate: '2026-07-01',
+      principalCents: 1_000_000_00,
+      establishmentFeeCents: 20_000_00,
+      annualRateBps: 600,
+      termMonths: 60,
+      repaymentType: 'BULLET',
+    });
+    const sub = svc.applyLoanModification(tB.tranche.id, {
+      modificationType: 'REFINANCING_MODIFICATION',
+      effectiveDate: '2027-07-01',
+      revisedAnnualRateBps: 1400,
+      revisedTermMonths: 60,
+      modificationFeeCents: 10_000_00,
+      reason: 'Substantial debt restructure',
+    });
+    assert.equal(sub.isSubstantialModification, true);
+    assert.equal(sub.accountingTreatment, 'EXTINGUISHMENT');
+    assert.ok(sub.pvDeltaPct >= 0.10);
+    assert.ok(sub.feeWriteoffCents > 0);
+
+    // Tranche C: Early full payoff with break cost & remaining unamortized fee write-off
+    const tC = svc.drawTranche(fac.id, {
+      trancheCode: 'MOD-TC',
+      drawdownDate: '2026-07-01',
+      principalCents: 500_000_00,
+      establishmentFeeCents: 12_000_00,
+      annualRateBps: 600,
+      termMonths: 24,
+      repaymentType: 'AMORTIZING',
+    });
+    const fullPayoff = svc.applyLoanModification(tC.tranche.id, {
+      modificationType: 'EARLY_REPAYMENT_FULL',
+      effectiveDate: '2027-07-02',
+      breakCostCents: 5_000_00,
+      reason: 'Early retirement from cash surplus',
+    });
+    assert.equal(fullPayoff.feeWriteoffCents, 6_000_00); // 12 of 24 months unamortized
+    assert.equal(fullPayoff.pnlGainLossCents, -(5_000_00 + 6_000_00));
+    const afterC = db.prepare('SELECT status, outstanding_principal_cents FROM loan_tranches WHERE id = ?').get(tC.tranche.id);
+    assert.equal(afterC.status, 'REPAID');
+    assert.equal(afterC.outstanding_principal_cents, 0);
+  } finally {
+    db.close();
+  }
+});

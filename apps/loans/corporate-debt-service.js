@@ -655,6 +655,243 @@ export function createCorporateLoanService(db) {
     });
   }
 
+  // --- §3.3 Early Repayment, Refinancing & AASB 9.3.3.2 10% Modification Test ---
+  function applyLoanModification(
+    trancheId,
+    {
+      modificationType,
+      effectiveDate = utcNowIso().slice(0, 10),
+      payoffPrincipalCents = 0,
+      breakCostCents = 0,
+      modificationFeeCents = 0,
+      revisedAnnualRateBps = null,
+      revisedTermMonths = null,
+      revisedRepaymentType = null,
+      reason = '',
+      emitOutbox = true,
+    } = {},
+    { userId = 'system' } = {}
+  ) {
+    const modType = String(modificationType || '').toUpperCase();
+    const allowed = ['EARLY_REPAYMENT_PARTIAL', 'EARLY_REPAYMENT_FULL', 'REFINANCING_MODIFICATION'];
+    if (!allowed.includes(modType)) {
+      throw new CorporateLoanError(`Invalid modificationType "${modificationType}".`, 400);
+    }
+    const cleanEff = String(effectiveDate).slice(0, 10);
+
+    return withTransaction(db, () => {
+      const tr = db.prepare('SELECT * FROM loan_tranches WHERE id = ?').get(Number(trancheId));
+      if (!tr) throw new CorporateLoanError(`Tranche #${trancheId} not found.`, 404, 'TRANCHE_NOT_FOUND');
+      if (tr.status !== 'ACTIVE') throw new CorporateLoanError('Tranche is not active.', 409);
+
+      const fac = getMasterFacility(tr.facility_id);
+      const activeSched = db
+        .prepare('SELECT * FROM loan_tranche_schedules WHERE tranche_id = ? AND is_active = 1 ORDER BY period_date ASC, period_no ASC')
+        .all(tr.id);
+      const histRows = activeSched.filter((r) => String(r.period_date).slice(0, 10) < cleanEff);
+      const futRows = activeSched.filter((r) => String(r.period_date).slice(0, 10) >= cleanEff);
+      const lastHist = histRows[histRows.length - 1] || null;
+      const pastFeeAmort = histRows.reduce((s, r) => s + Number(r.fee_amortization_cents || 0), 0);
+
+      const carryingPrincipal = lastHist ? Number(lastHist.closing_principal_cents) : tr.outstanding_principal_cents;
+      const remainingUnamortFee = Math.max(0, tr.establishment_fee_cents - pastFeeAmort);
+      const oldCarryingValueCents = Math.max(0, carryingPrincipal - remainingUnamortFee);
+      const nextPeriodNo = lastHist ? Number(lastHist.period_no) + 1 : 1;
+
+      const maxVer = Number(
+        db.prepare('SELECT COALESCE(MAX(schedule_version), 0) AS mv FROM loan_tranche_schedules WHERE tranche_id = ?').get(tr.id)?.mv || 0
+      );
+      const nextVersion = maxVer + 1;
+      const nowIso = utcNowIso();
+
+      // Bi-temporal immutability: deactivate only future rows >= cleanEff
+      db.prepare('UPDATE loan_tranche_schedules SET is_active = 0 WHERE tranche_id = ? AND is_active = 1 AND period_date >= ?').run(
+        tr.id,
+        cleanEff
+      );
+
+      let newPvAtOrigEirCents = 0;
+      let pvDeltaPct = 0;
+      let isSubstantial = false;
+      let feeWriteoffCents = 0;
+      let pnlGainLossCents = 0;
+      let prospective = [];
+      const cleanBreak = Math.max(0, Math.round(Number(breakCostCents || 0)));
+      const cleanModFee = Math.max(0, Math.round(Number(modificationFeeCents || 0)));
+
+      if (modType === 'EARLY_REPAYMENT_FULL') {
+        feeWriteoffCents = remainingUnamortFee;
+        pnlGainLossCents = -(cleanBreak + feeWriteoffCents);
+        db.prepare("UPDATE loan_tranches SET outstanding_principal_cents = 0, unamortized_fee_cents = 0, status = 'REPAID' WHERE id = ?").run(tr.id);
+      } else if (modType === 'EARLY_REPAYMENT_PARTIAL') {
+        const payoff = Math.round(Number(payoffPrincipalCents || 0));
+        if (payoff <= 0 || payoff >= carryingPrincipal) {
+          throw new CorporateLoanError('Partial payoffPrincipalCents must be > 0 and < carrying principal.', 400);
+        }
+        feeWriteoffCents = Math.round((remainingUnamortFee * payoff) / carryingPrincipal);
+        const remPrin = carryingPrincipal - payoff;
+        const remFee = remainingUnamortFee - feeWriteoffCents;
+        pnlGainLossCents = -(cleanBreak + feeWriteoffCents);
+
+        const remMonths = Math.max(1, Number(revisedTermMonths || futRows.length || 1));
+        prospective = buildTrancheSchedule({
+          startDate: cleanEff,
+          principalCents: remPrin,
+          establishmentFeeCents: remFee,
+          annualRateBps: revisedAnnualRateBps ?? tr.annual_rate_bps,
+          termMonths: remMonths,
+          repaymentType: revisedRepaymentType || tr.repayment_type,
+          startPeriodNo: nextPeriodNo,
+        });
+        db.prepare('UPDATE loan_tranches SET outstanding_principal_cents = ?, unamortized_fee_cents = ? WHERE id = ?').run(
+          remPrin,
+          remFee,
+          tr.id
+        );
+      } else {
+        // REFINANCING_MODIFICATION: AASB 9.3.3.2 10% Present Value Test at ORIGINAL EIR
+        const nextRateBps = revisedAnnualRateBps !== null && revisedAnnualRateBps !== undefined
+          ? Math.round(Number(revisedAnnualRateBps))
+          : tr.annual_rate_bps;
+        const nextMonths = Math.max(1, Number(revisedTermMonths || futRows.length || tr.term_months));
+        const nextRepayType = String(revisedRepaymentType || tr.repayment_type).toUpperCase();
+
+        prospective = buildTrancheSchedule({
+          startDate: cleanEff,
+          principalCents: carryingPrincipal,
+          establishmentFeeCents: remainingUnamortFee + cleanModFee,
+          annualRateBps: nextRateBps,
+          termMonths: nextMonths,
+          repaymentType: nextRepayType,
+          startPeriodNo: nextPeriodNo,
+        });
+
+        const origMonthlyEir = Number(tr.original_eir_annual || tr.annual_rate_bps / 10000) / 12;
+        let pvSum = cleanModFee;
+        for (let t = 0; t < prospective.length; t += 1) {
+          const cf = prospective[t].interestCents + prospective[t].principalRepaymentCents;
+          pvSum += cf / Math.pow(1 + origMonthlyEir, t + 1);
+        }
+        newPvAtOrigEirCents = Math.round(pvSum);
+        pvDeltaPct = oldCarryingValueCents > 0
+          ? Number((Math.abs(newPvAtOrigEirCents - oldCarryingValueCents) / oldCarryingValueCents).toFixed(6))
+          : 0;
+        isSubstantial = pvDeltaPct >= 0.10;
+
+        if (isSubstantial) {
+          // Extinguishment: derecognize old liability, write off unamortized fee, recognize new at FV with new EIR
+          feeWriteoffCents = remainingUnamortFee;
+          pnlGainLossCents = oldCarryingValueCents - carryingPrincipal - cleanModFee;
+          const newEir = computeEffectiveInterestRateAnnual(carryingPrincipal, prospective);
+          db.prepare(
+            'UPDATE loan_tranches SET annual_rate_bps = ?, original_eir_annual = ?, unamortized_fee_cents = 0, term_months = ?, repayment_type = ? WHERE id = ?'
+          ).run(nextRateBps, newEir, nextMonths, nextRepayType, tr.id);
+        } else {
+          // Non-substantial modification: retain original EIR, adjust carrying value to PV_new, book delta to P&L
+          pnlGainLossCents = oldCarryingValueCents - newPvAtOrigEirCents;
+          db.prepare(
+            'UPDATE loan_tranches SET annual_rate_bps = ?, unamortized_fee_cents = ?, term_months = ?, repayment_type = ? WHERE id = ?'
+          ).run(nextRateBps, remainingUnamortFee + cleanModFee, nextMonths, nextRepayType, tr.id);
+        }
+      }
+
+      if (prospective.length > 0) {
+        const insSched = db.prepare(
+          `INSERT INTO loan_tranche_schedules (
+             tranche_id, schedule_version, is_active, effective_from, recorded_at,
+             period_no, period_date, opening_principal_cents, interest_cents,
+             principal_repayment_cents, closing_principal_cents, fee_amortization_cents
+           ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        for (const r of prospective) {
+          insSched.run(
+            tr.id,
+            nextVersion,
+            cleanEff,
+            nowIso,
+            r.periodNo,
+            r.periodDate,
+            r.openingPrincipalCents,
+            r.interestCents,
+            r.principalRepaymentCents,
+            r.closingPrincipalCents,
+            r.feeAmortizationCents
+          );
+        }
+      }
+
+      let outboxEvent = null;
+      if (emitOutbox) {
+        const absAmt = Math.max(1, Math.abs(pnlGainLossCents) || Math.abs(payoffPrincipalCents) || carryingPrincipal);
+        outboxEvent = enqueueLoanOutboxEvent(db, {
+          eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED',
+          facilityId: fac.id,
+          entityId: fac.entityId,
+          ledgerId: fac.ledgerId,
+          effectiveDate: cleanEff,
+          externalRef: `${tr.tranche_code}-MOD-V${nextVersion}`,
+          description: `${modType} on tranche ${tr.tranche_code} (${isSubstantial ? 'Extinguishment' : 'Modification'})`,
+          idempotencyKey: `loan:mod:${tr.id}:${modType}:${cleanEff}:v${nextVersion}`,
+          payload: {
+            trancheId: tr.id,
+            modificationType: modType,
+            isSubstantialModification: isSubstantial,
+            pvDeltaPct,
+            amountCents: absAmt,
+            pnlGainLossCents,
+            breakCostCents: cleanBreak,
+            feeWriteoffCents,
+          },
+        });
+      }
+
+      const modInfo = db
+        .prepare(
+          `INSERT INTO loan_modifications (
+             tranche_id, modification_type, effective_date, recorded_at, schedule_version,
+             old_carrying_value_cents, new_pv_at_orig_eir_cents, pv_delta_pct,
+             is_substantial_modification, break_cost_cents, fee_writeoff_cents,
+             pnl_gain_loss_cents, reason, approved_by, outbox_event_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          tr.id,
+          modType,
+          cleanEff,
+          nowIso,
+          nextVersion,
+          oldCarryingValueCents,
+          newPvAtOrigEirCents,
+          pvDeltaPct,
+          isSubstantial ? 1 : 0,
+          cleanBreak,
+          feeWriteoffCents,
+          pnlGainLossCents,
+          String(reason || ''),
+          String(userId),
+          outboxEvent?.id || null
+        );
+
+      return {
+        modificationId: Number(modInfo.lastInsertRowid),
+        trancheId: tr.id,
+        modificationType: modType,
+        scheduleVersion: nextVersion,
+        oldCarryingValueCents,
+        newPvAtOrigEirCents,
+        pvDeltaPct,
+        isSubstantialModification: isSubstantial,
+        accountingTreatment: isSubstantial ? 'EXTINGUISHMENT' : 'NON_SUBSTANTIAL_MODIFICATION',
+        breakCostCents: cleanBreak,
+        feeWriteoffCents,
+        pnlGainLossCents,
+        historicalRowCount: histRows.length,
+        prospectiveRowCount: prospective.length,
+        outboxEvent,
+      };
+    });
+  }
+
   return {
     getMasterFacility,
     createMasterFacility,
@@ -663,5 +900,6 @@ export function createCorporateLoanService(db) {
     repayTranchePrincipal,
     accrueUndrawnCommitmentFee,
     reclassifyLoanLiabilities,
+    applyLoanModification,
   };
 }
