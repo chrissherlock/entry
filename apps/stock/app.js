@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInventory } from '../../src/models/operations/inventory.js';
 import { openStockDatabase } from './db.js';
+import { createConsumablesService } from './consumables.js';
 import { migrateStockFromEntryDb } from './migrate.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
@@ -134,6 +135,41 @@ export function createStockApp({
     const ctx = getStockContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     res.json({ movements: ctx.service.listInventoryMovements(req.params.id, active.id) });
+  });
+
+  // Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
+  router.post('/api/v1/consumables', requireAuth, (req, res) => {
+    const ctx = getStockContext(req);
+    const svc = createConsumablesService(ctx.stockDb);
+    const item = svc.createConsumableItem(req.body ?? {});
+    res.status(201).json({ item });
+  });
+
+  router.post('/api/v1/consumables/:id/purchase', requireAuth, (req, res) => {
+    const ctx = getStockContext(req);
+    const svc = createConsumablesService(ctx.stockDb);
+    const result = svc.recordPackPurchase({ itemId: req.params.id, ...(req.body ?? {}) });
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/consumables/:id/consume', requireAuth, (req, res) => {
+    const ctx = getStockContext(req);
+    const svc = createConsumablesService(ctx.stockDb);
+    const result = svc.recordConsumptionOrWaste({ itemId: req.params.id, ...(req.body ?? {}) });
+    res.status(201).json(result);
+  });
+
+  router.get('/api/v1/consumables/alerts', requireAuth, (req, res) => {
+    const ctx = getStockContext(req);
+    const svc = createConsumablesService(ctx.stockDb);
+    res.json({
+      runningLow: svc.getRunningLowAlerts({ bookId: req.query.bookId || null }),
+      expiringSoon: svc.getExpiringSoonAlerts({
+        bookId: req.query.bookId || null,
+        asOfDate: req.query.asOfDate,
+        horizonDays: Number(req.query.horizonDays || 14),
+      }),
+    });
   });
 
   router.closeAll = () => {

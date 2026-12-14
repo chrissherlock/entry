@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPayroll, parsePayrollCsv } from '../../src/models/operations/payroll.js';
 import { openPayrollDatabase } from './db.js';
+import { calculateEmployeePayLine, validatePayRunTransition, PayrollEngineError } from './gross-to-net.js';
 import { migratePayrollFromEntryDb } from './migrate.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
@@ -113,6 +114,31 @@ export function createPayrollApp({
   router.post('/api/v1/parse-csv', requireAuth, requirePermission('payroll.manage'), (req, res) => {
     const lines = parsePayrollCsv(req.body?.csvText || '');
     res.json({ lines });
+  });
+
+  // Layer 3: Deterministic 7-Step Gross-to-Net & Pay-Run SoD Transition Check
+  router.post('/api/v1/gross-to-net/calculate', requireAuth, (req, res) => {
+    try {
+      const result = calculateEmployeePayLine(req.body ?? {});
+      res.json(result);
+    } catch (err) {
+      if (err instanceof PayrollEngineError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: err?.message || 'Payroll engine error' });
+    }
+  });
+
+  router.post('/api/v1/pay-runs/validate-transition', requireAuth, (req, res) => {
+    try {
+      const result = validatePayRunTransition(req.body ?? {});
+      res.json(result);
+    } catch (err) {
+      if (err instanceof PayrollEngineError) {
+        return res.status(err.status).json({ error: err.message, code: err.code, details: err.details || null });
+      }
+      return res.status(500).json({ error: err?.message || 'Payroll transition error' });
+    }
   });
 
   router.closeAll = () => {
