@@ -178,19 +178,33 @@ export function createSettingsRouter(deps) {
     res.json({ users });
   });
 
+  function pickSafeErpGrantsPayload(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const safe = {};
+    if (raw.isErpAdmin !== undefined) safe.isErpAdmin = Boolean(raw.isErpAdmin);
+    if (raw.modules && typeof raw.modules === 'object') safe.modules = raw.modules;
+    if (Array.isArray(raw.waivers)) safe.waivers = raw.waivers;
+    return safe;
+  }
+
   router.post('/users', requireAuth, requirePermission('users.manage'), (req, res) => {
     const user = auth.createUser(req.body ?? {});
     const erpStore = req.ctx?.erpStore || null;
     if (erpStore) {
-      if (req.body?.erpGrants && typeof req.body.erpGrants === 'object') {
-        erpStore.setUserGrants(user.id, req.body.erpGrants, req.user);
+      const safeGrants = pickSafeErpGrantsPayload(req.body?.erpGrants);
+      if (safeGrants) {
+        erpStore.setUserGrants(user.id, safeGrants, req.user);
       } else {
-        erpStore.syncUserGrantsFromAppAccess(user.id, {
-          allAppsAccess: user.allAppsAccess,
-          allowedAppKeys: user.allowedAppKeys,
-          role: user.role,
-          hasAdminDuty: user.hasAdminDuty,
-        });
+        erpStore.syncUserGrantsFromAppAccess(
+          user.id,
+          {
+            allAppsAccess: user.allAppsAccess,
+            allowedAppKeys: user.allowedAppKeys,
+            role: user.role,
+            hasAdminDuty: user.hasAdminDuty,
+          },
+          req.user
+        );
       }
     }
     const ledgerNameMap = new Map(ledger.listLedgers().map((l) => [Number(l.id), l.name]));
@@ -223,27 +237,34 @@ export function createSettingsRouter(deps) {
   });
 
   router.patch('/users/:id', requireAuth, requirePermission('users.manage'), (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const safeGrants = pickSafeErpGrantsPayload(req.body?.erpGrants);
+    if (erpStore && safeGrants) {
+      // Validate & apply ERP grants with full SoD enforcement before or alongside user update (#74)
+      erpStore.setUserGrants(Number(req.params.id), safeGrants, req.user);
+    }
     const { user: updated, changes } = auth.updateUserWithDiff(
       req.params.id,
       req.body ?? {},
       req.user.id
     );
-    const erpStore = req.ctx?.erpStore || null;
-    if (erpStore) {
-      if (req.body?.erpGrants && typeof req.body.erpGrants === 'object') {
-        erpStore.setUserGrants(updated.id, req.body.erpGrants, req.user);
-      } else if (
+    if (erpStore && !safeGrants) {
+      if (
         req.body?.allAppsAccess !== undefined ||
         req.body?.allowedAppKeys !== undefined ||
         req.body?.role !== undefined ||
         req.body?.hasAdminDuty !== undefined
       ) {
-        erpStore.syncUserGrantsFromAppAccess(updated.id, {
-          allAppsAccess: updated.allAppsAccess,
-          allowedAppKeys: updated.allowedAppKeys,
-          role: updated.role,
-          hasAdminDuty: updated.hasAdminDuty,
-        });
+        erpStore.syncUserGrantsFromAppAccess(
+          updated.id,
+          {
+            allAppsAccess: updated.allAppsAccess,
+            allowedAppKeys: updated.allowedAppKeys,
+            role: updated.role,
+            hasAdminDuty: updated.hasAdminDuty,
+          },
+          req.user
+        );
       }
     }
     const currentUser = updated.id === req.user.id ? updated : req.user;

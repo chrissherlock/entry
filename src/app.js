@@ -459,6 +459,10 @@ export function createApp(dbOrCatalog, options = {}) {
 
   function requirePermission(permission) {
     return (req, res, next) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
       if (!actorHasPermission(req.user, permission)) {
         res.status(403).json({
           error: `Permission "${permission}" is required for this action.`,

@@ -413,7 +413,7 @@ export function normalizePermissionsList(input) {
 }
 
 export function actorHasPermission(actor, permission) {
-  if (!actor) return true; // internal/system call without user context
+  if (!actor) return false; // fail closed when actor is missing (#105)
   if (Array.isArray(actor.permissions)) {
     return actor.permissions.includes(permission);
   }

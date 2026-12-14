@@ -703,7 +703,12 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return { ...updated, sodEvaluation };
   }
 
-  function syncUserGrantsFromAppAccess(userId, { allAppsAccess, allowedAppKeys, role, hasAdminDuty } = {}) {
+  function syncUserGrantsFromAppAccess(
+    userId,
+    { allAppsAccess, allowedAppKeys, role, hasAdminDuty } = {},
+    actor = 'system',
+    { enforceSod = true } = {}
+  ) {
     const uid = Number(userId);
     if (!Number.isInteger(uid) || uid <= 0) return;
     const cur = getUserGrants(uid);
@@ -715,7 +720,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       const prev = cur.modules[modType];
       modUpdates[modType] = {
         operationalRole: allowed ? (prev?.operationalRole && prev.operationalRole !== 'none' ? prev.operationalRole : defaultOpRole) : 'none',
-        isModuleAdmin: allowed ? Boolean(prev?.isModuleAdmin || (hasAdminDuty && prev?.isModuleAdmin !== false)) : false,
+        isModuleAdmin: allowed ? Boolean(prev?.isModuleAdmin) : false,
       };
     }
     setUserGrants(
@@ -723,9 +728,9 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       {
         isErpAdmin: hasAdminDuty !== undefined ? Boolean(hasAdminDuty) : cur.isErpAdmin,
         modules: modUpdates,
-        enforceSod: false,
+        enforceSod,
       },
-      'system'
+      actor || 'system'
     );
   }
 
