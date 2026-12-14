@@ -16,6 +16,11 @@ import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
 
 import { createApiV1Router } from './controllers/index.js';
+import {
+  MODULE_ROLE_CATALOG,
+  JOB_ROLE_TEMPLATES,
+  SOD_CONFLICT_RULES,
+} from './models/erp/sod-conflict-matrix.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
 import { createLeaseApp } from '../apps/leases/app.js';
 import { createTreasuryApp } from '../apps/treasury/app.js';
@@ -1003,6 +1008,17 @@ export function createApp(dbOrCatalog, options = {}) {
     }
   });
 
+  app.get('/api/v1/erp/rbac/catalog', requireAuth, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    res.json({
+      erpGuid: isMultiDb ? req.system?.erpGuid || '' : '',
+      governanceMode: erpStore ? erpStore.getEntityContext().governanceMode : 'DUAL_DUTY_MAKER_CHECKER',
+      moduleRoleCatalog: MODULE_ROLE_CATALOG,
+      jobRoleTemplates: Object.values(JOB_ROLE_TEMPLATES),
+      sodRules: SOD_CONFLICT_RULES.map(({ evaluate: _fn, ...meta }) => meta),
+    });
+  });
+
   app.get('/api/v1/erp/users/:id/grants', requireAuth, requireErpAdminDuty, (req, res) => {
     const erpStore = req.ctx?.erpStore || null;
     const userId = Number(req.params.id);
@@ -1013,7 +1029,67 @@ export function createApp(dbOrCatalog, options = {}) {
       return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
     }
     const grants = erpStore.getUserGrants(userId);
-    return res.json({ erpGuid: req.system?.erpGuid || '', grants });
+    const sodEvaluation = erpStore.previewUserGrantsSod(userId, {}, req.user);
+    return res.json({ erpGuid: req.system?.erpGuid || '', grants, sodEvaluation });
+  });
+
+  app.post('/api/v1/erp/users/:id/grants/preview-sod', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
+    }
+    try {
+      const body = req.body ?? {};
+      const sodEvaluation = erpStore.previewUserGrantsSod(
+        userId,
+        {
+          isErpAdmin: body.isErpAdmin,
+          modules: body.modules,
+          waivers: body.waivers,
+        },
+        req.user
+      );
+      return res.json({ erpGuid: req.system?.erpGuid || '', sodEvaluation });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to preview SoD conflicts.',
+        code: err.code || 'INVALID_SOD_PREVIEW',
+      });
+    }
+  });
+
+  app.get('/api/v1/erp/users/:id/sod-waivers', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
+    }
+    return res.json({ erpGuid: req.system?.erpGuid || '', waivers: erpStore.listUserSodWaivers(userId) });
+  });
+
+  app.delete('/api/v1/erp/users/:id/sod-waivers/:waiverId', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    const waiverId = Number(req.params.waiverId);
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
+    }
+    try {
+      const result = erpStore.revokeUserSodWaiver(userId, waiverId, req.user);
+      return res.json({ erpGuid: req.system?.erpGuid || '', ...result });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to revoke SoD waiver.',
+        code: err.code || 'SOD_WAIVER_REVOKE_FAILED',
+      });
+    }
   });
 
   app.patch('/api/v1/erp/users/:id/grants', requireAuth, requireErpAdminDuty, (req, res) => {
@@ -1026,14 +1102,24 @@ export function createApp(dbOrCatalog, options = {}) {
       return res.status(400).json({ error: 'Per-ERP grant store requires multi-database ERP mode.' });
     }
     const body = req.body ?? {};
-    const grants = erpStore.setUserGrants(
-      userId,
-      {
-        isErpAdmin: body.isErpAdmin,
-        modules: body.modules,
-      },
-      req.user
-    );
+    let grants;
+    try {
+      grants = erpStore.setUserGrants(
+        userId,
+        {
+          isErpAdmin: body.isErpAdmin,
+          modules: body.modules,
+          waivers: body.waivers,
+        },
+        req.user
+      );
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to update user grants.',
+        code: err.code || 'USER_GRANTS_UPDATE_FAILED',
+        ...(err.details ? { sodEvaluation: err.details } : {}),
+      });
+    }
     // Keep Entry.Books legacy user_app_access synchronized with operational module grants
     try {
       const allowedAppKeys = [];
@@ -1049,7 +1135,7 @@ export function createApp(dbOrCatalog, options = {}) {
     } catch {
       // ignore if user row update has constraints
     }
-    return res.json({ erpGuid: req.system?.erpGuid || '', grants });
+    return res.json({ erpGuid: req.system?.erpGuid || '', grants, sodEvaluation: grants.sodEvaluation });
   });
 
   app.get('/api/v1/erp/audit-logs', requireAuth, requireErpAdminDuty, (req, res) => {

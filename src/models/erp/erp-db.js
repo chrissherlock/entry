@@ -20,6 +20,11 @@ import {
   GOVERNANCE_MODES,
   UI_PROFILES,
 } from '../shared/book-context-policy.js';
+import {
+  evaluateSodConflicts,
+  validateDomainRole,
+  validateWaiverSubmission,
+} from './sod-conflict-matrix.js';
 
 export const BUSINESS_STARTER_ACCOUNTS = Object.freeze([
   { code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' },
@@ -159,7 +164,25 @@ export function openErpDatabase(erpDbPath) {
       show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+
+    CREATE TABLE IF NOT EXISTS sod_conflict_waivers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      rule_code TEXT NOT NULL,
+      mitigating_control TEXT NOT NULL,
+      approved_by_user_id INTEGER,
+      approved_by_username TEXT NOT NULL DEFAULT 'admin',
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
   `);
+
+  // Backward-compatible domain_role column on user_module_grants (ADR-0012)
+  const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
+  if (!grantCols.has('domain_role')) {
+    db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
+  }
 
   // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
   const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
@@ -437,10 +460,51 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return getGlobalSettings();
   }
 
+  function listUserSodWaivers(userId) {
+    const uid = Number(userId);
+    if (!Number.isInteger(uid) || uid <= 0) return [];
+    return erpDb
+      .prepare(
+        `SELECT id, user_id AS userId, rule_code AS ruleCode,
+                mitigating_control AS mitigatingControl,
+                approved_by_user_id AS approvedByUserId,
+                approved_by_username AS approvedByUsername,
+                expires_at AS expiresAt,
+                revoked_at AS revokedAt,
+                created_at AS createdAt
+         FROM sod_conflict_waivers
+         WHERE user_id = ?
+         ORDER BY id DESC`
+      )
+      .all(uid);
+  }
+
+  function revokeUserSodWaiver(userId, waiverId, actor = 'system') {
+    const uid = Number(userId);
+    const wid = Number(waiverId);
+    if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(wid) || wid <= 0) {
+      throw new LedgerError('Valid userId and waiverId are required.', 400);
+    }
+    const existing = erpDb
+      .prepare('SELECT id, rule_code AS ruleCode, revoked_at AS revokedAt FROM sod_conflict_waivers WHERE id = ? AND user_id = ?')
+      .get(wid, uid);
+    if (!existing) {
+      throw new LedgerError('SoD waiver not found.', 404);
+    }
+    const ts = utcNowIso();
+    erpDb.prepare('UPDATE sod_conflict_waivers SET revoked_at = ? WHERE id = ?').run(ts, wid);
+    recordErpAudit(actor, 'erp.sod_waiver.revoked', 'user', uid, {
+      waiverId: wid,
+      ruleCode: existing.ruleCode,
+      revokedAt: ts,
+    });
+    return { revoked: true, waiverId: wid, ruleCode: existing.ruleCode, revokedAt: ts };
+  }
+
   function getUserGrants(userId) {
     const uid = Number(userId);
     if (!Number.isInteger(uid) || uid <= 0) {
-      return { userId: uid, isErpAdmin: false, modules: {} };
+      return { userId: uid, isErpAdmin: false, modules: {}, activeWaivers: [] };
     }
     let grantRow = erpDb.prepare('SELECT is_erp_admin AS isErpAdmin FROM user_erp_grants WHERE user_id = ?').get(uid);
     if (!grantRow && booksDb) {
@@ -460,7 +524,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const modRows = erpDb
       .prepare(
         `SELECT module_type AS moduleType, module_guid AS moduleGuid,
-                operational_role AS operationalRole, is_module_admin AS isModuleAdmin
+                operational_role AS operationalRole, domain_role AS domainRole,
+                is_module_admin AS isModuleAdmin
          FROM user_module_grants WHERE user_id = ?`
       )
       .all(uid);
@@ -472,48 +537,35 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         moduleType: modType,
         moduleGuid: found?.moduleGuid || moduleGuidByType.get(modType) || '',
         operationalRole: found?.operationalRole || 'none',
+        domainRole: found?.domainRole || '',
         isModuleAdmin: Boolean(found?.isModuleAdmin),
       };
     }
+
+    const nowMs = Date.now();
+    const activeWaivers = listUserSodWaivers(uid).filter(
+      (w) => !w.revokedAt && Number.isFinite(Date.parse(w.expiresAt)) && Date.parse(w.expiresAt) > nowMs
+    );
 
     return {
       userId: uid,
       isErpAdmin: Boolean(grantRow?.isErpAdmin),
       modules: modulesMap,
+      activeWaivers,
     };
   }
 
-  function setUserGrants(userId, { isErpAdmin, modules: modUpdates } = {}, actor = 'system') {
-    const uid = Number(userId);
-    if (!Number.isInteger(uid) || uid <= 0) {
-      throw new LedgerError('Valid userId is required.', 400);
-    }
-    const cur = getUserGrants(uid);
+  function buildProposedGrants(cur, { isErpAdmin, modules: modUpdates } = {}) {
     const nextErpAdmin = isErpAdmin !== undefined ? Boolean(isErpAdmin) : cur.isErpAdmin;
-    const ts = utcNowIso();
-
-    erpDb
-      .prepare(
-        `INSERT INTO user_erp_grants (user_id, is_erp_admin, updated_at)
-         VALUES (?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET is_erp_admin = excluded.is_erp_admin, updated_at = excluded.updated_at`
-      )
-      .run(uid, nextErpAdmin ? 1 : 0, ts);
-
+    const nextModules = {};
+    for (const modType of ERP_MODULE_TYPES) {
+      nextModules[modType] = { ...(cur.modules[modType] || { moduleType: modType, operationalRole: 'none', domainRole: '', isModuleAdmin: false }) };
+    }
     if (modUpdates && typeof modUpdates === 'object') {
-      const upsert = erpDb.prepare(
-        `INSERT INTO user_module_grants (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, module_type) DO UPDATE
-           SET operational_role = excluded.operational_role,
-               is_module_admin = excluded.is_module_admin,
-               module_guid = CASE WHEN excluded.module_guid != '' THEN excluded.module_guid ELSE user_module_grants.module_guid END,
-               updated_at = excluded.updated_at`
-      );
       for (const [rawKey, spec] of Object.entries(modUpdates)) {
         const modType = normalizeAppKeyToModuleType(rawKey);
         if (!modType || !spec || typeof spec !== 'object') continue;
-        const prevMod = cur.modules[modType] || { operationalRole: 'none', isModuleAdmin: false };
+        const prevMod = nextModules[modType];
         const opRole =
           spec.operationalRole !== undefined
             ? String(spec.operationalRole).trim().toLowerCase()
@@ -521,9 +573,120 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         if (!MODULE_OPERATIONAL_ROLES.includes(opRole)) {
           throw new LedgerError(`Invalid operational role "${opRole}" for module "${modType}".`, 400);
         }
+        const domainRole =
+          spec.domainRole !== undefined
+            ? validateDomainRole(modType, spec.domainRole)
+            : prevMod.domainRole || '';
         const isModAdmin =
           spec.isModuleAdmin !== undefined ? Boolean(spec.isModuleAdmin) : prevMod.isModuleAdmin;
-        upsert.run(uid, modType, moduleGuidByType.get(modType) || '', opRole, isModAdmin ? 1 : 0, ts);
+        nextModules[modType] = {
+          ...prevMod,
+          operationalRole: opRole,
+          domainRole: opRole === 'none' || opRole === 'viewer' ? '' : domainRole,
+          isModuleAdmin: isModAdmin,
+        };
+      }
+    }
+    return { isErpAdmin: nextErpAdmin, modules: nextModules };
+  }
+
+  function previewUserGrantsSod(userId, { isErpAdmin, modules: modUpdates, waivers = [] } = {}, actor = null) {
+    const uid = Number(userId);
+    if (!Number.isInteger(uid) || uid <= 0) {
+      throw new LedgerError('Valid userId is required.', 400);
+    }
+    const cur = getUserGrants(uid);
+    const proposed = buildProposedGrants(cur, { isErpAdmin, modules: modUpdates });
+    const nowIso = utcNowIso();
+    const validatedSubmitted = (Array.isArray(waivers) ? waivers : []).map((w) => validateWaiverSubmission(w, nowIso));
+    const combinedWaivers = [...(cur.activeWaivers || []), ...validatedSubmitted];
+    const actorUserId = actor && typeof actor === 'object' ? Number(actor.id || 0) || null : null;
+    const governanceMode = getEntityContext().governanceMode;
+
+    return evaluateSodConflicts({
+      targetUserId: uid,
+      actorUserId,
+      grants: proposed,
+      previousGrants: cur,
+      governanceMode,
+      activeWaivers: combinedWaivers,
+      nowIso,
+    });
+  }
+
+  function setUserGrants(userId, { isErpAdmin, modules: modUpdates, waivers = [], enforceSod = true } = {}, actor = 'system') {
+    const uid = Number(userId);
+    if (!Number.isInteger(uid) || uid <= 0) {
+      throw new LedgerError('Valid userId is required.', 400);
+    }
+    const cur = getUserGrants(uid);
+    const proposed = buildProposedGrants(cur, { isErpAdmin, modules: modUpdates });
+    const ts = utcNowIso();
+    const validatedSubmitted = (Array.isArray(waivers) ? waivers : []).map((w) => validateWaiverSubmission(w, ts));
+
+    const actorUserId = actor && typeof actor === 'object' ? Number(actor.id || 0) || null : null;
+    const actorUsername =
+      actor && typeof actor === 'object' ? String(actor.username || 'system') : String(actor || 'system');
+
+    const sodEvaluation = evaluateSodConflicts({
+      targetUserId: uid,
+      actorUserId,
+      grants: proposed,
+      previousGrants: cur,
+      governanceMode: getEntityContext().governanceMode,
+      activeWaivers: [...(cur.activeWaivers || []), ...validatedSubmitted],
+      nowIso: ts,
+    });
+
+    if (enforceSod && !sodEvaluation.canSave) {
+      const err = new LedgerError(sodEvaluation.blockingReason, 409, sodEvaluation.blockingCode);
+      err.details = sodEvaluation;
+      throw err;
+    }
+
+    erpDb
+      .prepare(
+        `INSERT INTO user_erp_grants (user_id, is_erp_admin, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET is_erp_admin = excluded.is_erp_admin, updated_at = excluded.updated_at`
+      )
+      .run(uid, proposed.isErpAdmin ? 1 : 0, ts);
+
+    const upsert = erpDb.prepare(
+      `INSERT INTO user_module_grants (user_id, module_type, module_guid, operational_role, domain_role, is_module_admin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, module_type) DO UPDATE
+         SET operational_role = excluded.operational_role,
+             domain_role = excluded.domain_role,
+             is_module_admin = excluded.is_module_admin,
+             module_guid = CASE WHEN excluded.module_guid != '' THEN excluded.module_guid ELSE user_module_grants.module_guid END,
+             updated_at = excluded.updated_at`
+    );
+    for (const modType of ERP_MODULE_TYPES) {
+      const m = proposed.modules[modType];
+      upsert.run(
+        uid,
+        modType,
+        moduleGuidByType.get(modType) || '',
+        m.operationalRole,
+        m.domainRole || '',
+        m.isModuleAdmin ? 1 : 0,
+        ts
+      );
+    }
+
+    if (validatedSubmitted.length > 0) {
+      const insertWaiver = erpDb.prepare(
+        `INSERT INTO sod_conflict_waivers (user_id, rule_code, mitigating_control, approved_by_user_id, approved_by_username, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const w of validatedSubmitted) {
+        insertWaiver.run(uid, w.ruleCode, w.mitigatingControl, actorUserId, actorUsername, w.expiresAt, ts);
+        recordErpAudit(actor, 'erp.sod_waiver.granted', 'user', uid, {
+          ruleCode: w.ruleCode,
+          mitigatingControl: w.mitigatingControl,
+          expiresAt: w.expiresAt,
+        });
       }
     }
 
@@ -531,8 +694,9 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     recordErpAudit(actor, 'erp.user_grants.update', 'user', uid, {
       isErpAdmin: updated.isErpAdmin,
       modules: updated.modules,
+      sodSummary: sodEvaluation.summary,
     });
-    return updated;
+    return { ...updated, sodEvaluation };
   }
 
   function syncUserGrantsFromAppAccess(userId, { allAppsAccess, allowedAppKeys, role, hasAdminDuty } = {}) {
@@ -555,6 +719,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       {
         isErpAdmin: hasAdminDuty !== undefined ? Boolean(hasAdminDuty) : cur.isErpAdmin,
         modules: modUpdates,
+        enforceSod: false,
       },
       'system'
     );
@@ -944,6 +1109,9 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     applyEntityConversion,
     getUserGrants,
     setUserGrants,
+    previewUserGrantsSod,
+    listUserSodWaivers,
+    revokeUserSodWaiver,
     syncUserGrantsFromAppAccess,
     canAccessModule,
     migrateFromBooksDb,
