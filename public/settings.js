@@ -2861,7 +2861,129 @@ const ERP_GRANTS_MODULES = [
   { key: 'loans', label: 'Entry.Loan (Home Loan & Offset Audit)' },
   { key: 'stock', label: 'Entry.Stock (Perpetual Inventory & COGS)' },
   { key: 'payroll', label: 'Entry.Pay (Payroll & Pay Runs)' },
+  { key: 'treasury', label: 'Entry.Treasury (Bank Feeds & Cash Reconciliation)' },
+  { key: 'payables', label: 'Entry.Payables (Vendors, Bills & AP Runs)' },
+  { key: 'tax', label: 'Entry.Tax (AU GST & BAS Lodgement)' },
+  { key: 'assets', label: 'Entry.Assets (Fixed Assets & Depreciation)' },
+  { key: 'projects', label: 'Entry.Projects (Job Costing & Budgets)' },
+  { key: 'investments', label: 'Entry.Investments (Equities, ETFs & Tax Lots)' },
 ];
+
+let erpRbacCatalog = null;
+
+async function ensureErpRbacCatalog() {
+  if (erpRbacCatalog) return erpRbacCatalog;
+  try {
+    erpRbacCatalog = await api('/api/v1/erp/rbac/catalog');
+  } catch {
+    erpRbacCatalog = { moduleRoleCatalog: {}, jobRoleTemplates: [], sodRules: [] };
+  }
+  return erpRbacCatalog;
+}
+
+function readGrantsMatrixFromDialog(dlg) {
+  const isErpAdmin = Boolean(document.getElementById('erp-grants-is-erp-admin')?.checked);
+  const modules = {};
+  for (const m of ERP_GRANTS_MODULES) {
+    const opSel = dlg.querySelector(`select[data-grant-op-role="${m.key}"]`);
+    const domSel = dlg.querySelector(`select[data-grant-domain-role="${m.key}"]`);
+    const admChk = dlg.querySelector(`input[data-grant-mod-admin="${m.key}"]`);
+    modules[m.key] = {
+      operationalRole: opSel?.value || 'none',
+      domainRole: domSel?.value || '',
+      isModuleAdmin: Boolean(admChk?.checked),
+    };
+  }
+  return { isErpAdmin, modules };
+}
+
+function renderSodEvaluationPanel(sodEvaluation) {
+  const badge = document.getElementById('erp-grants-sod-badge');
+  const list = document.getElementById('erp-grants-sod-list');
+  const saveBtn = document.getElementById('erp-grants-save-btn');
+  if (!badge || !list) return;
+
+  if (!sodEvaluation || !Array.isArray(sodEvaluation.conflicts) || sodEvaluation.conflicts.length === 0) {
+    badge.textContent = 'No Conflicts';
+    badge.className = 'badge badge-income';
+    list.innerHTML = '<span class="muted">Zero cross-module or intra-module Segregation of Duties conflicts detected.</span>';
+    if (saveBtn) saveBtn.disabled = false;
+    return;
+  }
+
+  const { critical = 0, unwaivedHigh = 0, medium = 0 } = sodEvaluation.summary || {};
+  if (sodEvaluation.governanceMode === 'SINGLE_OWNER') {
+    badge.textContent = `${sodEvaluation.conflicts.length} Informational (Personal / Single-Owner)`;
+    badge.className = 'badge badge-asset';
+  } else if (critical > 0) {
+    badge.textContent = `${critical} CRITICAL (Blocked)`;
+    badge.className = 'badge badge-expense';
+  } else if (unwaivedHigh > 0) {
+    badge.textContent = `${unwaivedHigh} HIGH (Waiver Required)`;
+    badge.className = 'badge badge-liability';
+  } else if (medium > 0) {
+    badge.textContent = `${medium} Warning(s)`;
+    badge.className = 'badge badge-asset';
+  } else {
+    badge.textContent = 'Waived / Clear';
+    badge.className = 'badge badge-income';
+  }
+
+  if (saveBtn) saveBtn.disabled = critical > 0 && sodEvaluation.governanceMode !== 'SINGLE_OWNER';
+
+  const defaultExpiry = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  list.innerHTML = sodEvaluation.conflicts
+    .map((c) => {
+      const sevCls =
+        c.severity === 'CRITICAL'
+          ? 'badge-expense'
+          : c.severity === 'HIGH'
+            ? c.status === 'WAIVED'
+              ? 'badge-income'
+              : 'badge-liability'
+            : 'badge-asset';
+      const waiverBlock =
+        c.status === 'WAIVER_REQUIRED'
+          ? `<div style="margin-top:8px;padding:8px;border:1px dashed var(--border);border-radius:6px;display:grid;grid-template-columns:1fr 150px;gap:8px;">
+              <div>
+                <label style="font-size:11px;font-weight:600;display:block;margin-bottom:3px;">Risk Acceptance Waiver — Mitigating Control (min 15 chars)</label>
+                <input type="text" data-waiver-control="${escapeHtml(c.ruleCode)}" placeholder="e.g. Director reviews signed monthly bank statements and AP batch runs." style="width:100%;font-size:12px;" />
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:600;display:block;margin-bottom:3px;">Waiver Expiry Date</label>
+                <input type="date" data-waiver-expiry="${escapeHtml(c.ruleCode)}" value="${defaultExpiry}" style="width:100%;font-size:12px;" />
+              </div>
+            </div>`
+          : c.status === 'WAIVED' && c.waiver
+            ? `<div class="muted" style="margin-top:4px;">Waived until ${escapeHtml(String(c.waiver.expiresAt).slice(0, 10))} — ${escapeHtml(c.waiver.mitigatingControl)}</div>`
+            : '';
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--border);">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="badge ${sevCls}">${escapeHtml(c.severity)}</span>
+          <strong>${escapeHtml(c.ruleCode)}: ${escapeHtml(c.title)}</strong>
+          <span class="muted">[${escapeHtml((c.involvedModules || []).join(' + '))}]</span>
+        </div>
+        <div class="muted" style="margin-top:3px;">${escapeHtml(c.detail)}</div>
+        ${waiverBlock}
+      </div>`;
+    })
+    .join('');
+}
+
+async function refreshLiveSodPreview(dlg) {
+  const userId = Number(document.getElementById('erp-grants-user-id')?.value || 0);
+  if (!userId || !dlg) return;
+  const { isErpAdmin, modules } = readGrantsMatrixFromDialog(dlg);
+  try {
+    const res = await api(`/api/v1/erp/users/${userId}/grants/preview-sod`, {
+      method: 'POST',
+      body: JSON.stringify({ isErpAdmin, modules }),
+    });
+    renderSodEvaluationPanel(res.sodEvaluation);
+  } catch {
+    // ignore preview errors
+  }
+}
 
 async function openErpGrantsDialog(targetUser) {
   const dlg = document.getElementById('erp-module-grants-dialog');
@@ -2869,20 +2991,32 @@ async function openErpGrantsDialog(targetUser) {
   const subEl = document.getElementById('erp-grants-subtitle');
   const idInput = document.getElementById('erp-grants-user-id');
   const erpAdminChk = document.getElementById('erp-grants-is-erp-admin');
+  const tplSelect = document.getElementById('erp-grants-template-select');
   const tbody = document.getElementById('erp-grants-modules-tbody');
   const fb = document.getElementById('erp-grants-feedback');
   if (!dlg || !tbody) return;
 
-  titleEl.textContent = `ERP & Module Grants — ${targetUser.formattedName || targetUser.displayName || targetUser.username}`;
+  titleEl.textContent = `Per-Module Roles & SoD Conflicts — ${targetUser.formattedName || targetUser.displayName || targetUser.username}`;
   subEl.textContent = `Username: ${targetUser.username}`;
   idInput.value = String(targetUser.id);
   fb.className = 'hidden';
   fb.textContent = '';
 
+  const catalog = await ensureErpRbacCatalog();
+  if (tplSelect && Array.isArray(catalog.jobRoleTemplates)) {
+    tplSelect.innerHTML =
+      '<option value="">Select a Job Role Template…</option>' +
+      catalog.jobRoleTemplates
+        .map((t) => `<option value="${escapeHtml(t.key)}">${escapeHtml(t.label)}</option>`)
+        .join('');
+  }
+
   let grants = targetUser.erpGrants || null;
+  let sodEvaluation = null;
   try {
     const data = await api(`/api/v1/erp/users/${targetUser.id}/grants`);
     grants = data.grants || grants;
+    sodEvaluation = data.sodEvaluation || null;
   } catch (err) {
     fb.textContent = err.message;
     fb.className = 'feedback err';
@@ -2893,14 +3027,22 @@ async function openErpGrantsDialog(targetUser) {
   const roleLabels = { none: 'No Access', viewer: 'Viewer (Read-Only)', operator: 'Operator', approver: 'Approver', owner: 'Owner' };
 
   tbody.innerHTML = ERP_GRANTS_MODULES.map((m) => {
-    const g = grants?.modules?.[m.key] || { operationalRole: 'none', isModuleAdmin: false };
+    const g = grants?.modules?.[m.key] || { operationalRole: 'none', domainRole: '', isModuleAdmin: false };
     const opts = roleOptions
       .map((r) => `<option value="${r}" ${g.operationalRole === r ? 'selected' : ''}>${roleLabels[r]}</option>`)
       .join('');
+    const domainRoles = catalog.moduleRoleCatalog?.[m.key]?.domainRoles || [{ key: '', label: 'Standard Tier' }];
+    const domOpts = domainRoles
+      .map((dr) => `<option value="${escapeHtml(dr.key)}" ${g.domainRole === dr.key ? 'selected' : ''}>${escapeHtml(dr.label)}</option>`)
+      .join('');
+    const hasSpecialist = domainRoles.length > 1;
     return `<tr>
       <td><strong>${escapeHtml(m.label)}</strong></td>
       <td>
         <select data-grant-op-role="${m.key}" style="width:100%;">${opts}</select>
+      </td>
+      <td>
+        <select data-grant-domain-role="${m.key}" style="width:100%;" ${!hasSpecialist ? 'disabled' : ''}>${domOpts}</select>
       </td>
       <td style="text-align:center;">
         <input type="checkbox" data-grant-mod-admin="${m.key}" ${g.isModuleAdmin ? 'checked' : ''} aria-label="Module Admin for ${escapeHtml(m.label)}" />
@@ -2908,8 +3050,39 @@ async function openErpGrantsDialog(targetUser) {
     </tr>`;
   }).join('');
 
+  tbody.querySelectorAll('select, input[type="checkbox"]').forEach((el) => {
+    el.addEventListener('change', () => refreshLiveSodPreview(dlg));
+  });
+  renderSodEvaluationPanel(sodEvaluation);
+
   dlg.showModal();
 }
+
+document.getElementById('erp-grants-is-erp-admin')?.addEventListener('change', () => {
+  refreshLiveSodPreview(document.getElementById('erp-module-grants-dialog'));
+});
+
+document.getElementById('erp-grants-apply-template-btn')?.addEventListener('click', () => {
+  const dlg = document.getElementById('erp-module-grants-dialog');
+  const key = document.getElementById('erp-grants-template-select')?.value;
+  if (!dlg || !key || !erpRbacCatalog?.jobRoleTemplates) return;
+  const tpl = erpRbacCatalog.jobRoleTemplates.find((t) => t.key === key);
+  if (!tpl) return;
+  for (const m of ERP_GRANTS_MODULES) {
+    const spec = tpl.modules?.[m.key] || { operationalRole: 'none', domainRole: '' };
+    const opSel = dlg.querySelector(`select[data-grant-op-role="${m.key}"]`);
+    const domSel = dlg.querySelector(`select[data-grant-domain-role="${m.key}"]`);
+    if (opSel) opSel.value = spec.operationalRole || 'none';
+    if (domSel) domSel.value = spec.domainRole || '';
+  }
+  refreshLiveSodPreview(dlg);
+});
+
+document.getElementById('edit-user-open-erp-grants-btn')?.addEventListener('click', () => {
+  const userId = Number(document.getElementById('edit-user-id')?.value || 0);
+  const target = users.find((u) => Number(u.id) === userId);
+  if (target) openErpGrantsDialog(target);
+});
 
 document.getElementById('erp-grants-close-btn')?.addEventListener('click', () => {
   document.getElementById('erp-module-grants-dialog')?.close();
@@ -2921,27 +3094,28 @@ document.getElementById('erp-module-grants-form')?.addEventListener('submit', as
   e.preventDefault();
   const dlg = document.getElementById('erp-module-grants-dialog');
   const userId = Number(document.getElementById('erp-grants-user-id')?.value || 0);
-  const isErpAdmin = Boolean(document.getElementById('erp-grants-is-erp-admin')?.checked);
   const fb = document.getElementById('erp-grants-feedback');
   if (!userId) return;
 
-  const modules = {};
-  for (const m of ERP_GRANTS_MODULES) {
-    const opSel = dlg.querySelector(`select[data-grant-op-role="${m.key}"]`);
-    const admChk = dlg.querySelector(`input[data-grant-mod-admin="${m.key}"]`);
-    modules[m.key] = {
-      operationalRole: opSel?.value || 'none',
-      isModuleAdmin: Boolean(admChk?.checked),
-    };
-  }
+  const { isErpAdmin, modules } = readGrantsMatrixFromDialog(dlg);
+  const waivers = [];
+  dlg.querySelectorAll('input[data-waiver-control]').forEach((inp) => {
+    const ruleCode = inp.getAttribute('data-waiver-control');
+    const mitigatingControl = inp.value.trim();
+    const expInp = dlg.querySelector(`input[data-waiver-expiry="${ruleCode}"]`);
+    const expDate = expInp?.value ? `${expInp.value}T23:59:59Z` : '';
+    if (mitigatingControl) {
+      waivers.push({ ruleCode, mitigatingControl, expiresAt: expDate });
+    }
+  });
 
   try {
     await api(`/api/v1/erp/users/${userId}/grants`, {
       method: 'PATCH',
-      body: JSON.stringify({ isErpAdmin, modules }),
+      body: JSON.stringify({ isErpAdmin, modules, waivers }),
     });
     dlg?.close();
-    showFeedback('Saved ERP & Module Grants.', 'ok');
+    showFeedback('Saved Per-Module Roles & SoD Grants.', 'ok');
     const refreshed = await api('/api/v1/users');
     if (Array.isArray(refreshed.users)) {
       users = refreshed.users;
@@ -2951,6 +3125,9 @@ document.getElementById('erp-module-grants-form')?.addEventListener('submit', as
     if (fb) {
       fb.textContent = err.message;
       fb.className = 'feedback err';
+    }
+    if (err.sodEvaluation) {
+      renderSodEvaluationPanel(err.sodEvaluation);
     }
   }
 });

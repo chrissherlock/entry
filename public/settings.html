@@ -837,13 +837,18 @@
                   </div>
                 </div>
 
-                <div style="font-weight: 600; font-size: 13px; margin-bottom: 6px;">
-                  Operational Duty <span class="muted" style="font-weight: 400;">— Day-to-day bookkeeping &amp; ledger sign-in</span>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+                  <div style="font-weight: 600; font-size: 13px;">
+                    Operational Duty <span class="muted" style="font-weight: 400;">— Entry.Books baseline role &amp; per-module ERP grants</span>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="edit-user-open-erp-grants-btn">
+                    Manage Per-Module Roles &amp; SoD Conflicts&hellip;
+                  </button>
                 </div>
                 <p id="edit-user-op-duty-hint" class="field-hint hidden" style="margin: 0 0 10px 0;"></p>
                 <div class="wizard-grid" style="margin-bottom: 14px;">
                   <div class="field">
-                    <label for="edit-user-role">Operational Role</label>
+                    <label for="edit-user-role">Entry.Books Baseline Operational Role</label>
                     <select id="edit-user-role" name="role">
                       <option value="user">User</option>
                       <option value="admin">Admin</option>
@@ -1635,11 +1640,11 @@
       <option value="OSB"></option>
     </datalist>
 
-    <dialog id="erp-module-grants-dialog" class="modal-dialog" aria-labelledby="erp-grants-title" style="max-width:640px;width:92%;">
+    <dialog id="erp-module-grants-dialog" class="modal-dialog" aria-labelledby="erp-grants-title" style="max-width:860px;width:95%;">
       <form id="erp-module-grants-form" method="dialog" style="padding:20px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
           <div>
-            <h2 id="erp-grants-title" style="margin:0;font-size:18px;">ERP &amp; Module Grants</h2>
+            <h2 id="erp-grants-title" style="margin:0;font-size:18px;">ERP Per-Module Roles &amp; SoD Conflicts</h2>
             <p id="erp-grants-subtitle" class="muted" style="margin:4px 0 0;font-size:13px;"></p>
           </div>
           <button type="button" class="btn btn-ghost btn-sm" id="erp-grants-close-btn">Close</button>
@@ -1647,34 +1652,52 @@
 
         <input type="hidden" id="erp-grants-user-id" />
 
-        <div class="system-access-box" style="margin-bottom:14px;padding:12px;border-radius:8px;">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
-            <input type="checkbox" id="erp-grants-is-erp-admin" />
-            <span>ERP Administrator (Admin Duty)</span>
-          </label>
-          <p class="muted" style="margin:6px 0 0 24px;font-size:12px;">
-            Allows this user (when signed in under Admin Duty) to manage Users, Roles, Module Grants, Global ERP Settings, and the ERP Audit Trail for this ERP System.
-          </p>
+        <div class="system-access-box" style="margin-bottom:12px;padding:12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:240px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+              <input type="checkbox" id="erp-grants-is-erp-admin" />
+              <span>ERP Administrator (Admin Duty)</span>
+            </label>
+            <p class="muted" style="margin:4px 0 0 24px;font-size:12px;">
+              Manages Users, Per-Module Roles, Global ERP Settings, and Audit Logs when signed in under Admin Duty.
+            </p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label for="erp-grants-template-select" class="muted" style="font-size:12px;font-weight:600;">Job Role Template:</label>
+            <select id="erp-grants-template-select" style="min-width:210px;">
+              <option value="">Select a template&hellip;</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" id="erp-grants-apply-template-btn">Apply</button>
+          </div>
         </div>
 
-        <div class="table-wrap" style="margin-bottom:14px;">
+        <div class="table-wrap" style="margin-bottom:14px;max-height:320px;overflow-y:auto;">
           <table class="ledger-table">
             <thead>
               <tr>
-                <th>Module</th>
-                <th>Operational Role (Operator Duty)</th>
-                <th style="text-align:center;">Module Admin (Admin Duty)</th>
+                <th>ERP Module</th>
+                <th>Operational Tier</th>
+                <th>Specialist Role (Optional)</th>
+                <th style="text-align:center;">Module Admin</th>
               </tr>
             </thead>
             <tbody id="erp-grants-modules-tbody"></tbody>
           </table>
         </div>
 
+        <div id="erp-grants-sod-panel" class="system-access-box" style="margin-bottom:14px;padding:12px;border-radius:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <strong style="font-size:13px;">Cross-Module Segregation of Duties (SoD) Check</strong>
+            <span id="erp-grants-sod-badge" class="badge badge-income">Checking&hellip;</span>
+          </div>
+          <div id="erp-grants-sod-list" style="font-size:12px;"></div>
+        </div>
+
         <p id="erp-grants-feedback" class="hidden" style="margin:0 0 12px;font-size:13px;"></p>
 
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn btn-ghost btn-sm" id="erp-grants-cancel-btn">Cancel</button>
-          <button type="submit" class="btn btn-primary btn-sm">Save ERP Grants</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="erp-grants-save-btn">Save Per-Module Roles</button>
         </div>
       </form>
     </dialog>
