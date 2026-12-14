@@ -492,6 +492,88 @@ export function ensureLeasingSchema(db) {
   if (!schedCols.has('recorded_at')) {
     db.exec('ALTER TABLE lease_accounting_schedules ADD COLUMN recorded_at TEXT DEFAULT NULL;');
   }
+
+  // Tier 2 Enterprise & Multi-Entity Parity Schema Additions (§4.1-§4.3, §6.2)
+  const lcCols2 = new Set(db.prepare('PRAGMA table_info(lease_contracts)').all().map((c) => c.name));
+  if (!lcCols2.has('contract_direction')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN contract_direction TEXT NOT NULL DEFAULT 'LEASE_IN';");
+  }
+  if (!lcCols2.has('parent_lease_id')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN parent_lease_id INTEGER DEFAULT NULL;');
+  }
+  if (!lcCols2.has('currency')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN currency TEXT NOT NULL DEFAULT 'AUD';");
+  }
+  if (!lcCols2.has('functional_currency')) {
+    db.exec("ALTER TABLE lease_contracts ADD COLUMN functional_currency TEXT NOT NULL DEFAULT 'AUD';");
+  }
+  if (!lcCols2.has('initial_fx_rate')) {
+    db.exec('ALTER TABLE lease_contracts ADD COLUMN initial_fx_rate REAL NOT NULL DEFAULT 1.0;');
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS lease_sublease_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sublease_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      head_lease_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      sublease_classification TEXT NOT NULL CHECK (sublease_classification IN ('FINANCE', 'OPERATING')),
+      effective_date TEXT NOT NULL,
+      proportion_pct REAL NOT NULL DEFAULT 1.0 CHECK (proportion_pct > 0 AND proportion_pct <= 1.0),
+      derecognized_rou_cents INTEGER NOT NULL DEFAULT 0,
+      net_investment_cents INTEGER NOT NULL DEFAULT 0,
+      pnl_gain_loss_cents INTEGER NOT NULL DEFAULT 0,
+      monthly_income_cents INTEGER NOT NULL DEFAULT 0,
+      term_months INTEGER NOT NULL DEFAULT 12,
+      discount_rate_annual REAL NOT NULL DEFAULT 0.06,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_lease_sublease_head ON lease_sublease_links(head_lease_id);
+
+    CREATE TABLE IF NOT EXISTS lease_asset_sync_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL CHECK (event_type IN ('lease.activated', 'lease.modified', 'lease.terminated')),
+      effective_date TEXT NOT NULL,
+      rou_asset_cents INTEGER NOT NULL DEFAULT 0,
+      useful_life_months INTEGER NOT NULL DEFAULT 36,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'synced')),
+      synced_asset_id INTEGER DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_lease_asset_sync_status ON lease_asset_sync_events(status, id);
+
+    CREATE TABLE IF NOT EXISTS lease_ibr_curves (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      tenor_months INTEGER NOT NULL CHECK (tenor_months >= 1),
+      effective_from TEXT NOT NULL,
+      ibr_annual REAL NOT NULL CHECK (ibr_annual >= 0 AND ibr_annual <= 1),
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_lease_ibr_lookup ON lease_ibr_curves(entity_id, currency, tenor_months, effective_from DESC);
+
+    CREATE TABLE IF NOT EXISTS lease_fx_remeasurements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contract_id INTEGER NOT NULL REFERENCES lease_contracts(id) ON DELETE CASCADE,
+      as_of_date TEXT NOT NULL,
+      lease_currency TEXT NOT NULL,
+      functional_currency TEXT NOT NULL,
+      historical_fx_rate REAL NOT NULL,
+      closing_fx_rate REAL NOT NULL,
+      foreign_liability_cents INTEGER NOT NULL DEFAULT 0,
+      carrying_functional_liability_cents INTEGER NOT NULL DEFAULT 0,
+      remeasured_functional_liability_cents INTEGER NOT NULL DEFAULT 0,
+      unrealized_fx_gain_loss_cents INTEGER NOT NULL DEFAULT 0,
+      rou_historical_functional_cents INTEGER NOT NULL DEFAULT 0,
+      outbox_event_id INTEGER REFERENCES outbox_events(id) ON DELETE SET NULL,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+  `);
 }
 
 export function openLeasingDatabase(dbPath) {

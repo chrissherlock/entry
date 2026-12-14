@@ -631,6 +631,62 @@ export function createLeasingRouter({
     res.json(pack);
   });
 
+  // --- ERP.Leasing Tier 2 Enterprise & Multi-Entity Parity Routes (§4.1-§4.3, §6.2) ---
+  router.get('/api/v1/assets-sync/events', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json({ events: ctx.enterprise.listAssetSyncEvents({ status: req.query.status || null }) });
+  });
+
+  router.post('/api/v1/subleases', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const link = ctx.enterprise.registerSublease(req.body ?? {}, actorCtx(req));
+    res.status(201).json(link);
+  });
+
+  router.patch('/api/v1/contracts/:id/currency', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const contract = ctx.enterprise.setContractCurrencyProfile(req.params.id, req.body ?? {});
+    res.json({ contract });
+  });
+
+  router.post('/api/v1/contracts/:id/fx-remeasure', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.remeasureForeignCurrencyLease(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/ibr-curves', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const rate = ctx.enterprise.upsertIbrCurveRate(req.body ?? {});
+    res.status(201).json({ rate });
+  });
+
+  router.get('/api/v1/ibr-curves/lookup', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const rate = ctx.enterprise.lookupIbrRate({
+      entityId: req.query.entityId || 'default',
+      currency: req.query.currency || 'AUD',
+      tenorMonths: req.query.tenorMonths ? Number(req.query.tenorMonths) : 36,
+      asOfDate: req.query.asOfDate || undefined,
+    });
+    res.json({ rate });
+  });
+
+  router.post('/api/v1/simulator/what-if', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(ctx.enterprise.simulateLeaseWhatIf(req.body ?? {}));
+  });
+
+  router.get('/api/v1/alerts/critical-dates', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json(
+      ctx.enterprise.getCriticalDateAlerts({
+        asOfDate: req.query.asOfDate || undefined,
+        horizonMonths: req.query.horizonMonths ? Number(req.query.horizonMonths) : 12,
+      })
+    );
+  });
+
   // Standardized Tier 3 Subledger Control Account Reconciliation Endpoint (v1.1.0)
   router.get('/api/v1/reconciliation/control-balances', (req, res) => {
     const ctx = getLeasingContext(req);

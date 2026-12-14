@@ -22,6 +22,7 @@ import {
   computeInitialRouValuation,
   computeLeaseModification,
   evaluateUsTrueLeaseGuardrails,
+  presentValueOfAnnuity,
 } from './accounting-engine.js';
 
 function getContractOrThrow(db, contractId) {
@@ -347,6 +348,20 @@ export function createLeasingEnterpriseService(db) {
         decision: 'APPROVED',
         reason: `${measured.accountingStandard} -> ${measured.classification}`,
       });
+
+      // §4.1 Automated Assets Router Sync: publish lease.activated event for ROU_ASSET capitalization
+      if (measured.initialRouAssetCents > 0 && !measured.exempt) {
+        db.prepare(
+          `INSERT INTO lease_asset_sync_events (contract_id, event_type, effective_date, rou_asset_cents, useful_life_months, payload_json)
+           VALUES (?, 'lease.activated', ?, ?, ?, ?)`
+        ).run(
+          c.id,
+          effFrom,
+          measured.initialRouAssetCents,
+          measured.schedule.length || Number(input.termMonths || 36),
+          JSON.stringify({ contractNumber: c.contract_number, title: c.title, classificationId: classId })
+        );
+      }
 
       return {
         classificationId: classId,
@@ -1123,6 +1138,19 @@ export function createLeasingEnterpriseService(db) {
         reason: `${mod.modificationType}: ${String(input.reason || '').trim()}`,
       });
 
+      // §4.1 Automated Assets Router Sync: publish lease.modified or lease.terminated
+      db.prepare(
+        `INSERT INTO lease_asset_sync_events (contract_id, event_type, effective_date, rou_asset_cents, useful_life_months, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(
+        c.id,
+        mod.modificationType === 'EARLY_TERMINATION' ? 'lease.terminated' : 'lease.modified',
+        mod.effectiveDate,
+        mod.newRouAssetCents,
+        Math.max(1, mod.revisedRemainingMonths || 1),
+        JSON.stringify({ modificationId: Number(modInfo.lastInsertRowid), modificationType: mod.modificationType })
+      );
+
       return {
         modificationId: Number(modInfo.lastInsertRowid),
         scheduleVersion: nextVersion,
@@ -1399,6 +1427,394 @@ export function createLeasingEnterpriseService(db) {
     };
   }
 
+  // --- §4.1 Automated Assets Router ROU_ASSET Synchronization ---
+  function listAssetSyncEvents({ status = null } = {}) {
+    if (status) {
+      return db.prepare('SELECT * FROM lease_asset_sync_events WHERE status = ? ORDER BY id ASC').all(String(status));
+    }
+    return db.prepare('SELECT * FROM lease_asset_sync_events ORDER BY id DESC LIMIT 100').all();
+  }
+
+  function syncPendingRouAssetsToAssetsService(assetsService) {
+    if (!assetsService || typeof assetsService.capitalizeAsset !== 'function') {
+      throw new LedgerError('Valid Entry.Assets service instance is required.', 400);
+    }
+    const pending = db.prepare("SELECT * FROM lease_asset_sync_events WHERE status = 'pending' ORDER BY id ASC").all();
+    const synced = [];
+    for (const ev of pending) {
+      const payload = JSON.parse(ev.payload_json || '{}');
+      let assetId = null;
+      if (ev.event_type === 'lease.activated' && ev.rou_asset_cents > 0) {
+        const res = assetsService.capitalizeAsset({
+          assetCode: `ROU-${ev.contract_id}-${ev.id}`,
+          name: `ROU Asset — ${payload.title || payload.contractNumber || `Contract #${ev.contract_id}`}`,
+          assetClass: 'ROU_ASSET',
+          acquisitionDate: ev.effective_date,
+          costCents: ev.rou_asset_cents,
+          usefulLifeMonths: ev.useful_life_months,
+          depreciationMethod: 'STRAIGHT_LINE',
+          emitOutbox: false,
+        });
+        assetId = res.asset?.id || null;
+      } else if (ev.event_type === 'lease.terminated') {
+        const prev = db
+          .prepare("SELECT synced_asset_id FROM lease_asset_sync_events WHERE contract_id = ? AND synced_asset_id IS NOT NULL ORDER BY id DESC LIMIT 1")
+          .get(ev.contract_id);
+        if (prev?.synced_asset_id && typeof assetsService.disposeAsset === 'function') {
+          try {
+            assetsService.disposeAsset({ assetId: prev.synced_asset_id, disposedDate: ev.effective_date, proceedsCents: 0, emitOutbox: false });
+          } catch {
+            // Already disposed
+          }
+          assetId = prev.synced_asset_id;
+        }
+      }
+      db.prepare("UPDATE lease_asset_sync_events SET status = 'synced', synced_asset_id = ? WHERE id = ?").run(assetId, ev.id);
+      synced.push({ syncEventId: ev.id, eventType: ev.event_type, contractId: ev.contract_id, syncedAssetId: assetId });
+    }
+    return { syncedCount: synced.length, synced };
+  }
+
+  // --- §4.2 Sublease & Lessor Accounting (AASB 16.B58) ---
+  function registerSublease(
+    {
+      headLeaseId,
+      subleaseContractId,
+      effectiveDate = new Date().toISOString().slice(0, 10),
+      proportionPct = 1.0,
+      monthlySubleasePaymentCents = 0,
+      subleaseTermMonths = 12,
+      discountRateAnnual = null,
+      classificationOverride = null,
+    } = {},
+    { userId = 'system', bookId = 'default' } = {}
+  ) {
+    const head = getContractOrThrow(db, headLeaseId);
+    const sub = getContractOrThrow(db, subleaseContractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract: sub,
+      action: 'SUBLEASE_REGISTER',
+    });
+
+    const cleanEff = String(effectiveDate).slice(0, 10);
+    const prop = Math.min(1.0, Math.max(0.01, Number(proportionPct || 1.0)));
+    const term = Math.max(1, Math.round(Number(subleaseTermMonths || 12)));
+    const pmt = Math.max(0, Math.round(Number(monthlySubleasePaymentCents || 0)));
+
+    const headClass = db
+      .prepare('SELECT discount_rate_annual AS discountRateAnnual FROM lease_classifications WHERE contract_id = ? ORDER BY id DESC LIMIT 1')
+      .get(head.id);
+    const headSched = db
+      .prepare('SELECT * FROM lease_accounting_schedules WHERE contract_id = ? AND is_active = 1 ORDER BY period_date ASC, period_no ASC')
+      .all(head.id);
+    const headHist = headSched.filter((r) => String(r.period_date).slice(0, 10) < cleanEff);
+    const headFut = headSched.filter((r) => String(r.period_date).slice(0, 10) >= cleanEff);
+    const headRemainingMonths = Math.max(1, headFut.length || 1);
+    const headRouCents =
+      headHist.length > 0
+        ? Number(headHist[headHist.length - 1].closing_rou_asset_cents || 0)
+        : headFut.length > 0
+          ? Number(headFut[0].opening_rou_asset_cents || 0)
+          : 0;
+
+    // AASB 16.B58: evaluate Finance vs Operating against the HEAD LEASE'S remaining RoU term
+    const ratioToHeadRouTerm = term / headRemainingMonths;
+    const subClass = classificationOverride
+      ? String(classificationOverride).toUpperCase()
+      : ratioToHeadRouTerm >= 0.75
+        ? 'FINANCE'
+        : 'OPERATING';
+    const rate = discountRateAnnual !== null && discountRateAnnual !== undefined
+      ? Number(discountRateAnnual)
+      : Number(headClass?.discountRateAnnual || 0.06);
+
+    let derecognizedRouCents = 0;
+    let netInvestmentCents = 0;
+    let pnlGainLossCents = 0;
+    const netInvestmentSchedule = [];
+
+    if (subClass === 'FINANCE') {
+      derecognizedRouCents = Math.round(headRouCents * prop);
+      netInvestmentCents = presentValueOfAnnuity(pmt, rate / 12, term, false);
+      pnlGainLossCents = netInvestmentCents - derecognizedRouCents;
+      let bal = netInvestmentCents;
+      for (let i = 1; i <= term; i += 1) {
+        const interestIncomeCents = Math.round(bal * (rate / 12));
+        const nextBal = i === term ? 0 : Math.max(0, bal + interestIncomeCents - pmt);
+        netInvestmentSchedule.push({
+          periodNo: i,
+          openingNetInvestmentCents: bal,
+          interestIncomeCents,
+          subleaseReceiptCents: pmt,
+          closingNetInvestmentCents: nextBal,
+        });
+        bal = nextBal;
+      }
+    }
+
+    return withTransaction(db, () => {
+      db.prepare("UPDATE lease_contracts SET contract_direction = 'SUBLEASE', parent_lease_id = ? WHERE id = ?").run(
+        head.id,
+        sub.id
+      );
+      const info = db
+        .prepare(
+          `INSERT INTO lease_sublease_links (
+             sublease_id, head_lease_id, sublease_classification, effective_date,
+             proportion_pct, derecognized_rou_cents, net_investment_cents,
+             pnl_gain_loss_cents, monthly_income_cents, term_months, discount_rate_annual, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          sub.id,
+          head.id,
+          subClass,
+          cleanEff,
+          prop,
+          derecognizedRouCents,
+          netInvestmentCents,
+          pnlGainLossCents,
+          pmt,
+          term,
+          rate,
+          String(userId)
+        );
+      return {
+        subleaseLinkId: Number(info.lastInsertRowid),
+        headLeaseId: head.id,
+        subleaseContractId: sub.id,
+        subleaseClassification: subClass,
+        ratioToHeadRouTerm: Number(ratioToHeadRouTerm.toFixed(4)),
+        proportionPct: prop,
+        derecognizedRouCents,
+        netInvestmentCents,
+        pnlGainLossCents,
+        straightLineMonthlyIncomeCents: subClass === 'OPERATING' ? pmt : 0,
+        netInvestmentSchedule,
+      };
+    });
+  }
+
+  // --- §4.3 AASB 121 Foreign-Currency Lease Remeasurement ---
+  function setContractCurrencyProfile(contractId, { currency = 'AUD', functionalCurrency = 'AUD', initialFxRate = 1.0 } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    const rate = Number(initialFxRate);
+    if (!Number.isFinite(rate) || rate <= 0) throw new LedgerError('initialFxRate must be > 0.', 400);
+    db.prepare('UPDATE lease_contracts SET currency = ?, functional_currency = ?, initial_fx_rate = ? WHERE id = ?').run(
+      String(currency).toUpperCase(),
+      String(functionalCurrency).toUpperCase(),
+      rate,
+      c.id
+    );
+    return getContractOrThrow(db, c.id);
+  }
+
+  function remeasureForeignCurrencyLease(
+    contractId,
+    { asOfDate = new Date().toISOString().slice(0, 10), closingFxRate, emitOutbox = true } = {},
+    { userId = 'system', bookId = 'default' } = {}
+  ) {
+    const c = getContractOrThrow(db, contractId);
+    rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
+      contract: c,
+      action: 'FX_REMEASURE',
+    });
+    const cleanDate = String(asOfDate).slice(0, 10);
+    const closeRate = Number(closingFxRate);
+    if (!Number.isFinite(closeRate) || closeRate <= 0) {
+      throw new LedgerError('closingFxRate must be positive.', 400);
+    }
+    const histRate = Number(c.initial_fx_rate || 1.0);
+    const activeSched = db
+      .prepare('SELECT * FROM lease_accounting_schedules WHERE contract_id = ? AND is_active = 1 ORDER BY period_date ASC, period_no ASC')
+      .all(c.id);
+    let lastRow = null;
+    for (const r of activeSched) {
+      if (String(r.period_date).slice(0, 10) <= cleanDate) lastRow = r;
+      else break;
+    }
+    const foreignLiabCents = lastRow
+      ? Number(lastRow.closing_liability_cents || 0)
+      : activeSched[0]
+        ? Number(activeSched[0].opening_liability_cents || 0)
+        : 0;
+    const foreignRouCents = lastRow
+      ? Number(lastRow.closing_rou_asset_cents || 0)
+      : activeSched[0]
+        ? Number(activeSched[0].opening_rou_asset_cents || 0)
+        : 0;
+
+    // AASB 121 asymmetric translation:
+    // - RoU Asset (non-monetary) stays at HISTORICAL spot rate
+    // - Lease Liability (monetary) revalues at CLOSING spot rate; delta -> P&L unrealized FX gain/loss
+    const rouHistoricalFunctionalCents = Math.round(foreignRouCents * histRate);
+    const carryingFunctionalLiabilityCents = Math.round(foreignLiabCents * histRate);
+    const remeasuredFunctionalLiabilityCents = Math.round(foreignLiabCents * closeRate);
+    // Positive = FX gain (liability shrunk in functional currency); Negative = FX loss (liability grew)
+    const unrealizedFxGainLossCents = carryingFunctionalLiabilityCents - remeasuredFunctionalLiabilityCents;
+
+    return withTransaction(db, () => {
+      let outboxEvent = null;
+      if (emitOutbox && unrealizedFxGainLossCents !== 0) {
+        outboxEvent = enqueueOutbox(db, {
+          contractId: c.id,
+          eventType: 'LEASE_MODIFIED_OR_REMEASURED',
+          entityId: c.entity_id,
+          ledgerId: c.ledger_id,
+          effectiveDate: cleanDate,
+          externalRef: `FX-${c.contract_number}-${cleanDate}`,
+          description: `AASB 121 FX remeasurement (${c.currency}->${c.functional_currency} @ ${closeRate}) for ${c.contract_number}`,
+          idempotencyKey: `leasing:fx:${c.id}:${cleanDate}:${closeRate}`,
+          payload: {
+            contractId: c.id,
+            aasb121FxRemeasurement: true,
+            leaseCurrency: c.currency,
+            functionalCurrency: c.functional_currency,
+            historicalFxRate: histRate,
+            closingFxRate: closeRate,
+            amountCents: Math.abs(unrealizedFxGainLossCents),
+            unrealizedFxGainLossCents,
+          },
+        });
+      }
+
+      const info = db
+        .prepare(
+          `INSERT INTO lease_fx_remeasurements (
+             contract_id, as_of_date, lease_currency, functional_currency,
+             historical_fx_rate, closing_fx_rate, foreign_liability_cents,
+             carrying_functional_liability_cents, remeasured_functional_liability_cents,
+             unrealized_fx_gain_loss_cents, rou_historical_functional_cents,
+             outbox_event_id, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          c.id,
+          cleanDate,
+          c.currency || 'AUD',
+          c.functional_currency || 'AUD',
+          histRate,
+          closeRate,
+          foreignLiabCents,
+          carryingFunctionalLiabilityCents,
+          remeasuredFunctionalLiabilityCents,
+          unrealizedFxGainLossCents,
+          rouHistoricalFunctionalCents,
+          outboxEvent?.id || null,
+          String(userId)
+        );
+
+      return {
+        fxRemeasurementId: Number(info.lastInsertRowid),
+        contractId: c.id,
+        asOfDate: cleanDate,
+        leaseCurrency: c.currency || 'AUD',
+        functionalCurrency: c.functional_currency || 'AUD',
+        historicalFxRate: histRate,
+        closingFxRate: closeRate,
+        foreignLiabilityCents: foreignLiabCents,
+        carryingFunctionalLiabilityCents,
+        remeasuredFunctionalLiabilityCents,
+        unrealizedFxGainLossCents,
+        rouHistoricalFunctionalCents,
+        outboxEvent,
+      };
+    });
+  }
+
+  // --- §6.2 Operational Tools: IBR Curve Table, What-If Simulator & Critical-Date Pipeline ---
+  function upsertIbrCurveRate({ entityId = 'default', currency = 'AUD', tenorMonths = 36, effectiveFrom, ibrAnnual, notes = '' } = {}) {
+    const cleanEff = String(effectiveFrom || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const rate = Number(ibrAnnual);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new LedgerError('ibrAnnual must be between 0 and 1.', 400);
+    const info = db
+      .prepare(
+        'INSERT INTO lease_ibr_curves (entity_id, currency, tenor_months, effective_from, ibr_annual, notes) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(String(entityId), String(currency).toUpperCase(), Math.max(1, Math.round(Number(tenorMonths))), cleanEff, rate, String(notes || ''));
+    return db.prepare('SELECT * FROM lease_ibr_curves WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function lookupIbrRate({ entityId = 'default', currency = 'AUD', tenorMonths = 36, asOfDate = new Date().toISOString().slice(0, 10) } = {}) {
+    const cleanDate = String(asOfDate).slice(0, 10);
+    const rows = db
+      .prepare(
+        `SELECT * FROM lease_ibr_curves
+         WHERE entity_id = ? AND currency = ? AND effective_from <= ?
+         ORDER BY ABS(tenor_months - ?) ASC, effective_from DESC
+         LIMIT 1`
+      )
+      .get(String(entityId), String(currency).toUpperCase(), cleanDate, Math.max(1, Math.round(Number(tenorMonths))));
+    return rows || null;
+  }
+
+  function simulateLeaseWhatIf(input = {}) {
+    const measured = classifyAndMeasureLease(input);
+    const yr1Rows = measured.schedule.slice(0, 12);
+    const yr1InterestCents = yr1Rows.reduce((s, r) => s + Number(r.interestExpenseCents || 0), 0);
+    const yr1DeprCents = yr1Rows.reduce((s, r) => s + Number(r.rouAmortizationCents || 0), 0);
+    const yr1CashRentCents = yr1Rows.reduce((s, r) => s + Number(r.leasePaymentCents || 0), 0);
+    const rawStart = String(input.startDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const [sy, sm, sd] = rawStart.split('-').map(Number);
+    const dayBeforeStart = new Date(Date.UTC(sy, (sm || 1) - 1, (sd || 1) - 1)).toISOString().slice(0, 10);
+    const splitDay1 = computeCurrentNonCurrentSplit(measured.schedule, dayBeforeStart);
+    return {
+      classification: measured.classification,
+      day1RouAssetCents: measured.initialRouAssetCents,
+      day1LeaseLiabilityCents: measured.initialLiabilityCents,
+      day1CurrentLiabilityCents: splitDay1.currentLiabilityCents,
+      day1NonCurrentLiabilityCents: splitDay1.nonCurrentLiabilityCents,
+      year1Impact: {
+        ebitdaUpliftCents: yr1CashRentCents, // Under AASB 16 rent expense moves below EBITDA to Interest + Depr
+        interestExpenseCents: yr1InterestCents,
+        rouDepreciationCents: yr1DeprCents,
+        totalPnlExpenseCents: yr1InterestCents + yr1DeprCents,
+        cashOutflowCents: yr1CashRentCents,
+      },
+    };
+  }
+
+  function getCriticalDateAlerts({ asOfDate = new Date().toISOString().slice(0, 10), horizonMonths = 12 } = {}) {
+    const cleanDate = String(asOfDate).slice(0, 10);
+    const [y, m, d] = cleanDate.split('-').map(Number);
+    const horizonDate = new Date(Date.UTC(y, (m || 1) - 1 + Number(horizonMonths || 12), d || 1)).toISOString().slice(0, 10);
+    const expiringDocs = db
+      .prepare(
+        `SELECT d.id, d.contract_id AS contractId, c.contract_number AS contractNumber,
+                d.doc_type AS docType, d.expiry_date AS expiryDate
+         FROM lease_compliance_docs d
+         JOIN lease_contracts c ON c.id = d.contract_id
+         WHERE d.expiry_date IS NOT NULL AND d.expiry_date >= ? AND d.expiry_date <= ?
+         ORDER BY d.expiry_date ASC`
+      )
+      .all(cleanDate, horizonDate);
+    const expiringContracts = db
+      .prepare(
+        `SELECT c.id AS contractId, c.contract_number AS contractNumber, c.title,
+                MAX(s.period_date) AS maturityDate
+         FROM lease_contracts c
+         JOIN lease_accounting_schedules s ON s.contract_id = c.id AND s.is_active = 1
+         WHERE c.status IN ('active', 'accepted', 'modified')
+         GROUP BY c.id
+         HAVING MAX(s.period_date) >= ? AND MAX(s.period_date) <= ?
+         ORDER BY maturityDate ASC`
+      )
+      .all(cleanDate, horizonDate);
+    return {
+      asOfDate: cleanDate,
+      horizonDate,
+      horizonMonths: Number(horizonMonths || 12),
+      expiringContracts,
+      expiringComplianceDocs: expiringDocs,
+    };
+  }
+
   return {
     rbac,
     updateContractMetadata,
@@ -1412,6 +1828,15 @@ export function createLeasingEnterpriseService(db) {
     applyLeaseModification,
     applyBatchCpiEscalation,
     getAasb16DisclosurePack,
+    listAssetSyncEvents,
+    syncPendingRouAssetsToAssetsService,
+    registerSublease,
+    setContractCurrencyProfile,
+    remeasureForeignCurrencyLease,
+    upsertIbrCurveRate,
+    lookupIbrRate,
+    simulateLeaseWhatIf,
+    getCriticalDateAlerts,
     applyContractCpiReset,
     addComplianceDoc,
     listExpiringComplianceDocs,
