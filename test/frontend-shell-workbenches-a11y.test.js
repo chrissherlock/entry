@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { buildShellNavigationModel } from '../packages/shared-ui/dual-ui-profile.js';
 
 const root = process.cwd();
 
@@ -151,4 +152,27 @@ test('Commercial Leasing (/leasing/) Tier 1 & Tier 2 UI panels and API wiring', 
   ]) {
     assert.ok(js.includes(endpoint), `leasing-app.js must wire ${endpoint}`);
   }
+});
+
+test('Entry.Lease UI-mode split: Full ERP lands on /leasing (hiding novated tab) and Personal Finances lands on /leases', () => {
+  const sampleApps = [
+    { key: 'entry', name: 'Entry.Books', path: '/' },
+    { key: 'leases', name: 'Entry.Lease', path: '/leasing', legacyCompatibilityPath: '/leases' },
+  ];
+  const fullErpNav = buildShellNavigationModel({
+    apps: sampleApps,
+    uiPreferences: { uiProfile: 'FULL_ACCOUNTING', showAccountingDetails: true },
+  });
+  const personalNav = buildShellNavigationModel({
+    apps: sampleApps,
+    uiPreferences: { uiProfile: 'SIMPLIFIED_PERSONAL', showAccountingDetails: false },
+  });
+
+  assert.equal(fullErpNav.apps.find((a) => a.key === 'leases').path, '/leasing');
+  assert.equal(personalNav.apps.find((a) => a.key === 'leases').path, '/leases');
+
+  const leasingHtml = fs.readFileSync(path.join(root, 'apps/leasing/public/index.html'), 'utf8');
+  const leasesHtml = fs.readFileSync(path.join(root, 'apps/leases/public/index.html'), 'utf8');
+  assert.ok(leasingHtml.includes('id="lsg-mode-switcher" class="segmented hidden"'));
+  assert.ok(leasesHtml.includes('id="lease-mode-switcher" class="segmented hidden"'));
 });

@@ -133,8 +133,13 @@ export function buildShellNavigationModel({ apps = [], uiPreferences = {} } = {}
       uiProfile === 'SIMPLIFIED_PERSONAL' && !showAccountingDetails && mapping
         ? mapping.personalName
         : mapping?.businessName || app.name;
+    const resolvedPath =
+      app.key === 'leases'
+        ? (uiProfile === 'SIMPLIFIED_PERSONAL' ? '/leases' : '/leasing')
+        : app.path;
     return {
       ...app,
+      path: resolvedPath,
       displayName,
       canonicalName: app.name,
       // Presentation hint only: never drops routes or mutates `app.allowed`

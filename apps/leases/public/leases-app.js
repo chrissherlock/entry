@@ -2,6 +2,16 @@ import { mountErpNav } from '/erp-shared/erp-shell.js';
 
 mountErpNav({ activeAppKey: 'leases', targetId: 'erp-nav-root' });
 
+fetch('/api/v1/erp/ui-preferences', { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((prefs) => {
+    const sw = document.getElementById('lease-mode-switcher');
+    if (sw && prefs?.uiProfile && prefs.uiProfile !== 'SIMPLIFIED_PERSONAL') {
+      sw.classList.remove('hidden');
+    }
+  })
+  .catch(() => {});
+
 const selectEl = document.getElementById('lease-account-select');
 const emptyEl = document.getElementById('lease-empty-state');
 const workspaceEl = document.getElementById('lease-workspace');

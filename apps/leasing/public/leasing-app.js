@@ -930,4 +930,13 @@ document.getElementById('ibr-lookup-btn')?.addEventListener('click', async () =>
 });
 
 initDefaultDates();
+fetch('/api/v1/erp/ui-preferences', { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((prefs) => {
+    const sw = document.getElementById('lsg-mode-switcher');
+    if (sw && prefs?.uiProfile === 'SIMPLIFIED_PERSONAL') {
+      sw.classList.remove('hidden');
+    }
+  })
+  .catch(() => {});
 loadAll();

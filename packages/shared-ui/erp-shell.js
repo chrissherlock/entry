@@ -240,7 +240,14 @@ export async function mountErpNav({
         }),
       });
       if (res.ok) {
-        window.location.reload();
+        const curPath = window.location.pathname || '';
+        if (targetProfile === 'SIMPLIFIED_PERSONAL' && curPath.startsWith('/leasing')) {
+          window.location.href = '/leases/';
+        } else if (targetProfile === 'FULL_ACCOUNTING' && curPath.startsWith('/leases')) {
+          window.location.href = '/leasing/';
+        } else {
+          window.location.reload();
+        }
       } else {
         lensToggleBtn.disabled = false;
       }
