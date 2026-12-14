@@ -5,9 +5,8 @@ mountErpNav({ activeAppKey: 'leases', targetId: 'erp-nav-root' });
 fetch('/api/v1/erp/ui-preferences', { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : null))
   .then((prefs) => {
-    const sw = document.getElementById('lease-mode-switcher');
-    if (sw && prefs?.uiProfile && prefs.uiProfile !== 'SIMPLIFIED_PERSONAL') {
-      sw.classList.remove('hidden');
+    if (prefs?.uiProfile === 'FULL_ACCOUNTING') {
+      window.location.replace('/leasing/');
     }
   })
   .catch(() => {});

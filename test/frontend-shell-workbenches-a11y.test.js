@@ -173,6 +173,6 @@ test('Entry.Lease UI-mode split: Full ERP lands on /leasing (hiding novated tab)
 
   const leasingHtml = fs.readFileSync(path.join(root, 'apps/leasing/public/index.html'), 'utf8');
   const leasesHtml = fs.readFileSync(path.join(root, 'apps/leases/public/index.html'), 'utf8');
-  assert.ok(leasingHtml.includes('id="lsg-mode-switcher" class="segmented hidden"'));
-  assert.ok(leasesHtml.includes('id="lease-mode-switcher" class="segmented hidden"'));
+  assert.equal(leasingHtml.includes('Salary-Packaged Novated Leases'), false, 'Full ERP /leasing/ must not render the personal novated tab');
+  assert.equal(leasesHtml.includes('Commercial &amp; Equipment Leasing'), false, 'Personal /leases/ must not render the commercial leasing tab');
 });

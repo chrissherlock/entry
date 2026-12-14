@@ -315,16 +315,14 @@ async function loadAll() {
     contracts = cData.contracts || [];
     populateContractSelectors();
 
-    contractsTbody.innerHTML = contracts.length
-      ? contracts
+    const commercialContracts = contracts.filter((c) => !isNovatedContract(c));
+    contractsTbody.innerHTML = commercialContracts.length
+      ? commercialContracts
           .map((c) => {
-            const novated = isNovatedContract(c);
             const paymentSummary = c.periodicPaymentCents
               ? `${fmtCents(c.periodicPaymentCents)} / ${esc(c.paymentFrequency || 'monthly')}`
               : '<span class="muted">Not set</span>';
-            const actions = novated
-              ? `<a href="/leases/" class="btn btn-ghost btn-sm" style="text-decoration:none;">Manage in Novated &rarr;</a>`
-              : `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+            const actions = `<div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-ghost btn-sm" data-edit-contract="${c.id}">Edit</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-aasb16-contract="${c.id}">AASB 16 / RoU</button>
                   <button type="button" class="btn btn-primary btn-sm" data-record-payment="${c.id}">Record Payment</button>
@@ -341,7 +339,7 @@ async function loadAll() {
             </tr>`;
           })
           .join('')
-      : '<tr><td colspan="7" class="muted">No lease contracts yet. Click <strong>+ New Contract</strong> to create one.</td></tr>';
+      : '<tr><td colspan="7" class="muted">No commercial lease contracts yet. Click <strong>+ New Contract</strong> to create one.</td></tr>';
   } catch (err) {
     showMsg(err.message, true);
   }
@@ -933,10 +931,10 @@ initDefaultDates();
 fetch('/api/v1/erp/ui-preferences', { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : null))
   .then((prefs) => {
-    const sw = document.getElementById('lsg-mode-switcher');
-    if (sw && prefs?.uiProfile === 'SIMPLIFIED_PERSONAL') {
-      sw.classList.remove('hidden');
+    if (prefs?.uiProfile === 'SIMPLIFIED_PERSONAL') {
+      window.location.replace('/leases/');
+      return;
     }
+    loadAll();
   })
-  .catch(() => {});
-loadAll();
+  .catch(() => loadAll());
