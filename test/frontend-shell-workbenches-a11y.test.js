@@ -105,3 +105,50 @@ test('Novated Vehicle UI redesign: 3-section form, ATO estimator, Estimated badg
   const manualIndex = fs.readFileSync(path.join(root, 'docs/manual/index.html'), 'utf8');
   assert.ok(manualIndex.includes('leasing-introduction.html'), 'docs/manual/index.html must link to leasing-introduction.html');
 });
+
+test('Commercial Leasing (/leasing/) Tier 1 & Tier 2 UI panels and API wiring', () => {
+  const html = fs.readFileSync(path.join(root, 'apps/leasing/public/index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(root, 'apps/leasing/public/leasing-app.js'), 'utf8');
+
+  const inlineScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].filter((m) => m[1].trim().length > 0);
+  assert.equal(inlineScripts.length, 0, 'apps/leasing/public/index.html must not contain inline scripts');
+
+  for (const id of [
+    'id="lsg-subtabs"',
+    'id="panel-contracts"',
+    'id="panel-modifications"',
+    'id="panel-disclosures"',
+    'id="panel-simulator"',
+    'id="panel-pipeline"',
+    'id="panel-enterprise"',
+    'id="lsg-aasb16-card"',
+    'id="lsg-mod-form"',
+    'id="lsg-batch-cpi-form"',
+    'id="lsg-reclass-form"',
+    'id="lsg-disc-form"',
+    'id="lsg-sim-form"',
+    'id="lsg-alerts-form"',
+    'id="lsg-sublease-form"',
+    'id="lsg-fx-remeasure-form"',
+    'id="lsg-ibr-form"',
+  ]) {
+    assert.ok(html.includes(id), `apps/leasing/public/index.html must include ${id}`);
+  }
+
+  for (const endpoint of [
+    '/initial-conditions',
+    '/classify',
+    '/modifications',
+    '/modifications/batch-cpi',
+    '/reclassifications/run',
+    '/disclosures/aasb16',
+    '/simulator/what-if',
+    '/alerts/critical-dates',
+    '/assets-sync/events',
+    '/subleases',
+    '/fx-remeasure',
+    '/ibr-curves',
+  ]) {
+    assert.ok(js.includes(endpoint), `leasing-app.js must wire ${endpoint}`);
+  }
+});
