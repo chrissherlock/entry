@@ -153,6 +153,111 @@ export function ensureLoanAppSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_loan_outbox_status
       ON loan_events_outbox (status, next_retry_at);
+
+    -- Entry.Loan Tier 1 Corporate Debt & AASB 9/101/7 Remediation Schema
+    CREATE TABLE IF NOT EXISTS loan_master_facilities (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      facility_code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      facility_type TEXT NOT NULL DEFAULT 'TERM'
+        CHECK (facility_type IN ('TERM', 'REVOLVING', 'WORKING_CAPITAL', 'CHATTEL_MORTGAGE')),
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      total_commitment_cents INTEGER NOT NULL CHECK (total_commitment_cents >= 0),
+      expiry_date TEXT NOT NULL,
+      undrawn_commitment_fee_bps INTEGER NOT NULL DEFAULT 0 CHECK (undrawn_commitment_fee_bps >= 0),
+      day_count_basis TEXT NOT NULL DEFAULT 'ACT_365' CHECK (day_count_basis IN ('ACT_365', 'ACT_360', '30_360')),
+      covenant_breach_active INTEGER NOT NULL DEFAULT 0 CHECK (covenant_breach_active IN (0, 1)),
+      covenant_waiver_date TEXT DEFAULT NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'EXPIRED', 'CLOSED')),
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_syndicate_lenders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      facility_id INTEGER NOT NULL REFERENCES loan_master_facilities(id) ON DELETE CASCADE,
+      lender_name TEXT NOT NULL,
+      share_bps INTEGER NOT NULL CHECK (share_bps > 0 AND share_bps <= 10000),
+      is_agent INTEGER NOT NULL DEFAULT 0 CHECK (is_agent IN (0, 1)),
+      settlement_account_ref TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_loan_syndicate_facility ON loan_syndicate_lenders(facility_id);
+
+    CREATE TABLE IF NOT EXISTS loan_tranches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      facility_id INTEGER NOT NULL REFERENCES loan_master_facilities(id) ON DELETE CASCADE,
+      tranche_code TEXT NOT NULL UNIQUE,
+      drawdown_date TEXT NOT NULL,
+      maturity_date TEXT NOT NULL,
+      original_principal_cents INTEGER NOT NULL CHECK (original_principal_cents > 0),
+      outstanding_principal_cents INTEGER NOT NULL CHECK (outstanding_principal_cents >= 0),
+      establishment_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (establishment_fee_cents >= 0),
+      unamortized_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (unamortized_fee_cents >= 0),
+      annual_rate_bps INTEGER NOT NULL DEFAULT 600 CHECK (annual_rate_bps >= 0),
+      original_eir_annual REAL NOT NULL DEFAULT 0.06,
+      term_months INTEGER NOT NULL DEFAULT 36 CHECK (term_months >= 1),
+      repayment_type TEXT NOT NULL DEFAULT 'AMORTIZING' CHECK (repayment_type IN ('AMORTIZING', 'BULLET', 'INTEREST_ONLY')),
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REPAID', 'EXTINGUISHED')),
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_loan_tranches_facility ON loan_tranches(facility_id, status);
+
+    CREATE TABLE IF NOT EXISTS loan_tranche_schedules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tranche_id INTEGER NOT NULL REFERENCES loan_tranches(id) ON DELETE CASCADE,
+      schedule_version INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      effective_from TEXT NOT NULL,
+      recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      period_no INTEGER NOT NULL,
+      period_date TEXT NOT NULL,
+      opening_principal_cents INTEGER NOT NULL DEFAULT 0,
+      interest_cents INTEGER NOT NULL DEFAULT 0,
+      principal_repayment_cents INTEGER NOT NULL DEFAULT 0,
+      closing_principal_cents INTEGER NOT NULL DEFAULT 0,
+      fee_amortization_cents INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_loan_tranche_sched_active ON loan_tranche_schedules(tranche_id, is_active, period_date);
+
+    CREATE TABLE IF NOT EXISTS loan_reclassifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      as_of_date TEXT NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      total_carrying_cents INTEGER NOT NULL DEFAULT 0,
+      total_current_cents INTEGER NOT NULL DEFAULT 0,
+      total_non_current_cents INTEGER NOT NULL DEFAULT 0,
+      covenant_breach_reclassified_count INTEGER NOT NULL DEFAULT 0,
+      auto_reverse_date TEXT NOT NULL,
+      breakdown_json TEXT NOT NULL DEFAULT '[]',
+      outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_modifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tranche_id INTEGER NOT NULL REFERENCES loan_tranches(id) ON DELETE CASCADE,
+      modification_type TEXT NOT NULL CHECK (modification_type IN (
+        'EARLY_REPAYMENT_PARTIAL', 'EARLY_REPAYMENT_FULL', 'REFINANCING_MODIFICATION'
+      )),
+      effective_date TEXT NOT NULL,
+      recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      schedule_version INTEGER NOT NULL DEFAULT 2,
+      old_carrying_value_cents INTEGER NOT NULL DEFAULT 0,
+      new_pv_at_orig_eir_cents INTEGER NOT NULL DEFAULT 0,
+      pv_delta_pct REAL NOT NULL DEFAULT 0,
+      is_substantial_modification INTEGER NOT NULL DEFAULT 0 CHECK (is_substantial_modification IN (0, 1)),
+      break_cost_cents INTEGER NOT NULL DEFAULT 0,
+      fee_writeoff_cents INTEGER NOT NULL DEFAULT 0,
+      pnl_gain_loss_cents INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      approved_by TEXT NOT NULL DEFAULT 'system',
+      outbox_event_id INTEGER REFERENCES loan_events_outbox(id) ON DELETE SET NULL
+    );
   `);
 }
 

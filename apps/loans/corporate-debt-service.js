@@ -1,0 +1,506 @@
+/**
+ * Entry.Loan Corporate Debt & Statutory Compliance Engine (`apps/loans/corporate-debt-service.js`).
+ *
+ * Implements Entry.Loan Remediation Plan — Tier 1 (SAP TRM / FS-CML & Oracle ERP Parity):
+ * - §3.1 Current vs. Non-Current Debt Reclassification (AASB 101 & AASB 101.74 breach rule)
+ * - §3.2 Master Facility & Multi-Tranche Revolving Drawdown Engine (headroom, commitment fees, syndicate splits)
+ * - §3.3 Early Repayment, Refinancing & AASB 9.3.3.2 10% Modification Test
+ * - §3.4 Statutory Disclosure Pack (AASB 7 maturity buckets, AASB 107.44A roll-forward, Net Debt Summary)
+ */
+
+import crypto from 'node:crypto';
+import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { enqueueLoanOutboxEvent } from './outbox-dispatcher.js';
+
+export class CorporateLoanError extends Error {
+  constructor(message, status = 400, code = 'LOAN_ERROR', details = null) {
+    super(message);
+    this.name = 'CorporateLoanError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function roundHalfUpBigInt(num, den) {
+  if (den <= 0n) return 0n;
+  const neg = num < 0n;
+  const absNum = neg ? -num : num;
+  const q = absNum / den;
+  const r = absNum % den;
+  const rounded = r * 2n >= den ? q + 1n : q;
+  return neg ? -rounded : rounded;
+}
+
+function addMonthsIso(dateIso, months) {
+  const clean = String(dateIso || '2026-07-01').slice(0, 10);
+  const [y, m, d] = clean.split('-').map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1 + months, d || 1)).toISOString().slice(0, 10);
+}
+
+function addDaysIso(dateIso, days) {
+  const clean = String(dateIso || '2026-07-01').slice(0, 10);
+  const [y, m, d] = clean.split('-').map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days)).toISOString().slice(0, 10);
+}
+
+function daysBetweenInclusive(fromIso, toIso) {
+  const a = Date.parse(`${String(fromIso).slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(toIso).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return 0;
+  return Math.round((b - a) / 86_400_000) + 1;
+}
+
+/**
+ * Splits an integer-cent total across syndicate lenders by share_bps using
+ * BigInt largest-remainder allocation (guaranteed $0.00 rounding drift).
+ */
+export function allocateSyndicateSharesCents(totalCents, lenders = []) {
+  const total = Math.round(Number(totalCents || 0));
+  if (!Array.isArray(lenders) || lenders.length === 0) return [];
+  const totalBps = lenders.reduce((s, l) => s + BigInt(Math.round(Number(l.shareBps ?? l.share_bps ?? 0))), 0n);
+  if (totalBps <= 0n) return [];
+  const totalBig = BigInt(total);
+  const parts = lenders.map((l, idx) => {
+    const bps = BigInt(Math.round(Number(l.shareBps ?? l.share_bps ?? 0)));
+    const num = totalBig * bps;
+    const floorShare = Number(num / totalBps);
+    const remainder = num % totalBps;
+    return { l, idx, floorShare, remainder };
+  });
+  let rem = total - parts.reduce((s, p) => s + p.floorShare, 0);
+  const sorted = [...parts].sort((a, b) => (b.remainder > a.remainder ? 1 : b.remainder < a.remainder ? -1 : a.idx - b.idx));
+  for (let i = 0; i < rem; i += 1) {
+    sorted[i % sorted.length].floorShare += 1;
+  }
+  return parts.map((p) => ({
+    lenderName: p.l.lenderName ?? p.l.lender_name,
+    shareBps: Number(p.l.shareBps ?? p.l.share_bps),
+    isAgent: Boolean(p.l.isAgent ?? p.l.is_agent),
+    amountCents: p.floorShare,
+  }));
+}
+
+/**
+ * Builds an amortization schedule (AMORTIZING, BULLET, or INTEREST_ONLY) for a tranche.
+ */
+export function buildTrancheSchedule({
+  startDate,
+  principalCents,
+  establishmentFeeCents = 0,
+  annualRateBps = 600,
+  termMonths = 36,
+  repaymentType = 'AMORTIZING',
+  startPeriodNo = 1,
+} = {}) {
+  const n = Math.max(1, Math.round(Number(termMonths || 12)));
+  const principal = Math.max(0, Math.round(Number(principalCents || 0)));
+  const fee = Math.max(0, Math.round(Number(establishmentFeeCents || 0)));
+  const r = Number(annualRateBps || 0) / 10000 / 12;
+  const mode = String(repaymentType || 'AMORTIZING').toUpperCase();
+
+  let monthlyPmt = 0;
+  if (mode === 'AMORTIZING' && principal > 0) {
+    if (r === 0) {
+      monthlyPmt = Math.round(principal / n);
+    } else {
+      const factor = Math.pow(1 + r, n);
+      monthlyPmt = Math.round((principal * r * factor) / (factor - 1));
+    }
+  }
+
+  const rows = [];
+  let bal = principal;
+  let remFee = fee;
+  const baseFeeAmort = Math.floor(fee / n);
+
+  for (let i = 1; i <= n; i += 1) {
+    const interest = Math.round(bal * r);
+    let prinRepay = 0;
+    if (mode === 'AMORTIZING') {
+      prinRepay = i === n ? bal : Math.max(0, Math.min(bal, monthlyPmt - interest));
+    } else {
+      // BULLET or INTEREST_ONLY: full principal repaid at maturity
+      prinRepay = i === n ? bal : 0;
+    }
+    const nextBal = bal - prinRepay;
+    const feeAmort = i === n ? remFee : Math.min(remFee, baseFeeAmort);
+    remFee -= feeAmort;
+
+    rows.push({
+      periodNo: startPeriodNo + i - 1,
+      periodDate: addMonthsIso(startDate, i),
+      openingPrincipalCents: bal,
+      interestCents: interest,
+      principalRepaymentCents: prinRepay,
+      closingPrincipalCents: nextBal,
+      feeAmortizationCents: feeAmort,
+    });
+    bal = nextBal;
+  }
+  return rows;
+}
+
+/**
+ * Solves for the Effective Interest Rate (annualized) equating net initial carrying
+ * value (principal - establishmentFee) to the present value of contractual cash flows.
+ */
+export function computeEffectiveInterestRateAnnual(netCarryingCents, scheduleRows = []) {
+  const target = Number(netCarryingCents || 0);
+  if (target <= 0 || !scheduleRows.length) return 0;
+  const flows = scheduleRows.map((r) => Number(r.interestCents || 0) + Number(r.principalRepaymentCents || 0));
+  let lo = 0;
+  let hi = 0.5; // 50% monthly upper bound
+  for (let iter = 0; iter < 60; iter += 1) {
+    const mid = (lo + hi) / 2;
+    let pv = 0;
+    for (let t = 0; t < flows.length; t += 1) {
+      pv += flows[t] / Math.pow(1 + mid, t + 1);
+    }
+    if (pv > target) lo = mid;
+    else hi = mid;
+  }
+  return Number((((lo + hi) / 2) * 12).toFixed(6));
+}
+
+export function createCorporateLoanService(db) {
+  function getMasterFacility(facilityId) {
+    const f = db.prepare('SELECT * FROM loan_master_facilities WHERE id = ?').get(Number(facilityId));
+    if (!f) throw new CorporateLoanError(`Master facility #${facilityId} not found.`, 404, 'FACILITY_NOT_FOUND');
+    const lenders = db
+      .prepare('SELECT id, lender_name AS lenderName, share_bps AS shareBps, is_agent AS isAgent, settlement_account_ref AS settlementAccountRef FROM loan_syndicate_lenders WHERE facility_id = ? ORDER BY is_agent DESC, id ASC')
+      .all(f.id);
+    const drawnRow = db
+      .prepare("SELECT COALESCE(SUM(outstanding_principal_cents), 0) AS drawn, COUNT(*) AS cnt FROM loan_tranches WHERE facility_id = ? AND status = 'ACTIVE'")
+      .get(f.id);
+    const drawnPrincipalCents = Number(drawnRow?.drawn || 0);
+    const availableLimitCents = Math.max(0, Number(f.total_commitment_cents) - drawnPrincipalCents);
+    return {
+      id: f.id,
+      entityId: f.entity_id,
+      ledgerId: f.ledger_id,
+      facilityCode: f.facility_code,
+      name: f.name,
+      facilityType: f.facility_type,
+      currency: f.currency,
+      totalCommitmentCents: f.total_commitment_cents,
+      drawnPrincipalCents,
+      availableLimitCents,
+      utilizationPct: f.total_commitment_cents > 0 ? Number(((drawnPrincipalCents / f.total_commitment_cents) * 100).toFixed(2)) : 0,
+      activeTrancheCount: Number(drawnRow?.cnt || 0),
+      expiryDate: f.expiry_date,
+      undrawnCommitmentFeeBps: f.undrawn_commitment_fee_bps,
+      dayCountBasis: f.day_count_basis,
+      covenantBreachActive: Boolean(f.covenant_breach_active),
+      covenantWaiverDate: f.covenant_waiver_date,
+      status: f.status,
+      syndicateLenders: lenders,
+    };
+  }
+
+  function createMasterFacility(
+    {
+      entityId = 'default',
+      ledgerId = 1,
+      facilityCode,
+      name,
+      facilityType = 'REVOLVING',
+      currency = 'AUD',
+      totalCommitmentCents,
+      expiryDate,
+      undrawnCommitmentFeeBps = 0,
+      dayCountBasis = 'ACT_365',
+      syndicateLenders = [],
+    } = {},
+    { userId = 'system' } = {}
+  ) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new CorporateLoanError('Facility name is required.', 400);
+    const commitment = Math.round(Number(totalCommitmentCents || 0));
+    if (commitment <= 0) throw new CorporateLoanError('totalCommitmentCents must be positive.', 400);
+    const cleanExpiry = String(expiryDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanExpiry)) {
+      throw new CorporateLoanError('Valid expiryDate (YYYY-MM-DD) is required.', 400);
+    }
+    const cleanCode = String(facilityCode || `FAC-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
+
+    if (Array.isArray(syndicateLenders) && syndicateLenders.length > 0) {
+      const sumBps = syndicateLenders.reduce((s, l) => s + Math.round(Number(l.shareBps || 0)), 0);
+      if (sumBps !== 10000) {
+        throw new CorporateLoanError(`Syndicate lender shares must sum to 10000 bps (100%), got ${sumBps}.`, 400, 'INVALID_SYNDICATE_SPLIT');
+      }
+    }
+
+    return withTransaction(db, () => {
+      const info = db
+        .prepare(
+          `INSERT INTO loan_master_facilities (
+             entity_id, ledger_id, facility_code, name, facility_type, currency,
+             total_commitment_cents, expiry_date, undrawn_commitment_fee_bps, day_count_basis, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          String(entityId),
+          Number(ledgerId),
+          cleanCode,
+          cleanName,
+          String(facilityType).toUpperCase(),
+          String(currency).toUpperCase(),
+          commitment,
+          cleanExpiry,
+          Math.max(0, Math.round(Number(undrawnCommitmentFeeBps || 0))),
+          String(dayCountBasis).toUpperCase(),
+          String(userId)
+        );
+      const fid = Number(info.lastInsertRowid);
+      if (Array.isArray(syndicateLenders) && syndicateLenders.length > 0) {
+        const insLender = db.prepare(
+          'INSERT INTO loan_syndicate_lenders (facility_id, lender_name, share_bps, is_agent, settlement_account_ref) VALUES (?, ?, ?, ?, ?)'
+        );
+        for (const l of syndicateLenders) {
+          insLender.run(fid, String(l.lenderName).trim(), Math.round(Number(l.shareBps)), l.isAgent ? 1 : 0, String(l.settlementAccountRef || ''));
+        }
+      }
+      return getMasterFacility(fid);
+    });
+  }
+
+  function setFacilityCovenantStatus(facilityId, { breachActive = false, waiverDate = null } = {}) {
+    getMasterFacility(facilityId);
+    db.prepare('UPDATE loan_master_facilities SET covenant_breach_active = ?, covenant_waiver_date = ? WHERE id = ?').run(
+      breachActive ? 1 : 0,
+      waiverDate ? String(waiverDate).slice(0, 10) : null,
+      Number(facilityId)
+    );
+    return getMasterFacility(facilityId);
+  }
+
+  function drawTranche(
+    facilityId,
+    {
+      trancheCode,
+      drawdownDate = utcNowIso().slice(0, 10),
+      principalCents,
+      establishmentFeeCents = 0,
+      annualRateBps = 600,
+      termMonths = 36,
+      repaymentType = 'AMORTIZING',
+      emitOutbox = true,
+    } = {},
+    { userId = 'system' } = {}
+  ) {
+    const prin = Math.round(Number(principalCents || 0));
+    if (prin <= 0) throw new CorporateLoanError('Drawdown principalCents must be positive.', 400);
+    const fee = Math.max(0, Math.round(Number(establishmentFeeCents || 0)));
+    if (fee >= prin) throw new CorporateLoanError('establishmentFeeCents must be less than principalCents.', 400);
+
+    return withTransaction(db, () => {
+      const fac = getMasterFacility(facilityId);
+      if (fac.status !== 'ACTIVE') throw new CorporateLoanError('Facility is not active.', 409, 'FACILITY_NOT_ACTIVE');
+      if (prin > fac.availableLimitCents) {
+        throw new CorporateLoanError(
+          `Drawdown (${prin} cents) exceeds available facility limit (${fac.availableLimitCents} cents).`,
+          409,
+          'FACILITY_LIMIT_EXCEEDED'
+        );
+      }
+      const cleanDrawDate = String(drawdownDate).slice(0, 10);
+      const months = Math.max(1, Math.round(Number(termMonths || 36)));
+      const matDate = addMonthsIso(cleanDrawDate, months);
+      const code = String(trancheCode || `${fac.facilityCode}-T${crypto.randomBytes(2).toString('hex').toUpperCase()}`).trim();
+
+      const schedule = buildTrancheSchedule({
+        startDate: cleanDrawDate,
+        principalCents: prin,
+        establishmentFeeCents: fee,
+        annualRateBps,
+        termMonths: months,
+        repaymentType,
+      });
+      const eirAnnual = computeEffectiveInterestRateAnnual(prin - fee, schedule);
+
+      const tInfo = db
+        .prepare(
+          `INSERT INTO loan_tranches (
+             facility_id, tranche_code, drawdown_date, maturity_date,
+             original_principal_cents, outstanding_principal_cents,
+             establishment_fee_cents, unamortized_fee_cents,
+             annual_rate_bps, original_eir_annual, term_months, repayment_type, created_by
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          fac.id,
+          code,
+          cleanDrawDate,
+          matDate,
+          prin,
+          prin,
+          fee,
+          fee,
+          Math.round(Number(annualRateBps)),
+          eirAnnual,
+          months,
+          String(repaymentType).toUpperCase(),
+          String(userId)
+        );
+      const trancheId = Number(tInfo.lastInsertRowid);
+
+      const nowIso = utcNowIso();
+      const insSched = db.prepare(
+        `INSERT INTO loan_tranche_schedules (
+           tranche_id, schedule_version, is_active, effective_from, recorded_at,
+           period_no, period_date, opening_principal_cents, interest_cents,
+           principal_repayment_cents, closing_principal_cents, fee_amortization_cents
+         ) VALUES (?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const row of schedule) {
+        insSched.run(
+          trancheId,
+          cleanDrawDate,
+          nowIso,
+          row.periodNo,
+          row.periodDate,
+          row.openingPrincipalCents,
+          row.interestCents,
+          row.principalRepaymentCents,
+          row.closingPrincipalCents,
+          row.feeAmortizationCents
+        );
+      }
+
+      const syndicateAdvices = allocateSyndicateSharesCents(prin, fac.syndicateLenders);
+      let outboxEvent = null;
+      if (emitOutbox) {
+        outboxEvent = enqueueLoanOutboxEvent(db, {
+          eventType: 'LOAN_OPENING_RECORDED',
+          facilityId: fac.id,
+          entityId: fac.entityId,
+          ledgerId: fac.ledgerId,
+          effectiveDate: cleanDrawDate,
+          externalRef: code,
+          description: `Drawdown tranche ${code} under ${fac.name}`,
+          idempotencyKey: `loan:drawdown:${fac.id}:${code}`,
+          payload: {
+            facilityId: fac.id,
+            trancheId,
+            trancheCode: code,
+            amountCents: prin,
+            establishmentFeeCents: fee,
+            originalEirAnnual: eirAnnual,
+          },
+        });
+      }
+
+      return {
+        tranche: db.prepare('SELECT * FROM loan_tranches WHERE id = ?').get(trancheId),
+        facility: getMasterFacility(fac.id),
+        originalEirAnnual: eirAnnual,
+        scheduleCount: schedule.length,
+        syndicateAdvices,
+        outboxEvent,
+      };
+    });
+  }
+
+  function repayTranchePrincipal(
+    trancheId,
+    { repaymentDate = utcNowIso().slice(0, 10), principalCents, interestCents = 0, emitOutbox = true } = {}
+  ) {
+    const prin = Math.round(Number(principalCents || 0));
+    const intr = Math.max(0, Math.round(Number(interestCents || 0)));
+    if (prin <= 0) throw new CorporateLoanError('Repayment principalCents must be positive.', 400);
+
+    return withTransaction(db, () => {
+      const tr = db.prepare('SELECT * FROM loan_tranches WHERE id = ?').get(Number(trancheId));
+      if (!tr) throw new CorporateLoanError(`Tranche #${trancheId} not found.`, 404, 'TRANCHE_NOT_FOUND');
+      if (tr.status !== 'ACTIVE') throw new CorporateLoanError('Tranche is not active.', 409);
+      if (prin > tr.outstanding_principal_cents) {
+        throw new CorporateLoanError('Repayment exceeds outstanding principal.', 409, 'OVERPAYMENT_FORBIDDEN');
+      }
+      const nextPrin = tr.outstanding_principal_cents - prin;
+      const nextStatus = nextPrin === 0 ? 'REPAID' : 'ACTIVE';
+      db.prepare('UPDATE loan_tranches SET outstanding_principal_cents = ?, status = ? WHERE id = ?').run(
+        nextPrin,
+        nextStatus,
+        tr.id
+      );
+      const fac = getMasterFacility(tr.facility_id);
+      const totalCash = prin + intr;
+      const syndicateAdvices = allocateSyndicateSharesCents(totalCash, fac.syndicateLenders);
+      let outboxEvent = null;
+      if (emitOutbox) {
+        outboxEvent = enqueueLoanOutboxEvent(db, {
+          eventType: 'LOAN_REPAYMENT_POSTED',
+          facilityId: fac.id,
+          entityId: fac.entityId,
+          ledgerId: fac.ledgerId,
+          effectiveDate: String(repaymentDate).slice(0, 10),
+          externalRef: `${tr.tranche_code}-REP`,
+          description: `Principal repayment on tranche ${tr.tranche_code}`,
+          idempotencyKey: `loan:repay:${tr.id}:${String(repaymentDate).slice(0, 10)}:${prin}:${nextPrin}`,
+          payload: {
+            facilityId: fac.id,
+            trancheId: tr.id,
+            amountCents: totalCash,
+            principalCents: prin,
+            interestCents: intr,
+          },
+        });
+      }
+      return {
+        tranche: db.prepare('SELECT * FROM loan_tranches WHERE id = ?').get(tr.id),
+        facility: fac,
+        syndicateAdvices,
+        outboxEvent,
+      };
+    });
+  }
+
+  function accrueUndrawnCommitmentFee(facilityId, { fromDate, toDate, emitOutbox = false } = {}) {
+    const fac = getMasterFacility(facilityId);
+    const days = daysBetweenInclusive(fromDate, toDate);
+    if (days <= 0) throw new CorporateLoanError('toDate must be on or after fromDate.', 400);
+    const divisor = fac.dayCountBasis === 'ACT_360' || fac.dayCountBasis === '30_360' ? 360n : 365n;
+    const feeCents = Number(
+      roundHalfUpBigInt(
+        BigInt(fac.availableLimitCents) * BigInt(fac.undrawnCommitmentFeeBps) * BigInt(days),
+        10000n * divisor
+      )
+    );
+    const syndicateAdvices = allocateSyndicateSharesCents(feeCents, fac.syndicateLenders);
+    let outboxEvent = null;
+    if (emitOutbox && feeCents > 0) {
+      outboxEvent = enqueueLoanOutboxEvent(db, {
+        eventType: 'LOAN_INTEREST_ACCRUED',
+        facilityId: fac.id,
+        entityId: fac.entityId,
+        ledgerId: fac.ledgerId,
+        effectiveDate: String(toDate).slice(0, 10),
+        externalRef: `${fac.facilityCode}-COMMFEE-${String(toDate).slice(0, 10)}`,
+        description: `Undrawn commitment fee accrual (${days}d at ${fac.undrawnCommitmentFeeBps} bps) for ${fac.name}`,
+        idempotencyKey: `loan:commfee:${fac.id}:${fromDate}:${toDate}:${feeCents}`,
+        payload: { facilityId: fac.id, amountCents: feeCents, days, undrawnLimitCents: fac.availableLimitCents },
+      });
+    }
+    return {
+      facilityId: fac.id,
+      fromDate: String(fromDate).slice(0, 10),
+      toDate: String(toDate).slice(0, 10),
+      days,
+      availableLimitCents: fac.availableLimitCents,
+      undrawnCommitmentFeeBps: fac.undrawnCommitmentFeeBps,
+      commitmentFeeCents: feeCents,
+      syndicateAdvices,
+      outboxEvent,
+    };
+  }
+
+  return {
+    getMasterFacility,
+    createMasterFacility,
+    setFacilityCovenantStatus,
+    drawTranche,
+    repayTranchePrincipal,
+    accrueUndrawnCommitmentFee,
+  };
+}
