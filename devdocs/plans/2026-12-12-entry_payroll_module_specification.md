@@ -1,10 +1,10 @@
 # `Entry.Payroll` Module Specification (`devdocs/specs/entry-payroll-spec.md`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Approved`
+> **Status:** `Implemented`
 > **Owner:** entry.pay
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 2 (Payroll Expansion)
+> **Roadmap Stage:** Wave 3 / Layer 3 (Payroll Expansion — Implemented in `apps/payroll/gross-to-net.js` & `apps/payroll/app.js`)
 > **Linked Issues:** #68, #69
 
 ## 1. Purpose, Boundary & Architectural Position

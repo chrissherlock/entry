@@ -1,10 +1,10 @@
 # Entry.Stock — Consumables & Supplies Implementation Plan (`BUSINESS` & `PERSONAL`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `Implemented`
 > **Owner:** entry.stock
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 3 (Inventory & Supplies)
+> **Roadmap Stage:** Wave 3 / Layer 3 (Inventory & Supplies — Implemented in `apps/stock/consumables.js` & `apps/stock/app.js`)
 > **Linked Issues:** #28, #68
 
 > **Objective:** Add first-class support for **Consumables and Supplies** (such as packaging bags, rubber bands, water conditioners, printer toner/ink, and shop/office supplies in `BUSINESS`, and groceries, canned goods, pantry staples, household supplies, and IT/gear consumables in `PERSONAL`) inside **`Entry.Stock`** and the **Catalog / Item Master**, with tailored `BUSINESS` and `PERSONAL` interfaces over a single shared backend and `Entry.Books` ledger integration.

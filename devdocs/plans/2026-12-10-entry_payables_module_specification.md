@@ -1,10 +1,10 @@
 # Entry.Payables (`entry.payables`) — Module Specification
 
 <!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `Implemented`
 > **Owner:** entry.books.ap
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 2 (Payables & Procurement)
+> **Roadmap Stage:** Wave 3 / Layer 3 (Payables & Procurement — Implemented in `apps/payables/*`)
 > **Linked Issues:** #27, #68
 
 > **Architectural Scope & Authority Boundary:** This specification defines **`entry.payables`** (`Entry.Payables`) for **Entry.ERP**, synthesized from Christine H. Doxey’s *The New Accounts Payable Toolkit* (2021), Mary S. Schaeffer’s *Essentials of Accounts Payable* (2002) and *Accounts Payable Best Practices* (2004), and Fred Sollish & John Semanik’s *The Procurement and Supply Manager’s Desk Reference* (2nd ed., 2012).

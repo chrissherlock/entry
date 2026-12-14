@@ -1,10 +1,10 @@
 # `entry.tax` Mini Specification (v0.1 — Redraw Deductibility & Core Tax Engine)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `Implemented`
 > **Owner:** entry.tax
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 2+ (Statutory Tax & FBT)
+> **Roadmap Stage:** Wave 3 / Layer 3 (Statutory Tax & Redraw Deductibility — Implemented in `apps/tax/*`)
 > **Linked Issues:** #68, #69
 
 ## 1. Purpose & Architectural Boundaries
