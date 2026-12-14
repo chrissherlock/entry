@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>10a. Introduction to Leasing (Commercial &amp; Novated) — Entry.ERP Manual</title>
+    <link rel="stylesheet" href="manual.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">&#128214;</span>
+          <div>
+            <h1>Entry.ERP Manual</h1>
+            <p class="subtitle">Part III &middot; Introduction to Leasing (Commercial &amp; Novated)</p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print Chapter</button>
+          <a href="/leases" class="btn btn-primary btn-sm">Open Entry.Lease &rarr;</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="manual-layout">
+        <aside class="card manual-sidebar" aria-label="Manual chapters">
+          <p class="sidebar-label">Part I · Entry.ERP</p>
+          <nav class="manual-nav-list">
+            <a href="index.html" class="manual-nav-link">Overview &amp; Contents</a>
+            <a href="08-entry-erp-suite-and-apps.html" class="manual-nav-link">1. Entry.ERP Workspace Hub</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part II · Entry.Books</p>
+          <nav class="manual-nav-list">
+            <a href="01-accountancy-and-flows-of-value.html" class="manual-nav-link">2. Accountancy &amp; Flows</a>
+            <a href="02-getting-started-and-daily-bookkeeping.html" class="manual-nav-link">3. Daily Bookkeeping</a>
+            <a href="03-reports-budgets-and-month-end.html" class="manual-nav-link">4. Reports &amp; Month-End</a>
+            <a href="04-ap-ar-and-fixed-assets.html" class="manual-nav-link">5. AP, AR &amp; Fixed Assets</a>
+            <a href="05-year-end-controls-inventory-and-payroll.html" class="manual-nav-link">6. Year-End &amp; Controls</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part III · Modules</p>
+          <nav class="manual-nav-list">
+            <a href="mod-payroll.html" class="manual-nav-link">7. Entry.Pay (Payroll)</a>
+            <a href="mod-stock.html" class="manual-nav-link">8. Entry.Stock (Inventory)</a>
+            <a href="mod-loans.html" class="manual-nav-link">9. Entry.Loan (Loan Audit)</a>
+            <a href="leasing-introduction.html" class="manual-nav-link active" aria-current="page">10a. Introduction to Leasing</a>
+            <a href="mod-leasing.html" class="manual-nav-link">10b. Entry.Lease Workflows</a>
+          </nav>
+          <p class="sidebar-label" style="margin-top:12px;">Part IV · Admin &amp; Reference</p>
+          <nav class="manual-nav-list">
+            <a href="07-catalog-and-system-administration.html" class="manual-nav-link">11. Catalog &amp; User Admin</a>
+            <a href="06-appendices-and-practice-lab.html" class="manual-nav-link">12. Cheat Sheet &amp; Glossary</a>
+            <a href="appendix-tutorial-guide.html" class="manual-nav-link">Appendix A: Tutorials &amp; DSL</a>
+          </nav>
+        </aside>
+
+        <article class="card">
+          <div class="manual-body">
+            <h1>10a. Introduction to Leasing — Commercial &amp; Personal (Novated)</h1>
+            <p>New to leasing, AASB 16 balance-sheet accounting, or Australian salary-packaged novated leases? Start here. This plain-English guide explains the concepts behind both <strong>Business (Commercial) Leasing</strong> and <strong>Personal (Novated) Leasing</strong> before you dive into the day-to-day workflows in <a href="mod-leasing.html">Chapter 10b: Entry.Lease Operational Workflows</a>.</p>
+
+            <hr />
+
+            <h2 id="what-is-a-lease">1. What Is a Lease?</h2>
+            <p>A <strong>lease</strong> is a legally binding contract where the legal owner of an asset (the <strong>lessor</strong>) grants another party (the <strong>lessee</strong>) the right to control and use that asset for an agreed period in exchange for regular payments.</p>
+            <p>The core idea is simple: you are paying for the <em>use</em> of an asset over time rather than paying the full purchase price in cash on day one. Leases cover everything from office buildings, warehouses, and delivery vans to industrial machinery and employee motor vehicles.</p>
+
+            <hr />
+
+            <h2 id="core-vocabulary">2. Core Leasing Vocabulary</h2>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr><th>Term</th><th>Plain-English Meaning</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Lessor vs. Lessee</strong></td>
+                    <td>The <strong>Lessor</strong> owns the asset and finances or rents it out (e.g., a financier, fleet company, or commercial landlord). The <strong>Lessee</strong> uses the asset and makes the lease payments.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Commencement Date</strong></td>
+                    <td>The date the lessor makes the asset available for the lessee to use. Accounting schedules and interest calculations start here (not necessarily the contract signing date).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Lease Term</strong></td>
+                    <td>The non-cancellable contract period, <em>plus</em> any renewal option periods the lessee is reasonably certain to exercise (and minus any early termination periods reasonably certain to be exercised).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Residual Value (Balloon Payment)</strong></td>
+                    <td>A lump sum due at the end of the lease representing the estimated remaining value of the asset. For Australian novated leases, the ATO enforces minimum residual percentages based on lease term.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Discount Rate (Implicit Rate vs. IBR)</strong></td>
+                    <td>The interest rate used to convert future lease payments into today's dollars (Present Value). Lessees use the <strong>Rate Implicit in the Lease</strong> if known, otherwise their <strong>Incremental Borrowing Rate (IBR)</strong> — the rate they would pay to borrow a similar amount over a similar term.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>End-of-Term Options</strong></td>
+                    <td>At expiry, the lessee typically chooses to <strong>return</strong> the asset, <strong>buy it out</strong> by paying the residual value (plus GST), or <strong>refinance / roll over</strong> the residual into a new lease.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <hr />
+
+            <h2 id="commercial-leasing">3. Business (Commercial) Leasing</h2>
+            <p>Businesses lease property, vehicles, and equipment to preserve working capital, avoid large upfront capital expenditure (CapEx), align payments with the asset's productive life, and maintain operational flexibility to upgrade equipment as technology evolves.</p>
+
+            <h3>Modern Lease Accounting (AASB 16 / IFRS 16 &amp; ASC 842)</h3>
+            <p>Historically, many business leases were treated as simple monthly "rent expense" and never appeared on the Balance Sheet. Under modern accounting standards — <strong>AASB 16</strong> (Australia), <strong>IFRS 16</strong> (International), and <strong>ASC 842</strong> (US GAAP) — almost all leases longer than 12 months must be brought <strong>onto the Balance Sheet</strong> on day one.</p>
+
+            <div class="manual-equation">
+              <strong>Day-One Balance Sheet Recognition:</strong><br />
+              Debit: <strong>Right-of-Use (ROU) Asset</strong> (your legal right to use the asset over the lease term)<br />
+              Credit: <strong>Lease Liability</strong> (the Present Value of all future unpaid lease payments)
+            </div>
+
+            <h3>What Happens Each Month on the Books?</h3>
+            <ul>
+              <li><strong>Lease Liability (Amortised like a loan):</strong> Each monthly payment is split into <strong>Interest Expense</strong> (Profit &amp; Loss, front-loaded while the balance is highest) and <strong>Principal Reduction</strong> (reduces the Lease Liability on the Balance Sheet).</li>
+              <li><strong>ROU Asset (Depreciated over the term):</strong> The ROU Asset is depreciated (typically straight-line) each month as <strong>ROU Depreciation Expense</strong> on the Profit &amp; Loss, offset by Accumulated ROU Depreciation.</li>
+            </ul>
+            <blockquote>
+              <p><strong>US GAAP (ASC 842) Note:</strong> While AASB 16 / IFRS 16 uses this single front-loaded model for all on-balance-sheet lessee leases, ASC 842 splits leases into <strong>Finance Leases</strong> (front-loaded interest + amortization) and <strong>Operating Leases</strong> (a single straight-line total lease expense on the P&amp;L). <code>Entry.Lease</code> supports both standards.</p>
+            </blockquote>
+
+            <h3>Key Exemptions &amp; Lifecycle Events</h3>
+            <ul>
+              <li><strong>Short-Term Exemption:</strong> Leases with a term of <strong>12 months or less</strong> and no purchase option can be expensed directly to P&amp;L without creating an ROU Asset or Lease Liability.</li>
+              <li><strong>Low-Value Asset Exemption (AASB 16 / IFRS 16):</strong> Small standalone assets (e.g., laptops, office phones, typically &le; USD $5,000 when new) may also be expensed directly.</li>
+              <li><strong>Modifications &amp; Remeasurements:</strong> Real-world leases change — CPI rent increases, term extensions, space reductions, or early terminations trigger a recalculation of the Lease Liability and ROU Asset in <code>Entry.Lease</code> rather than overwriting historical periods.</li>
+            </ul>
+
+            <hr />
+
+            <h2 id="novated-leasing">4. Personal Leasing (Australian Novated Leases)</h2>
+            <p>A <strong>novated lease</strong> is a three-way Australian salary-packaging arrangement governed by a <strong>Deed of Novation</strong> between:</p>
+            <ol>
+              <li><strong>The Employee</strong> (who chooses the car and owns the underlying lease obligation),</li>
+              <li><strong>The Employer</strong> (who agrees to make the lease and running-cost payments out of the employee's salary while employed), and</li>
+              <li><strong>The Financier / Packaging Provider</strong> (who funds the vehicle and administers the running-cost pool).</li>
+            </ol>
+
+            <h3>Why People Use Novated Leases</h3>
+            <ul>
+              <li><strong>Income Tax Savings:</strong> Eligible lease payments and running costs are deducted from <em>pre-tax</em> salary, reducing your taxable income at your marginal tax rate (plus Medicare levy).</li>
+              <li><strong>GST Savings:</strong> You do not pay the 10% GST on the vehicle purchase price (up to the ATO car depreciation limit) nor on bundled running costs such as servicing, tyres, and charging/fuel.</li>
+              <li><strong>Bundled Running-Cost Pool:</strong> Registration, comprehensive insurance, servicing, tyres, fuel/electricity, and roadside assistance are budgeted into a single predictable deduction each pay cycle.</li>
+            </ul>
+
+            <h3>Fringe Benefits Tax (FBT) &amp; the Employee Contribution Method (ECM)</h3>
+            <p>When an employer pays for a car that you use privately, the ATO treats it as a <strong>car fringe benefit</strong> subject to Fringe Benefits Tax (47%). To avoid paying FBT on petrol, diesel, or non-exempt hybrid vehicles, almost all novated leases use the <strong>Employee Contribution Method (ECM)</strong>:</p>
+            <ul>
+              <li>Under the statutory formula, the taxable value of the car benefit is generally <strong>20% of the car's FBT base value per year</strong>.</li>
+              <li>You contribute that exact 20% from your <strong>post-tax</strong> pay. Every $1 of post-tax ECM contribution reduces the taxable FBT value by $1 — bringing the FBT payable to <strong>$0</strong>, while every dollar above that 20% threshold remains <strong>pre-tax</strong>.</li>
+            </ul>
+
+            <h3>Electric Vehicle (EV) FBT Exemption &amp; RFBA</h3>
+            <blockquote>
+              <p><strong>Zero-Emission EV Exemption:</strong> Eligible battery electric vehicles (BEVs) and hydrogen fuel-cell vehicles first held and used on or after 1 July 2022 and priced below the <strong>Luxury Car Tax (LCT) threshold for fuel-efficient vehicles</strong> are <strong>FBT-exempt</strong>. That means <strong>100% of the lease and running costs can be paid pre-tax</strong> with no 20% post-tax ECM offset.</p>
+              <p><strong>Important Caveats:</strong> (1) Plug-in hybrid electric vehicles (<strong>PHEVs</strong>) ceased to be eligible for the FBT exemption from <strong>1 April 2025</strong> unless a binding pre-April 2025 arrangement was already in place. (2) Even though an eligible EV pays $0 FBT, the employer must still calculate a <strong>Reportable Fringe Benefit Amount (RFBA)</strong> on your income statement, which counts toward income tests for <strong>HECS/HELP repayments</strong>, the <strong>Medicare Levy Surcharge (MLS)</strong>, and <strong>Child Care Subsidy / Family Tax Benefits</strong>.</p>
+            </blockquote>
+
+            <h3>ATO Minimum Residual (Balloon) Percentages &amp; Key Watch-Outs</h3>
+            <p>To qualify as a genuine lease for Australian tax purposes, the residual value (Ex-GST) at the end of the lease cannot be lower than the ATO's minimum percentage of the financed vehicle cost:</p>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr><th>Lease Term</th><th>ATO Minimum Residual (% of Cost, Ex-GST)</th><th>Notes</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>1 Year</strong></td><td>65.63%</td><td>Shortest standard term</td></tr>
+                  <tr><td><strong>2 Years</strong></td><td>56.25%</td><td>High balloon due at 24 months</td></tr>
+                  <tr><td><strong>3 Years</strong></td><td>46.88%</td><td>Common balance of payment &amp; balloon</td></tr>
+                  <tr><td><strong>4 Years</strong></td><td>37.50%</td><td>Moderate balloon</td></tr>
+                  <tr><td><strong>5 Years</strong></td><td>28.13%</td><td>Lowest standard ATO minimum residual</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul>
+              <li><strong>Residual Savings Goal:</strong> Remember that the residual (plus 10% GST) must be paid, refinanced, or covered by trade-in value at the end of the lease. <code>Entry.Lease</code> tracks your dedicated Residual Savings account against this exact target (and can estimate the ATO minimum for you if you don't have the contract sheet handy).</li>
+              <li><strong>Interest Rates &amp; Admin Fees:</strong> Always compare the effective interest rate and ongoing packaging administration fees against a standard car loan or paying cash.</li>
+              <li><strong>Job Changes &amp; Portability:</strong> The lease belongs to <em>you</em>, not your employer. If you leave your job, the Deed of Novation pauses and you must pay the lease directly from after-tax funds until you re-novate with a new employer or pay out the lease.</li>
+            </ul>
+
+            <hr />
+
+            <h2 id="comparison">5. Business vs. Personal (Novated) Leasing at a Glance</h2>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead>
+                  <tr><th>Dimension</th><th>Business (Commercial) Lease</th><th>Personal (Novated) Lease</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Parties Involved</strong></td>
+                    <td>2 parties: Lessor &amp; Lessee (business)</td>
+                    <td>3 parties: Employee, Employer &amp; Financier (Deed of Novation)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Primary Goal</strong></td>
+                    <td>Preserve working capital, fund equipment/property, manage CapEx</td>
+                    <td>Reduce personal income tax &amp; GST on a private vehicle and running costs</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Accounting Focus</strong></td>
+                    <td>AASB 16 / IFRS 16 / ASC 842: ROU Asset, Lease Liability, Interest &amp; Depreciation</td>
+                    <td>Pre-tax / post-tax pay deductions, Packaging Pool balance &amp; Residual Savings target</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Tax Mechanism</strong></td>
+                    <td>Business tax deductions &amp; GST input tax credits</td>
+                    <td>Salary packaging, 10% GST savings, FBT / 20% ECM or EV FBT exemption (+ RFBA)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Running Costs</strong></td>
+                    <td>Usually paid separately by the business (unless full-service lease)</td>
+                    <td>Bundled into a pre-tax/ECM packaging pool (fuel/EV charging, rego, insurance, servicing, tyres)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>End-of-Term Handling</strong></td>
+                    <td>Return asset, renew/extend lease, or exercise purchase option</td>
+                    <td>Pay residual + GST from savings, refinance residual, or trade in &amp; roll into a new lease</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <hr />
+
+            <h2 id="how-entry-erp-handles-leasing">6. How Entry.ERP Handles Leasing</h2>
+            <p>Entry.ERP keeps operational leasing complexity cleanly separated from your General Ledger so your financial statements stay auditable and reconciled at all times:</p>
+            <div class="flow-diagram" aria-label="Entry.Lease to Entry.Books integration flow">
+              <div class="flow-row">
+                <div class="flow-node flow-node-source"><strong>Entry.Lease (<code>/leases</code> &amp; <code>/leasing</code>)</strong><br />Contracts, AASB 16 / ASC 842 schedules, modifications, novated packaging pools &amp; ATO residual tracking</div>
+                <span class="flow-arrow">&rarr;</span>
+                <div class="flow-node flow-node-dest"><strong>Entry.Books (<code>/</code>)</strong><br />Immutable General Ledger journals, period locks &amp; <strong>Control Account Enforcement</strong></div>
+              </div>
+            </div>
+            <ul>
+              <li><strong><code>Entry.Lease</code> (Operational Subledger):</strong> Owns every lease contract, amortization schedule, modification, and novated vehicle record in its own isolated SQLite database.</li>
+              <li><strong><code>Entry.Books</code> (Financial Authority &amp; Control Accounts):</strong> Lease Liability, Right-of-Use Asset, and Novated Packaging Pool accounts in Entry.Books are protected as <strong>Control Accounts</strong> (see <a href="05-year-end-controls-inventory-and-payroll.html">Chapter 6: Year-End Close, Controls &amp; Governance</a>). Casual manual journals to these accounts are blocked so the General Ledger and <code>Entry.Lease</code> subledger never drift out of balance, and you can prove $0.00 variance at any date via <strong>Reports &rarr; Control Account Tie-Out</strong>.</li>
+            </ul>
+
+            <hr />
+
+            <h2 id="worked-examples">7. Worked Mini-Examples</h2>
+
+            <blockquote>
+              <p><strong>Mini-Example A — Business Commercial Lease (3-Year Delivery Van, AASB 16):</strong></p>
+              <p>A business signs a 36-month delivery van lease at <strong>$1,000/month</strong> with an Incremental Borrowing Rate (IBR) of <strong>6.0% p.a.</strong> (0.5% per month). The Present Value of the 36 payments is <strong>$32,871.02</strong>.</p>
+              <ul>
+                <li><strong>Day 1 (Commencement):</strong> Debit <em>ROU Asset</em> $32,871.02 / Credit <em>Lease Liability</em> $32,871.02.</li>
+                <li><strong>Month 1 Payment ($1,000.00):</strong> Interest = $32,871.02 &times; 0.5% = <strong>$164.36</strong> (Interest Expense); Principal reduction = $1,000.00 &minus; $164.36 = <strong>$835.64</strong> (reduces Lease Liability to $32,035.38).</li>
+                <li><strong>Month 1 Depreciation:</strong> Straight-line ROU Depreciation = $32,871.02 &divide; 36 = <strong>$913.08</strong> (ROU Depreciation Expense / Accumulated ROU Depreciation).</li>
+              </ul>
+            </blockquote>
+
+            <blockquote>
+              <p><strong>Mini-Example B — Personal Novated Lease (Fortnightly Pay-Slip Breakdown):</strong></p>
+              <p>Suppose a novated lease + running-cost budget costs <strong>$600/fortnight</strong> on a car with an FBT base value of <strong>$45,000</strong>.</p>
+              <ul>
+                <li><strong>Petrol / Hybrid Vehicle (ECM):</strong> 20% annual ECM = $9,000/year &divide; 26 fortnights = <strong>$346.15 post-tax</strong> (offsets FBT to $0). The remaining <strong>$253.85/fortnight</strong> is deducted <strong>pre-tax</strong>, saving income tax at your marginal rate plus GST on the vehicle and running costs.</li>
+                <li><strong>Eligible Electric Vehicle (FBT-Exempt):</strong> No ECM post-tax offset is required — the full <strong>$600.00/fortnight</strong> is deducted <strong>100% pre-tax</strong>, maximising take-home pay while still tracking your RFBA and Residual Savings balance inside <code>Entry.Lease</code>.</li>
+              </ul>
+            </blockquote>
+
+            <p>Ready to put this into practice? Continue to <a href="mod-leasing.html"><strong>Chapter 10b: Entry.Lease Operational Workflows</strong></a> to create your first commercial contract or novated vehicle.</p>
+          </div>
+
+          <footer class="manual-chapter-footer">
+            <a href="mod-loans.html" class="btn btn-ghost btn-sm">&larr; 9. Entry.Loan (Loan Audit)</a>
+            <a href="mod-leasing.html" class="btn btn-primary btn-sm">10b. Entry.Lease Workflows &rarr;</a>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

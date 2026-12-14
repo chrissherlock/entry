@@ -95,4 +95,13 @@ test('Novated Vehicle UI redesign: 3-section form, ATO estimator, Estimated badg
   assert.ok(js.includes('residualIsEstimated'), 'leases-app.js must submit residualIsEstimated');
   assert.ok(js.includes('postOpeningBalances'), 'leases-app.js must submit postOpeningBalances');
   assert.ok(js.includes('latestPayoutQuote'), 'leases-app.js must submit latestPayoutQuote');
+  assert.ok(html.includes('/manual/leasing-introduction.html'), 'apps/leases/public/index.html must link to Introduction to Leasing manual');
+
+  const leasingHtml = fs.readFileSync(path.join(root, 'apps/leasing/public/index.html'), 'utf8');
+  assert.ok(leasingHtml.includes('/manual/leasing-introduction.html'), 'apps/leasing/public/index.html must link to Introduction to Leasing manual');
+
+  const manualIntro = fs.readFileSync(path.join(root, 'docs/manual/leasing-introduction.html'), 'utf8');
+  assert.ok(manualIntro.includes('AASB 16') && manualIntro.includes('Novated') && manualIntro.includes('65.63%'), 'leasing-introduction.html must cover AASB 16, Novated Leases, and ATO minimum residuals');
+  const manualIndex = fs.readFileSync(path.join(root, 'docs/manual/index.html'), 'utf8');
+  assert.ok(manualIndex.includes('leasing-introduction.html'), 'docs/manual/index.html must link to leasing-introduction.html');
 });
