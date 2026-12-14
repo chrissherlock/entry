@@ -1,9 +1,9 @@
 # Legacy Operational Endpoints & Tables Retirement Plan (`Entry.Books`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `In Progress`
+> **Status:** `Completed`
 > **Owner:** entry.books
-> **Updated:** 2026-12-14
+> **Updated:** 2026-12-15
 > **Roadmap Stage:** Wave 1 (Legacy Module Retirement)
 > **Linked Issues:** #62, #66
 

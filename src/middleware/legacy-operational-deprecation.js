@@ -54,8 +54,10 @@ export function matchLegacyOperationalRoute(reqPath) {
 
 export function createLegacyOperationalGuard({
   blockWrites = () => process.env.ENTRY_BLOCK_LEGACY_OPERATIONAL_WRITES === '1',
+  disableRoutes = () => process.env.ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES === '1',
 } = {}) {
-  const shouldBlock = typeof blockWrites === 'function' ? blockWrites : () => Boolean(blockWrites);
+  const shouldBlockWrites = typeof blockWrites === 'function' ? blockWrites : () => Boolean(blockWrites);
+  const shouldDisableRoutes = typeof disableRoutes === 'function' ? disableRoutes : () => Boolean(disableRoutes);
 
   return function legacyOperationalGuard(req, res, next) {
     const matched = matchLegacyOperationalRoute(req.path);
@@ -66,7 +68,17 @@ export function createLegacyOperationalGuard({
     res.setHeader('X-Canonical-Module', matched.canonicalModuleId);
     res.setHeader('Link', `<${matched.canonicalApiBase}>; rel="successor-version"`);
 
-    if (MUTATING_METHODS.has(String(req.method || '').toUpperCase()) && shouldBlock()) {
+    if (shouldDisableRoutes()) {
+      return res.status(410).json({
+        error: `Legacy Entry.Books operational route "${matched.legacyPrefix}" has been retired (Stage 4). Use ${matched.canonicalModuleId} (${matched.canonicalApiBase}) instead.`,
+        code: 'LEGACY_OPERATIONAL_ROUTE_RETIRED',
+        canonicalModuleId: matched.canonicalModuleId,
+        canonicalApiBase: matched.canonicalApiBase,
+        requestId: req.requestId || null,
+      });
+    }
+
+    if (MUTATING_METHODS.has(String(req.method || '').toUpperCase()) && shouldBlockWrites()) {
       return res.status(410).json({
         error: `Legacy Entry.Books operational endpoint "${matched.legacyPrefix}" is retired for writes. Submit operational mutations through ${matched.canonicalModuleId} (${matched.canonicalApiBase}) instead.`,
         code: 'LEGACY_OPERATIONAL_WRITE_RETIRED',

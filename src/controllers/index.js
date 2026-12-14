@@ -66,12 +66,17 @@ export function createApiV1Router(deps) {
   router.use(createPayablesRouter(deps));
   router.use(createReceivablesRouter(deps));
   router.use(createApprovalsRouter(deps));
-  router.use(createInventoryRouter(deps));
-  router.use(createPayrollRouter(deps));
+  const disableLegacyRoutes = process.env.ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES === '1';
+  if (!disableLegacyRoutes) {
+    router.use(createInventoryRouter(deps));
+    router.use(createPayrollRouter(deps));
+  }
   router.use(createTaxRouter(deps));
   router.use(createFxRouter(deps));
-  router.use(createLoanAuditRouter(deps));
-  router.use(createNovatedLeaseRouter(deps));
+  if (!disableLegacyRoutes) {
+    router.use(createLoanAuditRouter(deps));
+    router.use(createNovatedLeaseRouter(deps));
+  }
   router.use(createTutorialsRouter(deps));
   router.use(createAccountingCommandsRouter(deps));
   router.use(createIntegrationsRouter(deps));
