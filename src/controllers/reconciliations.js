@@ -1,8 +1,17 @@
 /**
  * Express router for account reconciliations, supporting reconciliation
  * sessions, cleared-line updates, adjustment entries, statement imports,
+ * bank categorization rules, automatic inter-account transfer pairing,
  * completion, reopening, and cancellation.
  */
+
+import {
+  listBankRules,
+  createBankRule,
+  updateBankRule,
+  deleteBankRule,
+  categorizeStatementLines,
+} from '../models/ledger/bank-rules.js';
 
 export function createReconciliationsRouter(deps) {
   const {
@@ -10,6 +19,7 @@ export function createReconciliationsRouter(deps) {
     ledger,
     reconciliation,
     audit,
+    resolveDb,
     requireAuth,
     requirePermission,
     getLedgerId,
@@ -18,6 +28,71 @@ export function createReconciliationsRouter(deps) {
     shouldIncludeState,
   } = deps;
   const router = express.Router();
+
+  // --- Bank Categorization Rules & Auto-Transfer Pairing ---
+  router.get('/reconciliations/rules', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    res.json({ rules: listBankRules(resolveDb(req), active.id) });
+  });
+
+  router.post('/reconciliations/rules', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const rule = createBankRule(resolveDb(req), active.id, req.body ?? {});
+    audit.record({
+      actor: req.user,
+      action: 'bank_rule.create',
+      targetType: 'bank_rule',
+      targetId: rule.id,
+      targetLabel: rule.name,
+      details: { pattern: rule.pattern, matchType: rule.matchType, targetAccountId: rule.targetAccountId },
+    });
+    res.status(201).json({ rule });
+  });
+
+  router.patch('/reconciliations/rules/:ruleId', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const rule = updateBankRule(resolveDb(req), active.id, req.params.ruleId, req.body ?? {});
+    audit.record({
+      actor: req.user,
+      action: 'bank_rule.update',
+      targetType: 'bank_rule',
+      targetId: rule.id,
+      targetLabel: rule.name,
+      details: { pattern: rule.pattern, isActive: rule.isActive, targetAccountId: rule.targetAccountId },
+    });
+    res.json({ rule });
+  });
+
+  router.delete('/reconciliations/rules/:ruleId', requireAuth, requirePermission('journal.create'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const result = deleteBankRule(resolveDb(req), active.id, req.params.ruleId);
+    audit.record({
+      actor: req.user,
+      action: 'bank_rule.delete',
+      targetType: 'bank_rule',
+      targetId: Number(req.params.ruleId),
+      targetLabel: `Bank Rule #${req.params.ruleId}`,
+    });
+    res.json(result);
+  });
+
+  router.post('/reconciliations/rules/categorize', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const body = req.body ?? {};
+    const result = categorizeStatementLines(
+      resolveDb(req),
+      active.id,
+      body.accountId,
+      Array.isArray(body.lines) ? body.lines : [],
+      { windowDays: body.windowDays ? Number(body.windowDays) : 3 }
+    );
+    res.json(result);
+  });
 
   router.get('/reconciliations', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ledgerId = getLedgerId(req);
