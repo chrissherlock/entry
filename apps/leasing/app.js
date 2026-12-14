@@ -349,16 +349,24 @@ export function createLeasingRouter({
     res.json(getOutboxRecoverySummary(ctx.leasingDb));
   });
 
+  const resolveActorAndBook = (req, ctx) => {
+    // Derive identity strictly from authenticated req.user and book strictly from system slug (#75)
+    const userId = String(req.user?.username || '').trim();
+    const bookId = String(ctx?.slug || 'default').trim();
+    return { userId: userId || 'anonymous', bookId };
+  };
+
   router.post('/api/v1/outbox/:id/replay', (req, res, next) => {
     try {
       const ctx = getLeasingContext(req);
-      const actorId = req.headers['x-leasing-actor'] || req.user?.username || 'system';
-      const bookId = req.headers['x-entity-id'] || 'default';
+      const { userId: actorId, bookId } = resolveActorAndBook(req, ctx);
+      const governanceMode = req.ctx?.erpStore?.getEntityContext?.()?.governanceMode || null;
       ctx.enterprise.rbac.assertAuthorized({
         userId: actorId,
         bookId,
         allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
         action: 'OUTBOX_REPLAY',
+        governanceMode,
       });
       const result = replayRejectedOutboxEvent(ctx.leasingDb, req.params.id, {
         actorId,
@@ -377,13 +385,14 @@ export function createLeasingRouter({
   router.post('/api/v1/outbox/:id/correct', (req, res, next) => {
     try {
       const ctx = getLeasingContext(req);
-      const actorId = req.headers['x-leasing-actor'] || req.user?.username || 'system';
-      const bookId = req.headers['x-entity-id'] || 'default';
+      const { userId: actorId, bookId } = resolveActorAndBook(req, ctx);
+      const governanceMode = req.ctx?.erpStore?.getEntityContext?.()?.governanceMode || null;
       ctx.enterprise.rbac.assertAuthorized({
         userId: actorId,
         bookId,
         allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
         action: 'OUTBOX_CORRECT',
+        governanceMode,
       });
       const result = createCorrectedOutboxEvent(ctx.leasingDb, req.params.id, {
         correctedPayload: req.body?.correctedPayload || null,
@@ -405,13 +414,14 @@ export function createLeasingRouter({
   router.post('/api/v1/outbox/dispatch', async (req, res, next) => {
     try {
       const ctx = getLeasingContext(req);
-      const actorId = req.headers['x-leasing-actor'] || req.user?.username || 'system';
-      const bookId = req.headers['x-entity-id'] || 'default';
+      const { userId: actorId, bookId } = resolveActorAndBook(req, ctx);
+      const governanceMode = req.ctx?.erpStore?.getEntityContext?.()?.governanceMode || null;
       ctx.enterprise.rbac.assertAuthorized({
         userId: actorId,
         bookId,
         allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN'],
         action: 'OUTBOX_DISPATCH',
+        governanceMode,
       });
       const localCfg = getLocalConfig(ctx.leasingDb, DEFAULT_LEASING_CONFIG);
       const erpBooksBaseUrl = resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl });
@@ -436,18 +446,37 @@ export function createLeasingRouter({
   });
 
   // --- Enterprise Leasing RBAC, Accounting, Analytics, Compliance & Novated Routes ---
-  const actorCtx = (req) => ({
-    userId: String(req.headers['x-leasing-actor'] || req.user?.username || 'system'),
-    bookId: String(req.headers['x-entity-id'] || req.body?.bookId || 'default'),
-  });
-
-  router.post('/api/v1/roles', (req, res) => {
+  const actorCtx = (req) => {
     const ctx = getLeasingContext(req);
-    const assigned = ctx.enterprise.rbac.assignRole({
-      ...(req.body ?? {}),
-      grantedBy: actorCtx(req).userId,
-    });
-    res.status(201).json({ assignment: assigned });
+    return resolveActorAndBook(req, ctx);
+  };
+
+  router.post('/api/v1/roles', (req, res, next) => {
+    try {
+      const ctx = getLeasingContext(req);
+      const { userId: actorId, bookId } = resolveActorAndBook(req, ctx);
+      const isErpOrModuleAdmin =
+        req.user?.activeDuty === 'admin' ||
+        req.user?.role === 'admin' ||
+        Boolean(req.ctx?.erpStore?.getUserGrants?.(req.user?.id)?.isErpAdmin) ||
+        Boolean(req.ctx?.erpStore?.getUserGrants?.(req.user?.id)?.modules?.leases?.isModuleAdmin);
+      const callerLeasingRoles = ctx.enterprise.rbac.getUserRoles(actorId, bookId).map((r) => r.roleKey);
+      if (!isErpOrModuleAdmin && !callerLeasingRoles.includes('LEASING_ADMIN')) {
+        throw new LeasingRbacError(
+          'Only LEASING_ADMIN or an ERP/Module Administrator may assign leasing roles.',
+          'LEASING_ADMIN_REQUIRED',
+          403
+        );
+      }
+      const assigned = ctx.enterprise.rbac.assignRole({
+        ...(req.body ?? {}),
+        bookId,
+        grantedBy: actorId,
+      });
+      res.status(201).json({ assignment: assigned });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/api/v1/approvals', (req, res) => {

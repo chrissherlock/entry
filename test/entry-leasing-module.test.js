@@ -6,7 +6,21 @@ import { migrateLegacyNovatedToLeasing } from '../apps/leasing/migrate-novated.j
 import { createDatabase } from '../src/models/ledger/db.js';
 
 test('Entry Leasing Module: RBAC & Segregation of Duties (all 5 guardrails + BOOK_OWNER)', async () => {
-  const app = createStandaloneLeasingApp({ inMemory: true });
+  // Test-only auth stub simulating authenticated session users for the standalone router
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: (req) => String(req.headers['x-test-book'] || 'corp-book'),
+    requireAuth: (req, _res, next) => {
+      const username = String(req.headers['x-test-user'] || 'admin.user');
+      req.user = {
+        id: username === 'admin.user' ? 1 : 2,
+        username,
+        role: username === 'admin.user' ? 'admin' : 'bookkeeper',
+        activeDuty: username === 'admin.user' ? 'admin' : 'operator',
+      };
+      next();
+    },
+  });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -15,8 +29,8 @@ test('Entry Leasing Module: RBAC & Segregation of Duties (all 5 guardrails + BOO
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Leasing-Actor': actor,
-        'X-Entity-Id': bookId,
+        'X-Test-User': actor,
+        'X-Test-Book': bookId,
       },
       body: JSON.stringify(body),
     });
@@ -49,7 +63,7 @@ test('Entry Leasing Module: RBAC & Segregation of Duties (all 5 guardrails + BOO
     // Set metadata createdBy = orig.alice
     await fetch(`${base}/api/v1/contracts/${contract.id}/metadata`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-Leasing-Actor': 'orig.alice', 'X-Entity-Id': 'corp-book' },
+      headers: { 'Content-Type': 'application/json', 'X-Test-User': 'orig.alice', 'X-Test-Book': 'corp-book' },
       body: JSON.stringify({ arrangementType: 'STANDARD', structureType: 'TRUE_DIRECT', createdBy: 'orig.alice' }),
     });
 
@@ -359,5 +373,62 @@ test('Entry Leasing Module: idempotent migration of legacy novated leases into N
   } finally {
     legacyDb.close();
     targetDb.close();
+  }
+});
+
+test('#75: Leasing blocks X-Leasing-Actor spoofing, non-admin /roles self-assignment, and X-Entity-Id book bypass', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveSystemSlug: () => 'corp-locked',
+    requireAuth: (req, _res, next) => {
+      const u = String(req.headers['x-test-user'] || 'viewer.bob');
+      req.user = {
+        id: u === 'admin.alice' ? 1 : 2,
+        username: u,
+        role: u === 'admin.alice' ? 'admin' : 'viewer',
+        activeDuty: u === 'admin.alice' ? 'admin' : 'operator',
+      };
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // 1. Non-admin viewer cannot call POST /api/v1/roles even when spoofing X-Leasing-Actor
+    const selfAssign = await fetch(`${base}/api/v1/roles`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Test-User': 'viewer.bob',
+        'X-Leasing-Actor': 'admin.alice',
+      },
+      body: JSON.stringify({ userId: 'viewer.bob', roleKey: 'BOOK_OWNER' }),
+    });
+    assert.equal(selfAssign.status, 403);
+    assert.equal((await selfAssign.json()).error.code, 'LEASING_ADMIN_REQUIRED');
+
+    // 2. Admin assigns LEASING_AUDITOR to viewer.bob
+    const assignAud = await fetch(`${base}/api/v1/roles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Test-User': 'admin.alice' },
+      body: JSON.stringify({ userId: 'viewer.bob', roleKey: 'LEASING_AUDITOR' }),
+    });
+    assert.equal(assignAud.status, 201);
+
+    // 3. viewer.bob spoofing X-Leasing-Actor: admin.alice AND X-Entity-Id: empty-fake-book cannot dispatch outbox
+    const spoofDispatch = await fetch(`${base}/api/v1/outbox/dispatch`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Test-User': 'viewer.bob',
+        'X-Leasing-Actor': 'admin.alice',
+        'X-Entity-Id': 'empty-fake-book',
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(spoofDispatch.status, 403);
+  } finally {
+    server.close();
+    app.closeAll?.();
   }
 });

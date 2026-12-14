@@ -137,6 +137,7 @@ export function createLeasingRbac(db) {
     contract = null,
     action = '',
     amountCents = 0,
+    governanceMode = null,
   }) {
     const uid = String(userId || 'system');
     const allBookRolesCount = Number(
@@ -145,8 +146,15 @@ export function createLeasingRbac(db) {
         .get(String(bookId || 'default')).c
     );
 
-    // Legacy / single-user personal book compatibility when no roles have been assigned yet
+    // Legacy / single-user personal book compatibility ONLY when not in ENTERPRISE_SOD mode (#75)
     if (allBookRolesCount === 0) {
+      if (String(governanceMode || '').toUpperCase() === 'ENTERPRISE_SOD') {
+        throw new LeasingRbacError(
+          `User "${uid}" has no assigned leasing role in ENTERPRISE_SOD book "${bookId}".`,
+          'LEASING_ROLE_REQUIRED',
+          403
+        );
+      }
       return { roleKey: 'BOOK_OWNER', bypassedSoD: true };
     }
 
