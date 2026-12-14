@@ -1,0 +1,94 @@
+/**
+ * Entry.Investments Express Router (`apps/investments/app.js`).
+ */
+
+import path from 'node:path';
+import { openInvestmentsDatabase } from './db.js';
+import { createInvestmentsService, InvestmentsError } from './service.js';
+
+export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth } = {}) {
+  const router = express.Router();
+  const dbCache = new Map();
+
+  function getContext(req) {
+    const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+    let entry = dbCache.get(slug);
+    if (!entry) {
+      const dbPath = inMemory
+        ? ':memory:'
+        : path.join(path.resolve(dataDir || 'data'), 'apps', 'investments', `${slug}.db`);
+      const investmentsDb = openInvestmentsDatabase(dbPath);
+      const service = createInvestmentsService(investmentsDb);
+      entry = { investmentsDb, service };
+      dbCache.set(slug, entry);
+    }
+    return entry;
+  }
+
+  function handleError(res, req, err) {
+    if (err instanceof InvestmentsError) {
+      return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+    }
+    return res.status(500).json({ error: err?.message || 'Internal investments error', requestId: req.requestId || null });
+  }
+
+  const authMw = requireAuth || ((_req, _res, next) => next());
+
+  router.get('/health', (_req, res) => {
+    res.json({ service: 'Entry.Investments', moduleKey: 'entry.investments', status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  router.post('/api/v1/securities', authMw, (req, res) => {
+    try {
+      res.status(201).json({ security: getContext(req).service.createSecurity(req.body ?? {}) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/trades/buy', authMw, (req, res) => {
+    try {
+      res.status(201).json(getContext(req).service.recordBuyTrade(req.body ?? {}));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/trades/sell', authMw, (req, res) => {
+    try {
+      res.status(201).json(getContext(req).service.recordSellTrade(req.body ?? {}));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
+    try {
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      res.json(getContext(req).service.getControlBalances({ asOfDate, moduleGuid: req.headers['x-module-guid'] || null }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+    try {
+      const baseUrl = req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
+      const authHeaders = { 'X-Requested-With': 'fetch' };
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      res.json(await getContext(req).service.dispatchInvestmentsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.closeAll = () => {
+    for (const { investmentsDb } of dbCache.values()) {
+      try { investmentsDb.close(); } catch { /* ignore */ }
+    }
+    dbCache.clear();
+  };
+
+  return router;
+}

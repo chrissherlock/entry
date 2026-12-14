@@ -24,6 +24,9 @@ import { createStockApp } from '../apps/stock/app.js';
 import { createPayrollApp } from '../apps/payroll/app.js';
 import { createPayablesApp } from '../apps/payables/app.js';
 import { createTaxApp } from '../apps/tax/app.js';
+import { createProjectsApp } from '../apps/projects/app.js';
+import { createInvestmentsApp } from '../apps/investments/app.js';
+import { createAssetsApp } from '../apps/assets/app.js';
 import { createLeasingRouter } from '../apps/leasing/app.js';
 import { createLedgerEventsRouter } from './controllers/ledger-events.js';
 import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
@@ -1129,6 +1132,9 @@ export function createApp(dbOrCatalog, options = {}) {
   const payrollApp = createPayrollApp(erpAppOpts);
   const payablesApp = createPayablesApp(erpAppOpts);
   const taxApp = createTaxApp(erpAppOpts);
+  const projectsApp = createProjectsApp(erpAppOpts);
+  const investmentsApp = createInvestmentsApp(erpAppOpts);
+  const assetsApp = createAssetsApp(erpAppOpts);
   const leasingApp = createLeasingRouter(erpAppOpts);
   // Legacy /leases compatibility adapter (ADR-0011): apps/leasing (/leasing) is the
   // single canonical Lease module. Legacy novated-lease routes remain reachable with
@@ -1150,6 +1156,9 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/payroll', payrollApp);
   app.use('/payables', payablesApp);
   app.use('/tax', taxApp);
+  app.use('/projects', projectsApp);
+  app.use('/investments', investmentsApp);
+  app.use('/assets', assetsApp);
   app.use('/leasing', leasingApp);
   app.erpApps = {
     leaseApp,
@@ -1159,6 +1168,9 @@ export function createApp(dbOrCatalog, options = {}) {
     payrollApp,
     payablesApp,
     taxApp,
+    projectsApp,
+    investmentsApp,
+    assetsApp,
     leasingApp,
     sharedIdentity,
     closeIdentityDb: () => {

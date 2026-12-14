@@ -33,6 +33,9 @@ export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.books.ap': ['payables.', 'PAYABLES_'],
   'entry.stock': ['stock.', 'STOCK_'],
   'entry.pay': ['payroll.', 'PAYROLL_'],
+  'entry.projects': ['project.', 'PROJECT_'],
+  'entry.investments': ['investment.', 'INVESTMENT_'],
+  'entry.assets': ['asset.', 'ASSET_'],
   'entry.books': ['operational.', 'books.', 'BOOKS_'],
 });
 
@@ -162,6 +165,13 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'STOCK_CONSUMABLE_CONSUMED',
   'STOCK_CONSUMABLE_ADJUSTED',
   'PAYROLL_RUN_POSTED',
+  'PROJECT_COST_ALLOCATED',
+  'PROJECT_WIP_RECOGNIZED',
+  'PROJECT_ASSET_CAPITALIZED',
+  'INVESTMENT_TRADE_SETTLED',
+  'ASSET_CAPITALIZED',
+  'ASSET_DEPRECIATION_POSTED',
+  'ASSET_DISPOSED',
   'operational.expense',
   'operational.revenue',
   'operational.transfer',
