@@ -3,23 +3,55 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Entry.Tax — Deductibility &amp; Review Packs</title>
+  <title>Entry.Tax — Tax Periods, Workpapers &amp; Review Packs</title>
   <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .mod-wrap { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.25rem; }
+    .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .mod-card { background: var(--surface, #fff); border: 1px solid var(--border, #d8dee9); border-radius: 10px; padding: 1.1rem; }
+    .mod-card h2 { margin-top: 0; font-size: 1.05rem; }
+    .mod-form { display: grid; gap: 0.6rem; }
+    .mod-form label { display: grid; gap: 0.2rem; font-size: 0.85rem; font-weight: 600; }
+    .mod-form input, .mod-form select { padding: 0.45rem 0.6rem; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; font: inherit; }
+    .mod-table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+    .mod-table th, .mod-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border, #e2e8f0); }
+    .mod-msg { margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; font-size: 0.88rem; background: #eef6ff; color: #1e3a8a; display: none; }
+  </style>
 </head>
 <body>
-  <div id="erp-shell-mount"></div>
-  <main style="max-width:1000px;margin:1.5rem auto;padding:0 1.25rem;">
-    <h1>Entry.Tax</h1>
-    <p style="opacity:0.8;">Loan Redraw Deductibility &amp; Apportionment, Locked Tax Periods, Workpapers &amp; SHA-256 Accountant Review Packs</p>
-    <section style="background:var(--surface,#fff);border:1px solid var(--border,#d8dee9);border-radius:10px;padding:1.1rem;margin-top:1rem;">
-      <p><strong>Module Status:</strong> <span id="mod-status">Checking…</span></p>
-      <p style="font-size:0.9rem;opacity:0.85;">API Base: <code>/tax/api/v1/</code> (<code>/periods</code>, <code>/loan-interest-summaries/ingest</code>, <code>/periods/:id/workpaper</code>, <code>/periods/:id/review-pack</code>)</p>
+  <div id="erp-nav-root"></div>
+  <main class="mod-wrap">
+    <h1 style="margin:0;">Entry.Tax</h1>
+    <p style="margin:0.2rem 0 0;opacity:0.8;">Tax Periods, Loan Interest Deductibility Workpapers &amp; CPA Review Packs</p>
+    <div id="tax-msg" class="mod-msg" role="status" aria-live="polite"></div>
+
+    <div class="mod-grid">
+      <section class="mod-card">
+        <h2>Create Tax Period</h2>
+        <form id="tax-period-form" class="mod-form">
+          <label>Jurisdiction
+            <select name="jurisdiction">
+              <option value="AU">Australia (ATO)</option>
+              <option value="US">United States (IRS)</option>
+              <option value="UK">United Kingdom (HMRC)</option>
+            </select>
+          </label>
+          <label>Period Code <input name="periodCode" required placeholder="e.g. FY2026-Q4" /></label>
+          <label>Start Date <input name="startDate" type="date" required value="2026-04-01" /></label>
+          <label>End Date <input name="endDate" type="date" required value="2026-06-30" /></label>
+          <button class="btn primary" type="submit">Create Period</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="mod-card" style="margin-top:1rem;">
+      <h2>Tax Periods</h2>
+      <table class="mod-table">
+        <thead><tr><th>Code</th><th>Jurisdiction</th><th>Range</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="tax-tbody"><tr><td colspan="5">Loading…</td></tr></tbody>
+      </table>
     </section>
   </main>
-  <script src="/erp-shared/erp-shell.js"></script>
-  <script>
-    if (window.mountEntryErpShell) window.mountEntryErpShell({ activeAppKey: 'tax' });
-    fetch('/tax/health').then(r => r.json()).then(d => { document.getElementById('mod-status').textContent = d.status === 'ok' ? 'Active & Ready' : 'Unavailable'; });
-  </script>
+  <script type="module" src="/tax/tax-app.js"></script>
 </body>
 </html>

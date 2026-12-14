@@ -81,6 +81,7 @@
             class="tab hidden"
             role="tab"
             aria-selected="false"
+            aria-controls="panel-system"
             data-settings-tab="system"
             id="tab-btn-system"
           >
@@ -91,6 +92,7 @@
             class="tab hidden"
             role="tab"
             aria-selected="false"
+            aria-controls="panel-users"
             data-settings-tab="users"
             id="tab-btn-users"
           >
@@ -101,6 +103,7 @@
             class="tab hidden"
             role="tab"
             aria-selected="false"
+            aria-controls="panel-roles"
             data-settings-tab="roles"
             id="tab-btn-roles"
           >
@@ -111,6 +114,7 @@
             class="tab hidden"
             role="tab"
             aria-selected="false"
+            aria-controls="panel-audit"
             data-settings-tab="audit"
             id="tab-btn-audit"
           >
@@ -121,6 +125,7 @@
             class="tab hidden"
             role="tab"
             aria-selected="false"
+            aria-controls="panel-posting-rules"
             data-settings-tab="posting-rules"
             id="tab-btn-posting-rules"
           >
@@ -131,6 +136,7 @@
             class="tab active"
             role="tab"
             aria-selected="true"
+            aria-controls="panel-my-settings"
             data-settings-tab="my-settings"
             id="tab-btn-my-settings"
           >
@@ -141,7 +147,7 @@
         <div id="settings-feedback" class="toast hidden" role="status" aria-live="polite"></div>
 
         <!-- TAB 1: System Settings (Admins Only) -->
-        <section id="panel-system" class="panel hidden" role="tabpanel">
+        <section id="panel-system" class="panel hidden" role="tabpanel" aria-labelledby="tab-btn-system">
           <div class="card" id="sys-overview-card" style="margin-bottom: 18px;">
             <div class="card-header">
               <div>

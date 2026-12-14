@@ -3,23 +3,77 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Entry.Payables — Procure-to-Pay &amp; Matching</title>
+  <title>Entry.Payables — Suppliers, Invoices &amp; Payment Batches</title>
   <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .mod-wrap { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.25rem; }
+    .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .mod-card { background: var(--surface, #fff); border: 1px solid var(--border, #d8dee9); border-radius: 10px; padding: 1.1rem; }
+    .mod-card h2 { margin-top: 0; font-size: 1.05rem; }
+    .mod-form { display: grid; gap: 0.6rem; }
+    .mod-form label { display: grid; gap: 0.2rem; font-size: 0.85rem; font-weight: 600; }
+    .mod-form input, .mod-form select { padding: 0.45rem 0.6rem; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; font: inherit; }
+    .mod-table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+    .mod-table th, .mod-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border, #e2e8f0); }
+    .mod-msg { margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; font-size: 0.88rem; background: #eef6ff; color: #1e3a8a; display: none; }
+  </style>
 </head>
 <body>
-  <div id="erp-shell-mount"></div>
-  <main style="max-width:1000px;margin:1.5rem auto;padding:0 1.25rem;">
-    <h1>Entry.Payables</h1>
-    <p style="opacity:0.8;">Supplier Master, Purchase Orders, 2/3-Way Tolerance Matching, Duplicate Blocking &amp; SoD Payment Batches</p>
-    <section style="background:var(--surface,#fff);border:1px solid var(--border,#d8dee9);border-radius:10px;padding:1.1rem;margin-top:1rem;">
-      <p><strong>Module Status:</strong> <span id="mod-status">Checking…</span></p>
-      <p style="font-size:0.9rem;opacity:0.85;">API Base: <code>/payables/api/v1/</code> (<code>/suppliers</code>, <code>/purchase-orders</code>, <code>/receipts</code>, <code>/invoices</code>, <code>/payment-batches</code>, <code>/outbox/dispatch</code>)</p>
+  <div id="erp-nav-root"></div>
+  <main class="mod-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+      <div>
+        <h1 style="margin:0;">Entry.Payables</h1>
+        <p style="margin:0.2rem 0 0;opacity:0.8;">Supplier Master, 3-Way Match Invoices &amp; SoD Payment Batches</p>
+      </div>
+      <button id="ap-dispatch-btn" class="btn primary" type="button">Sync Outbox to Entry.Books</button>
+    </div>
+    <div id="ap-msg" class="mod-msg" role="status" aria-live="polite"></div>
+
+    <div class="mod-grid">
+      <section class="mod-card">
+        <h2>Add Supplier</h2>
+        <form id="ap-supplier-form" class="mod-form">
+          <label>Supplier Name <input name="name" required placeholder="e.g. Acme Office Supplies" /></label>
+          <label>Tax ID / ABN <input name="taxId" placeholder="e.g. 12 345 678 901" /></label>
+          <label>Payment Terms (Days) <input name="paymentTermsDays" type="number" value="30" /></label>
+          <button class="btn primary" type="submit">Create Supplier</button>
+        </form>
+      </section>
+
+      <section class="mod-card">
+        <h2>Create Payment Batch</h2>
+        <form id="ap-batch-form" class="mod-form">
+          <label>Batch Reference <input name="batchNumber" placeholder="Auto-generated if blank" /></label>
+          <label>Payment Rail
+            <select name="paymentRail">
+              <option value="ACH_EFT">ACH / EFT</option>
+              <option value="BPAY">BPAY</option>
+              <option value="WIRE">Wire Transfer</option>
+            </select>
+          </label>
+          <label>Total Amount (cents) <input name="totalCents" type="number" min="1" required value="50000" /></label>
+          <button class="btn primary" type="submit">Create Batch</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="mod-card" style="margin-top:1rem;">
+      <h2>Suppliers</h2>
+      <table class="mod-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Tax ID</th><th>Terms</th></tr></thead>
+        <tbody id="ap-suppliers-tbody"><tr><td colspan="4">Loading…</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="mod-card" style="margin-top:1rem;">
+      <h2>Payment Batches</h2>
+      <table class="mod-table">
+        <thead><tr><th>Batch #</th><th>Date</th><th>Total</th><th>Status</th><th>Prepared By</th><th>Action</th></tr></thead>
+        <tbody id="ap-batches-tbody"><tr><td colspan="6">Loading…</td></tr></tbody>
+      </table>
     </section>
   </main>
-  <script src="/erp-shared/erp-shell.js"></script>
-  <script>
-    if (window.mountEntryErpShell) window.mountEntryErpShell({ activeAppKey: 'payables' });
-    fetch('/payables/health').then(r => r.json()).then(d => { document.getElementById('mod-status').textContent = d.status === 'ok' ? 'Active & Ready' : 'Unavailable'; });
-  </script>
+  <script type="module" src="/payables/payables-app.js"></script>
 </body>
 </html>

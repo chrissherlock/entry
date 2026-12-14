@@ -3,23 +3,65 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Entry.Projects — WBS, Job Costing &amp; PoC WIP</title>
+  <title>Entry.Projects — WBS, Job Costing &amp; WIP</title>
   <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .mod-wrap { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.25rem; }
+    .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .mod-card { background: var(--surface, #fff); border: 1px solid var(--border, #d8dee9); border-radius: 10px; padding: 1.1rem; }
+    .mod-card h2 { margin-top: 0; font-size: 1.05rem; }
+    .mod-form { display: grid; gap: 0.6rem; }
+    .mod-form label { display: grid; gap: 0.2rem; font-size: 0.85rem; font-weight: 600; }
+    .mod-form input, .mod-form select { padding: 0.45rem 0.6rem; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; font: inherit; }
+    .mod-table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+    .mod-table th, .mod-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border, #e2e8f0); }
+    .mod-msg { margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; font-size: 0.88rem; background: #eef6ff; color: #1e3a8a; display: none; }
+  </style>
 </head>
 <body>
-  <div id="erp-shell-mount"></div>
-  <main style="max-width:1000px;margin:1.5rem auto;padding:0 1.25rem;">
-    <h1>Entry.Projects</h1>
-    <p style="opacity:0.8;">WBS Job Costing, AASB 138 Capitalization Gates, EVM (CPI/SPI/EAC) &amp; Percentage-of-Completion WIP</p>
-    <section style="background:var(--surface,#fff);border:1px solid var(--border,#d8dee9);border-radius:10px;padding:1.1rem;margin-top:1rem;">
-      <p><strong>Module Status:</strong> <span id="mod-status">Checking…</span></p>
-      <p style="font-size:0.9rem;opacity:0.85;">API Base: <code>/projects/api/v1/</code> (<code>/projects</code>, <code>/projects/:id/wbs</code>, <code>/wbs/:id/approve-capex-gate</code>, <code>/projects/:id/costs</code>, <code>/projects/:id/evm-poc</code>)</p>
+  <div id="erp-nav-root"></div>
+  <main class="mod-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+      <div>
+        <h1 style="margin:0;">Entry.Projects</h1>
+        <p style="margin:0.2rem 0 0;opacity:0.8;">Project Accounting, WBS, Job Costing, Unbilled WIP &amp; Profitability</p>
+      </div>
+      <button id="prj-dispatch-btn" class="btn primary" type="button">Sync Outbox to Entry.Books</button>
+    </div>
+    <div id="prj-msg" class="mod-msg" role="status" aria-live="polite"></div>
+
+    <div class="mod-grid">
+      <section class="mod-card">
+        <h2>New Project</h2>
+        <form id="prj-create-form" class="mod-form">
+          <label>Project Code <input name="projectCode" required placeholder="e.g. PRJ-2026-01" /></label>
+          <label>Project Name <input name="name" required placeholder="e.g. Office Fitout" /></label>
+          <label>Contract Value (cents) <input name="contractValueCents" type="number" value="1000000" /></label>
+          <button class="btn primary" type="submit">Create Project</button>
+        </form>
+      </section>
+
+      <section class="mod-card">
+        <h2>Record Billable Time</h2>
+        <form id="prj-time-form" class="mod-form">
+          <label>Project <select name="projectId" id="prj-time-select" required></select></label>
+          <label>Worker Name <input name="workerName" required placeholder="e.g. Jane Doe" /></label>
+          <label>Hours <input name="hours" type="number" step="0.25" min="0.25" required value="4" /></label>
+          <label>Cost Rate (cents/hr) <input name="costRateCents" type="number" value="8000" /></label>
+          <label>Billable Rate (cents/hr) <input name="billableRateCents" type="number" value="15000" /></label>
+          <button class="btn primary" type="submit">Log Time</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="mod-card" style="margin-top:1rem;">
+      <h2>Projects</h2>
+      <table class="mod-table">
+        <thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Contract Value</th><th>Actions</th></tr></thead>
+        <tbody id="prj-tbody"><tr><td colspan="5">Loading…</td></tr></tbody>
+      </table>
     </section>
   </main>
-  <script src="/erp-shared/erp-shell.js"></script>
-  <script>
-    if (window.mountEntryErpShell) window.mountEntryErpShell({ activeAppKey: 'projects' });
-    fetch('/projects/health').then(r => r.json()).then(d => { document.getElementById('mod-status').textContent = d.status === 'ok' ? 'Active & Ready' : 'Unavailable'; });
-  </script>
+  <script type="module" src="/projects/projects-app.js"></script>
 </body>
 </html>

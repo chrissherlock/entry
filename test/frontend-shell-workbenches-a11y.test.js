@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+
+test('Issues #82, #99, #103: all Layer 2-4 satellite pages mount #erp-nav-root via CSP-safe external ES modules with HTML escaping', () => {
+  const modules = ['treasury', 'payables', 'tax', 'assets', 'projects', 'investments'];
+  const shellJs = fs.readFileSync(path.join(root, 'packages/shared-ui/erp-shell.js'), 'utf8');
+
+  for (const mod of modules) {
+    assert.ok(shellJs.includes(`${mod}:`), `erp-shell.js must register ${mod} in APP_BRANDS/APP_CARD_VISUALS`);
+    const html = fs.readFileSync(path.join(root, 'apps', mod, 'public', 'index.html'), 'utf8');
+    assert.ok(html.includes('id="erp-nav-root"'), `${mod}/index.html must mount #erp-nav-root`);
+    assert.equal(/<script(?:\s+[^>]*)?>[\s\S]*?\S[\s\S]*?<\/script>/i.test(html), false, `${mod}/index.html must not contain inline scripts`);
+    const jsPath = path.join(root, 'apps', mod, 'public', `${mod}-app.js`);
+    assert.ok(fs.existsSync(jsPath), `${mod}-app.js must exist`);
+    const js = fs.readFileSync(jsPath, 'utf8');
+    assert.ok(js.includes('mountErpNav'), `${mod}-app.js must call mountErpNav`);
+    assert.ok(js.includes('function esc('), `${mod}-app.js must escape interpolated HTML`);
+  }
+});
+
+test('Issues #100, #101, #102, #118, #119: Settings UI fixes and WCAG accessibility attributes are present', () => {
+  const settingsJs = fs.readFileSync(path.join(root, 'public/settings.js'), 'utf8');
+  const settingsHtml = fs.readFileSync(path.join(root, 'public/settings.html'), 'utf8');
+  const onboardingHtml = fs.readFileSync(path.join(root, 'public/onboarding.html'), 'utf8');
+
+  // #100: chosenTplKey read before reset
+  const tplIdx = settingsJs.indexOf("const chosenTplKey = String(document.getElementById('new-user-job-template')");
+  const resetIdx = settingsJs.indexOf('els.createUserForm.reset();');
+  assert.ok(tplIdx > 0 && resetIdx > 0 && tplIdx < resetIdx, 'chosenTplKey must be read before createUserForm.reset()');
+
+  // #101: org logo handlers wired
+  assert.ok(settingsJs.includes('/api/v1/system-settings/logo'), 'org logo upload/remove endpoints must be wired');
+
+  // #102: multiDb preserves app access box
+  assert.ok(settingsJs.includes('isAppAccessBox'), 'multiDb hiding loop must preserve Entry.ERP App Access boxes');
+
+  // #118: sodEvaluation attached and all 11 modules in ERP_APP_OPTIONS
+  assert.ok(settingsJs.includes('err.sodEvaluation = data.sodEvaluation'), 'api() must attach sodEvaluation');
+  for (const mod of ['treasury', 'payables', 'tax', 'assets', 'projects', 'investments']) {
+    assert.ok(settingsJs.includes(`key: '${mod}'`), `ERP_APP_OPTIONS must include ${mod}`);
+  }
+
+  // #119: aria-controls on tabs, aria-label on staging textarea, single-quote escaping
+  assert.ok(settingsHtml.includes('aria-controls="panel-system"'));
+  assert.ok(settingsHtml.includes('aria-controls="panel-posting-rules"'));
+  assert.ok(onboardingHtml.includes('aria-label="90-Day Staging CSV rows"'));
+  assert.ok(settingsJs.includes("replace(/'/g, '&#39;')"));
+});

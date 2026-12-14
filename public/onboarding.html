@@ -86,7 +86,7 @@
         <p class="muted" style="margin:0 0 10px;font-size:12px;">
           Paste simple CSV rows (<code>YYYY-MM-DD,Description,Amount</code> — negative for expenses) to detect recurring bills and income before cutover.
         </p>
-        <textarea id="ob-staging-csv" rows="4" style="width:100%;font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder="2026-07-01,Origin Electricity,-185.50&#10;2026-07-15,Employer Payroll,3200.00"></textarea>
+        <textarea id="ob-staging-csv" aria-label="90-Day Staging CSV rows" rows="4" style="width:100%;font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder="2026-07-01,Origin Electricity,-185.50&#10;2026-07-15,Employer Payroll,3200.00"></textarea>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost btn-sm" id="ob-staging-ingest-btn">Ingest Staging Rows</button>
           <span id="ob-patterns-summary" class="muted" style="font-size:12px;"></span>
