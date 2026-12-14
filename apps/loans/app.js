@@ -12,6 +12,16 @@ import { fileURLToPath } from 'node:url';
 import { createLoanAudit } from '../../src/models/finance/loan-audit.js';
 import { openLoanDatabase } from './db.js';
 import { migrateLoansFromEntryDb } from './migrate.js';
+import {
+  auditLoanInterestCycle,
+  computeTransferCorrectionImpact,
+  simulateDebtPayoffStrategies,
+} from './interest-engine.js';
+import {
+  enqueueLoanOutboxEvent,
+  dispatchLoanOutbox,
+  getLoanControlBalances,
+} from './outbox-dispatcher.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +39,7 @@ export function createLoanApp({
   requireAppAccess,
   getLedgerId,
   inMemory = false,
+  treasuryApp = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -148,6 +159,80 @@ export function createLoanApp({
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     const result = ctx.service.recordStatementAndReconcile(active.id, req.params.id, req.body ?? {});
     res.status(201).json(result);
+  });
+
+  // Layer 2: Micro-Cent Bank Interest Statement Audit (consuming Entry.Treasury daily cleared offset balances)
+  router.post('/api/v1/audits/interest-cycle', requireAuth, (req, res) => {
+    const ctx = getLoanContext(req);
+    const b = req.body ?? {};
+    let treasuryDailyBalances = Array.isArray(b.treasuryDailyBalances) ? b.treasuryDailyBalances : [];
+    if (b.treasuryAccountId && treasuryApp && typeof treasuryApp.getTreasuryContextForSlug === 'function') {
+      const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+      const tCtx = treasuryApp.getTreasuryContextForSlug(slug);
+      const feed = tCtx.service.getDailyClearedBalanceFeed(b.treasuryAccountId, {
+        fromDate: b.periodStart,
+        toDate: b.periodEnd,
+      });
+      treasuryDailyBalances = feed.daily;
+    }
+    const audit = auditLoanInterestCycle({
+      ...b,
+      treasuryDailyBalances,
+    });
+    ctx.loanDb
+      .prepare(`
+        INSERT INTO loan_statement_audits (
+          facility_id, period_start, period_end, calculated_interest_cents,
+          bank_charged_cents, variance_cents, audit_status, treasury_account_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        Number(b.facilityId || 0),
+        audit.periodStart,
+        audit.periodEnd,
+        audit.totalCalculatedInterestCents,
+        audit.bankChargedCents,
+        audit.varianceCents,
+        audit.auditStatus,
+        b.treasuryAccountId ? Number(b.treasuryAccountId) : null
+      );
+    res.status(201).json({ audit });
+  });
+
+  router.post('/api/v1/audits/transfer-impact', requireAuth, (req, res) => {
+    res.json({ impact: computeTransferCorrectionImpact(req.body ?? {}) });
+  });
+
+  router.post('/api/v1/payoff-compare', requireAuth, (req, res) => {
+    res.json({ comparison: simulateDebtPayoffStrategies(req.body ?? {}) });
+  });
+
+  router.post('/api/v1/outbox/enqueue', requireAuth, (req, res) => {
+    const ctx = getLoanContext(req);
+    const evt = enqueueLoanOutboxEvent(ctx.loanDb, req.body ?? {});
+    res.status(201).json({ outboxEvent: evt });
+  });
+
+  router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
+    const ctx = getLoanContext(req);
+    const baseUrl = req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
+    const authHeaders = { 'X-Requested-With': 'fetch' };
+    if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+    if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+    const out = await dispatchLoanOutbox(ctx.loanDb, {
+      erpBooksBaseUrl: baseUrl,
+      authHeaders,
+      moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+      limit: req.body?.limit || 25,
+    });
+    res.json(out);
+  });
+
+  router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
+    const ctx = getLoanContext(req);
+    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+    res.json(getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid }));
   });
 
   router.closeAll = () => {

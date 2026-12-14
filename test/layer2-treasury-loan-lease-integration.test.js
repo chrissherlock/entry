@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createCatalog } from '../src/models/catalog/catalog.js';
+import { createApp } from '../src/app.js';
+
+async function reqJson(base, method, urlPath, { cookie = '', body = null } = {}) {
+  const headers = { 'X-Requested-With': 'fetch' };
+  if (cookie) headers.Cookie = cookie;
+  if (body !== null) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${base}${urlPath}`, {
+    method,
+    headers,
+    ...(body !== null ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan interest audit -> Entry.Books outbox & control-reconciliation 1.1', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-layer2-'));
+  const catalog = createCatalog(tmpDir, {
+    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+  });
+  const sys = catalog.createSystem(
+    {
+      name: 'Wave 2 Capital & Liquidity',
+      slug: 'wave2-int',
+      environment: 'prod',
+      enabledModules: ['leases', 'loans'],
+      adminUser: {
+        username: 'admin.w2',
+        givenName: 'Admin',
+        familyName: 'W2',
+        password: 'AdminPassword123!',
+        adminRole: 'admin',
+      },
+    },
+    'sysadmin'
+  );
+  const ctx = catalog.getSystemContext(sys.slug);
+  ctx.auth.createUser({
+    username: 'ops.w2',
+    givenName: 'Chris',
+    familyName: 'W2',
+    password: 'OpsPassword123!',
+    role: 'owner',
+    allSystemsAccess: true,
+  });
+
+  const app = createApp(catalog, { erpDataDir: tmpDir });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const loginRes = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'ops.w2',
+        password: 'OpsPassword123!',
+        duty: 'operator',
+        systemSlug: sys.slug,
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+    const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+    // 1. Entry.Treasury: create 100% Mortgage Offset account ($100,000 opening) + post bank fee outbox event
+    const acctRes = await reqJson(base, 'POST', '/treasury/api/v1/accounts', {
+      cookie,
+      body: {
+        bookId: sys.slug,
+        name: '100% Home Loan Offset',
+        profileType: 'PERSONAL',
+        accountType: 'OFFSET_MORTGAGE',
+        openingBalanceCents: 10000000,
+        openingDate: '2026-11-01',
+      },
+    });
+    assert.equal(acctRes.status, 201);
+    const offsetAcctId = acctRes.data.account.id;
+
+    const feeRes = await reqJson(base, 'POST', '/treasury/api/v1/transactions', {
+      cookie,
+      body: {
+        accountId: offsetAcctId,
+        txnType: 'FEE',
+        amountCents: -1500,
+        postedDate: '2026-11-15',
+        valueDate: '2026-11-15',
+        clearingStatus: 'CLEARED',
+        emitOutboxEvent: true,
+        description: 'Monthly package fee',
+      },
+    });
+    assert.equal(feeRes.status, 201);
+
+    // Dispatch Entry.Treasury outbox -> live Entry.Books POST /api/v1/ledger-events!
+    const trDispatch = await reqJson(base, 'POST', '/treasury/api/v1/outbox/dispatch', {
+      cookie,
+      body: { erpBooksBaseUrl: base },
+    });
+    assert.equal(trDispatch.status, 200);
+    assert.equal(trDispatch.data.postedCount, 1);
+    assert.ok(trDispatch.data.results[0].journalEntryId > 0);
+
+    // 2. Entry.Loan consumes Entry.Treasury's live daily cleared offset balance feed for interest audit!
+    const auditRes = await reqJson(base, 'POST', '/loans/api/v1/audits/interest-cycle', {
+      cookie,
+      body: {
+        facilityId: 1,
+        treasuryAccountId: offsetAcctId,
+        openingPrincipalCents: 50000000, // $500,000 loan
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        annualRateBps: 600,
+        bankChargedCents: 205000, // bank overcharged vs ~$1,972.64 calculated
+        toleranceCents: 2,
+      },
+    });
+    assert.equal(auditRes.status, 201);
+    assert.equal(auditRes.data.audit.auditStatus, 'UNEXPLAINED_OVERCHARGE');
+    assert.ok(auditRes.data.audit.varianceCents > 7000);
+
+    // Enqueue & dispatch LOAN_INTEREST_ACCRUED -> live Entry.Books!
+    const lnEnq = await reqJson(base, 'POST', '/loans/api/v1/outbox/enqueue', {
+      cookie,
+      body: {
+        eventType: 'LOAN_INTEREST_ACCRUED',
+        facilityId: 1,
+        effectiveDate: '2026-11-30',
+        description: 'November home loan interest accrual',
+        payload: { amountCents: auditRes.data.audit.totalCalculatedInterestCents },
+      },
+    });
+    assert.equal(lnEnq.status, 201);
+
+    const lnDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
+      cookie,
+      body: { erpBooksBaseUrl: base },
+    });
+    assert.equal(lnDispatch.status, 200);
+    assert.equal(lnDispatch.data.postedCount, 1);
+    assert.ok(lnDispatch.data.results[0].journalEntryId > 0);
+
+    // 3. All 3 Wave 2 subledgers respond with standardized control-reconciliation 1.1 payloads
+    const [trRecon, lnRecon, lsRecon] = await Promise.all([
+      reqJson(base, 'GET', '/treasury/api/v1/reconciliation/control-balances?asOf=2026-11-30', { cookie }),
+      reqJson(base, 'GET', '/loans/api/v1/reconciliation/control-balances?asOf=2026-11-30', { cookie }),
+      reqJson(base, 'GET', '/leasing/api/v1/reconciliation/control-balances?asOf=2026-11-30', { cookie }),
+    ]);
+    assert.equal(trRecon.status, 200);
+    assert.equal(trRecon.data.moduleKey, 'entry.treasury');
+    assert.equal(lnRecon.status, 200);
+    assert.equal(lnRecon.data.moduleKey, 'entry.loan');
+    assert.equal(lsRecon.status, 200);
+    assert.equal(lsRecon.data.moduleKey, 'entry.lease');
+  } finally {
+    server.close();
+    app.erpApps.treasuryApp.closeAll();
+    app.erpApps.closeIdentityDb();
+    if (typeof catalog.closeAll === 'function') catalog.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

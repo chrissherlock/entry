@@ -1,0 +1,205 @@
+/**
+ * Entry.Treasury Express Router (`apps/treasury/app.js`).
+ *
+ * Mounts at `/treasury` inside Entry.ERP with its own isolated SQLite database
+ * (`data/apps/treasury/<slug>.db`). Exposes value-dated three-tier balances,
+ * authoritative daily cleared offset balance feeds (for `Entry.Loan`), virtual
+ * sinking-fund buckets, dual-control SoD payments, cash forecasting, outbox
+ * dispatch to `Entry.Books`, and `control-reconciliation 1.1`.
+ */
+
+import path from 'node:path';
+import { openTreasuryDatabase } from './db.js';
+import { createTreasuryService, TreasuryError } from './service.js';
+import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+
+export function createTreasuryApp({
+  express,
+  dataDir,
+  inMemory = false,
+  resolveSystemSlug,
+  requireAuth,
+} = {}) {
+  const router = express.Router();
+  const dbCache = new Map();
+
+  function getTreasuryContext(req) {
+    const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+    let entry = dbCache.get(slug);
+    if (!entry) {
+      const dbPath = inMemory
+        ? ':memory:'
+        : path.join(path.resolve(dataDir || 'data'), 'apps', 'treasury', `${slug}.db`);
+      const treasuryDb = openTreasuryDatabase(dbPath);
+      const service = createTreasuryService(treasuryDb);
+      entry = { treasuryDb, service, dbPath };
+      dbCache.set(slug, entry);
+    }
+    return entry;
+  }
+
+  function handleError(res, req, err) {
+    if (err instanceof TreasuryError) {
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        details: err.details || null,
+        requestId: req.requestId || null,
+      });
+    }
+    return res.status(500).json({
+      error: err?.message || 'Internal treasury error',
+      requestId: req.requestId || null,
+    });
+  }
+
+  const authMw = requireAuth || ((_req, _res, next) => next());
+
+  router.get('/health', (_req, res) => {
+    res.json({
+      service: 'Entry.Treasury',
+      moduleKey: 'entry.treasury',
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  router.get('/api/v1/accounts', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const accounts = ctx.service.listAccounts({
+        bookId: req.query.bookId || null,
+        accountType: req.query.accountType || null,
+      });
+      res.json({ accounts });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/accounts', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const account = ctx.service.createAccount(req.body ?? {});
+      res.status(201).json({ account });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/transactions', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.recordTransaction(req.body ?? {});
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/accounts/:id/daily-balances', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const feed = ctx.service.getDailyClearedBalanceFeed(req.params.id, {
+        fromDate: req.query.fromDate,
+        toDate: req.query.toDate,
+      });
+      res.json(feed);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/buckets', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const bucket = ctx.service.createVirtualBucket(req.body ?? {});
+      res.status(201).json({ bucket });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const payment = ctx.service.initiatePayment({
+        ...(req.body ?? {}),
+        initiatedBy: req.body?.initiatedBy || req.user?.username || 'operator',
+      });
+      res.status(201).json({ payment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payments/:id/approve', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const payment = ctx.service.approvePayment({
+        paymentId: req.params.id,
+        approverId: req.body?.approverId || req.user?.username || 'approver',
+      });
+      res.json({ payment });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/forecast', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const forecast = ctx.service.computeCashForecast(req.body ?? {});
+      res.json({ forecast });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const baseUrl =
+        req.body?.erpBooksBaseUrl || `${req.protocol}://${req.get('host')}`;
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      authHeaders['X-Requested-With'] = 'fetch';
+
+      const out = await dispatchTreasuryOutbox(ctx.treasuryDb, {
+        erpBooksBaseUrl: baseUrl,
+        authHeaders,
+        moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+        limit: req.body?.limit || 25,
+      });
+      res.json(out);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+      res.json(ctx.service.getControlBalances({ asOfDate, moduleGuid }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.getTreasuryContextForSlug = (slug) => getTreasuryContext({ _forcedSlug: slug });
+  router.closeAll = () => {
+    for (const { treasuryDb } of dbCache.values()) {
+      try {
+        treasuryDb.close();
+      } catch {
+        // ignore
+      }
+    }
+    dbCache.clear();
+  };
+
+  return router;
+}

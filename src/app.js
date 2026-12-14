@@ -18,6 +18,7 @@ import { createSystemLogger, generateRequestId, stripFilePathsFromText } from '.
 import { createApiV1Router } from './controllers/index.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
 import { createLeaseApp } from '../apps/leases/app.js';
+import { createTreasuryApp } from '../apps/treasury/app.js';
 import { createLoanApp } from '../apps/loans/app.js';
 import { createStockApp } from '../apps/stock/app.js';
 import { createPayrollApp } from '../apps/payroll/app.js';
@@ -1120,7 +1121,8 @@ export function createApp(dbOrCatalog, options = {}) {
     getLedgerId,
   };
   const leaseApp = createLeaseApp(erpAppOpts);
-  const loanApp = createLoanApp(erpAppOpts);
+  const treasuryApp = createTreasuryApp(erpAppOpts);
+  const loanApp = createLoanApp({ ...erpAppOpts, treasuryApp });
   const stockApp = createStockApp(erpAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
   const leasingApp = createLeasingRouter(erpAppOpts);
@@ -1138,12 +1140,14 @@ export function createApp(dbOrCatalog, options = {}) {
     },
     leaseApp
   );
+  app.use('/treasury', treasuryApp);
   app.use('/loans', loanApp);
   app.use('/stock', stockApp);
   app.use('/payroll', payrollApp);
   app.use('/leasing', leasingApp);
   app.erpApps = {
     leaseApp,
+    treasuryApp,
     loanApp,
     stockApp,
     payrollApp,
