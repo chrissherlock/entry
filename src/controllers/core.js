@@ -18,6 +18,7 @@ export function createCoreRouter({
   getLedgerId = null,
   dataDir = null,
   coreService = null,
+  catalog = null,
 } = {}) {
   const router = express.Router();
   let sharedService = coreService;
@@ -47,13 +48,67 @@ export function createCoreRouter({
 
   const authMw = requireAuth || ((_req, _res, next) => next());
 
+  function assertCoreWriteAllowed(req, { requirePrivilegedAudit = false } = {}) {
+    if (!req.user) return; // standalone unit-test router without auth middleware
+    const role = String(req.user.role || '').toLowerCase();
+    if (['viewer', 'auditor'].includes(role) && req.user.activeDuty !== 'admin') {
+      throw new CoreError('Read-only users cannot mutate Entry.Core records.', 403, 'CORE_WRITE_FORBIDDEN');
+    }
+    if (requirePrivilegedAudit) {
+      const privileged =
+        req.user.activeDuty === 'admin' ||
+        ['admin', 'owner', 'controller', 'accountant'].includes(role) ||
+        actorHasPermission(req.user, 'audit.view');
+      if (!privileged) {
+        throw new CoreError(
+          'Only Administrators, Owners, Controllers, or Accountants may append direct core audit entries.',
+          403,
+          'AUDIT_APPEND_FORBIDDEN'
+        );
+      }
+    }
+  }
+
+  function assertCoreBookTenant(req, candidateBookId) {
+    const clean = String(candidateBookId || '').trim();
+    if (!clean || !req.system?.slug) return clean || req.system?.slug || '';
+    if (clean.toLowerCase() !== String(req.system.slug).toLowerCase()) {
+      // Block cross-tenant IDOR if candidateBookId belongs to another registered ERP system (#85)
+      const foreignSys = (catalog || req.ctx?.catalog)?.getSystemBySlug?.(clean);
+      if (foreignSys) {
+        throw new CoreError(
+          `Cross-tenant access to book "${clean}" is forbidden from system "${req.system.slug}".`,
+          403,
+          'CROSS_TENANT_BOOK_FORBIDDEN'
+        );
+      }
+    }
+    return clean;
+  }
+
+  function resolveServerActorId(req, fallbackBodyActor) {
+    if (req.ctx?.erpStore && req.user?.username) return String(req.user.username);
+    if (req.user?.username && !fallbackBodyActor) return String(req.user.username);
+    return String(fallbackBodyActor || req.user?.username || 'system');
+  }
+
+  function resolveServerProfileMode(req, fallbackBodyMode) {
+    const gov = req.ctx?.erpStore?.getEntityContext?.()?.governanceMode;
+    if (gov) {
+      return String(gov).toUpperCase() === 'SINGLE_OWNER' ? 'SINGLE_USER_SOLO' : 'MULTI_USER_SOD';
+    }
+    return fallbackBodyMode || 'MULTI_USER_SOD';
+  }
+
   // Book bootstrap helper
   router.post('/core/books', authMw, (req, res) => {
     try {
+      assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const book = svc.governance.createBook({
-        bookId: b.book_id ?? b.bookId,
+        bookId,
         name: b.name,
         baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
         profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
@@ -70,9 +125,10 @@ export function createCoreRouter({
     try {
       const svc = getService();
       const b = req.body || {};
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const result = svc.governance.authorizeGovernanceContext({
-        bookId: b.book_id ?? b.bookId,
-        actorId: b.actor_id ?? b.actorId ?? req.user?.username ?? 'system',
+        bookId,
+        actorId: resolveServerActorId(req, b.actor_id ?? b.actorId),
         actionScope: b.action_scope ?? b.actionScope,
         makerActorId: b.maker_actor_id ?? b.makerActorId ?? null,
         amountCents: b.amount_cents ?? b.amountCents ?? null,
@@ -88,9 +144,10 @@ export function createCoreRouter({
   // 5.2 Upsert Universal Party & Roles (requires Idempotency-Key)
   router.post('/core/parties', authMw, (req, res) => {
     try {
+      assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
-      const bookId = b.book_id ?? b.bookId;
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const idemKey = req.headers['idempotency-key'] || b.idempotencyKey || '';
       const out = svc.idempotency.executeIdempotent({
         bookId,
@@ -125,7 +182,7 @@ export function createCoreRouter({
   router.get('/core/parties', authMw, (req, res) => {
     try {
       const svc = getService();
-      const bookId = req.query.book_id || req.query.bookId || '';
+      const bookId = assertCoreBookTenant(req, req.query.book_id || req.query.bookId || '');
       const roleType = req.query.role_type || req.query.roleType || null;
       const parties = svc.parties.listParties(bookId, { roleType });
       res.json({ parties });
@@ -137,9 +194,10 @@ export function createCoreRouter({
   // 5.3 Register Evidence Document (requires Idempotency-Key)
   router.post('/core/evidence', authMw, (req, res) => {
     try {
+      assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
-      const bookId = b.book_id ?? b.bookId;
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const idemKey = req.headers['idempotency-key'] || b.idempotencyKey || '';
       const out = svc.idempotency.executeIdempotent({
         bookId,
@@ -159,7 +217,7 @@ export function createCoreRouter({
             fileSizeBytes: b.file_size_bytes ?? b.fileSizeBytes ?? 0,
             sha256Hex: b.sha256_hex ?? b.sha256Hex,
             documentDate: b.document_date ?? b.documentDate ?? null,
-            uploadedByActorId: b.uploaded_by_actor_id ?? b.uploadedByActorId ?? req.user?.username ?? 'system',
+            uploadedByActorId: resolveServerActorId(req, b.uploaded_by_actor_id ?? b.uploadedByActorId),
             requestId: req.requestId || null,
           });
           return { resourceId: doc.evidenceDocId, body: doc };
@@ -257,16 +315,18 @@ export function createCoreRouter({
 
   router.post('/core/baselines/:id/verify', authMw, (req, res) => {
     try {
+      assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const updated = svc.referenceData.verifyBaselineItem({
-        bookId: b.book_id ?? b.bookId,
+        bookId,
         baselineItemId: req.params.id,
         evidenceDocId: b.evidence_doc_id ?? b.evidenceDocId,
         verifiedAmountCents: b.verified_amount_cents ?? b.verifiedAmountCents ?? null,
         researchNotes: b.research_notes ?? b.researchNotes ?? null,
-        actorId: b.actor_id ?? b.actorId ?? req.user?.username ?? 'system',
-        profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+        actorId: resolveServerActorId(req, b.actor_id ?? b.actorId),
+        profileMode: resolveServerProfileMode(req, b.profile_mode ?? b.profileMode),
         requestId: req.requestId || 'req_verify',
       });
       res.json(updated);
@@ -278,12 +338,14 @@ export function createCoreRouter({
   // 5.5 Append & Verify Audit Log
   router.post('/core/audit-log', authMw, (req, res) => {
     try {
+      assertCoreWriteAllowed(req, { requirePrivilegedAudit: true });
       const svc = getService();
       const b = req.body || {};
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const entry = svc.audit.appendAuditEntry({
-        bookId: b.book_id ?? b.bookId,
-        actorId: b.actor_id ?? b.actorId ?? req.user?.username ?? 'system',
-        profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+        bookId,
+        actorId: resolveServerActorId(req, b.actor_id ?? b.actorId),
+        profileMode: resolveServerProfileMode(req, b.profile_mode ?? b.profileMode),
         selfAttested: Boolean(b.self_attested ?? b.selfAttested),
         moduleKey: b.module_key ?? b.moduleKey ?? 'entry.core',
         actionType: b.action_type ?? b.actionType,
@@ -305,7 +367,7 @@ export function createCoreRouter({
   router.get('/core/audit-log', authMw, (req, res) => {
     try {
       const svc = getService();
-      const bookId = req.query.book_id || req.query.bookId || '';
+      const bookId = assertCoreBookTenant(req, req.query.book_id || req.query.bookId || '');
       res.json({ entries: svc.audit.listAuditEntries(bookId, { limit: req.query.limit || 100 }) });
     } catch (err) {
       handleError(res, req, err);
@@ -315,7 +377,7 @@ export function createCoreRouter({
   router.get('/core/audit-log/verify', authMw, (req, res) => {
     try {
       const svc = getService();
-      const bookId = req.query.book_id || req.query.bookId || '';
+      const bookId = assertCoreBookTenant(req, req.query.book_id || req.query.bookId || '');
       res.json(svc.audit.verifyAuditChain(bookId));
     } catch (err) {
       handleError(res, req, err);
@@ -374,11 +436,12 @@ export function createCoreRouter({
         canCommitCutover,
       };
     }
+    const canWriteSingleDb = !user || (!['viewer', 'auditor'].includes(String(user.role || '').toLowerCase()) && actorHasPermission(user, 'journal.create'));
     return {
-      enforced: false,
+      enforced: Boolean(user),
       viewableModules: [...ERP_MODULE_TYPES],
-      editableModules: [...ERP_MODULE_TYPES],
-      canCommitCutover: true,
+      editableModules: canWriteSingleDb ? [...ERP_MODULE_TYPES] : [],
+      canCommitCutover: !user || actorHasPermission(user, 'opening_balances.manage'),
     };
   }
 

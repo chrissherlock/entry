@@ -1327,6 +1327,52 @@ export function createApp(dbOrCatalog, options = {}) {
         appKey,
       });
     }
+
+    // Enforce operationalRole (viewer vs operator vs approver/owner) & domainRole on satellite mutations (#84)
+    const method = String(req.method || 'GET').toUpperCase();
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+    if (isMutation) {
+      const erpStore = req.ctx?.erpStore || null;
+      const normKey = String(appKey || '').toLowerCase() === 'leasing' ? 'leases' : String(appKey || '').toLowerCase();
+      const modGrant = erpStore ? erpStore.getUserGrants(req.user.id)?.modules?.[normKey] : null;
+      const opRole = modGrant ? String(modGrant.operationalRole || 'none').toLowerCase() : null;
+      const domRole = modGrant ? String(modGrant.domainRole || '').toLowerCase() : '';
+      const isAdminDutyConfig =
+        req.user.activeDuty === 'admin' &&
+        (req.path === '/api/v1/config' || req.path === '/api/v1/roles');
+
+      if (!isAdminDutyConfig) {
+        if (opRole === 'viewer' || (!modGrant && ['viewer', 'auditor'].includes(String(req.user.role || '').toLowerCase()))) {
+          return res.status(403).json({
+            error: `Read-only "viewer" access on ${appLabel || appKey} cannot perform write operations.`,
+            code: 'MODULE_WRITE_FORBIDDEN',
+          });
+        }
+        const reqPath = String(req.path || '').toLowerCase();
+        const isApprovalRoute = /\/approve($|\/|-)/.test(reqPath);
+        if (isApprovalRoute && modGrant) {
+          if (!['approver', 'owner'].includes(opRole)) {
+            return res.status(403).json({
+              error: `Approver or Owner role on ${appLabel || appKey} is required for approval actions.`,
+              code: 'MODULE_APPROVAL_FORBIDDEN',
+            });
+          }
+          if (normKey === 'payables' && domRole === 'ap_clerk') {
+            return res.status(403).json({
+              error: 'AP Clerk domain role cannot approve payment batches; AP Approver is required.',
+              code: 'DOMAIN_ROLE_FORBIDDEN',
+            });
+          }
+        }
+        if (normKey === 'treasury' && /\/payments\/?$/.test(reqPath) && domRole === 'bank_reconciler') {
+          return res.status(403).json({
+            error: 'Bank Reconciler domain role cannot initiate Treasury payments.',
+            code: 'DOMAIN_ROLE_FORBIDDEN',
+          });
+        }
+      }
+    }
+
     return next();
   };
 
