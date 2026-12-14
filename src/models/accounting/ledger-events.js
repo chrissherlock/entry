@@ -29,6 +29,7 @@ import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
   'entry.loan': ['loan.', 'LOAN_'],
+  'entry.treasury': ['treasury.', 'TREASURY_'],
   'entry.stock': ['stock.', 'STOCK_'],
   'entry.pay': ['payroll.', 'PAYROLL_'],
   'entry.books': ['operational.', 'books.', 'BOOKS_'],
@@ -144,6 +145,16 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LEASE_NOVATED_DEDUCTION_POSTED',
   'LEASE_PACKAGING_POOL_DISBURSED',
   'LEASE_NOVATION_REVERTED',
+  'TREASURY_OPENING_RECORDED',
+  'TREASURY_TRANSFER_SETTLED',
+  'TREASURY_BANK_FEE_POSTED',
+  'TREASURY_INTEREST_EARNED',
+  'TREASURY_DEPOSIT_PLACED',
+  'TREASURY_DEPOSIT_MATURED',
+  'LOAN_OPENING_RECORDED',
+  'LOAN_INTEREST_ACCRUED',
+  'LOAN_REPAYMENT_POSTED',
+  'LOAN_INTEREST_ADJUSTED',
   'operational.expense',
   'operational.revenue',
   'operational.transfer',
@@ -287,6 +298,42 @@ export function createLedgerEventsService(db, ledger) {
     if (eventType === 'operational.revenue') {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|receivable/i, 'Cash / AR Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /sales|revenue|income/i, 'Revenue Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'TREASURY_BANK_FEE_POSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /bank|fee|charge|expense/i, 'Bank Fees Expense Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /cash|bank|checking/i, 'Bank Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'TREASURY_INTEREST_EARNED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|checking|savings/i, 'Bank Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /interest|income|revenue/i, 'Interest Income Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'LOAN_INTEREST_ACCRUED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /interest|finance|expense/i, 'Interest Expense Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['liability'], /loan|mortgage|interest|payable/i, 'Loan Liability Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'LOAN_REPAYMENT_POSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['liability'], /loan|mortgage|payable/i, 'Loan Liability Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /cash|bank|checking/i, 'Bank Account');
       return [
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
         { accountId: creditAcc.id, debit: '0', credit: amountDec },
