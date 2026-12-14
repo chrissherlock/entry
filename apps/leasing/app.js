@@ -590,6 +590,47 @@ export function createLeasingRouter({
     res.json(ctx.enterprise.analytics.evaluateUsTrueLeaseGuardrails(req.body ?? {}));
   });
 
+  // --- ERP.Leasing Tier 1 AASB 16 Remediation Endpoints (§3.1-§3.4) ---
+  router.post('/api/v1/contracts/:id/initial-conditions', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const condition = ctx.enterprise.addInitialCondition(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json({ condition });
+  });
+
+  router.get('/api/v1/contracts/:id/initial-conditions', (req, res) => {
+    const ctx = getLeasingContext(req);
+    res.json({ conditions: ctx.enterprise.listInitialConditions(req.params.id) });
+  });
+
+  router.post('/api/v1/reclassifications/run', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.reclassifyLeaseLiabilities(req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/contracts/:id/modifications', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.applyLeaseModification(req.params.id, req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.post('/api/v1/modifications/batch-cpi', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const result = ctx.enterprise.applyBatchCpiEscalation(req.body ?? {}, actorCtx(req));
+    res.status(201).json(result);
+  });
+
+  router.get('/api/v1/disclosures/aasb16', (req, res) => {
+    const ctx = getLeasingContext(req);
+    const pack = ctx.enterprise.getAasb16DisclosurePack({
+      fromDate: req.query.fromDate || undefined,
+      toDate: req.query.toDate || undefined,
+      entityId: req.query.entityId || 'default',
+      ledgerId: req.query.ledgerId ? Number(req.query.ledgerId) : 1,
+    });
+    res.json(pack);
+  });
+
   // Standardized Tier 3 Subledger Control Account Reconciliation Endpoint (v1.1.0)
   router.get('/api/v1/reconciliation/control-balances', (req, res) => {
     const ctx = getLeasingContext(req);

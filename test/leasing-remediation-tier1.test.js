@@ -222,3 +222,59 @@ test('ERP.Leasing Remediation §3.2: 4-type versioned modification engine preser
     db.close();
   }
 });
+
+test('ERP.Leasing Remediation §3.4: AASB 16 statutory disclosure pack reconciles maturity, roll-forward, and portfolio metrics', () => {
+  const db = openLeasingDatabase(':memory:');
+  const core = createLeasingService(db);
+  const ent = createLeasingEnterpriseService(db);
+  try {
+    const c1 = core.createContract({
+      contractNumber: 'LSE-DISC-01',
+      title: 'HQ Office 5yr',
+      role: 'LESSEE',
+      counterpartyName: 'Mirvac',
+      startDate: '2026-07-01',
+      endDate: '2031-06-30',
+      monthlyPaymentCents: 100_000,
+    });
+    db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(c1.id);
+    ent.classifyContract(c1.id, { termMonths: 60, monthlyPaymentCents: 100_000, discountRateAnnual: 0.06, startDate: '2026-07-01' });
+
+    const c2 = core.createContract({
+      contractNumber: 'LSE-SHORT-01',
+      title: 'Pop-up Kiosk 6m',
+      role: 'LESSEE',
+      counterpartyName: 'Westfield',
+      startDate: '2026-07-01',
+      endDate: '2026-12-31',
+      monthlyPaymentCents: 20_000,
+    });
+    db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(c2.id);
+    ent.classifyContract(c2.id, {
+      termMonths: 6,
+      monthlyPaymentCents: 20_000,
+      startDate: '2026-07-01',
+      electShortTermExemption: true,
+    });
+
+    const pack = ent.getAasb16DisclosurePack({ fromDate: '2026-07-01', toDate: '2027-06-30' });
+    assert.equal(pack.maturityAnalysis.reconcilesToCarryingLiability, true);
+    assert.equal(pack.maturityAnalysis.lessThan1YearCents, 1_200_000);
+    assert.equal(pack.maturityAnalysis.oneToTwoYearsCents, 1_200_000);
+    assert.equal(pack.maturityAnalysis.twoToFiveYearsCents, 2_400_000);
+    assert.equal(pack.maturityAnalysis.overFiveYearsCents, 0);
+    assert.equal(pack.portfolioMetrics.activeContractCount, 1);
+    assert.equal(pack.portfolioMetrics.weightedAverageRemainingTermMonths, 48);
+    assert.equal(pack.portfolioMetrics.weightedAverageIbrAnnual, 0.06);
+    assert.equal(pack.expenseAndCashSummary.shortTermLeaseExpenseCents, 120_000);
+    // Roll-forward closing = additions + interest - payments
+    const rfLiab = pack.rollForward.leaseLiability;
+    assert.equal(
+      rfLiab.openingCents + rfLiab.additionsCents + rfLiab.interestAccretionCents + rfLiab.leasePaymentsCents,
+      rfLiab.closingCents
+    );
+    assert.equal(rfLiab.currentCents + rfLiab.nonCurrentCents, rfLiab.closingCents);
+  } finally {
+    db.close();
+  }
+});

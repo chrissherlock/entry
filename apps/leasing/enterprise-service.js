@@ -1159,6 +1159,246 @@ export function createLeasingEnterpriseService(db) {
     });
   }
 
+  // --- §3.4 AASB 16 Statutory Disclosure Pack ---
+  function getAasb16DisclosurePack({
+    fromDate = `${new Date().getUTCFullYear()}-07-01`,
+    toDate = new Date().toISOString().slice(0, 10),
+    entityId = 'default',
+    ledgerId = 1,
+  } = {}) {
+    const cleanFrom = String(fromDate).slice(0, 10);
+    const cleanTo = String(toDate).slice(0, 10);
+    const addM = (iso, m) => {
+      const [y, mo, d] = iso.split('-').map(Number);
+      return new Date(Date.UTC(y, (mo || 1) - 1 + m, d || 1)).toISOString().slice(0, 10);
+    };
+    const [fy, fm, fd] = cleanFrom.split('-').map(Number);
+    const dayBeforeFrom = new Date(Date.UTC(fy, (fm || 1) - 1, (fd || 1) - 1)).toISOString().slice(0, 10);
+
+    const h1 = addM(cleanTo, 12);
+    const h2 = addM(cleanTo, 24);
+    const h5 = addM(cleanTo, 60);
+
+    const contracts = db
+      .prepare(
+        `SELECT id, contract_number AS contractNumber, title, status
+         FROM lease_contracts
+         WHERE role = 'LESSEE' AND entity_id = ? AND ledger_id = ?`
+      )
+      .all(String(entityId), Number(ledgerId));
+
+    let lessThan1YearCents = 0;
+    let oneToTwoYearsCents = 0;
+    let twoToFiveYearsCents = 0;
+    let overFiveYearsCents = 0;
+
+    let openingRouAssetCents = 0;
+    let openingLeaseLiabilityCents = 0;
+    let additionsRouCents = 0;
+    let additionsLiabilityCents = 0;
+    let rouDepreciationCents = 0;
+    let interestExpenseCents = 0;
+    let leasePaymentsCents = 0;
+    let closingRouAssetCents = 0;
+    let closingLeaseLiabilityCents = 0;
+    let currentLiabilityCents = 0;
+    let nonCurrentLiabilityCents = 0;
+    let shortTermLeaseExpenseCents = 0;
+    let lowValueLeaseExpenseCents = 0;
+
+    let activeContractCount = 0;
+    let weightedTermNumerator = 0;
+    let weightedIbrNumerator = 0;
+
+    for (const c of contracts) {
+      const latestClass = db
+        .prepare(
+          `SELECT classification, discount_rate_annual AS discountRateAnnual,
+                  pv_mlp_cents AS pvMlpCents, initial_rou_asset_cents AS initialRouAssetCents
+           FROM lease_classifications WHERE contract_id = ? ORDER BY id DESC LIMIT 1`
+        )
+        .get(c.id);
+
+      const activeSched = db
+        .prepare(
+          `SELECT period_no, period_date, opening_liability_cents, interest_expense_cents,
+                  lease_payment_cents, closing_liability_cents, opening_rou_asset_cents,
+                  rou_amortization_cents, closing_rou_asset_cents, straight_line_expense_cents
+           FROM lease_accounting_schedules
+           WHERE contract_id = ? AND is_active = 1
+           ORDER BY period_date ASC, period_no ASC`
+        )
+        .all(c.id);
+
+      if (activeSched.length === 0) continue;
+
+      const isExemptShort = latestClass?.classification === 'EXEMPT_SHORT_TERM';
+      const isExemptLow = latestClass?.classification === 'EXEMPT_LOW_VALUE';
+
+      // Period flows in [cleanFrom, cleanTo]
+      for (const row of activeSched) {
+        const pd = String(row.period_date).slice(0, 10);
+        if (pd >= cleanFrom && pd <= cleanTo) {
+          if (isExemptShort) {
+            shortTermLeaseExpenseCents += Number(row.straight_line_expense_cents || row.lease_payment_cents || 0);
+          } else if (isExemptLow) {
+            lowValueLeaseExpenseCents += Number(row.straight_line_expense_cents || row.lease_payment_cents || 0);
+          } else {
+            rouDepreciationCents += Number(row.rou_amortization_cents || 0);
+            interestExpenseCents += Number(row.interest_expense_cents || 0);
+            leasePaymentsCents += Number(row.lease_payment_cents || 0);
+          }
+        }
+      }
+
+      if (isExemptShort || isExemptLow) continue;
+
+      // Opening balances as at dayBeforeFrom
+      const firstDate = String(activeSched[0].period_date).slice(0, 10);
+      if (firstDate <= dayBeforeFrom) {
+        let lastBefore = null;
+        for (const r of activeSched) {
+          if (String(r.period_date).slice(0, 10) <= dayBeforeFrom) lastBefore = r;
+          else break;
+        }
+        if (lastBefore) {
+          openingLeaseLiabilityCents += Number(lastBefore.closing_liability_cents || 0);
+          openingRouAssetCents += Number(lastBefore.closing_rou_asset_cents || 0);
+        }
+      } else if (firstDate >= cleanFrom && firstDate <= cleanTo) {
+        additionsLiabilityCents += Number(activeSched[0].opening_liability_cents || latestClass?.pvMlpCents || 0);
+        additionsRouCents += Number(activeSched[0].opening_rou_asset_cents || latestClass?.initialRouAssetCents || 0);
+      }
+
+      // Closing balances & maturity buckets as of cleanTo (skip terminated contracts as of cleanTo)
+      const isTerminated = c.status === 'terminated_early' || c.status === 'casualty_settled';
+      const splitTo = isTerminated
+        ? { carryingLiabilityCents: 0, currentLiabilityCents: 0, nonCurrentLiabilityCents: 0 }
+        : computeCurrentNonCurrentSplit(activeSched, cleanTo);
+
+      let closingRou = 0;
+      if (!isTerminated) {
+        let lastTo = null;
+        for (const r of activeSched) {
+          if (String(r.period_date).slice(0, 10) <= cleanTo) lastTo = r;
+          else break;
+        }
+        if (lastTo) closingRou = Number(lastTo.closing_rou_asset_cents || 0);
+        else if (firstDate <= cleanTo) closingRou = Number(activeSched[0].opening_rou_asset_cents || 0);
+      }
+
+      closingLeaseLiabilityCents += splitTo.carryingLiabilityCents;
+      currentLiabilityCents += splitTo.currentLiabilityCents;
+      nonCurrentLiabilityCents += splitTo.nonCurrentLiabilityCents;
+      closingRouAssetCents += closingRou;
+
+      if (!isTerminated && splitTo.carryingLiabilityCents > 0) {
+        activeContractCount += 1;
+        let remMonths = 0;
+        for (const r of activeSched) {
+          const pd = String(r.period_date).slice(0, 10);
+          if (pd <= cleanTo) continue;
+          remMonths += 1;
+          const pmt = Number(r.lease_payment_cents || 0);
+          if (pd <= h1) lessThan1YearCents += pmt;
+          else if (pd <= h2) oneToTwoYearsCents += pmt;
+          else if (pd <= h5) twoToFiveYearsCents += pmt;
+          else overFiveYearsCents += pmt;
+        }
+        weightedTermNumerator += splitTo.carryingLiabilityCents * remMonths;
+        weightedIbrNumerator += splitTo.carryingLiabilityCents * Number(latestClass?.discountRateAnnual || 0.06);
+      }
+    }
+
+    // Modifications & terminations in [cleanFrom, cleanTo]
+    const mods = db
+      .prepare(
+        `SELECT m.modification_type AS modType, m.liability_adjustment_cents AS liabAdj, m.rou_adjustment_cents AS rouAdj
+         FROM lease_modifications m
+         JOIN lease_contracts c ON c.id = m.contract_id
+         WHERE c.entity_id = ? AND c.ledger_id = ?
+           AND m.effective_date >= ? AND m.effective_date <= ?`
+      )
+      .all(String(entityId), Number(ledgerId), cleanFrom, cleanTo);
+
+    let modificationsRouCents = 0;
+    let modificationsLiabilityCents = 0;
+    let terminationsRouCents = 0;
+    let terminationsLiabilityCents = 0;
+    for (const m of mods) {
+      if (m.modType === 'EARLY_TERMINATION') {
+        terminationsLiabilityCents += Number(m.liabAdj || 0);
+        terminationsRouCents += Number(m.rouAdj || 0);
+      } else {
+        modificationsLiabilityCents += Number(m.liabAdj || 0);
+        modificationsRouCents += Number(m.rouAdj || 0);
+      }
+    }
+
+    const totalUndiscountedCashFlowsCents =
+      lessThan1YearCents + oneToTwoYearsCents + twoToFiveYearsCents + overFiveYearsCents;
+    const impliedFutureFinanceChargesCents = totalUndiscountedCashFlowsCents - closingLeaseLiabilityCents;
+
+    return {
+      standard: 'AASB 16 / IFRS 16',
+      fromDate: cleanFrom,
+      toDate: cleanTo,
+      entityId: String(entityId),
+      ledgerId: Number(ledgerId),
+      maturityAnalysis: {
+        lessThan1YearCents,
+        oneToTwoYearsCents,
+        twoToFiveYearsCents,
+        overFiveYearsCents,
+        totalUndiscountedCashFlowsCents,
+        impliedFutureFinanceChargesCents,
+        totalDiscountedLeaseLiabilityCents: closingLeaseLiabilityCents,
+        reconcilesToCarryingLiability:
+          totalUndiscountedCashFlowsCents - impliedFutureFinanceChargesCents === closingLeaseLiabilityCents,
+      },
+      rollForward: {
+        rouAsset: {
+          openingCents: openingRouAssetCents,
+          additionsCents: additionsRouCents,
+          modificationsCents: modificationsRouCents,
+          terminationsCents: terminationsRouCents,
+          depreciationCents: -rouDepreciationCents,
+          closingCents: closingRouAssetCents,
+        },
+        leaseLiability: {
+          openingCents: openingLeaseLiabilityCents,
+          additionsCents: additionsLiabilityCents,
+          modificationsCents: modificationsLiabilityCents,
+          terminationsCents: terminationsLiabilityCents,
+          interestAccretionCents: interestExpenseCents,
+          leasePaymentsCents: -leasePaymentsCents,
+          closingCents: closingLeaseLiabilityCents,
+          currentCents: currentLiabilityCents,
+          nonCurrentCents: nonCurrentLiabilityCents,
+        },
+      },
+      portfolioMetrics: {
+        activeContractCount,
+        weightedAverageRemainingTermMonths:
+          closingLeaseLiabilityCents > 0
+            ? Number((weightedTermNumerator / closingLeaseLiabilityCents).toFixed(2))
+            : 0,
+        weightedAverageIbrAnnual:
+          closingLeaseLiabilityCents > 0
+            ? Number((weightedIbrNumerator / closingLeaseLiabilityCents).toFixed(6))
+            : 0,
+      },
+      expenseAndCashSummary: {
+        rouDepreciationExpenseCents: rouDepreciationCents,
+        leaseInterestExpenseCents: interestExpenseCents,
+        shortTermLeaseExpenseCents,
+        lowValueLeaseExpenseCents,
+        totalCashOutflowForLeasesCents:
+          leasePaymentsCents + shortTermLeaseExpenseCents + lowValueLeaseExpenseCents,
+      },
+    };
+  }
+
   return {
     rbac,
     updateContractMetadata,
@@ -1171,6 +1411,7 @@ export function createLeasingEnterpriseService(db) {
     reclassifyLeaseLiabilities,
     applyLeaseModification,
     applyBatchCpiEscalation,
+    getAasb16DisclosurePack,
     applyContractCpiReset,
     addComplianceDoc,
     listExpiringComplianceDocs,
