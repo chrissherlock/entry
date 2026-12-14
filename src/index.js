@@ -54,6 +54,7 @@ const server = HOST ? app.listen(PORT, HOST, onListen) : app.listen(PORT, onList
 const shutdown = createGracefulShutdown({
   server,
   catalog,
+  app,
   timeoutMs: 10_000,
   onExit(code) {
     process.exit(code);

@@ -1453,6 +1453,41 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/investments', investmentsApp);
   app.use('/assets', assetsApp);
   app.use('/leasing', leasingApp);
+  const satelliteApps = [
+    leaseApp,
+    treasuryApp,
+    loanApp,
+    stockApp,
+    payrollApp,
+    payablesApp,
+    taxApp,
+    projectsApp,
+    investmentsApp,
+    assetsApp,
+    leasingApp,
+  ];
+  const closeSatelliteApps = () => {
+    for (const sat of satelliteApps) {
+      try {
+        sat?.closeAll?.();
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+  if (isMultiDb && typeof catalog?.onSystemDeleted === 'function') {
+    catalog.onSystemDeleted(() => {
+      closeSatelliteApps();
+    });
+  }
+  app.closeAll = () => {
+    closeSatelliteApps();
+    try {
+      sharedIdentityDb.close();
+    } catch {
+      /* ignore */
+    }
+  };
   app.erpApps = {
     leaseApp,
     treasuryApp,
@@ -1469,6 +1504,7 @@ export function createApp(dbOrCatalog, options = {}) {
     closeIdentityDb: () => {
       try { sharedIdentityDb.close(); } catch { /* ignore */ }
     },
+    closeAll: app.closeAll,
   };
 
   app.use('/api', (_req, res) => {

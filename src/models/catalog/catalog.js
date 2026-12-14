@@ -3494,21 +3494,105 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }));
   }
 
+  const SATELLITE_APP_DIRS = [
+    'leasing',
+    'leases',
+    'loans',
+    'stock',
+    'payroll',
+    'treasury',
+    'payables',
+    'tax',
+    'assets',
+    'projects',
+    'investments',
+  ];
+  const systemDeletedListeners = new Set();
+
+  function onSystemDeleted(listener) {
+    if (typeof listener !== 'function') return () => {};
+    systemDeletedListeners.add(listener);
+    return () => systemDeletedListeners.delete(listener);
+  }
+
+  function notifySystemDeleted(slug, erpGuid = '') {
+    for (const fn of systemDeletedListeners) {
+      try {
+        fn(slug, erpGuid);
+      } catch {
+        // Ignore listener cleanup errors
+      }
+    }
+  }
+
+  function cleanupSystemFilesAndModules(sys) {
+    if (!sys) return;
+    closeSystemContext(sys.slug);
+    notifySystemDeleted(sys.slug, sys.erpGuid || '');
+
+    const { dbPath, erpDir } = getSystemPaths(sys);
+    fs.rmSync(dbPath, { force: true });
+    fs.rmSync(`${dbPath}-wal`, { force: true });
+    fs.rmSync(`${dbPath}-shm`, { force: true });
+    fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
+
+    if (erpDir) {
+      fs.rmSync(erpDir, { recursive: true, force: true });
+    }
+    for (const appDir of SATELLITE_APP_DIRS) {
+      const appDbPath = path.join(resolvedDataDir, 'apps', appDir, `${sys.slug}.db`);
+      fs.rmSync(appDbPath, { force: true });
+      fs.rmSync(`${appDbPath}-wal`, { force: true });
+      fs.rmSync(`${appDbPath}-shm`, { force: true });
+    }
+  }
+
+  function snapshotSqliteToBuffer(dbOrPath, label) {
+    const tmpFile = path.join(
+      os.tmpdir(),
+      `entry-backup-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
+    );
+    let tempDb = null;
+    try {
+      const safePath = tmpFile.replace(/'/g, "''");
+      if (typeof dbOrPath === 'string') {
+        tempDb = new DatabaseSync(dbOrPath);
+        tempDb.exec(`VACUUM INTO '${safePath}';`);
+      } else {
+        dbOrPath.exec(`VACUUM INTO '${safePath}';`);
+      }
+      return fs.readFileSync(tmpFile);
+    } finally {
+      if (tempDb) {
+        try {
+          tempDb.close();
+        } catch {
+          // ignore
+        }
+      }
+      fs.rmSync(tmpFile, { force: true });
+    }
+  }
+
   function deleteSystem(id, actorUsername = 'admin') {
     const sys = getSystemById(id);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
 
     closeSystemContext(sys.slug);
+    notifySystemDeleted(sys.slug, sys.erpGuid || '');
 
-    const { dbPath } = getSystemPaths(sys);
     catalogDb.exec('BEGIN');
     try {
       catalogDb
         .prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id = ?')
         .run(utcNowIso(), sys.id);
+      if (sys.erpGuid) {
+        catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+      }
       catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
       recordCatalogAudit(actorUsername, 'system.delete', sys.slug, sys.name, {
         dbFilename: sys.dbFilename,
+        erpGuid: sys.erpGuid || '',
       });
       catalogDb.exec('COMMIT');
     } catch (err) {
@@ -3516,10 +3600,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw err;
     }
 
-    fs.rmSync(dbPath, { force: true });
-    fs.rmSync(`${dbPath}-wal`, { force: true });
-    fs.rmSync(`${dbPath}-shm`, { force: true });
-    fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
+    cleanupSystemFilesAndModules(sys);
     return { deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name };
   }
 
@@ -3537,15 +3618,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     const deletedNames = [];
     for (const sys of tutorials) {
-      closeSystemContext(sys.slug);
-      const { dbPath } = getSystemPaths(sys);
-      fs.rmSync(dbPath, { force: true });
-      fs.rmSync(`${dbPath}-wal`, { force: true });
-      fs.rmSync(`${dbPath}-shm`, { force: true });
-      fs.rmSync(path.join(systemsDir, sys.slug), { recursive: true, force: true });
+      cleanupSystemFilesAndModules(sys);
+      if (sys.erpGuid) {
+        catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
+      }
       catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
       recordCatalogAudit(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
         dbFilename: sys.dbFilename,
+        erpGuid: sys.erpGuid || '',
       });
       deletedNames.push(sys.name);
     }
@@ -3560,59 +3640,87 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     const ctx = getSystemContext(sys.slug);
     const { attachmentsDir } = getSystemPaths(sys);
-    const tmpFile = path.join(
-      os.tmpdir(),
-      `entry-backup-${sys.slug}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
-    );
-    try {
-      const safePath = tmpFile.replace(/'/g, "''");
-      ctx.db.exec(`VACUUM INTO '${safePath}';`);
-      const dbBuffer = fs.readFileSync(tmpFile);
-      const dateStamp = utcNowIso().slice(0, 10);
-      const attachmentEntries = collectDirectoryEntries(attachmentsDir, 'attachments');
+    const dbBuffer = snapshotSqliteToBuffer(ctx.db, `${sys.slug}-books`);
+    const dateStamp = utcNowIso().slice(0, 10);
+    const attachmentEntries = collectDirectoryEntries(attachmentsDir, 'attachments');
 
-      const manifest = {
-        format: 'entry-system-backup-v2',
-        archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
-        appVersion: APP_VERSION,
-        erpGuid: sys.erpGuid || '',
-        exportedAt: utcNowIso(),
-        databases: {
-          books: { schemaVersion: getSchemaVersion(ctx.db) || MODULE_MANIFESTS.books.dbSchemaVersion },
-          erp: { schemaVersion: ctx.erpStore?.db ? getSchemaVersion(ctx.erpStore.db) : MODULE_MANIFESTS.erp.dbSchemaVersion },
-        },
-        system: {
-          slug: sys.slug,
-          name: sys.name,
-          erpGuid: sys.erpGuid || '',
-          dbFilename: sys.dbFilename,
-          currency: sys.currency,
-          accountingMethod: sys.accountingMethod,
-          fiscalYearStart: sys.fiscalYearStart,
-          fiscalYearEnd: sys.fiscalYearEnd,
-        },
-        attachmentCount: attachmentEntries.length,
-      };
+    const extraZipEntries = [];
+    const includedAppDbs = [];
+    const databasesManifest = {
+      books: { schemaVersion: getSchemaVersion(ctx.db) || MODULE_MANIFESTS.books.dbSchemaVersion },
+      erp: { schemaVersion: ctx.erpStore?.db ? getSchemaVersion(ctx.erpStore.db) : MODULE_MANIFESTS.erp.dbSchemaVersion },
+    };
 
-      const zipEntries = [
-        { name: sys.dbFilename, data: dbBuffer },
-        { name: 'attachments/', data: Buffer.alloc(0) },
-        ...attachmentEntries,
-        { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
-      ];
-
-      const zipBuffer = createZipBuffer(zipEntries);
-      recordCatalogAudit(actorUsername, 'system.backup', sys.slug, sys.name, {
-        sizeBytes: zipBuffer.length,
-        attachmentCount: attachmentEntries.length,
-      });
-      return {
-        filename: `${sys.slug}-${dateStamp}.zip`,
-        buffer: zipBuffer,
-      };
-    } finally {
-      fs.rmSync(tmpFile, { force: true });
+    let erpIncluded = false;
+    if (ctx.erpStore?.db) {
+      try {
+        const erpBuf = snapshotSqliteToBuffer(ctx.erpStore.db, `${sys.slug}-erp`);
+        extraZipEntries.push({ name: 'erp/erp.db', data: erpBuf });
+        erpIncluded = true;
+      } catch {
+        // Non-fatal if erp.db is in-memory or unavailable
+      }
     }
+
+    for (const appDir of SATELLITE_APP_DIRS) {
+      const appDbPath = path.join(resolvedDataDir, 'apps', appDir, `${sys.slug}.db`);
+      if (!fs.existsSync(appDbPath)) continue;
+      try {
+        const appBuf = snapshotSqliteToBuffer(appDbPath, `${sys.slug}-${appDir}`);
+        extraZipEntries.push({ name: `apps/${appDir}.db`, data: appBuf });
+        includedAppDbs.push(appDir);
+        const manifestKey = appDir === 'leasing' ? 'leases' : appDir;
+        if (MODULE_MANIFESTS[manifestKey]) {
+          databasesManifest[manifestKey] = {
+            schemaVersion: MODULE_MANIFESTS[manifestKey].dbSchemaVersion,
+          };
+        }
+      } catch {
+        // Skip unreadable satellite file
+      }
+    }
+
+    const manifest = {
+      format: 'entry-system-backup-v2',
+      archiveFormatVersion: ARCHIVE_FORMAT_VERSION,
+      appVersion: APP_VERSION,
+      erpGuid: sys.erpGuid || '',
+      exportedAt: utcNowIso(),
+      databases: databasesManifest,
+      erpIncluded,
+      includedAppDbs,
+      system: {
+        slug: sys.slug,
+        name: sys.name,
+        erpGuid: sys.erpGuid || '',
+        dbFilename: sys.dbFilename,
+        currency: sys.currency,
+        accountingMethod: sys.accountingMethod,
+        fiscalYearStart: sys.fiscalYearStart,
+        fiscalYearEnd: sys.fiscalYearEnd,
+      },
+      attachmentCount: attachmentEntries.length,
+    };
+
+    const zipEntries = [
+      { name: sys.dbFilename, data: dbBuffer },
+      ...extraZipEntries,
+      { name: 'attachments/', data: Buffer.alloc(0) },
+      ...attachmentEntries,
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
+    ];
+
+    const zipBuffer = createZipBuffer(zipEntries);
+    recordCatalogAudit(actorUsername, 'system.backup', sys.slug, sys.name, {
+      sizeBytes: zipBuffer.length,
+      attachmentCount: attachmentEntries.length,
+      erpIncluded,
+      includedAppDbs,
+    });
+    return {
+      filename: `${sys.slug}-${dateStamp}.zip`,
+      buffer: zipBuffer,
+    };
   }
 
   function restoreSystemFromZip(
@@ -3622,9 +3730,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   ) {
     const entries = parseZipBuffer(zipBuffer);
 
-    // Find the SQLite .db file (top-level or inside a single folder)
+    // Separate primary Books .db file from optional erp/erp.db and apps/<mod>.db files
     const dbEntryList = [...entries.entries()].filter(
-      ([name]) => name.toLowerCase().endsWith('.db') && !name.startsWith('attachments/')
+      ([name]) =>
+        name.toLowerCase().endsWith('.db') &&
+        !name.startsWith('attachments/') &&
+        !name.startsWith('erp/') &&
+        !name.startsWith('apps/')
     );
     if (dbEntryList.length === 0) {
       throw new LedgerError('No SQLite (.db) database file found inside this .zip backup.', 400);
@@ -3636,6 +3748,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
     if (dbBytes.length < 100 || !dbBytes.subarray(0, 16).equals(SQLITE_MAGIC)) {
       throw new LedgerError('The .db file inside the backup is not a valid SQLite 3 database.', 400);
+    }
+
+    const erpDbBytes = entries.get('erp/erp.db') || null;
+    if (erpDbBytes && (erpDbBytes.length < 100 || !erpDbBytes.subarray(0, 16).equals(SQLITE_MAGIC))) {
+      throw new LedgerError('The erp/erp.db file inside the backup is not a valid SQLite 3 database.', 400);
+    }
+    const allowedAppDirSet = new Set(SATELLITE_APP_DIRS);
+    const appDbEntries = [];
+    for (const [entryPath, data] of entries.entries()) {
+      const m = /^apps\/([a-z0-9-]+)\.db$/i.exec(entryPath);
+      if (!m) continue;
+      const appDir = m[1].toLowerCase();
+      if (!allowedAppDirSet.has(appDir)) continue;
+      if (data.length < 100 || !data.subarray(0, 16).equals(SQLITE_MAGIC)) {
+        throw new LedgerError(`The ${entryPath} file inside the backup is not a valid SQLite 3 database.`, 400);
+      }
+      appDbEntries.push({ appDir, data });
     }
 
     // Optional manifest.json + compatibility version guard
@@ -3721,6 +3850,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     };
 
+    const writeErpAndAppDbs = (targetSlug, targetErpDbPath) => {
+      notifySystemDeleted(targetSlug);
+      if (erpDbBytes && targetErpDbPath) {
+        fs.mkdirSync(path.dirname(targetErpDbPath), { recursive: true });
+        fs.rmSync(`${targetErpDbPath}-wal`, { force: true });
+        fs.rmSync(`${targetErpDbPath}-shm`, { force: true });
+        fs.writeFileSync(targetErpDbPath, erpDbBytes);
+      }
+      for (const { appDir, data } of appDbEntries) {
+        const destDir = path.join(resolvedDataDir, 'apps', appDir);
+        fs.mkdirSync(destDir, { recursive: true });
+        const destPath = path.join(destDir, `${targetSlug}.db`);
+        fs.rmSync(`${destPath}-wal`, { force: true });
+        fs.rmSync(`${destPath}-shm`, { force: true });
+        fs.writeFileSync(destPath, data);
+      }
+    };
+
     // Mode A: Overwrite an existing system (with automatic .pre-restore.bak safety copy)
     if (overwriteSystemId !== null && overwriteSystemId !== undefined && String(overwriteSystemId) !== '') {
       const target = getSystemById(overwriteSystemId);
@@ -3728,7 +3875,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('Target bookkeeping system to overwrite was not found.', 404);
       }
       closeSystemContext(target.slug);
-      const { dbPath, attachmentsDir } = getSystemPaths(target);
+      const { dbPath, attachmentsDir, erpDbPath } = getSystemPaths(target);
       if (fs.existsSync(dbPath)) {
         const bakPath = `${dbPath}.pre-restore-${Date.now()}.bak`;
         fs.copyFileSync(dbPath, bakPath);
@@ -3737,6 +3884,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       fs.rmSync(`${dbPath}-shm`, { force: true });
       fs.writeFileSync(dbPath, dbBytes);
       writeAttachments(attachmentsDir);
+      writeErpAndAppDbs(target.slug, erpDbPath);
 
       // Re-open to run any migrations & update catalog metadata
       const ctx = getSystemContext(target.slug);
@@ -3760,11 +3908,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const updated = getSystemById(target.id);
       recordCatalogAudit(actorUsername, 'system.restore_overwrite', updated.slug, updated.name, {
         attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((a) => a.appDir),
         sourceName: manifest?.system?.name || validatedLedgerMeta.name,
       });
       return {
         system: updated,
         attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((a) => a.appDir),
         mode: 'overwrite',
       };
     }
@@ -3820,14 +3972,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial: /mazo\s*resells|^tutorial:/i.test(finalName),
       });
 
+      const { erpDbPath: newErpDbPath } = getSystemPaths(registered);
+      closeSystemContext(registered.slug);
+      writeErpAndAppDbs(registered.slug, newErpDbPath);
+
       recordCatalogAudit(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((a) => a.appDir),
         sourceName: manifest?.system?.name || validatedLedgerMeta.name,
       });
 
       return {
         system: registered,
         attachmentsRestored: attachmentFiles.length,
+        erpRestored: Boolean(erpDbBytes),
+        appDbsRestored: appDbEntries.map((a) => a.appDir),
         mode: 'new',
       };
     } catch (err) {
@@ -3923,6 +4083,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     resetTutorialSystems,
     backupSystemDatabase,
     restoreSystemFromZip,
+    onSystemDeleted,
     closeAll,
   };
 }

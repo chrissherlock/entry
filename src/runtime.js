@@ -204,6 +204,7 @@ export function createGracefulShutdown({
   server = null,
   db = null,
   catalog = null,
+  app = null,
   timeoutMs = 10_000,
   onExit = null,
 } = {}) {
@@ -226,6 +227,13 @@ export function createGracefulShutdown({
       }
 
       const closeStorage = () => {
+        if (app && typeof app.closeAll === 'function') {
+          try {
+            app.closeAll();
+          } catch {
+            // Ignore close errors during shutdown
+          }
+        }
         if (db) {
           try {
             db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
