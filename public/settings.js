@@ -291,11 +291,12 @@ function allowedTabs() {
 }
 
 function escapeHtml(text) {
-  return String(text)
+  return String(text ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 let feedbackTimer = null;
@@ -317,7 +318,11 @@ async function api(url, options = {}) {
   const { skipAuthRedirect = false, ...fetchOptions } = options;
   const res = await fetch(url, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch',
+      ...(fetchOptions.headers || {}),
+    },
     ...fetchOptions,
   });
   const data = await res.json().catch(() => ({}));
@@ -326,7 +331,11 @@ async function api(url, options = {}) {
     throw new Error(data.error || 'Authentication required.');
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.code = data.code || null;
+    if (data.sodEvaluation) err.sodEvaluation = data.sodEvaluation;
+    throw err;
   }
   return data;
 }
@@ -701,10 +710,16 @@ function readSystemAccessPayload(roleEl, modeEl, listEl) {
 
 const ERP_APP_OPTIONS = [
   { key: 'entry', label: 'Entry.Books', desc: 'Double-Entry Bookkeeping & GL' },
-  { key: 'leases', label: 'Entry.Lease', desc: 'Novated Leases & Fleet' },
+  { key: 'leases', label: 'Entry.Lease', desc: 'Commercial, Equipment & Novated Leasing' },
   { key: 'loans', label: 'Entry.Loan', desc: 'Home Loan & Offset Audit' },
-  { key: 'stock', label: 'Entry.Stock', desc: 'Perpetual Inventory' },
-  { key: 'payroll', label: 'Entry.Pay', desc: 'Payroll Register & Runs' },
+  { key: 'stock', label: 'Entry.Stock', desc: 'Perpetual Inventory & Warehouses' },
+  { key: 'payroll', label: 'Entry.Pay', desc: 'Payroll Register & Pay Runs' },
+  { key: 'treasury', label: 'Entry.Treasury', desc: 'Cash, Offsets & Sinking Funds' },
+  { key: 'payables', label: 'Entry.Payables', desc: 'Suppliers, POs & Payment Batches' },
+  { key: 'tax', label: 'Entry.Tax', desc: 'Tax Periods & Workpapers' },
+  { key: 'assets', label: 'Entry.Assets', desc: 'Fixed Assets & Depreciation' },
+  { key: 'projects', label: 'Entry.Projects', desc: 'WBS, Job Costing & WIP' },
+  { key: 'investments', label: 'Entry.Investments', desc: 'Equities, ETFs & FIFO Tax Lots' },
 ];
 
 function renderAppAccessCheckboxes(containerEl, selectedKeys = []) {
@@ -1911,6 +1926,8 @@ els.createUserForm.addEventListener('submit', async (e) => {
   if (tzVal) payload.timezone = tzVal;
 
   try {
+    // Capture selected Job Role Template BEFORE resetting the form (#100)
+    const chosenTplKey = String(document.getElementById('new-user-job-template')?.value || '').trim();
     const data = await api('/api/v1/users', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -1949,7 +1966,6 @@ els.createUserForm.addEventListener('submit', async (e) => {
     }
     renderUsersTable();
     renderAuditTrail();
-    const chosenTplKey = String(document.getElementById('new-user-job-template')?.value || '').trim();
     if (chosenTplKey && data.user?.id) {
       try {
         const cat = await ensureErpRbacCatalog();
@@ -2978,7 +2994,12 @@ async function bootstrap() {
     }
     if (me.multiDb) {
       document.getElementById('admin-systems-card')?.classList.add('hidden');
+      // Hide only legacy single-DB ledger-access boxes; preserve Entry.ERP App Access boxes (#102)
       for (const box of document.querySelectorAll('.system-access-box')) {
+        const isAppAccessBox = Boolean(
+          box.querySelector('#new-user-app-mode, #edit-user-app-mode, #new-user-apps-list, #edit-user-apps-list')
+        );
+        if (isAppAccessBox) continue;
         box.querySelector('.system-access-head .field')?.classList.add('hidden');
         box.querySelector('.system-access-grid')?.classList.add('hidden');
       }
@@ -3011,12 +3032,14 @@ async function bootstrap() {
       populateRegionalSelects(sysRefs, systemSettings);
       updateSystemPreview();
       populateSecurityHardeningForm(systemSettings);
+      renderOrgLogoPreview(systemSettings);
       const adminNewSysBtn = document.getElementById('admin-new-system-btn');
       if (adminNewSysBtn) {
         adminNewSysBtn.classList.toggle('hidden', !hasPerm('systems.create'));
       }
       renderAdminSystemsTable();
     }
+    loadEntityGovernanceCard();
 
     if (hasPerm('users.manage')) {
       els.newUserTimezone.innerHTML =
@@ -3694,7 +3717,85 @@ document.getElementById('erp-conv-apply-btn')?.addEventListener('click', async (
       fb.textContent = 'Saved Entity Type, Governance Mode & Default UI Profile.';
       fb.className = 'feedback ok';
     }
-    await loadEntityGovernanceCard();
+    await // Organisation Logo Upload & Removal (#101)
+let pendingOrgLogoDataUrl = '';
+function renderOrgLogoPreview(settings) {
+  const preview = document.getElementById('org-logo-preview');
+  const statusEl = document.getElementById('org-logo-status');
+  const removeBtn = document.getElementById('org-logo-remove-btn');
+  const logoUrl = settings?.logoDataUrl || '';
+  if (preview) {
+    if (logoUrl) {
+      preview.innerHTML = `<img src="${escapeHtml(logoUrl)}" alt="Organisation logo" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
+    } else {
+      preview.innerHTML = '<span aria-hidden="true">⇄</span>';
+    }
+  }
+  if (statusEl) {
+    statusEl.textContent = logoUrl ? 'Custom organisation logo is active.' : 'Using the default Entry logo (⇄).';
+  }
+  if (removeBtn) {
+    removeBtn.classList.toggle('hidden', !logoUrl);
+  }
+}
+
+document.getElementById('org-logo-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  const uploadBtn = document.getElementById('org-logo-upload-btn');
+  const statusEl = document.getElementById('org-logo-status');
+  pendingOrgLogoDataUrl = '';
+  if (!file) {
+    if (uploadBtn) uploadBtn.disabled = true;
+    return;
+  }
+  if (file.size > 512 * 1024) {
+    if (uploadBtn) uploadBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'File exceeds 512 KB limit.';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingOrgLogoDataUrl = String(reader.result || '');
+    if (uploadBtn) uploadBtn.disabled = !pendingOrgLogoDataUrl;
+    if (statusEl) statusEl.textContent = `Ready to upload: ${file.name}`;
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById('org-logo-upload-btn')?.addEventListener('click', async () => {
+  if (!pendingOrgLogoDataUrl) return;
+  try {
+    const data = await api('/api/v1/system-settings/logo', {
+      method: 'POST',
+      body: JSON.stringify({ logoDataUrl: pendingOrgLogoDataUrl }),
+    });
+    if (data.systemSettings) {
+      systemSettings = data.systemSettings;
+      renderOrgLogoPreview(systemSettings);
+    }
+    const fileEl = document.getElementById('org-logo-file');
+    if (fileEl) fileEl.value = '';
+    const uploadBtn = document.getElementById('org-logo-upload-btn');
+    if (uploadBtn) uploadBtn.disabled = true;
+    pendingOrgLogoDataUrl = '';
+    showFeedback('Organisation logo updated.', 'ok');
+  } catch (err) {
+    showFeedback(err.message || 'Failed to upload logo.', 'err');
+  }
+});
+
+document.getElementById('org-logo-remove-btn')?.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/v1/system-settings/logo', { method: 'DELETE' });
+    if (data.systemSettings) {
+      systemSettings = data.systemSettings;
+      renderOrgLogoPreview(systemSettings);
+    }
+    showFeedback('Organisation logo removed.', 'ok');
+  } catch (err) {
+    showFeedback(err.message || 'Failed to remove logo.', 'err');
+  }
+});
   } catch (err) {
     if (fb) {
       fb.textContent = err.message;
@@ -3703,7 +3804,85 @@ document.getElementById('erp-conv-apply-btn')?.addEventListener('click', async (
   }
 });
 
-loadEntityGovernanceCard();
+// Organisation Logo Upload & Removal (#101)
+let pendingOrgLogoDataUrl = '';
+function renderOrgLogoPreview(settings) {
+  const preview = document.getElementById('org-logo-preview');
+  const statusEl = document.getElementById('org-logo-status');
+  const removeBtn = document.getElementById('org-logo-remove-btn');
+  const logoUrl = settings?.logoDataUrl || '';
+  if (preview) {
+    if (logoUrl) {
+      preview.innerHTML = `<img src="${escapeHtml(logoUrl)}" alt="Organisation logo" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
+    } else {
+      preview.innerHTML = '<span aria-hidden="true">⇄</span>';
+    }
+  }
+  if (statusEl) {
+    statusEl.textContent = logoUrl ? 'Custom organisation logo is active.' : 'Using the default Entry logo (⇄).';
+  }
+  if (removeBtn) {
+    removeBtn.classList.toggle('hidden', !logoUrl);
+  }
+}
+
+document.getElementById('org-logo-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  const uploadBtn = document.getElementById('org-logo-upload-btn');
+  const statusEl = document.getElementById('org-logo-status');
+  pendingOrgLogoDataUrl = '';
+  if (!file) {
+    if (uploadBtn) uploadBtn.disabled = true;
+    return;
+  }
+  if (file.size > 512 * 1024) {
+    if (uploadBtn) uploadBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'File exceeds 512 KB limit.';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingOrgLogoDataUrl = String(reader.result || '');
+    if (uploadBtn) uploadBtn.disabled = !pendingOrgLogoDataUrl;
+    if (statusEl) statusEl.textContent = `Ready to upload: ${file.name}`;
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById('org-logo-upload-btn')?.addEventListener('click', async () => {
+  if (!pendingOrgLogoDataUrl) return;
+  try {
+    const data = await api('/api/v1/system-settings/logo', {
+      method: 'POST',
+      body: JSON.stringify({ logoDataUrl: pendingOrgLogoDataUrl }),
+    });
+    if (data.systemSettings) {
+      systemSettings = data.systemSettings;
+      renderOrgLogoPreview(systemSettings);
+    }
+    const fileEl = document.getElementById('org-logo-file');
+    if (fileEl) fileEl.value = '';
+    const uploadBtn = document.getElementById('org-logo-upload-btn');
+    if (uploadBtn) uploadBtn.disabled = true;
+    pendingOrgLogoDataUrl = '';
+    showFeedback('Organisation logo updated.', 'ok');
+  } catch (err) {
+    showFeedback(err.message || 'Failed to upload logo.', 'err');
+  }
+});
+
+document.getElementById('org-logo-remove-btn')?.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/v1/system-settings/logo', { method: 'DELETE' });
+    if (data.systemSettings) {
+      systemSettings = data.systemSettings;
+      renderOrgLogoPreview(systemSettings);
+    }
+    showFeedback('Organisation logo removed.', 'ok');
+  } catch (err) {
+    showFeedback(err.message || 'Failed to remove logo.', 'err');
+  }
+});
 
 document.getElementById('pr-seed-defaults-btn')?.addEventListener('click', async () => {
   const btn = document.getElementById('pr-seed-defaults-btn');
@@ -3767,7 +3946,7 @@ function renderPostingRulesTable() {
         ? `${escapeHtml(r.taxAccountCode)} ${escapeHtml(r.taxAccountName)} (${(r.taxRateBps / 100).toFixed(2)}%)`
         : '—';
       const statusBadge = r.isActive
-        ? '<span class="badge" style="background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35);">Active</span>'
+        ? '<span class="badge badge-income">Active</span>'
         : '<span class="badge">Disabled</span>';
       return `
         <tr>
@@ -3874,7 +4053,7 @@ els.prPreviewBtn?.addEventListener('click', async () => {
     els.prPreviewBox.innerHTML = `<strong>${heading}</strong> (${escapeHtml(data.rule.moduleKey)} · <code>${escapeHtml(data.rule.eventType)}</code>) — <em>${escapeHtml(data.description)}</em><div style="margin-top: 6px;">${linesHtml}</div>`;
     els.prPreviewBox.classList.remove('hidden');
   } catch (err) {
-    els.prPreviewBox.innerHTML = `<span style="color: #f87171;">${escapeHtml(err.message)}</span>`;
+    els.prPreviewBox.innerHTML = `<span class="badge badge-expense">${escapeHtml(err.message)}</span>`;
     els.prPreviewBox.classList.remove('hidden');
   }
 });

@@ -7,37 +7,50 @@
   <link rel="stylesheet" href="/styles.css" />
   <style>
     .mod-wrap { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.25rem; }
+    .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; margin-top: 1rem; }
     .mod-card { background: var(--surface, #fff); border: 1px solid var(--border, #d8dee9); border-radius: 10px; padding: 1.1rem; margin-top: 1rem; }
+    .mod-form { display: grid; gap: 0.6rem; }
+    .mod-form label { display: grid; gap: 0.2rem; font-size: 0.85rem; font-weight: 600; }
+    .mod-form input, .mod-form select { padding: 0.45rem 0.6rem; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; font: inherit; }
     .mod-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     .mod-table th, .mod-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--border, #e2e8f0); }
+    .mod-msg { margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; font-size: 0.88rem; background: #eef6ff; color: #1e3a8a; display: none; }
   </style>
 </head>
 <body>
-  <div id="erp-shell-mount"></div>
+  <div id="erp-nav-root"></div>
   <main class="mod-wrap">
     <h1>Entry.Treasury</h1>
     <p style="opacity:0.8;">Value-Dated Cash Balances (Ledger / Cleared / Float), 100% Mortgage Offset Feed &amp; Sinking Funds</p>
-    <section class="mod-card">
-      <h2 style="margin-top:0;">Treasury Accounts</h2>
-      <table class="mod-table">
-        <thead><tr><th>Account</th><th>Type</th><th>Ledger</th><th>Cleared</th><th>Float</th></tr></thead>
-        <tbody id="tr-tbody"><tr><td colspan="5">Loading…</td></tr></tbody>
-      </table>
-    </section>
+    <div id="tr-msg" class="mod-msg" role="status" aria-live="polite"></div>
+
+    <div class="mod-grid">
+      <section class="mod-card" style="margin-top:0;">
+        <h2 style="margin-top:0;">Add Treasury Account</h2>
+        <form id="tr-account-form" class="mod-form">
+          <label>Account Name <input name="name" required placeholder="e.g. Everyday Offset" /></label>
+          <label>Account Type
+            <select name="accountType">
+              <option value="OPERATING">Operating</option>
+              <option value="OFFSET">Mortgage Offset</option>
+              <option value="SAVINGS">Savings / Sinking Fund</option>
+              <option value="TERM_DEPOSIT">Term Deposit</option>
+            </select>
+          </label>
+          <label>Institution <input name="institutionName" placeholder="e.g. Commonwealth Bank" /></label>
+          <button class="btn primary" type="submit">Create Account</button>
+        </form>
+      </section>
+
+      <section class="mod-card" style="margin-top:0;">
+        <h2 style="margin-top:0;">Treasury Accounts</h2>
+        <table class="mod-table">
+          <thead><tr><th>Account</th><th>Type</th><th>Ledger</th><th>Cleared</th><th>Float</th></tr></thead>
+          <tbody id="tr-tbody"><tr><td colspan="5">Loading…</td></tr></tbody>
+        </table>
+      </section>
+    </div>
   </main>
-  <script src="/erp-shared/erp-shell.js"></script>
-  <script>
-    if (window.mountEntryErpShell) window.mountEntryErpShell({ activeAppKey: 'treasury' });
-    fetch('/treasury/api/v1/accounts', { headers: { 'X-Requested-With': 'fetch' } })
-      .then(r => r.json())
-      .then(d => {
-        const rows = d.accounts || [];
-        const fmt = c => '$' + (Number(c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2 });
-        document.getElementById('tr-tbody').innerHTML = rows.length
-          ? rows.map(a => `<tr><td><strong>${a.name}</strong></td><td>${a.accountType}</td><td>${fmt(a.ledgerBalanceCents)}</td><td>${fmt(a.clearedBalanceCents)}</td><td>${fmt(a.floatCents)}</td></tr>`).join('')
-          : '<tr><td colspan="5">No treasury accounts created yet.</td></tr>';
-      })
-      .catch(() => { document.getElementById('tr-tbody').innerHTML = '<tr><td colspan="5">Sign in to view treasury accounts.</td></tr>'; });
-  </script>
+  <script type="module" src="/treasury/treasury-app.js"></script>
 </body>
 </html>

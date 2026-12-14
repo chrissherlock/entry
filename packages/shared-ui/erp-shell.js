@@ -18,6 +18,12 @@ const APP_BRANDS = {
   stock: { mark: '📦', title: 'Entry.Stock', subtitle: 'Perpetual inventory & costing', manualPath: '/manual/mod-stock.html' },
   payroll: { mark: '💼', title: 'Entry.Pay', subtitle: 'Payroll register & pay runs', manualPath: '/manual/mod-payroll.html' },
   leasing: { mark: '📄', title: 'Entry.Lease', subtitle: 'Commercial, equipment & novated leasing', manualPath: '/manual/mod-leasing.html' },
+  treasury: { mark: '🏦', title: 'Entry.Treasury', subtitle: 'Cash balances, offsets & sinking funds', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  payables: { mark: '🧾', title: 'Entry.Payables', subtitle: 'Suppliers, POs, 3-way match & payment batches', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  tax: { mark: '🏛️', title: 'Entry.Tax', subtitle: 'Tax periods, workpapers & review packs', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  assets: { mark: '🏗️', title: 'Entry.Assets', subtitle: 'Fixed asset register, depreciation & disposals', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  projects: { mark: '📐', title: 'Entry.Projects', subtitle: 'WBS, job costing, WIP & profitability', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  investments: { mark: '📈', title: 'Entry.Investments', subtitle: 'Equities, ETFs, 8dp tax lots & FIFO CGT', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
 };
 
 const APP_CARD_VISUALS = {
@@ -41,6 +47,30 @@ const APP_CARD_VISUALS = {
     accent: '#06b6d4',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   },
+  treasury: {
+    accent: '#0ea5e9',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><path d="M4 10v11"/><path d="M20 10v11"/><path d="M8 14v3"/><path d="M12 14v3"/><path d="M16 14v3"/></svg>',
+  },
+  payables: {
+    accent: '#f97316',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
+  },
+  tax: {
+    accent: '#6366f1',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="12" y2="12"/><line x1="7" y1="16" x2="14" y2="16"/></svg>',
+  },
+  assets: {
+    accent: '#14b8a6',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>',
+  },
+  projects: {
+    accent: '#ec4899',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  },
+  investments: {
+    accent: '#22c55e',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+  },
 };
 
 const ADMIN_SHIELD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
@@ -54,7 +84,8 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 async function fetchSessionAndApps() {
