@@ -8,6 +8,7 @@
  */
 
 import crypto from 'node:crypto';
+import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 export class PayablesError extends Error {
@@ -391,6 +392,10 @@ export function createPayablesService(db) {
             'X-Request-Id': requestId,
             'X-Entity-Id': String(evt.entity_id || 'default'),
             'X-Ledger-Id': String(evt.ledger_id || 1),
+            'X-Entry-Module-Auth': signModuleDispatchHeader({
+              moduleKey: 'entry.books.ap',
+              idempotencyKey: evt.idempotency_key,
+            }),
             ...authHeaders,
           },
           body: JSON.stringify({

@@ -5,6 +5,7 @@
 import { Router } from 'express';
 import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
+import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
 
 export function createLedgerEventsRouter({
   resolveDb,
@@ -13,6 +14,7 @@ export function createLedgerEventsRouter({
   requireAuth,
   requirePermission,
   getLedgerId,
+  resolveAuthorizedLedgerId,
 }) {
   const router = Router();
 
@@ -52,17 +54,30 @@ export function createLedgerEventsRouter({
       req.headers['idempotency-key'] || body.idempotencyKey || '';
     const entityId =
       body.entityId || req.headers['x-entity-id'] || req.context?.activeEntityId || 'default';
-    const targetLedgerId =
+    const candidateLedgerId =
       body.ledgerId || req.headers['x-ledger-id'] || getLedgerId(req);
+    const targetLedgerId = resolveAuthorizedLedgerId
+      ? resolveAuthorizedLedgerId(req.user, candidateLedgerId)
+      : getLedgerId(req);
 
     const sourceModuleGuid =
       req.headers['x-module-guid'] || body.sourceModuleGuid || null;
+    const sourceSystem = body.sourceSystem || 'external';
+    const verifiedModuleProducer = verifyModuleDispatchHeader(
+      req.headers['x-entry-module-auth'],
+      {
+        moduleKey: sourceSystem,
+        moduleGuid: sourceModuleGuid || '',
+        idempotencyKey,
+      }
+    );
 
     const result = svc.processLedgerEvent({
       idempotencyKey,
       eventType: body.eventType,
-      sourceSystem: body.sourceSystem || 'external',
+      sourceSystem,
       sourceModuleGuid,
+      verifiedModuleProducer,
       entityId,
       ledgerId: targetLedgerId,
       effectiveDate: body.effectiveDate,

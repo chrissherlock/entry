@@ -24,6 +24,7 @@ import { createDatabase } from '../src/models/ledger/db.js';
 import { createLedger } from '../src/models/ledger/ledger.js';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
+import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 import {
   getSchemaVersion,
   listAppliedMigrations,
@@ -260,9 +261,34 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
     assert.equal(afterBlockCount, beforeCount, 'books.db must remain unchanged after blocked manual post');
 
     // 3. Subledger Ownership:
+    // 3a-0 (#76): Unsigned direct POST /api/v1/ledger-events spoofing sourceSystem: 'entry.lease' -> 403 MANUAL_POSTING_FORBIDDEN
+    const spoofRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: { ...opHeaders, 'Idempotency-Key': 'lease-spoof-001' },
+      body: {
+        eventType: 'lease.commenced',
+        sourceSystem: 'entry.lease',
+        effectiveDate: '2026-12-08',
+        description: 'Unsigned spoofing attempt by human bookkeeper',
+        payload: {
+          amountCents: 5000000,
+          debitAccountId: rouAcc.id,
+          creditAccountId: leaseLiabAcc.id,
+        },
+      },
+    });
+    assert.equal(spoofRes.status, 403);
+    assert.equal(spoofRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.MANUAL_POSTING_FORBIDDEN);
+
     // 3a. Mismatched module (entry.pay) posting to entry.lease control account -> 403 CONTROL_ACCOUNT_OWNER_MISMATCH
     const mismatchRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
-      headers: { ...adminHeaders, 'Idempotency-Key': 'pay-mismatch-001' },
+      headers: {
+        ...adminHeaders,
+        'Idempotency-Key': 'pay-mismatch-001',
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.pay',
+          idempotencyKey: 'pay-mismatch-001',
+        }),
+      },
       body: {
         eventType: 'operational.expense',
         sourceSystem: 'entry.pay',
@@ -352,7 +378,14 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
 
     // Compensating event from Entry.Lease succeeds
     const compRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
-      headers: { ...adminHeaders, 'Idempotency-Key': 'lease-comp-001' },
+      headers: {
+        ...adminHeaders,
+        'Idempotency-Key': 'lease-comp-001',
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.lease',
+          idempotencyKey: 'lease-comp-001',
+        }),
+      },
       body: {
         eventType: 'lease.modified',
         sourceSystem: 'entry.lease',
@@ -368,7 +401,14 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
     assert.equal(compRes.status, 201);
     // Reverse the compensating adjustment back so balance is $50,000.00 for tie-out verification
     const compBackRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
-      headers: { ...adminHeaders, 'Idempotency-Key': 'lease-comp-002' },
+      headers: {
+        ...adminHeaders,
+        'Idempotency-Key': 'lease-comp-002',
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.lease',
+          idempotencyKey: 'lease-comp-002',
+        }),
+      },
       body: {
         eventType: 'lease.modified',
         sourceSystem: 'entry.lease',

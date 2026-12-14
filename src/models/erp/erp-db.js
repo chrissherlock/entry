@@ -302,6 +302,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
 
     const defaultOpRole = inferDefaultOperationalRole(userRow);
     const mappedPreset = mapLegacyGlobalRoleToModuleGrants(userRow.role);
+    const isSodEnforced = String(getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER').toUpperCase() !== 'SINGLE_OWNER';
+    const isOwnerOrAdminRole = ['owner', 'admin'].includes(String(userRow.role || '').toLowerCase());
     const insertMod = erpDb.prepare(
       `INSERT OR IGNORE INTO user_module_grants (user_id, module_type, module_guid, operational_role, domain_role, is_module_admin, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -309,9 +311,12 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     for (const modType of ERP_MODULE_TYPES) {
       const allowed = allApps || (allowedSet ? allowedSet.has(modType) : modType === 'books');
       const presetSpec = mappedPreset?.[modType];
-      const opRole = allowed ? (presetSpec ? presetSpec.operationalRole : defaultOpRole) : 'none';
+      let opRole = allowed ? (presetSpec ? presetSpec.operationalRole : defaultOpRole) : 'none';
+      if (isSodEnforced && isOwnerOrAdminRole && modType !== 'books' && ['owner', 'approver', 'operator'].includes(opRole)) {
+        opRole = 'viewer';
+      }
       const domRole = allowed && presetSpec ? presetSpec.domainRole || '' : '';
-      const modAdmin = isErpAdmin && allowed ? 1 : 0;
+      const modAdmin = isErpAdmin && allowed && !(isSodEnforced && ['owner', 'approver'].includes(opRole)) ? 1 : 0;
       insertMod.run(uid, modType, moduleGuidByType.get(modType) || '', opRole, domRole, modAdmin, ts);
     }
   }
@@ -713,13 +718,27 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     if (!Number.isInteger(uid) || uid <= 0) return;
     const cur = getUserGrants(uid);
     const allowedSet = new Set((allowedAppKeys || []).map(normalizeAppKeyToModuleType).filter(Boolean));
-    const defaultOpRole = inferDefaultOperationalRole({ role: role || 'operator' });
+    const rolePreset = mapLegacyGlobalRoleToModuleGrants(role || 'viewer');
+    const isSodEnforced = String(getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER').toUpperCase() !== 'SINGLE_OWNER';
     const modUpdates = {};
     for (const modType of ERP_MODULE_TYPES) {
       const allowed = Boolean(allAppsAccess) || allowedSet.has(modType);
       const prev = cur.modules[modType];
+      const presetForMod = rolePreset[modType] || { operationalRole: 'viewer', domainRole: '' };
+      let defaultRole = presetForMod.operationalRole || 'viewer';
+      if (isSodEnforced && modType !== 'books' && ['owner', 'approver', 'operator'].includes(defaultRole) && String(role || '').toLowerCase() === 'owner') {
+        defaultRole = 'viewer';
+      }
+      const nextOpRole = allowed
+        ? role
+          ? defaultRole
+          : prev?.operationalRole && prev.operationalRole !== 'none'
+            ? prev.operationalRole
+            : defaultRole
+        : 'none';
       modUpdates[modType] = {
-        operationalRole: allowed ? (prev?.operationalRole && prev.operationalRole !== 'none' ? prev.operationalRole : defaultOpRole) : 'none',
+        operationalRole: nextOpRole,
+        domainRole: allowed ? (prev?.domainRole || presetForMod.domainRole || '') : '',
         isModuleAdmin: allowed ? Boolean(prev?.isModuleAdmin) : false,
       };
     }

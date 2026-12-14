@@ -22,6 +22,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
+import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 import {
   getSchemaVersion,
   listAppliedMigrations,
@@ -226,7 +227,14 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
 
     // 5. Post a brand-new Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
     const postEventRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
-      headers: { ...ownerHeaders, 'Idempotency-Key': 'loan-int-2026-12' },
+      headers: {
+        ...ownerHeaders,
+        'Idempotency-Key': 'loan-int-2026-12',
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.loan',
+          idempotencyKey: 'loan-int-2026-12',
+        }),
+      },
       body: {
         eventType: 'loan.interest_accrued',
         sourceSystem: 'entry.loan',

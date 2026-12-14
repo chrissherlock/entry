@@ -6,7 +6,53 @@
  * satellite base URLs strictly from server configuration or the local socket.
  */
 
+import crypto from 'node:crypto';
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const PROCESS_DISPATCH_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getDispatchSecret(overrideSecret = null) {
+  return String(
+    overrideSecret ||
+      process.env.ENTRY_INTERNAL_DISPATCH_SECRET ||
+      process.env.ENTRY_IDENTITY_SECRET ||
+      PROCESS_DISPATCH_SECRET
+  );
+}
+
+/**
+ * Signs an internal HMAC-SHA256 producer authentication header (`X-Entry-Module-Auth`)
+ * proving that a `POST /api/v1/ledger-events` call originated from an authorized
+ * first-party satellite outbox dispatcher rather than an arbitrary human/API caller (#76).
+ */
+export function signModuleDispatchHeader({
+  moduleKey = '',
+  moduleGuid = '',
+  idempotencyKey = '',
+  secret = null,
+} = {}) {
+  const key = String(moduleKey || '').trim().toLowerCase();
+  const guid = String(moduleGuid || '').trim();
+  const idem = String(idempotencyKey || '').trim();
+  const mac = crypto
+    .createHmac('sha256', getDispatchSecret(secret))
+    .update(`v1|${key}|${guid}|${idem}`)
+    .digest('hex');
+  return `v1.${mac}`;
+}
+
+export function verifyModuleDispatchHeader(
+  headerValue,
+  { moduleKey = '', moduleGuid = '', idempotencyKey = '', secret = null } = {}
+) {
+  const raw = String(headerValue || '').trim();
+  if (!raw.startsWith('v1.')) return false;
+  const expected = signModuleDispatchHeader({ moduleKey, moduleGuid, idempotencyKey, secret });
+  const a = Buffer.from(raw, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 function parseEnvOrigins() {
   const raw = String(process.env.ENTRY_TRUSTED_SERVICE_ORIGINS || '').trim();

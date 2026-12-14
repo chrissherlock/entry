@@ -15,6 +15,7 @@
  */
 
 import crypto from 'node:crypto';
+import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 export const OUTBOX_DELIVERY_STATES = Object.freeze({
@@ -136,6 +137,11 @@ export async function dispatchLeasingOutbox(
           'X-Request-Id': requestId,
           'X-Entity-Id': String(evt.entityId || 'default'),
           'X-Ledger-Id': String(evt.ledgerId || 1),
+          'X-Entry-Module-Auth': signModuleDispatchHeader({
+            moduleKey: 'erp.leasing',
+            moduleGuid: moduleGuid || '',
+            idempotencyKey: evt.idempotencyKey,
+          }),
           ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
           ...authHeaders,
         },

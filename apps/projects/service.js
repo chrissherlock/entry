@@ -11,6 +11,7 @@
  */
 
 import crypto from 'node:crypto';
+import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 export class ProjectsError extends Error {
@@ -348,6 +349,10 @@ export function createProjectsService(db) {
             'X-Request-Id': requestId,
             'X-Entity-Id': String(evt.entity_id || 'default'),
             'X-Ledger-Id': String(evt.ledger_id || 1),
+            'X-Entry-Module-Auth': signModuleDispatchHeader({
+              moduleKey: 'entry.projects',
+              idempotencyKey: evt.idempotency_key,
+            }),
             ...authHeaders,
           },
           body: JSON.stringify({

@@ -377,6 +377,7 @@ export function createLedgerEventsService(db, ledger) {
     description = '',
     payload = {},
     strictPostingRules = false,
+    verifiedModuleProducer = true,
     requestId = '',
     actor = null,
   } = {}) {
@@ -429,17 +430,15 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     // Resolve configurable posting rule (Event Intent -> Journal)
+    // Always resolve a configured Posting Rule first so payload.debitAccountId/creditAccountId
+    // cannot bypass active Posting Rules (#76).
     const postingRulesSvc = createPostingRulesService(db, ledger);
-    const hasExplicitAccounts =
-      Number(payload?.debitAccountId) > 0 && Number(payload?.creditAccountId) > 0;
-    const matchedRule = !hasExplicitAccounts
-      ? postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
-          moduleKey: cleanSource,
-          eventType: rawType,
-          roleScope: payload?.role || '*',
-          taxTreatment: payload?.taxTreatment || 'NONE',
-        })
-      : null;
+    const matchedRule = postingRulesSvc.resolvePostingRule(resolvedLedger.id, {
+      moduleKey: cleanSource,
+      eventType: rawType,
+      roleScope: payload?.role || '*',
+      taxTreatment: payload?.taxTreatment || 'NONE',
+    });
 
     if (!matchedRule && (!matchedSupported || strictPostingRules)) {
       const err = new LedgerError(
@@ -530,7 +529,7 @@ export function createLedgerEventsService(db, ledger) {
           resolvedLedger.id,
           actor,
           {
-            channel: 'SUBLEDGER_API',
+            channel: verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI',
             moduleKey: cleanSource,
             moduleGuid: sourceModuleGuid || null,
             requestId: String(requestId || ''),

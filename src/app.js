@@ -646,6 +646,7 @@ export function createApp(dbOrCatalog, options = {}) {
     auditListIfAllowed,
     getAccessibleLedgers,
     getLedgerId,
+    resolveAuthorizedLedgerId,
     resolveDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {

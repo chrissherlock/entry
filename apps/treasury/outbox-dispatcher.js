@@ -9,6 +9,7 @@
  */
 
 import crypto from 'node:crypto';
+import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
 
 const NON_RETRYABLE_CODES = new Set([
@@ -68,6 +69,11 @@ export async function dispatchTreasuryOutbox(
           'X-Request-Id': requestId,
           'X-Entity-Id': String(evt.entityId || 'default'),
           'X-Ledger-Id': String(evt.ledgerId || 1),
+          'X-Entry-Module-Auth': signModuleDispatchHeader({
+            moduleKey: 'entry.treasury',
+            moduleGuid: moduleGuid || '',
+            idempotencyKey: evt.idempotencyKey,
+          }),
           ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
           ...authHeaders,
         },

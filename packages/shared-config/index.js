@@ -13,6 +13,8 @@ export {
   UntrustedServiceUrlError,
   assertTrustedServiceUrl,
   resolveTrustedErpBooksBaseUrl,
+  signModuleDispatchHeader,
+  verifyModuleDispatchHeader,
 } from './trusted-url.js';
 
 export function ensureLocalConfigTable(db) {
