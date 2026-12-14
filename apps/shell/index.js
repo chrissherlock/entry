@@ -9,6 +9,11 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  STARTER_CATALOG_TEMPLATES,
+  buildShellNavigationModel,
+} from '../../packages/shared-ui/dual-ui-profile.js';
+import { UI_PROFILES } from '../../src/models/shared/book-context-policy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SHELL_PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -72,6 +77,20 @@ export function createErpShellRouter({
   isModuleEnabled = null,
 } = {}) {
   const router = express.Router();
+  const uiPrefsByKey = new Map();
+
+  function prefKeyFor(req, user, erpCtx) {
+    return `${erpCtx?.erpGuid || 'default'}:${user?.id || user?.username || 'anon'}`;
+  }
+
+  function getUiPrefs(req, user, erpCtx) {
+    const stored = uiPrefsByKey.get(prefKeyFor(req, user, erpCtx));
+    if (stored) return stored;
+    return {
+      uiProfile: 'FULL_ACCOUNTING',
+      showAccountingDetails: true,
+    };
+  }
 
   router.use('/erp-shared', express.static(SHARED_UI_DIR));
 
@@ -83,9 +102,60 @@ export function createErpShellRouter({
     res.redirect(302, '/');
   });
 
+  router.get('/api/v1/erp/ui-preferences', (req, res) => {
+    const user = typeof resolveUser === 'function' ? resolveUser(req) : null;
+    const erpCtx = typeof resolveErpContext === 'function' ? resolveErpContext(req, user) : null;
+    const prefs = getUiPrefs(req, user, erpCtx);
+    const nav = buildShellNavigationModel({ apps: [], uiPreferences: prefs });
+    const templateKey = prefs.uiProfile === 'SIMPLIFIED_PERSONAL' ? 'PERSONAL' : 'BUSINESS';
+    res.json({
+      uiProfile: nav.uiProfile,
+      showAccountingDetails: nav.showAccountingDetails,
+      shellMode: nav.shellMode,
+      terminology: nav.terminology,
+      starterCatalog: STARTER_CATALOG_TEMPLATES[templateKey],
+    });
+  });
+
+  router.put('/api/v1/erp/ui-preferences', (req, res) => {
+    const user = typeof resolveUser === 'function' ? resolveUser(req) : null;
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const erpCtx = typeof resolveErpContext === 'function' ? resolveErpContext(req, user) : null;
+    const body = req.body ?? {};
+    const current = getUiPrefs(req, user, erpCtx);
+    const nextProfile = body.uiProfile !== undefined ? String(body.uiProfile).trim().toUpperCase() : current.uiProfile;
+    if (!UI_PROFILES.includes(nextProfile)) {
+      return res.status(400).json({
+        error: `Invalid uiProfile "${body.uiProfile}". Supported profiles: ${UI_PROFILES.join(', ')}.`,
+        code: 'INVALID_UI_PROFILE',
+      });
+    }
+    const nextShowDetails =
+      body.showAccountingDetails !== undefined
+        ? Boolean(body.showAccountingDetails)
+        : nextProfile === 'FULL_ACCOUNTING';
+    const nextPrefs = {
+      uiProfile: nextProfile,
+      showAccountingDetails: nextShowDetails,
+    };
+    uiPrefsByKey.set(prefKeyFor(req, user, erpCtx), nextPrefs);
+    const nav = buildShellNavigationModel({ apps: [], uiPreferences: nextPrefs });
+    const templateKey = nextProfile === 'SIMPLIFIED_PERSONAL' ? 'PERSONAL' : 'BUSINESS';
+    return res.json({
+      uiProfile: nav.uiProfile,
+      showAccountingDetails: nav.showAccountingDetails,
+      shellMode: nav.shellMode,
+      terminology: nav.terminology,
+      starterCatalog: STARTER_CATALOG_TEMPLATES[templateKey],
+    });
+  });
+
   router.get('/api/v1/erp/apps', (req, res) => {
     const user = typeof resolveUser === 'function' ? resolveUser(req) : null;
     const erpCtx = typeof resolveErpContext === 'function' ? resolveErpContext(req, user) : null;
+    const uiPrefs = getUiPrefs(req, user, erpCtx);
     const enabledApps = apps.filter((app) => {
       if (app.key === 'entry') return true;
       if (typeof isModuleEnabled === 'function') {
@@ -106,6 +176,7 @@ export function createErpShellRouter({
         isModuleAdmin: Boolean(grant?.isModuleAdmin),
       };
     });
+    const navModel = buildShellNavigationModel({ apps: annotated, uiPreferences: uiPrefs });
     res.json({
       suite: 'Entry.ERP',
       erpGuid: erpCtx?.erpGuid || '',
@@ -114,7 +185,13 @@ export function createErpShellRouter({
       activeDuty: user?.activeDuty || 'operator',
       financialAuthority: 'Entry (/api/v1)',
       authenticated: Boolean(user),
-      apps: annotated,
+      uiPreferences: {
+        uiProfile: navModel.uiProfile,
+        showAccountingDetails: navModel.showAccountingDetails,
+        shellMode: navModel.shellMode,
+      },
+      terminology: navModel.terminology,
+      apps: navModel.apps,
     });
   });
 

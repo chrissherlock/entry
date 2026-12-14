@@ -7,8 +7,16 @@
 
 import path from 'node:path';
 import { openCoreDatabase, createEntryCoreService, CoreError } from '../models/core/index.js';
+import { formatCentsToDecimal } from '../models/ledger/accounting-helpers.js';
 
-export function createCoreRouter({ express, requireAuth, dataDir = null, coreService = null } = {}) {
+export function createCoreRouter({
+  express,
+  requireAuth,
+  ledger = null,
+  getLedgerId = null,
+  dataDir = null,
+  coreService = null,
+} = {}) {
   const router = express.Router();
   let sharedService = coreService;
 
@@ -307,6 +315,254 @@ export function createCoreRouter({ express, requireAuth, dataDir = null, coreSer
       const svc = getService();
       const bookId = req.query.book_id || req.query.bookId || '';
       res.json(svc.audit.verifyAuditChain(bookId));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Layer 1: Discovery & Baseline Calibration Wizard + Starter Cutover
+  // -------------------------------------------------------------------------
+
+  function resolveBooksOpeningAccounts(targetLedgerId) {
+    if (!ledger || typeof ledger.listAccounts !== 'function') return null;
+    const accounts = ledger.listAccounts(targetLedgerId).filter((a) => !a.isArchived && !a.isControlAccount);
+    const assetAcc =
+      accounts.find((a) => a.type === 'asset' && /cash|bank|checking|transaction/i.test(`${a.code} ${a.name}`)) ||
+      accounts.find((a) => a.type === 'asset');
+    const liabilityAcc =
+      accounts.find((a) => a.type === 'liability' && /loan|payable|credit|debt/i.test(`${a.code} ${a.name}`)) ||
+      accounts.find((a) => a.type === 'liability');
+    const equityAcc =
+      accounts.find((a) => a.type === 'equity' && /opening|retained|owner|equity|net worth/i.test(`${a.code} ${a.name}`)) ||
+      accounts.find((a) => a.type === 'equity');
+    if (!assetAcc || !liabilityAcc || !equityAcc) return null;
+    return { assetAcc, liabilityAcc, equityAcc };
+  }
+
+  router.post('/core/onboarding/sessions', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const out = svc.onboarding.startOrResumeOnboarding({
+        bookId: b.book_id ?? b.bookId,
+        bookProfile: b.book_profile ?? b.bookProfile ?? 'PERSONAL',
+        observationWindowDays: b.observation_window_days ?? b.observationWindowDays ?? 60,
+      });
+      res.status(201).json({
+        ...out,
+        scorecard: svc.onboarding.evaluateSufficiencyGate(out.session.bookId),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/core/onboarding/sessions/:bookId', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const bookId = req.params.bookId;
+      const session = svc.onboarding.getSession(bookId);
+      if (!session) {
+        return res.status(404).json({ error: `Onboarding session not found for book "${bookId}".`, code: 'ONBOARDING_NOT_FOUND' });
+      }
+      return res.json({
+        session,
+        items: svc.onboarding.listDiscoveryItems(bookId),
+        scorecard: svc.onboarding.evaluateSufficiencyGate(bookId),
+        detectedPatterns: svc.onboarding.detectRecurringPatterns(bookId),
+        refinementQueue: svc.onboarding.listRefinementQueue(bookId),
+      });
+    } catch (err) {
+      return handleError(res, req, err);
+    }
+  });
+
+  router.post('/core/onboarding/sessions/:bookId/items', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const item = svc.onboarding.upsertDiscoveryItem({
+        bookId: req.params.bookId,
+        promptKey: b.prompt_key ?? b.promptKey,
+        title: b.title,
+        category: b.category,
+        accountClass: b.account_class ?? b.accountClass,
+        impactTier: b.impact_tier ?? b.impactTier,
+        confidenceStatus: b.confidence_status ?? b.confidenceStatus,
+        amountCents: b.amount_cents ?? b.amountCents ?? 0,
+        cadence: b.cadence,
+        nextDueDate: b.next_due_date ?? b.nextDueDate ?? null,
+        fundingAccountRef: b.funding_account_ref ?? b.fundingAccountRef ?? null,
+        targetModule: b.target_module ?? b.targetModule,
+        whereToLookHint: b.where_to_look_hint ?? b.whereToLookHint,
+        notes: b.notes,
+        isProvisional: Boolean(b.is_provisional ?? b.isProvisional),
+      });
+      res.json({
+        item,
+        scorecard: svc.onboarding.evaluateSufficiencyGate(req.params.bookId),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/core/onboarding/sessions/:bookId/staging', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const out = svc.onboarding.ingestStagingTransactions({
+        bookId: req.params.bookId,
+        transactions: Array.isArray(b.transactions) ? b.transactions : [],
+      });
+      res.status(201).json({
+        ...out,
+        scorecard: svc.onboarding.evaluateSufficiencyGate(req.params.bookId),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.patch('/core/onboarding/sessions/:bookId/staging/:stagingTxId', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const tx = svc.onboarding.tagStagingTransaction({
+        bookId: req.params.bookId,
+        stagingTxId: req.params.stagingTxId,
+        category: b.category ?? null,
+        ownerTagStatus: b.owner_tag_status ?? b.ownerTagStatus ?? null,
+      });
+      res.json({
+        transaction: tx,
+        scorecard: svc.onboarding.evaluateSufficiencyGate(req.params.bookId),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/core/onboarding/sessions/:bookId/cutover', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const targetLedgerId = typeof getLedgerId === 'function' ? getLedgerId(req) : 1;
+      const result = svc.onboarding.commitStarterCutover({
+        bookId: req.params.bookId,
+        cutoverDate: b.cutover_date ?? b.cutoverDate,
+        allowKnownGapsOverride: Boolean(b.allow_known_gaps_override ?? b.allowKnownGapsOverride),
+        actorId: req.user?.username || 'system',
+        requestId: req.requestId || '',
+        postOpeningJournal: (payload) => {
+          const accts = resolveBooksOpeningAccounts(targetLedgerId);
+          if (!accts) return null;
+          const lines = [];
+          if (payload.totalOpeningAssetsCents > 0) {
+            lines.push({
+              accountId: accts.assetAcc.id,
+              debit: formatCentsToDecimal(payload.totalOpeningAssetsCents),
+              credit: '0',
+            });
+          }
+          if (payload.totalOpeningLiabilitiesCents > 0) {
+            lines.push({
+              accountId: accts.liabilityAcc.id,
+              debit: '0',
+              credit: formatCentsToDecimal(payload.totalOpeningLiabilitiesCents),
+            });
+          }
+          if (payload.openingEquityNetWorthCents > 0) {
+            lines.push({
+              accountId: accts.equityAcc.id,
+              debit: '0',
+              credit: formatCentsToDecimal(payload.openingEquityNetWorthCents),
+            });
+          } else if (payload.openingEquityNetWorthCents < 0) {
+            lines.push({
+              accountId: accts.equityAcc.id,
+              debit: formatCentsToDecimal(Math.abs(payload.openingEquityNetWorthCents)),
+              credit: '0',
+            });
+          }
+          if (lines.length < 2) return null;
+          const tag = payload.provisionalTag ? ` [${payload.provisionalTag}]` : '';
+          const je = ledger.createJournalEntry(
+            {
+              entryDate: payload.cutoverDate,
+              description: `Starter Opening Baseline Cutover (${payload.bookProfile})${tag}`,
+              entryType: 'standard',
+              lines,
+            },
+            targetLedgerId,
+            req.user
+          );
+          return { journalEntryId: je.id };
+        },
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/core/onboarding/sessions/:bookId/refinements', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      res.json({ refinements: svc.onboarding.listRefinementQueue(req.params.bookId) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/core/onboarding/sessions/:bookId/refinements/:baselineItemId/resolve', authMw, (req, res) => {
+    try {
+      const svc = getService();
+      const b = req.body || {};
+      const targetLedgerId = typeof getLedgerId === 'function' ? getLedgerId(req) : 1;
+      const result = svc.onboarding.resolveRefinementItem({
+        bookId: req.params.bookId,
+        baselineItemId: req.params.baselineItemId,
+        confirmedAmountCents: b.confirmed_amount_cents ?? b.confirmedAmountCents ?? 0,
+        effectiveDate: b.effective_date ?? b.effectiveDate,
+        actorId: req.user?.username || 'system',
+        requestId: req.requestId || '',
+        notes: b.notes ?? null,
+        postTrueUpJournal: (payload) => {
+          const accts = resolveBooksOpeningAccounts(targetLedgerId);
+          if (!accts) return null;
+          const absDelta = Math.abs(payload.deltaCents);
+          if (absDelta === 0) return null;
+          const amtDec = formatCentsToDecimal(absDelta);
+          const isAsset = payload.accountClass === 'asset';
+          const targetAcc = isAsset ? accts.assetAcc : accts.liabilityAcc;
+          const increase = payload.deltaCents > 0;
+          // Asset increase = Dr Asset / Cr Equity; Liability increase = Dr Equity / Cr Liability
+          const debitTarget = (isAsset && increase) || (!isAsset && !increase);
+          const lines = debitTarget
+            ? [
+                { accountId: targetAcc.id, debit: amtDec, credit: '0' },
+                { accountId: accts.equityAcc.id, debit: '0', credit: amtDec },
+              ]
+            : [
+                { accountId: accts.equityAcc.id, debit: amtDec, credit: '0' },
+                { accountId: targetAcc.id, debit: '0', credit: amtDec },
+              ];
+          const je = ledger.createJournalEntry(
+            {
+              entryDate: payload.effectiveDate,
+              description: `Opening Balance Adjustment (${payload.promptKey || payload.baselineItemId})`,
+              entryType: 'standard',
+              lines,
+            },
+            targetLedgerId,
+            req.user
+          );
+          return { journalEntryId: je.id };
+        },
+      });
+      res.json(result);
     } catch (err) {
       handleError(res, req, err);
     }
