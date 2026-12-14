@@ -24,6 +24,25 @@ import {
 } from './outbox-dispatcher.js';
 import { createCorporateLoanService, CorporateLoanError } from './corporate-debt-service.js';
 import {
+  addCovenantRule,
+  evaluateFacilityCovenants,
+  linkTrancheToHedge,
+  getFixedVsFloatingExposure,
+  registerCollateralLink,
+  listCollateralLinks,
+  remeasureForeignCurrencyTranche,
+  computeBorrowingCostTaxWorkpaper,
+  computeIntercompanyLoanElimination,
+  simulateLoanRefinance,
+  upsertBenchmarkRate,
+  lookupBenchmarkRate,
+  runFloatingRateResetBatch,
+  runLoanPeriodEndBatch,
+  getLoanCriticalDateAlerts,
+  attachLoanDocument,
+  listLoanDocuments,
+} from './treasury-remediation-tools.js';
+import {
   mountStandardModuleEndpoints,
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -331,6 +350,141 @@ export function createLoanApp({
     const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
     res.json(getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid }));
+  });
+
+  // --- Entry.Loan Tier 2 & Phase 6 Treasury Remediation Endpoints (§4 & §6) ---
+  router.post('/api/v1/master-facilities/:id/covenants', requireAuth, (req, res) => {
+    try {
+      res.status(201).json({ rule: addCovenantRule(getLoanContext(req).loanDb, req.params.id, req.body ?? {}) });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/master-facilities/:id/covenants/evaluate', requireAuth, (req, res) => {
+    try {
+      const cert = evaluateFacilityCovenants(getLoanContext(req).loanDb, req.params.id, {
+        ...(req.body ?? {}),
+        actor: req.user?.username || 'system',
+      });
+      res.status(201).json({ certificate: cert });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/tranches/:id/hedges', requireAuth, (req, res) => {
+    try {
+      res.status(201).json({ hedge: linkTrancheToHedge(getLoanContext(req).loanDb, req.params.id, req.body ?? {}) });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/analytics/rate-exposure', requireAuth, (req, res) => {
+    try {
+      res.json(getFixedVsFloatingExposure(getLoanContext(req).loanDb));
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/master-facilities/:id/collateral', requireAuth, (req, res) => {
+    try {
+      res.status(201).json({ collateral: registerCollateralLink(getLoanContext(req).loanDb, req.params.id, req.body ?? {}) });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/master-facilities/:id/collateral', requireAuth, (req, res) => {
+    try {
+      res.json({ collateral: listCollateralLinks(getLoanContext(req).loanDb, req.params.id) });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/tranches/:id/fx-remeasure', requireAuth, (req, res) => {
+    try {
+      res.json(remeasureForeignCurrencyTranche(getLoanContext(req).loanDb, req.params.id, req.body ?? {}));
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/reconciliations/tax-borrowing-costs', requireAuth, (req, res) => {
+    try {
+      res.json(
+        computeBorrowingCostTaxWorkpaper(getLoanContext(req).loanDb, {
+          periodMonths: req.query.periodMonths ? Number(req.query.periodMonths) : 12,
+          taxRate: req.query.taxRate ? Number(req.query.taxRate) : 0.30,
+        })
+      );
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/reconciliations/intercompany-elimination', requireAuth, (req, res) => {
+    try {
+      res.json(computeIntercompanyLoanElimination(req.body ?? {}));
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/simulator/refinance', requireAuth, (req, res) => {
+    try {
+      res.json(simulateLoanRefinance(req.body ?? {}));
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/benchmark-rates', requireAuth, (req, res) => {
+    try {
+      res.status(201).json({ rate: upsertBenchmarkRate(getLoanContext(req).loanDb, req.body ?? {}) });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/benchmark-rates/lookup', requireAuth, (req, res) => {
+    try {
+      res.json({
+        rate: lookupBenchmarkRate(getLoanContext(req).loanDb, {
+          benchmarkCode: req.query.benchmarkCode || 'BBSW',
+          currency: req.query.currency || 'AUD',
+          tenorMonths: req.query.tenorMonths ? Number(req.query.tenorMonths) : 3,
+          asOfDate: req.query.asOfDate || undefined,
+        }),
+      });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/batch/rate-reset', requireAuth, (req, res) => {
+    try {
+      res.json(runFloatingRateResetBatch(getLoanContext(req).loanDb, req.body ?? {}));
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/period-end/run-batch', requireAuth, (req, res) => {
+    try {
+      const loanDb = getLoanContext(req).loanDb;
+      const corpSvc = createCorporateLoanService(loanDb);
+      const result = runLoanPeriodEndBatch(loanDb, corpSvc, {
+        ...(req.body ?? {}),
+        actor: { userId: req.user?.username || 'system' },
+      });
+      res.status(result.dryRun ? 200 : 201).json(result);
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/alerts/critical-dates', requireAuth, (req, res) => {
+    try {
+      res.json(
+        getLoanCriticalDateAlerts(getLoanContext(req).loanDb, {
+          asOfDate: req.query.asOfDate || undefined,
+          horizonMonths: req.query.horizonMonths ? Number(req.query.horizonMonths) : 12,
+        })
+      );
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.post('/api/v1/master-facilities/:id/documents', requireAuth, (req, res) => {
+    try {
+      res.status(201).json({
+        document: attachLoanDocument(getLoanContext(req).loanDb, req.params.id, {
+          ...(req.body ?? {}),
+          uploadedBy: req.user?.username || 'system',
+        }),
+      });
+    } catch (err) { handleCorpErr(res, err); }
+  });
+
+  router.get('/api/v1/master-facilities/:id/documents', requireAuth, (req, res) => {
+    try {
+      res.json({ documents: listLoanDocuments(getLoanContext(req).loanDb, req.params.id) });
+    } catch (err) { handleCorpErr(res, err); }
   });
 
   router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null } = {}) => {

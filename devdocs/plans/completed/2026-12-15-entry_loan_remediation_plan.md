@@ -1,10 +1,10 @@
 # Entry.Loan Remediation Plan (SAP TRM / FS-CML & Oracle ERP Gap Closure)
 
 <!-- lifecycle-metadata -->
-> **Status:** `In Progress`
+> **Status:** `Completed`
 > **Owner:** entry.loan
 > **Updated:** 2026-12-15
-> **Roadmap Stage:** Remediation Wave 1 (Tier 1 Core AASB 9/101/7 Complete; Tier 2–3 Pending)
+> **Roadmap Stage:** Remediation Wave 1 (All Phases 1–6 Complete; Tier 3 Retail Origination/Collections Explicitly Deferred)
 
 This plan outlines the phased remediation of Entry's `Entry.Loan` (`Loan`) module to close the functional, statutory, and treasury-risk gaps identified against **SAP S/4HANA Treasury & Risk Management (TRM) / Loans Management (FS-CML)** and **Oracle ERP (Oracle Loans / Fusion Cloud)** while preserving Entry's native **AASB 9 / AASB 101 / AASB 7** and **ITAA 1997** dual-basis architecture.
 
