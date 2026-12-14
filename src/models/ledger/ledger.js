@@ -1797,7 +1797,7 @@ export function createLedger(db, options = {}) {
           u.display_name AS userDisplayName
         FROM journal_entries je
         LEFT JOIN users u ON u.id = je.created_by_user_id
-        WHERE je.ledger_id = ? AND je.entry_type = 'opening'
+        WHERE je.ledger_id = ? AND je.entry_type = 'opening' AND je.voided_by_entry_id IS NULL
         ORDER BY je.id DESC
         LIMIT 1
       `)
@@ -1871,7 +1871,7 @@ export function createLedger(db, options = {}) {
   }
 
   function saveOpeningBalances(
-    { entryDate, description = 'Opening Balances', balances = [] },
+    { entryDate, description = 'Opening Balances', balances = [], controlOverride = null },
     ledgerId,
     actor = null
   ) {
@@ -1995,18 +1995,59 @@ export function createLedger(db, options = {}) {
             500
           );
         }
+        // Enforce ADR-0006 control account guards on opening balances (#77)
+        validateControlAccountLines(
+          db,
+          { lines, controlOverride },
+          { channel: 'MANUAL_UI', actor }
+        );
       }
 
-      db.prepare("DELETE FROM journal_entries WHERE ledger_id = ? AND entry_type = 'opening'").run(
-        ledger.id
+      // Preserve ledger immutability: reverse prior active opening entries instead of hard-deleting (#77)
+      const priorOpenings = db
+        .prepare(
+          "SELECT id, entry_date AS entryDate, description FROM journal_entries WHERE ledger_id = ? AND entry_type = 'opening' AND voided_by_entry_id IS NULL ORDER BY id ASC"
+        )
+        .all(ledger.id);
+
+      const nowIso = utcNowIso();
+      const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
+      const insertLine = db.prepare(
+        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
       );
+
+      for (const prior of priorOpenings) {
+        const priorLines = db
+          .prepare('SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents, memo FROM journal_lines WHERE entry_id = ? ORDER BY id ASC')
+          .all(prior.id);
+        const revInfo = db
+          .prepare(
+            "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, reverses_entry_id, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?)"
+          )
+          .run(
+            ledger.id,
+            validDate,
+            `Reversal of Opening Balances #${prior.id} (superseded)`,
+            prior.id,
+            resolvedActor.id,
+            resolvedActor.username,
+            localStamp.timezone,
+            localStamp.tzName,
+            localStamp.localIso,
+            nowIso
+          );
+        const revId = Number(revInfo.lastInsertRowid);
+        for (const pl of priorLines) {
+          insertLine.run(revId, pl.accountId, Number(pl.creditCents), Number(pl.debitCents), `Reversal: ${pl.memo || ''}`.slice(0, 200));
+        }
+        verifyEntryBalancedInDb(revId);
+        db.prepare('UPDATE journal_entries SET voided_by_entry_id = ? WHERE id = ?').run(revId, prior.id);
+      }
 
       if (lines.length === 0) {
         return ledger.id;
       }
 
-      const nowIso = utcNowIso();
-      const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
       const entryInfo = db
         .prepare(
           "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?, ?, ?, ?)"
@@ -2024,9 +2065,6 @@ export function createLedger(db, options = {}) {
         );
 
       const entryId = Number(entryInfo.lastInsertRowid);
-      const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
-      );
 
       for (const line of lines) {
         insertLine.run(entryId, line.accountId, line.debitCents, line.creditCents, line.memo);
@@ -2853,6 +2891,7 @@ export function createLedger(db, options = {}) {
       paidFromAccountId,
       departmentId = null,
       items = [],
+      controlOverride = null,
     } = {},
     ledgerId,
     actor = null
@@ -3023,6 +3062,13 @@ export function createLedger(db, options = {}) {
           ? `Payment to ${cleanMerchant}`.slice(0, 200)
           : `Itemized receipt (${normalizedItems.length} item${normalizedItems.length === 1 ? '' : 's'})`,
       });
+
+      // Enforce ADR-0006 control account guards on itemized expenses (#77)
+      validateControlAccountLines(
+        db,
+        { lines: journalLines, controlOverride },
+        { channel: 'MANUAL_UI', actor }
+      );
 
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
