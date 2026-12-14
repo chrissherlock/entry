@@ -8,6 +8,7 @@ import { createCoreIdempotencyService } from './idempotency.js';
 import { createCorePartiesService } from './parties.js';
 import { createCoreReferenceDataService } from './reference-data.js';
 import { createCoreAuditService } from './audit.js';
+import { createOnboardingService } from './onboarding.js';
 
 export { openCoreDatabase, ensureCoreSchema, CoreError };
 
@@ -17,6 +18,7 @@ export function createEntryCoreService(db) {
   const parties = createCorePartiesService(db);
   const audit = createCoreAuditService(db);
   const referenceData = createCoreReferenceDataService(db, { auditService: audit });
+  const onboarding = createOnboardingService(db, { referenceData, audit });
 
   return {
     db,
@@ -25,5 +27,6 @@ export function createEntryCoreService(db) {
     parties,
     referenceData,
     audit,
+    onboarding,
   };
 }

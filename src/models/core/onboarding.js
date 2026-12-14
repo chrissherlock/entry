@@ -715,6 +715,229 @@ export function createOnboardingService(db, { referenceData = null, audit = null
     };
   }
 
+  /**
+   * Atomic Starter Cutover Commit (READY_FOR_CUTOVER -> LIVE).
+   * Posts balanced opening balances via `postOpeningJournal` callback (Entry.Books),
+   * transitions session to LIVE, seeds Post-Cutover Refinement Queue (`baseline_items`),
+   * and appends a hash-chained audit record.
+   */
+  function commitStarterCutover({
+    bookId,
+    cutoverDate = utcNowIso().slice(0, 10),
+    allowKnownGapsOverride = false,
+    actorId = 'system',
+    requestId = '',
+    postOpeningJournal = null,
+  } = {}) {
+    const session = getSession(bookId);
+    if (!session) throw new CoreError(`Onboarding session not found for book "${bookId}".`, 404, 'ONBOARDING_NOT_FOUND');
+    if (session.onboardingState === 'LIVE') {
+      throw new CoreError('Book has already completed LIVE starter cutover.', 409, 'ALREADY_LIVE');
+    }
+
+    const scorecard = evaluateSufficiencyGate(bookId);
+    const isReady = scorecard.recommendation === 'READY_FOR_CUTOVER';
+    if (!isReady) {
+      if (!allowKnownGapsOverride || !scorecard.canUseKnownGapsOverride) {
+        throw new CoreError(
+          `Sufficiency gate not met (${scorecard.recommendation}). Resolve blocking anchors or satisfy readiness pillars before cutover.`,
+          422,
+          'SUFFICIENCY_GATE_NOT_MET',
+          { scorecard }
+        );
+      }
+    }
+
+    const cleanCutoverDate = String(cutoverDate || utcNowIso().slice(0, 10)).slice(0, 10);
+    const items = listDiscoveryItems(bookId);
+    const balanceSheetItems = items.filter((i) => i.accountClass === 'asset' || i.accountClass === 'liability');
+
+    let totalOpeningAssetsCents = 0;
+    let totalOpeningLiabilitiesCents = 0;
+    for (const item of balanceSheetItems) {
+      if (item.confidenceStatus === 'NEEDS_RESEARCH') continue;
+      if (item.accountClass === 'asset') totalOpeningAssetsCents += Math.abs(item.amountCents);
+      if (item.accountClass === 'liability') totalOpeningLiabilitiesCents += Math.abs(item.amountCents);
+    }
+    const openingEquityNetWorthCents = totalOpeningAssetsCents - totalOpeningLiabilitiesCents;
+    const unresolvedItems = items.filter((i) => i.confidenceStatus !== 'VERIFIED');
+    const hasProvisionalItems = unresolvedItems.length > 0;
+
+    let openingJournalId = null;
+    if (typeof postOpeningJournal === 'function' && (totalOpeningAssetsCents > 0 || totalOpeningLiabilitiesCents > 0)) {
+      const posted = postOpeningJournal({
+        bookId: session.bookId,
+        bookProfile: session.bookProfile,
+        cutoverDate: cleanCutoverDate,
+        totalOpeningAssetsCents,
+        totalOpeningLiabilitiesCents,
+        openingEquityNetWorthCents,
+        hasProvisionalItems,
+        provisionalTag: hasProvisionalItems ? 'PROVISIONAL_BASELINE' : null,
+        items: balanceSheetItems,
+      });
+      openingJournalId = posted?.journalEntryId ?? posted?.id ?? null;
+    }
+
+    const now = utcNowIso();
+    db.prepare(`
+      UPDATE onboarding_sessions
+      SET onboarding_state = 'LIVE',
+          cutover_date = ?,
+          known_gaps_override = ?,
+          opening_journal_id = ?,
+          cutover_committed_at = ?,
+          updated_at = ?
+      WHERE book_id = ?
+    `).run(
+      cleanCutoverDate,
+      allowKnownGapsOverride && !isReady ? 1 : 0,
+      openingJournalId,
+      now,
+      now,
+      String(bookId)
+    );
+
+    // Seed Post-Cutover Refinement Queue in `baseline_items` for all remaining ESTIMATED / NEEDS_RESEARCH items
+    const seededRefinements = [];
+    if (referenceData && typeof referenceData.createBaselineItem === 'function') {
+      for (const u of unresolvedItems) {
+        const bItem = referenceData.createBaselineItem({
+          bookId: session.bookId,
+          targetModule: u.targetModule || 'entry.books',
+          targetEntityType: u.accountClass,
+          targetEntityRef: u.promptKey,
+          baselineDate: cleanCutoverDate,
+          amountCents: u.amountCents,
+          confidenceStatus: u.confidenceStatus,
+          researchNotes: u.notes || u.whereToLookHint || null,
+        });
+        seededRefinements.push(bItem);
+      }
+    }
+
+    if (audit && typeof audit.appendAuditEntry === 'function') {
+      audit.appendAuditEntry({
+        bookId: session.bookId,
+        actorId: String(actorId || 'system'),
+        profileMode: session.bookProfile === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD',
+        moduleKey: 'entry.core',
+        actionType: 'ONBOARDING_CUTOVER_COMMITTED',
+        entityType: 'onboarding_session',
+        entityId: session.bookId,
+        requestId: String(requestId || ''),
+        afterSnapshot: {
+          cutoverDate: cleanCutoverDate,
+          knownGapsOverride: Boolean(allowKnownGapsOverride && !isReady),
+          openingJournalId,
+          totalOpeningAssetsCents,
+          totalOpeningLiabilitiesCents,
+          openingEquityNetWorthCents,
+          refinementQueueCount: seededRefinements.length,
+        },
+      });
+    }
+
+    return {
+      session: getSession(bookId),
+      openingBaseline: {
+        cutoverDate: cleanCutoverDate,
+        openingJournalId,
+        totalOpeningAssetsCents,
+        totalOpeningLiabilitiesCents,
+        openingEquityNetWorthCents,
+        hasProvisionalItems,
+      },
+      refinementQueue: seededRefinements,
+      scorecard,
+    };
+  }
+
+  function listRefinementQueue(bookId) {
+    if (!referenceData || typeof referenceData.listOpenBaselineItems !== 'function') return [];
+    return referenceData.listOpenBaselineItems(String(bookId));
+  }
+
+  /**
+   * Resolve a Post-Cutover Refinement Queue item by posting a linked, dated
+   * Opening Balance Adjustment journal (never mutating historical posted entries)
+   * and marking the baseline item VERIFIED.
+   */
+  function resolveRefinementItem({
+    bookId,
+    baselineItemId,
+    confirmedAmountCents,
+    effectiveDate = utcNowIso().slice(0, 10),
+    actorId = 'system',
+    requestId = '',
+    notes = null,
+    postTrueUpJournal = null,
+  } = {}) {
+    if (!referenceData) {
+      throw new CoreError('Reference data service is required for refinement resolution.', 500, 'CORE_DEPENDENCY_MISSING');
+    }
+    const existing = referenceData.getBaselineItem(String(bookId), String(baselineItemId));
+    if (!existing) {
+      throw new CoreError(`Refinement item "${baselineItemId}" not found.`, 404, 'BASELINE_ITEM_NOT_FOUND');
+    }
+    const previousAmountCents = Number(existing.amountCents || 0);
+    const nextAmountCents = Math.round(Number(confirmedAmountCents || 0));
+    const deltaCents = nextAmountCents - previousAmountCents;
+    const cleanDate = String(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
+
+    let trueUpJournalId = null;
+    if (deltaCents !== 0 && typeof postTrueUpJournal === 'function') {
+      const posted = postTrueUpJournal({
+        bookId: String(bookId),
+        baselineItemId: existing.baselineItemId,
+        targetModule: existing.targetModule,
+        accountClass: existing.targetEntityType,
+        promptKey: existing.targetEntityRef,
+        effectiveDate: cleanDate,
+        previousAmountCents,
+        confirmedAmountCents: nextAmountCents,
+        deltaCents,
+      });
+      trueUpJournalId = posted?.journalEntryId ?? posted?.id ?? null;
+    }
+
+    const now = utcNowIso();
+    db.prepare(`
+      UPDATE baseline_items
+      SET amount_cents = ?,
+          confidence_status = 'VERIFIED',
+          research_notes = COALESCE(?, research_notes),
+          resolved_at = ?,
+          updated_at = ?
+      WHERE book_id = ? AND baseline_item_id = ?
+    `).run(nextAmountCents, notes, now, now, String(bookId), String(baselineItemId));
+
+    const updated = referenceData.getBaselineItem(String(bookId), String(baselineItemId));
+
+    if (audit && typeof audit.appendAuditEntry === 'function') {
+      audit.appendAuditEntry({
+        bookId: String(bookId),
+        actorId: String(actorId || 'system'),
+        profileMode: getSession(bookId)?.bookProfile === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD',
+        moduleKey: 'entry.core',
+        actionType: 'BASELINE_REFINEMENT_RESOLVED',
+        entityType: 'baseline_item',
+        entityId: existing.baselineItemId,
+        requestId: String(requestId || ''),
+        beforeSnapshot: { amountCents: previousAmountCents, confidenceStatus: existing.confidenceStatus },
+        afterSnapshot: { amountCents: nextAmountCents, deltaCents, confidenceStatus: 'VERIFIED', trueUpJournalId },
+      });
+    }
+
+    return {
+      item: updated,
+      previousAmountCents,
+      confirmedAmountCents: nextAmountCents,
+      deltaCents,
+      trueUpJournalId,
+    };
+  }
+
   return {
     getSession,
     listDiscoveryItems,
@@ -725,7 +948,8 @@ export function createOnboardingService(db, { referenceData = null, audit = null
     tagStagingTransaction,
     detectRecurringPatterns,
     evaluateSufficiencyGate,
-    // Placeholders for Slice 4 wired on the same service
-    _deps: { referenceData, audit },
+    commitStarterCutover,
+    listRefinementQueue,
+    resolveRefinementItem,
   };
 }
