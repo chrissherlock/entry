@@ -24,7 +24,6 @@ import { createPayrollApp } from '../apps/payroll/app.js';
 import { createLeasingRouter } from '../apps/leasing/app.js';
 import { createLedgerEventsRouter } from './controllers/ledger-events.js';
 import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
-import { openLeaseDatabase } from '../apps/leases/db.js';
 import { openLoanDatabase } from '../apps/loans/db.js';
 import { openStockDatabase } from '../apps/stock/db.js';
 import { openPayrollDatabase } from '../apps/payroll/db.js';
@@ -964,23 +963,25 @@ export function createApp(dbOrCatalog, options = {}) {
     });
   });
 
-  // Provisioning hook: initialize isolated satellite SQLite databases for a system slug
+  // Provisioning hook: initialize isolated satellite SQLite databases for a system slug.
+  // Per ADR-0011, `apps/leasing` is the single canonical Lease module; legacy `'leases'`
+  // aliases normalize to `'leasing'` so no duplicate lease database is provisioned.
   app.post('/api/v1/erp/provision', requireAuth, (req, res) => {
     const rawSlug = String(req.body?.systemSlug || (isMultiDb ? req.system?.slug || 'default' : 'default'))
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, '-');
-    const modules = Array.isArray(req.body?.modules) && req.body.modules.length
+    const rawModules = Array.isArray(req.body?.modules) && req.body.modules.length
       ? req.body.modules
-      : ['leases', 'loans', 'stock', 'payroll', 'leasing'];
+      : ['leasing', 'loans', 'stock', 'payroll'];
+    const modules = [...new Set(rawModules.map((m) => (String(m).toLowerCase() === 'leases' ? 'leasing' : String(m).toLowerCase())))];
     const initialized = [];
     if (!erpInMemory) {
       const openers = {
-        leases: openLeaseDatabase,
+        leasing: openLeasingDatabase,
         loans: openLoanDatabase,
         stock: openStockDatabase,
         payroll: openPayrollDatabase,
-        leasing: openLeasingDatabase,
       };
       for (const mod of modules) {
         const opener = openers[mod];
@@ -996,7 +997,7 @@ export function createApp(dbOrCatalog, options = {}) {
     res.status(201).json({ systemSlug: rawSlug, initialized, requestId: req.requestId || '' });
   });
 
-  // Central Diagnostics aggregation across erp.books and registered modules
+  // Central Diagnostics aggregation across erp.books and registered canonical modules (ADR-0011)
   app.get('/api/v1/erp/diagnostics', requireAuth, (req, res) => {
     const searchRequestId = String(req.query.requestId || '').trim();
     const recentErrors = systemLogger.getRecentErrors ? systemLogger.getRecentErrors() : [];
@@ -1012,11 +1013,17 @@ export function createApp(dbOrCatalog, options = {}) {
       },
       modules: [
         { key: 'entry', name: 'Entry.Books', healthPath: '/readyz', status: 'ok' },
-        { key: 'leases', name: 'Entry.Lease', healthPath: '/leases/health', status: 'ok' },
+        {
+          key: 'leases',
+          name: 'Entry.Lease',
+          canonicalPath: '/leasing',
+          compatibilityAdapterPath: '/leases',
+          healthPath: '/leasing/health',
+          status: 'ok',
+        },
         { key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' },
         { key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' },
         { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
-        { key: 'leasing', name: 'erp.leasing', healthPath: '/leasing/health', status: 'ok' },
       ],
       recentErrors: filteredErrors.slice(0, 50),
     });
@@ -1117,7 +1124,20 @@ export function createApp(dbOrCatalog, options = {}) {
   const stockApp = createStockApp(erpAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
   const leasingApp = createLeasingRouter(erpAppOpts);
-  app.use('/leases', leaseApp);
+  // Legacy /leases compatibility adapter (ADR-0011): apps/leasing (/leasing) is the
+  // single canonical Lease module. Legacy novated-lease routes remain reachable with
+  // explicit deprecation headers until legacy UI bookmarks are sunset.
+  app.use(
+    '/leases',
+    (_req, res, next) => {
+      res.setHeader('Deprecation', 'true');
+      res.setHeader('X-Canonical-Module', 'entry.lease');
+      res.setHeader('X-Canonical-Path', '/leasing');
+      res.setHeader('Link', '</leasing>; rel="successor-version"');
+      next();
+    },
+    leaseApp
+  );
   app.use('/loans', loanApp);
   app.use('/stock', stockApp);
   app.use('/payroll', payrollApp);

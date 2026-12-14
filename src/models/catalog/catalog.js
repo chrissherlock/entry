@@ -77,7 +77,6 @@ import {
   ARCHIVE_FORMAT_VERSION,
   MODULE_MANIFESTS,
 } from '../shared/compatibility.js';
-import { openLeaseDatabase } from '../../../apps/leases/db.js';
 import { openLoanDatabase } from '../../../apps/loans/db.js';
 import { openStockDatabase } from '../../../apps/stock/db.js';
 import { openPayrollDatabase } from '../../../apps/payroll/db.js';
@@ -2010,14 +2009,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const erpStat = statFile(erpDbPath);
     const mods = listErpModules(sys.erpGuid).map((m) => {
+      const storageDir = m.moduleType === 'leases' ? 'leasing' : m.moduleType;
       const targetPath =
         m.moduleType === 'books'
           ? booksDbPath
-          : path.join(resolvedDataDir, 'apps', m.moduleType, `${sys.slug}.db`);
+          : path.join(resolvedDataDir, 'apps', storageDir, `${sys.slug}.db`);
       const relDisplay =
         m.moduleType === 'books'
           ? `systems/${sys.dbFilename}`
-          : `apps/${m.moduleType}/${sys.slug}.db`;
+          : `apps/${storageDir}/${sys.slug}.db`;
       const st = statFile(targetPath);
       return {
         ...m,
@@ -2053,7 +2053,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const VALID = ['leases', 'loans', 'stock', 'payroll'];
     const openers = {
-      leases: openLeaseDatabase,
+      // ADR-0011: apps/leasing is the single canonical Lease persistence model
+      leases: openLeasingDatabase,
       loans: openLoanDatabase,
       stock: openStockDatabase,
       payroll: openPayrollDatabase,
@@ -2077,23 +2078,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     for (const modType of targets) {
       const opener = openers[modType];
       if (!opener) continue;
-      const dbFile = path.join(resolvedDataDir, 'apps', modType, `${sys.slug}.db`);
+      const storageDir = modType === 'leases' ? 'leasing' : modType;
+      const dbFile = path.join(resolvedDataDir, 'apps', storageDir, `${sys.slug}.db`);
       fs.mkdirSync(path.dirname(dbFile), { recursive: true });
       const d = opener(dbFile);
       try {
         d.close();
       } catch {
         // ignore
-      }
-      if (modType === 'leases') {
-        const leasingFile = path.join(resolvedDataDir, 'apps', 'leasing', `${sys.slug}.db`);
-        fs.mkdirSync(path.dirname(leasingFile), { recursive: true });
-        const ld = openLeasingDatabase(leasingFile);
-        try {
-          ld.close();
-        } catch {
-          // ignore
-        }
       }
       provisionedTypes.push(modType);
     }
