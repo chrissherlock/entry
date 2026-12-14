@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Entry.Tax — Deductibility &amp; Review Packs</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="erp-shell-mount"></div>
+  <main style="max-width:1000px;margin:1.5rem auto;padding:0 1.25rem;">
+    <h1>Entry.Tax</h1>
+    <p style="opacity:0.8;">Loan Redraw Deductibility &amp; Apportionment, Locked Tax Periods, Workpapers &amp; SHA-256 Accountant Review Packs</p>
+    <section style="background:var(--surface,#fff);border:1px solid var(--border,#d8dee9);border-radius:10px;padding:1.1rem;margin-top:1rem;">
+      <p><strong>Module Status:</strong> <span id="mod-status">Checking…</span></p>
+      <p style="font-size:0.9rem;opacity:0.85;">API Base: <code>/tax/api/v1/</code> (<code>/periods</code>, <code>/loan-interest-summaries/ingest</code>, <code>/periods/:id/workpaper</code>, <code>/periods/:id/review-pack</code>)</p>
+    </section>
+  </main>
+  <script src="/erp-shared/erp-shell.js"></script>
+  <script>
+    if (window.mountEntryErpShell) window.mountEntryErpShell({ activeAppKey: 'tax' });
+    fetch('/tax/health').then(r => r.json()).then(d => { document.getElementById('mod-status').textContent = d.status === 'ok' ? 'Active & Ready' : 'Unavailable'; });
+  </script>
+</body>
+</html>

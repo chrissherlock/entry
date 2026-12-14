@@ -119,6 +119,12 @@ export function buildShellNavigationModel({ apps = [], uiPreferences = {} } = {}
     loans: { term: 'loans', personalName: 'Home Loan & Debt Payoff', businessName: 'Entry.Loan' },
     stock: { term: 'stock', personalName: 'Household Supplies', businessName: 'Entry.Stock' },
     payroll: { term: 'payroll', personalName: 'Paycheck & Income Planner', businessName: 'Entry.Pay' },
+    treasury: { term: 'general_ledger', personalName: 'Bank Accounts & Sinking Funds', businessName: 'Entry.Treasury' },
+    payables: { term: 'accounts_payable', personalName: 'Bills & Subscriptions', businessName: 'Entry.Payables' },
+    tax: { term: 'general_ledger', personalName: 'Tax-Time Summary', businessName: 'Entry.Tax' },
+    assets: { term: 'fixed_assets', personalName: 'Household & Life Assets', businessName: 'Entry.Assets' },
+    projects: { term: 'general_ledger', personalName: 'Life Projects & Renovations', businessName: 'Entry.Projects' },
+    investments: { term: 'equity', personalName: 'Shares, ETFs & Portfolio', businessName: 'Entry.Investments' },
   };
 
   const items = apps.map((app) => {

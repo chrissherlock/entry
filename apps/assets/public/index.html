@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Entry.Assets — Fixed Asset Register</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="erp-shell-mount"></div>
+  <main style="max-width:1000px;margin:1.5rem auto;padding:0 1.25rem;">
+    <h1>Entry.Assets</h1>
+    <p style="opacity:0.8;">Fixed Asset Register, CIP Commissioning, Straight-Line &amp; Diminishing Value Depreciation &amp; Disposals</p>
+    <section style="background:var(--surface,#fff);border:1px solid var(--border,#d8dee9);border-radius:10px;padding:1.1rem;margin-top:1rem;">
+      <p><strong>Module Status:</strong> <span id="mod-status">Checking…</span></p>
+      <p style="font-size:0.9rem;opacity:0.85;">API Base: <code>/assets/api/v1/</code> (<code>/assets</code>, <code>/assets/:id/depreciate</code>, <code>/assets/:id/dispose</code>, <code>/outbox/dispatch</code>)</p>
+    </section>
+  </main>
+  <script src="/erp-shared/erp-shell.js"></script>
+  <script>
+    if (window.mountEntryErpShell) window.mountEntryErpShell({ activeAppKey: 'assets' });
+    fetch('/assets/health').then(r => r.json()).then(d => { document.getElementById('mod-status').textContent = d.status === 'ok' ? 'Active & Ready' : 'Unavailable'; });
+  </script>
+</body>
+</html>

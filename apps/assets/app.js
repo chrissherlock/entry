@@ -3,8 +3,12 @@
  */
 
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openAssetsDatabase } from './db.js';
 import { createAssetsService, AssetsError } from './service.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth } = {}) {
   const router = express.Router();
@@ -33,6 +37,11 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+
+  router.use(express.static(PUBLIC_DIR));
+  router.get('/', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  });
 
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Assets', moduleKey: 'entry.assets', status: 'ok', timestamp: new Date().toISOString() });

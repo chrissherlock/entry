@@ -289,7 +289,18 @@ function renderSystemsTable() {
       const erpGuidShort = s.erpGuid ? s.erpGuid.slice(0, 8) : '';
       const activeModules = Array.isArray(s.modules) && s.modules.length
         ? s.modules.filter((m) => m.status === 'active').map((m) => m.displayName.replace(/^Entry\./, ''))
-        : ['Books', ...(s.enabledModules || []).map((k) => ({ leases: 'Lease', loans: 'Loan', stock: 'Stock', payroll: 'Pay' }[k] || k))];
+        : ['Books', ...(s.enabledModules || []).map((k) => ({
+            leases: 'Lease',
+            loans: 'Loan',
+            stock: 'Stock',
+            payroll: 'Pay',
+            treasury: 'Treasury',
+            payables: 'Payables',
+            tax: 'Tax',
+            assets: 'Assets',
+            projects: 'Projects',
+            investments: 'Investments',
+          }[k] || k))];
       const moduleChips = activeModules
         .map((label) => `<span class="badge badge-system" style="font-size:11px;padding:1px 6px;">${escapeHtml(label)}</span>`)
         .join(' ');

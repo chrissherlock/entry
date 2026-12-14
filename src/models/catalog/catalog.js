@@ -81,6 +81,12 @@ import { openLoanDatabase } from '../../../apps/loans/db.js';
 import { openStockDatabase } from '../../../apps/stock/db.js';
 import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
+import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
+import { openPayablesDatabase } from '../../../apps/payables/db.js';
+import { openTaxDatabase } from '../../../apps/tax/db.js';
+import { openAssetsDatabase } from '../../../apps/assets/db.js';
+import { openProjectsDatabase } from '../../../apps/projects/db.js';
+import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
 import { assertSafeZipEntry, resolveSafePath } from '../../security/file-hardening.js';
 import {
@@ -564,7 +570,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       module_guid TEXT NOT NULL UNIQUE,
       erp_guid TEXT NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll')),
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
       display_name TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
       db_filename TEXT NOT NULL DEFAULT '',
@@ -573,6 +579,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     );
     CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
   `);
+
+  // Lossless upgrade for existing catalog.db files whose erp_modules CHECK constraint predates Layer 2-4 modules
+  const erpModTableSql =
+    catalogDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get()?.sql || '';
+  if (erpModTableSql && !erpModTableSql.includes("'investments'")) {
+    catalogDb.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE erp_modules_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        module_guid TEXT NOT NULL UNIQUE,
+        erp_guid TEXT NOT NULL,
+        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+        display_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+        db_filename TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+      INSERT INTO erp_modules_new (id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+      SELECT id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at FROM erp_modules;
+      DROP TABLE erp_modules;
+      ALTER TABLE erp_modules_new RENAME TO erp_modules;
+      CREATE INDEX IF NOT EXISTS idx_erp_modules_erp_guid ON erp_modules(erp_guid);
+      COMMIT;
+    `);
+  }
 
   function ensureSystemErpRegistration(sysRow) {
     if (!sysRow || !sysRow.id) return;
@@ -1343,7 +1375,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 created_at AS createdAt, updated_at AS updatedAt
          FROM erp_modules
          WHERE erp_guid = ?
-         ORDER BY CASE module_type WHEN 'books' THEN 0 WHEN 'leases' THEN 1 WHEN 'loans' THEN 2 WHEN 'stock' THEN 3 WHEN 'payroll' THEN 4 ELSE 9 END ASC`
+         ORDER BY CASE module_type
+           WHEN 'books' THEN 0
+           WHEN 'leases' THEN 1
+           WHEN 'loans' THEN 2
+           WHEN 'stock' THEN 3
+           WHEN 'payroll' THEN 4
+           WHEN 'treasury' THEN 5
+           WHEN 'payables' THEN 6
+           WHEN 'tax' THEN 7
+           WHEN 'assets' THEN 8
+           WHEN 'projects' THEN 9
+           WHEN 'investments' THEN 10
+           ELSE 99 END ASC`
       )
       .all(clean)
       .map((r) => ({
@@ -1388,9 +1432,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       isDefault: defId !== null && Number(row.id) === Number(defId),
       enabledModules: (() => {
         try {
+          const OPTIONAL_MODULES = ERP_MODULE_TYPES.filter((m) => m !== 'books');
           const parsed = JSON.parse(row.enabledModulesJson || '["leases","loans","stock","payroll"]');
           return Array.isArray(parsed)
-            ? parsed.filter((m) => ['leases', 'loans', 'stock', 'payroll'].includes(m))
+            ? parsed.filter((m) => OPTIONAL_MODULES.includes(m))
             : ['leases', 'loans', 'stock', 'payroll'];
         } catch {
           return ['leases', 'loans', 'stock', 'payroll'];
@@ -1955,7 +2000,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ? getSystemById(Number(idOrSlug))
         : getSystemBySlug(String(idOrSlug || ''));
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
-    const VALID = ['leases', 'loans', 'stock', 'payroll'];
+    const VALID = ERP_MODULE_TYPES.filter((m) => m !== 'books');
     if (!Array.isArray(enabledModules)) {
       throw new LedgerError('enabledModules must be an array of module keys.', 400);
     }
@@ -2051,13 +2096,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // Ensure erp.db is initialized as part of provisioning
     getSystemContext(sys.slug);
 
-    const VALID = ['leases', 'loans', 'stock', 'payroll'];
+    const VALID = ERP_MODULE_TYPES.filter((m) => m !== 'books');
     const openers = {
       // ADR-0011: apps/leasing is the single canonical Lease persistence model
       leases: openLeasingDatabase,
       loans: openLoanDatabase,
       stock: openStockDatabase,
       payroll: openPayrollDatabase,
+      treasury: openTreasuryDatabase,
+      payables: openPayablesDatabase,
+      tax: openTaxDatabase,
+      assets: openAssetsDatabase,
+      projects: openProjectsDatabase,
+      investments: openInvestmentsDatabase,
     };
 
     let targets;

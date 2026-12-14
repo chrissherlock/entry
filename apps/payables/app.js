@@ -3,8 +3,12 @@
  */
 
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openPayablesDatabase } from './db.js';
 import { createPayablesService, PayablesError } from './service.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 export function createPayablesApp({
   express,
@@ -39,6 +43,11 @@ export function createPayablesApp({
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+
+  router.use(express.static(PUBLIC_DIR));
+  router.get('/', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  });
 
   router.get('/health', (_req, res) => {
     res.json({ service: 'Entry.Payables', moduleKey: 'entry.books.ap', status: 'ok', timestamp: new Date().toISOString() });

@@ -34,15 +34,16 @@ test('Entry.ERP Foundational Architecture: erp_guid, erp_modules, per-ERP erp.db
   assert.match(sys.erpGuid, UUID_V4_RE, 'Expected valid UUIDv4 erpGuid');
   assert.equal(catalog.getSystemByErpGuid(sys.erpGuid)?.id, sys.id);
   const modules = catalog.listErpModules(sys.erpGuid);
-  assert.equal(modules.length, 5);
+  assert.equal(modules.length, 11);
   assert.deepEqual(
     modules.map((m) => m.moduleType),
-    ['books', 'leases', 'loans', 'stock', 'payroll']
+    ['books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments']
   );
+  const defaultActive = new Set(['books', 'leases', 'loans', 'stock', 'payroll']);
   for (const m of modules) {
     assert.match(m.moduleGuid, UUID_V4_RE);
     assert.equal(m.erpGuid, sys.erpGuid);
-    assert.equal(m.status, 'active');
+    assert.equal(m.status, defaultActive.has(m.moduleType) ? 'active' : 'disabled');
   }
 
   // 2. Verify dedicated per-ERP erp.db is created on disk and migrated losslessly
@@ -92,7 +93,7 @@ test('Entry.ERP Foundational Architecture: erp_guid, erp_modules, per-ERP erp.db
     assert.equal(getSettingsRes.headers.get('x-erp-id'), sys.erpGuid);
     const getSettingsBody = await getSettingsRes.json();
     assert.equal(getSettingsBody.erpGuid, sys.erpGuid);
-    assert.equal(getSettingsBody.modules.length, 5);
+    assert.equal(getSettingsBody.modules.length, 11);
 
     // PATCH /api/v1/erp/settings updates global ERP settings in erp.db
     const patchSettingsRes = await fetch(`${base}/api/v1/erp/settings`, {

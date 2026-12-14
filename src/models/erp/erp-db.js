@@ -15,13 +15,31 @@ import { LedgerError } from '../ledger/ledger.js';
 import { runMigrations } from '../shared/migrations.js';
 import { APP_VERSION } from '../shared/compatibility.js';
 
-export const ERP_MODULE_TYPES = ['books', 'leases', 'loans', 'stock', 'payroll'];
+export const ERP_MODULE_TYPES = [
+  'books',
+  'leases',
+  'loans',
+  'stock',
+  'payroll',
+  'treasury',
+  'payables',
+  'tax',
+  'assets',
+  'projects',
+  'investments',
+];
 export const ERP_MODULE_LABELS = {
   books: 'Entry.Books',
   leases: 'Entry.Lease',
   loans: 'Entry.Loan',
   stock: 'Entry.Stock',
   payroll: 'Entry.Pay',
+  treasury: 'Entry.Treasury',
+  payables: 'Entry.Payables',
+  tax: 'Entry.Tax',
+  assets: 'Entry.Assets',
+  projects: 'Entry.Projects',
+  investments: 'Entry.Investments',
 };
 
 export const MODULE_OPERATIONAL_ROLES = ['none', 'viewer', 'operator', 'approver', 'owner'];
@@ -77,7 +95,7 @@ export function openErpDatabase(erpDbPath) {
 
     CREATE TABLE IF NOT EXISTS user_module_grants (
       user_id INTEGER NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll')),
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
       module_guid TEXT NOT NULL DEFAULT '',
       operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
       is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
@@ -96,6 +114,29 @@ export function openErpDatabase(erpDbPath) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+
+  // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
+  const grantsTableSql =
+    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
+  if (grantsTableSql && !grantsTableSql.includes("'investments'")) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE user_module_grants_new (
+        user_id INTEGER NOT NULL,
+        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+        module_guid TEXT NOT NULL DEFAULT '',
+        operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
+        is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        PRIMARY KEY (user_id, module_type)
+      );
+      INSERT INTO user_module_grants_new (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
+      SELECT user_id, module_type, module_guid, operational_role, is_module_admin, updated_at FROM user_module_grants;
+      DROP TABLE user_module_grants;
+      ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
+      COMMIT;
+    `);
+  }
 
   runMigrations(db, {
     dbName: 'erp',

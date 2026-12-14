@@ -9,9 +9,13 @@
  */
 
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
 import { createTreasuryService, TreasuryError } from './service.js';
 import { dispatchTreasuryOutbox } from './outbox-dispatcher.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 export function createTreasuryApp({
   express,
@@ -54,6 +58,11 @@ export function createTreasuryApp({
   }
 
   const authMw = requireAuth || ((_req, _res, next) => next());
+
+  router.use(express.static(PUBLIC_DIR));
+  router.get('/', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  });
 
   router.get('/health', (_req, res) => {
     res.json({
