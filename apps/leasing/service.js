@@ -411,7 +411,6 @@ export function createLeasingService(db) {
     idempotencyKey = '',
     requestId = '',
   }) {
-    const key = String(idempotencyKey || '').trim() || `leasing-${contract.id}-${eventType}-${crypto.randomUUID()}`;
     const effDate = effectiveDate || utcNowIso().slice(0, 10);
     const fullPayload = {
       ...payload,
@@ -420,6 +419,12 @@ export function createLeasingService(db) {
       contractId: contract.id,
       contractNumber: contract.contractNumber,
     };
+    const deterministicDigest = crypto
+      .createHash('sha256')
+      .update(`${contract.id}|${eventType}|${effDate}|${description}|${JSON.stringify(fullPayload)}`)
+      .digest('hex')
+      .slice(0, 16);
+    const key = String(idempotencyKey || '').trim() || `leasing-${contract.id}-${eventType}-${deterministicDigest}`;
     const info = db
       .prepare(`
         INSERT INTO outbox_events (

@@ -350,28 +350,30 @@ export function createPayablesService(db) {
   }
 
   function approvePaymentBatch({ batchId, approverId } = {}) {
-    const batch = db
-      .prepare('SELECT id, status, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
-      .get(Number(batchId));
-    if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
-    if (String(approverId || '').trim().toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
-      throw new PayablesError(
-        'Segregation of Duties violation: batch preparer cannot approve their own payment batch.',
-        403,
-        'SOD_SELF_APPROVAL_FORBIDDEN'
+    return withTransaction(db, () => {
+      const batch = db
+        .prepare('SELECT id, status, prepared_by AS preparedBy FROM payables_payment_batches WHERE id = ?')
+        .get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (String(approverId || '').trim().toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
+        throw new PayablesError(
+          'Segregation of Duties violation: batch preparer cannot approve their own payment batch.',
+          403,
+          'SOD_SELF_APPROVAL_FORBIDDEN'
+        );
+      }
+      db.prepare("UPDATE payables_payment_batches SET status = 'APPROVED', approved_by = ? WHERE id = ?").run(
+        String(approverId),
+        Number(batchId)
       );
-    }
-    db.prepare("UPDATE payables_payment_batches SET status = 'APPROVED', approved_by = ? WHERE id = ?").run(
-      String(approverId),
-      Number(batchId)
-    );
-    return db
-      .prepare(`
-        SELECT id, batch_number AS batchNumber, total_cents AS totalCents,
-               status, prepared_by AS preparedBy, approved_by AS approvedBy
-        FROM payables_payment_batches WHERE id = ?
-      `)
-      .get(Number(batchId));
+      return db
+        .prepare(`
+          SELECT id, batch_number AS batchNumber, total_cents AS totalCents,
+                 status, prepared_by AS preparedBy, approved_by AS approvedBy
+          FROM payables_payment_batches WHERE id = ?
+        `)
+        .get(Number(batchId));
+    });
   }
 
   async function dispatchPayablesOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25 } = {}) {

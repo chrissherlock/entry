@@ -222,8 +222,19 @@ export function ensureLedgerEventsSchema(db) {
   `);
 }
 
+function canonicalJson(value) {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => canonicalJson(v)).join(',')}]`;
+  }
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
+}
+
 function stablePayloadHash(obj) {
-  return crypto.createHash('sha256').update(JSON.stringify(obj ?? {})).digest('hex');
+  return crypto.createHash('sha256').update(canonicalJson(obj ?? {})).digest('hex');
 }
 
 export function createLedgerEventsService(db, ledger) {
@@ -399,12 +410,150 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'asset'], /expense|cost|asset/i, 'Debit Account');
-    const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Credit Account');
-    return [
-      { accountId: debitAcc.id, debit: amountDec, credit: '0' },
-      { accountId: creditAcc.id, debit: '0', credit: amountDec },
-    ];
+    if (
+      eventType === 'ASSET_CAPITALIZED' ||
+      eventType === 'PROJECT_ASSET_CAPITALIZED'
+    ) {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /fixed|equipment|property|plant|asset/i, 'Fixed Asset Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /wip|work\s+in\s+progress|cash|bank|payable/i, 'WIP / Cash / Payable Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'ASSET_DEPRECIATION_POSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /depreciation|amortization|expense/i, 'Depreciation Expense Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /accumulated|depreciation|fixed|asset/i, 'Accumulated Depreciation Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'ASSET_DISPOSED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /cash|bank|disposal|loss|expense/i, 'Disposal Proceeds / Loss Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'income'], /fixed|equipment|asset|gain|income/i, 'Fixed Asset / Gain Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PAYABLES_INVOICE_POSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'asset'], /expense|purchases|cost|supplies/i, 'Expense / Purchases Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['liability'], /accounts\s+payable|payable|creditor/i, 'Accounts Payable Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PAYABLES_PAYMENT_DISPATCHED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['liability'], /accounts\s+payable|payable|creditor/i, 'Accounts Payable Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'STOCK_CONSUMABLE_PURCHASED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /inventory|stock|consumable|supplies/i, 'Inventory Asset Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Cash / Payable Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'STOCK_CONSUMABLE_CONSUMED' || eventType === 'STOCK_CONSUMABLE_ADJUSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /cogs|cost\s+of|consumable|shrinkage|expense/i, 'COGS / Inventory Expense Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /inventory|stock|consumable|asset/i, 'Inventory Asset Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PAYROLL_RUN_POSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /wages|salary|payroll|expense/i, 'Wages & Salaries Expense Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['liability', 'asset'], /payroll|clearing|cash|bank|payable/i, 'Payroll Clearing / Bank Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PROJECT_COST_ALLOCATED' || eventType === 'PROJECT_WIP_RECOGNIZED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /wip|work\s+in\s+progress|project|expense/i, 'Project WIP / Cost Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable|clearing/i, 'Cash / Payable Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (
+      eventType === 'TREASURY_OPENING_RECORDED' ||
+      eventType === 'TREASURY_TRANSFER_SETTLED' ||
+      eventType === 'TREASURY_DEPOSIT_PLACED' ||
+      eventType === 'TREASURY_DEPOSIT_MATURED' ||
+      eventType === 'operational.transfer'
+    ) {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|deposit|savings|checking/i, 'Destination Cash / Deposit Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'equity'], /cash|bank|checking|opening|equity/i, 'Source Cash / Equity Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'LOAN_OPENING_RECORDED' || eventType === 'LOAN_INTEREST_ADJUSTED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /cash|bank|interest|expense/i, 'Loan Debit Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['liability'], /loan|mortgage|payable/i, 'Loan Liability Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'investment.dividend_received' || eventType === 'investment.realized_gain') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /dividend|capital\s+gain|investment|income/i, 'Investment Income Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'INVESTMENT_TRADE_SETTLED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /investment|portfolio|cash|bank/i, 'Investment / Cash Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /cash|bank|investment|portfolio/i, 'Cash / Investment Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (
+      eventType.startsWith('LEASE_') ||
+      eventType === 'operational.expense'
+    ) {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'asset', 'liability'], /lease|novated|expense|asset/i, 'Debit Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|lease|payable/i, 'Credit Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    throw new LedgerError(
+      `No posting rule or built-in handler configured for ledger event "${eventType}". Configure a Posting Rule in Entry.Books Settings -> Posting Rules.`,
+      422,
+      POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE,
+      { eventType, nonRetryable: true }
+    );
   }
 
   function processLedgerEvent({

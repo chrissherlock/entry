@@ -3,6 +3,8 @@
  * Transfers, Reason-Coded Adjustments & Landed Cost Allocation Engine (#28).
  */
 
+import { withTransaction } from '../../src/models/ledger/db.js';
+
 export class WarehouseError extends Error {
   constructor(message, status = 400, code = 'WAREHOUSE_ERROR') {
     super(message);
@@ -167,37 +169,41 @@ export function createWarehouseEngine(db) {
     const transferValueCents =
       baseQty === src.qty_base
         ? src.total_value_cents
-        : Math.round((src.total_value_cents * baseQty) / src.qty_base);
+        : Number((BigInt(src.total_value_cents) * BigInt(baseQty) + BigInt(src.qty_base) / 2n) / BigInt(src.qty_base));
     const now = new Date().toISOString();
 
-    db.prepare(
-      "UPDATE stock_location_balances SET qty_base = qty_base - ?, total_value_cents = total_value_cents - ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
-    ).run(baseQty, transferValueCents, now, cleanSku, Number(fromLocationId), String(lotNumber || ''));
+    return withTransaction(db, () => {
+      db.prepare(
+        "UPDATE stock_location_balances SET qty_base = qty_base - ?, total_value_cents = total_value_cents - ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
+      ).run(baseQty, transferValueCents, now, cleanSku, Number(fromLocationId), String(lotNumber || ''));
 
-    const res = db
-      .prepare(
-        `INSERT INTO stock_transfers (sku, from_location_id, to_location_id, qty_base, transfer_value_cents, lot_number, status, dispatched_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'IN_TRANSIT', ?)`
-      )
-      .run(cleanSku, Number(fromLocationId), Number(toLocationId), baseQty, transferValueCents, String(lotNumber || ''), now);
-    return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(Number(res.lastInsertRowid));
+      const res = db
+        .prepare(
+          `INSERT INTO stock_transfers (sku, from_location_id, to_location_id, qty_base, transfer_value_cents, lot_number, status, dispatched_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'IN_TRANSIT', ?)`
+        )
+        .run(cleanSku, Number(fromLocationId), Number(toLocationId), baseQty, transferValueCents, String(lotNumber || ''), now);
+      return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(Number(res.lastInsertRowid));
+    });
   }
 
   function receiveTransfer(transferId) {
-    const tr = db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(Number(transferId));
-    if (!tr) throw new WarehouseError('Transfer not found.', 404, 'TRANSFER_NOT_FOUND');
-    if (tr.status !== 'IN_TRANSIT') throw new WarehouseError(`Transfer already in status ${tr.status}.`, 409);
-    const now = new Date().toISOString();
-    receiveAtLocation({
-      sku: tr.sku,
-      locationId: tr.to_location_id,
-      qty: tr.qty_base,
-      uomCode: 'EA',
-      totalCostCents: tr.transfer_value_cents,
-      lotNumber: tr.lot_number,
+    return withTransaction(db, () => {
+      const tr = db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(Number(transferId));
+      if (!tr) throw new WarehouseError('Transfer not found.', 404, 'TRANSFER_NOT_FOUND');
+      if (tr.status !== 'IN_TRANSIT') throw new WarehouseError(`Transfer already in status ${tr.status}.`, 409);
+      const now = new Date().toISOString();
+      receiveAtLocation({
+        sku: tr.sku,
+        locationId: tr.to_location_id,
+        qty: tr.qty_base,
+        uomCode: 'EA',
+        totalCostCents: tr.transfer_value_cents,
+        lotNumber: tr.lot_number,
+      });
+      db.prepare("UPDATE stock_transfers SET status = 'RECEIVED', received_at = ? WHERE id = ?").run(now, tr.id);
+      return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(tr.id);
     });
-    db.prepare("UPDATE stock_transfers SET status = 'RECEIVED', received_at = ? WHERE id = ?").run(now, tr.id);
-    return db.prepare('SELECT * FROM stock_transfers WHERE id = ?').get(tr.id);
   }
 
   function recordReasonAdjustment({ sku, locationId, reasonCode, qtyDelta, valueDeltaCents = null, lotNumber = '', notes = '' } = {}) {
@@ -208,34 +214,39 @@ export function createWarehouseEngine(db) {
     const cleanSku = String(sku || '').trim().toUpperCase();
     const qd = Number(qtyDelta);
     if (!Number.isInteger(qd) || qd === 0) throw new WarehouseError('qtyDelta must be a non-zero integer.', 400);
-    const bal = db
-      .prepare("SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''")
-      .get(cleanSku, Number(locationId), String(lotNumber || ''));
-    if (!bal || bal.qty_base + qd < 0) {
-      throw new WarehouseError('Adjustment would result in negative stock.', 409, 'NEGATIVE_STOCK_FORBIDDEN');
-    }
-    const vd =
-      valueDeltaCents !== null && valueDeltaCents !== undefined
-        ? Math.round(Number(valueDeltaCents))
-        : bal.qty_base > 0
-          ? Math.round((bal.total_value_cents * qd) / bal.qty_base)
-          : 0;
-    const now = new Date().toISOString();
-    db.prepare(
-      "UPDATE stock_location_balances SET qty_base = qty_base + ?, total_value_cents = MAX(0, total_value_cents + ?), updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
-    ).run(qd, vd, now, cleanSku, Number(locationId), String(lotNumber || ''));
-    const res = db
-      .prepare(
-        `INSERT INTO stock_reason_adjustments (sku, location_id, reason_code, qty_delta, value_delta_cents, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(cleanSku, Number(locationId), reason, qd, vd, String(notes || ''), now);
-    return db.prepare('SELECT * FROM stock_reason_adjustments WHERE id = ?').get(Number(res.lastInsertRowid));
+    return withTransaction(db, () => {
+      const bal = db
+        .prepare("SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''")
+        .get(cleanSku, Number(locationId), String(lotNumber || ''));
+      if (!bal || bal.qty_base + qd < 0) {
+        throw new WarehouseError('Adjustment would result in negative stock.', 409, 'NEGATIVE_STOCK_FORBIDDEN');
+      }
+      const vd =
+        valueDeltaCents !== null && valueDeltaCents !== undefined
+          ? Math.round(Number(valueDeltaCents))
+          : bal.qty_base > 0
+            ? Math.round((bal.total_value_cents * qd) / bal.qty_base)
+            : 0;
+      if (bal.total_value_cents + vd < 0) {
+        throw new WarehouseError('Adjustment would result in negative inventory value.', 409, 'NEGATIVE_STOCK_VALUE_FORBIDDEN');
+      }
+      const now = new Date().toISOString();
+      db.prepare(
+        "UPDATE stock_location_balances SET qty_base = qty_base + ?, total_value_cents = total_value_cents + ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
+      ).run(qd, vd, now, cleanSku, Number(locationId), String(lotNumber || ''));
+      const res = db
+        .prepare(
+          `INSERT INTO stock_reason_adjustments (sku, location_id, reason_code, qty_delta, value_delta_cents, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(cleanSku, Number(locationId), reason, qd, vd, String(notes || ''), now);
+      return db.prepare('SELECT * FROM stock_reason_adjustments WHERE id = ?').get(Number(res.lastInsertRowid));
+    });
   }
 
   /**
    * Exact integer-cent landed cost allocation (freight, duties, insurance) across target
-   * location balances with penny-exact remainder distribution (zero rounding drift).
+   * location balances using the largest-remainder method (zero rounding drift).
    */
   function allocateLandedCost({ costType = 'FREIGHT', totalCostCents, allocationBasis = 'VALUE', targets = [] } = {}) {
     const cleanType = String(costType || 'FREIGHT').toUpperCase();
@@ -244,50 +255,57 @@ export function createWarehouseEngine(db) {
     if (total <= 0) throw new WarehouseError('totalCostCents must be > 0.', 400);
     if (!Array.isArray(targets) || targets.length === 0) throw new WarehouseError('At least one target balance is required.', 400);
 
-    const rows = targets.map((t) => {
-      const r = db
-        .prepare("SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''")
-        .get(String(t.sku).toUpperCase(), Number(t.locationId), String(t.lotNumber || ''));
-      if (!r || r.qty_base <= 0) throw new WarehouseError(`Active balance not found for ${t.sku}.`, 404);
-      return r;
-    });
+    return withTransaction(db, () => {
+      const rows = targets.map((t) => {
+        const r = db
+          .prepare("SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''")
+          .get(String(t.sku).toUpperCase(), Number(t.locationId), String(t.lotNumber || ''));
+        if (!r || r.qty_base <= 0) throw new WarehouseError(`Active balance not found for ${t.sku}.`, 404);
+        return r;
+      });
 
-    const basis = String(allocationBasis || 'VALUE').toUpperCase();
-    const weights = rows.map((r) => (basis === 'QUANTITY' ? r.qty_base : Math.max(1, r.total_value_cents)));
-    const weightSum = weights.reduce((s, w) => s + w, 0);
+      const basis = String(allocationBasis || 'VALUE').toUpperCase();
+      const weights = rows.map((r) => BigInt(basis === 'QUANTITY' ? r.qty_base : Math.max(1, r.total_value_cents)));
+      const weightSum = weights.reduce((s, w) => s + w, 0n);
+      const totalBig = BigInt(total);
 
-    let allocatedSum = 0;
-    const allocations = rows.map((r, idx) => {
-      const share =
-        idx === rows.length - 1
-          ? total - allocatedSum
-          : Math.floor((total * weights[idx]) / weightSum);
-      allocatedSum += share;
+      const parts = rows.map((r, idx) => {
+        const num = totalBig * weights[idx];
+        const floorShare = Number(num / weightSum);
+        const remainder = num % weightSum;
+        return { r, idx, floorShare, remainder };
+      });
+      let remaining = total - parts.reduce((s, p) => s + p.floorShare, 0);
+      const byRem = [...parts].sort((a, b) => (b.remainder > a.remainder ? 1 : b.remainder < a.remainder ? -1 : a.idx - b.idx));
+      for (let i = 0; i < remaining; i += 1) {
+        byRem[i % byRem.length].floorShare += 1;
+      }
+
+      const allocations = parts.map((p) => ({
+        sku: p.r.sku,
+        locationId: p.r.location_id,
+        lotNumber: p.r.lot_number,
+        allocatedCents: p.floorShare,
+      }));
+
+      const now = new Date().toISOString();
+      for (const a of allocations) {
+        db.prepare(
+          "UPDATE stock_location_balances SET total_value_cents = total_value_cents + ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
+        ).run(a.allocatedCents, now, a.sku, a.locationId, a.lotNumber);
+      }
+
+      const res = db
+        .prepare('INSERT INTO stock_landed_costs (cost_type, total_cost_cents, allocation_basis, allocations_json, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(cleanType, total, basis, JSON.stringify(allocations), now);
       return {
-        sku: r.sku,
-        locationId: r.location_id,
-        lotNumber: r.lot_number,
-        allocatedCents: share,
+        id: Number(res.lastInsertRowid),
+        costType: cleanType,
+        totalCostCents: total,
+        allocationBasis: basis,
+        allocations,
       };
     });
-
-    const now = new Date().toISOString();
-    for (const a of allocations) {
-      db.prepare(
-        "UPDATE stock_location_balances SET total_value_cents = total_value_cents + ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
-      ).run(a.allocatedCents, now, a.sku, a.locationId, a.lotNumber);
-    }
-
-    const res = db
-      .prepare('INSERT INTO stock_landed_costs (cost_type, total_cost_cents, allocation_basis, allocations_json, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(cleanType, total, basis, JSON.stringify(allocations), now);
-    return {
-      id: Number(res.lastInsertRowid),
-      costType: cleanType,
-      totalCostCents: total,
-      allocationBasis: basis,
-      allocations,
-    };
   }
 
   function getReorderAlerts() {

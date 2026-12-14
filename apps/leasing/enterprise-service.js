@@ -10,6 +10,7 @@
  */
 
 import crypto from 'node:crypto';
+import { withTransaction } from '../../src/models/ledger/db.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { createLeasingRbac } from './rbac.js';
 import {
@@ -38,7 +39,13 @@ function enqueueOutbox(db, {
   idempotencyKey = '',
   requestId = '',
 }) {
-  const key = idempotencyKey || `leasing:${eventType}:${contractId}:${crypto.randomUUID()}`;
+  const eff = String(effectiveDate || new Date().toISOString().slice(0, 10));
+  const deterministicDigest = crypto
+    .createHash('sha256')
+    .update(`${eventType}|${contractId || ''}|${eff}|${externalRef}|${JSON.stringify(payload || {})}`)
+    .digest('hex')
+    .slice(0, 16);
+  const key = String(idempotencyKey || '').trim() || `leasing:${eventType}:${contractId || 'na'}:${deterministicDigest}`;
   const info = db
     .prepare(
       `INSERT INTO outbox_events (
@@ -481,44 +488,46 @@ export function createLeasingEnterpriseService(db) {
     const gst = Math.max(0, Math.round(Number(input.gstAmountCents || 0)));
     const net = input.netAmountCents !== undefined ? Math.round(Number(input.netAmountCents)) : gross - gst;
 
-    const lastRow = db
-      .prepare('SELECT running_pool_balance_cents AS bal FROM packaging_pool_transactions WHERE deed_id = ? ORDER BY id DESC LIMIT 1')
-      .get(deed.id);
-    const prevBal = Number(lastRow?.bal || 0);
-    const isInflow = txType === 'DEDUCTION_INFLOW' || txType === 'REFUND';
-    const nextBal = isInflow ? prevBal + gross : prevBal - gross;
+    return withTransaction(db, () => {
+      const lastRow = db
+        .prepare('SELECT running_pool_balance_cents AS bal FROM packaging_pool_transactions WHERE deed_id = ? ORDER BY id DESC LIMIT 1')
+        .get(deed.id);
+      const prevBal = Number(lastRow?.bal || 0);
+      const isInflow = txType === 'DEDUCTION_INFLOW' || txType === 'REFUND';
+      const nextBal = isInflow ? prevBal + gross : prevBal - gross;
 
-    const info = db
-      .prepare(
-        `INSERT INTO packaging_pool_transactions (
-           deed_id, tx_date, tx_type, gross_amount_cents, gst_amount_cents,
-           net_amount_cents, running_pool_balance_cents, external_ref
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        deed.id,
-        String(input.txDate || new Date().toISOString().slice(0, 10)),
-        txType,
-        gross,
-        gst,
-        net,
-        nextBal,
-        String(input.externalRef || '')
-      );
-    const tx = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(Number(info.lastInsertRowid));
+      const info = db
+        .prepare(
+          `INSERT INTO packaging_pool_transactions (
+             deed_id, tx_date, tx_type, gross_amount_cents, gst_amount_cents,
+             net_amount_cents, running_pool_balance_cents, external_ref
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          deed.id,
+          String(input.txDate || new Date().toISOString().slice(0, 10)),
+          txType,
+          gross,
+          gst,
+          net,
+          nextBal,
+          String(input.externalRef || '')
+        );
+      const tx = db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(Number(info.lastInsertRowid));
 
-    const eventType = isInflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED';
-    const outboxEvent = enqueueOutbox(db, {
-      contractId: c.id,
-      eventType,
-      entityId: c.entity_id,
-      ledgerId: c.ledger_id,
-      effectiveDate: tx.tx_date,
-      description: `${txType} for novated deed #${deed.id}`,
-      payload: { deedId: deed.id, txType, grossAmountCents: gross, gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: nextBal },
+      const eventType = isInflow ? 'LEASE_NOVATED_DEDUCTION_POSTED' : 'LEASE_PACKAGING_POOL_DISBURSED';
+      const outboxEvent = enqueueOutbox(db, {
+        contractId: c.id,
+        eventType,
+        entityId: c.entity_id,
+        ledgerId: c.ledger_id,
+        effectiveDate: tx.tx_date,
+        description: `${txType} for novated deed #${deed.id}`,
+        payload: { deedId: deed.id, txType, grossAmountCents: gross, gstAmountCents: gst, netAmountCents: net, runningPoolBalanceCents: nextBal },
+      });
+
+      return { transaction: tx, runningPoolBalanceCents: nextBal, outboxEvent };
     });
-
-    return { transaction: tx, runningPoolBalanceCents: nextBal, outboxEvent };
   }
 
   function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, { userId = 'system', bookId = 'default' } = {}) {
@@ -533,40 +542,42 @@ export function createLeasingEnterpriseService(db) {
       action: 'DEED_REVERT',
     });
 
-    db.prepare(
-      `UPDATE novated_deeds SET status = 'REVERTED', reversion_date = ? WHERE id = ?`
-    ).run(String(reversionDate).slice(0, 10), deed.id);
+    return withTransaction(db, () => {
+      db.prepare(
+        `UPDATE novated_deeds SET status = 'REVERTED', reversion_date = ? WHERE id = ?`
+      ).run(String(reversionDate).slice(0, 10), deed.id);
 
-    // Underlying vehicle finance lease continues uninterrupted as a direct LESSEE finance lease
-    db.prepare(
-      `UPDATE lease_contracts SET role = 'LESSEE', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
-    ).run(c.id);
+      // Underlying vehicle finance lease continues uninterrupted as a direct LESSEE finance lease
+      db.prepare(
+        `UPDATE lease_contracts SET role = 'LESSEE', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
+      ).run(c.id);
 
-    rbac.recordApprovalLog({
-      aggregateType: 'novated_deed',
-      aggregateId: deed.id,
-      action: 'DEED_REVERT',
-      actorUserId: userId,
-      actorRole: authInfo.roleKey,
-      decision: 'APPROVED',
-      reason,
+      rbac.recordApprovalLog({
+        aggregateType: 'novated_deed',
+        aggregateId: deed.id,
+        action: 'DEED_REVERT',
+        actorUserId: userId,
+        actorRole: authInfo.roleKey,
+        decision: 'APPROVED',
+        reason,
+      });
+
+      const outboxEvent = enqueueOutbox(db, {
+        contractId: c.id,
+        eventType: 'LEASE_NOVATION_REVERTED',
+        entityId: c.entity_id,
+        ledgerId: c.ledger_id,
+        effectiveDate: String(reversionDate).slice(0, 10),
+        description: `Deed of Novation #${deed.id} reverted to direct lessee lease`,
+        payload: { deedId: deed.id, contractId: c.id, reversionDate, reason },
+      });
+
+      return {
+        deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
+        contract: getContractOrThrow(db, c.id),
+        outboxEvent,
+      };
     });
-
-    const outboxEvent = enqueueOutbox(db, {
-      contractId: c.id,
-      eventType: 'LEASE_NOVATION_REVERTED',
-      entityId: c.entity_id,
-      ledgerId: c.ledger_id,
-      effectiveDate: String(reversionDate).slice(0, 10),
-      description: `Deed of Novation #${deed.id} reverted to direct lessee lease`,
-      payload: { deedId: deed.id, contractId: c.id, reversionDate, reason },
-    });
-
-    return {
-      deed: db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(deed.id),
-      contract: getContractOrThrow(db, c.id),
-      outboxEvent,
-    };
   }
 
   function getControlBalances({

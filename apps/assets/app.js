@@ -52,10 +52,54 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   });
 
   router.get('/health', (_req, res) => {
-    res.json({ service: 'Entry.Assets', moduleKey: 'entry.assets', status: 'ok', timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: 'Entry.Assets', moduleKey: 'entry.assets', status: 'ok', timestamp: new Date().toISOString() });
   });
 
   router.use('/api/v1', authMw, appAccessMw);
+
+  router.get('/api/v1/assets', authMw, (req, res) => {
+    try {
+      const assets = getContext(req).assetsDb
+        .prepare('SELECT id, asset_code AS assetCode, name, asset_class AS assetClass, acquisition_date AS acquisitionDate, cost_cents AS costCents, residual_value_cents AS residualValueCents, useful_life_months AS usefulLifeMonths, depreciation_method AS depreciationMethod, accumulated_depreciation_cents AS accumulatedDepreciationCents, status, disposed_date AS disposedDate FROM fixed_assets ORDER BY id DESC')
+        .all()
+        .map((a) => ({ ...a, netBookValueCents: a.status === 'ACTIVE' ? a.costCents - a.accumulatedDepreciationCents : 0 }));
+      res.json({ assets });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
+    try {
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const { assetsDb } = getContext(req);
+      const row = assetsDb
+        .prepare("SELECT COALESCE(SUM(cost_cents - accumulated_depreciation_cents), 0) AS nbv, COUNT(*) AS cnt FROM fixed_assets WHERE status = 'ACTIVE' AND acquisition_date <= ?")
+        .get(asOfDate);
+      const pendRow = assetsDb
+        .prepare("SELECT COUNT(*) AS cnt FROM asset_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+        .get(asOfDate);
+      const nbvCents = Number(row?.nbv || 0);
+      res.json({
+        asOfDate,
+        moduleKey: 'entry.assets',
+        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+        balances: [
+          {
+            controlAccountRole: 'FIXED_ASSETS_NBV',
+            subledgerBalanceCents: nbvCents,
+            subledgerBalance: Number((nbvCents / 100).toFixed(2)),
+            activeContractCount: Number(row?.cnt || 0),
+            pendingOutboxCount: Number(pendRow?.cnt || 0),
+            pendingOutboxNetCents: 0,
+            pendingOutboxNetAmount: 0,
+          },
+        ],
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
 
   router.post('/api/v1/assets', authMw, (req, res) => {
     try {

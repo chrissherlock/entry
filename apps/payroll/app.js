@@ -141,6 +141,31 @@ export function createPayrollApp({
     }
   });
 
+  router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
+    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const { payrollDb } = getPayrollContext(req);
+    const row = payrollDb
+      .prepare('SELECT COALESCE(SUM(total_gross_cents), 0) AS gross, COUNT(*) AS cnt FROM payroll_runs WHERE pay_date <= ?')
+      .get(asOfDate);
+    const balCents = Number(row?.gross || 0);
+    res.json({
+      asOfDate,
+      moduleKey: 'entry.pay',
+      moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+      balances: [
+        {
+          controlAccountRole: 'PAYROLL_CLEARING',
+          subledgerBalanceCents: balCents,
+          subledgerBalance: Number((balCents / 100).toFixed(2)),
+          activeContractCount: Number(row?.cnt || 0),
+          pendingOutboxCount: 0,
+          pendingOutboxNetCents: 0,
+          pendingOutboxNetAmount: 0,
+        },
+      ],
+    });
+  });
+
   router.closeAll = () => {
     for (const { payrollDb } of dbCache.values()) {
       try {

@@ -75,6 +75,7 @@ export function createTreasuryApp({
 
   router.get('/health', (_req, res) => {
     res.json({
+      ok: true,
       service: 'Entry.Treasury',
       moduleKey: 'entry.treasury',
       status: 'ok',

@@ -2,6 +2,8 @@
  * Project Job Costing, Time & Billable Expense Capture, WIP & Profitability (#29).
  */
 
+import { withTransaction } from '../../src/models/ledger/db.js';
+
 export function ensureJobCostingSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS project_time_entries (
@@ -73,8 +75,11 @@ export function createJobCostingService(db) {
   } = {}) {
     const hrs = Number(hours);
     if (!Number.isFinite(hrs) || hrs <= 0) throw new Error('hours must be > 0.');
-    const costTotal = Math.round(hrs * Number(costRateCents || 0));
-    const billTotal = isBillable ? Math.round(hrs * Number(billableRateCents || 0)) : 0;
+    const hrsMicros = BigInt(Math.round(hrs * 1_000_000));
+    const costRate = Math.round(Number(costRateCents || 0));
+    const billRate = Math.round(Number(billableRateCents || 0));
+    const costTotal = Number((hrsMicros * BigInt(costRate) + 500_000n) / 1_000_000n);
+    const billTotal = isBillable ? Number((hrsMicros * BigInt(billRate) + 500_000n) / 1_000_000n) : 0;
     const status = isBillable ? 'UNBILLED' : 'NON_BILLABLE';
     const res = db
       .prepare(
@@ -123,24 +128,26 @@ export function createJobCostingService(db) {
 
   function billUnbilledWip({ projectId, invoiceRef = `INV-PRJ-${Date.now()}` } = {}) {
     const pid = Number(projectId);
-    const unbilledTime = Number(
-      db.prepare("SELECT COALESCE(SUM(billable_total_cents), 0) AS s FROM project_time_entries WHERE project_id = ? AND billing_status = 'UNBILLED'").get(pid).s || 0
-    );
-    const unbilledExp = Number(
-      db.prepare("SELECT COALESCE(SUM(billable_cents), 0) AS s FROM project_billable_expenses WHERE project_id = ? AND billing_status = 'UNBILLED'").get(pid).s || 0
-    );
-    const billedTotalCents = unbilledTime + unbilledExp;
-    db.prepare("UPDATE project_time_entries SET billing_status = 'BILLED', invoice_ref = ? WHERE project_id = ? AND billing_status = 'UNBILLED'").run(invoiceRef, pid);
-    db.prepare("UPDATE project_billable_expenses SET billing_status = 'BILLED', invoice_ref = ? WHERE project_id = ? AND billing_status = 'UNBILLED'").run(invoiceRef, pid);
-    const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO project_job_quotes (project_id, invoiced_revenue_cents, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT(project_id) DO UPDATE SET
-         invoiced_revenue_cents = invoiced_revenue_cents + excluded.invoiced_revenue_cents,
-         updated_at = excluded.updated_at`
-    ).run(pid, billedTotalCents, now);
-    return { projectId: pid, invoiceRef, billedTotalCents };
+    return withTransaction(db, () => {
+      const unbilledTime = Number(
+        db.prepare("SELECT COALESCE(SUM(billable_total_cents), 0) AS s FROM project_time_entries WHERE project_id = ? AND billing_status = 'UNBILLED'").get(pid).s || 0
+      );
+      const unbilledExp = Number(
+        db.prepare("SELECT COALESCE(SUM(billable_cents), 0) AS s FROM project_billable_expenses WHERE project_id = ? AND billing_status = 'UNBILLED'").get(pid).s || 0
+      );
+      const billedTotalCents = unbilledTime + unbilledExp;
+      db.prepare("UPDATE project_time_entries SET billing_status = 'BILLED', invoice_ref = ? WHERE project_id = ? AND billing_status = 'UNBILLED'").run(invoiceRef, pid);
+      db.prepare("UPDATE project_billable_expenses SET billing_status = 'BILLED', invoice_ref = ? WHERE project_id = ? AND billing_status = 'UNBILLED'").run(invoiceRef, pid);
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO project_job_quotes (project_id, invoiced_revenue_cents, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(project_id) DO UPDATE SET
+           invoiced_revenue_cents = invoiced_revenue_cents + excluded.invoiced_revenue_cents,
+           updated_at = excluded.updated_at`
+      ).run(pid, billedTotalCents, now);
+      return { projectId: pid, invoiceRef, billedTotalCents };
+    });
   }
 
   function getProjectProfitability(projectId) {

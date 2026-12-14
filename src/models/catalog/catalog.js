@@ -647,10 +647,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (existingMods.has(modType)) continue;
       const modGuid = crypto.randomUUID();
       const status = modType === 'books' || enabledSet.has(modType) ? 'active' : 'disabled';
+      const appFolder = modType === 'leases' ? 'leasing' : modType;
+      const slugPart = String(sysRow.slug || 'default').trim();
       const modDbFile =
         modType === 'books'
           ? String(sysRow.db_filename || sysRow.dbFilename || '')
-          : `erps/${erpGuid}/modules/${modType}.db`;
+          : `apps/${appFolder}/${slugPart}.db`;
       insertMod.run(
         modGuid,
         erpGuid,
@@ -666,7 +668,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   // Backfill erp_guid + erp_modules for any existing systems on startup
   for (const row of catalogDb
-    .prepare('SELECT id, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
+    .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json FROM systems')
     .all()) {
     ensureSystemErpRegistration(row);
   }

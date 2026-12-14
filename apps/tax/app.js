@@ -55,10 +55,19 @@ export function createTaxApp({
   });
 
   router.get('/health', (_req, res) => {
-    res.json({ service: 'Entry.Tax', moduleKey: 'entry.tax', status: 'ok', timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: 'Entry.Tax', moduleKey: 'entry.tax', status: 'ok', timestamp: new Date().toISOString() });
   });
 
   router.use('/api/v1', authMw, appAccessMw);
+
+  router.get('/api/v1/periods', authMw, (req, res) => {
+    try {
+      const periods = getContext(req).taxDb.prepare('SELECT * FROM tax_periods ORDER BY id DESC').all();
+      res.json({ periods });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
 
   router.post('/api/v1/periods', authMw, (req, res) => {
     try {

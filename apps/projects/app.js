@@ -53,10 +53,51 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
   });
 
   router.get('/health', (_req, res) => {
-    res.json({ service: 'Entry.Projects', moduleKey: 'entry.projects', status: 'ok', timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: 'Entry.Projects', moduleKey: 'entry.projects', status: 'ok', timestamp: new Date().toISOString() });
   });
 
   router.use('/api/v1', authMw, appAccessMw);
+
+  router.get('/api/v1/projects', authMw, (req, res) => {
+    try {
+      const projects = getContext(req).projectsDb.prepare('SELECT * FROM projects ORDER BY id DESC').all();
+      res.json({ projects });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
+    try {
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const { projectsDb } = getContext(req);
+      const row = projectsDb
+        .prepare('SELECT COALESCE(SUM(amount_cents), 0) AS wip, COUNT(DISTINCT project_id) AS cnt FROM project_cost_entries WHERE cost_date <= ?')
+        .get(asOfDate);
+      const pendRow = projectsDb
+        .prepare("SELECT COUNT(*) AS cnt FROM project_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+        .get(asOfDate);
+      const wipCents = Number(row?.wip || 0);
+      res.json({
+        asOfDate,
+        moduleKey: 'entry.projects',
+        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+        balances: [
+          {
+            controlAccountRole: 'PROJECT_WIP',
+            subledgerBalanceCents: wipCents,
+            subledgerBalance: Number((wipCents / 100).toFixed(2)),
+            activeContractCount: Number(row?.cnt || 0),
+            pendingOutboxCount: Number(pendRow?.cnt || 0),
+            pendingOutboxNetCents: 0,
+            pendingOutboxNetAmount: 0,
+          },
+        ],
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
 
   router.post('/api/v1/projects', authMw, (req, res) => {
     try {

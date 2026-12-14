@@ -170,18 +170,57 @@ export function createAssetsService(db) {
     });
   }
 
-  function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0 } = {}) {
+  function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0, emitOutbox = true, ledgerId = 1 } = {}) {
     const asset = getAsset(assetId);
     if (!asset) throw new AssetsError(`Asset #${assetId} not found.`, 404, 'ASSET_NOT_FOUND');
     if (asset.status !== 'ACTIVE') throw new AssetsError('Asset is already disposed.', 409, 'ASSET_ALREADY_DISPOSED');
     const proceeds = Math.max(0, Math.round(Number(proceedsCents || 0)));
     const gainLoss = proceeds - asset.netBookValueCents;
-    db.prepare(`
-      UPDATE fixed_assets
-      SET status = 'DISPOSED', disposed_date = ?, disposal_proceeds_cents = ?, disposal_gain_loss_cents = ?
-      WHERE id = ?
-    `).run(String(disposedDate).slice(0, 10), proceeds, gainLoss, asset.id);
-    return { asset: getAsset(asset.id), netBookValueAtDisposalCents: asset.netBookValueCents, gainLossCents: gainLoss };
+    const cleanDate = String(disposedDate).slice(0, 10);
+    return withTransaction(db, () => {
+      db.prepare(`
+        UPDATE fixed_assets
+        SET status = 'DISPOSED', disposed_date = ?, disposal_proceeds_cents = ?, disposal_gain_loss_cents = ?
+        WHERE id = ?
+      `).run(cleanDate, proceeds, gainLoss, asset.id);
+
+      let outboxEvent = null;
+      if (emitOutbox) {
+        const idem = `fa_disp_${asset.id}_${cleanDate}`;
+        const amountCents = Math.max(proceeds, asset.netBookValueCents, 1);
+        const oInfo = db
+          .prepare(`
+            INSERT INTO asset_events_outbox (
+              idempotency_key, event_type, asset_id, entity_id, ledger_id,
+              effective_date, external_ref, description, payload_json
+            ) VALUES (?, 'ASSET_DISPOSED', ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            idem,
+            asset.id,
+            asset.bookId,
+            Number(ledgerId),
+            cleanDate,
+            `${asset.assetCode}-DISP`,
+            `Dispose fixed asset ${asset.name}`,
+            JSON.stringify({
+              assetId: asset.id,
+              proceedsCents: proceeds,
+              netBookValueCents: asset.netBookValueCents,
+              gainLossCents: gainLoss,
+              amountCents,
+            })
+          );
+        outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+      }
+
+      return {
+        asset: getAsset(asset.id),
+        netBookValueAtDisposalCents: asset.netBookValueCents,
+        gainLossCents: gainLoss,
+        outboxEvent,
+      };
+    });
   }
 
   async function dispatchAssetsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25 } = {}) {

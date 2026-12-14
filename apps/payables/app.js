@@ -59,10 +59,69 @@ export function createPayablesApp({
   });
 
   router.get('/health', (_req, res) => {
-    res.json({ service: 'Entry.Payables', moduleKey: 'entry.books.ap', status: 'ok', timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: 'Entry.Payables', moduleKey: 'entry.books.ap', status: 'ok', timestamp: new Date().toISOString() });
   });
 
   router.use('/api/v1', authMw, appAccessMw);
+
+  router.get('/api/v1/suppliers', authMw, (req, res) => {
+    try {
+      const suppliers = getContext(req).payablesDb.prepare('SELECT * FROM suppliers ORDER BY id DESC').all();
+      res.json({ suppliers });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/invoices', authMw, (req, res) => {
+    try {
+      const invoices = getContext(req).payablesDb.prepare('SELECT * FROM supplier_invoices ORDER BY id DESC LIMIT 100').all();
+      res.json({ invoices });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/payment-batches', authMw, (req, res) => {
+    try {
+      const batches = getContext(req).payablesDb.prepare('SELECT * FROM payment_batches ORDER BY id DESC LIMIT 50').all();
+      res.json({ batches });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
+    try {
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const { payablesDb } = getContext(req);
+      const openRow = payablesDb
+        .prepare("SELECT COALESCE(SUM(total_cents), 0) AS bal, COUNT(*) AS cnt FROM supplier_invoices WHERE status != 'PAID' AND invoice_date <= ?")
+        .get(asOfDate);
+      const pendRow = payablesDb
+        .prepare("SELECT COUNT(*) AS cnt FROM payables_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+        .get(asOfDate);
+      const balCents = Number(openRow?.bal || 0);
+      res.json({
+        asOfDate,
+        moduleKey: 'entry.books.ap',
+        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+        balances: [
+          {
+            controlAccountRole: 'ACCOUNTS_PAYABLE',
+            subledgerBalanceCents: balCents,
+            subledgerBalance: Number((balCents / 100).toFixed(2)),
+            activeContractCount: Number(openRow?.cnt || 0),
+            pendingOutboxCount: Number(pendRow?.cnt || 0),
+            pendingOutboxNetCents: 0,
+            pendingOutboxNetAmount: 0,
+          },
+        ],
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
 
   router.post('/api/v1/suppliers', authMw, (req, res) => {
     try {

@@ -52,7 +52,7 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
   });
 
   router.get('/health', (_req, res) => {
-    res.json({ service: 'Entry.Investments', moduleKey: 'entry.investments', status: 'ok', timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: 'Entry.Investments', moduleKey: 'entry.investments', status: 'ok', timestamp: new Date().toISOString() });
   });
 
   router.use('/api/v1', authMw, appAccessMw);

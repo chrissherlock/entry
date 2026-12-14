@@ -269,6 +269,37 @@ export function createStockApp({
     }
   });
 
+  router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
+    try {
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const { stockDb } = getStockContext(req);
+      const eng = createWarehouseEngine(stockDb);
+      const summary = eng.getTotalValuationSummary();
+      const pendRow = stockDb
+        .prepare("SELECT COUNT(*) AS cnt FROM stock_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+        .get(asOfDate);
+      const valCents = Number(summary?.totalValueCents || 0);
+      res.json({
+        asOfDate,
+        moduleKey: 'entry.stock',
+        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+        balances: [
+          {
+            controlAccountRole: 'INVENTORY_ASSET',
+            subledgerBalanceCents: valCents,
+            subledgerBalance: Number((valCents / 100).toFixed(2)),
+            activeContractCount: Number(summary?.itemCount || 0),
+            pendingOutboxCount: Number(pendRow?.cnt || 0),
+            pendingOutboxNetCents: 0,
+            pendingOutboxNetAmount: 0,
+          },
+        ],
+      });
+    } catch (err) {
+      handleWhErr(res, err);
+    }
+  });
+
   router.closeAll = () => {
     for (const { stockDb } of dbCache.values()) {
       try {

@@ -416,33 +416,35 @@ export function createTreasuryService(db) {
   }
 
   function approvePayment({ paymentId, approverId } = {}) {
-    const p = db
-      .prepare('SELECT id, status, initiated_by AS initiatedBy FROM treasury_payments WHERE id = ?')
-      .get(Number(paymentId));
-    if (!p) throw new TreasuryError(`Payment #${paymentId} not found.`, 404, 'PAYMENT_NOT_FOUND');
-    if (p.status !== 'PENDING_APPROVAL') {
-      throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
-    }
-    if (String(approverId || '').trim().toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
-      throw new TreasuryError(
-        'Segregation of Duties violation: payment initiator cannot approve their own payment.',
-        403,
-        'SOD_SELF_APPROVAL_FORBIDDEN'
+    return withTransaction(db, () => {
+      const p = db
+        .prepare('SELECT id, status, initiated_by AS initiatedBy FROM treasury_payments WHERE id = ?')
+        .get(Number(paymentId));
+      if (!p) throw new TreasuryError(`Payment #${paymentId} not found.`, 404, 'PAYMENT_NOT_FOUND');
+      if (p.status !== 'PENDING_APPROVAL') {
+        throw new TreasuryError(`Payment #${paymentId} is not pending approval (status: ${p.status}).`, 409, 'INVALID_PAYMENT_STATE');
+      }
+      if (String(approverId || '').trim().toLowerCase() === String(p.initiatedBy || '').trim().toLowerCase()) {
+        throw new TreasuryError(
+          'Segregation of Duties violation: payment initiator cannot approve their own payment.',
+          403,
+          'SOD_SELF_APPROVAL_FORBIDDEN'
+        );
+      }
+      db.prepare("UPDATE treasury_payments SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ?").run(
+        String(approverId),
+        utcNowIso(),
+        Number(paymentId)
       );
-    }
-    db.prepare("UPDATE treasury_payments SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ?").run(
-      String(approverId),
-      utcNowIso(),
-      Number(paymentId)
-    );
-    return db
-      .prepare(`
-        SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
-               beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
-               status, initiated_by AS initiatedBy, approved_by AS approvedBy
-        FROM treasury_payments WHERE id = ?
-      `)
-      .get(Number(paymentId));
+      return db
+        .prepare(`
+          SELECT id, book_id AS bookId, source_account_id AS sourceAccountId,
+                 beneficiary_name AS beneficiaryName, rail, amount_cents AS amountCents,
+                 status, initiated_by AS initiatedBy, approved_by AS approvedBy
+          FROM treasury_payments WHERE id = ?
+        `)
+        .get(Number(paymentId));
+    });
   }
 
   function enqueueOutboxEvent({
@@ -456,7 +458,13 @@ export function createTreasuryService(db) {
     payload = {},
     idempotencyKey = null,
   } = {}) {
-    const idem = idempotencyKey || `tr_${eventType.toLowerCase()}_${aggregateId}_${crypto.randomBytes(4).toString('hex')}`;
+    const cleanEffDate = String(effectiveDate).slice(0, 10);
+    const deterministicDigest = crypto
+      .createHash('sha256')
+      .update(`${eventType}|${aggregateId}|${cleanEffDate}|${externalRef}|${JSON.stringify(payload || {})}`)
+      .digest('hex')
+      .slice(0, 16);
+    const idem = String(idempotencyKey || '').trim() || `tr_${eventType.toLowerCase()}_${aggregateId}_${deterministicDigest}`;
     const info = db
       .prepare(`
         INSERT INTO treasury_events_outbox (

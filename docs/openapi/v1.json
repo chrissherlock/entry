@@ -411,6 +411,13 @@
       "post": {
         "operationId": "postLedgerEvent",
         "summary": "Post an idempotent financial event from a Tier 3 module via Posting Rules Engine (ledger-events 1.1)",
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "X-Module-Guid", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "X-Entry-Module-Auth", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "X-Entity-Id", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "X-Ledger-Id", "in": "header", "required": false, "schema": { "type": "integer" } }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -419,6 +426,7 @@
                 "type": "object",
                 "required": ["eventType", "sourceSystem", "payload"],
                 "properties": {
+                  "eventVersion": { "type": "integer", "enum": [1], "default": 1 },
                   "eventType": { "type": "string" },
                   "sourceSystem": { "type": "string" },
                   "sourceModuleGuid": { "type": "string", "nullable": true },
@@ -436,9 +444,23 @@
           }
         },
         "responses": {
+          "200": { "description": "Idempotent replay of previously posted event" },
           "201": { "description": "Balanced journal entry posted atomically" },
-          "403": { "description": "Control account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH)" },
-          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE) or inactive account (ACCOUNT_INACTIVE)" }
+          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, or invalid payload" },
+          "403": { "description": "Control account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH) or untrusted producer" },
+          "409": { "description": "Idempotency-Key reused with a different payload" },
+          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE) or inactive account (ACCOUNT_INACTIVE)" },
+          "423": { "description": "Accounting period locked (PERIOD_LOCKED)" }
+        }
+      }
+    },
+    "/ledger-events/types": {
+      "get": {
+        "operationId": "listLedgerEventTypes",
+        "summary": "List supported first-party ledger event types",
+        "responses": {
+          "200": { "description": "Supported ledger event types" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
         }
       }
     },
