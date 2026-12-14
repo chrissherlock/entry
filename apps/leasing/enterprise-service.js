@@ -20,6 +20,7 @@ import {
   classifyAndMeasureLease,
   computeCurrentNonCurrentSplit,
   computeInitialRouValuation,
+  computeLeaseModification,
   evaluateUsTrueLeaseGuardrails,
 } from './accounting-engine.js';
 
@@ -973,6 +974,191 @@ export function createLeasingEnterpriseService(db) {
     });
   }
 
+  // --- §3.2 Full 4-Type Bi-Temporal Lease Modification Engine ---
+  function applyLeaseModification(contractId, input = {}, { userId = 'system', bookId = 'default' } = {}) {
+    const c = getContractOrThrow(db, contractId);
+    const authInfo = rbac.assertAuthorized({
+      userId,
+      bookId,
+      allowedRoles: ['LEASE_ACCOUNTANT', 'LEASING_ADMIN', 'LEASE_ADMINISTRATOR'],
+      contract: c,
+      action: 'LEASE_MODIFICATION_APPROVE',
+    });
+
+    const latestClass = db
+      .prepare('SELECT id, accounting_standard AS accountingStandard, discount_rate_annual AS discountRateAnnual FROM lease_classifications WHERE contract_id = ? ORDER BY id DESC LIMIT 1')
+      .get(c.id);
+    const activeSchedule = db
+      .prepare(
+        `SELECT * FROM lease_accounting_schedules
+         WHERE contract_id = ? AND is_active = 1
+         ORDER BY period_date ASC, period_no ASC`
+      )
+      .all(c.id);
+
+    const mod = computeLeaseModification({
+      ...input,
+      existingSchedule: activeSchedule,
+      originalDiscountRateAnnual: latestClass?.discountRateAnnual ?? (Number(c.annual_rate_bps || 600) / 10000),
+    });
+
+    return withTransaction(db, () => {
+      const maxVerRow = db
+        .prepare('SELECT COALESCE(MAX(schedule_version), 0) AS mv FROM lease_accounting_schedules WHERE contract_id = ?')
+        .get(c.id);
+      const nextVersion = Number(maxVerRow?.mv || 0) + 1;
+      const nowIso = new Date().toISOString();
+
+      // Bi-temporal immutability: leave historical periods (< effectiveDate) completely untouched;
+      // deactivate only future rows (>= effectiveDate) and append the new prospective version.
+      db.prepare(
+        'UPDATE lease_accounting_schedules SET is_active = 0 WHERE contract_id = ? AND is_active = 1 AND period_date >= ?'
+      ).run(c.id, mod.effectiveDate);
+
+      const insRow = db.prepare(
+        `INSERT INTO lease_accounting_schedules (
+           contract_id, classification_id, accounting_standard, period_no, period_date,
+           opening_liability_cents, interest_expense_cents, lease_payment_cents,
+           closing_liability_cents, opening_rou_asset_cents, rou_amortization_cents,
+           closing_rou_asset_cents, straight_line_expense_cents, lessor_unearned_income_amort_cents,
+           schedule_version, is_active, effective_from, recorded_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      );
+      for (const row of mod.prospectiveSchedule) {
+        insRow.run(
+          c.id,
+          latestClass?.id || null,
+          latestClass?.accountingStandard || c.accounting_standard || 'AASB16_IFRS16',
+          row.periodNo,
+          row.periodDate,
+          row.openingLiabilityCents,
+          row.interestExpenseCents,
+          row.leasePaymentCents,
+          row.closingLiabilityCents,
+          row.openingRouAssetCents,
+          row.rouAmortizationCents,
+          row.closingRouAssetCents,
+          row.straightLineExpenseCents,
+          row.lessorUnearnedIncomeAmortCents,
+          nextVersion,
+          mod.effectiveDate,
+          nowIso
+        );
+      }
+
+      const nextStatus = mod.modificationType === 'EARLY_TERMINATION' ? 'terminated_early' : 'modified';
+      db.prepare("UPDATE lease_contracts SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(
+        nextStatus,
+        c.id
+      );
+
+      const eventType =
+        mod.modificationType === 'EARLY_TERMINATION'
+          ? 'LEASE_CASUALTY_OR_TERMINATED'
+          : 'LEASE_MODIFIED_OR_REMEASURED';
+      const absDelta = Math.max(
+        1,
+        Math.abs(mod.liabilityAdjustmentCents) || Math.abs(mod.rouAdjustmentCents) || Math.abs(mod.pnlGainLossCents)
+      );
+      const outboxEvent = enqueueOutbox(db, {
+        contractId: c.id,
+        eventType,
+        entityId: c.entity_id,
+        ledgerId: c.ledger_id,
+        effectiveDate: mod.effectiveDate,
+        externalRef: `MOD-${c.contract_number}-V${nextVersion}`,
+        description: `${mod.modificationType} on ${c.contract_number} effective ${mod.effectiveDate}`,
+        idempotencyKey: `leasing:mod:${c.id}:${mod.modificationType}:${mod.effectiveDate}:v${nextVersion}`,
+        payload: {
+          contractId: c.id,
+          modificationType: mod.modificationType,
+          scheduleVersion: nextVersion,
+          amountCents: absDelta,
+          liabilityAdjustmentCents: mod.liabilityAdjustmentCents,
+          rouAdjustmentCents: mod.rouAdjustmentCents,
+          pnlGainLossCents: mod.pnlGainLossCents,
+        },
+      });
+
+      const modInfo = db
+        .prepare(
+          `INSERT INTO lease_modifications (
+             contract_id, modification_type, effective_date, recorded_at, schedule_version,
+             prior_liability_cents, new_liability_cents, liability_adjustment_cents,
+             prior_rou_asset_cents, new_rou_asset_cents, rou_adjustment_cents,
+             pnl_gain_loss_cents, scope_reduction_pct, revised_ibr_annual,
+             revised_monthly_payment_cents, revised_remaining_months, reason, approved_by, outbox_event_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          c.id,
+          mod.modificationType,
+          mod.effectiveDate,
+          nowIso,
+          nextVersion,
+          mod.priorLiabilityCents,
+          mod.newLiabilityCents,
+          mod.liabilityAdjustmentCents,
+          mod.priorRouAssetCents,
+          mod.newRouAssetCents,
+          mod.rouAdjustmentCents,
+          mod.pnlGainLossCents,
+          mod.scopeReductionPct,
+          mod.appliedDiscountRateAnnual,
+          mod.revisedMonthlyPaymentCents,
+          mod.revisedRemainingMonths,
+          String(input.reason || '').trim(),
+          String(userId),
+          outboxEvent.id
+        );
+
+      rbac.recordApprovalLog({
+        aggregateType: 'lease_modification',
+        aggregateId: Number(modInfo.lastInsertRowid),
+        action: 'CLASSIFICATION_APPROVE',
+        actorUserId: userId,
+        actorRole: authInfo.roleKey,
+        approvalAmountCents: Math.abs(mod.liabilityAdjustmentCents),
+        decision: 'APPROVED',
+        reason: `${mod.modificationType}: ${String(input.reason || '').trim()}`,
+      });
+
+      return {
+        modificationId: Number(modInfo.lastInsertRowid),
+        scheduleVersion: nextVersion,
+        contractStatus: nextStatus,
+        ...mod,
+        outboxEvent,
+      };
+    });
+  }
+
+  function applyBatchCpiEscalation(
+    { contractIds = [], effectiveDate, cpiPct, reason = 'Batch CPI escalation' } = {},
+    ctx = {}
+  ) {
+    const ids =
+      Array.isArray(contractIds) && contractIds.length > 0
+        ? contractIds.map(Number)
+        : db
+            .prepare("SELECT id FROM lease_contracts WHERE role = 'LESSEE' AND status IN ('active', 'accepted', 'modified')")
+            .all()
+            .map((r) => Number(r.id));
+    return withTransaction(db, () => {
+      const results = [];
+      for (const cid of ids) {
+        results.push(
+          applyLeaseModification(
+            cid,
+            { modificationType: 'CPI_INDEX_ESCALATION', effectiveDate, cpiPct, reason },
+            ctx
+          )
+        );
+      }
+      return { processedCount: results.length, effectiveDate, cpiPct, results };
+    });
+  }
+
   return {
     rbac,
     updateContractMetadata,
@@ -983,6 +1169,8 @@ export function createLeasingEnterpriseService(db) {
     listInitialConditions,
     classifyContract,
     reclassifyLeaseLiabilities,
+    applyLeaseModification,
+    applyBatchCpiEscalation,
     applyContractCpiReset,
     addComplianceDoc,
     listExpiringComplianceDocs,

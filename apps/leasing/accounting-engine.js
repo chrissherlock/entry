@@ -90,6 +90,197 @@ export function computeCurrentNonCurrentSplit(scheduleRows = [], asOfDate) {
   };
 }
 
+/**
+ * Pure AASB 16.44-46 versioned lease modification & remeasurement engine.
+ * Supports:
+ *   1. EARLY_TERMINATION
+ *   2. PARTIAL_SCOPE_REDUCTION
+ *   3. TERM_EXTENSION_REASSESSMENT
+ *   4. CPI_INDEX_ESCALATION (retains original discount rate per AASB 16.42(b))
+ */
+export function computeLeaseModification({
+  modificationType,
+  effectiveDate,
+  existingSchedule = [],
+  originalDiscountRateAnnual = 0.06,
+  revisedIbrAnnual = null,
+  revisedMonthlyPaymentCents = null,
+  revisedRemainingMonths = null,
+  scopeReductionPct = 0,
+  cpiPct = 0,
+  terminationPenaltyCents = 0,
+  revisedPurchaseOptionCents = 0,
+  paymentTiming = 'ARREARS',
+} = {}) {
+  const modType = String(modificationType || '').toUpperCase();
+  const allowedTypes = [
+    'EARLY_TERMINATION',
+    'PARTIAL_SCOPE_REDUCTION',
+    'TERM_EXTENSION_REASSESSMENT',
+    'CPI_INDEX_ESCALATION',
+  ];
+  if (!allowedTypes.includes(modType)) {
+    throw new Error(`Invalid modificationType "${modificationType}". Expected: ${allowedTypes.join(', ')}.`);
+  }
+  const cleanEff = String(effectiveDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const sorted = [...(existingSchedule || [])].sort((a, b) => {
+    const da = String(a.periodDate || a.period_date || '');
+    const db = String(b.periodDate || b.period_date || '');
+    return da.localeCompare(db) || Number(a.periodNo ?? a.period_no ?? 0) - Number(b.periodNo ?? b.period_no ?? 0);
+  });
+
+  const historicalRows = sorted.filter((r) => String(r.periodDate || r.period_date || '').slice(0, 10) < cleanEff);
+  const futureRows = sorted.filter((r) => String(r.periodDate || r.period_date || '').slice(0, 10) >= cleanEff);
+
+  const lastHist = historicalRows[historicalRows.length - 1] || null;
+  const firstFut = futureRows[0] || null;
+  const priorLiabilityCents = lastHist
+    ? roundCents(lastHist.closingLiabilityCents ?? lastHist.closing_liability_cents ?? 0)
+    : firstFut
+      ? roundCents(firstFut.openingLiabilityCents ?? firstFut.opening_liability_cents ?? 0)
+      : 0;
+  const priorRouAssetCents = lastHist
+    ? roundCents(lastHist.closingRouAssetCents ?? lastHist.closing_rou_asset_cents ?? 0)
+    : firstFut
+      ? roundCents(firstFut.openingRouAssetCents ?? firstFut.opening_rou_asset_cents ?? 0)
+      : 0;
+
+  const lastPeriodNo = lastHist ? Number(lastHist.periodNo ?? lastHist.period_no ?? 0) : 0;
+  const currentMonthlyPmt = firstFut
+    ? roundCents(firstFut.leasePaymentCents ?? firstFut.lease_payment_cents ?? 0)
+    : lastHist
+      ? roundCents(lastHist.leasePaymentCents ?? lastHist.lease_payment_cents ?? 0)
+      : 0;
+  const inAdvance = String(paymentTiming || 'ARREARS').toUpperCase() === 'ADVANCE';
+
+  if (modType === 'EARLY_TERMINATION') {
+    const penalty = Math.max(0, roundCents(terminationPenaltyCents));
+    const pnlGainLossCents = priorLiabilityCents - priorRouAssetCents - penalty;
+    return {
+      modificationType: modType,
+      effectiveDate: cleanEff,
+      appliedDiscountRateAnnual: Number(originalDiscountRateAnnual || 0.06),
+      priorLiabilityCents,
+      newLiabilityCents: 0,
+      liabilityAdjustmentCents: -priorLiabilityCents,
+      priorRouAssetCents,
+      newRouAssetCents: 0,
+      rouAdjustmentCents: -priorRouAssetCents,
+      pnlGainLossCents,
+      terminationPenaltyCents: penalty,
+      scopeReductionPct: 1,
+      revisedMonthlyPaymentCents: 0,
+      revisedRemainingMonths: 0,
+      historicalRowCount: historicalRows.length,
+      prospectiveSchedule: [],
+    };
+  }
+
+  const remainingMonths = Math.max(1, Number(revisedRemainingMonths || futureRows.length || 1));
+  // AASB 16.42(b): CPI index escalation retains the ORIGINAL discount rate
+  const appliedRateAnnual =
+    modType === 'CPI_INDEX_ESCALATION'
+      ? Number(originalDiscountRateAnnual || 0.06)
+      : Number(revisedIbrAnnual ?? originalDiscountRateAnnual ?? 0.06);
+  const r = appliedRateAnnual / 12;
+
+  let nextMonthlyPmt;
+  if (revisedMonthlyPaymentCents !== null && revisedMonthlyPaymentCents !== undefined) {
+    nextMonthlyPmt = Math.max(0, roundCents(revisedMonthlyPaymentCents));
+  } else if (modType === 'CPI_INDEX_ESCALATION') {
+    nextMonthlyPmt = roundCents(currentMonthlyPmt * (1 + Number(cpiPct || 0)));
+  } else if (modType === 'PARTIAL_SCOPE_REDUCTION') {
+    const pct = Math.min(0.99, Math.max(0, Number(scopeReductionPct || 0)));
+    nextMonthlyPmt = roundCents(currentMonthlyPmt * (1 - pct));
+  } else {
+    nextMonthlyPmt = currentMonthlyPmt;
+  }
+
+  const pvPayments = presentValueOfAnnuity(nextMonthlyPmt, r, remainingMonths, inAdvance);
+  const terminal = Math.max(0, roundCents(revisedPurchaseOptionCents));
+  const pvTerminal = terminal > 0 ? roundCents(terminal / Math.pow(1 + r, remainingMonths)) : 0;
+  const newLiabilityCents = pvPayments + pvTerminal;
+
+  let newRouAssetCents;
+  let pnlGainLossCents = 0;
+  let pctUsed = 0;
+
+  if (modType === 'PARTIAL_SCOPE_REDUCTION') {
+    pctUsed = Math.min(0.99, Math.max(0.01, Number(scopeReductionPct || 0)));
+    const derecLiab = roundCents(priorLiabilityCents * pctUsed);
+    const derecRou = roundCents(priorRouAssetCents * pctUsed);
+    pnlGainLossCents = derecLiab - derecRou;
+    const remLiab = priorLiabilityCents - derecLiab;
+    const remRou = priorRouAssetCents - derecRou;
+    const remeasureDelta = newLiabilityCents - remLiab;
+    const rawNewRou = remRou + remeasureDelta;
+    if (rawNewRou < 0) {
+      pnlGainLossCents += -rawNewRou;
+      newRouAssetCents = 0;
+    } else {
+      newRouAssetCents = rawNewRou;
+    }
+  } else {
+    const liabDelta = newLiabilityCents - priorLiabilityCents;
+    const rawNewRou = priorRouAssetCents + liabDelta;
+    if (rawNewRou < 0) {
+      pnlGainLossCents = -rawNewRou;
+      newRouAssetCents = 0;
+    } else {
+      newRouAssetCents = rawNewRou;
+    }
+  }
+
+  // Build prospective amortization schedule starting at effectiveDate
+  const prospectiveSchedule = [];
+  let liab = newLiabilityCents;
+  let rou = newRouAssetCents;
+  const slDepr = roundCents(newRouAssetCents / remainingMonths);
+
+  for (let i = 1; i <= remainingMonths; i++) {
+    const pmt = nextMonthlyPmt + (i === remainingMonths ? terminal : 0);
+    const interest = inAdvance && i === 1 ? 0 : roundCents(liab * r);
+    let nextLiab = liab + interest - pmt;
+    if (i === remainingMonths) nextLiab = 0;
+    const rouAmort = i === remainingMonths ? rou : Math.min(rou, slDepr);
+    const nextRou = Math.max(0, rou - rouAmort);
+
+    prospectiveSchedule.push({
+      periodNo: lastPeriodNo + i,
+      periodDate: addMonthsIso(cleanEff, i - 1),
+      openingLiabilityCents: liab,
+      interestExpenseCents: interest,
+      leasePaymentCents: pmt,
+      closingLiabilityCents: nextLiab,
+      openingRouAssetCents: rou,
+      rouAmortizationCents: rouAmort,
+      closingRouAssetCents: nextRou,
+      straightLineExpenseCents: interest + rouAmort,
+      lessorUnearnedIncomeAmortCents: 0,
+    });
+    liab = nextLiab;
+    rou = nextRou;
+  }
+
+  return {
+    modificationType: modType,
+    effectiveDate: cleanEff,
+    appliedDiscountRateAnnual: appliedRateAnnual,
+    priorLiabilityCents,
+    newLiabilityCents,
+    liabilityAdjustmentCents: newLiabilityCents - priorLiabilityCents,
+    priorRouAssetCents,
+    newRouAssetCents,
+    rouAdjustmentCents: newRouAssetCents - priorRouAssetCents,
+    pnlGainLossCents,
+    scopeReductionPct: pctUsed,
+    revisedMonthlyPaymentCents: nextMonthlyPmt,
+    revisedRemainingMonths: remainingMonths,
+    historicalRowCount: historicalRows.length,
+    prospectiveSchedule,
+  };
+}
+
 export function presentValueOfAnnuity(paymentCents, periodicRate, periods, inAdvance = false) {
   const n = Math.max(0, Number(periods) || 0);
   const pmt = Number(paymentCents) || 0;

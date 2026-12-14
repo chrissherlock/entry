@@ -133,3 +133,92 @@ test('ERP.Leasing Remediation §3.1: Current vs. Non-Current reclassification su
     db.close();
   }
 });
+
+test('ERP.Leasing Remediation §3.2: 4-type versioned modification engine preserves historical periods and enforces AASB 16 rules', () => {
+  const db = openLeasingDatabase(':memory:');
+  const core = createLeasingService(db);
+  const ent = createLeasingEnterpriseService(db);
+  try {
+    // 1. Partial Scope Reduction (30% floor space reduction at month 13 with revised IBR 7.5%)
+    const cScope = core.createContract({
+      contractNumber: 'LSE-SCOPE-01',
+      title: 'Office Lease Scope',
+      role: 'LESSEE',
+      counterpartyName: 'Dexus',
+      startDate: '2026-07-01',
+      endDate: '2029-06-30',
+      monthlyPaymentCents: 100_000,
+    });
+    db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(cScope.id);
+    ent.classifyContract(cScope.id, { termMonths: 36, monthlyPaymentCents: 100_000, discountRateAnnual: 0.06, startDate: '2026-07-01' });
+
+    const scopeMod = ent.applyLeaseModification(cScope.id, {
+      modificationType: 'PARTIAL_SCOPE_REDUCTION',
+      effectiveDate: '2027-07-01',
+      scopeReductionPct: 0.30,
+      revisedIbrAnnual: 0.075,
+      reason: 'Reduced floor space by 30%',
+    });
+    assert.equal(scopeMod.scheduleVersion, 2);
+    assert.equal(scopeMod.historicalRowCount, 12, 'First 12 historical periods remain untouched');
+    assert.equal(scopeMod.prospectiveSchedule.length, 24);
+    assert.equal(scopeMod.revisedMonthlyPaymentCents, 70_000);
+    // Verify historical rows (periods 1..12) still active in version 1, future rows (13..36) active in version 2
+    const activeHist = db
+      .prepare("SELECT COUNT(*) AS cnt FROM lease_accounting_schedules WHERE contract_id = ? AND schedule_version = 1 AND is_active = 1 AND period_date < '2027-07-01'")
+      .get(cScope.id).cnt;
+    assert.equal(Number(activeHist), 12);
+
+    // 2. Term Extension / Reassessment (extend remaining 24m -> 36m at revised IBR 7%)
+    const extMod = ent.applyLeaseModification(cScope.id, {
+      modificationType: 'TERM_EXTENSION_REASSESSMENT',
+      effectiveDate: '2028-07-01',
+      revisedRemainingMonths: 36,
+      revisedMonthlyPaymentCents: 75_000,
+      revisedIbrAnnual: 0.07,
+      reason: 'Exercised 2-year renewal option',
+    });
+    assert.equal(extMod.scheduleVersion, 3);
+    assert.equal(extMod.prospectiveSchedule.length, 36);
+    assert.ok(extMod.newLiabilityCents > extMod.priorLiabilityCents);
+
+    // 3. Batch CPI Escalation (AASB 16.42(b): MUST preserve original discount rate 6% even if revisedIbrAnnual passed)
+    const cCpi = core.createContract({
+      contractNumber: 'LSE-CPI-01',
+      title: 'CPI Warehouse',
+      role: 'LESSEE',
+      counterpartyName: 'Goodman',
+      startDate: '2026-07-01',
+      endDate: '2029-06-30',
+      monthlyPaymentCents: 200_000,
+    });
+    db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(cCpi.id);
+    ent.classifyContract(cCpi.id, { termMonths: 36, monthlyPaymentCents: 200_000, discountRateAnnual: 0.055, startDate: '2026-07-01' });
+    const batchRes = ent.applyBatchCpiEscalation({
+      contractIds: [cCpi.id],
+      effectiveDate: '2027-07-01',
+      cpiPct: 0.04,
+      reason: 'Annual 4% CPI review',
+    });
+    assert.equal(batchRes.processedCount, 1);
+    assert.equal(batchRes.results[0].appliedDiscountRateAnnual, 0.055, 'CPI escalation must retain original 5.5% discount rate');
+    assert.equal(batchRes.results[0].revisedMonthlyPaymentCents, 208_000);
+
+    // 4. Early Termination (derecognizes remaining RoU and Liability, posts net gain/loss, sets contract terminated)
+    const termMod = ent.applyLeaseModification(cCpi.id, {
+      modificationType: 'EARLY_TERMINATION',
+      effectiveDate: '2028-01-01',
+      terminationPenaltyCents: 50_000,
+      reason: 'Early exit negotiated',
+    });
+    assert.equal(termMod.contractStatus, 'terminated_early');
+    assert.equal(termMod.newLiabilityCents, 0);
+    assert.equal(termMod.newRouAssetCents, 0);
+    assert.equal(
+      termMod.pnlGainLossCents,
+      termMod.priorLiabilityCents - termMod.priorRouAssetCents - 50_000
+    );
+  } finally {
+    db.close();
+  }
+});
