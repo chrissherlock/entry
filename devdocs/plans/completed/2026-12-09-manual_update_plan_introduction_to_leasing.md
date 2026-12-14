@@ -1,7 +1,7 @@
 # User Manual Update Plan: Introduction to Leasing (`erp.leasing`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Approved`
+> **Status:** `Completed`
 > **Owner:** docs/manual
 > **Updated:** 2026-12-14
 > **Roadmap Stage:** Wave 1 (Leasing Documentation)
