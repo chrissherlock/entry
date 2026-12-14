@@ -139,6 +139,20 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
       types: ['liability', 'asset'],
     },
   ],
+  'entry.treasury': [
+    {
+      role: 'TREASURY_CASH',
+      match: /cash|bank|treasury|offset/i,
+      types: ['asset'],
+    },
+  ],
+  'entry.investments': [
+    {
+      role: 'INVESTMENT_PORTFOLIO_COST',
+      match: /investment|portfolio|securities|equities/i,
+      types: ['asset'],
+    },
+  ],
   'entry.stock': [
     {
       role: 'INVENTORY_ASSET',
@@ -858,8 +872,9 @@ export async function computeControlAccountTieOut(
 
     const varianceCents =
       subledgerBalanceCents !== null ? glBalanceCents - subledgerBalanceCents : null;
+    // GL + pendingOutboxNetCents = Subledger => (GL - Subledger) + pendingOutboxNetCents = 0 (#78)
     const unexplainedVarianceCents =
-      varianceCents !== null ? varianceCents - pendingOutboxNetCents : null;
+      varianceCents !== null ? varianceCents + pendingOutboxNetCents : null;
 
     let status = 'UNLINKED';
     if (subData?.error) {

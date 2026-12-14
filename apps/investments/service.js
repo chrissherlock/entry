@@ -140,7 +140,7 @@ export function createInvestmentsService(db) {
             INSERT INTO investment_events_outbox (
               idempotency_key, event_type, trade_id, entity_id, ledger_id,
               effective_date, external_ref, description, payload_json
-            ) VALUES (?, 'INVESTMENT_TRADE_SETTLED', ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, 'investment.trade_buy', ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             idem,
@@ -150,7 +150,13 @@ export function createInvestmentsService(db) {
             sDate,
             `BUY-${sec.ticker}-${tradeId}`,
             `Buy ${units} ${sec.ticker}`,
-            JSON.stringify({ tradeId, securityId: sec.id, side: 'BUY', amountCents: settle.netSettlementCents })
+            JSON.stringify({
+              tradeId,
+              securityId: sec.id,
+              side: 'BUY',
+              amountCents: settle.netSettlementCents,
+              costBasisCents: settle.netSettlementCents,
+            })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
       }
@@ -298,6 +304,7 @@ export function createInvestmentsService(db) {
       }
 
       let outboxEvent = null;
+      const totalCostBasisCents = allocated.allocations.reduce((s, a) => s + Number(a.costBasisCents || 0), 0);
       if (emitOutbox) {
         const idem = `inv_sell_${tradeId}_${crypto.randomBytes(3).toString('hex')}`;
         const oInfo = db
@@ -305,7 +312,7 @@ export function createInvestmentsService(db) {
             INSERT INTO investment_events_outbox (
               idempotency_key, event_type, trade_id, entity_id, ledger_id,
               effective_date, external_ref, description, payload_json
-            ) VALUES (?, 'INVESTMENT_TRADE_SETTLED', ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, 'investment.trade_sell', ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             idem,
@@ -320,6 +327,7 @@ export function createInvestmentsService(db) {
               securityId: sec.id,
               side: 'SELL',
               amountCents: settle.netSettlementCents,
+              costBasisCents: totalCostBasisCents,
               realizedGainCents: totalRealizedGainCents,
             })
           );
@@ -339,23 +347,50 @@ export function createInvestmentsService(db) {
 
   function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), moduleGuid = null } = {}) {
     const cleanDate = String(asOfDate).slice(0, 10);
-    const openCostCents = Number(
+    // Reconstruct historical cost basis as of cleanDate (original acquired <= asOfDate minus disposed <= asOfDate, #78)
+    const acquiredCostCents = Number(
       db
-        .prepare("SELECT COALESCE(SUM(remaining_cost_cents), 0) AS s FROM investment_tax_lots WHERE status = 'OPEN' AND acquired_date <= ?")
+        .prepare('SELECT COALESCE(SUM(original_cost_cents), 0) AS s FROM investment_tax_lots WHERE acquired_date <= ?')
         .get(cleanDate).s
     );
+    const disposedCostCents = Number(
+      db
+        .prepare(`
+          SELECT COALESCE(SUM(d.allocated_cost_cents), 0) AS s
+          FROM investment_disposals d
+          JOIN investment_trades t ON t.id = d.sell_trade_id
+          WHERE t.trade_date <= ?
+        `)
+        .get(cleanDate).s
+    );
+    const openCostCents = acquiredCostCents - disposedCostCents;
     const openCount = Number(
       db
-        .prepare("SELECT COUNT(*) AS c FROM investment_tax_lots WHERE status = 'OPEN' AND acquired_date <= ?")
-        .get(cleanDate).c
+        .prepare(`
+          SELECT COUNT(*) AS c FROM investment_tax_lots l
+          WHERE l.acquired_date <= ?
+            AND l.original_cost_cents > COALESCE((
+              SELECT SUM(d.allocated_cost_cents)
+              FROM investment_disposals d
+              JOIN investment_trades t ON t.id = d.sell_trade_id
+              WHERE d.tax_lot_id = l.id AND t.trade_date <= ?
+            ), 0)
+        `)
+        .get(cleanDate, cleanDate).c
     );
     const pendingRows = db
-      .prepare("SELECT payload_json AS payloadJson FROM investment_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+      .prepare("SELECT event_type AS eventType, payload_json AS payloadJson FROM investment_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
       .all(cleanDate);
     let pendingNetCents = 0;
     for (const r of pendingRows) {
       try {
-        pendingNetCents += Number(JSON.parse(r.payloadJson || '{}').amountCents || 0);
+        const p = JSON.parse(r.payloadJson || '{}');
+        const isSell = String(p.side || '').toUpperCase() === 'SELL' || String(r.eventType || '').toLowerCase() === 'investment.trade_sell';
+        if (isSell) {
+          pendingNetCents -= Number(p.costBasisCents ?? p.amountCents ?? 0);
+        } else {
+          pendingNetCents += Number(p.costBasisCents ?? p.amountCents ?? 0);
+        }
       } catch {
         // ignore
       }

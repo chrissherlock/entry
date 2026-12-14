@@ -52,7 +52,7 @@ export function createLoanApp({
     : (_req, _res, next) => next();
 
   function getLoanContext(req) {
-    const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+    const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
     let entry = dbCache.get(slug);
     const sourceEntryDb = resolveSourceEntryDb?.(req) || null;
     if (!entry) {
@@ -171,7 +171,7 @@ export function createLoanApp({
     const b = req.body ?? {};
     let treasuryDailyBalances = Array.isArray(b.treasuryDailyBalances) ? b.treasuryDailyBalances : [];
     if (b.treasuryAccountId && treasuryApp && typeof treasuryApp.getTreasuryContextForSlug === 'function') {
-      const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+      const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
       const tCtx = treasuryApp.getTreasuryContextForSlug(slug);
       const feed = tCtx.service.getDailyClearedBalanceFeed(b.treasuryAccountId, {
         fromDate: b.periodStart,
@@ -245,6 +245,11 @@ export function createLoanApp({
     const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
     res.json(getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid }));
   });
+
+  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null } = {}) => {
+    const ctx = getLoanContext({ _forcedSlug: slug });
+    return getLoanControlBalances(ctx.loanDb, { asOfDate, moduleGuid });
+  };
 
   router.closeAll = () => {
     for (const { loanDb } of dbCache.values()) {

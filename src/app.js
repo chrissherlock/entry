@@ -650,32 +650,45 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {
-      if (moduleKey !== 'entry.lease') return null;
-      // Never accept client-supplied req.query.leasingBaseUrl (prevents SSRF & credential exfiltration, #72)
-      const remoteUrl = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
-      if (remoteUrl) {
-        const cleanBase = assertTrustedServiceUrl(remoteUrl, { allowLoopback: true });
-        const url = `${cleanBase}/api/v1/reconciliation/control-balances?asOf=${encodeURIComponent(asOfDate)}&ledgerId=${encodeURIComponent(String(ledgerId || 1))}`;
-        const headers = {
-          'X-Request-Id': req.requestId || '',
-          ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
-          ...(req.headers.cookie ? { Cookie: req.headers.cookie } : {}),
-        };
-        const resp = await fetch(url, { headers });
-        if (!resp.ok) {
-          throw new Error(`Leasing reconciliation HTTP ${resp.status}`);
-        }
-        return resp.json();
-      }
       const slug = req.systemSlug || req.ctx?.system?.slug || 'default';
-      if (app.erpApps?.leasingApp?.getLeasingContextForSlug) {
-        const lctx = app.erpApps.leasingApp.getLeasingContextForSlug(slug);
-        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'leases');
-        return lctx.enterprise.getControlBalances({
-          asOfDate,
-          ledgerId,
-          moduleGuid: modRow?.moduleGuid || null,
-        });
+      if (moduleKey === 'entry.lease') {
+        // Never accept client-supplied req.query.leasingBaseUrl (prevents SSRF & credential exfiltration, #72)
+        const remoteUrl = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
+        if (remoteUrl) {
+          const cleanBase = assertTrustedServiceUrl(remoteUrl, { allowLoopback: true });
+          const url = `${cleanBase}/api/v1/reconciliation/control-balances?asOf=${encodeURIComponent(asOfDate)}&ledgerId=${encodeURIComponent(String(ledgerId || 1))}`;
+          const headers = {
+            'X-Request-Id': req.requestId || '',
+            ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+            ...(req.headers.cookie ? { Cookie: req.headers.cookie } : {}),
+          };
+          const resp = await fetch(url, { headers });
+          if (!resp.ok) {
+            throw new Error(`Leasing reconciliation HTTP ${resp.status}`);
+          }
+          return resp.json();
+        }
+        if (app.erpApps?.leasingApp?.getLeasingContextForSlug) {
+          const lctx = app.erpApps.leasingApp.getLeasingContextForSlug(slug);
+          const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'leases');
+          return lctx.enterprise.getControlBalances({
+            asOfDate,
+            ledgerId,
+            moduleGuid: modRow?.moduleGuid || null,
+          });
+        }
+      }
+      if (moduleKey === 'entry.loan' && app.erpApps?.loanApp?.getControlBalancesForSlug) {
+        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'loans');
+        return app.erpApps.loanApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
+      }
+      if (moduleKey === 'entry.treasury' && app.erpApps?.treasuryApp?.getControlBalancesForSlug) {
+        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'treasury');
+        return app.erpApps.treasuryApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
+      }
+      if (moduleKey === 'entry.investments' && app.erpApps?.investmentsApp?.getControlBalancesForSlug) {
+        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'investments');
+        return app.erpApps.investmentsApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
       }
       return null;
     },

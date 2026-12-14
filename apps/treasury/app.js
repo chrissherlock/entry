@@ -224,6 +224,11 @@ export function createTreasuryApp({
   });
 
   router.getTreasuryContextForSlug = (slug) => getTreasuryContext({ _forcedSlug: slug });
+  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null } = {}) => {
+    const ctx = getTreasuryContext({ _forcedSlug: slug });
+    return ctx.service.getControlBalances({ asOfDate, moduleGuid });
+  };
+
   router.closeAll = () => {
     for (const { treasuryDb } of dbCache.values()) {
       try {

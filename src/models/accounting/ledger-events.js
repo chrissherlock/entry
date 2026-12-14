@@ -169,6 +169,10 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'PROJECT_WIP_RECOGNIZED',
   'PROJECT_ASSET_CAPITALIZED',
   'INVESTMENT_TRADE_SETTLED',
+  'investment.trade_buy',
+  'investment.trade_sell',
+  'investment.dividend_received',
+  'investment.realized_gain',
   'ASSET_CAPITALIZED',
   'ASSET_DEPRECIATION_POSTED',
   'ASSET_DISPOSED',
@@ -357,6 +361,44 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
+    if (eventType === 'investment.trade_buy') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /investment|portfolio|securities|equities/i, 'Investment Holdings Account');
+      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'investment.trade_sell') {
+      const cashAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
+      const invAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /investment|portfolio|securities|equities/i, 'Investment Holdings Account');
+      const costBasisCents = Number(payload.costBasisCents);
+      const realizedGainCents = Number(payload.realizedGainCents || 0);
+      if (Number.isSafeInteger(costBasisCents) && costBasisCents > 0 && realizedGainCents !== 0 && costBasisCents + realizedGainCents === amountCents) {
+        const lines = [
+          { accountId: cashAcc.id, debit: amountDec, credit: '0' },
+          { accountId: invAcc.id, debit: '0', credit: (costBasisCents / 100).toFixed(2) },
+        ];
+        if (realizedGainCents > 0) {
+          const gainAcc =
+            ledger.listAccounts(ledgerId).find((a) => a.type === 'income' && !a.isArchived && /capital\s+gain|realized\s+gain/i.test(a.name)) ||
+            resolveAccountByIdOrFallback(ledgerId, null, ['income'], /investment.*income|other\s+income|income/i, 'Realized Capital Gain Account');
+          lines.push({ accountId: gainAcc.id, debit: '0', credit: (realizedGainCents / 100).toFixed(2) });
+        } else {
+          const lossAcc =
+            ledger.listAccounts(ledgerId).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
+            resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
+          lines.push({ accountId: lossAcc.id, debit: (-realizedGainCents / 100).toFixed(2), credit: '0' });
+        }
+        return lines;
+      }
+      return [
+        { accountId: cashAcc.id, debit: amountDec, credit: '0' },
+        { accountId: invAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
     const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'asset'], /expense|cost|asset/i, 'Debit Account');
     const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Credit Account');
     return [
@@ -503,7 +545,33 @@ export function createLedgerEventsService(db, ledger) {
             payload.amountCents !== undefined ? payload.amountCents : payload.amount,
             'Event amount'
           );
-          lines = buildLinesFromPostingRule(matchedRule, amountCents);
+          const costBasisCents = Number(payload?.costBasisCents);
+          const realizedGainCents = Number(payload?.realizedGainCents || 0);
+          if (
+            cleanType === 'investment.trade_sell' &&
+            Number.isSafeInteger(costBasisCents) &&
+            costBasisCents > 0 &&
+            realizedGainCents !== 0 &&
+            costBasisCents + realizedGainCents === amountCents
+          ) {
+            lines = [
+              { accountId: matchedRule.debitAccountId, debit: (amountCents / 100).toFixed(2), credit: '0' },
+              { accountId: matchedRule.creditAccountId, debit: '0', credit: (costBasisCents / 100).toFixed(2) },
+            ];
+            if (realizedGainCents > 0) {
+              const gainAcc =
+                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'income' && !a.isArchived && /capital\s+gain|realized\s+gain/i.test(a.name)) ||
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\s+income|income/i, 'Realized Capital Gain Account');
+              lines.push({ accountId: gainAcc.id, debit: '0', credit: (realizedGainCents / 100).toFixed(2) });
+            } else {
+              const lossAcc =
+                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
+              lines.push({ accountId: lossAcc.id, debit: (-realizedGainCents / 100).toFixed(2), credit: '0' });
+            }
+          } else {
+            lines = buildLinesFromPostingRule(matchedRule, amountCents);
+          }
           ruleDesc = postingRulesSvc.renderDescriptionTemplate(matchedRule.descriptionTemplate, {
             moduleKey: matchedRule.moduleKey,
             eventType: cleanType,

@@ -19,7 +19,7 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
   const dbCache = new Map();
 
   function getContext(req) {
-    const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
+    const slug = String(req?._forcedSlug || resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
     let entry = dbCache.get(slug);
     if (!entry) {
       const dbPath = inMemory
@@ -120,6 +120,11 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
       handleError(res, req, err);
     }
   });
+
+  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null } = {}) => {
+    const ctx = getContext({ _forcedSlug: slug });
+    return ctx.service.getControlBalances({ asOfDate, moduleGuid });
+  };
 
   router.closeAll = () => {
     for (const { investmentsDb } of dbCache.values()) {
