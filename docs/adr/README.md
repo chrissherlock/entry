@@ -39,6 +39,8 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0008](0008-cross-module-domain-ownership-matrix.md) | Cross-Module Domain Ownership Matrix | Accepted & Implemented |
 | [ADR-0009](0009-entity-book-type-vs-ui-profile.md) | Separate Entity/Book Accounting Context from UI Profile & Display Preferences | Accepted & Implemented |
 | [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md) | Transactional Outbox & Financial Event Delivery Lifecycle | Accepted & Implemented |
+| [ADR-0011](0011-canonical-lease-module-consolidation.md) | Canonical Lease Module Consolidation | Accepted & Implemented |
+| [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) | Per-Module RBAC & Cross-Module Segregation of Duties (SoD) Conflict Matrix | Accepted & Implementing |
 
 ---
 
