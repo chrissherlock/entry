@@ -213,6 +213,64 @@ export function ensureCoreSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_core_fx_lookup ON fx_rates(book_id, from_currency, to_currency, rate_date DESC);
     CREATE INDEX IF NOT EXISTS idx_core_baselines_open ON baseline_items(book_id, confidence_status);
     CREATE INDEX IF NOT EXISTS idx_core_audit_book ON audit_log_entries(book_id, seq_id);
+
+    -- Layer 1: Discovery & Baseline Calibration Wizard (V2.1)
+    CREATE TABLE IF NOT EXISTS onboarding_sessions (
+      book_id                 TEXT PRIMARY KEY REFERENCES books(book_id) ON DELETE CASCADE,
+      book_profile            TEXT NOT NULL CHECK (book_profile IN ('PERSONAL', 'BUSINESS')),
+      question_pack_id        TEXT NOT NULL,
+      onboarding_state        TEXT NOT NULL DEFAULT 'DISCOVERY'
+                                CHECK (onboarding_state IN ('DISCOVERY', 'CALIBRATING', 'READY_FOR_CUTOVER', 'LIVE')),
+      observation_window_days INTEGER NOT NULL DEFAULT 60,
+      cutover_date            TEXT,
+      known_gaps_override     INTEGER NOT NULL DEFAULT 0 CHECK (known_gaps_override IN (0, 1)),
+      opening_journal_id      INTEGER,
+      cutover_committed_at    TEXT,
+      created_at              TEXT NOT NULL,
+      updated_at              TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS onboarding_discovery_items (
+      item_id                 TEXT PRIMARY KEY,
+      book_id                 TEXT NOT NULL REFERENCES onboarding_sessions(book_id) ON DELETE CASCADE,
+      prompt_key              TEXT NOT NULL,
+      title                   TEXT NOT NULL,
+      category                TEXT NOT NULL,
+      account_class           TEXT NOT NULL CHECK (account_class IN ('asset', 'liability', 'income', 'expense')),
+      impact_tier             TEXT NOT NULL CHECK (impact_tier IN ('BLOCKING_ANCHOR', 'MATERIAL_RECURRING', 'MINOR_OPTIONAL')),
+      confidence_status       TEXT NOT NULL DEFAULT 'NEEDS_RESEARCH'
+                                CHECK (confidence_status IN ('VERIFIED', 'ESTIMATED', 'NEEDS_RESEARCH')),
+      amount_cents            INTEGER NOT NULL DEFAULT 0,
+      cadence                 TEXT NOT NULL DEFAULT 'MONTHLY'
+                                CHECK (cadence IN ('DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY', 'ANNUAL', 'ONE_OFF')),
+      next_due_date           TEXT,
+      funding_account_ref     TEXT,
+      target_module           TEXT NOT NULL DEFAULT 'entry.books',
+      where_to_look_hint      TEXT NOT NULL DEFAULT '',
+      notes                   TEXT,
+      is_provisional          INTEGER NOT NULL DEFAULT 0 CHECK (is_provisional IN (0, 1)),
+      created_at              TEXT NOT NULL,
+      updated_at              TEXT NOT NULL,
+      UNIQUE (book_id, prompt_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS onboarding_staging_transactions (
+      staging_tx_id           TEXT PRIMARY KEY,
+      book_id                 TEXT NOT NULL REFERENCES onboarding_sessions(book_id) ON DELETE CASCADE,
+      tx_date                 TEXT NOT NULL,
+      merchant_raw            TEXT NOT NULL,
+      merchant_normalized     TEXT NOT NULL,
+      amount_cents            INTEGER NOT NULL,
+      category                TEXT,
+      is_owner_drawing_suspect INTEGER NOT NULL DEFAULT 0 CHECK (is_owner_drawing_suspect IN (0, 1)),
+      owner_tag_status        TEXT NOT NULL DEFAULT 'NONE'
+                                CHECK (owner_tag_status IN ('NONE', 'BUSINESS', 'PERSONAL_DRAWING')),
+      matched_item_id         TEXT,
+      created_at              TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_core_onboarding_items ON onboarding_discovery_items(book_id, impact_tier, confidence_status);
+    CREATE INDEX IF NOT EXISTS idx_core_onboarding_staging ON onboarding_staging_transactions(book_id, tx_date);
   `);
 }
 
