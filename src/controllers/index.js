@@ -33,6 +33,7 @@ import { createIntegrationsRouter } from './integrations.js';
 import { createDimensionsRouter } from './dimensions.js';
 import { createPostingRulesRouter } from './posting-rules.js';
 import { createCoreRouter } from './core.js';
+import { createCommercialRouter } from './commercial.js';
 import { createLegacyOperationalGuard } from '../middleware/legacy-operational-deprecation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +78,7 @@ export function createApiV1Router(deps) {
   router.use(createDimensionsRouter(deps));
   router.use(createPostingRulesRouter(deps));
   router.use(createCoreRouter(deps));
+  router.use(createCommercialRouter(deps));
 
   return router;
 }
