@@ -47,8 +47,6 @@ const DEFAULT_LEASING_CONFIG = {
 };
 
 const ALLOWED_CONFIG_KEYS = [
-  'erpBooksBaseUrl',
-  'apiToken',
   'defaultEntityId',
   'defaultLedgerId',
   'defaultRole',
@@ -146,6 +144,7 @@ export function createLeasingRouter({
     defaults: DEFAULT_LEASING_CONFIG,
     allowedKeys: ALLOWED_CONFIG_KEYS,
     requireAuth: authGuard,
+    requireAppAccess: checkAppAccess,
   });
 
   router.use('/api/v1', authGuard, checkAppAccess);

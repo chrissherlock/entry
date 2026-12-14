@@ -2256,9 +2256,12 @@ export function createAuth(db) {
     }
 
     let allowedLedgerIds = null;
+    const isRestrictedIssuer = Boolean(
+      issuerUser && !issuerUser.allSystemsAccess && issuerUser.role !== 'admin'
+    );
     if (Array.isArray(input.allowedLedgerIds) && input.allowedLedgerIds.length > 0) {
       allowedLedgerIds = normalizeAllowedLedgerIds(input.allowedLedgerIds);
-      if (issuerUser && !issuerUser.allSystemsAccess && issuerUser.role !== 'admin') {
+      if (isRestrictedIssuer) {
         const issuerLedgers = new Set((issuerUser.allowedLedgerIds || []).map(Number));
         for (const id of allowedLedgerIds) {
           if (!issuerLedgers.has(id)) {
@@ -2266,6 +2269,13 @@ export function createAuth(db) {
           }
         }
       }
+    } else if (isRestrictedIssuer) {
+      // Prevent ledger-restricted issuers from minting allSystemsAccess tokens when allowedLedgerIds is omitted/empty (#89)
+      const inherited = normalizeAllowedLedgerIds(issuerUser.allowedLedgerIds || []);
+      if (inherited.length === 0) {
+        throw new LedgerError('Cannot mint a service token without accessible ledgers.', 403);
+      }
+      allowedLedgerIds = inherited;
     }
 
     let expiresAt = null;

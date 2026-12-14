@@ -9,6 +9,7 @@
  */
 
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { actorHasPermission } from '../../src/models/auth/permissions.js';
 export {
   UntrustedServiceUrlError,
   assertTrustedServiceUrl,
@@ -70,6 +71,7 @@ export function mountStandardModuleEndpoints(
     defaults = {},
     allowedKeys = null,
     requireAuth,
+    requireAppAccess = null,
     requirePermission,
   }
 ) {
@@ -82,7 +84,9 @@ export function mountStandardModuleEndpoints(
     });
   });
 
-  router.get('/api/v1/config', requireAuth, (req, res) => {
+  const appAccessMw = requireAppAccess ? [requireAppAccess] : [];
+
+  router.get('/api/v1/config', requireAuth, ...appAccessMw, (req, res) => {
     const ctx = getContext(req);
     const db = getDb(ctx);
     res.json({
@@ -93,8 +97,25 @@ export function mountStandardModuleEndpoints(
     });
   });
 
-  const configGuard = requirePermission ? [requireAuth, requirePermission('ledger.view')] : [requireAuth];
-  router.put('/api/v1/config', ...configGuard, (req, res) => {
+  // Require Admin Duty, Owner, or settings.system to mutate module configuration (#86)
+  const requireConfigWrite = (req, res, next) => {
+    const u = req.user;
+    if (!u) return res.status(401).json({ error: 'Authentication required.' });
+    const isAllowed =
+      u.activeDuty === 'admin' ||
+      u.role === 'admin' ||
+      u.role === 'owner' ||
+      actorHasPermission(u, 'settings.system');
+    if (!isAllowed) {
+      return res.status(403).json({
+        error: 'Administrator or Owner privileges are required to modify module configuration.',
+        code: 'CONFIG_WRITE_FORBIDDEN',
+      });
+    }
+    return next();
+  };
+
+  router.put('/api/v1/config', requireAuth, ...appAccessMw, requireConfigWrite, (req, res) => {
     const ctx = getContext(req);
     const db = getDb(ctx);
     const config = saveLocalConfig(db, req.body ?? {}, { defaults, allowedKeys });

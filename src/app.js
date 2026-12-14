@@ -852,8 +852,20 @@ export function createApp(dbOrCatalog, options = {}) {
 
   app.post('/api/v1/identity/context', requireAuth, (req, res) => {
     const body = req.body ?? {};
-    const activeLedger = ledger.resolveLedger(body.activeLedgerId || getLedgerId(req));
-    const slug = String(body.activeSystemSlug || (isMultiDb ? req.system?.slug || 'default' : 'default'));
+    // Enforce authorized ledger & server-derived system slug (#87)
+    const authorizedLedgerId = resolveAuthorizedLedgerId(req.user, body.activeLedgerId || getLedgerId(req));
+    const activeLedger = ledger.resolveLedger(authorizedLedgerId);
+    const serverSlug = isMultiDb ? req.system?.slug || 'default' : 'default';
+    if (
+      body.activeSystemSlug &&
+      String(body.activeSystemSlug).trim().toLowerCase() !== String(serverSlug).trim().toLowerCase()
+    ) {
+      return res.status(403).json({
+        error: 'Cannot mint identity context for a different system slug.',
+        code: 'CROSS_TENANT_CONTEXT_FORBIDDEN',
+      });
+    }
+    const slug = String(serverSlug);
     const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
     const erpStore = req.ctx?.erpStore || null;
     const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
@@ -1162,7 +1174,30 @@ export function createApp(dbOrCatalog, options = {}) {
   // Per ADR-0011, `apps/leasing` is the single canonical Lease module; legacy `'leases'`
   // aliases normalize to `'leasing'` so no duplicate lease database is provisioned.
   app.post('/api/v1/erp/provision', requireAuth, (req, res) => {
-    const rawSlug = String(req.body?.systemSlug || (isMultiDb ? req.system?.slug || 'default' : 'default'))
+    // Require Admin Duty, Owner, or settings.system and pin to active system slug (#88)
+    const canProvision =
+      req.user?.activeDuty === 'admin' ||
+      req.user?.role === 'admin' ||
+      req.user?.role === 'owner' ||
+      actorHasPermission(req.user, 'settings.system');
+    if (!canProvision) {
+      return res.status(403).json({
+        error: 'Administrator or Owner privileges are required to provision module databases.',
+        code: 'PROVISION_FORBIDDEN',
+      });
+    }
+    const serverSlug = isMultiDb ? req.system?.slug || 'default' : 'default';
+    if (
+      isMultiDb &&
+      req.body?.systemSlug &&
+      String(req.body.systemSlug).trim().toLowerCase() !== String(serverSlug).trim().toLowerCase()
+    ) {
+      return res.status(403).json({
+        error: 'Cannot provision module databases for a different system slug.',
+        code: 'CROSS_TENANT_PROVISION_FORBIDDEN',
+      });
+    }
+    const rawSlug = String(isMultiDb ? serverSlug : (req.body?.systemSlug || serverSlug))
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, '-');
