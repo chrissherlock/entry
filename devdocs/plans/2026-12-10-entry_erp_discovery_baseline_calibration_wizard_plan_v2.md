@@ -1,10 +1,10 @@
 # Entry.ERP Discovery & Baseline Calibration Wizard Plan (V2.1)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Approved`
+> **Status:** `Implemented`
 > **Owner:** entry.core
 > **Updated:** 2026-12-14
-> **Roadmap Stage:** Wave 1 (Baseline Calibration)
+> **Roadmap Stage:** Wave 1 / Layer 1 (Baseline Calibration — Implemented in `src/models/core/onboarding.js` & `/api/v1/core/onboarding/*`)
 > **Linked Issues:** #69
 
 **Scope & Purpose:** This specification defines the shared, dual-profile **Discovery & Baseline Calibration Wizard** for **Entry.ERP**, supporting both PERSONAL (**Life & Household Mapper**) and BUSINESS (**Business Readiness & Financial Discovery**) book profiles on top of **Entry.Books** as the single financial source of truth. It introduces an explicit **Sufficiency & Readiness Gate**, **Starter Cutover**, and **Post-Cutover Refinement Queue** so users neither start with blind opening guesses nor stall in endless pre-launch research.
