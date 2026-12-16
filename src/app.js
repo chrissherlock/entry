@@ -123,6 +123,20 @@ export function createApp(dbOrCatalog, options = {}) {
   );
 
   const ctxStore = new AsyncLocalStorage();
+
+  /**
+   * Creates a Proxy that dynamically delegates property and method access to the
+   * active request's tenant context slice (via `ctxStore`), falling back to
+   * `fallbackCtx` when no async request store is active.
+   *
+   * Allows routes and controllers wired once at startup to transparently resolve
+   * per-request multi-DB instances. Retrieved functions are bound to `store[key]`
+   * to preserve `this`.
+   *
+   * @param {string} key - Context slice name to expose (e.g. `'db'`, `'ledger'`, `'auth'`).
+   * @returns {Proxy} Request-scoped proxy forwarding access to `store[key]`.
+   * @throws {LedgerError} 401 error if neither an active store nor `fallbackCtx` provides `key`.
+   */
   function makeCtxProxy(key) {
     return new Proxy(
       {},
