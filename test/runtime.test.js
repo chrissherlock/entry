@@ -11,7 +11,6 @@ import {
   buildReadinessMiddleware,
   createGracefulShutdown,
   evaluateReadiness,
-  redactSensitiveFields,
   validateRuntimeConfig,
 } from '../src/runtime.js';
 
@@ -33,30 +32,6 @@ test('Phase 12: validateRuntimeConfig accepts safe defaults and rejects unsafe p
   assert.ok(badProd.errors.some((e) => /ENTRY_DISABLE_RATE_LIMIT/i.test(e)));
   assert.ok(badProd.errors.some((e) => /ENTRY_DISABLE_AUTH_LOCKOUT/i.test(e)));
   assert.ok(badProd.warnings.some((w) => /ENTRY_TRUST_PROXY/i.test(w)));
-});
-
-test('Phase 12: redactSensitiveFields strips secrets recursively and guards circular references', () => {
-  const payload = {
-    username: 'admin',
-    password: 'super-secret-password',
-    headers: {
-      Authorization: 'Bearer ent_local_secret',
-      Cookie: 'entry_session=abc123',
-      'Content-Type': 'application/json',
-    },
-    nested: [{ apiKey: 'key-123', safe: true }],
-  };
-  payload.self = payload;
-
-  const redacted = redactSensitiveFields(payload);
-  assert.equal(redacted.username, 'admin');
-  assert.equal(redacted.password, '[REDACTED]');
-  assert.equal(redacted.headers.Authorization, '[REDACTED]');
-  assert.equal(redacted.headers.Cookie, '[REDACTED]');
-  assert.equal(redacted.headers['Content-Type'], 'application/json');
-  assert.equal(redacted.nested[0].apiKey, '[REDACTED]');
-  assert.equal(redacted.nested[0].safe, true);
-  assert.equal(redacted.self, '[Circular]');
 });
 
 test('Phase 12: evaluateReadiness and createGracefulShutdown coordinate DB and HTTP lifecycle', async () => {

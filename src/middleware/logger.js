@@ -4,7 +4,7 @@ import path from 'node:path';
 import { utcNowIso } from '../models/ledger/db.js';
 
 const REDACTED_KEY_RE =
-  /(password|secret|token|cookie|authorization|apikey|api_key|privatekey|private_key|passphrase|credential)/i;
+  /(password|passphrase|secret|token|cookie|authorization|api[_-]?key|private[_-]?key|hmac|credential)/i;
 const VALID_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const MAX_RECENT_ENTRIES = 250;
 
@@ -25,7 +25,7 @@ export function stripFilePathsFromText(text) {
     .replace(/\/home\/[^\s):]+/g, '[redacted-path]');
 }
 
-function sanitizeValue(value, depth = 0) {
+function sanitizeValue(value, depth = 0, seen = new WeakSet()) {
   if (depth > 4) return '[Truncated]';
   if (value === null || value === undefined) return value;
   if (value instanceof Error) {
@@ -37,19 +37,21 @@ function sanitizeValue(value, depth = 0) {
       stack: typeof value.stack === 'string' ? value.stack.split('\n').slice(0, 8).join('\n') : undefined,
     };
   }
-  if (Array.isArray(value)) {
-    return value.slice(0, 25).map((item) => sanitizeValue(item, depth + 1));
-  }
   if (typeof value === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (REDACTED_KEY_RE.test(k)) {
-        out[k] = '[REDACTED]';
-      } else {
-        out[k] = sanitizeValue(v, depth + 1);
+    if (seen.has(value)) return '[Circular]';
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        return value.slice(0, 25).map((item) => sanitizeValue(item, depth + 1, seen));
       }
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        out[k] = REDACTED_KEY_RE.test(k) ? '[REDACTED]' : sanitizeValue(v, depth + 1, seen);
+      }
+      return out;
+    } finally {
+      seen.delete(value);
     }
-    return out;
   }
   return value;
 }

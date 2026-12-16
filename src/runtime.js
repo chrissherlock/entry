@@ -2,33 +2,9 @@
  * Process lifecycle and operational resilience utilities shared by `index.js`
  * and `app.js`.
  *
- * Provides startup environment validation, recursive sensitive-field redaction
- * for logging, `/readyz` SQLite/catalog readiness probes, and idempotent HTTP
- * and database graceful shutdown.
+ * Provides startup environment validation, `/readyz` SQLite/catalog readiness
+ * probes, and idempotent HTTP and database graceful shutdown.
  */
-
-const SENSITIVE_KEY_RE =
-  /(pass(word|phrase)?|secret|token|cookie|authorization|api[_-]?key|hmac|private[_-]?key)/i;
-
-export function redactSensitiveFields(value, seen = new WeakSet()) {
-  if (value === null || value === undefined || typeof value !== 'object') {
-    return value;
-  }
-  if (seen.has(value)) {
-    return '[Circular]';
-  }
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    return value.map((item) => redactSensitiveFields(item, seen));
-  }
-
-  const out = {};
-  for (const [key, val] of Object.entries(value)) {
-    out[key] = SENSITIVE_KEY_RE.test(key) ? '[REDACTED]' : redactSensitiveFields(val, seen);
-  }
-  return out;
-}
 
 export function validateRuntimeConfig(env = process.env) {
   const errors = [];
