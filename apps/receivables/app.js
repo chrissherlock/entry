@@ -171,7 +171,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices/:id/credit-memos', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/invoices/:id/credit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.createCreditMemo({
@@ -183,6 +183,24 @@ export function createReceivablesApp({
         actor: req.user?.username || req.user?.id || '',
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/credit-memos/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const creditMemo = getContext(req).service.approveCreditMemo(
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
+      );
+      res.json({ creditMemo });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/credit-memos/:id/reject', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const creditMemo = getContext(req).service.rejectCreditMemo(
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || '', req.body?.reason
+      );
+      res.json({ creditMemo });
     } catch (err) { handleError(res, req, err); }
   });
 
@@ -302,7 +320,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices/:id/write-offs', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/invoices/:id/write-offs', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const writeOff = getContext(req).service.createWriteOff({
         ...(req.body || {}), ledgerId: ledgerIdFor(req),
@@ -310,6 +328,24 @@ export function createReceivablesApp({
         requestId: req.requestId || '', actor: req.user?.username || req.user?.id || '',
       });
       res.status(202).json({ writeOff });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/write-offs/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const writeOff = getContext(req).service.approveWriteOff(
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
+      );
+      res.json({ writeOff });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/write-offs/:id/reject', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const writeOff = getContext(req).service.rejectWriteOff(
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || '', req.body?.reason
+      );
+      res.json({ writeOff });
     } catch (err) { handleError(res, req, err); }
   });
 
