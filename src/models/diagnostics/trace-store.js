@@ -19,6 +19,9 @@ export function createTraceStore({
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   }
   const db = database || new DatabaseSync(dbPath);
+  if (dbPath !== ':memory:' && ownsDatabase) {
+    try { fs.chmodSync(dbPath, 0o600); } catch { /* retain platform defaults if chmod is unsupported */ }
+  }
   db.exec('PRAGMA busy_timeout = 250;');
   db.exec('PRAGMA foreign_keys = ON;');
   if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
