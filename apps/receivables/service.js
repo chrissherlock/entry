@@ -353,6 +353,8 @@ export function createReceivablesService(db) {
     }
     const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
     const cleanReason = String(reason || '').trim().slice(0, 500);
+    const preparer = String(actor || '').trim();
+    if (!preparer) throw new ReceivablesError('An authenticated preparer identity is required.', 400, 'PREPARER_REQUIRED');
     if (!number || !cleanReason) {
       throw new ReceivablesError('creditMemoNumber and reason are required.', 400, 'CREDIT_MEMO_REQUIRED_FIELDS');
     }
@@ -381,7 +383,7 @@ export function createReceivablesService(db) {
         `).run(
           Number(ledgerId || 1), Number(original.customerId), Number(original.id), number,
           date, date, subtotal, tax, total, total, `Credit memo: ${cleanReason}`,
-          String(actor || '').slice(0, 120), String(actor || '').slice(0, 120),
+          String(actor || '').slice(0, 120), preparer.slice(0, 120),
           String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120),
           Number(original.id), Number(ledgerId || 1)
         );
@@ -809,6 +811,8 @@ export function createReceivablesService(db) {
     }
     const amount = nonNegativeCents(amountCents, 'amountCents');
     const cleanReason = String(reason || '').trim().slice(0, 500);
+    const preparer = String(actor || '').trim();
+    if (!preparer) throw new ReceivablesError('An authenticated preparer identity is required.', 400, 'PREPARER_REQUIRED');
     const pendingWriteOffs = db.prepare(`SELECT COALESCE(SUM(amount_cents), 0) AS pendingCents FROM ar_write_offs WHERE invoice_id = ? AND status = 'PENDING_POSTING'`).get(Number(invoiceId));
     const availableToWriteOff = Number(invoice.balanceCents) - Number(pendingWriteOffs.pendingCents || 0);
     if (amount <= 0 || amount > availableToWriteOff || !cleanReason) {
@@ -821,7 +825,7 @@ export function createReceivablesService(db) {
           approval_status, prepared_by, entity_id, request_id
         ) VALUES (?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?, ?)
       `).run(Number(ledgerId || 1), Number(invoiceId), amount, cleanReason,
-        String(actor || '').slice(0, 120), String(actor || '').slice(0, 120),
+        String(actor || '').slice(0, 120), preparer.slice(0, 120),
         String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120));
       const writeOffId = Number(info.lastInsertRowid);
       return db.prepare('SELECT * FROM ar_write_offs WHERE id = ? AND ledger_id = ?')
