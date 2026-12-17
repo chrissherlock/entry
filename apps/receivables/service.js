@@ -883,12 +883,61 @@ export function createReceivablesService(db) {
 
   function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), ledgerId = 1, moduleGuid = null } = {}) {
     const asOf = dateOnly(asOfDate, 'asOfDate');
+    // Reconstruct the balance from dated, posted source transactions. The
+    // mutable ar_invoices.balance_cents is a current-state cache and must not
+    // be used for historical reconciliation.
     const row = db.prepare(`
-      SELECT COALESCE(SUM(balance_cents), 0) AS balanceCents, COUNT(*) AS invoiceCount
-      FROM ar_invoices
-      WHERE ledger_id = ? AND posting_status = 'POSTED'
-        AND status IN ('OPEN', 'PARTIAL') AND issue_date <= ?
-    `).get(Number(ledgerId || 1), asOf);
+      WITH movements AS (
+        SELECT i.id AS invoiceId, i.total_cents AS amountCents, i.issue_date AS effectiveDate
+        FROM ar_invoices i
+        WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
+          AND i.posting_status = 'POSTED' AND i.issue_date <= ?
+        UNION ALL
+        SELECT cm.related_invoice_id AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
+        FROM ar_invoices cm
+        WHERE cm.ledger_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
+          AND cm.related_invoice_id IS NOT NULL
+          AND cm.posting_status = 'POSTED' AND cm.issue_date <= ?
+        UNION ALL
+        SELECT a.invoice_id AS invoiceId, -a.applied_cents AS amountCents,
+          COALESCE(
+            (SELECT o.effective_date FROM ar_events_outbox o
+             WHERE o.aggregate_id = a.id AND o.event_type = 'AR_CASH_APPLIED' AND o.status = 'posted'
+             ORDER BY o.id DESC LIMIT 1),
+            substr(a.posted_at, 1, 10), substr(a.created_at, 1, 10)
+          ) AS effectiveDate
+        FROM ar_receipt_applications a
+        JOIN ar_receipts r ON r.id = a.receipt_id
+        WHERE r.ledger_id = ? AND a.posting_status = 'POSTED'
+          AND a.reversed_at IS NULL
+        UNION ALL
+        SELECT w.invoice_id AS invoiceId, -w.amount_cents AS amountCents,
+          COALESCE(
+            (SELECT o.effective_date FROM ar_events_outbox o
+             WHERE o.aggregate_id = w.id AND o.event_type = 'AR_WRITE_OFF' AND o.status = 'posted'
+             ORDER BY o.id DESC LIMIT 1),
+            substr(w.posted_at, 1, 10), substr(w.created_at, 1, 10)
+          ) AS effectiveDate
+        FROM ar_write_offs w
+        WHERE w.ledger_id = ? AND w.status = 'POSTED'
+      ),
+      invoice_balances AS (
+        SELECT invoiceId, SUM(amountCents) AS balanceCents
+        FROM movements
+        WHERE effectiveDate IS NOT NULL AND effectiveDate <= ?
+        GROUP BY invoiceId
+      )
+      SELECT COALESCE(SUM(balanceCents), 0) AS balanceCents,
+             COUNT(*) AS invoiceCount
+      FROM invoice_balances
+      WHERE balanceCents > 0
+    `).get(
+      Number(ledgerId || 1), asOf,
+      Number(ledgerId || 1), asOf,
+      Number(ledgerId || 1),
+      Number(ledgerId || 1),
+      asOf
+    );
     return {
       asOfDate: asOf,
       moduleKey: 'entry.books.ar',
