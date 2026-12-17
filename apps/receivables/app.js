@@ -186,6 +186,13 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.get('/api/v1/approvals/pending', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const approvals = getContext(req).service.listPendingApprovals(ledgerIdFor(req));
+      res.json(approvals);
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.post('/api/v1/credit-memos/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
     try {
       const creditMemo = getContext(req).service.approveCreditMemo(
