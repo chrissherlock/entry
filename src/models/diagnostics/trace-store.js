@@ -23,45 +23,52 @@ export function createTraceStore({
   db.exec('PRAGMA foreign_keys = ON;');
   if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
 
-  runMigrations(db, {
-    dbName: 'request-traces',
-    dbPath,
-    minSupported: 1,
-    migrations: [{
-      version: 1,
-      name: 'durable_request_trace_store',
-      up: (connection) => {
-        connection.exec(`
-          CREATE TABLE traces (
-            trace_id TEXT PRIMARY KEY,
-            request_id TEXT,
-            started_at TEXT NOT NULL,
-            completed_at TEXT,
-            tenant_slug TEXT,
-            database_id TEXT,
-            ledger_id TEXT,
-            module TEXT,
-            event_count INTEGER NOT NULL DEFAULT 0
-          );
-          CREATE INDEX idx_traces_started_at ON traces(started_at DESC);
-          CREATE INDEX idx_traces_tenant_started ON traces(tenant_slug, started_at DESC);
-          CREATE INDEX idx_traces_request_id ON traces(request_id);
-          CREATE INDEX idx_traces_ledger_id ON traces(ledger_id);
-          CREATE INDEX idx_traces_module ON traces(module);
-          CREATE TABLE trace_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            trace_id TEXT NOT NULL REFERENCES traces(trace_id) ON DELETE CASCADE,
-            sequence INTEGER NOT NULL,
-            occurred_at TEXT NOT NULL,
-            event TEXT NOT NULL,
-            level TEXT NOT NULL,
-            event_json TEXT NOT NULL
-          );
-          CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
-        `);
-      },
-    }],
-  });
+  try {
+    runMigrations(db, {
+      dbName: 'request-traces',
+      dbPath,
+      minSupported: 1,
+      migrations: [{
+        version: 1,
+        name: 'durable_request_trace_store',
+        up: (connection) => {
+          connection.exec(`
+            CREATE TABLE traces (
+              trace_id TEXT PRIMARY KEY,
+              request_id TEXT,
+              started_at TEXT NOT NULL,
+              completed_at TEXT,
+              tenant_slug TEXT,
+              database_id TEXT,
+              ledger_id TEXT,
+              module TEXT,
+              event_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX idx_traces_started_at ON traces(started_at DESC);
+            CREATE INDEX idx_traces_tenant_started ON traces(tenant_slug, started_at DESC);
+            CREATE INDEX idx_traces_request_id ON traces(request_id);
+            CREATE INDEX idx_traces_ledger_id ON traces(ledger_id);
+            CREATE INDEX idx_traces_module ON traces(module);
+            CREATE TABLE trace_events (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              trace_id TEXT NOT NULL REFERENCES traces(trace_id) ON DELETE CASCADE,
+              sequence INTEGER NOT NULL,
+              occurred_at TEXT NOT NULL,
+              event TEXT NOT NULL,
+              level TEXT NOT NULL,
+              event_json TEXT NOT NULL
+            );
+            CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
+          `);
+        },
+      }],
+    });
+  } catch (error) {
+    if (ownsDatabase) {
+      try { db.close(); } catch { /* ignore cleanup errors */ }
+    }
+    throw error;
+  }
 
   const insertTrace = db.prepare(`
     INSERT INTO traces (
