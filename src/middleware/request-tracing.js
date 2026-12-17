@@ -192,3 +192,8 @@ export function recordCurrentTraceEvent(event, details = {}, level = 'info') {
   const context = activeTraceStorage.getStore();
   return context?.tracer?.record?.(event, details, level) || null;
 }
+
+export function getCurrentTraceContext() {
+  const context = activeTraceStorage.getStore();
+  return context?.tracer?.currentContext?.() || null;
+}
