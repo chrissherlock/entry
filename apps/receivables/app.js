@@ -345,7 +345,7 @@ export function createReceivablesApp({
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const result = await getContext(req).service.dispatchReceivablesOutbox({
-        erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid,
+        erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId: ledgerIdFor(req),
       });
       res.json(result);
     } catch (err) { handleError(res, req, err); }
@@ -359,8 +359,8 @@ export function createReceivablesApp({
                aggregate_id AS aggregateId, status, attempts, last_error AS lastError,
                next_retry_at AS nextRetryAt, journal_entry_id AS journalEntryId,
                created_at AS createdAt
-        FROM ar_events_outbox ORDER BY id DESC LIMIT 100
-      `).all();
+        FROM ar_events_outbox WHERE ledger_id = ? ORDER BY id DESC LIMIT 100
+      `).all(ledgerIdFor(req));
       res.json({ events });
     } catch (err) { handleError(res, req, err); }
   });
