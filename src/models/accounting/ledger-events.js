@@ -31,6 +31,7 @@ export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.loan': ['loan.', 'LOAN_'],
   'entry.treasury': ['treasury.', 'TREASURY_'],
   'entry.books.ap': ['payables.', 'PAYABLES_'],
+  'entry.books.ar': ['receivables.', 'RECEIVABLES_', 'AR_'],
   'entry.stock': ['stock.', 'STOCK_'],
   'entry.pay': ['payroll.', 'PAYROLL_'],
   'entry.projects': ['project.', 'PROJECT_'],
@@ -164,6 +165,11 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LOAN_MODIFIED_OR_EXTINGUISHED',
   'PAYABLES_INVOICE_POSTED',
   'PAYABLES_PAYMENT_DISPATCHED',
+  'AR_INVOICE_POSTED',
+  'AR_CREDIT_MEMO_POSTED',
+  'AR_CASH_APPLIED',
+  'AR_BAD_DEBT_PROVISION',
+  'AR_WRITE_OFF',
   'STOCK_CONSUMABLE_PURCHASED',
   'STOCK_CONSUMABLE_CONSUMED',
   'STOCK_CONSUMABLE_ADJUSTED',
@@ -473,6 +479,75 @@ export function createLedgerEventsService(db, ledger) {
       return [
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
         { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_INVOICE_POSTED') {
+      const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+      const taxCents = Number(payload.taxCents ?? 0);
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents < 0 ||
+          !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+          subtotalCents + taxCents !== amountCents) {
+        throw new LedgerError('AR invoice subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS');
+      }
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      const revenueAcc = resolveAccountByIdOrFallback(ledgerId, payload.revenueAccountId, ['income'], /sales|revenue|service\s+income/i, 'Sales Revenue Account');
+      const lines = [
+        { accountId: arAcc.id, debit: amountDec, credit: '0' },
+        { accountId: revenueAcc.id, debit: '0', credit: formatCentsToDecimal(subtotalCents) },
+      ];
+      if (taxCents > 0) {
+        const taxAcc = resolveAccountByIdOrFallback(ledgerId, payload.taxAccountId, ['liability'], /gst\s+collected|sales\s+tax|tax\s+payable/i, 'Sales Tax Payable Account');
+        lines.push({ accountId: taxAcc.id, debit: '0', credit: formatCentsToDecimal(taxCents) });
+      }
+      return lines;
+    }
+
+    if (eventType === 'AR_CREDIT_MEMO_POSTED') {
+      const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+      const taxCents = Number(payload.taxCents ?? 0);
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents < 0 ||
+          !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+          subtotalCents + taxCents !== amountCents) {
+        throw new LedgerError('AR credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS');
+      }
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      const returnsAcc = resolveAccountByIdOrFallback(ledgerId, payload.revenueAccountId, ['expense', 'income'], /sales\s+returns|returns\s+and\s+allowances|sales\s+allowance/i, 'Sales Returns and Allowances Account');
+      const lines = [
+        { accountId: returnsAcc.id, debit: formatCentsToDecimal(subtotalCents), credit: '0' },
+        { accountId: arAcc.id, debit: '0', credit: amountDec },
+      ];
+      if (taxCents > 0) {
+        const taxAcc = resolveAccountByIdOrFallback(ledgerId, payload.taxAccountId, ['liability'], /gst\s+collected|sales\s+tax|tax\s+payable/i, 'Sales Tax Payable Account');
+        lines.push({ accountId: taxAcc.id, debit: formatCentsToDecimal(taxCents), credit: '0' });
+      }
+      return lines;
+    }
+
+    if (eventType === 'AR_CASH_APPLIED') {
+      const cashAcc = resolveAccountByIdOrFallback(ledgerId, payload.cashAccountId, ['asset'], /cash|bank|checking|savings/i, 'Cash / Bank Account');
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      return [
+        { accountId: cashAcc.id, debit: amountDec, credit: '0' },
+        { accountId: arAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_BAD_DEBT_PROVISION') {
+      const expenseAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /bad\s+debt|doubtful\s+debt|impairment/i, 'Bad Debt Expense Account');
+      const allowanceAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /allowance\s+for\s+doubtful|bad\s+debt\s+allowance/i, 'Allowance for Doubtful Accounts');
+      return [
+        { accountId: expenseAcc.id, debit: amountDec, credit: '0' },
+        { accountId: allowanceAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_WRITE_OFF') {
+      const allowanceAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /allowance\s+for\s+doubtful|bad\s+debt\s+allowance/i, 'Allowance for Doubtful Accounts');
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      return [
+        { accountId: allowanceAcc.id, debit: amountDec, credit: '0' },
+        { accountId: arAcc.id, debit: '0', credit: amountDec },
       ];
     }
 
