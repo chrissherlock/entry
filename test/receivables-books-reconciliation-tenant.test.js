@@ -31,8 +31,13 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     const current = catalog.getSystemBySlug(system.slug);
     const module = current.modules.find((m) => m.moduleType === 'receivables');
     assert.ok(module && module.moduleGuid);
-    catalog.getSystemContext(system.slug).ledger.createAccount({ code: '1200', name: 'Accounts Receivable Control', type: 'asset', isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid }, 1);
-    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid });
+    const ledger = catalog.getSystemContext(system.slug).ledger;
+    const flatten = (accounts) => accounts.flatMap((account) => [account, ...flatten(account.children || [])]);
+    const existingCodes = new Set(flatten(ledger.listAccounts(1)).map((account) => account.code));
+    let controlCode = '9900';
+    while (existingCodes.has(controlCode)) controlCode = String(Number(controlCode) + 1);
+    ledger.createAccount({ code: controlCode, name: 'Accounts Receivable Control', type: 'asset', isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid }, 1);
+    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid, controlCode });
   }
   assert.notEqual(tenants[0].moduleGuid, tenants[1].moduleGuid);
   const app = createApp(catalog, { erpDataDir: dir });
@@ -60,7 +65,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=2026-12-10', { headers: { Cookie: cookie } });
       const report = await response.json();
       assert.equal(response.status, 200, JSON.stringify(report));
-      const ar = report.items.find((item) => item.accountCode === '1200');
+      const ar = report.items.find((item) => item.accountCode === tenant.controlCode);
       assert.ok(ar);
       assert.equal(ar.ownerModuleKey, 'entry.books.ar');
       assert.equal(ar.subledgerModuleKey, 'entry.books.ar');
