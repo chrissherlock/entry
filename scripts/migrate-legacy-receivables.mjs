@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
 import { openReceivablesDatabase } from '../apps/receivables/db.js';
 import { migrateLegacyReceivables } from '../apps/receivables/migrate-legacy.js';
 
@@ -18,8 +19,16 @@ if (!args['source-db'] || !args['target-db'] || !args['ledger-id']) {
   process.stderr.write('Usage: node scripts/migrate-legacy-receivables.mjs --source-db <books.db> --target-db <receivables.db> --ledger-id <id> [--dry-run|--confirm]\n');
   process.exitCode = 2;
 } else {
-  const sourceDb = new DatabaseSync(String(args['source-db']));
-  const targetDb = openReceivablesDatabase(String(args['target-db']));
+  const sourcePath = path.resolve(String(args['source-db']));
+  const targetPath = path.resolve(String(args['target-db']));
+  if (sourcePath === targetPath) {
+    process.stderr.write('Receivables migration failed: source and target database paths must be different.\\n');
+    process.exitCode = 1;
+  } else {
+  // Enforce the documented one-way boundary at the SQLite connection level:
+  // the legacy Books source cannot be modified by this migration process.
+  const sourceDb = new DatabaseSync(sourcePath, { readOnly: true });
+  const targetDb = openReceivablesDatabase(targetPath);
   try {
     const dryRun = !args.confirm || Boolean(args['dry-run']);
     const result = migrateLegacyReceivables({
@@ -38,5 +47,6 @@ if (!args['source-db'] || !args['target-db'] || !args['ledger-id']) {
   } finally {
     try { sourceDb.close(); } catch { /* already closed */ }
     try { targetDb.close(); } catch { /* already closed */ }
+  }
   }
 }
