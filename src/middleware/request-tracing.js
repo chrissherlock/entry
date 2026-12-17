@@ -19,7 +19,7 @@ function safeId(value, max = 128) {
 function safeDetails(details = {}) {
   const result = {};
   for (const [key, value] of Object.entries(details || {})) {
-    if (/(password|secret|token|cookie|authorization|credential|payload|body|email|phone|address|tax.?id|bank)/i.test(key)) {
+    if (/(password|secret|token|cookie|authorization|credential|payload|body|email|phone|address|tax.?id|bank|amount|balance|currency|exchange.?rate|unit.?price|gross|net.?amount|debit|credit|iban|swift|routing|account.?number|card.?number)/i.test(key)) {
       continue;
     }
     if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
