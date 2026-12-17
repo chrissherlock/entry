@@ -755,7 +755,46 @@ export function createLedgerEventsService(db, ledger) {
       taxTreatment: payload?.taxTreatment || 'NONE',
     });
 
-    if (!matchedRule && (!matchedSupported || strictPostingRules)) {
+    const arControlSideByEvent = {
+      AR_INVOICE_POSTED: 'debitAccountId',
+      AR_CREDIT_MEMO_POSTED: 'creditAccountId',
+      AR_CASH_APPLIED: 'creditAccountId',
+      AR_WRITE_OFF: 'creditAccountId',
+    };
+    const arControlSide = arControlSideByEvent[rawType];
+    if (matchedRule && arControlSide) {
+      const configuredArAccountId = Number(matchedRule[arControlSide]);
+      const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
+        (account) => Number(account.id) === configuredArAccountId
+      );
+      if (
+        !arControlAccount ||
+        !arControlAccount.isActive ||
+        !arControlAccount.isControlAccount ||
+        arControlAccount.type !== 'asset' ||
+        arControlAccount.ownerModuleKey !== 'entry.books.ar'
+      ) {
+        const err = new LedgerError(
+          `Posting rule #${matchedRule.id} must use an active Entry.Books Receivables-owned asset control account on its ${arControlSide === 'debitAccountId' ? 'debit' : 'credit'} side.`,
+          422,
+          'AR_CONTROL_ACCOUNT_REQUIRED',
+          {
+            postingRuleId: matchedRule.id,
+            accountId: configuredArAccountId,
+            expectedOwnerModuleKey: 'entry.books.ar',
+            nonRetryable: true,
+          }
+        );
+        recordRejection(err);
+        throw err;
+      }
+    }
+
+    // AR events must never fall through to the legacy heuristic resolver:
+    // that resolver can otherwise choose the first asset account when no
+    // Receivables control account is configured.
+    const isReceivablesEvent = rawType.startsWith('AR_');
+    if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
       const err = new LedgerError(
         `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
         422,
