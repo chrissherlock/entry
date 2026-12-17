@@ -392,7 +392,35 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       headers: arEventHeaders,
       body: arEventBody,
     });
-    assert.equal(postedArEvent.status, 201, `AR posting failed: ${JSON.stringify(postedArEvent.data)}`);
+    assert.equal(
+      postedArEvent.status,
+      201,
+      `AR posting failed: ${JSON.stringify({
+        response: postedArEvent.data,
+        expectedRuleId: arRule.id,
+        expectedDebitAccountId: arControlAcc.id,
+        adminVisibleRules: arRuleReadback.data.rules.map((rule) => ({
+          id: rule.id,
+          moduleKey: rule.moduleKey,
+          eventType: rule.eventType,
+          roleScope: rule.roleScope,
+          taxTreatment: rule.taxTreatment,
+          debitAccountId: rule.debitAccountId,
+          priority: rule.priority,
+          isActive: rule.isActive,
+        })),
+        ownerVisibleRules: ownerArRuleReadback.data.rules.map((rule) => ({
+          id: rule.id,
+          moduleKey: rule.moduleKey,
+          eventType: rule.eventType,
+          roleScope: rule.roleScope,
+          taxTreatment: rule.taxTreatment,
+          debitAccountId: rule.debitAccountId,
+          priority: rule.priority,
+          isActive: rule.isActive,
+        })),
+      })}`
+    );
     assert.equal(postedArEvent.data.postingRuleId, arRule.id);
     const arJournals = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', {
       headers: ownerHeaders,
