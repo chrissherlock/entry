@@ -18,6 +18,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
   });
   app.use('/receivables', receivables);
   const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}/receivables`;
 
   try {
