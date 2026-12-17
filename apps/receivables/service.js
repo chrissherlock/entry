@@ -1,0 +1,384 @@
+/**
+ * Entry.Receivables O2C service.
+ *
+ * Operational state and its Books event are committed together. This service
+ * never writes to Books tables and never accepts caller-supplied journal lines.
+ */
+import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+
+export class ReceivablesError extends Error {
+  constructor(message, status = 400, code = 'RECEIVABLES_ERROR', details = null) {
+    super(message);
+    this.name = 'ReceivablesError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function normalizeCustomerName(raw) {
+  return String(raw || '')
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/\b(PTY|LTD|LIMITED|INC|LLC|CORP|CO)\b\.?/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function dateOnly(value, label) {
+  const raw = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    throw new ReceivablesError(`${label} must be an ISO date (YYYY-MM-DD).`, 400, 'INVALID_DATE');
+  }
+  const date = new Date(`${raw}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw) {
+    throw new ReceivablesError(`${label} is not a valid calendar date.`, 400, 'INVALID_DATE');
+  }
+  return raw;
+}
+
+function addDays(date, days) {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function nonNegativeCents(value, label) {
+  const cents = Number(value);
+  if (!Number.isSafeInteger(cents) || cents < 0) {
+    throw new ReceivablesError(`${label} must be a non-negative integer number of cents.`, 400, 'INVALID_AMOUNT');
+  }
+  return cents;
+}
+
+function positiveInteger(value, label, { min = 1, max = 3650 } = {}) {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    throw new ReceivablesError(`${label} must be an integer between ${min} and ${max}.`, 400, 'INVALID_VALUE');
+  }
+  return n;
+}
+
+export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
+  const quantity = BigInt(positiveInteger(quantityMilli, 'quantityMilli', { min: 1, max: 1000000000 }));
+  const unitPrice = BigInt(nonNegativeCents(unitPriceCents, 'unitPriceCents'));
+  const numerator = quantity * unitPrice;
+  const rounded = (numerator + 500n) / 1000n;
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new ReceivablesError('Invoice line total exceeds the supported safe integer range.', 400, 'AMOUNT_OVERFLOW');
+  }
+  return Number(rounded);
+}
+
+export function createReceivablesService(db) {
+  function getCustomer(ledgerId, customerId) {
+    return db.prepare(`
+      SELECT id, ledger_id AS ledgerId, customer_code AS customerCode,
+             legal_name AS legalName, normalized_name AS normalizedName,
+             parent_customer_id AS parentCustomerId, tax_id_ref AS taxIdRef,
+             billing_address_json AS billingAddressJson,
+             shipping_address_json AS shippingAddressJson,
+             payment_terms_days AS paymentTermsDays, discount_bps AS discountBps,
+             discount_days AS discountDays, credit_limit_cents AS creditLimitCents,
+             credit_score AS creditScore, risk_class AS riskClass,
+             credit_review_due_date AS creditReviewDueDate,
+             credit_hold_flag AS creditHoldFlag, hold_reason AS holdReason,
+             segment, status, created_at AS createdAt, updated_at AS updatedAt
+      FROM ar_customers WHERE ledger_id = ? AND id = ?
+    `).get(Number(ledgerId || 1), Number(customerId)) || null;
+  }
+
+  function listCustomers(ledgerId = 1, { status = null, search = '' } = {}) {
+    const clauses = ['ledger_id = ?'];
+    const params = [Number(ledgerId || 1)];
+    if (status) { clauses.push('status = ?'); params.push(String(status).toUpperCase()); }
+    if (search) {
+      clauses.push('(legal_name LIKE ? OR customer_code LIKE ?)');
+      params.push(`%${String(search).slice(0, 100)}%`, `%${String(search).slice(0, 100)}%`);
+    }
+    return db.prepare(`
+      SELECT id, ledger_id AS ledgerId, customer_code AS customerCode,
+             legal_name AS legalName, parent_customer_id AS parentCustomerId,
+             payment_terms_days AS paymentTermsDays, credit_limit_cents AS creditLimitCents,
+             risk_class AS riskClass, credit_review_due_date AS creditReviewDueDate,
+             credit_hold_flag AS creditHoldFlag, hold_reason AS holdReason,
+             segment, status
+      FROM ar_customers WHERE ${clauses.join(' AND ')}
+      ORDER BY legal_name COLLATE NOCASE, id
+    `).all(...params);
+  }
+
+  function createCustomer({
+    ledgerId = 1, customerCode, legalName, parentCustomerId = null,
+    externalPartyId = '', taxIdRef = '', billingAddress = {}, shippingAddress = {},
+    paymentTermsDays = 30, discountBps = 0, discountDays = 0,
+    creditLimitCents = 0, creditScore = null, riskClass = 'STANDARD',
+    creditReviewDueDate = null, segment = 'B',
+  } = {}) {
+    const code = String(customerCode || '').trim().toUpperCase().slice(0, 40);
+    const name = String(legalName || '').trim().slice(0, 200);
+    const normalized = normalizeCustomerName(name);
+    if (!code || !name || !normalized) {
+      throw new ReceivablesError('customerCode and legalName are required.', 400, 'CUSTOMER_REQUIRED_FIELDS');
+    }
+    const terms = positiveInteger(paymentTermsDays, 'paymentTermsDays', { min: 0, max: 3650 });
+    const discount = nonNegativeCents(discountBps, 'discountBps');
+    if (discount > 10000) throw new ReceivablesError('discountBps cannot exceed 10000.', 400, 'INVALID_DISCOUNT');
+    const dDays = positiveInteger(discountDays, 'discountDays', { min: 0, max: 3650 });
+    const limit = nonNegativeCents(creditLimitCents, 'creditLimitCents');
+    const score = creditScore === null || creditScore === '' ? null : positiveInteger(creditScore, 'creditScore', { min: 0, max: 1000 });
+    const risk = String(riskClass || 'STANDARD').toUpperCase();
+    if (!['LOW', 'STANDARD', 'ELEVATED', 'HIGH', 'UNRATED'].includes(risk)) {
+      throw new ReceivablesError('riskClass is invalid.', 400, 'INVALID_RISK_CLASS');
+    }
+    const cleanSegment = String(segment || 'B').toUpperCase();
+    if (!['A', 'B', 'C', 'D'].includes(cleanSegment)) throw new ReceivablesError('segment must be A, B, C or D.', 400, 'INVALID_SEGMENT');
+    const reviewDue = creditReviewDueDate ? dateOnly(creditReviewDueDate, 'creditReviewDueDate') : null;
+    const parentId = parentCustomerId === null || parentCustomerId === '' ? null : Number(parentCustomerId);
+    if (parentId !== null && !getCustomer(ledgerId, parentId)) {
+      throw new ReceivablesError('Parent customer does not exist in this ledger.', 404, 'PARENT_CUSTOMER_NOT_FOUND');
+    }
+    try {
+      const info = db.prepare(`
+        INSERT INTO ar_customers (
+          ledger_id, customer_code, legal_name, normalized_name, external_party_id,
+          parent_customer_id, tax_id_ref, billing_address_json, shipping_address_json,
+          payment_terms_days, discount_bps, discount_days, credit_limit_cents,
+          credit_score, risk_class, credit_review_due_date, segment
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        Number(ledgerId || 1), code, name, normalized, String(externalPartyId || '').slice(0, 120),
+        parentId, String(taxIdRef || '').slice(0, 120),
+        JSON.stringify(billingAddress || {}), JSON.stringify(shippingAddress || {}),
+        terms, discount, dDays, limit, score, risk, reviewDue, cleanSegment
+      );
+      return getCustomer(ledgerId, Number(info.lastInsertRowid));
+    } catch (err) {
+      if (/UNIQUE constraint failed/i.test(String(err?.message))) {
+        throw new ReceivablesError(`Customer code "${code}" already exists in this ledger.`, 409, 'DUPLICATE_CUSTOMER');
+      }
+      throw err;
+    }
+  }
+
+  function getCreditExposure(ledgerId, customerId) {
+    const customer = getCustomer(ledgerId, customerId);
+    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const rows = db.prepare(`
+      WITH RECURSIVE customer_group(id) AS (
+        SELECT id FROM ar_customers WHERE ledger_id = ? AND id = ?
+        UNION ALL
+        SELECT c.id FROM ar_customers c JOIN customer_group g ON c.parent_customer_id = g.id
+        WHERE c.ledger_id = ?
+      )
+      SELECT COALESCE(SUM(i.balance_cents), 0) AS exposureCents,
+             COUNT(*) AS openInvoiceCount
+      FROM ar_invoices i JOIN customer_group g ON g.id = i.customer_id
+      WHERE i.ledger_id = ? AND i.status IN ('OPEN', 'PARTIAL', 'PENDING_POSTING')
+        AND i.is_disputed = 0
+    `).get(Number(ledgerId || 1), Number(customerId), Number(ledgerId || 1), Number(ledgerId || 1));
+    return {
+      customerId: customer.id,
+      creditLimitCents: customer.creditLimitCents,
+      exposureCents: Number(rows.exposureCents || 0),
+      availableCreditCents: Math.max(0, customer.creditLimitCents - Number(rows.exposureCents || 0)),
+      openInvoiceCount: Number(rows.openInvoiceCount || 0),
+      creditHold: Boolean(customer.creditHoldFlag) || customer.status === 'ON_HOLD' || customer.status === 'BLOCKED',
+      reviewOverdue: Boolean(customer.creditReviewDueDate && customer.creditReviewDueDate < utcNowIso().slice(0, 10)),
+    };
+  }
+
+  function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '') {
+    if (typeof held !== 'boolean') throw new ReceivablesError('held must be a boolean.', 400, 'INVALID_HOLD_STATE');
+    const customer = getCustomer(ledgerId, customerId);
+    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    db.prepare(`
+      UPDATE ar_customers SET credit_hold_flag = ?, hold_reason = ?,
+        status = CASE WHEN ? = 1 THEN 'ON_HOLD' WHEN status = 'ON_HOLD' THEN 'ACTIVE' ELSE status END,
+        updated_at = ? WHERE ledger_id = ? AND id = ?
+    `).run(held ? 1 : 0, String(reason || '').trim().slice(0, 500), held ? 1 : 0, utcNowIso(), Number(ledgerId || 1), Number(customerId));
+    return { customer: getCustomer(ledgerId, customerId), changedBy: String(actor || '') };
+  }
+
+  function listInvoices(ledgerId = 1, { customerId = null, status = null, limit = 100 } = {}) {
+    const clauses = ['i.ledger_id = ?'];
+    const params = [Number(ledgerId || 1)];
+    if (customerId !== null && customerId !== undefined && customerId !== '') {
+      clauses.push('i.customer_id = ?'); params.push(Number(customerId));
+    }
+    if (status) { clauses.push('i.status = ?'); params.push(String(status).toUpperCase()); }
+    params.push(Math.min(200, Math.max(1, Number(limit || 100))));
+    return db.prepare(`
+      SELECT i.id, i.ledger_id AS ledgerId, i.customer_id AS customerId,
+             c.legal_name AS customerName, i.invoice_number AS invoiceNumber,
+             i.invoice_type AS invoiceType, i.issue_date AS issueDate, i.due_date AS dueDate,
+             i.discount_due_date AS discountDueDate, i.subtotal_cents AS subtotalCents,
+             i.tax_cents AS taxCents, i.total_cents AS totalCents,
+             i.balance_cents AS balanceCents, i.currency, i.status,
+             i.posting_status AS postingStatus, i.po_number AS poNumber,
+             i.is_disputed AS isDisputed, i.journal_entry_id AS journalEntryId,
+             i.description, i.created_at AS createdAt
+      FROM ar_invoices i JOIN ar_customers c ON c.id = i.customer_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY i.issue_date DESC, i.id DESC LIMIT ?
+    `).all(...params);
+  }
+
+  function createInvoice({
+    ledgerId = 1, customerId, invoiceNumber, issueDate, dueDate = null,
+    discountDueDate = null, poNumber = '', description = '', lines = [],
+    taxCents = 0, currency = 'AUD', entityId = 'default', requestId = '',
+    actor = '',
+  } = {}) {
+    const customer = getCustomer(ledgerId, customerId);
+    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    if (customer.status === 'INACTIVE' || customer.status === 'BLOCKED') {
+      throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
+    }
+    const number = String(invoiceNumber || '').trim().toUpperCase().slice(0, 60);
+    if (!number) throw new ReceivablesError('invoiceNumber is required.', 400, 'INVOICE_NUMBER_REQUIRED');
+    const issue = issueDate ? dateOnly(issueDate, 'issueDate') : utcNowIso().slice(0, 10);
+    const due = dueDate ? dateOnly(dueDate, 'dueDate') : addDays(issue, customer.paymentTermsDays);
+    const discountDue = discountDueDate ? dateOnly(discountDueDate, 'discountDueDate') : (customer.discountDays > 0 ? addDays(issue, customer.discountDays) : null);
+    if (due < issue) throw new ReceivablesError('dueDate cannot be earlier than issueDate.', 400, 'INVALID_DUE_DATE');
+    if (!Array.isArray(lines) || lines.length === 0 || lines.length > 500) {
+      throw new ReceivablesError('Invoice must contain between 1 and 500 lines.', 400, 'INVOICE_LINES_REQUIRED');
+    }
+    const cleanLines = lines.map((line, index) => {
+      const descriptionText = String(line?.description || '').trim().slice(0, 500);
+      if (!descriptionText) throw new ReceivablesError(`Line ${index + 1} requires a description.`, 400, 'INVOICE_LINE_DESCRIPTION_REQUIRED');
+      const quantityMilli = positiveInteger(line.quantityMilli ?? 1000, `lines[${index}].quantityMilli`, { min: 1, max: 1000000000 });
+      const unitPriceCents = nonNegativeCents(line.unitPriceCents, `lines[${index}].unitPriceCents`);
+      const lineTotalCents = calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents);
+      return {
+        lineNumber: index + 1,
+        sku: String(line.sku || '').trim().slice(0, 80),
+        description: descriptionText,
+        quantityMilli,
+        unitPriceCents,
+        lineTotalCents,
+        taxCode: String(line.taxCode || '').trim().slice(0, 40),
+        revenueAccountCode: String(line.revenueAccountCode || '').trim().slice(0, 40),
+      };
+    });
+    const subtotal = cleanLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+    if (!Number.isSafeInteger(subtotal)) throw new ReceivablesError('Invoice subtotal exceeds supported range.', 400, 'AMOUNT_OVERFLOW');
+    const tax = nonNegativeCents(taxCents, 'taxCents');
+    const total = subtotal + tax;
+    if (!Number.isSafeInteger(total) || total <= 0) throw new ReceivablesError('Invoice total must be greater than zero and within the supported range.', 400, 'INVALID_INVOICE_TOTAL');
+    const cleanCurrency = String(currency || 'AUD').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(cleanCurrency)) throw new ReceivablesError('currency must be a three-letter ISO code.', 400, 'INVALID_CURRENCY');
+    const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
+    const idemKey = `ar-invoice:${Number(ledgerId || 1)}:${number}:posted:v1`;
+
+    try {
+      return withTransaction(db, () => {
+        const info = db.prepare(`
+          INSERT INTO ar_invoices (
+            ledger_id, customer_id, invoice_number, issue_date, due_date, discount_due_date,
+            subtotal_cents, tax_cents, total_cents, balance_cents, currency, po_number,
+            description, created_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          Number(ledgerId || 1), Number(customerId), number, issue, due, discountDue,
+          subtotal, tax, total, total, cleanCurrency, String(poNumber || '').trim().slice(0, 100),
+          String(description || '').trim().slice(0, 500), String(actor || '').slice(0, 120)
+        );
+        const invoiceId = Number(info.lastInsertRowid);
+        const insertLine = db.prepare(`
+          INSERT INTO ar_invoice_lines (
+            invoice_id, line_number, sku, description, quantity_milli,
+            unit_price_cents, line_total_cents, tax_code, revenue_account_code
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const line of cleanLines) {
+          insertLine.run(invoiceId, line.lineNumber, line.sku, line.description, line.quantityMilli,
+            line.unitPriceCents, line.lineTotalCents, line.taxCode, line.revenueAccountCode);
+        }
+        const payload = {
+          amountCents: total,
+          subtotalCents: subtotal,
+          taxCents: tax,
+          invoiceId,
+          invoiceNumber: number,
+          customerId: Number(customerId),
+          currency: cleanCurrency,
+        };
+        db.prepare(`
+          INSERT INTO ar_events_outbox (
+            idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+            effective_date, external_ref, description, payload_json
+          ) VALUES (?, ?, 'AR_INVOICE_POSTED', ?, ?, ?, ?, ?, ?, ?)
+        `).run(idemKey, String(requestId || '').slice(0, 120), invoiceId, cleanEntity,
+          Number(ledgerId || 1), issue, number, `AR invoice ${number}`, JSON.stringify(payload));
+        return { invoice: listInvoices(ledgerId, { customerId }).find((row) => row.id === invoiceId), outboxStatus: 'pending' };
+      });
+    } catch (err) {
+      if (/UNIQUE constraint failed/i.test(String(err?.message))) {
+        throw new ReceivablesError(`Invoice number "${number}" already exists in this ledger.`, 409, 'DUPLICATE_INVOICE');
+      }
+      throw err;
+    }
+  }
+
+  function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), ledgerId = 1, moduleGuid = null } = {}) {
+    const asOf = dateOnly(asOfDate, 'asOfDate');
+    const row = db.prepare(`
+      SELECT COALESCE(SUM(balance_cents), 0) AS balanceCents, COUNT(*) AS invoiceCount
+      FROM ar_invoices
+      WHERE ledger_id = ? AND posting_status = 'POSTED'
+        AND status IN ('OPEN', 'PARTIAL') AND issue_date <= ?
+    `).get(Number(ledgerId || 1), asOf);
+    return {
+      asOfDate: asOf,
+      moduleKey: 'entry.books.ar',
+      moduleGuid: moduleGuid || null,
+      controlAccounts: [{ accountCode: '1200', balanceCents: Number(row.balanceCents || 0), recordCount: Number(row.invoiceCount || 0) }],
+      balanceCents: Number(row.balanceCents || 0),
+      recordCount: Number(row.invoiceCount || 0),
+    };
+  }
+
+  async function dispatchReceivablesOutbox({
+    erpBooksBaseUrl, authHeaders = {}, moduleGuid = null,
+    fetchImpl = globalThis.fetch, limit = 25,
+  } = {}) {
+    return dispatchSharedOutbox(db, {
+      tableName: 'ar_events_outbox',
+      sourceSystem: 'entry.books.ar',
+      requestPrefix: 'req_ar',
+      erpBooksBaseUrl,
+      authHeaders,
+      moduleGuid,
+      fetchImpl,
+      limit,
+      onPosted: (_evt, payload, body) => {
+        if (payload?.invoiceId) {
+          db.prepare(`
+            UPDATE ar_invoices SET posting_status = 'POSTED', status = 'OPEN',
+              gl_event_id = ?, journal_entry_id = ?
+            WHERE id = ?
+          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), Number(payload.invoiceId));
+        }
+      },
+    });
+  }
+
+  function close() {
+    try { db.close(); } catch { /* already closed */ }
+  }
+
+  return {
+    createCustomer,
+    listCustomers,
+    getCustomer,
+    getCreditExposure,
+    setCreditHold,
+    createInvoice,
+    listInvoices,
+    getControlBalances,
+    dispatchReceivablesOutbox,
+    close,
+  };
+}
