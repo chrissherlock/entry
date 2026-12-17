@@ -106,14 +106,16 @@ export function migrateLegacyReceivables({
       INSERT INTO ar_invoices (
         ledger_id, customer_id, invoice_number, invoice_type, issue_date, due_date,
         subtotal_cents, tax_cents, total_cents, balance_cents, status, posting_status,
-        po_number, description, journal_entry_id, created_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '', ?, ?, ?, ?)
+        po_number, description, legacy_source_id, legacy_ar_account_id,
+        legacy_returns_account_id, journal_entry_id, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
     `);
     const insertLine = targetDb.prepare(`
       INSERT INTO ar_invoice_lines (
         invoice_id, line_number, sku, description, quantity_milli,
-        unit_price_cents, line_total_cents, tax_code, revenue_account_code
-      ) VALUES (?, ?, '', ?, 1000, ?, ?, '', ?)
+        unit_price_cents, line_total_cents, tax_code, revenue_account_code,
+        legacy_account_id, legacy_department_id
+      ) VALUES (?, ?, '', ?, 1000, ?, ?, '', ?, ?, ?)
     `);
 
     for (const invoice of invoices) {
@@ -146,12 +148,12 @@ export function migrateLegacyReceivables({
         if (!Number.isSafeInteger(amount) || amount <= 0) continue;
         const account = sourceDb.prepare('SELECT code FROM accounts WHERE id = ?').get(Number(line.account_id));
         insertLine.run(newId, ++lineNumber, String(line.description || 'Legacy invoice line'),
-          amount, amount, String(account?.code || ''));
+          amount, amount, String(account?.code || ''), Number(line.account_id), line.department_id === null ? null : Number(line.department_id));
         lineSum += amount;
       }
       if (lineSum < total) {
         const remainder = total - lineSum;
-        insertLine.run(newId, ++lineNumber, 'Legacy invoice unitemized balance', remainder, remainder, '');
+        insertLine.run(newId, ++lineNumber, 'Legacy invoice unitemized balance', remainder, remainder, '', null, null);
         result.warnings.push(`Invoice ${number}: source line totals were below invoice total; added an unitemized migration line.`);
       } else if (lineSum > total) {
         result.warnings.push(`Invoice ${number}: source line totals exceed invoice total; source lines were preserved without adjustment.`);
@@ -166,6 +168,9 @@ export function migrateLegacyReceivables({
       const allocations = sourceDb.prepare('SELECT invoice_id, amount_cents FROM invoice_payment_allocations WHERE payment_id = ? ORDER BY id').all(Number(payment.id));
       const validAllocations = allocations.filter((row) => invoiceMap.has(Number(row.invoice_id)));
       const allocated = validAllocations.reduce((sum, row) => sum + Number(row.amount_cents), 0);
+      for (const skipped of allocations.filter((row) => !invoiceMap.has(Number(row.invoice_id)))) {
+        result.warnings.push(`Receipt ${payment.id}: skipped allocation to unmigrated invoice ${skipped.invoice_id}; amount remains unapplied cash.`);
+      }
       const total = Number(payment.total_cents);
       if (allocated > total) throw new Error(`Legacy receipt ${payment.id} has allocations greater than its total.`);
       const unapplied = total - allocated;
@@ -174,13 +179,15 @@ export function migrateLegacyReceivables({
       const info = targetDb.prepare(`
         INSERT INTO ar_receipts (
           ledger_id, customer_id, receipt_date, method, reference, total_cents,
-          unapplied_cents, status, posting_status, journal_entry_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          unapplied_cents, status, posting_status, journal_entry_id,
+          notes, legacy_source_id, legacy_deposit_account_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         targetLedger, customerId, payment.payment_date, mapPaymentMethod(payment.payment_method),
         String(payment.reference_number || ''), total, unapplied,
         unapplied === 0 ? 'APPLIED' : allocated > 0 ? 'PARTIAL' : 'UNAPPLIED',
-        postingStatus, payment.journal_entry_id || null
+        postingStatus, payment.journal_entry_id || null, String(payment.notes || ''),
+        Number(payment.id), Number(payment.deposit_account_id)
       );
       const newReceiptId = Number(info.lastInsertRowid);
       paymentMap.set(Number(payment.id), newReceiptId);
@@ -188,10 +195,10 @@ export function migrateLegacyReceivables({
         const invoiceId = invoiceMap.get(Number(allocation.invoice_id));
         targetDb.prepare(`
           INSERT INTO ar_receipt_applications (
-            receipt_id, invoice_id, applied_cents, posting_status, journal_entry_id, posted_at
-          ) VALUES (?, ?, ?, ?, ?, ?)
+            receipt_id, invoice_id, applied_cents, posting_status, journal_entry_id, posted_at, legacy_source_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
         `).run(newReceiptId, invoiceId, Number(allocation.amount_cents),
-          postingStatus, payment.journal_entry_id || null, payment.created_at || null);
+          postingStatus, payment.journal_entry_id || null, payment.created_at || null, Number(allocation.id));
       }
       result.migratedReceipts += 1;
     }
@@ -205,12 +212,13 @@ export function migrateLegacyReceivables({
       const info = insertInvoice.run(
         targetLedger, customerId, number, 'CREDIT_MEMO', memo.memo_date, memo.memo_date,
         amount, amount, 0, 'PAID', memo.journal_entry_id ? 'POSTED' : 'FAILED',
-        String(memo.reason || ''), memo.journal_entry_id || null,
+        String(memo.reason || ''), Number(memo.id), Number(memo.ar_account_id),
+        Number(memo.returns_account_id), memo.journal_entry_id || null,
         String(memo.created_by_username || ''), memo.created_at || new Date().toISOString()
       );
       const memoId = Number(info.lastInsertRowid);
       targetDb.prepare('UPDATE ar_invoices SET related_invoice_id = ? WHERE id = ?').run(relatedInvoiceId, memoId);
-      insertLine.run(memoId, 1, String(memo.reason || 'Legacy credit memo'), amount, amount, '');
+      insertLine.run(memoId, 1, String(memo.reason || 'Legacy credit memo'), amount, amount, '', Number(memo.returns_account_id), null);
       result.migratedCreditMemos += 1;
     }
 
