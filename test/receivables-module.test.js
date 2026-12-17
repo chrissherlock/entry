@@ -213,3 +213,94 @@ test('Receivables ages by due date and applies only exact-remittance receipts af
     service.close();
   }
 });
+
+test('Receivables dispute resolution requires posted financial correction and payment plans enforce four-eyes approval', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let eventId = 500;
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'DSP-1', legalName: 'Dispute Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'DSP-INV-1', issueDate: '2026-12-01',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 50000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const dispute = service.createDispute({
+      customerId: customer.id, invoiceId: invoice.invoice.id,
+      disputeType: 'DISPUTE', reasonCode: 'PRICE_ERROR', amountCents: 5000,
+    });
+    assert.equal(dispute.status, 'OPEN');
+    assert.throws(
+      () => service.resolveDispute(1, dispute.id, { resolutionType: 'CREDIT_MEMO', creditMemoId: 999 }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_NOT_POSTED'
+    );
+    const memo = service.createCreditMemo({
+      invoiceId: invoice.invoice.id, creditMemoNumber: 'DSP-CM-1',
+      reason: 'Agreed price correction', subtotalCents: 5000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const resolved = service.resolveDispute(1, dispute.id, {
+      resolutionType: 'CREDIT_MEMO', creditMemoId: memo.creditMemo.id,
+    });
+    assert.equal(resolved.status, 'RESOLVED');
+    assert.equal(resolved.resolutionType, 'CREDIT_MEMO');
+
+    const plan = service.createPaymentPlan({
+      customerId: customer.id, totalCents: 30000, preparedBy: 'collections.one',
+      installments: [
+        { dueDate: '2027-01-01', amountCents: 10000 },
+        { dueDate: '2027-02-01', amountCents: 10000 },
+        { dueDate: '2027-03-01', amountCents: 10000 },
+      ],
+    });
+    assert.throws(
+      () => service.approvePaymentPlan(1, plan.id, 'collections.one'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+    );
+    assert.equal(service.approvePaymentPlan(1, plan.id, 'controller.one').status, 'ACTIVE');
+  } finally {
+    service.close();
+  }
+});
+
+test('Receivables write-offs and bad-debt provisions update only after Books acknowledges their events', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let eventId = 900;
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'WO-1', legalName: 'Write Off Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'WO-INV-1', issueDate: '2026-12-01',
+      lines: [{ description: 'Unpaid services', quantityMilli: 1000, unitPriceCents: 20000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const writeOff = service.createWriteOff({
+      invoiceId: invoice.invoice.id, amountCents: 20000, reason: 'Approved irrecoverable debt',
+    });
+    assert.equal(writeOff.status, 'PENDING_POSTING');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === invoice.invoice.id);
+    assert.equal(settled.balanceCents, 0);
+    assert.equal(settled.status, 'PAID');
+    assert.equal(db.prepare('SELECT status FROM ar_write_offs WHERE id = ?').get(writeOff.id).status, 'POSTED');
+
+    const provision = service.createBadDebtProvision({
+      period: '2026-12', riskClass: 'HIGH', reserveCents: 15000,
+    });
+    assert.equal(provision.posted_at, null);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const posted = db.prepare('SELECT gl_event_id, journal_entry_id FROM ar_bad_debt_provisions WHERE id = ?').get(provision.id);
+    assert.ok(posted.gl_event_id);
+    assert.ok(posted.journal_entry_id);
+  } finally {
+    service.close();
+  }
+});
