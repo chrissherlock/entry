@@ -107,7 +107,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     const supplied = String(req.headers['x-trace-id'] || '').trim();
     const traceparent = String(req.headers.traceparent || '');
     const upstreamTraceId = TRACE_ID_RE.test(supplied) ? supplied.toLowerCase()
-      : /^\s*\\d{2}-([a-f0-9]{32})-[a-f0-9]{16}-[0-9a-f]{2}\s*$/i.exec(traceparent)?.[1]?.toLowerCase() || null;
+      : /^\s*\d{2}-([a-f0-9]{32})-[a-f0-9]{16}-[0-9a-f]{2}\s*$/i.exec(traceparent)?.[1]?.toLowerCase() || null;
     // Trace IDs are server-owned correlation identifiers, not caller-controlled
     // storage keys. Keep any upstream identifier as a link to prevent callers
     // from merging otherwise unrelated (or cross-tenant) local traces.
