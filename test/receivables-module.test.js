@@ -116,7 +116,13 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     const creditMemo = service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'HIST-CM-1',
       memoDate: '2026-11-01', reason: 'Service adjustment', subtotalCents: 2000,
+      actor: 'billing.preparer',
     });
+    assert.equal(creditMemo.approvalStatus, 'PENDING_APPROVAL');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 0);
+    assert.throws(() => service.approveCreditMemo(1, creditMemo.creditMemo.id, 'billing.preparer'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
+    service.approveCreditMemo(1, creditMemo.creditMemo.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.equal(creditMemo.creditMemo.postingStatus, 'PENDING');
     assert.equal(service.getControlBalances({ asOfDate: '2026-10-31', controlAccountCode: '1200' }).balanceCents, 10000);
@@ -201,10 +207,18 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     const memo = service.createCreditMemo({
       invoiceId: created.invoice.id, creditMemoNumber: 'CM-1',
       memoDate: '2026-12-10', reason: 'Price adjustment',
-      subtotalCents: 1000, taxCents: 0,
+      subtotalCents: 1000, taxCents: 0, actor: 'billing.preparer',
     });
     assert.equal(memo.creditMemo.invoiceType, 'CREDIT_MEMO');
     assert.equal(memo.creditMemo.postingStatus, 'PENDING');
+    assert.equal(memo.creditMemo.approvalStatus, 'PENDING_APPROVAL');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 0);
+    assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'billing.preparer'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
+    service.approveCreditMemo(1, memo.creditMemo.id, 'finance.approver');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 1);
+    assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'second.approver'),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_NOT_PENDING');
 
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const invoices = service.listInvoices(1, { customerId: customer.id });
@@ -292,8 +306,9 @@ test('Receivables dispute resolution requires posted financial correction and pa
     );
     const memo = service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'DSP-CM-1',
-      reason: 'Agreed price correction', subtotalCents: 5000,
+      reason: 'Agreed price correction', subtotalCents: 5000, actor: 'billing.preparer',
     });
+    service.approveCreditMemo(1, memo.creditMemo.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const resolved = service.resolveDispute(1, dispute.id, {
       resolutionType: 'CREDIT_MEMO', creditMemoId: memo.creditMemo.id,
@@ -335,9 +350,18 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const writeOff = service.createWriteOff({
-      invoiceId: invoice.invoice.id, amountCents: 20000, reason: 'Approved irrecoverable debt',
+      invoiceId: invoice.invoice.id, amountCents: 20000, reason: 'Irrecoverable debt',
+      actor: 'billing.preparer',
     });
     assert.equal(writeOff.status, 'PENDING_POSTING');
+    assert.equal(writeOff.approval_status, 'PENDING_APPROVAL');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_WRITE_OFF'").get().n, 0);
+    assert.throws(() => service.approveWriteOff(1, writeOff.id, 'billing.preparer'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
+    service.approveWriteOff(1, writeOff.id, 'finance.approver');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_WRITE_OFF'").get().n, 1);
+    assert.throws(() => service.approveWriteOff(1, writeOff.id, 'second.approver'),
+      (err) => err instanceof ReceivablesError && err.code === 'WRITE_OFF_NOT_PENDING');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === invoice.invoice.id);
     assert.equal(settled.balanceCents, 0);
