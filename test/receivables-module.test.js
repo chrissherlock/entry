@@ -215,6 +215,10 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 0);
     assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'billing.preparer'),
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
+    const approvedMemo = service.approveCreditMemo(1, memo.creditMemo.id, 'finance.approver');
+    assert.equal(approvedMemo.approval_status, 'APPROVED');
+    assert.equal(approvedMemo.approved_by, 'finance.approver');
+    assert.ok(approvedMemo.approved_at);
     service.approveCreditMemo(1, memo.creditMemo.id, 'finance.approver');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 1);
     assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'second.approver'),
@@ -358,6 +362,10 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_WRITE_OFF'").get().n, 0);
     assert.throws(() => service.approveWriteOff(1, writeOff.id, 'billing.preparer'),
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
+    const approvedWriteOff = service.approveWriteOff(1, writeOff.id, 'finance.approver');
+    assert.equal(approvedWriteOff.approval_status, 'APPROVED');
+    assert.equal(approvedWriteOff.approved_by, 'finance.approver');
+    assert.ok(approvedWriteOff.approved_at);
     service.approveWriteOff(1, writeOff.id, 'finance.approver');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_WRITE_OFF'").get().n, 1);
     assert.throws(() => service.approveWriteOff(1, writeOff.id, 'second.approver'),
