@@ -20,6 +20,7 @@ export function createReceivablesApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  getLedgerId = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -45,6 +46,10 @@ export function createReceivablesApp({
 
   function getContext(req) {
     return getContextForSlug(resolveSystemSlug?.(req) || 'default');
+  }
+
+  function ledgerIdFor(req) {
+    return typeof getLedgerId === 'function' ? getLedgerId(req) : 1;
   }
 
   function handleError(res, req, err) {
@@ -106,7 +111,7 @@ export function createReceivablesApp({
   router.get('/api/v1/customers', (req, res) => {
     try {
       const { service } = getContext(req);
-      res.json({ customers: service.listCustomers(req.query.ledgerId || 1, {
+      res.json({ customers: service.listCustomers(ledgerIdFor(req), {
         status: req.query.status || null, search: req.query.search || '',
       }) });
     } catch (err) { handleError(res, req, err); }
@@ -117,7 +122,7 @@ export function createReceivablesApp({
       const { service } = getContext(req);
       const customer = service.createCustomer({
         ...(req.body || {}),
-        ledgerId: req.body?.ledgerId || 1,
+        ledgerId: ledgerIdFor(req),
       });
       res.status(201).json({ customer, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
