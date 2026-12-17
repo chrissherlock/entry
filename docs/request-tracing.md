@@ -32,9 +32,9 @@ The existing `GET /api/v1/erp/diagnostics` response also includes recent trace s
 
 ## Retention and storage
 
-In multi-database catalog mode, trace records are persisted in a dedicated `traces.db` SQLite database in the catalog data directory. This database is separate from both `catalog.db` and every tenant's Books and module databases. It uses WAL mode and a short 250 ms busy timeout, allowing application workers that share the data directory to search the same trace archive while failing quickly under write contention.
+In multi-database catalog mode, trace records are persisted in a dedicated `traces.db` SQLite database in the catalog data directory. This database is separate from both `catalog.db` and every tenant's Books and module databases. It uses WAL mode and a short 250 ms busy timeout. Durable event writes run in a dedicated worker thread with its own SQLite connection; the HTTP request path only enqueues a bounded in-memory message and never waits for SQLite locks or commits. Application workers that share the data directory can search the same trace archive.
 
-The diagnostic API reads from this shared store, so traces remain available after an application restart and are visible across workers. The bounded in-process cache remains as a fallback if the trace store is temporarily unavailable. Trace storage writes are best-effort and must never participate in or block accounting transactions.
+The diagnostic API reads from this shared store, so traces remain available after an application restart and are visible across workers. The bounded in-process cache remains as a fallback if the trace store is temporarily unavailable. Trace storage writes are best-effort and must never participate in or block accounting transactions. The worker queue is bounded; when it is full, new diagnostic events are dropped rather than applying backpressure to application requests. The default queue capacity is 5000 events and can be changed with `ENTRY_TRACE_MAX_QUEUED_EVENTS`. The in-process trace cache makes newly recorded traces immediately visible to diagnostics while their durable writes are pending. Successful graceful shutdown drains the queue before closing the worker and trace database; a forced process termination can still lose queued diagnostic events.
 
 Configure retention with:
 
@@ -42,6 +42,7 @@ Configure retention with:
 - `ENTRY_TRACE_MAX_EVENTS` (maximum persisted and in-memory events per trace; default 250)
 - `ENTRY_TRACE_STORE_MAX_TRACES` (maximum persisted traces; default 10000)
 - `ENTRY_TRACE_RETENTION_DAYS` (age-based expiry; default 30 days)
+- `ENTRY_TRACE_MAX_QUEUED_EVENTS` (maximum queued plus in-flight durable writes; default 5000)
 
 Expired traces and traces beyond the persisted count limit are pruned periodically and at store startup. Deleting a trace also deletes its associated event rows. The persisted trace store is initialized with the multi-database catalog and closed through the catalog's normal shutdown lifecycle. Single-database deployments can supply a trace store through the `createApp` `traceStore` option; otherwise they retain the bounded in-process fallback.
 
