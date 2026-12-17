@@ -118,3 +118,51 @@ test('Receivables group credit exposure includes child accounts and credit holds
     service.close();
   }
 });
+
+test('Receivables credit memos require a posted invoice and reduce the open subledger only after Books acknowledgement', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ eventId: 17, journalEntryId: 901 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'CM-1', legalName: 'Credit Memo Customer' });
+    const created = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'INV-CM-1', issueDate: '2026-12-01',
+      lines: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }],
+    });
+    assert.throws(
+      () => service.createCreditMemo({
+        invoiceId: created.invoice.id, creditMemoNumber: 'CM-1',
+        reason: 'Price adjustment', subtotalCents: 1000,
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'ORIGINAL_INVOICE_NOT_POSTED'
+    );
+
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const postedInvoice = service.listInvoices(1, { customerId: customer.id })[0];
+    assert.equal(postedInvoice.postingStatus, 'POSTED');
+    assert.equal(postedInvoice.status, 'OPEN');
+
+    const memo = service.createCreditMemo({
+      invoiceId: created.invoice.id, creditMemoNumber: 'CM-1',
+      memoDate: '2026-12-10', reason: 'Price adjustment',
+      subtotalCents: 1000, taxCents: 0,
+    });
+    assert.equal(memo.creditMemo.invoiceType, 'CREDIT_MEMO');
+    assert.equal(memo.creditMemo.postingStatus, 'PENDING');
+
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const invoices = service.listInvoices(1, { customerId: customer.id });
+    const original = invoices.find((row) => row.id === created.invoice.id);
+    const creditMemo = invoices.find((row) => row.id === memo.creditMemo.id);
+    assert.equal(original.balanceCents, 9000);
+    assert.equal(original.status, 'PARTIAL');
+    assert.equal(creditMemo.status, 'PAID');
+    assert.equal(creditMemo.balanceCents, 0);
+  } finally {
+    service.close();
+  }
+});
