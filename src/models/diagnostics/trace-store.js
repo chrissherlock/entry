@@ -109,6 +109,7 @@ export function createTraceStore({
   const queue = [];
   const flushWaiters = [];
   let inFlight = false;
+  let inFlightCount = 0;
   let nextMessageId = 1;
   let workerFailed = false;
   let closing = false;
@@ -120,20 +121,22 @@ export function createTraceStore({
   let worker = null;
 
   function settleFlushWaiters() {
-    if (queue.length || inFlight) return;
+    if (queue.length || inFlightCount) return;
     for (const resolve of flushWaiters.splice(0)) resolve();
   }
 
   function dispatchNext() {
     if (!asynchronousWriter || workerFailed || inFlight) return;
     if (queue.length) {
-      const entry = queue.shift();
+      const batch = queue.splice(0, 100);
       inFlight = true;
+      inFlightCount = batch.length;
       try {
-        worker.postMessage({ type: 'event', id: entry.id, event: entry.event });
+        worker.postMessage({ type: 'batch', id: batch[0].id, events: batch.map((entry) => entry.event) });
       } catch {
         inFlight = false;
-        failedEvents += 1;
+        failedEvents += batch.length;
+        inFlightCount = 0;
         workerFailed = true;
         queue.length = 0;
         settleFlushWaiters();
@@ -169,8 +172,9 @@ export function createTraceStore({
     worker.on('message', (message) => {
       if (message.type === 'written' || message.type === 'write-error') {
         inFlight = false;
-        if (message.type === 'written') acceptedEvents += 1;
-        else failedEvents += 1;
+        inFlightCount = 0;
+        if (message.type === 'written') acceptedEvents += Number(message.count) || 0;
+        else failedEvents += Number(message.count) || 0;
         dispatchNext();
       } else if (message.type === 'closed') {
         // The worker exits after closing its database connection.
@@ -179,7 +183,8 @@ export function createTraceStore({
     worker.on('error', () => {
       workerFailed = true;
       inFlight = false;
-      failedEvents += queue.length;
+      failedEvents += queue.length + inFlightCount;
+      inFlightCount = 0;
       queue.length = 0;
       settleFlushWaiters();
       if (closeResolve) {
@@ -191,9 +196,10 @@ export function createTraceStore({
     worker.on('exit', () => {
       if (!closing && !workerFailed) {
         workerFailed = true;
-        failedEvents += queue.length + (inFlight ? 1 : 0);
+        failedEvents += queue.length + inFlightCount;
         queue.length = 0;
         inFlight = false;
+        inFlightCount = 0;
       }
       settleFlushWaiters();
       if (closeResolve) {
@@ -207,7 +213,7 @@ export function createTraceStore({
   function recordEvent(event) {
     if (closed || !event?.traceId || !event?.event) return false;
     if (asynchronousWriter) {
-      if (workerFailed || closing || queue.length + (inFlight ? 1 : 0) >= queueLimit) {
+      if (workerFailed || closing || queue.length + inFlightCount >= queueLimit) {
         droppedEvents += 1;
         return false;
       }
@@ -371,7 +377,7 @@ export function createTraceStore({
     recordEvent, search, getTrace, prune, flush, close,
     get stats() {
       return {
-        queuedEvents: queue.length + (inFlight ? 1 : 0),
+        queuedEvents: queue.length + inFlightCount,
         acceptedEvents,
         droppedEvents,
         failedEvents,
