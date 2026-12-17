@@ -212,6 +212,8 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     assert.equal(memo.creditMemo.invoiceType, 'CREDIT_MEMO');
     assert.equal(memo.creditMemo.postingStatus, 'PENDING');
     assert.equal(memo.creditMemo.approvalStatus, 'PENDING_APPROVAL');
+    assert.equal(service.listPendingApprovals(1).creditMemos.length, 1);
+    assert.equal(service.listPendingApprovals(1).writeOffs.length, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 0);
     assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'billing.preparer'),
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
@@ -359,6 +361,7 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
     });
     assert.equal(writeOff.status, 'PENDING_POSTING');
     assert.equal(writeOff.approval_status, 'PENDING_APPROVAL');
+    assert.equal(service.listPendingApprovals(1).writeOffs.length, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_WRITE_OFF'").get().n, 0);
     assert.throws(() => service.approveWriteOff(1, writeOff.id, 'billing.preparer'),
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
