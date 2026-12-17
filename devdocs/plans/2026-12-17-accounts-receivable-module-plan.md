@@ -10,6 +10,8 @@ Entry.Books currently contains an in-core operational receivables slice (`src/mo
 
 Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, module key `entry.receivables`)—that owns the full **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
 
+**Canonical identity note:** The existing module registry already reserves `entry.books.ar` as the immutable canonical ID and maps `entry.receivables` / `Entry.Receivables` to it. The satellite is therefore mounted at `/receivables` and uses `entry.books.ar` for trusted producer identity, while `entry.receivables` remains a supported alias. This avoids creating a second identity for the same control-account owner.
+
 This plan synthesizes operational and accounting best practices from:
 
 * **Steven M. Bragg**, *Accounting Best Practices (7th Ed.)* (Billing, Cash Management, Collections, Credit) and *The Interpretation of Financial Statements* (Receivables & Allowance Accounting)
