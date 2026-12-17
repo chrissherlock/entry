@@ -92,3 +92,23 @@ test('incoming trace identifiers are validated and invalid values are replaced',
   tracing.middleware(req, res, () => {});
   assert.match(res['X-Trace-Id'], /^[a-f0-9]{32}$/);
 });
+
+test('W3C traceparent is retained as upstream correlation without reusing its trace ID', () => {
+  const tracing = createRequestTracing();
+  const upstream = 'b'.repeat(32);
+  const req = {
+    requestId: 'req-w3c',
+    headers: { traceparent: `00-${upstream}-0123456789abcdef-01` },
+    method: 'GET',
+    path: '/',
+  };
+  const res = new EventEmitter();
+  res.headers = {};
+  res.setHeader = (key, value) => { res.headers[key] = value; };
+  tracing.middleware(req, res, () => {});
+  const localTraceId = res.headers['X-Trace-Id'];
+  assert.match(localTraceId, /^[a-f0-9]{32}$/);
+  assert.notEqual(localTraceId, upstream);
+  const trace = tracing.getTrace(localTraceId);
+  assert.ok(trace.events.some((event) => event.event === 'http.request.started' && event.upstreamTraceId === upstream));
+});
