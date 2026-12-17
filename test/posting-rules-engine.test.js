@@ -273,6 +273,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     });
     assert.equal(arControlRes.status, 200);
     const arControlAcc = arControlRes.data.account;
+    assert.equal(arControlAcc.isActive, true, `AR account must be active: ${JSON.stringify(arControlAcc)}`);
+    assert.equal(arControlAcc.isControlAccount, true, `AR account must be a control account: ${JSON.stringify(arControlAcc)}`);
+    assert.equal(arControlAcc.type, 'asset', `AR account must be an asset: ${JSON.stringify(arControlAcc)}`);
+    assert.equal(arControlAcc.ownerModuleKey, 'entry.books.ar', `AR account owner must be Entry.Receivables: ${JSON.stringify(arControlAcc)}`);
 
     const badArRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
