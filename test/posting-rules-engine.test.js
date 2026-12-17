@@ -443,6 +443,121 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(arJournal.lines.find((line) => line.accountId === arControlAcc.id).debitCents, 10000);
     assert.equal(arJournal.lines.find((line) => line.accountId === arRevenueAcc.id).creditCents, 10000);
 
+    // Exercise every Receivables event emitted by the satellite through the
+    // authoritative Books ledger-event endpoint. Receipt receipt and
+    // application are separate accounting legs: receipt posts cash against
+    // unapplied receipts; application clears unapplied receipts against AR.
+    const unappliedReceiptsRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '2145', name: 'Unapplied Customer Receipts', type: 'liability' },
+    });
+    assert.equal(unappliedReceiptsRes.status, 201);
+    const unappliedReceiptsAcc = unappliedReceiptsRes.data.account;
+
+    const badDebtExpenseRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '5850', name: 'Bad Debt Expense', type: 'expense' },
+    });
+    assert.equal(badDebtExpenseRes.status, 201);
+    const badDebtExpenseAcc = badDebtExpenseRes.data.account;
+
+    const allowanceRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: adminHeaders,
+      body: {
+        code: '1295',
+        name: 'Allowance for Doubtful Accounts',
+        type: 'asset',
+        isContra: true,
+        isControlAccount: true,
+        ownerModuleKey: 'entry.books.ar',
+      },
+    });
+    assert.equal(allowanceRes.status, 201);
+    const allowanceAcc = allowanceRes.data.account;
+
+    const arEventCases = [
+      {
+        eventType: 'AR_CREDIT_MEMO_POSTED',
+        debitAccountId: arRevenueAcc.id,
+        creditAccountId: arControlAcc.id,
+        amountCents: 2101,
+      },
+      {
+        eventType: 'AR_CASH_RECEIVED',
+        debitAccountId: arCashAcc.id,
+        creditAccountId: unappliedReceiptsAcc.id,
+        amountCents: 3202,
+      },
+      {
+        eventType: 'AR_CASH_APPLIED',
+        debitAccountId: unappliedReceiptsAcc.id,
+        creditAccountId: arControlAcc.id,
+        amountCents: 1101,
+      },
+      {
+        eventType: 'AR_BAD_DEBT_PROVISION',
+        debitAccountId: badDebtExpenseAcc.id,
+        creditAccountId: allowanceAcc.id,
+        amountCents: 405,
+      },
+      {
+        eventType: 'AR_WRITE_OFF',
+        debitAccountId: badDebtExpenseAcc.id,
+        creditAccountId: arControlAcc.id,
+        amountCents: 303,
+      },
+    ];
+
+    for (const [index, item] of arEventCases.entries()) {
+      const rule = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+        headers: adminHeaders,
+        body: {
+          ledgerId: arControlCandidate.ledgerId,
+          moduleKey: 'entry.books.ar',
+          eventType: item.eventType,
+          debitAccountId: item.debitAccountId,
+          creditAccountId: item.creditAccountId,
+        },
+      });
+      assert.equal(rule.status, 201, `Could not configure ${item.eventType}: ${JSON.stringify(rule.data)}`);
+      const key = `ar-event-contract-${index + 1}`;
+      const headers = {
+        ...ownerHeaders,
+        'Idempotency-Key': key,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.books.ar',
+          idempotencyKey: key,
+        }),
+      };
+      const body = {
+        eventType: item.eventType,
+        sourceSystem: 'entry.books.ar',
+        ledgerId: arControlCandidate.ledgerId,
+        effectiveDate: '2026-12-09',
+        externalRef: `AR-CONTRACT-${index + 1}`,
+        payload: { amountCents: item.amountCents },
+      };
+      const posted = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
+      assert.equal(posted.status, 201, `${item.eventType} failed: ${JSON.stringify(posted.data)}`);
+      assert.ok(posted.data.journalEntryId > 0);
+
+      const journals = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', { headers: ownerHeaders });
+      assert.equal(journals.status, 200);
+      const journal = journals.data.journalEntries.find((entry) => entry.id === posted.data.journalEntryId);
+      assert.ok(journal, `Missing journal for ${item.eventType}`);
+      const debitTotal = journal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
+      const creditTotal = journal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
+      assert.equal(debitTotal, item.amountCents, `${item.eventType} debit total`);
+      assert.equal(creditTotal, item.amountCents, `${item.eventType} credit total`);
+      assert.equal(journal.lines.find((line) => line.accountId === item.debitAccountId)?.debitCents, item.amountCents);
+      assert.equal(journal.lines.find((line) => line.accountId === item.creditAccountId)?.creditCents, item.amountCents);
+
+      const replay = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
+      assert.equal(replay.status, 200, `${item.eventType} replay must be idempotent`);
+      assert.equal(replay.data.idempotentReplay, true);
+      assert.equal(replay.data.journalEntryId, posted.data.journalEntryId);
+    }
+
     // 6. TAX_INCLUSIVE 10% GST rule + dry-run preview ($1,100.00 -> $1,000.00 net + $100.00 GST)
     const taxRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: ownerHeaders,
