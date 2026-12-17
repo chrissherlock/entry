@@ -37,6 +37,9 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
   const enabledModules = ['leases', 'loans', 'stock', 'payroll', 'receivables'];
   const tenantA = catalog.createSystem({ name: 'Receivables Tenant A' }, 'catalog.admin');
   const tenantB = catalog.createSystem({ name: 'Receivables Tenant B' });
+  const normalizedCollision = catalog.createSystem({ name: 'Receivables Tenant A!' });
+  assert.notEqual(normalizedCollision.slug, tenantA.slug, 'distinct tenant names that normalize similarly must receive distinct slugs');
+  assert.match(normalizedCollision.slug, /^[a-z0-9-]+$/, 'tenant slug must be path-safe');
   catalog.setSystemModules(tenantA.id, enabledModules);
   catalog.setSystemModules(tenantB.id, enabledModules);
 
