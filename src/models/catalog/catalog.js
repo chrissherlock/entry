@@ -4021,8 +4021,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     void catalogDb;
   }
 
-  function closeAll() {
-    try { traceStore.close(); } catch { /* best-effort diagnostics cleanup */ }
+  async function closeAll() {
+    try { await traceStore?.close?.(); } catch { /* best-effort diagnostics cleanup */ }
     for (const slug of [...contextCache.keys()]) {
       closeSystemContext(slug);
     }
