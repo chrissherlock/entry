@@ -3520,6 +3520,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     'payroll',
     'treasury',
     'payables',
+    'receivables',
     'tax',
     'assets',
     'projects',
