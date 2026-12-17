@@ -9,7 +9,7 @@ import { createApp } from '../src/app.js';
 import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 
 async function login(base, owner, duty = 'operator') {
-  const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: owner.password, duty, systemSlug: owner.slug }) });
+  const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: duty === 'admin' ? owner.adminPassword : owner.password, duty, systemSlug: owner.slug }) });
   const body = await res.json();
   assert.equal(res.status, 200, JSON.stringify(body));
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -27,8 +27,8 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
   for (const [suffix, amountCents] of [['A', 12500], ['B', 38750]]) {
     const system = catalog.createSystem({ name: 'AR Reconciliation Tenant ' + suffix }, 'catalog.admin');
     catalog.setSystemModules(system.id, modules);
-    const owner = { username: 'ar.owner.' + suffix.toLowerCase(), password: 'Tenant' + suffix + '-Password123!', slug: system.slug };
-    catalog.getSystemContext(system.slug).auth.createUser({ username: owner.username, givenName: 'AR', familyName: 'Owner ' + suffix, password: owner.password, role: 'owner', allSystemsAccess: true, hasAdminDuty: true });
+    const owner = { username: 'ar.owner.' + suffix.toLowerCase(), password: 'Tenant' + suffix + '-Password123!', adminPassword: 'Tenant' + suffix + '-AdminPassword123!', slug: system.slug };
+    catalog.getSystemContext(system.slug).auth.createUser({ username: owner.username, givenName: 'AR', familyName: 'Owner ' + suffix, password: owner.password, role: 'owner', allSystemsAccess: true, hasAdminDuty: true, adminRole: 'admin', adminPassword: owner.adminPassword });
     const current = catalog.getSystemBySlug(system.slug);
     const module = current.modules.find((m) => m.moduleType === 'receivables');
     assert.ok(module && module.moduleGuid);
