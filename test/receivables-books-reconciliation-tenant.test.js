@@ -51,7 +51,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const customer = await cr.json();
       assert.equal(cr.status, 201, JSON.stringify(customer));
       const invoiceNumber = 'AR-RECON-' + tenant.suffix + '-001';
-      const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, { customerId: customer.id, invoiceNumber, issueDate: '2026-12-10', lines: [{ description: 'Tenant ' + tenant.suffix + ' receivables', quantityMilli: 1000, unitPriceCents: tenant.amountCents }] });
+      const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, { customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10', lines: [{ description: 'Tenant ' + tenant.suffix + ' receivables', quantityMilli: 1000, unitPriceCents: tenant.amountCents }] });
       const invoice = await ir.json();
       assert.equal(ir.status, 202, JSON.stringify(invoice));
       const db = openReceivablesDatabase(path.join(dir, 'apps', 'receivables', tenant.system.slug + '.db'));
