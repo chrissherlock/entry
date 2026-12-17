@@ -348,6 +348,27 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       'Repaired AR posting rule must debit the Receivables control account'
     );
     assert.equal(Number(repairedArRule.data.rule.ledgerId), Number(arControlCandidate.ledgerId));
+
+    // Verify the persisted rule through a fresh request before asking the event
+    // processor to resolve it. The PATCH response alone could reflect an
+    // in-memory/read-after-write value from a different tenant database.
+    const arRuleReadback = await reqJson(
+      srv.baseUrl,
+      'GET',
+      `/api/v1/posting-rules?moduleKey=entry.books.ar&eventType=AR_INVOICE_POSTED`,
+      { headers: adminHeaders }
+    );
+    assert.equal(arRuleReadback.status, 200);
+    const persistedArRule = arRuleReadback.data.rules.find(
+      (rule) => Number(rule.id) === Number(arRule.id)
+    );
+    assert.ok(persistedArRule, 'Updated AR posting rule must be visible to a fresh read');
+    assert.equal(
+      Number(persistedArRule.debitAccountId),
+      Number(arControlAcc.id),
+      `Updated AR posting rule must persist the control account; readback: ${JSON.stringify(persistedArRule)}`
+    );
+
     const postedArEvent = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: arEventHeaders,
       body: arEventBody,
