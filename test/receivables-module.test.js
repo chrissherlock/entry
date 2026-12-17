@@ -381,6 +381,56 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
   }
 });
 
+
+test('Receivables credit adjustment rejection is audited and never reaches the Books outbox', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ eventId: 71, journalEntryId: 971 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'SOD-REJECT', legalName: 'SoD Rejection Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'SOD-INV-1',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 15000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    const memo = service.createCreditMemo({
+      invoiceId: invoice.invoice.id, creditMemoNumber: 'SOD-CM-1',
+      reason: 'Proposed adjustment', subtotalCents: 2000, actor: 'preparer.one',
+    });
+    const rejectedMemo = service.rejectCreditMemo(1, memo.creditMemo.id, 'approver.one', 'Insufficient supporting evidence');
+    assert.equal(rejectedMemo.approval_status, 'REJECTED');
+    assert.equal(rejectedMemo.rejected_by, 'approver.one');
+    assert.ok(rejectedMemo.rejected_at);
+    assert.equal(rejectedMemo.rejection_reason, 'Insufficient supporting evidence');
+
+    const writeOff = service.createWriteOff({
+      invoiceId: invoice.invoice.id, amountCents: 3000,
+      reason: 'Proposed write-off', actor: 'preparer.two',
+    });
+    const rejectedWriteOff = service.rejectWriteOff(1, writeOff.id, 'approver.two', 'Recovery action still available');
+    assert.equal(rejectedWriteOff.approval_status, 'REJECTED');
+    assert.equal(rejectedWriteOff.status, 'REJECTED');
+    assert.equal(rejectedWriteOff.rejected_by, 'approver.two');
+    assert.ok(rejectedWriteOff.rejected_at);
+    assert.equal(rejectedWriteOff.rejection_reason, 'Recovery action still available');
+
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type IN ('AR_CREDIT_MEMO_POSTED', 'AR_WRITE_OFF')").get().n, 0);
+    const unchanged = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === invoice.invoice.id);
+    assert.equal(unchanged.balanceCents, 15000);
+    assert.equal(unchanged.status, 'OPEN');
+    assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'approver.one'),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_NOT_PENDING');
+    assert.throws(() => service.approveWriteOff(1, writeOff.id, 'approver.two'),
+      (err) => err instanceof ReceivablesError && err.code === 'WRITE_OFF_NOT_PENDING');
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables outbox dispatch is scoped to the authorized ledger', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
