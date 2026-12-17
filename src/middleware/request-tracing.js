@@ -16,15 +16,46 @@ function safeId(value, max = 128) {
   return /^[A-Za-z0-9._:@/-]{1,128}$/.test(text) ? text.slice(0, max) : '[invalid]';
 }
 
+const MAX_DETAIL_DEPTH = 4;
+const MAX_DETAIL_KEYS = 40;
+const MAX_DETAIL_ARRAY_ITEMS = 20;
+const SENSITIVE_DETAIL_KEY = /(?:password|passphrase|secret|token|cookie|authorization|credential|apikey|privatekey|payload|body|email|phone|mobile|address|taxid|bank|amount|balance|currency|exchangerate|unitprice|gross|netamount|debit|credit|iban|swift|routing|accountnumber|cardnumber|cvv|ssn|dateofbirth|customer|supplier|employee|contact)/i;
+
+function sanitizeDetailValue(value, depth, seen) {
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'string') return value.slice(0, 256);
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'object') return undefined;
+  if (depth >= MAX_DETAIL_DEPTH) return '[truncated]';
+  if (seen.has(value)) return '[circular]';
+  seen.add(value);
+  let result;
+  if (Array.isArray(value)) {
+    result = value.slice(0, MAX_DETAIL_ARRAY_ITEMS)
+      .map((item) => sanitizeDetailValue(item, depth + 1, seen))
+      .filter((item) => item !== undefined);
+  } else {
+    result = {};
+    for (const [key, item] of Object.entries(value).slice(0, MAX_DETAIL_KEYS)) {
+      const normalizedKey = String(key).replace(/[^a-z0-9]/gi, '');
+      if (SENSITIVE_DETAIL_KEY.test(normalizedKey)) continue;
+      const safeValue = sanitizeDetailValue(item, depth + 1, seen);
+      if (safeValue !== undefined) result[String(key).slice(0, 80)] = safeValue;
+    }
+  }
+  seen.delete(value);
+  return result;
+}
+
 function safeDetails(details = {}) {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return {};
   const result = {};
-  for (const [key, value] of Object.entries(details || {})) {
-    if (/(password|secret|token|cookie|authorization|credential|payload|body|email|phone|address|tax.?id|bank|amount|balance|currency|exchange.?rate|unit.?price|gross|net.?amount|debit|credit|iban|swift|routing|account.?number|card.?number)/i.test(key)) {
-      continue;
-    }
-    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
-      result[key] = typeof value === 'string' ? value.slice(0, 256) : value;
-    }
+  const seen = new WeakSet();
+  for (const [key, value] of Object.entries(details).slice(0, MAX_DETAIL_KEYS)) {
+    const normalizedKey = String(key).replace(/[^a-z0-9]/gi, '');
+    if (SENSITIVE_DETAIL_KEY.test(normalizedKey)) continue;
+    const safeValue = sanitizeDetailValue(value, 0, seen);
+    if (safeValue !== undefined) result[String(key).slice(0, 80)] = safeValue;
   }
   return result;
 }
