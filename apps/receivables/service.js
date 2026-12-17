@@ -521,8 +521,9 @@ export function createReceivablesService(db) {
   }
 
   function applyReceipt({
-    ledgerId = 1, receiptId, allocations = [], requestId = '', entityId = 'default',
+    ledgerId = 1, receiptId, allocations = [], applicationDate = utcNowIso().slice(0, 10), requestId = '', entityId = 'default',
   } = {}) {
+    const effectiveDate = dateOnly(applicationDate, 'applicationDate');
     const receipt = db.prepare(`
       SELECT id, customer_id AS customerId, receipt_date AS receiptDate,
              reference, total_cents AS totalCents, unapplied_cents AS unappliedCents,
@@ -620,7 +621,7 @@ export function createReceivablesService(db) {
           `ar-cash-applied:${Number(ledgerId || 1)}:${applicationId}:v1`,
           String(requestId || '').slice(0, 120), applicationId,
           String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
-          receipt.receiptDate, item.invoice.invoiceNumber,
+          effectiveDate, item.invoice.invoiceNumber,
           `Apply receipt ${receipt.reference || receiptId} to ${item.invoice.invoiceNumber}`,
           JSON.stringify(payload)
         );
