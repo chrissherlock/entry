@@ -113,6 +113,7 @@ export function createTraceStore({
   let workerFailed = false;
   let closing = false;
   let closeResolve = null;
+  let closeSent = false;
   let acceptedEvents = 0;
   let droppedEvents = 0;
   let failedEvents = 0;
@@ -140,13 +141,14 @@ export function createTraceStore({
       return;
     }
     settleFlushWaiters();
-    if (closing && closeResolve) {
-      const resolve = closeResolve;
-      closeResolve = null;
+    if (closing && closeResolve && !closeSent) {
+      closeSent = true;
       try {
         worker.postMessage({ type: 'close' });
       } catch {
         workerFailed = true;
+        const resolve = closeResolve;
+        closeResolve = null;
         resolve();
       }
     }
