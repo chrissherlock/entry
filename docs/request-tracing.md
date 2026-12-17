@@ -32,7 +32,7 @@ The existing `GET /api/v1/erp/diagnostics` response also includes recent trace s
 
 ## Retention and storage
 
-In multi-database catalog mode, trace records are persisted in a dedicated `traces.db` SQLite database in the catalog data directory. This database is separate from both `catalog.db` and every tenant's Books and module databases. It uses WAL mode and a bounded busy timeout, allowing application workers that share the data directory to search the same trace archive.
+In multi-database catalog mode, trace records are persisted in a dedicated `traces.db` SQLite database in the catalog data directory. This database is separate from both `catalog.db` and every tenant's Books and module databases. It uses WAL mode and a short 250 ms busy timeout, allowing application workers that share the data directory to search the same trace archive while failing quickly under write contention.
 
 The diagnostic API reads from this shared store, so traces remain available after an application restart and are visible across workers. The bounded in-process cache remains as a fallback if the trace store is temporarily unavailable. Trace storage writes are best-effort and must never participate in or block accounting transactions.
 
@@ -48,7 +48,7 @@ Expired traces and traces beyond the persisted count limit are pruned periodical
 
 ## Privacy and resilience
 
-The tracer uses an allowlist for context fields and drops detail keys associated with credentials, payloads and common personal/financial data. Trace event callback failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
+The tracer uses an allowlist for context fields and recursively removes detail keys associated with credentials, payloads, personal identifiers and financial data. Nested values are bounded by depth, key count, array length and string length; circular references are safely represented. Trace storage and logger failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
 
 
 ## Browser diagnostics UI
