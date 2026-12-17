@@ -1,6 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"\']/g, (ch) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "\'":"&#39;" }[ch]));
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;" }[ch]));
   const status = (message, error = false) => { $("status").textContent = message; $("status").classList.toggle("error", error); };
   let selectedTraceId = "";
   async function api(url) {
@@ -29,7 +29,7 @@
   }
   function renderDetail(trace) {
     const context = trace.context || {};
-    const header = '<div class="mono">Trace: ' + escapeHtml(trace.traceId) + '<br>Request: ' + escapeHtml(trace.requestId || "—") + '<br>Tenant: ' + escapeHtml(context.tenantSlug || "—") + ' · Ledger: ' + escapeHtml(context.ledgerId || "—") + '<br>Started: ' + escapeHtml(new Date(trace.startedAt).toLocaleString()) + '</div><hr>';
+    const header = '<div class="mono">Trace: ' + escapeHtml(trace.traceId) + '<br>Request: ' + escapeHtml(trace.requestId || "—") + '<br>Tenant: ' + escapeHtml(context.tenantSlug || "—") + ' · Ledger: ' + escapeHtml(context.ledgerId || "—") + '<br>Actor: ' + escapeHtml(context.actorId || "—") + ' · Duty: ' + escapeHtml(context.duty || "—") + '<br>Module: ' + escapeHtml(context.module || "—") + '<br>Started: ' + escapeHtml(new Date(trace.startedAt).toLocaleString()) + '</div><hr>';
     const events = (trace.events || []).map((event) => {
       const details = Object.fromEntries(Object.entries(event).filter(([key]) => !["sequence", "traceId", "requestId", "spanId", "parentSpanId", "timestamp", "event", "level", "context"].includes(key)));
       return '<article class="event ' + escapeHtml(event.level || "info") + '"><div><div class="event-name">' + escapeHtml(event.event) + '</div><div class="muted">' + escapeHtml(new Date(event.timestamp).toLocaleTimeString()) + '</div><span class="pill">#' + escapeHtml(event.sequence) + '</span></div><div class="event-details">' + escapeHtml(JSON.stringify(details, null, 2)) + '</div></article>';
