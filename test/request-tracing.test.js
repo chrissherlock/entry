@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createRequestTracing } from '../src/middleware/request-tracing.js';
+import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent } from '../src/middleware/request-tracing.js';
 
 function runRequest(tracing, { requestId = 'req_test', traceId = 'a'.repeat(32) } = {}, callback = () => {}) {
   const req = { requestId, headers: { 'x-trace-id': traceId }, method: 'GET', path: '/api/v1/example' };
@@ -26,6 +26,8 @@ test('request tracing correlates async work and records tenant-scoped execution 
       assert.equal(tracing.currentContext().traceId, traceId);
       end('ok', { accountFound: true });
       tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
+      recordCurrentTraceEvent('database.transaction.committed', { depth: 0 });
+      assert.equal(getCurrentTraceContext().traceId, traceId);
     })();
   });
   await completion;
@@ -37,6 +39,7 @@ test('request tracing correlates async work and records tenant-scoped execution 
   assert.ok(trace.events.some((event) => event.event === 'span.started' && event.operation === 'accounts.read'));
   assert.ok(trace.events.some((event) => event.event === 'span.completed' && event.outcome === 'ok'));
   assert.ok(trace.events.some((event) => event.event === 'account.read.completed' && event.accountId === 42));
+  assert.ok(trace.events.some((event) => event.event === 'database.transaction.committed' && event.depth === 0));
   assert.ok(trace.events.every((event) => event.traceId === traceId && event.requestId === 'req_test'));
   const serialized = JSON.stringify(trace);
   assert.equal(serialized.includes('must-not-be-recorded'), false);
