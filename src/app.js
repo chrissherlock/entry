@@ -697,8 +697,25 @@ export function createApp(dbOrCatalog, options = {}) {
       }
       if (moduleKey === 'entry.books.ar' && app.erpApps?.receivablesApp?.getControlBalancesForSlug) {
         const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'receivables');
+        const arControlAccounts = ledger.listAccounts(ledgerId).filter((account) =>
+          account.isActive &&
+          account.isControlAccount &&
+          account.type === 'asset' &&
+          account.ownerModuleKey === 'entry.books.ar'
+        );
+        if (arControlAccounts.length !== 1) {
+          throw new LedgerError(
+            'Receivables reconciliation requires exactly one active Entry.Books AR-owned asset control account.',
+            422,
+            'AR_CONTROL_ACCOUNT_CONFIGURATION_REQUIRED',
+            { matchingAccountCount: arControlAccounts.length, nonRetryable: true }
+          );
+        }
         return app.erpApps.receivablesApp.getControlBalancesForSlug(slug, {
-          asOfDate, ledgerId, moduleGuid: modRow?.moduleGuid || null,
+          asOfDate,
+          ledgerId,
+          moduleGuid: modRow?.moduleGuid || null,
+          controlAccountCode: arControlAccounts[0].code,
         });
       }
       if (moduleKey === 'entry.loan' && app.erpApps?.loanApp?.getControlBalancesForSlug) {
