@@ -238,8 +238,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       body: {
         eventType: 'loan.interest_accrued',
         sourceSystem: 'entry.loan',
-        ledgerId: arControlCandidate.ledgerId,
-      effectiveDate: '2026-12-08',
+        effectiveDate: '2026-12-08',
         externalRef: 'HL-001',
         payload: { amountCents: 145000 }, // $1,450.00
       },
@@ -303,6 +302,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     const arEventBody = {
       eventType: 'AR_INVOICE_POSTED',
       sourceSystem: 'entry.books.ar',
+      ledgerId: arControlCandidate.ledgerId,
       effectiveDate: '2026-12-08',
       externalRef: 'AR-1001',
       payload: { amountCents: 10000, subtotalCents: 10000, taxCents: 0 },
