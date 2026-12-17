@@ -29,7 +29,7 @@ function safeDetails(details = {}) {
   return result;
 }
 
-export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE, onEvent = null } = {}) {
+export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE, onEvent = null, store = null } = {}) {
   const traces = new Map();
 
   function ensureTrace(context) {
@@ -135,13 +135,20 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function getTrace(traceId) {
+    try {
+      const persisted = store?.getTrace?.(String(traceId || ''));
+      if (persisted) return persisted;
+    } catch { /* fall back to the bounded in-process trace cache */ }
     const trace = traces.get(String(traceId || ''));
     return trace ? structuredClone(trace) : null;
   }
 
   function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
-    const rows = [];
     const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    try {
+      if (store?.search) return store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max });
+    } catch { /* fall back to the bounded in-process trace cache */ }
+    const rows = [];
     for (const trace of [...traces.values()].reverse()) {
       if (traceId && trace.traceId !== traceId) continue;
       if (requestId && trace.requestId !== requestId) continue;
