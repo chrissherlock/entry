@@ -104,7 +104,7 @@ export function createTraceStore({
   let writesSincePrune = 0;
   let closed = false;
   let closePromise = null;
-  const asynchronousWriter = ownsDatabase && dbPath !== ':memory:';
+  const asynchronousWriter = dbPath !== ':memory:';
   const queueLimit = Math.max(1, Number(maxQueuedEvents) || DEFAULT_MAX_QUEUED_EVENTS);
   const queue = [];
   const flushWaiters = [];
