@@ -120,7 +120,7 @@ export const MODULE_MANIFESTS = Object.freeze({
     moduleVersion: APP_VERSION,
     dbSchemaVersion: 1,
     minSupportedDbSchemaVersion: 1,
-    provides: { 'receivables-api': '1.0', 'control-reconciliation': '1.1', 'ledger-events': '1.0' },
+    provides: { 'receivables-api': '1.0', 'control-reconciliation': '1.1' },
     requires: { 'erp-identity': '^1.0', 'books-api': '^1.0', 'ledger-events': '^1.0' },
   }),
   tax: Object.freeze({
