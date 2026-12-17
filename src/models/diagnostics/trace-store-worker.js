@@ -6,7 +6,7 @@ db.exec('PRAGMA busy_timeout = 250;');
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA journal_mode = WAL;');
 
-const insertTrace = db.prepare(\`
+const insertTrace = db.prepare(`
   INSERT INTO traces (
     trace_id, request_id, started_at, completed_at, tenant_slug,
     database_id, ledger_id, module, event_count
@@ -19,16 +19,16 @@ const insertTrace = db.prepare(\`
     ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
     module = COALESCE(excluded.module, traces.module),
     event_count = traces.event_count + 1
-\`);
-const insertEvent = db.prepare(\`
+`);
+const insertEvent = db.prepare(`
   INSERT INTO trace_events (trace_id, sequence, occurred_at, event, level, event_json)
   VALUES (?, ?, ?, ?, ?, ?)
-\`);
-const trimEvents = db.prepare(\`
+`);
+const trimEvents = db.prepare(`
   DELETE FROM trace_events WHERE trace_id = ? AND id NOT IN (
     SELECT id FROM trace_events WHERE trace_id = ? ORDER BY id DESC LIMIT ?
   )
-\`);
+`);
 const updateEventCount = db.prepare('UPDATE traces SET event_count = (SELECT COUNT(*) FROM trace_events WHERE trace_id = ?) WHERE trace_id = ?');
 
 function prune() {
@@ -36,13 +36,13 @@ function prune() {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   db.prepare('DELETE FROM traces WHERE started_at < ?').run(cutoff);
   const cap = Math.max(1, Number(workerData.maxTraces) || 10_000);
-  db.prepare(\`
+  db.prepare(`
     DELETE FROM traces
     WHERE trace_id IN (
       SELECT trace_id FROM traces ORDER BY started_at DESC, trace_id DESC
       LIMIT -1 OFFSET ?
     )
-  \`).run(cap);
+  `).run(cap);
 }
 
 let writesSincePrune = 0;
