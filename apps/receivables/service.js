@@ -881,8 +881,12 @@ export function createReceivablesService(db) {
     });
   }
 
-  function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), ledgerId = 1, moduleGuid = null } = {}) {
+  function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), ledgerId = 1, moduleGuid = null, controlAccountCode = null } = {}) {
     const asOf = dateOnly(asOfDate, 'asOfDate');
+    const accountCode = String(controlAccountCode || '').trim();
+    if (!accountCode) {
+      throw new ReceivablesError('Books did not provide the configured Receivables control account.', 422, 'AR_CONTROL_ACCOUNT_UNRESOLVED');
+    }
     // Reconstruct the balance from dated, posted source transactions. The
     // mutable ar_invoices.balance_cents is a current-state cache and must not
     // be used for historical reconciliation.
@@ -942,7 +946,7 @@ export function createReceivablesService(db) {
       asOfDate: asOf,
       moduleKey: 'entry.books.ar',
       moduleGuid: moduleGuid || null,
-      controlAccounts: [{ accountCode: '1200', balanceCents: Number(row.balanceCents || 0), recordCount: Number(row.invoiceCount || 0) }],
+      controlAccounts: [{ accountCode, balanceCents: Number(row.balanceCents || 0), recordCount: Number(row.invoiceCount || 0) }],
       balanceCents: Number(row.balanceCents || 0),
       recordCount: Number(row.invoiceCount || 0),
     };
