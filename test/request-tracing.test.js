@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
 import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent } from '../src/middleware/request-tracing.js';
 
 function runRequest(tracing, { requestId = 'req_test', traceId = 'a'.repeat(32) } = {}, callback = () => {}) {
@@ -162,4 +166,28 @@ test('trace storage failures never interrupt request work and retain bounded loc
   assert.equal(handlerRan, true);
   assert.ok(tracing.search({ traceId }).some((row) => row.traceId === traceId));
   assert.ok(tracing.getTrace(traceId).events.some((event) => event.event === 'business.operation.completed'));
+});
+
+
+test('worker-backed traces remain immediately searchable before durable writes flush', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-live-cache-'));
+  const store = createTraceStore({ dbPath: path.join(dataDir, 'traces.db') });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const tracing = createRequestTracing({ store });
+  const { res, traceId } = runRequest(tracing, { requestId: 'req-live-cache' }, () => {
+    tracing.setContext({ tenantSlug: 'tenant-live', module: 'entry.books' });
+    tracing.record('diagnostics.live-cache.check', { visible: true });
+  });
+  res.emit('finish');
+
+  assert.equal(tracing.search({ tenantSlug: 'tenant-live' })[0].traceId, traceId);
+  const liveTrace = tracing.getTrace(traceId);
+  assert.ok(liveTrace.events.some((event) => event.event === 'diagnostics.live-cache.check'));
+
+  await store.flush();
+  assert.equal(store.getTrace(traceId).events.length, liveTrace.events.length);
 });
