@@ -51,8 +51,6 @@ test('request tracing correlates async work and records tenant-scoped execution 
 
 test('trace search filters by tenant and request ID', () => {
   const tracing = createRequestTracing();
-  const first = '1'.repeat(32);
-  const second = '2'.repeat(32);
   const one = runRequest(tracing, { requestId: 'req-one', traceId: first }, () => {
     tracing.setContext({ tenantSlug: 'tenant-one', ledgerId: 1 });
   });
@@ -61,8 +59,8 @@ test('trace search filters by tenant and request ID', () => {
   });
   one.res.emit('finish');
   two.res.emit('finish');
-  assert.deepEqual(tracing.search({ tenantSlug: 'tenant-one' }).map((row) => row.traceId), [one.traceId]);
-  assert.deepEqual(tracing.search({ requestId: 'req-two', tenantSlug: 'tenant-two' }).map((row) => row.traceId), [two.traceId]);
+  assert.deepEqual(tracing.search({ tenantSlug: 'tenant-one' }).map((row) => row.traceId), [one.traceId], JSON.stringify({ expected: one.traceId, traces: tracing.search(), trace: tracing.getTrace(one.traceId) }));
+  assert.deepEqual(tracing.search({ requestId: 'req-two', tenantSlug: 'tenant-two' }).map((row) => row.traceId), [two.traceId], JSON.stringify({ expected: two.traceId, traces: tracing.search(), trace: tracing.getTrace(two.traceId) }));
 });
 
 test('trace retention is bounded and background work retains parent correlation', async () => {
@@ -81,7 +79,7 @@ test('trace retention is bounded and background work retains parent correlation'
   const second = runRequest(tracing, { traceId: '4'.repeat(32) });
   second.res.emit('finish');
   assert.equal(tracing.getTrace(parent.traceId), null);
-  assert.ok(tracing.getTrace(second.traceId));
+  assert.ok(tracing.getTrace(second.traceId), JSON.stringify({ expected: second.traceId, traces: tracing.search(), parentTrace: tracing.getTrace(parent.traceId) }));
 });
 
 test('incoming trace identifiers are validated and invalid values are replaced', () => {
