@@ -124,7 +124,9 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       assert.equal(ar.subledgerModuleKey, 'entry.books.ar');
       assert.equal(ar.subledgerModuleGuid, tenant.moduleGuid);
       assert.equal(ar.subledgerBalanceCents, tenant.amountCents);
-      assert.equal(ar.glBalanceCents, tenant.amountCents);\n      assert.equal(ar.varianceCents, 0);\n      assert.equal(ar.status, 'IN_BALANCE');
+      assert.equal(ar.glBalanceCents, tenant.amountCents);
+      assert.equal(ar.varianceCents, 0);
+      assert.equal(ar.status, 'IN_BALANCE');
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
