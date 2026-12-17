@@ -110,3 +110,38 @@ test('W3C traceparent is retained as upstream correlation without reusing its tr
   const trace = tracing.getTrace(localTraceId);
   assert.ok(trace.events.some((event) => event.event === 'http.request.started' && event.upstreamTraceId === upstream));
 });
+
+
+test('trace details recursively redact sensitive keys and bound nested values', () => {
+  const tracing = createRequestTracing();
+  let traceId;
+  const nested = { safeCount: 3, card_number: '4111111111111111' };
+  nested.self = nested;
+  const deep = { level2: { level3: { level4: { level5: 'too-deep' } } } };
+  const { res, traceId: createdTraceId } = runRequest(tracing, {}, () => {
+    traceId = tracing.currentContext().traceId;
+    tracing.record('diagnostic.safe.details', {
+      safe: { state: 'ok', password: 'never-store', nested: { amount: 125.50, resultCount: 2 } },
+      entries: [{ email: 'private@example.test', count: 4 }, 'visible'],
+      access_token: 'never-store',
+      circular: nested,
+      deep,
+      longText: 'x'.repeat(400),
+    });
+  });
+  res.emit('finish');
+  const event = tracing.getTrace(createdTraceId).events.find((item) => item.event === 'diagnostic.safe.details');
+  assert.equal(event.safe.state, 'ok');
+  assert.equal(event.safe.password, undefined);
+  assert.equal(event.safe.nested.amount, undefined);
+  assert.equal(event.safe.nested.resultCount, 2);
+  assert.equal(event.entries[0].email, undefined);
+  assert.equal(event.entries[0].count, 4);
+  assert.equal(event.entries[1], 'visible');
+  assert.equal(event.access_token, undefined);
+  assert.equal(event.circular.card_number, undefined);
+  assert.equal(event.circular.self, '[circular]');
+  assert.equal(event.deep.level2.level3.level4.level5, '[truncated]');
+  assert.equal(event.longText.length, 256);
+  assert.equal(JSON.stringify(event).includes('never-store'), false);
+});
