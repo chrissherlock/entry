@@ -1,6 +1,6 @@
 # Entry.ERP Canonical Module Specifications (`docs/specs/modules/`)
 
-This directory holds the **11 canonical, code-verified Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
+This directory holds the **12 canonical, code-verified Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
 
 Each specification documents the module's live domain boundaries, isolated SQLite tables, REST API surface, transactional outbox events & recommended default Posting Rules, Control Accounts, and RBAC / SoD rules.
 
@@ -17,3 +17,5 @@ Each specification documents the module's live domain boundaries, isolated SQLit
 | 9 | **Entry.Assets** | `entry.assets` (`assets`) | Layer 4 | [entry-assets.md](entry-assets.md) |
 | 10 | **Entry.Projects** | `entry.projects` (`projects`) | Layer 4 | [entry-projects.md](entry-projects.md) |
 | 11 | **Entry.Investments** | `entry.investments` (`investments`) | Layer 4 | [entry-investments.md](entry-investments.md) |
+
+| 12 | **Entry.Receivables** | `entry.books.ar` (`entry.receivables` alias) | Layer 3 | [entry-receivables.md](entry-receivables.md) |
