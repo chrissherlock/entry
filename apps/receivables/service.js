@@ -359,7 +359,7 @@ export function createReceivablesService(db) {
     const subtotal = subtotalCents === null ? Number(original.balanceCents) - tax : nonNegativeCents(subtotalCents, 'subtotalCents');
     if (subtotal <= 0) throw new ReceivablesError('Credit memo subtotal must be greater than zero.', 400, 'INVALID_CREDIT_MEMO_SUBTOTAL');
     const total = subtotal + tax;
-    const pendingCredits = db.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS pendingCents FROM ar_invoices WHERE related_invoice_id = ? AND posting_status = 'PENDING' AND invoice_type = 'CREDIT_MEMO'`).get(Number(original.id));
+    const pendingCredits = db.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS pendingCents FROM ar_invoices WHERE ledger_id = ? AND related_invoice_id = ? AND posting_status = 'PENDING' AND invoice_type = 'CREDIT_MEMO' AND approval_status IN ('PENDING_APPROVAL', 'APPROVED', 'NOT_REQUIRED')`).get(Number(ledgerId || 1), Number(original.id));
     const availableToCredit = Number(original.balanceCents) - Number(pendingCredits.pendingCents || 0);
     if (!Number.isSafeInteger(total) || total <= 0 || total > availableToCredit) {
       throw new ReceivablesError('Credit memo total must be positive and cannot exceed the invoice balance.', 400, 'CREDIT_MEMO_EXCEEDS_BALANCE');
@@ -371,15 +371,18 @@ export function createReceivablesService(db) {
           INSERT INTO ar_invoices (
             ledger_id, customer_id, related_invoice_id, invoice_number, invoice_type,
             issue_date, due_date, subtotal_cents, tax_cents, total_cents, balance_cents,
-            currency, status, posting_status, description, created_by
+            currency, status, posting_status, description, created_by,
+            approval_status, prepared_by, approval_entity_id, approval_request_id
           )
           SELECT ?, ?, ?, ?, 'CREDIT_MEMO', ?, ?, ?, ?, ?, ?, currency,
-                 'PENDING_POSTING', 'PENDING', ?, ?
+                 'PENDING_POSTING', 'PENDING', ?, ?, 'PENDING_APPROVAL', ?, ?, ?
           FROM ar_invoices WHERE id = ? AND ledger_id = ?
         `).run(
           Number(ledgerId || 1), Number(original.customerId), Number(original.id), number,
           date, date, subtotal, tax, total, total, `Credit memo: ${cleanReason}`,
-          String(actor || '').slice(0, 120), Number(original.id), Number(ledgerId || 1)
+          String(actor || '').slice(0, 120), String(actor || '').slice(0, 120),
+          String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120),
+          Number(original.id), Number(ledgerId || 1)
         );
         const memoId = Number(info.lastInsertRowid);
         db.prepare(`
@@ -388,26 +391,10 @@ export function createReceivablesService(db) {
             unit_price_cents, line_total_cents
           ) VALUES (?, 1, ?, 1000, ?, ?)
         `).run(memoId, cleanReason, subtotal, subtotal);
-        const payload = {
-          amountCents: total, subtotalCents: subtotal, taxCents: tax,
-          invoiceId: memoId, originalInvoiceId: Number(original.id),
-          invoiceType: 'CREDIT_MEMO', invoiceNumber: number,
-          customerId: Number(original.customerId),
-        };
-        db.prepare(`
-          INSERT INTO ar_events_outbox (
-            idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
-            effective_date, external_ref, description, payload_json
-          ) VALUES (?, ?, 'AR_CREDIT_MEMO_POSTED', ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          idemKey, String(requestId || '').slice(0, 120), memoId,
-          String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
-          date, number, `AR credit memo ${number} against ${original.invoiceNumber}`,
-          JSON.stringify(payload)
-        );
         return {
           creditMemo: listInvoices(ledgerId, { customerId: original.customerId }).find((row) => row.id === memoId),
-          outboxStatus: 'pending',
+          approvalStatus: 'PENDING_APPROVAL',
+          outboxStatus: 'awaiting_approval',
         };
       });
     } catch (err) {
@@ -828,24 +815,106 @@ export function createReceivablesService(db) {
     }
     return withTransaction(db, () => {
       const info = db.prepare(`
-        INSERT INTO ar_write_offs (ledger_id, invoice_id, amount_cents, reason, created_by)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(Number(ledgerId || 1), Number(invoiceId), amount, cleanReason, String(actor || '').slice(0, 120));
+        INSERT INTO ar_write_offs (
+          ledger_id, invoice_id, amount_cents, reason, created_by,
+          approval_status, prepared_by, entity_id, request_id
+        ) VALUES (?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?, ?)
+      `).run(Number(ledgerId || 1), Number(invoiceId), amount, cleanReason,
+        String(actor || '').slice(0, 120), String(actor || '').slice(0, 120),
+        String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120));
       const writeOffId = Number(info.lastInsertRowid);
-      const payload = { amountCents: amount, invoiceId: Number(invoiceId), writeOffId };
-      db.prepare(`
-        INSERT INTO ar_events_outbox (
-          idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
-          effective_date, external_ref, description, payload_json
-        ) VALUES (?, ?, 'AR_WRITE_OFF', ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        `ar-write-off:${Number(ledgerId || 1)}:${writeOffId}:v1`,
-        String(requestId || '').slice(0, 120), writeOffId,
-        String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
-        utcNowIso().slice(0, 10), invoice.invoiceNumber, `AR write-off ${invoice.invoiceNumber}`,
-        JSON.stringify(payload)
-      );
-      return db.prepare('SELECT * FROM ar_write_offs WHERE id = ?').get(writeOffId);
+      return db.prepare('SELECT * FROM ar_write_offs WHERE id = ? AND ledger_id = ?')
+        .get(writeOffId, Number(ledgerId || 1));
+    });
+  }
+
+  function approveCreditMemo(ledgerId, memoId, approverId) {
+    const ledger = Number(ledgerId || 1);
+    const approver = String(approverId || '').trim();
+    if (!approver) throw new ReceivablesError('An authenticated approver identity is required.', 400, 'APPROVER_REQUIRED');
+    return withTransaction(db, () => {
+      const memo = db.prepare(`SELECT id, customer_id AS customerId, related_invoice_id AS originalInvoiceId,
+        invoice_number AS invoiceNumber, issue_date AS issueDate, total_cents AS totalCents,
+        subtotal_cents AS subtotalCents, tax_cents AS taxCents, approval_status AS approvalStatus,
+        prepared_by AS preparedBy, approval_entity_id AS entityId, approval_request_id AS requestId
+        FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'CREDIT_MEMO'`).get(ledger, Number(memoId));
+      if (!memo) throw new ReceivablesError('Credit memo not found.', 404, 'CREDIT_MEMO_NOT_FOUND');
+      if (memo.approvalStatus !== 'PENDING_APPROVAL') throw new ReceivablesError('Credit memo is not awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
+      if (String(memo.preparedBy).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Credit memo preparer cannot approve their own credit memo.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      const original = db.prepare('SELECT invoice_number AS invoiceNumber FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memo.originalInvoiceId));
+      if (!original) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
+      const changed = db.prepare(`UPDATE ar_invoices SET approval_status = 'APPROVED', approved_by = ?
+        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), ledger, Number(memoId));
+      if (Number(changed.changes) !== 1) throw new ReceivablesError('Credit memo is no longer awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
+      const payload = { amountCents: Number(memo.totalCents), subtotalCents: Number(memo.subtotalCents),
+        taxCents: Number(memo.taxCents), invoiceId: Number(memo.id), originalInvoiceId: Number(memo.originalInvoiceId),
+        invoiceType: 'CREDIT_MEMO', invoiceNumber: memo.invoiceNumber, customerId: Number(memo.customerId) };
+      db.prepare(`INSERT INTO ar_events_outbox (
+        idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+        effective_date, external_ref, description, payload_json
+      ) VALUES (?, ?, 'AR_CREDIT_MEMO_POSTED', ?, ?, ?, ?, ?, ?, ?)`).run(
+        `ar-credit-memo:${ledger}:${memo.invoiceNumber}:posted:v1`, String(memo.requestId || '').slice(0, 120),
+        Number(memo.id), String(memo.entityId || 'default').slice(0, 80), ledger, memo.issueDate,
+        memo.invoiceNumber, `AR credit memo ${memo.invoiceNumber} against ${original.invoiceNumber}`, JSON.stringify(payload));
+      return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memoId));
+    });
+  }
+
+  function rejectCreditMemo(ledgerId, memoId, approverId, reason) {
+    const ledger = Number(ledgerId || 1), approver = String(approverId || '').trim();
+    const rejectionReason = String(reason || '').trim().slice(0, 500);
+    if (!approver || !rejectionReason) throw new ReceivablesError('Approver identity and rejection reason are required.', 400, 'REJECTION_DETAILS_REQUIRED');
+    return withTransaction(db, () => {
+      const memo = db.prepare(`SELECT prepared_by AS preparedBy, approval_status AS approvalStatus
+        FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'CREDIT_MEMO'`).get(ledger, Number(memoId));
+      if (!memo) throw new ReceivablesError('Credit memo not found.', 404, 'CREDIT_MEMO_NOT_FOUND');
+      if (memo.approvalStatus !== 'PENDING_APPROVAL') throw new ReceivablesError('Credit memo is not awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
+      if (String(memo.preparedBy).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Credit memo preparer cannot reject their own credit memo.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      db.prepare(`UPDATE ar_invoices SET approval_status = 'REJECTED', status = 'REJECTED',
+        rejected_by = ?, rejection_reason = ? WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`)
+        .run(approver.slice(0, 120), rejectionReason, ledger, Number(memoId));
+      return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memoId));
+    });
+  }
+
+  function approveWriteOff(ledgerId, writeOffId, approverId) {
+    const ledger = Number(ledgerId || 1), approver = String(approverId || '').trim();
+    if (!approver) throw new ReceivablesError('An authenticated approver identity is required.', 400, 'APPROVER_REQUIRED');
+    return withTransaction(db, () => {
+      const row = db.prepare(`SELECT w.*, i.invoice_number AS invoiceNumber FROM ar_write_offs w
+        JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id
+        WHERE w.ledger_id = ? AND w.id = ?`).get(ledger, Number(writeOffId));
+      if (!row) throw new ReceivablesError('Write-off not found.', 404, 'WRITE_OFF_NOT_FOUND');
+      if (row.approval_status !== 'PENDING_APPROVAL' || row.status !== 'PENDING_POSTING') throw new ReceivablesError('Write-off is not awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
+      if (String(row.prepared_by).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Write-off preparer cannot approve their own write-off.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      const changed = db.prepare(`UPDATE ar_write_offs SET approval_status = 'APPROVED', approved_by = ?
+        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), ledger, Number(writeOffId));
+      if (Number(changed.changes) !== 1) throw new ReceivablesError('Write-off is no longer awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
+      const payload = { amountCents: Number(row.amount_cents), invoiceId: Number(row.invoice_id), writeOffId: Number(row.id) };
+      db.prepare(`INSERT INTO ar_events_outbox (
+        idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+        effective_date, external_ref, description, payload_json
+      ) VALUES (?, ?, 'AR_WRITE_OFF', ?, ?, ?, ?, ?, ?, ?)`).run(
+        `ar-write-off:${ledger}:${Number(row.id)}:v1`, String(row.request_id || '').slice(0, 120),
+        Number(row.id), String(row.entity_id || 'default').slice(0, 80), ledger,
+        utcNowIso().slice(0, 10), row.invoiceNumber, `AR write-off ${row.invoiceNumber}`, JSON.stringify(payload));
+      return db.prepare('SELECT * FROM ar_write_offs WHERE ledger_id = ? AND id = ?').get(ledger, Number(writeOffId));
+    });
+  }
+
+  function rejectWriteOff(ledgerId, writeOffId, approverId, reason) {
+    const ledger = Number(ledgerId || 1), approver = String(approverId || '').trim();
+    const rejectionReason = String(reason || '').trim().slice(0, 500);
+    if (!approver || !rejectionReason) throw new ReceivablesError('Approver identity and rejection reason are required.', 400, 'REJECTION_DETAILS_REQUIRED');
+    return withTransaction(db, () => {
+      const row = db.prepare('SELECT * FROM ar_write_offs WHERE ledger_id = ? AND id = ?').get(ledger, Number(writeOffId));
+      if (!row) throw new ReceivablesError('Write-off not found.', 404, 'WRITE_OFF_NOT_FOUND');
+      if (row.approval_status !== 'PENDING_APPROVAL' || row.status !== 'PENDING_POSTING') throw new ReceivablesError('Write-off is not awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
+      if (String(row.prepared_by).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Write-off preparer cannot reject their own write-off.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      db.prepare(`UPDATE ar_write_offs SET approval_status = 'REJECTED', status = 'REJECTED',
+        rejected_by = ?, rejection_reason = ? WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`)
+        .run(approver.slice(0, 120), rejectionReason, ledger, Number(writeOffId));
+      return db.prepare('SELECT * FROM ar_write_offs WHERE ledger_id = ? AND id = ?').get(ledger, Number(writeOffId));
     });
   }
 
@@ -1050,6 +1119,8 @@ export function createReceivablesService(db) {
     setCreditHold,
     createInvoice,
     createCreditMemo,
+    approveCreditMemo,
+    rejectCreditMemo,
     listInvoices,
     listReceipts,
     getAging,
@@ -1063,6 +1134,8 @@ export function createReceivablesService(db) {
     createPaymentPlan,
     approvePaymentPlan,
     createWriteOff,
+    approveWriteOff,
+    rejectWriteOff,
     createBadDebtProvision,
     getControlBalances,
     dispatchReceivablesOutbox,
