@@ -150,6 +150,7 @@ export function ensureReceivablesSchema(db) {
       customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
       status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (status IN ('PENDING_APPROVAL', 'ACTIVE', 'COMPLETED', 'DEFAULTED', 'CANCELLED')),
       total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      prepared_by TEXT NOT NULL DEFAULT '',
       approved_by TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
@@ -170,8 +171,24 @@ export function ensureReceivablesSchema(db) {
       specific_customer_id INTEGER REFERENCES ar_customers(id) ON DELETE RESTRICT,
       reserve_cents INTEGER NOT NULL CHECK (reserve_cents >= 0),
       gl_event_id INTEGER,
+      journal_entry_id INTEGER,
+      posted_at TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (ledger_id, period, risk_class, specific_customer_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_write_offs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      invoice_id INTEGER NOT NULL REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING_POSTING' CHECK (status IN ('PENDING_POSTING', 'POSTED', 'REJECTED')),
+      gl_event_id INTEGER,
+      journal_entry_id INTEGER,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      posted_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS ar_events_outbox (
@@ -199,6 +216,12 @@ export function ensureReceivablesSchema(db) {
   const invoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   if (!invoiceColumns.has('related_invoice_id')) {
     db.exec('ALTER TABLE ar_invoices ADD COLUMN related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT;');
+  }
+  const paymentPlanColumns = new Set(db.prepare('PRAGMA table_info(ar_payment_plans)').all().map((column) => column.name));
+  if (!paymentPlanColumns.has('prepared_by')) db.exec("ALTER TABLE ar_payment_plans ADD COLUMN prepared_by TEXT NOT NULL DEFAULT '';");
+  const provisionColumns = new Set(db.prepare('PRAGMA table_info(ar_bad_debt_provisions)').all().map((column) => column.name));
+  for (const [column, declaration] of [['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
+    if (!provisionColumns.has(column)) db.exec(`ALTER TABLE ar_bad_debt_provisions ADD COLUMN ${column} ${declaration};`);
   }
   const applicationColumns = new Set(db.prepare('PRAGMA table_info(ar_receipt_applications)').all().map((column) => column.name));
   for (const [column, declaration] of [['gl_event_id', 'INTEGER'], ['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
