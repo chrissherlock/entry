@@ -89,6 +89,7 @@ export function createApp(dbOrCatalog, options = {}) {
   const requestTracing = createRequestTracing({
     maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
     maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+    onEvent: (event) => systemLogger.writeLogRecord(event.level, 'trace.event', event),
   });
   app.locals.requestTracing = requestTracing;
   app.use((req, res, next) => {
