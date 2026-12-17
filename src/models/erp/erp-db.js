@@ -117,7 +117,7 @@ export function openErpDatabase(erpDbPath) {
 
     CREATE TABLE IF NOT EXISTS user_module_grants (
       user_id INTEGER NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
       module_guid TEXT NOT NULL DEFAULT '',
       operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
       is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
@@ -140,12 +140,12 @@ export function openErpDatabase(erpDbPath) {
   // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
   const grantsTableSql =
     db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
-  if (grantsTableSql && !grantsTableSql.includes("'investments'")) {
+  if (grantsTableSql && !grantsTableSql.includes("'receivables'")) {
     db.exec(`
       BEGIN IMMEDIATE;
       CREATE TABLE user_module_grants_new (
         user_id INTEGER NOT NULL,
-        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
         module_guid TEXT NOT NULL DEFAULT '',
         operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
         is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
