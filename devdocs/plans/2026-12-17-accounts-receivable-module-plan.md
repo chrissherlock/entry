@@ -26,6 +26,16 @@ The initial implementation is tracked in [Issue #165](https://github.com/chrissh
 | 4. Collections and reserves | Payment-plan preparation/approval, write-offs and bad-debt provision events implemented; installment execution, dunning delivery, reserve modelling and management metrics remain. |
 | 5. Migration and deprecation | Idempotent dry-run/commit migration utility and balance-parity gate implemented; production rehearsal and legacy-route deprecation remain blocked on parity sign-off. |
 
+**Outstanding verification and follow-up issues:**
+
+- [#167](https://github.com/chrissherlock/entry/issues/167): Books posting integration, configured control-account identity and correct as-of reconciliation semantics.
+- [#168](https://github.com/chrissherlock/entry/issues/168): representative non-production legacy migration rehearsal, record-level parity and rollback evidence.
+- [#169](https://github.com/chrissherlock/entry/issues/169): receipt reversal/reapplication, statements, delivered dunning, richer remittance matching, payment-plan installment execution and management metrics.
+- [#170](https://github.com/chrissherlock/entry/issues/170): maker-checker approval lifecycle for credit memos and write-offs.
+- [#171](https://github.com/chrissherlock/entry/issues/171): tenant isolation, provisioning/deletion lifecycle, backup/restore and cross-tenant outbox/reconciliation tests.
+
+These items are not represented as complete by the initial satellite implementation. Issues #167, #170 and #171 are merge/operational safety gates; #168 is required before migration or legacy-route deprecation; #169 tracks subsequent O2C capability completion.
+
 **Canonical identity note:** The existing module registry already reserves `entry.books.ar` as the immutable canonical ID and maps `entry.receivables` / `Entry.Receivables` to it. The satellite is therefore mounted at `/receivables` and uses `entry.books.ar` for trusted producer identity, while `entry.receivables` remains a supported alias. This avoids creating a second identity for the same control-account owner.
 
 This plan synthesizes operational and accounting best practices from:
