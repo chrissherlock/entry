@@ -1319,7 +1319,19 @@ export function createApp(dbOrCatalog, options = {}) {
     String(req.user?.activeDuty || '').toLowerCase() === 'admin' ||
     actorHasPermission(req.user, 'audit.view');
 
-  app.get('/api/v1/erp/diagnostics/traces', requireAuth, (req, res) => {
+  // Catalog administrators have a catalog session rather than a tenant
+  // bookkeeping context. Permit that identity for cross-tenant diagnostics;
+  // ordinary system users still pass through the normal tenant auth guard.
+  function requireTraceDiagnosticsAuth(req, res, next) {
+    if (isMultiDb && req.catalogUser) {
+      req.user = req.catalogUser;
+      next();
+      return;
+    }
+    return requireAuth(req, res, next);
+  }
+
+  app.get('/api/v1/erp/diagnostics/traces', requireTraceDiagnosticsAuth, (req, res) => {
     if (!canViewTraceDiagnostics(req)) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
@@ -1339,7 +1351,7 @@ export function createApp(dbOrCatalog, options = {}) {
     res.json({ requestId: req.requestId || '', traces });
   });
 
-  app.get('/api/v1/erp/diagnostics/traces/:traceId', requireAuth, (req, res) => {
+  app.get('/api/v1/erp/diagnostics/traces/:traceId', requireTraceDiagnosticsAuth, (req, res) => {
     if (!canViewTraceDiagnostics(req)) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
