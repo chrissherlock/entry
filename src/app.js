@@ -84,12 +84,18 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
+  const traceStore = options.traceStore || (dbOrCatalog?.isCatalog ? dbOrCatalog.traceStore : null);
   const requestTracing = createRequestTracing({
     maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
     maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
-    onEvent: (event) => systemLogger.writeLogRecord(event.level, 'trace.event', event),
+    store: traceStore,
+    onEvent: (event) => {
+      try { traceStore?.recordEvent?.(event); } catch { /* tracing storage must never affect application work */ }
+      try { systemLogger.writeLogRecord(event.level, 'trace.event', event); } catch { /* logging must remain non-blocking for domain work */ }
+    },
   });
   app.locals.requestTracing = requestTracing;
+  app.locals.traceStore = traceStore;
   app.use((req, res, next) => {
     const requestId = generateRequestId(req.headers['x-request-id']);
     req.requestId = requestId;
