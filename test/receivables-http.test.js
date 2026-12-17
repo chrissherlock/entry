@@ -15,6 +15,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       next();
     },
     requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
   });
   app.use('/receivables', receivables);
   const server = app.listen(0);
@@ -42,6 +43,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     });
     assert.equal(customerResponse.status, 201);
     const customer = (await customerResponse.json()).customer;
+    assert.equal(customer.ledgerId, 7);
 
     const invoiceResponse = await fetch(`${base}/api/v1/invoices`, {
       method: 'POST',
