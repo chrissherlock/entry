@@ -37,6 +37,7 @@ function sanitizeDetailValue(value, depth, seen) {
   } else {
     result = {};
     for (const [key, item] of Object.entries(value).slice(0, MAX_DETAIL_KEYS)) {
+      if (['__proto__', 'prototype', 'constructor'].includes(key)) continue;
       const normalizedKey = String(key).replace(/[^a-z0-9]/gi, '');
       if (SENSITIVE_DETAIL_KEY.test(normalizedKey)) continue;
       const safeValue = sanitizeDetailValue(item, depth + 1, seen);
@@ -52,6 +53,7 @@ function safeDetails(details = {}) {
   const result = {};
   const seen = new WeakSet();
   for (const [key, value] of Object.entries(details).slice(0, MAX_DETAIL_KEYS)) {
+    if (['__proto__', 'prototype', 'constructor'].includes(key)) continue;
     const normalizedKey = String(key).replace(/[^a-z0-9]/gi, '');
     if (SENSITIVE_DETAIL_KEY.test(normalizedKey)) continue;
     const safeValue = sanitizeDetailValue(value, 0, seen);
