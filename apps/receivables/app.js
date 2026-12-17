@@ -166,6 +166,21 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.post('/api/v1/invoices/:id/credit-memos', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const { service } = getContext(req);
+      const result = service.createCreditMemo({
+        ...(req.body || {}),
+        ledgerId: req.body?.ledgerId || 1,
+        invoiceId: req.params.id,
+        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        requestId: req.requestId || '',
+        actor: req.user?.username || req.user?.id || '',
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.get('/api/v1/reconciliation/control-balances', (req, res) => {
     try {
       const moduleGuid = String(req.query.moduleGuid || '').trim() || null;
