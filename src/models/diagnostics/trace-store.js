@@ -154,6 +154,9 @@ export function createTraceStore({
     }
   }
 
+  // Complete startup pruning before the worker opens its independent SQLite connection.
+  prune();
+
   if (asynchronousWriter) {
     worker = new Worker(new URL('./trace-store-worker.js', import.meta.url), {
       workerData: {
@@ -204,7 +207,7 @@ export function createTraceStore({
   function recordEvent(event) {
     if (closed || !event?.traceId || !event?.event) return false;
     if (asynchronousWriter) {
-      if (workerFailed || closing || queue.length >= queueLimit) {
+      if (workerFailed || closing || queue.length + (inFlight ? 1 : 0) >= queueLimit) {
         droppedEvents += 1;
         return false;
       }
@@ -326,10 +329,6 @@ export function createTraceStore({
     };
   }
 
-  // The schema is initialized before the writer starts. Startup pruning is
-  // therefore a one-time maintenance operation, not part of request handling.
-  prune();
-
   function flush() {
     if (!asynchronousWriter || (!queue.length && !inFlight)) return Promise.resolve();
     return new Promise((resolve) => {
@@ -339,14 +338,15 @@ export function createTraceStore({
   }
 
   function close() {
-    if (closePromise) return closePromise;
+    if (closed) return closePromise || Promise.resolve();
     closed = true;
     if (!asynchronousWriter) {
       if (ownsDatabase) {
         try { db.exec('PRAGMA wal_checkpoint(PASSIVE);' ); } catch { /* best effort */ }
         db.close();
       }
-      return Promise.resolve();
+      closePromise = Promise.resolve();
+      return closePromise;
     }
     closing = true;
     closePromise = (async () => {
