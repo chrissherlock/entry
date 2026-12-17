@@ -101,20 +101,24 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   function middleware(req, res, next) {
     const supplied = String(req.headers['x-trace-id'] || '').trim();
     const traceparent = String(req.headers.traceparent || '');
-    const parentTraceId = /^\s*\d{2}-([a-f0-9]{32})-[a-f0-9]{16}-[0-9a-f]{2}\s*$/i.exec(traceparent)?.[1];
-    const traceId = TRACE_ID_RE.test(supplied) ? supplied.toLowerCase()
-      : parentTraceId ? parentTraceId.toLowerCase() : crypto.randomBytes(16).toString('hex');
+    const upstreamTraceId = TRACE_ID_RE.test(supplied) ? supplied.toLowerCase()
+      : /^\\s*\\d{2}-([a-f0-9]{32})-[a-f0-9]{16}-[0-9a-f]{2}\\s*$/i.exec(traceparent)?.[1]?.toLowerCase() || null;
+    // Trace IDs are server-owned correlation identifiers, not caller-controlled
+    // storage keys. Keep any upstream identifier as a link to prevent callers
+    // from merging otherwise unrelated (or cross-tenant) local traces.
+    const traceId = crypto.randomBytes(16).toString('hex');
     const context = {
       traceId,
       requestId: req.requestId || null,
       spanId: crypto.randomBytes(8).toString('hex'),
       parentSpanId: null,
+      upstreamTraceId,
       context: { tenantSlug: null, databaseId: null, ledgerId: null, actorId: null, duty: null, module: 'entry' },
     };
     res.setHeader('X-Trace-Id', traceId);
     storage.run(context, () => {
       ensureTrace(context);
-      record('http.request.started', { method: req.method, path: req.path });
+      record('http.request.started', { method: req.method, path: req.path, upstreamTraceId });
       res.once('finish', () => {
         record('http.request.completed', { statusCode: res.statusCode, outcome: res.statusCode >= 500 ? 'error' : 'complete' }, res.statusCode >= 500 ? 'error' : 'info');
         const trace = ensureTrace(context);
