@@ -167,6 +167,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'PAYABLES_PAYMENT_DISPATCHED',
   'AR_INVOICE_POSTED',
   'AR_CREDIT_MEMO_POSTED',
+  'AR_CASH_RECEIVED',
   'AR_CASH_APPLIED',
   'AR_BAD_DEBT_PROVISION',
   'AR_WRITE_OFF',
@@ -524,21 +525,41 @@ export function createLedgerEventsService(db, ledger) {
       return lines;
     }
 
-    if (eventType === 'AR_CASH_APPLIED') {
-      // Receivables applies the customer balance against an AR-owned clearing
-      // account. Treasury owns bank accounts and records the actual bank movement.
+    if (eventType === 'AR_CASH_RECEIVED') {
+      // AR records receipt into a dedicated clearing asset and unapplied-cash
+      // liability. Treasury alone records the actual bank-account movement.
+      const accounts = ledger.listAccounts(ledgerId).filter((account) => !account.isArchived);
       const cashAcc = payload.cashClearingAccountId
         ? resolveAccountByIdOrFallback(ledgerId, payload.cashClearingAccountId, ['asset'], null, 'AR Cash Clearing Account')
+        : accounts.find((account) => account.type === 'asset' &&
+            /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${account.code} ${account.name}`));
+      const unappliedAcc = payload.unappliedCashAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
+        : accounts.find((account) => account.type === 'liability' &&
+            /unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`));
+      if (!cashAcc || !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${cashAcc.code} ${cashAcc.name}`) ||
+          !unappliedAcc || !/unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+        throw new LedgerError('Configure AR-owned cash-clearing and unapplied-customer-cash control accounts before recording receipts. Treasury remains the owner of bank accounts.', 422, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED', { nonRetryable: true });
+      }
+      return [
+        { accountId: cashAcc.id, debit: amountDec, credit: '0' },
+        { accountId: unappliedAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_CASH_APPLIED') {
+      const unappliedAcc = payload.unappliedCashAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
         : ledger.listAccounts(ledgerId).find((account) =>
-            !account.isArchived && account.type === 'asset' &&
-            /unapplied cash|cash clearing|undeposited funds/i.test(`${account.code} ${account.name}`)
+            !account.isArchived && account.type === 'liability' &&
+            /unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`)
           );
-      if (!cashAcc || !/unapplied cash|cash clearing|undeposited funds/i.test(`${cashAcc.code} ${cashAcc.name}`)) {
-        throw new LedgerError('Configure an AR-owned Unapplied Cash / Cash Clearing asset account before applying receipts. Treasury remains the owner of bank accounts.', 422, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED', { nonRetryable: true });
+      if (!unappliedAcc || !/unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+        throw new LedgerError('Configure an Unapplied Customer Cash liability account before applying receipts.', 422, 'AR_UNAPPLIED_CASH_ACCOUNT_REQUIRED', { nonRetryable: true });
       }
       const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
       return [
-        { accountId: cashAcc.id, debit: amountDec, credit: '0' },
+        { accountId: unappliedAcc.id, debit: amountDec, credit: '0' },
         { accountId: arAcc.id, debit: '0', credit: amountDec },
       ];
     }
