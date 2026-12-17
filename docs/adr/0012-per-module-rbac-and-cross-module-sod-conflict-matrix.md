@@ -6,7 +6,7 @@
 
 ## Context
 
-`Entry.ERP` evolved from a standalone bookkeeping application (`Entry.Books`) into an 12-module ERP suite (`books`, `leases`, `loans`, `stock`, `payroll`, `treasury`, `payables`, `receivables`, `tax`, `assets`, `projects`, `investments`). Previously, role administration exhibited a **split-brain RBAC** pattern:
+`Entry.ERP` evolved from a standalone bookkeeping application (`Entry.Books`) into a 12-module ERP suite (`books`, `leases`, `loans`, `stock`, `payroll`, `treasury`, `payables`, `receivables`, `tax`, `assets`, `projects`, `investments`). Previously, role administration exhibited a **split-brain RBAC** pattern:
 
 1. **`books.db` (`users` & `roles`)** exposed a single monolithic **Operational Role** dropdown (`Business Owner`, `Controller`, `Bookkeeper`, `Payroll Clerk`, etc.) bundling permissions across multiple modules (`payroll.manage`, `ap.approve`, `bank.reconcile`, `novated_leases.manage`, `books:control_account_override`).
 2. **`erp.db` (`user_module_grants`, `ADR-0005`)** stored coarse per-module grants (`none | viewer | operator | approver | owner` + `is_module_admin`) for each module, but lacked named intra-module specialist roles (such as separating Treasury `cash_handler` from `bank_reconciler`) and had **no cross-module Segregation of Duties (SoD) conflict detection**.
