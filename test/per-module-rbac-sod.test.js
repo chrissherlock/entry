@@ -7,6 +7,7 @@ import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 import {
   MODULE_ROLE_CATALOG,
+  PREDEFINED_ROLES,
   JOB_ROLE_TEMPLATES,
   mapLegacyGlobalRoleToModuleGrants,
   validateDomainRole,
@@ -139,6 +140,24 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.equal(res.blockingCode, null);
     assert.ok(res.conflicts.length > 0);
     assert.ok(res.conflicts.every((c) => c.status === 'INFORMATIONAL'));
+  });
+
+  it('maps every predefined legacy role explicitly and fails closed for unmapped roles', () => {
+    for (const { key } of PREDEFINED_ROLES) {
+      const grants = mapLegacyGlobalRoleToModuleGrants(key);
+      assert.ok(grants && typeof grants === 'object', `Expected an explicit mapping for ${key}`);
+      assert.notEqual(grants.books?.operationalRole, 'operator', `${key} must not inherit the unsafe fallback`);
+    }
+
+    assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('it_admin'), {});
+    assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('security_admin'), {});
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('compliance_officer').books.operationalRole, 'approver');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('treasurer').treasury.domainRole, 'bank_reconciler');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('ap_specialist').payables.domainRole, 'ap_clerk');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('payroll_admin').payroll.operationalRole, 'operator');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('ar_specialist').books?.operationalRole, undefined);
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('clerk').books?.operationalRole, undefined);
+    assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('role-that-does-not-exist'), {});
   });
 
   it('validates domain roles, legacy global role mapping, and waiver submission constraints', () => {
