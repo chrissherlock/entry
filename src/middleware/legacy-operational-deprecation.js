@@ -29,6 +29,36 @@ export const LEGACY_OPERATIONAL_ROUTES = Object.freeze([
     legacyTables: Object.freeze(['loan_audit_accounts', 'loan_audit_transactions', 'loan_audit_rate_changes']),
   }),
   Object.freeze({
+    legacyPrefix: '/invoices',
+    canonicalModuleId: 'entry.receivables',
+    canonicalApiBase: '/receivables/api/v1',
+    legacyTables: Object.freeze(['invoices', 'invoice_lines']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/invoice-payments',
+    canonicalModuleId: 'entry.receivables',
+    canonicalApiBase: '/receivables/api/v1/receipts',
+    legacyTables: Object.freeze(['invoice_payments', 'invoice_payment_allocations']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/credit-memos',
+    canonicalModuleId: 'entry.receivables',
+    canonicalApiBase: '/receivables/api/v1/invoices',
+    legacyTables: Object.freeze(['credit_memos']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/reports/ar-aging',
+    canonicalModuleId: 'entry.receivables',
+    canonicalApiBase: '/receivables/api/v1/reports/aging',
+    legacyTables: Object.freeze(['invoices', 'invoice_payments', 'credit_memos']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/customers',
+    canonicalModuleId: 'entry.receivables',
+    canonicalApiBase: '/receivables/api/v1/customers',
+    legacyTables: Object.freeze(['contacts']),
+  }),
+  Object.freeze({
     legacyPrefix: '/novated-leases',
     canonicalModuleId: 'entry.lease',
     canonicalApiBase: '/leases/api/v1',
