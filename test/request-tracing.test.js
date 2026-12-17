@@ -37,6 +37,7 @@ test('request tracing correlates async work and records tenant-scoped execution 
   assert.ok(trace.events.some((event) => event.event === 'span.started' && event.operation === 'accounts.read'));
   assert.ok(trace.events.some((event) => event.event === 'span.completed' && event.outcome === 'ok'));
   assert.ok(trace.events.some((event) => event.event === 'account.read.completed' && event.accountId === 42));
+  assert.ok(trace.events.every((event) => event.traceId === traceId && event.requestId === 'req_test'));
   const serialized = JSON.stringify(trace);
   assert.equal(serialized.includes('must-not-be-recorded'), false);
   assert.ok(emitted.length >= trace.events.length);
