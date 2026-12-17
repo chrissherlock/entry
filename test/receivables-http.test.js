@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { createReceivablesApp } from '../apps/receivables/app.js';
+
+test('Receivables HTTP API enforces role gates and queues invoices for Books posting', async () => {
+  let role = 'ar_specialist';
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'test.operator', role };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/receivables`;
+
+  try {
+    const health = await fetch(`${base}/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).moduleKey, 'entry.books.ar');
+
+    role = 'viewer';
+    const forbidden = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'NOPE', legalName: 'Read Only' }),
+    });
+    assert.equal(forbidden.status, 403);
+
+    role = 'ar_specialist';
+    const customerResponse = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'C-100', legalName: 'API Customer' }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+
+    const invoiceResponse = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        customerId: customer.id,
+        invoiceNumber: 'API-INV-1',
+        issueDate: '2026-12-01',
+        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345 }],
+      }),
+    });
+    assert.equal(invoiceResponse.status, 202);
+    const invoice = (await invoiceResponse.json()).invoice;
+    assert.equal(invoice.totalCents, 12345);
+    assert.equal(invoice.postingStatus, 'PENDING');
+
+    const outboxResponse = await fetch(`${base}/api/v1/outbox`);
+    assert.equal(outboxResponse.status, 200);
+    const outbox = await outboxResponse.json();
+    assert.equal(outbox.events.length, 1);
+    assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
