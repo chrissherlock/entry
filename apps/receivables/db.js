@@ -257,6 +257,30 @@ export function ensureReceivablesSchema(db) {
   if (!invoiceColumns.has('related_invoice_id')) {
     db.exec('ALTER TABLE ar_invoices ADD COLUMN related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT;');
   }
+  const approvalInvoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  for (const [column, declaration] of [
+    ['approval_status', "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
+    ['prepared_by', "TEXT NOT NULL DEFAULT ''"],
+    ['approved_by', "TEXT NOT NULL DEFAULT ''"],
+    ['rejected_by', "TEXT NOT NULL DEFAULT ''"],
+    ['rejection_reason', "TEXT NOT NULL DEFAULT ''"],
+    ['approval_entity_id', "TEXT NOT NULL DEFAULT 'default'"],
+    ['approval_request_id', "TEXT NOT NULL DEFAULT ''"],
+  ]) {
+    if (!approvalInvoiceColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
+  }
+  const approvalWriteOffColumns = new Set(db.prepare('PRAGMA table_info(ar_write_offs)').all().map((column) => column.name));
+  for (const [column, declaration] of [
+    ['approval_status', "TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'"],
+    ['prepared_by', "TEXT NOT NULL DEFAULT ''"],
+    ['approved_by', "TEXT NOT NULL DEFAULT ''"],
+    ['rejected_by', "TEXT NOT NULL DEFAULT ''"],
+    ['rejection_reason', "TEXT NOT NULL DEFAULT ''"],
+    ['entity_id', "TEXT NOT NULL DEFAULT 'default'"],
+    ['request_id', "TEXT NOT NULL DEFAULT ''"],
+  ]) {
+    if (!approvalWriteOffColumns.has(column)) db.exec(`ALTER TABLE ar_write_offs ADD COLUMN ${column} ${declaration};`);
+  }
   const paymentPlanColumns = new Set(db.prepare('PRAGMA table_info(ar_payment_plans)').all().map((column) => column.name));
   if (!paymentPlanColumns.has('prepared_by')) db.exec("ALTER TABLE ar_payment_plans ADD COLUMN prepared_by TEXT NOT NULL DEFAULT '';");
   const provisionColumns = new Set(db.prepare('PRAGMA table_info(ar_bad_debt_provisions)').all().map((column) => column.name));
