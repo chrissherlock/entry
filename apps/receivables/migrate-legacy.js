@@ -137,6 +137,9 @@ export function migrateLegacyReceivables({
       const info = insertInvoice.run(
         targetLedger, customerId, number, 'INVOICE', issueDate, invoice.due_date,
         total, total, balance, status, postingStatus, String(invoice.description || ''),
+        Number(invoice.id),
+        invoice.ar_account_id == null ? null : Number(invoice.ar_account_id),
+        invoice.returns_account_id == null ? null : Number(invoice.returns_account_id),
         invoice.journal_entry_id || null, String(invoice.created_by_username || ''),
         invoice.created_at || new Date().toISOString()
       );
