@@ -92,7 +92,7 @@ test('Issue #30: Tutorial wizard demo re-enters Admin Duty password in #wiz-admi
     assert.equal(matthewBody.user.activeDuty, 'admin');
   } finally {
     await srv.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
