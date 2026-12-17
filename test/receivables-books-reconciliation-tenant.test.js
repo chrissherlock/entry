@@ -64,22 +64,20 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       // Mirror the posted subledger invoice through Books' authoritative
       // ledger-event endpoint. The tie-out must compare the resulting GL
       // control balance with the independently reconstructed AR balance.
-      const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: await login(base, tenant.owner) } });
+      const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: cookie } });
       const accounts = await accountsResponse.json();
       assert.equal(accountsResponse.status, 200, JSON.stringify(accounts));
       const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
+      const controlAccount = accounts.accounts.find((account) => account.code === tenant.controlCode);
       assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
+      assert.ok(controlAccount, 'Books chart must expose the configured AR control account');
 
       const adminCookie = await login(base, tenant.owner, 'admin');
       const ruleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
         ledgerId: 1,
         moduleKey: 'entry.books.ar',
         eventType: 'AR_INVOICE_POSTED',
-        debitAccountId: (await (async () => {
-          const refreshed = await fetch(base + '/api/v1/accounts', { headers: { Cookie: await login(base, tenant.owner) } });
-          const data = await refreshed.json();
-          return data.accounts.find((account) => account.code === tenant.controlCode).id;
-        })()),
+        debitAccountId: controlAccount.id,
         creditAccountId: revenueAccount.id,
       });
       const rule = await ruleResponse.json();
@@ -90,7 +88,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: await login(base, tenant.owner),
+          Cookie: cookie,
           'X-Requested-With': 'fetch',
           'Idempotency-Key': idempotencyKey,
           'X-Module-Guid': tenant.moduleGuid,
