@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
 import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import { createLedger } from '../models/ledger/ledger.js';
 
 export function createLedgerEventsRouter({
   resolveDb,
@@ -29,7 +30,7 @@ export function createLedgerEventsRouter({
     // request-scoped controller already has the resolved context on req.ctx.
     // Using req.ctx.ledger prevents a context mismatch between the event DB
     // and account lookups performed by the posting service.
-    const requestLedger = req.ctx?.ledger || ledger;
+    const requestLedger = req.ctx?.ledger && req.ctx.db === db ? req.ctx.ledger : createLedger(db);
     const svc = createLedgerEventsService(db, requestLedger);
     const opts = {
       ledgerId: getLedgerId(req),
