@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
+import { PREDEFINED_ROLES } from '../src/models/auth/permissions.js';
 import {
   MODULE_ROLE_CATALOG,
-  PREDEFINED_ROLES,
   JOB_ROLE_TEMPLATES,
   mapLegacyGlobalRoleToModuleGrants,
   validateDomainRole,
@@ -157,8 +157,8 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.equal(mapLegacyGlobalRoleToModuleGrants('treasurer').treasury.domainRole, 'bank_reconciler');
     assert.equal(mapLegacyGlobalRoleToModuleGrants('ap_specialist').payables.domainRole, 'ap_clerk');
     assert.equal(mapLegacyGlobalRoleToModuleGrants('payroll_admin').payroll.operationalRole, 'operator');
-    assert.equal(mapLegacyGlobalRoleToModuleGrants('ar_specialist').books?.operationalRole, undefined);
-    assert.equal(mapLegacyGlobalRoleToModuleGrants('clerk').books?.operationalRole, undefined);
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('ar_specialist').books.operationalRole, 'viewer');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('clerk').books.operationalRole, 'viewer');
     assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('role-that-does-not-exist'), {});
   });
 
