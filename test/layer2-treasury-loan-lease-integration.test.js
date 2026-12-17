@@ -162,7 +162,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     server.close();
     app.erpApps.treasuryApp.closeAll();
     app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') catalog.closeAll();
+    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
