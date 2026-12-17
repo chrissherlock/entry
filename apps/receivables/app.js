@@ -236,6 +236,88 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.get('/api/v1/collections/queue', (req, res) => {
+    try {
+      const { service } = getContext(req);
+      const asOfDate = req.query.asOf || new Date().toISOString().slice(0, 10);
+      const aging = service.getAging(req.query.ledgerId || 1, { asOfDate });
+      const disputes = service.listDisputes(req.query.ledgerId || 1, { overdueOnly: true });
+      res.json({ overdueInvoices: aging.invoices.filter((invoice) => invoice.daysPastDue > 0), overdueDisputes: disputes, asOfDate });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/disputes', (req, res) => {
+    try {
+      res.json({ disputes: getContext(req).service.listDisputes(req.query.ledgerId || 1, {
+        status: req.query.status || null, overdueOnly: req.query.overdueOnly === 'true',
+      }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/disputes', requireDomainRole(['collections_specialist', 'ar_cash_applier'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), (req, res) => {
+    try {
+      const dispute = getContext(req).service.createDispute({ ...(req.body || {}), ledgerId: req.body?.ledgerId || 1 });
+      res.status(201).json({ dispute });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/disputes/:id/resolve', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const dispute = getContext(req).service.resolveDispute(req.body?.ledgerId || 1, req.params.id, req.body || {});
+      res.json({ dispute });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/collections/activities', requireDomainRole(['collections_specialist', 'ar_billing_clerk'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), (req, res) => {
+    try {
+      const activity = getContext(req).service.recordCollectionActivity({
+        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        actorId: req.user?.username || req.user?.id || '',
+      });
+      res.status(201).json({ activity });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/payment-plans', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+    try {
+      const plan = getContext(req).service.createPaymentPlan({
+        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        preparedBy: req.user?.username || req.user?.id || '',
+      });
+      res.status(201).json({ plan });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/payment-plans/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const plan = getContext(req).service.approvePaymentPlan(
+        req.body?.ledgerId || 1, req.params.id, req.user?.username || req.user?.id || ''
+      );
+      res.json({ plan });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/invoices/:id/write-offs', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const writeOff = getContext(req).service.createWriteOff({
+        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        invoiceId: req.params.id, entityId: req.headers['x-entity-id'] || 'default',
+        requestId: req.requestId || '', actor: req.user?.username || req.user?.id || '',
+      });
+      res.status(202).json({ writeOff });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/bad-debt-provisions', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      const provision = getContext(req).service.createBadDebtProvision({
+        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        entityId: req.headers['x-entity-id'] || 'default', requestId: req.requestId || '',
+      });
+      res.status(202).json({ provision });
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.get('/api/v1/reconciliation/control-balances', (req, res) => {
     try {
       const moduleGuid = String(req.query.moduleGuid || '').trim() || null;
