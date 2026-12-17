@@ -366,7 +366,6 @@ export function createReceivablesService(db) {
     if (!Number.isSafeInteger(total) || total <= 0 || total > availableToCredit) {
       throw new ReceivablesError('Credit memo total must be positive and cannot exceed the invoice balance.', 400, 'CREDIT_MEMO_EXCEEDS_BALANCE');
     }
-    const idemKey = `ar-credit-memo:${Number(ledgerId || 1)}:${number}:posted:v1`;
     try {
       return withTransaction(db, () => {
         const info = db.prepare(`
