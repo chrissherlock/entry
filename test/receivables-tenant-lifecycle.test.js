@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { openReceivablesDatabase } from '../apps/receivables/db.js';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 
@@ -123,7 +123,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     assert.equal(customersBAfterConcurrentWrites.customers.length, 7);
 
     for (const [dbPath, suffix] of [[dbPathA, 'A'], [dbPathB, 'B']]) {
-      const db = new DatabaseSync(dbPath);
+      const db = openReceivablesDatabase(dbPath);
       try {
         const events = db.prepare('SELECT event_type AS eventType, external_ref AS externalRef FROM ar_events_outbox ORDER BY id').all();
         assert.deepEqual(events.map((row) => row.eventType), ['AR_INVOICE_POSTED', 'AR_CASH_RECEIVED']);
