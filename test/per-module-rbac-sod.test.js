@@ -55,6 +55,49 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.ok(sameModAdmin.conflicts.some((c) => c.ruleCode === 'SOD-CRIT-02' && c.status === 'BLOCKED'));
   });
 
+  it('does not let specialist domain roles suppress owner-tier SoD authority', () => {
+    for (const domainRole of ['cash_handler', 'bank_reconciler']) {
+      const treasuryOwner = evaluateSodConflicts({
+        grants: { modules: { treasury: { operationalRole: 'owner', domainRole } } },
+        governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      });
+      assert.ok(
+        treasuryOwner.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-04'),
+        `Treasury owner with ${domainRole} must retain both cash and reconciliation authority`
+      );
+    }
+
+    for (const domainRole of ['journal_preparer', 'journal_approver']) {
+      const booksOwnerWithStock = evaluateSodConflicts({
+        grants: {
+          modules: {
+            books: { operationalRole: 'owner', domainRole },
+            stock: { operationalRole: 'operator', domainRole: '' },
+          },
+        },
+        governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      });
+      assert.ok(
+        booksOwnerWithStock.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-03'),
+        `Books owner with ${domainRole} must retain control-override authority against subledger operators`
+      );
+
+      const booksOwnerWithTax = evaluateSodConflicts({
+        grants: {
+          modules: {
+            books: { operationalRole: 'owner', domainRole },
+            tax: { operationalRole: 'operator', domainRole: '' },
+          },
+        },
+        governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      });
+      assert.ok(
+        booksOwnerWithTax.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-06'),
+        `Books owner with ${domainRole} must retain control-override authority against Tax filers`
+      );
+    }
+  });
+
   it('detects HIGH cross-module conflicts (Payables+Treasury, Payroll+Treasury, Subledger+Books Control Override) and unblocks when valid waivers are supplied', () => {
     const toxicGrants = {
       isErpAdmin: false,
