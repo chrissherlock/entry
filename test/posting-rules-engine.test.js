@@ -114,7 +114,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
   });
   const sys = catalog.createSystem({
     name: 'Posting Rules ERP',
-    enabledModules: ['leases', 'loans'],
+    enabledModules: ['leases', 'loans', 'receivables'],
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
   });
   const app = createApp(catalog, { dataDir: tmpDir });
@@ -257,6 +257,79 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(postedJe.description, 'Monthly loan interest accrual (HL-001)');
     assert.equal(postedJe.lines.find((l) => l.accountId === interestExpAcc.id).debitCents, 145000);
     assert.equal(postedJe.lines.find((l) => l.accountId === loanCtrlAcc.id).creditCents, 145000);
+
+    // Receivables may only post against its own configured AR control account.
+    const arControlRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: adminHeaders,
+      body: {
+        code: '1200',
+        name: 'Accounts Receivable Control',
+        type: 'asset',
+        isControlAccount: true,
+        ownerModuleKey: 'entry.books.ar',
+      },
+    });
+    assert.equal(arControlRes.status, 201);
+    const arControlAcc = arControlRes.data.account;
+    const arRevenueRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '4100', name: 'Sales Revenue', type: 'income' },
+    });
+    assert.equal(arRevenueRes.status, 201);
+    const arRevenueAcc = arRevenueRes.data.account;
+
+    const badArRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+      headers: adminHeaders,
+      body: {
+        moduleKey: 'entry.books.ar',
+        eventType: 'AR_INVOICE_POSTED',
+        debitAccountId: cashAcc.id,
+        creditAccountId: arRevenueAcc.id,
+      },
+    });
+    assert.equal(badArRuleRes.status, 201);
+    const arRule = badArRuleRes.data.rule;
+    const arEventHeaders = {
+      ...ownerHeaders,
+      'Idempotency-Key': 'ar-control-account-regression-001',
+      'X-Entry-Module-Auth': signModuleDispatchHeader({
+        moduleKey: 'entry.books.ar',
+        idempotencyKey: 'ar-control-account-regression-001',
+      }),
+    };
+    const arEventBody = {
+      eventType: 'AR_INVOICE_POSTED',
+      sourceSystem: 'entry.books.ar',
+      effectiveDate: '2026-12-08',
+      externalRef: 'AR-1001',
+      payload: { amountCents: 10000, subtotalCents: 10000, taxCents: 0 },
+    };
+    const rejectedArPost = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: arEventHeaders,
+      body: arEventBody,
+    });
+    assert.equal(rejectedArPost.status, 422);
+    assert.equal(rejectedArPost.data.code, 'AR_CONTROL_ACCOUNT_REQUIRED');
+
+    const repairedArRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${arRule.id}`, {
+      headers: adminHeaders,
+      body: { debitAccountId: arControlAcc.id },
+    });
+    assert.equal(repairedArRule.status, 200);
+    const postedArEvent = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: arEventHeaders,
+      body: arEventBody,
+    });
+    assert.equal(postedArEvent.status, 201);
+    assert.equal(postedArEvent.data.postingRuleId, arRule.id);
+    const arJournals = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', {
+      headers: ownerHeaders,
+    });
+    assert.equal(arJournals.status, 200);
+    const arJournal = arJournals.data.journalEntries.find((entry) => entry.id === postedArEvent.data.journalEntryId);
+    assert.ok(arJournal);
+    assert.equal(arJournal.lines.find((line) => line.accountId === arControlAcc.id).debitCents, 10000);
+    assert.equal(arJournal.lines.find((line) => line.accountId === arRevenueAcc.id).creditCents, 10000);
 
     // 6. TAX_INCLUSIVE 10% GST rule + dry-run preview ($1,100.00 -> $1,000.00 net + $100.00 GST)
     const taxRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
