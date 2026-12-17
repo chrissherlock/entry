@@ -47,7 +47,7 @@ test('trace store persists complete traces across store instances and filters by
   assert.deepEqual(reopened.search({ requestId: 'req-persisted', module: 'entry.books' }).map((row) => row.traceId), [traceId]);
 });
 
-test('trace store prunes expired and excess traces with cascading event cleanup', (t) => {
+test('trace store prunes excess traces with cascading event cleanup', (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-prune-'));
   const dbPath = path.join(dataDir, 'traces.db');
   let store = null;
@@ -93,4 +93,24 @@ test('trace store enforces the per-trace event cap', (t) => {
   assert.equal(trace.events.length, 2);
   assert.deepEqual(trace.events.map((event) => event.event), ['test.event.2', 'test.event.3']);
   assert.equal(store.search({ traceId })[0].eventCount, 2);
+});
+
+
+test('trace store expires records older than the configured retention window', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-expiry-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  let store = null;
+  t.after(() => {
+    store?.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  store = createTraceStore({ dbPath, retentionDays: 30 });
+  store.recordEvent({
+    traceId: 'd'.repeat(32), requestId: 'req-expired', sequence: 1,
+    timestamp: '2020-01-01T00:00:00.000Z', event: 'http.request.started',
+    level: 'info', context: { tenantSlug: 'tenant-one', module: 'entry' },
+  });
+  store.prune();
+  assert.equal(store.getTrace('d'.repeat(32)), null);
+  assert.equal(store.database.prepare('SELECT COUNT(*) AS count FROM trace_events').get().count, 0);
 });
