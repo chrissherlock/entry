@@ -95,7 +95,7 @@ test('catalog administrator can search traces across tenants and retrieve anothe
   assert.equal(detail.status, 200);
   const detailBody = await detail.json();
   assert.equal(detailBody.trace.traceId, f.traceId);
-  assert.equal(detailBody.trace.context.tenantSlug, 'trace-tenant-a');
+  assert.equal(detailBody.trace.context.tenantSlug, f.tenantASlug);
 });
 
 test('tenant user cannot search or retrieve another tenant trace by ID', async (t) => {
