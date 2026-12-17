@@ -73,6 +73,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
         startedAt: new Date().toISOString(),
         context: { ...context.context },
         events: [],
+        nextSequence: 1,
         completedAt: null,
       };
       traces.set(context.traceId, trace);
@@ -87,7 +88,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     const trace = ensureTrace(context);
     const item = {
       ...safeDetails(details),
-      sequence: trace.events.length + 1,
+      sequence: trace.nextSequence++,
       traceId: context.traceId,
       requestId: context.requestId,
       spanId: context.spanId || null,
@@ -180,7 +181,10 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       catch { storeAvailable = false; }
     }
     const trace = traces.get(String(traceId || ''));
-    return trace ? structuredClone(trace) : null;
+    if (!trace) return null;
+    const snapshot = structuredClone(trace);
+    delete snapshot.nextSequence;
+    return snapshot;
   }
 
   function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
