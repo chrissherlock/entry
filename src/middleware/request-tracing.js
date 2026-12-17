@@ -19,7 +19,7 @@ function safeId(value, max = 128) {
 const MAX_DETAIL_DEPTH = 4;
 const MAX_DETAIL_KEYS = 40;
 const MAX_DETAIL_ARRAY_ITEMS = 20;
-const SENSITIVE_DETAIL_KEY = /(?:password|passphrase|secret|token|cookie|authorization|credential|apikey|privatekey|payload|body|email|phone|mobile|address|taxid|bank|amount|balance|currency|exchangerate|unitprice|gross|netamount|debit|credit|iban|swift|routing|accountnumber|cardnumber|cvv|ssn|dateofbirth|customer|supplier|employee|contact)/i;
+const SENSITIVE_DETAIL_KEY = /(?:password|passphrase|secret|token|cookie|authorization|credential|apikey|privatekey|payload|body|email|phone|mobile|address|firstname|lastname|fullname|taxid|taxamount|taxrate|bank|amount|balance|currency|exchangerate|unitprice|unitcost|price|subtotal|totalamount|gross|netamount|debit|credit|payment|salary|wage|payroll|revenue|expense|iban|swift|routing|accountnumber|cardnumber|cvv|ssn|dateofbirth|birthdate|passport|nationalid|governmentid|postcode|zipcode|customer|supplier|employee|contact)/i;
 
 function sanitizeDetailValue(value, depth, seen) {
   if (value === null || typeof value === 'boolean') return value;
