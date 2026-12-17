@@ -71,13 +71,19 @@ test('legacy AR migration is dry-run safe, idempotent and preserves Books journa
     const receipt = targetDb.prepare('SELECT * FROM ar_receipts').get();
     const allocation = targetDb.prepare('SELECT * FROM ar_receipt_applications').get();
     assert.equal(invoice.journal_entry_id, 55);
+    assert.equal(invoice.legacy_source_id, 11);
+    assert.equal(invoice.legacy_ar_account_id, 1200);
     assert.equal(invoice.balance_cents, 7000);
     assert.equal(invoice.posting_status, 'POSTED');
     assert.equal(memo.related_invoice_id, invoice.id);
     assert.equal(memo.journal_entry_id, 57);
+    assert.equal(memo.legacy_returns_account_id, 5000);
     assert.equal(receipt.journal_entry_id, 56);
+    assert.equal(receipt.legacy_source_id, 21);
+    assert.equal(receipt.legacy_deposit_account_id, 1);
     assert.equal(receipt.posting_status, 'POSTED');
     assert.equal(allocation.posting_status, 'POSTED');
+    assert.equal(allocation.legacy_source_id, 1);
 
     const rerun = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
     assert.equal(rerun.alreadyMigrated, true);
