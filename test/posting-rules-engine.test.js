@@ -316,7 +316,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       headers: arEventHeaders,
       body: arEventBody,
     });
-    assert.equal(postedArEvent.status, 201);
+    assert.equal(postedArEvent.status, 201, `AR posting failed: ${JSON.stringify(postedArEvent.data)}`);
     assert.equal(postedArEvent.data.postingRuleId, arRule.id);
     const arJournals = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', {
       headers: ownerHeaders,
