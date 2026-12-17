@@ -42,6 +42,7 @@ export const ERP_MODULE_TYPES = [
   'payroll',
   'treasury',
   'payables',
+  'receivables',
   'tax',
   'assets',
   'projects',
@@ -55,6 +56,7 @@ export const ERP_MODULE_LABELS = {
   payroll: 'Entry.Pay',
   treasury: 'Entry.Treasury',
   payables: 'Entry.Payables',
+  receivables: 'Entry.Receivables',
   tax: 'Entry.Tax',
   assets: 'Entry.Assets',
   projects: 'Entry.Projects',
@@ -67,6 +69,7 @@ export function normalizeAppKeyToModuleType(appKey) {
   const clean = String(appKey || '').trim().toLowerCase();
   if (clean === 'entry' || clean === 'books') return 'books';
   if (clean === 'leasing' || clean === 'leases') return 'leases';
+  if (clean === 'entry.books.ar' || clean === 'entry.receivables' || clean === 'ar') return 'receivables';
   if (ERP_MODULE_TYPES.includes(clean)) return clean;
   return null;
 }
