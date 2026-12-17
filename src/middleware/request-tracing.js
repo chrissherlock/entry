@@ -178,39 +178,59 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function getTrace(traceId) {
+    const key = String(traceId || '');
     if (storeAvailable && store?.getTrace) {
-      try { return store.getTrace(String(traceId || '')); }
+      try {
+        const persisted = store.getTrace(key);
+        // The worker-backed archive is eventually consistent. Prefer the local
+        // snapshot when this process has a newer view of the same trace.
+        if (persisted) {
+          const local = traces.get(key);
+          if (!local) return persisted;
+        }
+      } catch { storeAvailable = false; }
+    }
+    const trace = traces.get(key);
+    if (trace) {
+      const snapshot = structuredClone(trace);
+      delete snapshot.nextSequence;
+      return snapshot;
+    }
+    if (storeAvailable && store?.getTrace) {
+      try { return store.getTrace(key); }
       catch { storeAvailable = false; }
     }
-    const trace = traces.get(String(traceId || ''));
-    if (!trace) return null;
-    const snapshot = structuredClone(trace);
-    delete snapshot.nextSequence;
-    return snapshot;
+    return null;
   }
 
   function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
     const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const rowsById = new Map();
     if (storeAvailable && store?.search) {
-      try { return store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max }); }
-      catch { storeAvailable = false; }
+      try {
+        for (const row of store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max })) {
+          rowsById.set(row.traceId, row);
+        }
+      } catch { storeAvailable = false; }
     }
-    const rows = [];
-    for (const trace of [...traces.values()].reverse()) {
+    // Include locally active/recent traces so diagnostics are immediately
+    // searchable while their durable writes are still queued in the worker.
+    for (const trace of traces.values()) {
       if (traceId && trace.traceId !== traceId) continue;
       if (requestId && trace.requestId !== requestId) continue;
       if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
       if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
       if (module && trace.context.module !== module) continue;
-      rows.push({
+      rowsById.set(trace.traceId, {
         traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
         completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
         ledgerId: trace.context.ledgerId, module: trace.context.module,
         eventCount: trace.events.length,
       });
-      if (rows.length >= max) break;
     }
-    return rows;
+    return [...rowsById.values()]
+      .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+      .slice(0, max);
   }
 
   function runWithContext(parent, callback) {
