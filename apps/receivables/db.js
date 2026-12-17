@@ -106,7 +106,10 @@ export function ensureReceivablesSchema(db) {
       discount_taken_cents INTEGER NOT NULL DEFAULT 0 CHECK (discount_taken_cents >= 0),
       write_off_cents INTEGER NOT NULL DEFAULT 0 CHECK (write_off_cents >= 0),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      reversed_at TEXT
+      reversed_at TEXT,
+      gl_event_id INTEGER,
+      journal_entry_id INTEGER,
+      posted_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS ar_disputes (
@@ -196,6 +199,10 @@ export function ensureReceivablesSchema(db) {
   const invoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   if (!invoiceColumns.has('related_invoice_id')) {
     db.exec('ALTER TABLE ar_invoices ADD COLUMN related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT;');
+  }
+  const applicationColumns = new Set(db.prepare('PRAGMA table_info(ar_receipt_applications)').all().map((column) => column.name));
+  for (const [column, declaration] of [['gl_event_id', 'INTEGER'], ['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
+    if (!applicationColumns.has(column)) db.exec(`ALTER TABLE ar_receipt_applications ADD COLUMN ${column} ${declaration};`);
   }
 }
 
