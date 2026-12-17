@@ -164,7 +164,8 @@ export function migrateLegacyReceivables({
       const customerId = customerMap.get(Number(payment.customer_id));
       if (!customerId) throw new Error(`Legacy receipt ${payment.id} references a customer that was not migrated.`);
       const allocations = sourceDb.prepare('SELECT invoice_id, amount_cents FROM invoice_payment_allocations WHERE payment_id = ? ORDER BY id').all(Number(payment.id));
-      const allocated = allocations.reduce((sum, row) => sum + Number(row.amount_cents), 0);
+      const validAllocations = allocations.filter((row) => invoiceMap.has(Number(row.invoice_id)));
+      const allocated = validAllocations.reduce((sum, row) => sum + Number(row.amount_cents), 0);
       const total = Number(payment.total_cents);
       if (allocated > total) throw new Error(`Legacy receipt ${payment.id} has allocations greater than its total.`);
       const unapplied = total - allocated;
@@ -183,12 +184,8 @@ export function migrateLegacyReceivables({
       );
       const newReceiptId = Number(info.lastInsertRowid);
       paymentMap.set(Number(payment.id), newReceiptId);
-      for (const allocation of allocations) {
+      for (const allocation of validAllocations) {
         const invoiceId = invoiceMap.get(Number(allocation.invoice_id));
-        if (!invoiceId) {
-          result.warnings.push(`Receipt ${payment.id}: skipped allocation to unmigrated invoice ${allocation.invoice_id}.`);
-          continue;
-        }
         targetDb.prepare(`
           INSERT INTO ar_receipt_applications (
             receipt_id, invoice_id, applied_cents, posting_status, journal_entry_id, posted_at
