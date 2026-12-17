@@ -265,8 +265,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(arAccountsRes.status, 200);
     const arControlCandidate = arAccountsRes.data.accounts.find((account) => account.code === '1200');
     const arRevenueAcc = arAccountsRes.data.accounts.find((account) => account.code === '4000');
+    const arCashAcc = arAccountsRes.data.accounts.find((account) => account.code === '1000');
     assert.ok(arControlCandidate, 'Starter chart must include Accounts Receivable (1200)');
     assert.ok(arRevenueAcc, 'Starter chart must include Operating Revenue (4000)');
+    assert.ok(arCashAcc, 'Starter chart must include Cash at Bank (1000)');
     const arControlRes = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/accounts/${arControlCandidate.id}`, {
       headers: adminHeaders,
       body: { ledgerId: arControlCandidate.ledgerId, isControlAccount: true, ownerModuleKey: 'entry.books.ar' }, 
@@ -285,12 +287,13 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         moduleKey: 'entry.books.ar',
         eventType: 'AR_INVOICE_POSTED',
-        debitAccountId: cashAcc.id,
+        debitAccountId: arCashAcc.id,
         creditAccountId: arRevenueAcc.id,
       },
     });
     assert.equal(badArRuleRes.status, 201);
     const arRule = badArRuleRes.data.rule;
+    assert.equal(arRule.ledgerId, arControlCandidate.ledgerId, 'AR posting rule must use the Receivables control account ledger');
     const arEventHeaders = {
       ...ownerHeaders,
       'Idempotency-Key': 'ar-control-account-regression-001',
