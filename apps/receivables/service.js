@@ -897,7 +897,7 @@ export function createReceivablesService(db) {
   }
 
   async function dispatchReceivablesOutbox({
-    erpBooksBaseUrl, authHeaders = {}, moduleGuid = null,
+    erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, ledgerId = null,
     fetchImpl = globalThis.fetch, limit = 25,
   } = {}) {
     return dispatchSharedOutbox(db, {
@@ -907,6 +907,7 @@ export function createReceivablesService(db) {
       erpBooksBaseUrl,
       authHeaders,
       moduleGuid,
+      ledgerId,
       fetchImpl,
       limit,
       onPosted: (_evt, payload, body) => {
