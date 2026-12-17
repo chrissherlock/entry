@@ -1647,12 +1647,17 @@ export function createApp(dbOrCatalog, options = {}) {
       closeSatelliteApps();
     });
   }
-  app.closeAll = () => {
+  app.closeAll = async () => {
     closeSatelliteApps();
     try {
       sharedIdentityDb.close();
     } catch {
       /* ignore */
+    }
+    // In catalog mode the catalog owns this store and closes it after the app.
+    // A single-database deployment may inject its own durable trace store.
+    if (!isMultiDb) {
+      try { await traceStore?.close?.(); } catch { /* best-effort diagnostics cleanup */ }
     }
   };
   app.erpApps = {
