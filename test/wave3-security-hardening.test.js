@@ -130,8 +130,8 @@ test('Issues #104, #106, #107, #120: CSRF on satellites, diagnostics RBAC, accou
     assert.equal(prRes.status, 403);
   } finally {
     await new Promise((r) => server.close(r));
-    app.closeAll();
-    catalog.closeAll();
+    await app.closeAll();
+    await catalog.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
