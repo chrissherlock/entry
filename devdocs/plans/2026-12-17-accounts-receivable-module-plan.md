@@ -12,11 +12,11 @@ Entry.Books currently contains an in-core operational receivables slice (`src/mo
 
 ### Target State
 
-Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, module key `entry.receivables`)—that owns the full **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
+Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, canonical module ID `entry.books.ar`, with `entry.receivables` retained as an alias)—that owns the operational **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
 
-## Implementation status (2026-12-17)
+## Implementation status (2026-12-18)
 
-The initial implementation is tracked in [Issue #165](https://github.com/chrissherlock/entry/issues/165) and [draft PR #166](https://github.com/chrissherlock/entry/pull/166). Code is present on the feature branch; tests have been added but have **not** been executed in this environment.
+The initial implementation is tracked in [Issue #165](https://github.com/chrissherlock/entry/issues/165) and [PR #166](https://github.com/chrissherlock/entry/pull/166). The branch author reports that the full repository suite passes locally: **341 tests passed**. No GitHub Actions workflow runs are currently recorded for the branch head. Passing tests do not yet establish end-to-end Books posting/reconciliation or production migration parity.
 
 | Plan phase | Implementation status |
 |---|---|
