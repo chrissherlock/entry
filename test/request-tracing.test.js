@@ -61,8 +61,8 @@ test('trace search filters by tenant and request ID', () => {
   });
   one.res.emit('finish');
   two.res.emit('finish');
-  assert.deepEqual(tracing.search({ tenantSlug: 'tenant-one' }).map((row) => row.traceId), [first]);
-  assert.deepEqual(tracing.search({ requestId: 'req-two', tenantSlug: 'tenant-two' }).map((row) => row.traceId), [second]);
+  assert.deepEqual(tracing.search({ tenantSlug: 'tenant-one' }).map((row) => row.traceId), [one.traceId]);
+  assert.deepEqual(tracing.search({ requestId: 'req-two', tenantSlug: 'tenant-two' }).map((row) => row.traceId), [two.traceId]);
 });
 
 test('trace retention is bounded and background work retains parent correlation', async () => {
