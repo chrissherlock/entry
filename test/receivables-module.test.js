@@ -304,3 +304,40 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
     service.close();
   }
 });
+
+test('Receivables outbox dispatch is scoped to the authorized ledger', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let dispatched = 0;
+  const fetchImpl = async (_url, options) => {
+    dispatched += 1;
+    const body = JSON.parse(options.body);
+    assert.equal(body.ledgerId, 1);
+    return { ok: true, status: 200, json: async () => ({ eventId: dispatched, journalEntryId: 2000 + dispatched }) };
+  };
+  try {
+    const one = service.createCustomer({ ledgerId: 1, customerCode: 'L1', legalName: 'Ledger One' });
+    const two = service.createCustomer({ ledgerId: 2, customerCode: 'L2', legalName: 'Ledger Two' });
+    service.createInvoice({
+      ledgerId: 1, customerId: one.id, invoiceNumber: 'L1-INV', issueDate: '2026-12-01',
+      lines: [{ description: 'L1 work', quantityMilli: 1000, unitPriceCents: 1000 }],
+    });
+    service.createInvoice({
+      ledgerId: 2, customerId: two.id, invoiceNumber: 'L2-INV', issueDate: '2026-12-01',
+      lines: [{ description: 'L2 work', quantityMilli: 1000, unitPriceCents: 2000 }],
+    });
+
+    const result = await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local', ledgerId: 1, fetchImpl,
+    });
+    assert.equal(result.processed, 1);
+    assert.equal(dispatched, 1);
+    const states = db.prepare('SELECT ledger_id, status FROM ar_events_outbox ORDER BY ledger_id').all();
+    assert.deepEqual(states, [
+      { ledger_id: 1, status: 'posted' },
+      { ledger_id: 2, status: 'pending' },
+    ]);
+  } finally {
+    service.close();
+  }
+});
