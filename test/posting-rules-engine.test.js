@@ -281,6 +281,26 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(arControlAcc.type, 'asset', `AR account must be an asset: ${JSON.stringify(arControlAcc)}`);
     assert.equal(arControlAcc.ownerModuleKey, 'entry.books.ar', `AR account owner must be Entry.Receivables: ${JSON.stringify(arControlAcc)}`);
 
+    // Verify the persisted account through the same operational identity and ledger
+    // that will submit the event; this distinguishes an update/read visibility issue
+    // from a posting-rule or event-resolution issue.
+    const arAccountReadback = await reqJson(
+      srv.baseUrl,
+      'GET',
+      `/api/v1/accounts?ledgerId=${arControlCandidate.ledgerId}`,
+      { headers: ownerHeaders }
+    );
+    assert.equal(arAccountReadback.status, 200);
+    const visibleArAccount = arAccountReadback.data.accounts.find(
+      (account) => Number(account.id) === Number(arControlAcc.id)
+    );
+    assert.ok(visibleArAccount, 'Owner must see the configured AR control account');
+    assert.equal(Number(visibleArAccount.ledgerId), Number(arControlCandidate.ledgerId));
+    assert.equal(visibleArAccount.isActive, true);
+    assert.equal(visibleArAccount.isControlAccount, true);
+    assert.equal(visibleArAccount.type, 'asset');
+    assert.equal(visibleArAccount.ownerModuleKey, 'entry.books.ar');
+
     const badArRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
       body: {
@@ -322,6 +342,12 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: arControlAcc.id }, 
     });
     assert.equal(repairedArRule.status, 200);
+    assert.equal(
+      Number(repairedArRule.data.rule.debitAccountId),
+      Number(arControlAcc.id),
+      'Repaired AR posting rule must debit the Receivables control account'
+    );
+    assert.equal(Number(repairedArRule.data.rule.ledgerId), Number(arControlCandidate.ledgerId));
     const postedArEvent = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: arEventHeaders,
       body: arEventBody,
