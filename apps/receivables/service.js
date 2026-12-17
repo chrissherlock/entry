@@ -838,15 +838,16 @@ export function createReceivablesService(db) {
       const memo = db.prepare(`SELECT id, customer_id AS customerId, related_invoice_id AS originalInvoiceId,
         invoice_number AS invoiceNumber, issue_date AS issueDate, total_cents AS totalCents,
         subtotal_cents AS subtotalCents, tax_cents AS taxCents, approval_status AS approvalStatus,
-        prepared_by AS preparedBy, approval_entity_id AS entityId, approval_request_id AS requestId
+        prepared_by AS preparedBy, approved_by AS approvedBy, approval_entity_id AS entityId, approval_request_id AS requestId
         FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'CREDIT_MEMO'`).get(ledger, Number(memoId));
       if (!memo) throw new ReceivablesError('Credit memo not found.', 404, 'CREDIT_MEMO_NOT_FOUND');
+      if (memo.approvalStatus === 'APPROVED' && String(memo.approvedBy).toLowerCase() === approver.toLowerCase()) return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memoId));
       if (memo.approvalStatus !== 'PENDING_APPROVAL') throw new ReceivablesError('Credit memo is not awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       if (String(memo.preparedBy).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Credit memo preparer cannot approve their own credit memo.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
       const original = db.prepare('SELECT invoice_number AS invoiceNumber FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memo.originalInvoiceId));
       if (!original) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
-      const changed = db.prepare(`UPDATE ar_invoices SET approval_status = 'APPROVED', approved_by = ?
-        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), ledger, Number(memoId));
+      const changed = db.prepare(`UPDATE ar_invoices SET approval_status = 'APPROVED', approved_by = ?, approved_at = ?
+        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), utcNowIso(), ledger, Number(memoId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Credit memo is no longer awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       const payload = { amountCents: Number(memo.totalCents), subtotalCents: Number(memo.subtotalCents),
         taxCents: Number(memo.taxCents), invoiceId: Number(memo.id), originalInvoiceId: Number(memo.originalInvoiceId),
@@ -873,8 +874,8 @@ export function createReceivablesService(db) {
       if (memo.approvalStatus !== 'PENDING_APPROVAL') throw new ReceivablesError('Credit memo is not awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       if (String(memo.preparedBy).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Credit memo preparer cannot reject their own credit memo.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
       db.prepare(`UPDATE ar_invoices SET approval_status = 'REJECTED', status = 'REJECTED',
-        rejected_by = ?, rejection_reason = ? WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`)
-        .run(approver.slice(0, 120), rejectionReason, ledger, Number(memoId));
+        rejected_by = ?, rejected_at = ?, rejection_reason = ? WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`)
+        .run(approver.slice(0, 120), utcNowIso(), rejectionReason, ledger, Number(memoId));
       return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memoId));
     });
   }
@@ -887,10 +888,11 @@ export function createReceivablesService(db) {
         JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id
         WHERE w.ledger_id = ? AND w.id = ?`).get(ledger, Number(writeOffId));
       if (!row) throw new ReceivablesError('Write-off not found.', 404, 'WRITE_OFF_NOT_FOUND');
+      if (row.approval_status === 'APPROVED' && String(row.approved_by).toLowerCase() === approver.toLowerCase()) return row;
       if (row.approval_status !== 'PENDING_APPROVAL' || row.status !== 'PENDING_POSTING') throw new ReceivablesError('Write-off is not awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
       if (String(row.prepared_by).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Write-off preparer cannot approve their own write-off.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
-      const changed = db.prepare(`UPDATE ar_write_offs SET approval_status = 'APPROVED', approved_by = ?
-        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), ledger, Number(writeOffId));
+      const changed = db.prepare(`UPDATE ar_write_offs SET approval_status = 'APPROVED', approved_by = ?, approved_at = ?
+        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), utcNowIso(), ledger, Number(writeOffId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Write-off is no longer awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
       const payload = { amountCents: Number(row.amount_cents), invoiceId: Number(row.invoice_id), writeOffId: Number(row.id) };
       db.prepare(`INSERT INTO ar_events_outbox (
@@ -914,8 +916,8 @@ export function createReceivablesService(db) {
       if (row.approval_status !== 'PENDING_APPROVAL' || row.status !== 'PENDING_POSTING') throw new ReceivablesError('Write-off is not awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
       if (String(row.prepared_by).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Write-off preparer cannot reject their own write-off.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
       db.prepare(`UPDATE ar_write_offs SET approval_status = 'REJECTED', status = 'REJECTED',
-        rejected_by = ?, rejection_reason = ? WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`)
-        .run(approver.slice(0, 120), rejectionReason, ledger, Number(writeOffId));
+        rejected_by = ?, rejected_at = ?, rejection_reason = ? WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`)
+        .run(approver.slice(0, 120), utcNowIso(), rejectionReason, ledger, Number(writeOffId));
       return db.prepare('SELECT * FROM ar_write_offs WHERE ledger_id = ? AND id = ?').get(ledger, Number(writeOffId));
     });
   }
