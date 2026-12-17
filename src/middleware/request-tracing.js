@@ -62,6 +62,7 @@ function safeDetails(details = {}) {
 
 export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE, onEvent = null, store = null } = {}) {
   const traces = new Map();
+  let storeAvailable = Boolean(store?.recordEvent && store?.search && store?.getTrace);
 
   function ensureTrace(context) {
     let trace = traces.get(context.traceId);
@@ -98,6 +99,14 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     };
     trace.events.push(item);
     if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
+    if (store?.recordEvent) {
+      try {
+        store.recordEvent(item);
+        storeAvailable = true;
+      } catch {
+        storeAvailable = false;
+      }
+    }
     try { onEvent?.(item); } catch { /* diagnostics must never disrupt application work */ }
     return item;
   }
@@ -166,42 +175,36 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function getTrace(traceId) {
-    try {
-      const persisted = store?.getTrace?.(String(traceId || ''));
-      if (persisted) return persisted;
-    } catch { /* fall back to the bounded in-process trace cache */ }
+    if (storeAvailable && store?.getTrace) {
+      try { return store.getTrace(String(traceId || '')); }
+      catch { storeAvailable = false; }
+    }
     const trace = traces.get(String(traceId || ''));
     return trace ? structuredClone(trace) : null;
   }
 
   function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
     const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
-    const rowsByTraceId = new Map();
-    try {
-      if (store?.search) {
-        for (const row of store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max })) {
-          rowsByTraceId.set(row.traceId, row);
-        }
-      }
-    } catch { /* retain visibility through the bounded in-process trace cache */ }
+    if (storeAvailable && store?.search) {
+      try { return store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max }); }
+      catch { storeAvailable = false; }
+    }
+    const rows = [];
     for (const trace of [...traces.values()].reverse()) {
       if (traceId && trace.traceId !== traceId) continue;
       if (requestId && trace.requestId !== requestId) continue;
       if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
       if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
       if (module && trace.context.module !== module) continue;
-      if (!rowsByTraceId.has(trace.traceId)) {
-        rowsByTraceId.set(trace.traceId, {
-          traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
-          completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
-          ledgerId: trace.context.ledgerId, module: trace.context.module,
-          eventCount: trace.events.length,
-        });
-      }
+      rows.push({
+        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+        ledgerId: trace.context.ledgerId, module: trace.context.module,
+        eventCount: trace.events.length,
+      });
+      if (rows.length >= max) break;
     }
-    return [...rowsByTraceId.values()]
-      .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
-      .slice(0, max);
+    return rows;
   }
 
   function runWithContext(parent, callback) {
