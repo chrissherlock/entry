@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openReceivablesDatabase } from '../apps/receivables/db.js';
 import { migrateLegacyReceivables } from '../apps/receivables/migrate-legacy.js';
@@ -92,5 +95,120 @@ test('legacy AR migration is dry-run safe, idempotent and preserves Books journa
   } finally {
     sourceDb.close();
     targetDb.close();
+  }
+});
+
+
+function makeRepresentativeLegacyBooksDb() {
+  const db = makeLegacyBooksDb();
+  db.exec(`
+    INSERT INTO contacts VALUES
+      (8, 1, 'both', 'Second Legacy Customer', 'second@example.test', '0411111111', 14, 'ABN-SECOND', '2 Main St', 'Group account', 1);
+    INSERT INTO invoices VALUES
+      (12, 1, 7, 1200, 'INV-OLD-11', '2026-10-02', '2026-11-01', 'Paid legacy invoice', 5000, 5000, 0, 'paid', 58, 'legacy.cashier', '2026-10-02T00:00:00Z'),
+      (13, 1, 7, 1200, 'INV-VOID-13', '2026-10-03', '2026-11-02', 'Voided legacy invoice', 3000, 0, 0, 'void', 59, 'legacy.admin', '2026-10-03T00:00:00Z'),
+      (14, 1, 8, 1200, 'INV-DRAFT-14', '2026-10-04', '2026-11-03', 'Draft legacy invoice', 4000, 0, 0, 'draft', NULL, 'legacy.sales', '2026-10-04T00:00:00Z'),
+      (15, 1, 8, 1200, 'INV-REJECT-15', '2026-10-05', '2026-11-04', 'Rejected legacy invoice', 2500, 0, 0, 'rejected', NULL, 'legacy.sales', '2026-10-05T00:00:00Z'),
+      (16, 1, 8, 1200, 'INV-PART-16', '2026-10-06', '2026-11-05', 'Partially paid and credited invoice', 10000, 500, 2500, 'partial', 60, 'legacy.user2', '2026-10-06T00:00:00Z');
+    INSERT INTO invoice_lines VALUES
+      (2, 12, 9, 'Paid services', 5000, NULL),
+      (3, 13, 9, 'Voided services', 3000, NULL),
+      (4, 14, 9, 'Draft services', 4000, NULL),
+      (5, 15, 9, 'Rejected services', 2500, NULL),
+      (6, 16, 9, 'Partially paid services', 10000, NULL);
+    INSERT INTO invoice_payments VALUES
+      (22, 1, 8, '2026-11-06', 1, 'cheque', 'PART-REMIT', 1000, 'Partially allocated receipt', NULL, 'legacy.cashier', '2026-11-06T00:00:00Z'),
+      (23, 1, 8, '2026-11-07', 1, 'bank_transfer', 'UNMATCHED-REMIT', 300, 'Allocation points to missing invoice', NULL, 'legacy.cashier', '2026-11-07T00:00:00Z');
+    INSERT INTO invoice_payment_allocations VALUES
+      (2, 22, 16, 500),
+      (3, 23, 999, 300);
+    INSERT INTO credit_memos VALUES
+      (32, 1, 8, 16, 1200, 5000, 'CM-OLD-32', '2026-11-08', 'Partial credit', 2500, 61, 'legacy.approver', '2026-11-08T00:00:00Z');
+  `);
+  return db;
+}
+
+test('representative legacy AR rehearsal preserves lifecycle states, references, warnings and backup rollback', () => {
+  const sourceDb = makeRepresentativeLegacyBooksDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ar-migration-rehearsal-'));
+  const targetPath = path.join(dir, 'receivables-target.db');
+  const backupPath = path.join(dir, 'receivables-target.before-migration.db');
+  let targetDb = openReceivablesDatabase(targetPath);
+  try {
+    const preview = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1, dryRun: true });
+    assert.equal(preview.dryRun, true);
+    assert.equal(preview.migratedCustomers, 2);
+    assert.equal(preview.migratedInvoices, 6);
+    assert.equal(preview.migratedReceipts, 3);
+    assert.equal(preview.migratedCreditMemos, 2);
+    assert.equal(preview.sourceArBalanceCents, 14000);
+    assert.equal(preview.targetArBalanceCents, 14000);
+    assert.equal(preview.unpostedHistoricalInvoices, 2);
+    assert.equal(preview.unpostedHistoricalReceipts, 2);
+    assert.ok(preview.warnings.some((warning) => warning.includes('Receipt 23: skipped allocation to unmigrated invoice 999')));
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n, 0);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 0);
+
+    // Back up the empty target before the confirmed rehearsal. The source
+    // connection is intentionally retained read-only throughout this process.
+    targetDb.close();
+    fs.copyFileSync(targetPath, backupPath);
+    targetDb = openReceivablesDatabase(targetPath);
+    const migrated = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
+    assert.equal(migrated.migratedCustomers, 2);
+    assert.equal(migrated.migratedInvoices, 6);
+    assert.equal(migrated.migratedReceipts, 3);
+    assert.equal(migrated.migratedCreditMemos, 2);
+    assert.equal(migrated.sourceArBalanceCents, migrated.targetArBalanceCents);
+
+    const invoices = targetDb.prepare("SELECT * FROM ar_invoices WHERE invoice_type = 'INVOICE' ORDER BY legacy_source_id").all();
+    const byLegacyId = new Map(invoices.map((row) => [Number(row.legacy_source_id), row]));
+    assert.equal(byLegacyId.get(11).balance_cents, 7000);
+    assert.equal(byLegacyId.get(11).posting_status, 'POSTED');
+    assert.equal(byLegacyId.get(11).journal_entry_id, 55);
+    assert.equal(byLegacyId.get(11).created_by, 'legacy.user');
+    assert.equal(byLegacyId.get(12).status, 'PAID');
+    assert.equal(byLegacyId.get(12).invoice_number, 'INV-OLD-11-12', 'duplicate legacy invoice numbers must be made unique deterministically');
+    assert.equal(byLegacyId.get(13).status, 'VOID');
+    assert.equal(byLegacyId.get(14).status, 'DRAFT');
+    assert.equal(byLegacyId.get(14).posting_status, 'FAILED');
+    assert.equal(byLegacyId.get(15).status, 'REJECTED');
+    assert.equal(byLegacyId.get(16).balance_cents, 7000);
+    assert.equal(byLegacyId.get(16).legacy_ar_account_id, 1200);
+
+    const receipts = targetDb.prepare('SELECT * FROM ar_receipts ORDER BY legacy_source_id').all();
+    assert.equal(receipts.length, 3);
+    assert.equal(receipts.find((row) => row.legacy_source_id === 21).journal_entry_id, 56);
+    assert.equal(receipts.find((row) => row.legacy_source_id === 22).unapplied_cents, 500);
+    assert.equal(receipts.find((row) => row.legacy_source_id === 22).status, 'PARTIAL');
+    assert.equal(receipts.find((row) => row.legacy_source_id === 23).unapplied_cents, 300);
+    assert.equal(receipts.find((row) => row.legacy_source_id === 23).posting_status, 'FAILED');
+
+    const allocations = targetDb.prepare('SELECT * FROM ar_receipt_applications ORDER BY legacy_source_id').all();
+    assert.deepEqual(allocations.map((row) => Number(row.legacy_source_id)), [1, 2]);
+    const memos = targetDb.prepare("SELECT * FROM ar_invoices WHERE invoice_type = 'CREDIT_MEMO' ORDER BY legacy_source_id").all();
+    assert.equal(memos.length, 2);
+    assert.equal(memos[0].related_invoice_id, byLegacyId.get(11).id);
+    assert.equal(memos[1].related_invoice_id, byLegacyId.get(16).id);
+    assert.equal(memos[1].journal_entry_id, 61);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 1);
+
+    // Prove an operator can roll back the disposable target to the captured
+    // pre-migration backup, then repeat the migration deterministically.
+    targetDb.close();
+    fs.copyFileSync(backupPath, targetPath);
+    targetDb = openReceivablesDatabase(targetPath);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n, 0);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 0);
+    targetDb.close();
+    targetDb = openReceivablesDatabase(targetPath);
+    const repeated = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
+    assert.equal(repeated.targetArBalanceCents, 14000);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n, 2);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 1);
+  } finally {
+    try { targetDb.close(); } catch { /* already closed */ }
+    sourceDb.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
