@@ -6,7 +6,7 @@
 
 ## Context
 
-`Entry.ERP` evolved from a standalone bookkeeping application (`Entry.Books`) into an 11-module ERP suite (`books`, `leases`, `loans`, `stock`, `payroll`, `treasury`, `payables`, `tax`, `assets`, `projects`, `investments`). Previously, role administration exhibited a **split-brain RBAC** pattern:
+`Entry.ERP` evolved from a standalone bookkeeping application (`Entry.Books`) into an 12-module ERP suite (`books`, `leases`, `loans`, `stock`, `payroll`, `treasury`, `payables`, `receivables`, `tax`, `assets`, `projects`, `investments`). Previously, role administration exhibited a **split-brain RBAC** pattern:
 
 1. **`books.db` (`users` & `roles`)** exposed a single monolithic **Operational Role** dropdown (`Business Owner`, `Controller`, `Bookkeeper`, `Payroll Clerk`, etc.) bundling permissions across multiple modules (`payroll.manage`, `ap.approve`, `bank.reconcile`, `novated_leases.manage`, `books:control_account_override`).
 2. **`erp.db` (`user_module_grants`, `ADR-0005`)** stored coarse per-module grants (`none | viewer | operator | approver | owner` + `is_module_admin`) for each module, but lacked named intra-module specialist roles (such as separating Treasury `cash_handler` from `bank_reconciler`) and had **no cross-module Segregation of Duties (SoD) conflict detection**.
@@ -15,13 +15,14 @@
 ## Decision
 
 ### 1. Authoritative Per-Module Grants in `erp.db` (Hybrid Role Model)
-- **`erp.db` (`user_module_grants`)** is the single authoritative source of truth for per-module operational access across all 11 ERP modules, administered exclusively under **Admin Duty** in **Entry.ERP Administration (`/erp/settings`)**.
+- **`erp.db` (`user_module_grants`)** is the single authoritative source of truth for per-module operational access across all 12 ERP modules, administered exclusively under **Admin Duty** in **Entry.ERP Administration (`/erp/settings`)**.
 - Each module uses a **hybrid role model**:
   - A standardized 5-tier operational ladder (`none`, `viewer`, `operator`, `approver`, `owner`) plus `is_module_admin` (`0 | 1`).
   - Optional named **domain roles** (`domain_role`) where internal SoD splits exist within a single module:
     - **`books`:** `journal_preparer`, `journal_approver`, `control_overrider`
     - **`treasury`:** `cash_handler`, `bank_reconciler`
     - **`payables`:** `ap_clerk`, `ap_approver`
+    - **`receivables`:** `ar_billing_clerk`, `ar_cash_applier`, `credit_analyst`, `collections_specialist`, `ar_approver`
 - **Entry.Books Settings → Users** displays a read-only summary of the user's Entry.Books baseline role and links directly to **Entry.ERP Administration (`/erp/settings`)** for per-module role and SoD conflict management.
 
 ### 2. Job Role Templates & Legacy Global Role Migration
@@ -37,10 +38,11 @@ Every grant preview (`POST /api/v1/erp/users/:id/grants/preview-sod`) and save (
 | `SOD-CRIT-02` | **CRITICAL** | Same-module `isModuleAdmin` + operational `approver`/`owner` | Configure posting rules/controls AND approve postings in the same module |
 | `SOD-HIGH-01` | **HIGH** | `payables` creator (`operator`/`ap_clerk`/`owner`) + `treasury` cash/reconciliation (`operator`/`cash_handler`/`bank_reconciler`/`approver`/`owner`) | Fictitious vendor creation & unauthorized cash disbursement |
 | `SOD-HIGH-02` | **HIGH** | `payroll` processor (`operator`/`owner`) + `treasury` cash/reconciliation | Ghost-employee payroll & unverified disbursement |
-| `SOD-HIGH-03` | **HIGH** | Any subledger `operator` (`leases`, `loans`, `stock`, `payroll`, `payables`, `assets`, `investments`, `projects`) + `books` Control Override (`approver`/`owner`/`control_overrider`) | Silent GL control-account manipulation bypassing subledger tie-out |
+| `SOD-HIGH-03` | **HIGH** | Any subledger `operator` (`leases`, `loans`, `stock`, `payroll`, `payables`, `receivables`, `assets`, `investments`, `projects`) + `books` Control Override (`approver`/`owner`/`control_overrider`) | Silent GL control-account manipulation bypassing subledger tie-out |
 | `SOD-HIGH-04` | **HIGH** | `treasury` Cash Handler (`cash_handler`/`operator`/`owner`) + Bank Reconciler (`bank_reconciler`/`approver`/`owner`) | Lapping & concealment of cash discrepancies |
 | `SOD-HIGH-05` | **HIGH** | `payables` Creator (`ap_clerk`/`operator`) + Payables Approver (`ap_approver`/`approver`/`owner`) | Self-approved vendor bills & payment runs |
 | `SOD-HIGH-06` | **HIGH** | `tax` Filer (`operator`/`approver`/`owner`) + `books` Control Override (`owner`/`control_overrider`) | Unreviewed statutory BAS/IAS manipulation |
+| `SOD-HIGH-07` | **HIGH** | `receivables` Cash Applier (`ar_cash_applier`) + AR Approver (`ar_approver`/`approver`/`owner`) | Misapplied customer cash concealed by credit memo or write-off approval |
 | `SOD-MED-01` | **MEDIUM** | `stock` Custodian (`operator`/`owner`) + `payables` Creator (`operator`/`ap_clerk`/`owner`) | Inventory receipt & vendor invoice collusion |
 | `SOD-MED-02` | **MEDIUM** | `isErpAdmin = true` + operational `approver`/`owner` on any module | Dual-duty concentration (requires distinct Admin Duty password) |
 | `SOD-MED-03` | **MEDIUM** | `projects` Manager (`operator`/`owner`) + `payables` Approver (`approver`/`ap_approver`/`owner`) | Unchecked project expenditure approval |
@@ -59,6 +61,6 @@ Enforcement adapts to the ERP system's `governanceMode` (`ADR-0009`):
 
 ## Consequences
 
-- **Positive:** Eliminates split-brain role administration, gives small businesses pragmatic audited waivers instead of unworkable rigid blocks, and protects mid-size ERPs from cross-module fraud triangles across all 11 modules.
+- **Positive:** Eliminates split-brain role administration, gives small businesses pragmatic audited waivers instead of unworkable rigid blocks, and protects mid-size ERPs from cross-module fraud triangles across all 12 modules.
 - **Trade-offs:** Adds `domain_role` to `user_module_grants` and a `sod_conflict_waivers` table in `erp.db` (backward-compatible additive migrations on startup).
 - **Follow-on:** Future satellite modules automatically inherit SoD matrix coverage by declaring their roles in `MODULE_ROLE_CATALOG` and adding cross-module rules to `SOD_CONFLICT_RULES`.
