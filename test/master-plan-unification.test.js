@@ -327,7 +327,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     erpBooksApp.erpApps?.payrollApp?.closeAll?.();
     erpBooksApp.erpApps?.leasingApp?.closeAll?.();
     erpBooksApp.erpApps?.closeIdentityDb?.();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
