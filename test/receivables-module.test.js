@@ -89,6 +89,54 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
   }
 });
 
+test('Receivables control balances reconstruct genuine historical as-of amounts', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let eventId = 200;
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'HIST-1', legalName: 'Historical Balance Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'HIST-INV-1', issueDate: '2026-10-01',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    assert.equal(service.getControlBalances({ asOfDate: '2026-09-30' }).balanceCents, 0);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-10-01' }).balanceCents, 10000);
+
+    const creditMemo = service.createCreditMemo({
+      invoiceId: invoice.invoice.id, creditMemoNumber: 'HIST-CM-1',
+      memoDate: '2026-11-01', reason: 'Service adjustment', subtotalCents: 2000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(creditMemo.creditMemo.postingStatus, 'PENDING');
+    assert.equal(service.getControlBalances({ asOfDate: '2026-10-31' }).balanceCents, 10000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-11-01' }).balanceCents, 8000);
+
+    const receipt = service.recordReceipt({
+      ledgerId: 1, customerId: customer.id, receiptDate: '2026-12-01',
+      method: 'EFT', reference: 'HIST-INV-1', totalCents: 3000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    service.applyReceipt({
+      ledgerId: 1, receiptId: receipt.receipt.id,
+      allocations: [{ invoiceId: invoice.invoice.id, appliedCents: 3000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    assert.equal(service.getControlBalances({ asOfDate: '2026-11-30' }).balanceCents, 8000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-01' }).balanceCents, 5000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-01' }).recordCount, 1);
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables group credit exposure includes child accounts and credit holds are auditable state', () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
