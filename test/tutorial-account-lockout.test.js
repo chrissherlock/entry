@@ -126,7 +126,7 @@ test('Tutorial account locking can be disabled via Catalog Settings or per-tutor
     assert.equal(tutLocked.status, 429);
   } finally {
     await srv.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
