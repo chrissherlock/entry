@@ -132,6 +132,32 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
       },
     },
   ],
+  'entry.receivables': [
+    {
+      role: 'ACCOUNTS_RECEIVABLE',
+      match: /accounts receivable|trade receivable/i,
+      types: ['asset'],
+      defaultAccount: { code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset', isContra: 0, normalBalance: 'debit', cashFlowBucket: 'operating', isNonCash: 0 },
+    },
+    {
+      role: 'OTHER_RECEIVABLES',
+      match: /other receivable/i,
+      types: ['asset'],
+      defaultAccount: { code: '1300', name: 'Other Receivables', type: 'asset', subtype: 'current_asset', isContra: 0, normalBalance: 'debit', cashFlowBucket: 'operating', isNonCash: 0 },
+    },
+    {
+      role: 'UNAPPLIED_CUSTOMER_CASH',
+      match: /unapplied customer cash|customer receipts clearing|cash application clearing/i,
+      types: ['liability'],
+      defaultAccount: { code: '1210', name: 'Unapplied Customer Cash', type: 'liability', subtype: 'current_liability', isContra: 0, normalBalance: 'credit', cashFlowBucket: 'operating', isNonCash: 0 },
+    },
+    {
+      role: 'ALLOWANCE_FOR_DOUBTFUL_ACCOUNTS',
+      match: /allowance for doubtful accounts|allowance for bad debts/i,
+      types: ['asset'],
+      defaultAccount: { code: '1220', name: 'Allowance for Doubtful Accounts', type: 'asset', subtype: 'current_asset', isContra: 1, normalBalance: 'credit', cashFlowBucket: 'operating', isNonCash: 0 },
+    },
+  ],
   'entry.loan': [
     {
       role: 'LOAN_PRINCIPAL',
@@ -305,6 +331,22 @@ export function applyControlAccountMigrationV2(db) {
     const matched = leasePatterns.some((p) => p.types.includes(acc.type) && p.match.test(text));
     if (matched) {
       flagStmt.run(acc.id);
+    }
+  }
+
+  // Safe backfill for the canonical AR control account. Historical journals are
+  // untouched; only account ownership metadata is assigned to the new subledger.
+  const receivablesPatterns = MODULE_CONTROL_ACCOUNT_PATTERNS['entry.receivables'];
+  const receivablesFlagStmt = db.prepare(
+    `UPDATE accounts
+     SET is_control_account = 1, owner_module_key = 'entry.receivables'
+     WHERE id = ? AND is_control_account = 0`
+  );
+  for (const acc of activeAccounts) {
+    if (acc.is_control_account) continue;
+    const accountText = `${acc.code || ''} ${acc.name || ''}`;
+    if (receivablesPatterns.some((p) => p.types.includes(acc.type) && p.match.test(accountText))) {
+      receivablesFlagStmt.run(acc.id);
     }
   }
 }

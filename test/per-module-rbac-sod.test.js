@@ -114,10 +114,32 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.ok(res.conflicts.every((c) => c.status === 'INFORMATIONAL'));
   });
 
+  it('maps the legacy AR specialist to Receivables without Books posting authority', () => {
+    const grants = mapLegacyGlobalRoleToModuleGrants('ar_specialist');
+    assert.equal(grants.books.operationalRole, 'viewer');
+    assert.equal(grants.receivables.operationalRole, 'operator');
+    assert.equal(grants.receivables.domainRole, 'ar_billing_clerk');
+  });
+
+  it('blocks AR cash appliers from also holding AR approval authority', () => {
+    const result = evaluateSodConflicts({
+      grants: {
+        isErpAdmin: false,
+        modules: {
+          receivables: { operationalRole: 'approver', domainRole: 'ar_cash_applier' },
+        },
+      },
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    });
+    assert.equal(result.canSave, false);
+    assert.equal(result.blockingCode, 'SOD_WAIVER_REQUIRED');
+    assert.ok(result.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-07'));
+  });
+
   it('validates domain roles, legacy global role mapping, and waiver submission constraints', () => {
     assert.equal(validateDomainRole('treasury', 'bank_reconciler'), 'bank_reconciler');
     assert.throws(() => validateDomainRole('treasury', 'ap_clerk'), (err) => err.code === 'INVALID_DOMAIN_ROLE');
-    assert.equal(Object.keys(MODULE_ROLE_CATALOG).length, 11);
+    assert.equal(Object.keys(MODULE_ROLE_CATALOG).length, 12);
 
     const mapped = mapLegacyGlobalRoleToModuleGrants('payroll_clerk');
     assert.equal(mapped.payroll.operationalRole, 'operator');
@@ -193,7 +215,7 @@ describe('Per-Module RBAC & Cross-Module SoD — HTTP Integration Tests (ADR-001
       const catRes = await fetch(`${base}/api/v1/erp/rbac/catalog`, { headers: { Cookie: adminCookie } });
       assert.equal(catRes.status, 200);
       const catBody = await catRes.json();
-      assert.equal(Object.keys(catBody.moduleRoleCatalog).length, 11);
+      assert.equal(Object.keys(catBody.moduleRoleCatalog).length, 12);
       assert.ok(catBody.jobRoleTemplates.length >= 9);
       assert.ok(catBody.sodRules.length >= 11);
 

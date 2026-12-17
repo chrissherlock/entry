@@ -16,7 +16,14 @@ import { normalizeRuleModuleKey, normalizeRuleEventType, normalizeRoleScope, nor
 
 export const STANDARD_MODULE_ACCOUNTS = Object.freeze({
   '1000': { code: '1000', name: 'Cash at Bank', type: 'asset', subtype: 'cash_bank' },
-  '1200': { code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' },
+  '1190': { code: '1190', name: 'Receipts Clearing', type: 'asset', subtype: 'current_asset' },
+  '1200': { code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset', isControl: true, ownerModuleKey: 'entry.receivables' },
+  '1300': { code: '1300', name: 'Other Receivables', type: 'asset', subtype: 'current_asset', isControl: true, ownerModuleKey: 'entry.receivables' },
+  '1210': { code: '1210', name: 'Unapplied Customer Cash', type: 'liability', subtype: 'current_liability', isControl: true, ownerModuleKey: 'entry.receivables' },
+  '1220': { code: '1220', name: 'Allowance for Doubtful Accounts', type: 'asset', subtype: 'current_asset', isContra: true, isControl: true, ownerModuleKey: 'entry.receivables' },
+  '4050': { code: '4050', name: 'Sales Returns & Allowances', type: 'income', subtype: 'operating_revenue', isContra: true },
+  '4060': { code: '4060', name: 'Sales Discounts', type: 'income', subtype: 'contra_revenue', isContra: true },
+  '5300': { code: '5300', name: 'Bad Debt Expense', type: 'expense', subtype: 'operating_expense' },
   '1260': { code: '1260', name: 'Novated Packaging Pool', type: 'asset', subtype: 'current_asset', isControl: true, ownerModuleKey: 'entry.lease' },
   '1300': { code: '1300', name: 'Inventory Asset', type: 'asset', subtype: 'current_asset', isControl: true, ownerModuleKey: 'entry.stock' },
   '1450': { code: '1450', name: 'Investment Holdings', type: 'asset', subtype: 'long_term_investment' },

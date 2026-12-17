@@ -41,6 +41,18 @@ export const MODULE_ROLE_CATALOG = Object.freeze({
       { key: 'ap_approver', label: 'AP Approver (Approve Payment Runs & POs)' },
     ],
   },
+  receivables: {
+    label: 'Entry.Receivables',
+    tiers: STANDARD_MODULE_TIERS,
+    domainRoles: [
+      { key: '', label: 'Standard Tier Permissions' },
+      { key: 'ar_billing_clerk', label: 'AR Billing Clerk' },
+      { key: 'ar_cash_applier', label: 'AR Cash Applier' },
+      { key: 'credit_analyst', label: 'Credit Analyst' },
+      { key: 'collections_specialist', label: 'Collections Specialist' },
+      { key: 'ar_approver', label: 'AR Approver' },
+    ],
+  },
   tax: { label: 'Entry.Tax', tiers: STANDARD_MODULE_TIERS, domainRoles: [{ key: '', label: 'Standard Tier Permissions' }] },
   assets: { label: 'Entry.Assets', tiers: STANDARD_MODULE_TIERS, domainRoles: [{ key: '', label: 'Standard Tier Permissions' }] },
   projects: { label: 'Entry.Projects', tiers: STANDARD_MODULE_TIERS, domainRoles: [{ key: '', label: 'Standard Tier Permissions' }] },
@@ -64,6 +76,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
       assets: { operationalRole: 'owner', domainRole: '' },
       projects: { operationalRole: 'owner', domainRole: '' },
       investments: { operationalRole: 'owner', domainRole: '' },
+      receivables: { operationalRole: 'owner', domainRole: '' },
     },
   },
   controller: {
@@ -82,6 +95,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
       payroll: { operationalRole: 'viewer', domainRole: '' },
       projects: { operationalRole: 'viewer', domainRole: '' },
       investments: { operationalRole: 'viewer', domainRole: '' },
+      receivables: { operationalRole: 'approver', domainRole: 'ar_approver' },
     },
   },
   accountant: {
@@ -100,6 +114,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
       stock: { operationalRole: 'viewer', domainRole: '' },
       projects: { operationalRole: 'viewer', domainRole: '' },
       investments: { operationalRole: 'viewer', domainRole: '' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },
   bookkeeper: {
@@ -118,6 +133,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
       assets: { operationalRole: 'viewer', domainRole: '' },
       projects: { operationalRole: 'viewer', domainRole: '' },
       investments: { operationalRole: 'none', domainRole: '' },
+      receivables: { operationalRole: 'operator', domainRole: 'ar_billing_clerk' },
     },
   },
   ap_clerk: {
@@ -127,6 +143,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       payables: { operationalRole: 'operator', domainRole: 'ap_clerk' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },
   payroll_officer: {
@@ -136,6 +153,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       payroll: { operationalRole: 'operator', domainRole: '' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },
   treasury_reconciler: {
@@ -145,6 +163,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       treasury: { operationalRole: 'approver', domainRole: 'bank_reconciler' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },
   lease_manager: {
@@ -154,6 +173,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       leases: { operationalRole: 'operator', domainRole: '' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },
   investment_analyst: {
@@ -163,12 +183,13 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       investments: { operationalRole: 'operator', domainRole: '' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
   },
   external_auditor: {
     key: 'external_auditor',
     label: 'External Auditor (Read-Only)',
-    description: 'Read-only viewer across all 11 ERP modules with zero write or approval permissions.',
+    description: 'Read-only viewer across all 12 ERP modules with zero write or approval permissions.',
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       leases: { operationalRole: 'viewer', domainRole: '' },
@@ -181,7 +202,33 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
       assets: { operationalRole: 'viewer', domainRole: '' },
       projects: { operationalRole: 'viewer', domainRole: '' },
       investments: { operationalRole: 'viewer', domainRole: '' },
+      receivables: { operationalRole: 'viewer', domainRole: '' },
     },
+  },
+  ar_billing_clerk: {
+    key: 'ar_billing_clerk', label: 'Accounts Receivable Billing Clerk',
+    description: 'Creates customer invoices; cannot apply cash or approve credit memos/write-offs.',
+    modules: { books: { operationalRole: 'viewer', domainRole: '' }, receivables: { operationalRole: 'operator', domainRole: 'ar_billing_clerk' } },
+  },
+  ar_cash_applier: {
+    key: 'ar_cash_applier', label: 'Accounts Receivable Cash Applier',
+    description: 'Records and applies customer receipts; cannot approve credit memos or write-offs.',
+    modules: { books: { operationalRole: 'viewer', domainRole: '' }, receivables: { operationalRole: 'operator', domainRole: 'ar_cash_applier' } },
+  },
+  credit_analyst: {
+    key: 'credit_analyst', label: 'Credit Analyst',
+    description: 'Maintains customer credit limits and credit holds without invoice or cash-application authority.',
+    modules: { books: { operationalRole: 'viewer', domainRole: '' }, receivables: { operationalRole: 'operator', domainRole: 'credit_analyst' } },
+  },
+  collections_specialist: {
+    key: 'collections_specialist', label: 'Collections Specialist',
+    description: 'Manages collection activity without posting or cash-application authority.',
+    modules: { books: { operationalRole: 'viewer', domainRole: '' }, receivables: { operationalRole: 'operator', domainRole: 'collections_specialist' } },
+  },
+  ar_approver: {
+    key: 'ar_approver', label: 'Accounts Receivable Approver',
+    description: 'Approves credit memos and bad-debt write-offs; segregated from cash application.',
+    modules: { books: { operationalRole: 'viewer', domainRole: '' }, receivables: { operationalRole: 'approver', domainRole: 'ar_approver' } },
   },
 });
 
@@ -194,6 +241,14 @@ export function mapLegacyGlobalRoleToModuleGrants(legacyRole = 'viewer') {
   if (key === 'ap_clerk') return JOB_ROLE_TEMPLATES.ap_clerk.modules;
   if (key === 'payroll_clerk' || key === 'payroll_manager') return JOB_ROLE_TEMPLATES.payroll_officer.modules;
   if (key === 'auditor' || key === 'viewer') return JOB_ROLE_TEMPLATES.external_auditor.modules;
+  if (key === 'ar_specialist') return {
+    books: { operationalRole: 'viewer', domainRole: '' },
+    receivables: { operationalRole: 'operator', domainRole: 'ar_billing_clerk' },
+  };
+  if (key === 'ar_approver') return JOB_ROLE_TEMPLATES.ar_approver.modules;
+  if (key === 'ar_cash_applier') return JOB_ROLE_TEMPLATES.ar_cash_applier.modules;
+  if (key === 'credit_analyst') return JOB_ROLE_TEMPLATES.credit_analyst.modules;
+  if (key === 'collections_specialist') return JOB_ROLE_TEMPLATES.collections_specialist.modules;
   return { books: { operationalRole: 'operator', domainRole: 'journal_preparer' } };
 }
 
@@ -213,7 +268,7 @@ export function validateDomainRole(moduleType, domainRole = '') {
   return clean;
 }
 
-const SUBLEDGER_MODULES = ['leases', 'loans', 'stock', 'payroll', 'payables', 'assets', 'investments', 'projects'];
+const SUBLEDGER_MODULES = ['leases', 'loans', 'stock', 'payroll', 'payables', 'receivables', 'assets', 'investments', 'projects'];
 
 function getMod(grants, mod) {
   const m = grants?.modules?.[mod] || {};
@@ -411,6 +466,21 @@ export const SOD_CONFLICT_RULES = Object.freeze([
           involvedModules: ['tax', 'books'],
           detail: `Entry.Tax (${tax.role}) combined with Entry.Books control-override authority.`,
         };
+      }
+      return null;
+    },
+  },
+  {
+    code: 'SOD-HIGH-07',
+    severity: 'HIGH',
+    title: 'AR Cash Applier + AR Approver',
+    modules: ['receivables'],
+    risk: 'Combining receipt application with approval of credit memos or bad-debt write-offs permits cash lapping and concealment through unauthorized receivable adjustments.',
+    waivable: true,
+    evaluate({ grants }) {
+      const ar = getMod(grants, 'receivables');
+      if (ar.domainRole === 'ar_cash_applier' && ['approver', 'owner'].includes(ar.role)) {
+        return { involvedModules: ['receivables'], detail: 'AR cash application authority is combined with credit memo/write-off approval authority.' };
       }
       return null;
     },

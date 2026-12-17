@@ -31,6 +31,7 @@ export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.loan': ['loan.', 'LOAN_'],
   'entry.treasury': ['treasury.', 'TREASURY_'],
   'entry.books.ap': ['payables.', 'PAYABLES_'],
+  'entry.receivables': ['receivables.', 'AR_'],
   'entry.stock': ['stock.', 'STOCK_'],
   'entry.pay': ['payroll.', 'PAYROLL_'],
   'entry.projects': ['project.', 'PROJECT_'],
@@ -164,6 +165,13 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LOAN_MODIFIED_OR_EXTINGUISHED',
   'PAYABLES_INVOICE_POSTED',
   'PAYABLES_PAYMENT_DISPATCHED',
+  'AR_INVOICE_POSTED',
+  'AR_CREDIT_MEMO_POSTED',
+  'AR_RECEIPT_RECORDED',
+  'AR_CASH_APPLIED',
+  'AR_CASH_APPLICATION_REVERSED',
+  'AR_BAD_DEBT_PROVISION',
+  'AR_WRITE_OFF',
   'STOCK_CONSUMABLE_PURCHASED',
   'STOCK_CONSUMABLE_CONSUMED',
   'STOCK_CONSUMABLE_ADJUSTED',
@@ -267,6 +275,16 @@ export function createLedgerEventsService(db, ledger) {
     );
     const amountDec = formatCentsToDecimal(amountCents);
     const role = String(payload.role || 'LESSEE').toUpperCase();
+    const resolveArAccount = (accountId, types, pattern, label) => {
+      const accounts = ledger.listAccounts(ledgerId);
+      const account = accountId
+        ? accounts.find((item) => Number(item.id) === Number(accountId))
+        : accounts.find((item) => types.includes(String(item.type).toLowerCase()) && pattern.test(`${item.code || ''} ${item.name || ''}`));
+      if (!account || !types.includes(String(account.type).toLowerCase())) {
+        throw new LedgerError(`${label} is not configured with an eligible account.`, 422, 'AR_CONTROL_ACCOUNT_NOT_CONFIGURED');
+      }
+      return account;
+    };
 
     if (eventType === 'lease.accepted' || eventType === 'lease.commenced') {
       if (role === 'LESSOR') {
@@ -455,6 +473,109 @@ export function createLedgerEventsService(db, ledger) {
       return [
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
         { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_INVOICE_POSTED') {
+      const totalCents = amountCents;
+      const subtotalCents = Number(payload.subtotalCents);
+      const taxCents = Number(payload.taxCents || 0);
+      const revenueLines = Array.isArray(payload.revenueLines) ? payload.revenueLines : [];
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+          !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+          subtotalCents + taxCents !== totalCents ||
+          revenueLines.reduce((sum, line) => sum + Number(line.amountCents || 0), 0) !== subtotalCents) {
+        throw new LedgerError('AR invoice amounts do not balance to the invoice total.', 400, 'AR_EVENT_AMOUNT_MISMATCH');
+      }
+      const arPattern = payload.receivableType === 'OTHER' ? /other receivable/i : /accounts receivable|trade receivable/i;
+      const arAccount = resolveArAccount(payload.arAccountId, ['asset'], arPattern, payload.receivableType === 'OTHER' ? 'Other Receivables Control Account' : 'Accounts Receivable Control Account');
+      const lines = [{ accountId: arAccount.id, debit: amountDec, credit: '0' }];
+      for (const revenueLine of revenueLines) {
+        const lineCents = parsePositiveCents(revenueLine.amountCents, 'AR revenue line amount');
+        const revenueAccount = resolveArAccount(revenueLine.revenueAccountId, ['income'], /sales|revenue|income/i, 'Sales Revenue Account');
+        lines.push({ accountId: revenueAccount.id, debit: '0', credit: formatCentsToDecimal(lineCents) });
+      }
+      if (taxCents > 0) {
+        const taxAccount = resolveArAccount(payload.taxAccountId, ['liability'], /gst collected|sales tax payable|tax payable/i, 'Sales Tax Payable Account');
+        lines.push({ accountId: taxAccount.id, debit: '0', credit: formatCentsToDecimal(taxCents) });
+      }
+      return lines;
+    }
+
+    if (eventType === 'AR_CREDIT_MEMO_POSTED') {
+      const totalCents = amountCents;
+      const subtotalCents = Number(payload.subtotalCents);
+      const taxCents = Number(payload.taxCents || 0);
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+          !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+          subtotalCents + taxCents !== totalCents) {
+        throw new LedgerError('AR credit memo amounts do not balance to the credit total.', 400, 'AR_EVENT_AMOUNT_MISMATCH');
+      }
+      const returnsAccount = resolveArAccount(payload.returnsAccountId, ['income', 'expense'], /sales returns|returns and allowances|sales allowances/i, 'Sales Returns & Allowances Account');
+      const taxAccount = taxCents > 0
+        ? resolveArAccount(payload.taxAccountId, ['liability'], /gst collected|sales tax payable|tax payable/i, 'Sales Tax Payable Account')
+        : null;
+      const creditReceivableType = payload.relatedReceivableType || payload.receivableType;
+      const arPattern = creditReceivableType === 'OTHER' ? /other receivable/i : /accounts receivable|trade receivable/i;
+      const arAccount = resolveArAccount(payload.arAccountId, ['asset'], arPattern, creditReceivableType === 'OTHER' ? 'Other Receivables Control Account' : 'Accounts Receivable Control Account');
+      const lines = [{ accountId: returnsAccount.id, debit: formatCentsToDecimal(subtotalCents), credit: '0' }];
+      if (taxAccount) lines.push({ accountId: taxAccount.id, debit: formatCentsToDecimal(taxCents), credit: '0' });
+      lines.push({ accountId: arAccount.id, debit: '0', credit: amountDec });
+      return lines;
+    }
+
+    if (eventType === 'AR_RECEIPT_RECORDED') {
+      const cashAccount = resolveArAccount(payload.cashAccountId, ['asset'], /receipts clearing|undeposited funds/i, 'Cash / Receipts Clearing Account');
+      const unappliedCash = resolveArAccount(payload.unappliedCashAccountId, ['liability'], /unapplied customer cash|customer receipts clearing|cash application clearing/i, 'Unapplied Customer Cash Account');
+      return [
+        { accountId: cashAccount.id, debit: amountDec, credit: '0' },
+        { accountId: unappliedCash.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_CASH_APPLIED' || eventType === 'AR_CASH_APPLICATION_REVERSED') {
+      const appliedCents = parsePositiveCents(payload.appliedCents, 'Applied cash');
+      const discountCents = Number(payload.discountCents || 0);
+      if (!Number.isSafeInteger(discountCents) || discountCents < 0 || appliedCents + discountCents !== amountCents) {
+        throw new LedgerError('AR cash application amounts do not balance.', 400, 'AR_APPLICATION_AMOUNT_MISMATCH');
+      }
+      const unappliedCash = resolveArAccount(payload.unappliedCashAccountId, ['liability'], /unapplied customer cash|customer receipts clearing|cash application clearing/i, 'Unapplied Customer Cash Account');
+      const arPattern = payload.receivableType === 'OTHER' ? /other receivable/i : /accounts receivable|trade receivable/i;
+      const arAccount = resolveArAccount(payload.arAccountId, ['asset'], arPattern, payload.receivableType === 'OTHER' ? 'Other Receivables Control Account' : 'Accounts Receivable Control Account');
+      if (eventType === 'AR_CASH_APPLIED') {
+        const lines = [{ accountId: unappliedCash.id, debit: formatCentsToDecimal(appliedCents), credit: '0' }];
+        if (discountCents > 0) {
+          const discountAccount = resolveArAccount(payload.discountAccountId, ['income', 'expense'], /sales discounts|discounts allowed|prompt payment discount/i, 'Sales Discounts Account');
+          lines.push({ accountId: discountAccount.id, debit: formatCentsToDecimal(discountCents), credit: '0' });
+        }
+        lines.push({ accountId: arAccount.id, debit: '0', credit: amountDec });
+        return lines;
+      }
+      const lines = [{ accountId: arAccount.id, debit: amountDec, credit: '0' }];
+      lines.push({ accountId: unappliedCash.id, debit: '0', credit: formatCentsToDecimal(appliedCents) });
+      if (discountCents > 0) {
+        const discountAccount = resolveArAccount(payload.discountAccountId, ['income', 'expense'], /sales discounts|discounts allowed|prompt payment discount/i, 'Sales Discounts Account');
+        lines.push({ accountId: discountAccount.id, debit: '0', credit: formatCentsToDecimal(discountCents) });
+      }
+      return lines;
+    }
+
+    if (eventType === 'AR_BAD_DEBT_PROVISION') {
+      const expense = resolveArAccount(payload.expenseAccountId, ['expense'], /bad debt|credit loss|doubtful account/i, 'Bad Debt Expense Account');
+      const allowance = resolveArAccount(payload.allowanceAccountId, ['asset'], /allowance for doubtful accounts|allowance for bad debts/i, 'Allowance for Doubtful Accounts');
+      return [
+        { accountId: expense.id, debit: amountDec, credit: '0' },
+        { accountId: allowance.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_WRITE_OFF') {
+      const allowance = resolveArAccount(payload.allowanceAccountId, ['asset'], /allowance for doubtful accounts|allowance for bad debts/i, 'Allowance for Doubtful Accounts');
+      const arPattern = payload.receivableType === 'OTHER' ? /other receivable/i : /accounts receivable|trade receivable/i;
+      const arAccount = resolveArAccount(payload.arAccountId, ['asset'], arPattern, payload.receivableType === 'OTHER' ? 'Other Receivables Control Account' : 'Accounts Receivable Control Account');
+      return [
+        { accountId: allowance.id, debit: amountDec, credit: '0' },
+        { accountId: arAccount.id, debit: '0', credit: amountDec },
       ];
     }
 
