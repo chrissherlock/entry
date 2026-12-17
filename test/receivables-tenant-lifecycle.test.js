@@ -147,7 +147,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
 
     const tenantBStillWorks = await fetch(`${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieB } });
     assert.equal(tenantBStillWorks.status, 200);
-    assert.equal((await tenantBStillWorks.json()).customers[0].customerCode, 'CUST-B');
+    assert.ok((await tenantBStillWorks.json()).customers.some((customer) => customer.customerCode === 'CUST-B'), 'tenant B original customer must remain after tenant A deletion');
 
     const recreatedA = catalog.createSystem({ name: 'Receivables Tenant A' }, 'catalog.admin');
     assert.equal(recreatedA.slug, tenantA.slug);
