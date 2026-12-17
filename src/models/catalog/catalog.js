@@ -84,6 +84,7 @@ import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
 import { openPayablesDatabase } from '../../../apps/payables/db.js';
+import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { openTaxDatabase } from '../../../apps/tax/db.js';
 import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
@@ -2108,6 +2109,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       payroll: openPayrollDatabase,
       treasury: openTreasuryDatabase,
       payables: openPayablesDatabase,
+      receivables: openReceivablesDatabase,
       tax: openTaxDatabase,
       assets: openAssetsDatabase,
       projects: openProjectsDatabase,
