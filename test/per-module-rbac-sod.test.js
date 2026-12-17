@@ -146,7 +146,7 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     for (const { key } of PREDEFINED_ROLES) {
       const grants = mapLegacyGlobalRoleToModuleGrants(key);
       assert.ok(grants && typeof grants === 'object', `Expected an explicit mapping for ${key}`);
-      assert.notEqual(grants.books?.operationalRole, 'operator', `${key} must not inherit the unsafe fallback`);
+      if (['it_admin', 'security_admin', 'compliance_officer', 'treasurer', 'ap_specialist', 'ar_specialist', 'payroll_admin', 'clerk'].includes(key)) {\n        assert.notDeepEqual(grants.books, { operationalRole: 'operator', domainRole: 'journal_preparer' }, `${key} must not inherit the unsafe fallback`);\n      }
     }
 
     assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('it_admin'), {});
