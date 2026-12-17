@@ -365,8 +365,11 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.getControlBalancesForSlug = (slug, { asOfDate, ledgerId = 1, moduleGuid = null } = {}) =>
-    getContextForSlug(slug).service.getControlBalances({ asOfDate, ledgerId, moduleGuid });
+  router.getControlBalancesForSlug = (slug, {
+    asOfDate, ledgerId = 1, moduleGuid = null, controlAccountCode = null,
+  } = {}) => getContextForSlug(slug).service.getControlBalances({
+    asOfDate, ledgerId, moduleGuid, controlAccountCode,
+  });
 
   router.closeAll = () => {
     for (const entry of dbCache.values()) {
