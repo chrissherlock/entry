@@ -16,15 +16,19 @@ test('request tracing correlates async work and records tenant-scoped execution 
   const emitted = [];
   const tracing = createRequestTracing({ onEvent: (event) => emitted.push(event) });
   let current;
-  const { res, traceId } = runRequest(tracing, {}, async () => {
-    tracing.setContext({ tenantSlug: 'tenant-one', databaseId: 'tenant:tenant-one', actorId: 'user-7', duty: 'admin' });
-    current = tracing.currentContext();
-    const end = tracing.startSpan('accounts.read', { accountId: 42 });
-    await Promise.resolve();
-    assert.equal(tracing.currentContext().traceId, traceId);
-    end('ok', { accountFound: true });
-    tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
+  let completion;
+  const { res, traceId } = runRequest(tracing, {}, () => {
+    completion = (async () => {
+      tracing.setContext({ tenantSlug: 'tenant-one', databaseId: 'tenant:tenant-one', actorId: 'user-7', duty: 'admin' });
+      current = tracing.currentContext();
+      const end = tracing.startSpan('accounts.read', { accountId: 42 });
+      await Promise.resolve();
+      assert.equal(tracing.currentContext().traceId, traceId);
+      end('ok', { accountFound: true });
+      tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
+    })();
   });
+  await completion;
   assert.equal(current.context.tenantSlug, 'tenant-one');
   res.emit('finish');
   const trace = tracing.getTrace(traceId);
