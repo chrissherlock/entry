@@ -480,24 +480,45 @@ export function createApp(dbOrCatalog, options = {}) {
 
   function requireAuth(req, res, next) {
     if (req.sessionMode === 'token' && req.user) {
+      requestTracing.setContext({
+        actorId: req.user.id ?? req.user.userId ?? null,
+        duty: req.user.activeDuty ?? req.user.duty ?? null,
+      });
+      requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
       next();
       return;
     }
     if (isMultiDb) {
       if (!req.user || !req.ctx) {
+        requestTracing.record('auth.request.rejected', { reason: 'missing_tenant_session' }, 'warn');
         res.status(401).json({ error: 'Authentication to a bookkeeping system is required.' });
         return;
       }
+      requestTracing.setContext({
+        tenantSlug: req.system?.slug || null,
+        databaseId: req.system?.slug ? `tenant:${req.system.slug}` : null,
+        actorId: req.user.id ?? req.user.userId ?? null,
+        duty: req.user.activeDuty ?? req.user.duty ?? null,
+      });
+      requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'system' });
       next();
       return;
     }
     const token = getSessionToken(req);
     const user = auth.getSessionUser(token);
     if (!user) {
+      requestTracing.record('auth.request.rejected', { reason: 'invalid_session' }, 'warn');
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
     req.user = user;
+    requestTracing.setContext({
+      tenantSlug: 'single',
+      databaseId: 'single-db',
+      actorId: user.id ?? user.userId ?? null,
+      duty: user.activeDuty ?? user.duty ?? null,
+    });
+    requestTracing.record('auth.request.authorized', { sessionMode: 'session' });
     next();
   }
 
@@ -1322,7 +1343,10 @@ export function createApp(dbOrCatalog, options = {}) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
     const isCatalogAdmin = req.user?.isCatalogAdmin === true;
-    const tenantSlug = isMultiDb && !isCatalogAdmin ? req.system?.slug || '' : '';
+    if (isMultiDb && !isCatalogAdmin && !req.system?.slug) {
+      return res.status(403).json({ error: 'A resolved tenant context is required to search traces.', code: 'TRACE_TENANT_REQUIRED' });
+    }
+    const tenantSlug = isMultiDb && !isCatalogAdmin ? req.system.slug : '';
     const traces = requestTracing.search({
       requestId: String(req.query.requestId || '').trim(),
       traceId: String(req.query.traceId || '').trim(),
@@ -1341,7 +1365,10 @@ export function createApp(dbOrCatalog, options = {}) {
     const trace = requestTracing.getTrace(req.params.traceId);
     if (!trace) return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
     const isCatalogAdmin = req.user?.isCatalogAdmin === true;
-    const activeSlug = isMultiDb && !isCatalogAdmin ? req.system?.slug || '' : '';
+    if (isMultiDb && !isCatalogAdmin && !req.system?.slug) {
+      return res.status(403).json({ error: 'A resolved tenant context is required to view traces.', code: 'TRACE_TENANT_REQUIRED' });
+    }
+    const activeSlug = isMultiDb && !isCatalogAdmin ? req.system.slug : '';
     if (activeSlug && trace.context.tenantSlug !== activeSlug) {
       return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
     }
