@@ -1314,8 +1314,11 @@ export function createApp(dbOrCatalog, options = {}) {
     res.status(201).json({ systemSlug: rawSlug, initialized, requestId: req.requestId || '' });
   });
 
+  const isCatalogAdmin = (req) =>
+    Boolean(isMultiDb && req.catalogUser) || req.user?.isCatalogAdmin === true;
+
   const canViewTraceDiagnostics = (req) =>
-    req.user?.isCatalogAdmin === true ||
+    isCatalogAdmin(req) ||
     String(req.user?.activeDuty || '').toLowerCase() === 'admin' ||
     actorHasPermission(req.user, 'audit.view');
 
@@ -1335,11 +1338,11 @@ export function createApp(dbOrCatalog, options = {}) {
     if (!canViewTraceDiagnostics(req)) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
-    const isCatalogAdmin = req.user?.isCatalogAdmin === true;
-    if (isMultiDb && !isCatalogAdmin && !req.system?.slug) {
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
       return res.status(403).json({ error: 'A resolved tenant context is required to search traces.', code: 'TRACE_TENANT_REQUIRED' });
     }
-    const tenantSlug = isMultiDb && !isCatalogAdmin ? req.system.slug : '';
+    const tenantSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
     const traces = requestTracing.search({
       requestId: String(req.query.requestId || '').trim(),
       traceId: String(req.query.traceId || '').trim(),
@@ -1357,11 +1360,11 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     const trace = requestTracing.getTrace(req.params.traceId);
     if (!trace) return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
-    const isCatalogAdmin = req.user?.isCatalogAdmin === true;
-    if (isMultiDb && !isCatalogAdmin && !req.system?.slug) {
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
       return res.status(403).json({ error: 'A resolved tenant context is required to view traces.', code: 'TRACE_TENANT_REQUIRED' });
     }
-    const activeSlug = isMultiDb && !isCatalogAdmin ? req.system.slug : '';
+    const activeSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
     if (activeSlug && trace.context.tenantSlug !== activeSlug) {
       return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
     }
