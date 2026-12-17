@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openReceivablesDatabase } from '../apps/receivables/db.js';
+import { createReceivablesService } from '../apps/receivables/service.js';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
-import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 
 async function login(base, owner, duty = 'operator') {
   const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: duty === 'admin' ? owner.adminPassword : owner.password, duty, systemSlug: owner.slug }) });
@@ -55,63 +55,106 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, { customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10', lines: [{ description: 'Tenant ' + tenant.suffix + ' receivables', quantityMilli: 1000, unitPriceCents: tenant.amountCents }] });
       const invoice = await ir.json();
       assert.equal(ir.status, 202, JSON.stringify(invoice));
+      // Dispatch the real transactional Receivables outbox into Books. Simulate
+      // the classic lost-ack window: Books commits the journal, but the first
+      // response is lost before the satellite can mark its outbox row posted.
       const db = openReceivablesDatabase(path.join(dir, 'apps', 'receivables', tenant.system.slug + '.db'));
+      const receivables = createReceivablesService(db);
       try {
-        const changed = db.prepare("UPDATE ar_invoices SET posting_status = 'POSTED' WHERE invoice_number = ? AND ledger_id = 1").run(invoiceNumber);
-        assert.equal(Number(changed.changes), 1);
-      } finally { db.close(); }
+        const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: cookie } });
+        const accounts = await accountsResponse.json();
+        assert.equal(accountsResponse.status, 200, JSON.stringify(accounts));
+        const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
+        const controlAccount = accounts.accounts.find((account) => account.code === tenant.controlCode);
+        assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
+        assert.ok(controlAccount, 'Books chart must expose the configured AR control account');
 
-      // Mirror the posted subledger invoice through Books' authoritative
-      // ledger-event endpoint. The tie-out must compare the resulting GL
-      // control balance with the independently reconstructed AR balance.
-      const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: cookie } });
-      const accounts = await accountsResponse.json();
-      assert.equal(accountsResponse.status, 200, JSON.stringify(accounts));
-      const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
-      const controlAccount = accounts.accounts.find((account) => account.code === tenant.controlCode);
-      assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
-      assert.ok(controlAccount, 'Books chart must expose the configured AR control account');
-
-      const adminCookie = await login(base, tenant.owner, 'admin');
-      const ruleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
-        ledgerId: 1,
-        moduleKey: 'entry.books.ar',
-        eventType: 'AR_INVOICE_POSTED',
-        debitAccountId: controlAccount.id,
-        creditAccountId: revenueAccount.id,
-      });
-      const rule = await ruleResponse.json();
-      assert.equal(ruleResponse.status, 201, JSON.stringify(rule));
-
-      const idempotencyKey = 'ar-recon-gl-' + tenant.suffix;
-      const eventResponse = await fetch(base + '/api/v1/ledger-events', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Cookie: cookie,
-          'X-Requested-With': 'fetch',
-          'Idempotency-Key': idempotencyKey,
-          'X-Module-Guid': tenant.moduleGuid,
-          'X-Ledger-Id': '1',
-          'X-Entry-Module-Auth': signModuleDispatchHeader({
-            moduleKey: 'entry.books.ar',
-            moduleGuid: tenant.moduleGuid,
-            idempotencyKey,
-          }),
-        },
-        body: JSON.stringify({
-          eventType: 'AR_INVOICE_POSTED',
-          sourceSystem: 'entry.books.ar',
-          sourceModuleGuid: tenant.moduleGuid,
+        const adminCookie = await login(base, tenant.owner, 'admin');
+        const ruleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
           ledgerId: 1,
-          effectiveDate: '2026-12-10',
-          externalRef: invoiceNumber,
-          payload: { amountCents: tenant.amountCents, subtotalCents: tenant.amountCents, taxCents: 0 },
-        }),
-      });
-      const event = await eventResponse.json();
-      assert.equal(eventResponse.status, 201, JSON.stringify(event));
-      assert.ok(event.journalEntryId > 0);
+          moduleKey: 'entry.books.ar',
+          eventType: 'AR_INVOICE_POSTED',
+          debitAccountId: controlAccount.id,
+          creditAccountId: revenueAccount.id,
+        });
+        const rule = await ruleResponse.json();
+        assert.equal(ruleResponse.status, 201, JSON.stringify(rule));
+
+        let firstDelivery = true;
+        let acceptedJournalEntryId = null;
+        let deliveredIdempotencyKey = null;
+        const fetchImpl = async (url, options) => {
+          deliveredIdempotencyKey ??= options.headers['Idempotency-Key'];
+          assert.equal(options.headers['Idempotency-Key'], deliveredIdempotencyKey);
+          const response = await fetch(url, {
+            ...options,
+            headers: { ...options.headers, Cookie: cookie },
+          });
+          if (firstDelivery) {
+            firstDelivery = false;
+            const accepted = await response.json();
+            assert.equal(response.status, 201, JSON.stringify(accepted));
+            acceptedJournalEntryId = accepted.journalEntryId;
+            assert.ok(acceptedJournalEntryId > 0);
+            throw new Error('Simulated lost Books acknowledgement after commit');
+          }
+          return response;
+        };
+
+        const lostAck = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base,
+          moduleGuid: tenant.moduleGuid,
+          ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl,
+        });
+        assert.equal(lostAck.processed, 1);
+        assert.equal(lostAck.failed, 1);
+        assert.equal(lostAck.posted, 0);
+        const pendingAck = db.prepare(
+          'SELECT status, attempts, journal_entry_id FROM ar_events_outbox WHERE idempotency_key = ?'
+        ).get(deliveredIdempotencyKey);
+        assert.equal(pendingAck.status, 'failed');
+        assert.equal(pendingAck.attempts, 1);
+        assert.equal(pendingAck.journal_entry_id, null);
+
+        // Make the retry immediately eligible; production backoff remains intact.
+        db.prepare('UPDATE ar_events_outbox SET next_retry_at = ? WHERE idempotency_key = ?')
+          .run('2020-01-01T00:00:00.000Z', deliveredIdempotencyKey);
+        const recovered = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base,
+          moduleGuid: tenant.moduleGuid,
+          ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl,
+        });
+        assert.equal(recovered.processed, 1);
+        assert.equal(recovered.posted, 1);
+        assert.equal(recovered.failed, 0);
+        assert.equal(recovered.results[0].journalEntryId, acceptedJournalEntryId);
+
+        const acknowledged = db.prepare(
+          'SELECT status, attempts, journal_entry_id, posted_at FROM ar_events_outbox WHERE idempotency_key = ?'
+        ).get(deliveredIdempotencyKey);
+        assert.equal(acknowledged.status, 'posted');
+        assert.equal(acknowledged.attempts, 2);
+        assert.equal(acknowledged.journal_entry_id, acceptedJournalEntryId);
+        assert.ok(acknowledged.posted_at);
+        const postedInvoice = receivables.listInvoices(1, { customerId: customer.customer.id })
+          .find((row) => row.invoiceNumber === invoiceNumber);
+        assert.equal(postedInvoice.postingStatus, 'POSTED');
+
+        const journalsResponse = await fetch(base + '/api/v1/journal-entries', { headers: { Cookie: cookie } });
+        const journals = await journalsResponse.json();
+        assert.equal(journalsResponse.status, 200, JSON.stringify(journals));
+        assert.equal(
+          journals.journalEntries.filter((entry) => entry.id === acceptedJournalEntryId).length,
+          1,
+          'Lost-ack retry must not duplicate the Books journal'
+        );
+      } finally {
+        receivables.close();
+      }
     }
     for (const tenant of tenants) {
       const cookie = await login(base, tenant.owner);
