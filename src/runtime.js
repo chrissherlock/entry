@@ -202,10 +202,10 @@ export function createGracefulShutdown({
         timer.unref();
       }
 
-      const closeStorage = () => {
+      const closeStorage = async () => {
         if (app && typeof app.closeAll === 'function') {
           try {
-            app.closeAll();
+            await app.closeAll();
           } catch {
             // Ignore close errors during shutdown
           }
@@ -224,7 +224,7 @@ export function createGracefulShutdown({
         }
         if (catalog && typeof catalog.closeAll === 'function') {
           try {
-            catalog.closeAll();
+            await catalog.closeAll();
           } catch {
             // Ignore close errors during shutdown
           }
