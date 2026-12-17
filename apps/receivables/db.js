@@ -273,7 +273,7 @@ export function ensureReceivablesSchema(db) {
   }
   const approvalWriteOffColumns = new Set(db.prepare('PRAGMA table_info(ar_write_offs)').all().map((column) => column.name));
   for (const [column, declaration] of [
-    ['approval_status', "TEXT NOT NULL DEFAULT 'PENDING_APPROVAL'"],
+    ['approval_status', "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
     ['prepared_by', "TEXT NOT NULL DEFAULT ''"],
     ['approved_by', "TEXT NOT NULL DEFAULT ''"],
     ['approved_at', 'TEXT'],
