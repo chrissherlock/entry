@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 import { runMigrations } from '../shared/migrations.js';
 
 const DEFAULT_MAX_TRACES = 10_000;
 const DEFAULT_RETENTION_DAYS = 30;
 const DEFAULT_MAX_EVENTS_PER_TRACE = 250;
+const DEFAULT_MAX_QUEUED_EVENTS = 5_000;
 
 export function createTraceStore({
   dbPath = ':memory:',
   maxTraces = DEFAULT_MAX_TRACES,
   retentionDays = DEFAULT_RETENTION_DAYS,
   maxEventsPerTrace = DEFAULT_MAX_EVENTS_PER_TRACE,
+  maxQueuedEvents = DEFAULT_MAX_QUEUED_EVENTS,
   database = null,
 } = {}) {
   const ownsDatabase = !database;
@@ -35,7 +38,7 @@ export function createTraceStore({
         version: 1,
         name: 'durable_request_trace_store',
         up: (connection) => {
-          connection.exec(`
+          connection.exec(\`
             CREATE TABLE traces (
               trace_id TEXT PRIMARY KEY,
               request_id TEXT,
@@ -62,7 +65,7 @@ export function createTraceStore({
               event_json TEXT NOT NULL
             );
             CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
-          `);
+          \`);
         },
       }],
     });
@@ -73,7 +76,7 @@ export function createTraceStore({
     throw error;
   }
 
-  const insertTrace = db.prepare(`
+  const insertTrace = db.prepare(\`
     INSERT INTO traces (
       trace_id, request_id, started_at, completed_at, tenant_slug,
       database_id, ledger_id, module, event_count
@@ -86,23 +89,128 @@ export function createTraceStore({
       ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
       module = COALESCE(excluded.module, traces.module),
       event_count = traces.event_count + 1
-  `);
-  const insertEvent = db.prepare(`
+  \`);
+  const insertEvent = db.prepare(\`
     INSERT INTO trace_events (trace_id, sequence, occurred_at, event, level, event_json)
     VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  const trimEvents = db.prepare(`
+  \`);
+  const trimEvents = db.prepare(\`
     DELETE FROM trace_events WHERE trace_id = ? AND id NOT IN (
       SELECT id FROM trace_events WHERE trace_id = ? ORDER BY id DESC LIMIT ?
     )
-  `);
+  \`);
   const updateEventCount = db.prepare('UPDATE traces SET event_count = (SELECT COUNT(*) FROM trace_events WHERE trace_id = ?) WHERE trace_id = ?');
 
   let writesSincePrune = 0;
   let closed = false;
+  let closePromise = null;
+  const asynchronousWriter = ownsDatabase && dbPath !== ':memory:';
+  const queueLimit = Math.max(1, Number(maxQueuedEvents) || DEFAULT_MAX_QUEUED_EVENTS);
+  const queue = [];
+  const flushWaiters = [];
+  let inFlight = false;
+  let nextMessageId = 1;
+  let workerFailed = false;
+  let closing = false;
+  let closeResolve = null;
+  let acceptedEvents = 0;
+  let droppedEvents = 0;
+  let failedEvents = 0;
+  let worker = null;
+
+  function settleFlushWaiters() {
+    if (queue.length || inFlight) return;
+    for (const resolve of flushWaiters.splice(0)) resolve();
+  }
+
+  function dispatchNext() {
+    if (!asynchronousWriter || workerFailed || inFlight) return;
+    if (queue.length) {
+      const entry = queue.shift();
+      inFlight = true;
+      try {
+        worker.postMessage({ type: 'event', id: entry.id, event: entry.event });
+      } catch {
+        inFlight = false;
+        failedEvents += 1;
+        workerFailed = true;
+        queue.length = 0;
+        settleFlushWaiters();
+      }
+      return;
+    }
+    settleFlushWaiters();
+    if (closing && closeResolve) {
+      const resolve = closeResolve;
+      closeResolve = null;
+      try {
+        worker.postMessage({ type: 'close' });
+      } catch {
+        workerFailed = true;
+        resolve();
+      }
+    }
+  }
+
+  if (asynchronousWriter) {
+    worker = new Worker(new URL('./trace-store-worker.js', import.meta.url), {
+      workerData: {
+        dbPath: path.resolve(dbPath),
+        maxTraces,
+        retentionDays,
+        maxEventsPerTrace,
+      },
+    });
+    worker.on('message', (message) => {
+      if (message.type === 'written' || message.type === 'write-error') {
+        inFlight = false;
+        if (message.type === 'written') acceptedEvents += 1;
+        else failedEvents += 1;
+        dispatchNext();
+      } else if (message.type === 'closed') {
+        // The worker exits after closing its database connection.
+      }
+    });
+    worker.on('error', () => {
+      workerFailed = true;
+      inFlight = false;
+      failedEvents += queue.length;
+      queue.length = 0;
+      settleFlushWaiters();
+      if (closeResolve) {
+        const resolve = closeResolve;
+        closeResolve = null;
+        resolve();
+      }
+    });
+    worker.on('exit', () => {
+      if (!closing && !workerFailed) {
+        workerFailed = true;
+        failedEvents += queue.length + (inFlight ? 1 : 0);
+        queue.length = 0;
+        inFlight = false;
+      }
+      settleFlushWaiters();
+      if (closeResolve) {
+        const resolve = closeResolve;
+        closeResolve = null;
+        resolve();
+      }
+    });
+  }
 
   function recordEvent(event) {
     if (closed || !event?.traceId || !event?.event) return false;
+    if (asynchronousWriter) {
+      if (workerFailed || closing || queue.length >= queueLimit) {
+        droppedEvents += 1;
+        return false;
+      }
+      queue.push({ id: nextMessageId++, event });
+      dispatchNext();
+      return true;
+    }
+
     const context = event.context || {};
     const timestamp = String(event.timestamp || new Date().toISOString());
     const completedAt = event.event === 'http.request.completed' ? timestamp : null;
@@ -148,13 +256,13 @@ export function createTraceStore({
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
     db.prepare('DELETE FROM traces WHERE started_at < ?').run(cutoff);
     const cap = Math.max(1, Number(maxTraces) || DEFAULT_MAX_TRACES);
-    db.prepare(`
+    db.prepare(\`
       DELETE FROM traces
       WHERE trace_id IN (
         SELECT trace_id FROM traces ORDER BY started_at DESC, trace_id DESC
         LIMIT -1 OFFSET ?
       )
-    `).run(cap);
+    \`).run(cap);
   }
 
   function search({
@@ -173,32 +281,32 @@ export function createTraceStore({
     if (ledgerId) { where.push('ledger_id = ?'); params.push(String(ledgerId)); }
     if (module) { where.push('module = ?'); params.push(String(module)); }
     params.push(Math.min(200, Math.max(1, Number(limit) || 50)));
-    return db.prepare(`
+    return db.prepare(\`
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
              ledger_id AS ledgerId, module, event_count AS eventCount
       FROM traces
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      \${where.length ? \`WHERE \${where.join(' AND ')}\` : ''}
       ORDER BY started_at DESC, trace_id DESC
       LIMIT ?
-    `).all(...params).map((row) => ({
+    \`).all(...params).map((row) => ({
       ...row,
       eventCount: Number(row.eventCount),
     }));
   }
 
   function getTrace(traceId) {
-    const row = db.prepare(`
+    const row = db.prepare(\`
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
              database_id AS databaseId, ledger_id AS ledgerId, module
       FROM traces WHERE trace_id = ?
-    `).get(String(traceId || ''));
+    \`).get(String(traceId || ''));
     if (!row) return null;
-    const events = db.prepare(`
+    const events = db.prepare(\`
       SELECT event_json AS eventJson FROM trace_events
       WHERE trace_id = ? ORDER BY id ASC
-    `).all(row.traceId).map((item) => {
+    \`).all(row.traceId).map((item) => {
       try { return JSON.parse(item.eventJson); } catch { return null; }
     }).filter(Boolean);
     return {
@@ -216,16 +324,59 @@ export function createTraceStore({
     };
   }
 
+  // The schema is initialized before the writer starts. Startup pruning is
+  // therefore a one-time maintenance operation, not part of request handling.
   prune();
 
-  function close() {
-    if (closed) return;
-    closed = true;
-    if (ownsDatabase) {
-      try { db.exec('PRAGMA wal_checkpoint(PASSIVE);'); } catch { /* best effort */ }
-      db.close();
-    }
+  function flush() {
+    if (!asynchronousWriter || (!queue.length && !inFlight)) return Promise.resolve();
+    return new Promise((resolve) => {
+      flushWaiters.push(resolve);
+      dispatchNext();
+    });
   }
 
-  return { recordEvent, search, getTrace, prune, close, database: db, dbPath };
+  function close() {
+    if (closePromise) return closePromise;
+    closed = true;
+    if (!asynchronousWriter) {
+      if (ownsDatabase) {
+        try { db.exec('PRAGMA wal_checkpoint(PASSIVE);' ); } catch { /* best effort */ }
+        db.close();
+      }
+      return Promise.resolve();
+    }
+    closing = true;
+    closePromise = (async () => {
+      await flush();
+      if (!workerFailed) {
+        await new Promise((resolve) => {
+          closeResolve = resolve;
+          dispatchNext();
+        });
+      } else {
+        try { await worker.terminate(); } catch { /* best effort */ }
+      }
+      if (ownsDatabase) {
+        try { db.exec('PRAGMA wal_checkpoint(PASSIVE);' ); } catch { /* best effort */ }
+        try { db.close(); } catch { /* best effort */ }
+      }
+    })();
+    return closePromise;
+  }
+
+  return {
+    recordEvent, search, getTrace, prune, flush, close,
+    get stats() {
+      return {
+        queuedEvents: queue.length + (inFlight ? 1 : 0),
+        acceptedEvents,
+        droppedEvents,
+        failedEvents,
+        workerAvailable: asynchronousWriter ? !workerFailed : true,
+      };
+    },
+    database: db,
+    dbPath,
+  };
 }
