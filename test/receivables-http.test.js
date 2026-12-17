@@ -17,6 +17,20 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
   });
+
+  // The Books reconciliation bridge supplies the authoritative account code.
+  // Verify the satellite forwards it rather than dropping it at the app boundary.
+  const controlBalances = receivables.getControlBalancesForSlug('default', {
+    asOfDate: '2026-12-01',
+    ledgerId: 7,
+    moduleGuid: 'receivables-module-guid',
+    controlAccountCode: 'AR-CTRL',
+  });
+  assert.deepEqual(controlBalances.controlAccounts, [{
+    accountCode: 'AR-CTRL', balanceCents: 0, recordCount: 0,
+  }]);
+  assert.equal(controlBalances.moduleGuid, 'receivables-module-guid');
+
   app.use('/receivables', receivables);
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
