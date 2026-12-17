@@ -104,8 +104,9 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
     if (store?.recordEvent) {
       try {
-        store.recordEvent(item);
-        storeAvailable = true;
+        const accepted = store.recordEvent(item);
+        if (accepted) storeAvailable = true;
+        else if (store.stats?.workerAvailable === false) storeAvailable = false;
       } catch {
         storeAvailable = false;
       }
