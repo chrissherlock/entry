@@ -15,9 +15,9 @@ Entry's request tracing layer supplements (and does not replace) the HTTP reques
 
 Only server-resolved context should be attached. The application currently enriches traces with tenant/system slug, a logical database-context identifier, actor ID and effective duty after authentication. Do not populate these values from caller-supplied headers or request bodies.
 
-Use stable event names such as `tenant.context.resolved`, `database.transaction.started`, `posting_rule.matched`, `ledger.journal.created`, and `outbox.delivery.completed`. Record identifiers and safe state facts only; never pass complete request bodies, customer records, credentials, tokens, cookies, or financial payloads to trace events.
+The core application records authenticated actor/duty, tenant/database context, authorized ledger resolution, and HTTP failures. The shared transaction helper records transaction begin, commit, rollback and begin failure. The authoritative ledger-event controller records validation and posting spans. The shared outbox records dispatch and per-event outcomes, and propagates the originating trace ID in `X-Trace-Id` so Books can record the upstream relationship. Use stable event names such as `tenant.context.resolved`, `database.transaction.started`, `posting_rule.matched`, `ledger.journal.created`, and `outbox.delivery.completed` for further instrumentation. Record identifiers and safe state facts only; never pass complete request bodies, customer records, credentials, tokens, cookies, or financial payloads to trace events.
 
-The tracer's `record`, `setContext`, `startSpan`, `currentContext`, and `runWithContext` methods are exposed as `app.locals.requestTracing` for application components that are explicitly given access to the app. Prefer dependency injection over importing a process-global singleton.
+The tracer's `record`, `setContext`, `startSpan`, `currentContext`, and `runWithContext` methods are exposed as `app.locals.requestTracing` for application components that are explicitly given access to the app. The `recordCurrentTraceEvent` and `getCurrentTraceContext` helpers expose the active AsyncLocalStorage context to infrastructure code such as transaction helpers and the shared outbox. Prefer explicit dependency injection for new domain services.
 
 ## Diagnostic API
 
