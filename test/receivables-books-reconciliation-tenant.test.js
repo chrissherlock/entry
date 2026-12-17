@@ -6,6 +6,7 @@ import path from 'node:path';
 import { openReceivablesDatabase } from '../apps/receivables/db.js';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
+import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 
 async function login(base, owner) {
   const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: owner.password, duty: 'operator', systemSlug: owner.slug }) });
@@ -59,6 +60,59 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const changed = db.prepare("UPDATE ar_invoices SET posting_status = 'POSTED' WHERE invoice_number = ? AND ledger_id = 1").run(invoiceNumber);
         assert.equal(Number(changed.changes), 1);
       } finally { db.close(); }
+
+      // Mirror the posted subledger invoice through Books' authoritative
+      // ledger-event endpoint. The tie-out must compare the resulting GL
+      // control balance with the independently reconstructed AR balance.
+      const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: await login(base, tenant.owner) } });
+      const accounts = await accountsResponse.json();
+      assert.equal(accountsResponse.status, 200, JSON.stringify(accounts));
+      const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
+      assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
+
+      const ruleResponse = await postJson(base + '/api/v1/posting-rules', await login(base, tenant.owner), {
+        ledgerId: 1,
+        moduleKey: 'entry.books.ar',
+        eventType: 'AR_INVOICE_POSTED',
+        debitAccountId: (await (async () => {
+          const refreshed = await fetch(base + '/api/v1/accounts', { headers: { Cookie: await login(base, tenant.owner) } });
+          const data = await refreshed.json();
+          return data.accounts.find((account) => account.code === tenant.controlCode).id;
+        })()),
+        creditAccountId: revenueAccount.id,
+      });
+      const rule = await ruleResponse.json();
+      assert.equal(ruleResponse.status, 201, JSON.stringify(rule));
+
+      const idempotencyKey = 'ar-recon-gl-' + tenant.suffix;
+      const eventResponse = await fetch(base + '/api/v1/ledger-events', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: await login(base, tenant.owner),
+          'X-Requested-With': 'fetch',
+          'Idempotency-Key': idempotencyKey,
+          'X-Module-Guid': tenant.moduleGuid,
+          'X-Ledger-Id': '1',
+          'X-Entry-Module-Auth': signModuleDispatchHeader({
+            moduleKey: 'entry.books.ar',
+            moduleGuid: tenant.moduleGuid,
+            idempotencyKey,
+          }),
+        },
+        body: JSON.stringify({
+          eventType: 'AR_INVOICE_POSTED',
+          sourceSystem: 'entry.books.ar',
+          sourceModuleGuid: tenant.moduleGuid,
+          ledgerId: 1,
+          effectiveDate: '2026-12-10',
+          externalRef: invoiceNumber,
+          payload: { amountCents: tenant.amountCents, subtotalCents: tenant.amountCents, taxCents: 0 },
+        }),
+      });
+      const event = await eventResponse.json();
+      assert.equal(eventResponse.status, 201, JSON.stringify(event));
+      assert.ok(event.journalEntryId > 0);
     }
     for (const tenant of tenants) {
       const cookie = await login(base, tenant.owner);
@@ -71,7 +125,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       assert.equal(ar.subledgerModuleKey, 'entry.books.ar');
       assert.equal(ar.subledgerModuleGuid, tenant.moduleGuid);
       assert.equal(ar.subledgerBalanceCents, tenant.amountCents);
-      assert.equal(ar.status, 'OUT_OF_BALANCE');
+      assert.equal(ar.glBalanceCents, tenant.amountCents);\n      assert.equal(ar.varianceCents, 0);\n      assert.equal(ar.status, 'IN_BALANCE');
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
