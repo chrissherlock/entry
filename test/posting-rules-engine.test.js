@@ -388,8 +388,20 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       `Operational owner must resolve the repaired AR rule; readback: ${JSON.stringify(ownerVisibleArRule)}`
     );
 
+    // The first request was durably rejected and its idempotency key is
+    // intentionally replay-safe. A corrected posting attempt is a new request
+    // and must use a fresh key (and matching module-dispatch signature).
+    const arRetryIdempotencyKey = 'ar-control-account-regression-002';
+    const arRetryEventHeaders = {
+      ...ownerHeaders,
+      'Idempotency-Key': arRetryIdempotencyKey,
+      'X-Entry-Module-Auth': signModuleDispatchHeader({
+        moduleKey: 'entry.books.ar',
+        idempotencyKey: arRetryIdempotencyKey,
+      }),
+    };
     const postedArEvent = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
-      headers: arEventHeaders,
+      headers: arRetryEventHeaders,
       body: arEventBody,
     });
     assert.equal(
