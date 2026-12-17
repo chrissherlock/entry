@@ -114,12 +114,10 @@ test('W3C traceparent is retained as upstream correlation without reusing its tr
 
 test('trace details recursively redact sensitive keys and bound nested values', () => {
   const tracing = createRequestTracing();
-  let traceId;
   const nested = { safeCount: 3, card_number: '4111111111111111' };
   nested.self = nested;
   const deep = { level2: { level3: { level4: { level5: 'too-deep' } } } };
   const { res, traceId: createdTraceId } = runRequest(tracing, {}, () => {
-    traceId = tracing.currentContext().traceId;
     tracing.record('diagnostic.safe.details', {
       safe: { state: 'ok', password: 'never-store', nested: { amount: 125.50, resultCount: 2 } },
       entries: [{ email: 'private@example.test', count: 4 }, 'visible'],
