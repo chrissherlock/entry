@@ -42,3 +42,8 @@ Every trace event is also emitted through the existing structured system logger 
 ## Privacy and resilience
 
 The tracer uses an allowlist for context fields and drops detail keys associated with credentials, payloads and common personal/financial data. Trace event callback failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
+
+
+## Browser diagnostics UI
+
+Open `/diagnostics/traces` (also linked from ERP Administration) while signed in with Admin Duty or `audit.view`. The page searches recent traces by request ID, trace ID, ledger ID and module, then displays the selected trace's ordered event timeline and safe event details. It uses the same tenant-scoped diagnostics API as other clients; the page itself grants no additional access. The UI reports expired/not-found traces and permission failures without exposing trace contents.
