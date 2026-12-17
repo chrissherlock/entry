@@ -936,6 +936,8 @@ export async function computeControlAccountTieOut(
       ownerModuleKey: ownerKey,
       ownerModuleLabel: getOwnerModuleLabel(ownerKey),
       ownerModuleGuid: row.ownerModuleGuid || null,
+      subledgerModuleKey: subData?.moduleKey || null,
+      subledgerModuleGuid: subData?.moduleGuid || null,
       allowManualOverride: Boolean(row.allowManualOverride),
       glBalanceCents,
       glBalance: Number((glBalanceCents / 100).toFixed(2)),
