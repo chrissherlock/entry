@@ -420,6 +420,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     dbPath: path.join(resolvedDataDir, 'traces.db'),
     maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
     retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
+    maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
   });
 
   const catalogDb = new DatabaseSync(catalogDbPath);
