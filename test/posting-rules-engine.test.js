@@ -369,6 +369,25 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       `Updated AR posting rule must persist the control account; readback: ${JSON.stringify(persistedArRule)}`
     );
 
+    // The event is submitted under the operational owner identity. Confirm
+    // that identity resolves the same persisted rule, not just the admin view.
+    const ownerArRuleReadback = await reqJson(
+      srv.baseUrl,
+      'GET',
+      `/api/v1/posting-rules?moduleKey=entry.books.ar&eventType=AR_INVOICE_POSTED`,
+      { headers: ownerHeaders }
+    );
+    assert.equal(ownerArRuleReadback.status, 200);
+    const ownerVisibleArRule = ownerArRuleReadback.data.rules.find(
+      (rule) => Number(rule.id) === Number(arRule.id)
+    );
+    assert.ok(ownerVisibleArRule, 'Operational owner must see the AR posting rule');
+    assert.equal(
+      Number(ownerVisibleArRule.debitAccountId),
+      Number(arControlAcc.id),
+      `Operational owner must resolve the repaired AR rule; readback: ${JSON.stringify(ownerVisibleArRule)}`
+    );
+
     const postedArEvent = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: arEventHeaders,
       body: arEventBody,
