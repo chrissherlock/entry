@@ -30,14 +30,21 @@ A tenant-scoped user can only search and retrieve traces belonging to the curren
 
 The existing `GET /api/v1/erp/diagnostics` response also includes recent trace summaries.
 
-## Retention and limitations
+## Retention and storage
 
-The in-process timeline is deliberately bounded. Configure it with:
+In multi-database catalog mode, trace records are persisted in a dedicated `traces.db` SQLite database in the catalog data directory. This database is separate from both `catalog.db` and every tenant's Books and module databases. It uses WAL mode and a bounded busy timeout, allowing application workers that share the data directory to search the same trace archive.
 
-- `ENTRY_TRACE_MAX_TRACES` (default 1000)
-- `ENTRY_TRACE_MAX_EVENTS` (default 250 events per trace)
+The diagnostic API reads from this shared store, so traces remain available after an application restart and are visible across workers. The bounded in-process cache remains as a fallback if the trace store is temporarily unavailable. Trace storage writes are best-effort and must never participate in or block accounting transactions.
 
-Every trace event is also emitted through the existing structured system logger as a `trace.event` record, so configured application log collection can retain and aggregate events beyond process lifetime. The in-process diagnostic API is not a durable trace archive: entries are lost on process restart and are not shared between workers. A durable, multi-process trace store with explicit retention/expiry and tenant-partitioned querying remains a required production-hardening step before treating the full observability issue as complete.
+Configure retention with:
+
+- `ENTRY_TRACE_MAX_TRACES` (in-process fallback cache; default 1000)
+- `ENTRY_TRACE_MAX_EVENTS` (maximum persisted and in-memory events per trace; default 250)
+- `ENTRY_TRACE_STORE_MAX_TRACES` (maximum persisted traces; default 10000)
+- `ENTRY_TRACE_RETENTION_DAYS` (age-based expiry; default 30 days)
+
+Expired traces and traces beyond the persisted count limit are pruned periodically and at store startup. Deleting a trace also deletes its associated event rows. The persisted trace store is initialized with the multi-database catalog and closed through the catalog's normal shutdown lifecycle. Single-database deployments can supply a trace store through the `createApp` `traceStore` option; otherwise they retain the bounded in-process fallback.
+
 
 ## Privacy and resilience
 
