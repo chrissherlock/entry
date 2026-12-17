@@ -182,7 +182,7 @@ test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cut
   } finally {
     server.close();
     app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') catalog.closeAll();
+    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
