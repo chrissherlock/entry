@@ -38,7 +38,7 @@ export function createTraceStore({
         version: 1,
         name: 'durable_request_trace_store',
         up: (connection) => {
-          connection.exec(\`
+          connection.exec(`
             CREATE TABLE traces (
               trace_id TEXT PRIMARY KEY,
               request_id TEXT,
@@ -65,7 +65,7 @@ export function createTraceStore({
               event_json TEXT NOT NULL
             );
             CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
-          \`);
+          `);
         },
       }],
     });
@@ -76,7 +76,7 @@ export function createTraceStore({
     throw error;
   }
 
-  const insertTrace = db.prepare(\`
+  const insertTrace = db.prepare(`
     INSERT INTO traces (
       trace_id, request_id, started_at, completed_at, tenant_slug,
       database_id, ledger_id, module, event_count
@@ -89,16 +89,16 @@ export function createTraceStore({
       ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
       module = COALESCE(excluded.module, traces.module),
       event_count = traces.event_count + 1
-  \`);
-  const insertEvent = db.prepare(\`
+  `);
+  const insertEvent = db.prepare(`
     INSERT INTO trace_events (trace_id, sequence, occurred_at, event, level, event_json)
     VALUES (?, ?, ?, ?, ?, ?)
-  \`);
-  const trimEvents = db.prepare(\`
+  `);
+  const trimEvents = db.prepare(`
     DELETE FROM trace_events WHERE trace_id = ? AND id NOT IN (
       SELECT id FROM trace_events WHERE trace_id = ? ORDER BY id DESC LIMIT ?
     )
-  \`);
+  `);
   const updateEventCount = db.prepare('UPDATE traces SET event_count = (SELECT COUNT(*) FROM trace_events WHERE trace_id = ?) WHERE trace_id = ?');
 
   let writesSincePrune = 0;
@@ -261,13 +261,13 @@ export function createTraceStore({
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
     db.prepare('DELETE FROM traces WHERE started_at < ?').run(cutoff);
     const cap = Math.max(1, Number(maxTraces) || DEFAULT_MAX_TRACES);
-    db.prepare(\`
+    db.prepare(`
       DELETE FROM traces
       WHERE trace_id IN (
         SELECT trace_id FROM traces ORDER BY started_at DESC, trace_id DESC
         LIMIT -1 OFFSET ?
       )
-    \`).run(cap);
+    `).run(cap);
   }
 
   function search({
@@ -286,32 +286,32 @@ export function createTraceStore({
     if (ledgerId) { where.push('ledger_id = ?'); params.push(String(ledgerId)); }
     if (module) { where.push('module = ?'); params.push(String(module)); }
     params.push(Math.min(200, Math.max(1, Number(limit) || 50)));
-    return db.prepare(\`
+    return db.prepare(`
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
              ledger_id AS ledgerId, module, event_count AS eventCount
       FROM traces
-      \${where.length ? \`WHERE \${where.join(' AND ')}\` : ''}
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY started_at DESC, trace_id DESC
       LIMIT ?
-    \`).all(...params).map((row) => ({
+    `).all(...params).map((row) => ({
       ...row,
       eventCount: Number(row.eventCount),
     }));
   }
 
   function getTrace(traceId) {
-    const row = db.prepare(\`
+    const row = db.prepare(`
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
              database_id AS databaseId, ledger_id AS ledgerId, module
       FROM traces WHERE trace_id = ?
-    \`).get(String(traceId || ''));
+    `).get(String(traceId || ''));
     if (!row) return null;
-    const events = db.prepare(\`
+    const events = db.prepare(`
       SELECT event_json AS eventJson FROM trace_events
       WHERE trace_id = ? ORDER BY id ASC
-    \`).all(row.traceId).map((item) => {
+    `).all(row.traceId).map((item) => {
       try { return JSON.parse(item.eventJson); } catch { return null; }
     }).filter(Boolean);
     return {
