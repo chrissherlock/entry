@@ -1,0 +1,199 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { runMigrations } from '../shared/migrations.js';
+
+const DEFAULT_MAX_TRACES = 10_000;
+const DEFAULT_RETENTION_DAYS = 30;
+
+export function createTraceStore({
+  dbPath = ':memory:',
+  maxTraces = DEFAULT_MAX_TRACES,
+  retentionDays = DEFAULT_RETENTION_DAYS,
+  database = null,
+} = {}) {
+  const ownsDatabase = !database;
+  if (dbPath !== ':memory:' && ownsDatabase) {
+    fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  }
+  const db = database || new DatabaseSync(dbPath);
+  db.exec('PRAGMA busy_timeout = 5000;');
+  if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+
+  runMigrations(db, {
+    dbName: 'request-traces',
+    dbPath,
+    minSupported: 1,
+    migrations: [{
+      version: 1,
+      name: 'durable_request_trace_store',
+      up: (connection) => {
+        connection.exec(`
+          CREATE TABLE traces (
+            trace_id TEXT PRIMARY KEY,
+            request_id TEXT,
+            started_at TEXT NOT NULL,
+            completed_at TEXT,
+            tenant_slug TEXT,
+            database_id TEXT,
+            ledger_id TEXT,
+            module TEXT,
+            event_count INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE INDEX idx_traces_started_at ON traces(started_at DESC);
+          CREATE INDEX idx_traces_tenant_started ON traces(tenant_slug, started_at DESC);
+          CREATE INDEX idx_traces_request_id ON traces(request_id);
+          CREATE INDEX idx_traces_ledger_id ON traces(ledger_id);
+          CREATE INDEX idx_traces_module ON traces(module);
+          CREATE TABLE trace_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            trace_id TEXT NOT NULL REFERENCES traces(trace_id) ON DELETE CASCADE,
+            sequence INTEGER NOT NULL,
+            occurred_at TEXT NOT NULL,
+            event TEXT NOT NULL,
+            level TEXT NOT NULL,
+            event_json TEXT NOT NULL
+          );
+          CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
+          PRAGMA foreign_keys = ON;
+        `);
+      },
+    }],
+  });
+
+  const insertTrace = db.prepare(`
+    INSERT INTO traces (
+      trace_id, request_id, started_at, completed_at, tenant_slug,
+      database_id, ledger_id, module, event_count
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+    ON CONFLICT(trace_id) DO UPDATE SET
+      request_id = COALESCE(excluded.request_id, traces.request_id),
+      completed_at = COALESCE(excluded.completed_at, traces.completed_at),
+      tenant_slug = COALESCE(excluded.tenant_slug, traces.tenant_slug),
+      database_id = COALESCE(excluded.database_id, traces.database_id),
+      ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
+      module = COALESCE(excluded.module, traces.module),
+      event_count = traces.event_count + 1
+  `);
+  const insertEvent = db.prepare(`
+    INSERT INTO trace_events (trace_id, sequence, occurred_at, event, level, event_json)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
+  let writesSincePrune = 0;
+  let closed = false;
+
+  function recordEvent(event) {
+    if (closed || !event?.traceId || !event?.event) return false;
+    const context = event.context || {};
+    const completedAt = event.event === 'http.request.completed' ? event.timestamp : null;
+    insertTrace.run(
+      String(event.traceId),
+      event.requestId == null ? null : String(event.requestId),
+      String(event.timestamp || new Date().toISOString()),
+      completedAt,
+      context.tenantSlug == null ? null : String(context.tenantSlug),
+      context.databaseId == null ? null : String(context.databaseId),
+      context.ledgerId == null ? null : String(context.ledgerId),
+      context.module == null ? null : String(context.module),
+    );
+    insertEvent.run(
+      String(event.traceId),
+      Number(event.sequence) || 0,
+      String(event.timestamp || new Date().toISOString()),
+      String(event.event).slice(0, 120),
+      String(event.level || 'info').slice(0, 16),
+      JSON.stringify(event),
+    );
+    writesSincePrune += 1;
+    if (writesSincePrune >= 100) {
+      prune();
+      writesSincePrune = 0;
+    }
+    return true;
+  }
+
+  function prune() {
+    const days = Math.max(1, Number(retentionDays) || DEFAULT_RETENTION_DAYS);
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    db.prepare('DELETE FROM traces WHERE started_at < ?').run(cutoff);
+    const cap = Math.max(1, Number(maxTraces) || DEFAULT_MAX_TRACES);
+    db.prepare(`
+      DELETE FROM traces
+      WHERE trace_id IN (
+        SELECT trace_id FROM traces ORDER BY started_at DESC, trace_id DESC
+        LIMIT -1 OFFSET ?
+      )
+    `).run(cap);
+  }
+
+  function search({
+    requestId = '',
+    traceId = '',
+    tenantSlug = '',
+    ledgerId = '',
+    module = '',
+    limit = 50,
+  } = {}) {
+    const where = [];
+    const params = [];
+    if (requestId) { where.push('request_id = ?'); params.push(String(requestId)); }
+    if (traceId) { where.push('trace_id = ?'); params.push(String(traceId)); }
+    if (tenantSlug) { where.push('tenant_slug = ?'); params.push(String(tenantSlug)); }
+    if (ledgerId) { where.push('ledger_id = ?'); params.push(String(ledgerId)); }
+    if (module) { where.push('module = ?'); params.push(String(module)); }
+    params.push(Math.min(200, Math.max(1, Number(limit) || 50)));
+    return db.prepare(`
+      SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
+             completed_at AS completedAt, tenant_slug AS tenantSlug,
+             ledger_id AS ledgerId, module, event_count AS eventCount
+      FROM traces
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY started_at DESC, trace_id DESC
+      LIMIT ?
+    `).all(...params).map((row) => ({
+      ...row,
+      eventCount: Number(row.eventCount),
+    }));
+  }
+
+  function getTrace(traceId) {
+    const row = db.prepare(`
+      SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
+             completed_at AS completedAt, tenant_slug AS tenantSlug,
+             database_id AS databaseId, ledger_id AS ledgerId, module
+      FROM traces WHERE trace_id = ?
+    `).get(String(traceId || ''));
+    if (!row) return null;
+    const events = db.prepare(`
+      SELECT event_json AS eventJson FROM trace_events
+      WHERE trace_id = ? ORDER BY id ASC
+    `).all(row.traceId).map((item) => {
+      try { return JSON.parse(item.eventJson); } catch { return null; }
+    }).filter(Boolean);
+    return {
+      traceId: row.traceId,
+      requestId: row.requestId,
+      startedAt: row.startedAt,
+      completedAt: row.completedAt,
+      context: {
+        tenantSlug: row.tenantSlug,
+        databaseId: row.databaseId,
+        ledgerId: row.ledgerId,
+        module: row.module,
+      },
+      events,
+    };
+  }
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    if (ownsDatabase) {
+      try { db.exec('PRAGMA wal_checkpoint(PASSIVE);'); } catch { /* best effort */ }
+      db.close();
+    }
+  }
+
+  return { recordEvent, search, getTrace, prune, close, database: db, dbPath };
+}
