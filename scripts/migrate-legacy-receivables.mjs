@@ -22,31 +22,32 @@ if (!args['source-db'] || !args['target-db'] || !args['ledger-id']) {
   const sourcePath = path.resolve(String(args['source-db']));
   const targetPath = path.resolve(String(args['target-db']));
   if (sourcePath === targetPath) {
-    process.stderr.write('Receivables migration failed: source and target database paths must be different.\\n');
+    process.stderr.write('Receivables migration failed: source and target database paths must be different.\n');
     process.exitCode = 1;
   } else {
-  // Enforce the documented one-way boundary at the SQLite connection level:
-  // the legacy Books source cannot be modified by this migration process.
-  const sourceDb = new DatabaseSync(sourcePath, { readOnly: true });
-  const targetDb = openReceivablesDatabase(targetPath);
-  try {
-    const dryRun = !args.confirm || Boolean(args['dry-run']);
-    const result = migrateLegacyReceivables({
-      sourceDb,
-      targetDb,
-      ledgerId: Number(args['ledger-id']),
-      dryRun,
-    });
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    if (!dryRun && result.sourceArBalanceCents !== result.targetArBalanceCents) {
+    let sourceDb;
+    let targetDb;
+    try {
+      // Enforce the one-way migration boundary at the SQLite connection level.
+      sourceDb = new DatabaseSync(sourcePath, { readOnly: true });
+      targetDb = openReceivablesDatabase(targetPath);
+      const dryRun = !args.confirm || Boolean(args['dry-run']);
+      const result = migrateLegacyReceivables({
+        sourceDb,
+        targetDb,
+        ledgerId: Number(args['ledger-id']),
+        dryRun,
+      });
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      if (!dryRun && result.sourceArBalanceCents !== result.targetArBalanceCents) {
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      process.stderr.write(`Receivables migration failed: ${error.message}\n`);
       process.exitCode = 1;
+    } finally {
+      try { sourceDb?.close(); } catch { /* already closed */ }
+      try { targetDb?.close(); } catch { /* already closed */ }
     }
-  } catch (error) {
-    process.stderr.write(`Receivables migration failed: ${error.message}\n`);
-    process.exitCode = 1;
-  } finally {
-    try { sourceDb.close(); } catch { /* already closed */ }
-    try { targetDb.close(); } catch { /* already closed */ }
-  }
   }
 }
