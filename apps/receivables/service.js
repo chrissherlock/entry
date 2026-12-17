@@ -895,13 +895,12 @@ export function createReceivablesService(db) {
       WITH movements AS (
         SELECT i.id AS invoiceId, i.total_cents AS amountCents, i.issue_date AS effectiveDate
         FROM ar_invoices i
-        WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
+        WHERE i.ledger_id = ? AND i.invoice_type IN ('INVOICE', 'DEBIT_MEMO', 'LATE_FEE')
           AND i.posting_status = 'POSTED' AND i.issue_date <= ?
         UNION ALL
-        SELECT cm.related_invoice_id AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
+        SELECT COALESCE(cm.related_invoice_id, -cm.id) AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
         FROM ar_invoices cm
         WHERE cm.ledger_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
-          AND cm.related_invoice_id IS NOT NULL
           AND cm.posting_status = 'POSTED' AND cm.issue_date <= ?
         UNION ALL
         SELECT a.invoice_id AS invoiceId, -a.applied_cents AS amountCents,
@@ -933,9 +932,8 @@ export function createReceivablesService(db) {
         GROUP BY invoiceId
       )
       SELECT COALESCE(SUM(balanceCents), 0) AS balanceCents,
-             COUNT(*) AS invoiceCount
+             SUM(CASE WHEN balanceCents > 0 THEN 1 ELSE 0 END) AS invoiceCount
       FROM invoice_balances
-      WHERE balanceCents > 0
     `).get(
       Number(ledgerId || 1), asOf,
       Number(ledgerId || 1), asOf,
