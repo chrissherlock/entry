@@ -9,7 +9,7 @@ function runRequest(tracing, { requestId = 'req_test', traceId = 'a'.repeat(32) 
   res.headers = {};
   res.setHeader = (key, value) => { res.headers[key] = value; };
   tracing.middleware(req, res, callback);
-  return { req, res, traceId };
+  return { req, res, traceId: res.headers['X-Trace-Id'], upstreamTraceId: traceId };
 }
 
 test('request tracing correlates async work and records tenant-scoped execution events', async () => {
@@ -41,6 +41,9 @@ test('request tracing correlates async work and records tenant-scoped execution 
   assert.ok(trace.events.some((event) => event.event === 'account.read.completed' && event.accountId === 42));
   assert.ok(trace.events.some((event) => event.event === 'database.transaction.committed' && event.depth === 0));
   assert.ok(trace.events.every((event) => event.traceId === traceId && event.requestId === 'req_test'));
+  assert.equal(traceId, res.headers['X-Trace-Id']);
+  assert.notEqual(traceId, 'a'.repeat(32));
+  assert.ok(trace.events.some((event) => event.event === 'http.request.started' && event.upstreamTraceId === 'a'.repeat(32)));
   const serialized = JSON.stringify(trace);
   assert.equal(serialized.includes('must-not-be-recorded'), false);
   assert.ok(emitted.length >= trace.events.length);
