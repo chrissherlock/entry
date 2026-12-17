@@ -158,8 +158,11 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.equal(diagRes.status, 200);
     const diagBody = await diagRes.json();
     assert.equal(diagBody.logLocations.errorLog, '~/Library/Logs/entry.err.log');
-    // ADR-0011: 5 canonical modules (entry, leases -> /leasing, loans, stock, payroll)
-    assert.equal(diagBody.modules.length, 5);
+    // ADR-0011: Entry.Books plus five canonical satellites, including Receivables.
+    assert.deepEqual(
+      diagBody.modules.map((module) => module.key).sort(),
+      ['entry', 'entry.books.ar', 'leases', 'loans', 'payroll', 'stock']
+    );
 
     // Verify Phase 1 error contract: missing Idempotency-Key returns 400 + requestId + no file:/// leak
     const badEvtRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {

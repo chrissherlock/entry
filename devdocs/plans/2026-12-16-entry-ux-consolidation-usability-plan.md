@@ -1,7 +1,7 @@
 # Entry UX Consolidation & Usability Plan
 
 > **Status:** `In Progress`
-> **Updated:** `2026-12-17`
+> **Updated:** 2026-12-17
 > **Owner:** `Entry maintainers`
 
 **Document stage:** Working Draft (Living Document)\
