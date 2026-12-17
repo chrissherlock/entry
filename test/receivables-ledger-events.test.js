@@ -10,6 +10,7 @@ test('Books recognizes the Receivables event namespace as a privileged first-par
   for (const eventType of [
     'AR_INVOICE_POSTED',
     'AR_CREDIT_MEMO_POSTED',
+    'AR_CASH_RECEIVED',
     'AR_CASH_APPLIED',
     'AR_BAD_DEBT_PROVISION',
     'AR_WRITE_OFF',
