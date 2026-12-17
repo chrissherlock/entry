@@ -8,7 +8,11 @@ import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
 test('trace store persists complete traces across store instances and filters by tenant', (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-store-'));
   const dbPath = path.join(dataDir, 'traces.db');
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  let reopened = null;
+  t.after(() => {
+    reopened?.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
 
   const first = createTraceStore({ dbPath });
   const traceId = 'a'.repeat(32);
@@ -29,8 +33,7 @@ test('trace store persists complete traces across store instances and filters by
   });
   first.close();
 
-  const reopened = createTraceStore({ dbPath });
-  t.after(() => reopened.close());
+  reopened = createTraceStore({ dbPath });
   const trace = reopened.getTrace(traceId);
   assert.equal(trace.traceId, traceId);
   assert.equal(trace.requestId, 'req-persisted');
@@ -47,9 +50,12 @@ test('trace store persists complete traces across store instances and filters by
 test('trace store prunes expired and excess traces with cascading event cleanup', (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-prune-'));
   const dbPath = path.join(dataDir, 'traces.db');
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const store = createTraceStore({ dbPath, maxTraces: 1, retentionDays: 30 });
-  t.after(() => store.close());
+  let store = null;
+  t.after(() => {
+    store?.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  store = createTraceStore({ dbPath, maxTraces: 1, retentionDays: 30 });
 
   const add = (traceId, timestamp) => store.recordEvent({
     traceId, requestId: traceId, sequence: 1, timestamp,
@@ -62,4 +68,29 @@ test('trace store prunes expired and excess traces with cascading event cleanup'
   assert.equal(store.getTrace('1'.repeat(32)), null);
   assert.ok(store.getTrace('2'.repeat(32)));
   assert.equal(store.database.prepare('SELECT COUNT(*) AS count FROM trace_events').get().count, 1);
+});
+
+
+test('trace store enforces the per-trace event cap', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-event-cap-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  let store = null;
+  t.after(() => {
+    store?.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  store = createTraceStore({ dbPath, maxEventsPerTrace: 2 });
+  const traceId = 'c'.repeat(32);
+  for (let sequence = 1; sequence <= 3; sequence += 1) {
+    store.recordEvent({
+      traceId, requestId: 'req-cap', sequence,
+      timestamp: new Date(Date.now() + sequence).toISOString(),
+      event: `test.event.${sequence}`, level: 'info',
+      context: { tenantSlug: 'tenant-one', module: 'entry' },
+    });
+  }
+  const trace = store.getTrace(traceId);
+  assert.equal(trace.events.length, 2);
+  assert.deepEqual(trace.events.map((event) => event.event), ['test.event.2', 'test.event.3']);
+  assert.equal(store.search({ traceId })[0].eventCount, 2);
 });
