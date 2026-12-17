@@ -128,7 +128,7 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     service.applyReceipt({
-      ledgerId: 1, receiptId: receipt.receipt.id,
+      ledgerId: 1, receiptId: receipt.receipt.id, applicationDate: '2026-12-01',
       allocations: [{ invoiceId: invoice.invoice.id, appliedCents: 3000 }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
