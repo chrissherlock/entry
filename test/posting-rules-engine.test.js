@@ -553,9 +553,17 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       assert.equal(journal.lines.find((line) => line.accountId === item.creditAccountId)?.creditCents, item.amountCents);
 
       const replay = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
-      assert.equal(replay.status, 200, `${item.eventType} replay must be idempotent`);
-      assert.equal(replay.data.idempotentReplay, true);
+      // The HTTP idempotency middleware replays the original response (201)
+      // verbatim; the durable Books inbox must still resolve to the same journal.
+      assert.equal(replay.status, 201, `${item.eventType} replay must return the original response`);
       assert.equal(replay.data.journalEntryId, posted.data.journalEntryId);
+      const journalsAfterReplay = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', { headers: ownerHeaders });
+      assert.equal(journalsAfterReplay.status, 200);
+      assert.equal(
+        journalsAfterReplay.data.journalEntries.filter((entry) => entry.id === posted.data.journalEntryId).length,
+        1,
+        `${item.eventType} replay must not duplicate the journal`
+      );
     }
 
     // 6. TAX_INCLUSIVE 10% GST rule + dry-run preview ($1,100.00 -> $1,000.00 net + $100.00 GST)
