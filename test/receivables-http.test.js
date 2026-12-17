@@ -50,6 +50,13 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal(forbidden.status, 403);
 
     role = 'ar_specialist';
+    const unauthorizedApproval = await fetch(`${base}/api/v1/credit-memos/999/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unauthorizedApproval.status, 403);
+
     const customerResponse = await fetch(`${base}/api/v1/customers`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
