@@ -1,0 +1,176 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import crypto from 'node:crypto';
+
+const TRACE_ID_RE = /^[a-f0-9]{32}$/i;
+const SAFE_CONTEXT_KEYS = new Set([
+  'tenantSlug', 'databaseId', 'ledgerId', 'actorId', 'duty', 'module',
+]);
+const MAX_TRACES_DEFAULT = 1000;
+const MAX_EVENTS_PER_TRACE = 250;
+
+function safeId(value, max = 128) {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return /^[A-Za-z0-9._:@/-]{1,128}$/.test(text) ? text.slice(0, max) : '[invalid]';
+}
+
+function safeDetails(details = {}) {
+  const result = {};
+  for (const [key, value] of Object.entries(details || {})) {
+    if (/(password|secret|token|cookie|authorization|credential|payload|body|email|phone|address|tax.?id|bank)/i.test(key)) {
+      continue;
+    }
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
+      result[key] = typeof value === 'string' ? value.slice(0, 256) : value;
+    }
+  }
+  return result;
+}
+
+export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE } = {}) {
+  const storage = new AsyncLocalStorage();
+  const traces = new Map();
+
+  function ensureTrace(context) {
+    let trace = traces.get(context.traceId);
+    if (!trace) {
+      trace = {
+        traceId: context.traceId,
+        requestId: context.requestId,
+        startedAt: new Date().toISOString(),
+        context: { ...context.context },
+        events: [],
+        completedAt: null,
+      };
+      traces.set(context.traceId, trace);
+      while (traces.size > Math.max(1, maxTraces)) traces.delete(traces.keys().next().value);
+    }
+    return trace;
+  }
+
+  function record(event, details = {}, level = 'info') {
+    const context = storage.getStore();
+    if (!context) return null;
+    const trace = ensureTrace(context);
+    const item = {
+      sequence: trace.events.length + 1,
+      timestamp: new Date().toISOString(),
+      event: String(event).slice(0, 120),
+      level,
+      context: { ...context.context },
+      ...safeDetails(details),
+    };
+    trace.events.push(item);
+    if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
+    return item;
+  }
+
+  function setContext(values = {}) {
+    const current = storage.getStore();
+    if (!current) return null;
+    for (const [key, value] of Object.entries(values)) {
+      if (SAFE_CONTEXT_KEYS.has(key)) current.context[key] = safeId(value);
+    }
+    const trace = ensureTrace(current);
+    trace.context = { ...current.context };
+    record('trace.context.updated', { fields: Object.keys(values).filter((key) => SAFE_CONTEXT_KEYS.has(key)) });
+    return { ...current.context };
+  }
+
+  function startSpan(name, details = {}) {
+    const current = storage.getStore();
+    if (!current) return () => {};
+    const parentSpanId = current.spanId || null;
+    const spanId = crypto.randomBytes(8).toString('hex');
+    const started = process.hrtime.bigint();
+    const child = { ...current, spanId, parentSpanId };
+    const trace = ensureTrace(current);
+    storage.enterWith(child);
+    record('span.started', { operation: name, spanId, parentSpanId, ...safeDetails(details) });
+    let ended = false;
+    return (outcome = 'ok', extra = {}) => {
+      if (ended) return;
+      ended = true;
+      const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
+      record('span.completed', { operation: name, spanId, parentSpanId, outcome, durationMs: Number(durationMs.toFixed(2)), ...safeDetails(extra) }, outcome === 'error' ? 'error' : 'info');
+      storage.enterWith(current);
+    };
+  }
+
+  function middleware(req, res, next) {
+    const supplied = String(req.headers['x-trace-id'] || '').trim();
+    const traceparent = String(req.headers.traceparent || '');
+    const parentTraceId = /^\s*\d{2}-([a-f0-9]{32})-[a-f0-9]{16}-[0-9a-f]{2}\s*$/i.exec(traceparent)?.[1];
+    const traceId = TRACE_ID_RE.test(supplied) ? supplied.toLowerCase()
+      : parentTraceId ? parentTraceId.toLowerCase() : crypto.randomBytes(16).toString('hex');
+    const context = {
+      traceId,
+      requestId: req.requestId || null,
+      spanId: crypto.randomBytes(8).toString('hex'),
+      parentSpanId: null,
+      context: { tenantSlug: null, databaseId: null, ledgerId: null, actorId: null, duty: null, module: 'entry' },
+    };
+    res.setHeader('X-Trace-Id', traceId);
+    storage.run(context, () => {
+      ensureTrace(context);
+      record('http.request.started', { method: req.method, path: req.path });
+      res.once('finish', () => {
+        record('http.request.completed', { statusCode: res.statusCode, outcome: res.statusCode >= 500 ? 'error' : 'complete' }, res.statusCode >= 500 ? 'error' : 'info');
+        const trace = ensureTrace(context);
+        trace.completedAt = new Date().toISOString();
+      });
+      next();
+    });
+  }
+
+  function getTrace(traceId) {
+    const trace = traces.get(String(traceId || ''));
+    return trace ? structuredClone(trace) : null;
+  }
+
+  function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
+    const rows = [];
+    const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    for (const trace of [...traces.values()].reverse()) {
+      if (traceId && trace.traceId !== traceId) continue;
+      if (requestId && trace.requestId !== requestId) continue;
+      if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
+      if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
+      if (module && trace.context.module !== module) continue;
+      rows.push({
+        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+        ledgerId: trace.context.ledgerId, module: trace.context.module,
+        eventCount: trace.events.length,
+      });
+      if (rows.length >= max) break;
+    }
+    return rows;
+  }
+
+  function runWithContext(parent, callback) {
+    const traceId = TRACE_ID_RE.test(String(parent?.traceId || '')) ? parent.traceId : crypto.randomBytes(16).toString('hex');
+    const context = {
+      traceId,
+      requestId: parent?.requestId || null,
+      spanId: crypto.randomBytes(8).toString('hex'),
+      parentSpanId: parent?.spanId || null,
+      context: Object.fromEntries([...SAFE_CONTEXT_KEYS].map((key) => [key, safeId(parent?.context?.[key])])),
+    };
+    return storage.run(context, () => {
+      ensureTrace(context);
+      record('background.operation.started', { parentEventId: safeId(parent?.eventId) });
+      return callback();
+    });
+  }
+
+  function currentContext() {
+    const current = storage.getStore();
+    return current ? {
+      traceId: current.traceId, requestId: current.requestId, spanId: current.spanId,
+      parentSpanId: current.parentSpanId, context: { ...current.context },
+    } : null;
+  }
+
+  return { middleware, record, setContext, startSpan, getTrace, search, runWithContext, currentContext };
+}
