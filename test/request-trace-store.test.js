@@ -77,8 +77,8 @@ test('trace store enforces the per-trace event cap', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-event-cap-'));
   const dbPath = path.join(dataDir, 'traces.db');
   let store = null;
-  t.after(() => {
-    store?.close();
+  t.after(async () => {
+    await store?.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   store = createTraceStore({ dbPath, maxEventsPerTrace: 2 });
