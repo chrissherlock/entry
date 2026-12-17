@@ -181,6 +181,61 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.get('/api/v1/aging', (req, res) => {
+    try {
+      const { service } = getContext(req);
+      res.json({ aging: service.getAging(req.query.ledgerId || 1, {
+        asOfDate: req.query.asOf || new Date().toISOString().slice(0, 10),
+      }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/receipts', (req, res) => {
+    try {
+      const { service } = getContext(req);
+      res.json({ receipts: service.listReceipts(req.query.ledgerId || 1, {
+        status: req.query.status || null, limit: req.query.limit || 100,
+      }) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/receipts/unapplied', (req, res) => {
+    try {
+      const { service } = getContext(req);
+      const receipts = service.listReceipts(req.query.ledgerId || 1, { limit: 200 })
+        .filter((receipt) => Number(receipt.unappliedCents) > 0);
+      res.json({ receipts });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/receipts', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+    try {
+      const { service } = getContext(req);
+      const result = service.recordReceipt({
+        ...(req.body || {}),
+        ledgerId: req.body?.ledgerId || 1,
+        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        requestId: req.requestId || '',
+        actor: req.user?.username || req.user?.id || '',
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/receipts/:id/applications', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+    try {
+      const { service } = getContext(req);
+      const result = service.applyReceipt({
+        ...(req.body || {}),
+        ledgerId: req.body?.ledgerId || 1,
+        receiptId: req.params.id,
+        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        requestId: req.requestId || '',
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.get('/api/v1/reconciliation/control-balances', (req, res) => {
     try {
       const moduleGuid = String(req.query.moduleGuid || '').trim() || null;
