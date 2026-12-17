@@ -75,8 +75,9 @@ export function createReceivablesApp({
       const globalRole = String(req.user?.role || '').toLowerCase();
       if (req.user?.activeDuty === 'admin' || ['admin', 'owner'].includes(globalRole)) return next();
       const grant = getModuleGrant(req);
-      if (grant && ['owner', 'approver'].includes(String(grant.operationalRole || '').toLowerCase()) &&
-          allowedRoles.includes('ar_approver')) return next();
+      const operationalRole = String(grant?.operationalRole || '').toLowerCase();
+      if (operationalRole === 'owner') return next();
+      if (operationalRole === 'approver' && allowedRoles.includes('ar_approver')) return next();
       const domainRole = String(grant?.domainRole || '').toLowerCase();
       if (allowedRoles.includes(domainRole) || legacyRoles.includes(globalRole)) return next();
       return res.status(403).json({
