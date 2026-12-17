@@ -80,6 +80,8 @@ export function ensureReceivablesSchema(db) {
       line_total_cents INTEGER NOT NULL CHECK (line_total_cents >= 0),
       tax_code TEXT NOT NULL DEFAULT '',
       revenue_account_code TEXT NOT NULL DEFAULT '',
+      legacy_account_id INTEGER,
+      legacy_department_id INTEGER,
       UNIQUE (invoice_id, line_number)
     );
 
@@ -90,6 +92,9 @@ export function ensureReceivablesSchema(db) {
       receipt_date TEXT NOT NULL,
       method TEXT NOT NULL CHECK (method IN ('ACH', 'EFT', 'CHECK', 'CARD', 'WIRE', 'CASH', 'OTHER')),
       reference TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      legacy_source_id INTEGER,
+      legacy_deposit_account_id INTEGER,
       total_cents INTEGER NOT NULL CHECK (total_cents > 0),
       unapplied_cents INTEGER NOT NULL CHECK (unapplied_cents >= 0),
       status TEXT NOT NULL DEFAULT 'UNAPPLIED' CHECK (status IN ('UNAPPLIED', 'PARTIAL', 'APPLIED', 'REVERSED')),
@@ -111,7 +116,8 @@ export function ensureReceivablesSchema(db) {
       posting_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (posting_status IN ('PENDING', 'POSTED', 'FAILED')),
       gl_event_id INTEGER,
       journal_entry_id INTEGER,
-      posted_at TEXT
+      posted_at TEXT,
+      legacy_source_id INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS ar_disputes (
@@ -229,6 +235,20 @@ export function ensureReceivablesSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_ar_outbox_dispatch ON ar_events_outbox(status, next_retry_at, id);
   `);
+  const invoiceLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  for (const [column, declaration] of [['legacy_source_id', 'INTEGER'], ['legacy_ar_account_id', 'INTEGER'], ['legacy_returns_account_id', 'INTEGER']]) {
+    if (!invoiceLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
+  }
+  const lineLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_lines)').all().map((column) => column.name));
+  for (const [column, declaration] of [['legacy_account_id', 'INTEGER'], ['legacy_department_id', 'INTEGER']]) {
+    if (!lineLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoice_lines ADD COLUMN ${column} ${declaration};`);
+  }
+  const receiptLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_receipts)').all().map((column) => column.name));
+  for (const [column, declaration] of [['notes', "TEXT NOT NULL DEFAULT ''"], ['legacy_source_id', 'INTEGER'], ['legacy_deposit_account_id', 'INTEGER']]) {
+    if (!receiptLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_receipts ADD COLUMN ${column} ${declaration};`);
+  }
+  const allocationLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_receipt_applications)').all().map((column) => column.name));
+  if (!allocationLegacyColumns.has('legacy_source_id')) db.exec('ALTER TABLE ar_receipt_applications ADD COLUMN legacy_source_id INTEGER;');
   const receiptColumns = new Set(db.prepare('PRAGMA table_info(ar_receipts)').all().map((column) => column.name));
   if (!receiptColumns.has('posting_status')) db.exec("ALTER TABLE ar_receipts ADD COLUMN posting_status TEXT NOT NULL DEFAULT 'PENDING';");
   const appColumns = new Set(db.prepare('PRAGMA table_info(ar_receipt_applications)').all().map((column) => column.name));
