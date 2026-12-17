@@ -8,8 +8,8 @@ import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
 
-async function login(base, owner) {
-  const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: owner.password, duty: 'operator', systemSlug: owner.slug }) });
+async function login(base, owner, duty = 'operator') {
+  const res = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: owner.username, password: owner.password, duty, systemSlug: owner.slug }) });
   const body = await res.json();
   assert.equal(res.status, 200, JSON.stringify(body));
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -28,7 +28,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     const system = catalog.createSystem({ name: 'AR Reconciliation Tenant ' + suffix }, 'catalog.admin');
     catalog.setSystemModules(system.id, modules);
     const owner = { username: 'ar.owner.' + suffix.toLowerCase(), password: 'Tenant' + suffix + '-Password123!', slug: system.slug };
-    catalog.getSystemContext(system.slug).auth.createUser({ username: owner.username, givenName: 'AR', familyName: 'Owner ' + suffix, password: owner.password, role: 'owner', allSystemsAccess: true });
+    catalog.getSystemContext(system.slug).auth.createUser({ username: owner.username, givenName: 'AR', familyName: 'Owner ' + suffix, password: owner.password, role: 'owner', allSystemsAccess: true, hasAdminDuty: true });
     const current = catalog.getSystemBySlug(system.slug);
     const module = current.modules.find((m) => m.moduleType === 'receivables');
     assert.ok(module && module.moduleGuid);
@@ -70,7 +70,8 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
       assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
 
-      const ruleResponse = await postJson(base + '/api/v1/posting-rules', await login(base, tenant.owner), {
+      const adminCookie = await login(base, tenant.owner, 'admin');
+      const ruleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
         ledgerId: 1,
         moduleKey: 'entry.books.ar',
         eventType: 'AR_INVOICE_POSTED',
