@@ -317,16 +317,18 @@ function isReceivablesApprover(g) {
 
 function isTreasuryCashHandler(g) {
   const m = getMod(g, 'treasury');
+  if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
   if (m.domainRole === 'bank_reconciler') return false;
-  return m.domainRole === 'cash_handler' || m.role === 'operator' || m.role === 'owner';
+  return m.domainRole === 'cash_handler' || m.role === 'operator';
 }
 
 function isTreasuryReconciler(g) {
   const m = getMod(g, 'treasury');
+  if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
   if (m.domainRole === 'cash_handler') return false;
-  return m.domainRole === 'bank_reconciler' || m.role === 'approver' || m.role === 'owner';
+  return m.domainRole === 'bank_reconciler' || m.role === 'approver';
 }
 
 function hasTreasuryActiveRole(g) {
@@ -336,9 +338,10 @@ function hasTreasuryActiveRole(g) {
 
 function isBooksControlOverrider(g) {
   const m = getMod(g, 'books');
+  if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
   if (m.domainRole === 'journal_preparer' || m.domainRole === 'journal_approver') return false;
-  return m.domainRole === 'control_overrider' || m.role === 'owner' || (m.role === 'approver' && m.domainRole === '');
+  return m.domainRole === 'control_overrider' || (m.role === 'approver' && m.domainRole === '');
 }
 
 export const SOD_CONFLICT_RULES = Object.freeze([
