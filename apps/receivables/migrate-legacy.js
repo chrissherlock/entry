@@ -68,7 +68,7 @@ export function migrateLegacyReceivables({
   const payments = sourceDb.prepare('SELECT * FROM invoice_payments WHERE ledger_id = ? ORDER BY id').all(sourceLedgerId);
   const creditMemos = sourceDb.prepare('SELECT * FROM credit_memos WHERE ledger_id = ? ORDER BY id').all(sourceLedgerId);
   const sourceBalance = invoices
-    .filter((row) => row.status !== 'void')
+    .filter((row) => ['open', 'partial', 'unpaid', 'overdue', 'paid'].includes(String(row.status || '').toLowerCase()))
     .reduce((sum, row) => sum + Math.max(0, Number(row.total_cents) - Number(row.paid_cents || 0) - Number(row.credited_cents || 0)), 0);
 
   const result = {
@@ -123,11 +123,13 @@ export function migrateLegacyReceivables({
       if (!customerId) throw new Error(`Legacy invoice ${invoice.id} references a customer that was not migrated.`);
       const number = legacyInvoiceNumber(invoice.invoice_number, invoice.id, usedNumbers);
       const total = Number(invoice.total_cents);
-      const balance = invoice.status === 'void'
+      const balance = ['void', 'cancelled', 'draft', 'rejected'].includes(oldStatus)
         ? 0
         : Math.max(0, total - Number(invoice.paid_cents || 0) - Number(invoice.credited_cents || 0));
       const oldStatus = String(invoice.status || 'open').toLowerCase();
-      const status = oldStatus === 'void' ? 'VOID' : balance === 0 ? 'PAID'
+      const status = ['void', 'cancelled'].includes(oldStatus) ? 'VOID'
+        : oldStatus === 'draft' ? 'DRAFT' : oldStatus === 'rejected' ? 'REJECTED'
+        : balance === 0 ? 'PAID'
         : (Number(invoice.paid_cents || 0) + Number(invoice.credited_cents || 0) > 0 ? 'PARTIAL' : 'OPEN');
       const postingStatus = invoice.journal_entry_id ? 'POSTED' : 'FAILED';
       if (!invoice.journal_entry_id) result.unpostedHistoricalInvoices += 1;
@@ -187,7 +189,7 @@ export function migrateLegacyReceivables({
         String(payment.reference_number || ''), total, unapplied,
         unapplied === 0 ? 'APPLIED' : allocated > 0 ? 'PARTIAL' : 'UNAPPLIED',
         postingStatus, payment.journal_entry_id || null, String(payment.notes || ''),
-        Number(payment.id), Number(payment.deposit_account_id)
+        Number(payment.id), payment.deposit_account_id === null ? null : Number(payment.deposit_account_id)
       );
       const newReceiptId = Number(info.lastInsertRowid);
       paymentMap.set(Number(payment.id), newReceiptId);
@@ -212,8 +214,8 @@ export function migrateLegacyReceivables({
       const info = insertInvoice.run(
         targetLedger, customerId, number, 'CREDIT_MEMO', memo.memo_date, memo.memo_date,
         amount, amount, 0, 'PAID', memo.journal_entry_id ? 'POSTED' : 'FAILED',
-        String(memo.reason || ''), Number(memo.id), Number(memo.ar_account_id),
-        Number(memo.returns_account_id), memo.journal_entry_id || null,
+        String(memo.reason || ''), Number(memo.id), memo.ar_account_id === null ? null : Number(memo.ar_account_id),
+        memo.returns_account_id === null ? null : Number(memo.returns_account_id), memo.journal_entry_id || null,
         String(memo.created_by_username || ''), memo.created_at || new Date().toISOString()
       );
       const memoId = Number(info.lastInsertRowid);
