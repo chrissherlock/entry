@@ -103,8 +103,8 @@ test('trace store expires records older than the configured retention window', a
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-expiry-'));
   const dbPath = path.join(dataDir, 'traces.db');
   let store = null;
-  t.after(() => {
-    store?.close();
+  t.after(async () => {
+    await store?.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   store = createTraceStore({ dbPath, retentionDays: 30 });
