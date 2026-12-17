@@ -1,0 +1,44 @@
+# Request tracing and execution diagnostics
+
+Entry's request tracing layer supplements (and does not replace) the HTTP request log, integration observability records, or immutable accounting audit trail.
+
+## Correlation model
+
+- The HTTP middleware creates a server-owned 128-bit trace ID and returns it in `X-Trace-Id`.
+- The existing request ID remains in `X-Request-Id`. A trace contains both identifiers.
+- A valid incoming `X-Trace-Id` or W3C `traceparent` trace ID is retained as `upstreamTraceId`, not reused as a local storage key. This prevents a caller from deliberately merging unrelated local traces or tenants.
+- `AsyncLocalStorage` carries trace context across asynchronous work in the current process.
+- `requestTracing.runWithContext(parent, callback)` creates a background execution context linked to the parent trace/span. Outbox and job dispatchers should use this when they are instrumented.
+- `requestTracing.startSpan(operation, safeDetails)` returns an idempotent completion callback. Call it with `('ok')` or `('error', { code })` in a `finally`-safe pattern.
+
+## Context and instrumentation
+
+Only server-resolved context should be attached. The application currently enriches traces with tenant/system slug, a logical database-context identifier, actor ID and effective duty after authentication. Do not populate these values from caller-supplied headers or request bodies.
+
+Use stable event names such as `tenant.context.resolved`, `database.transaction.started`, `posting_rule.matched`, `ledger.journal.created`, and `outbox.delivery.completed`. Record identifiers and safe state facts only; never pass complete request bodies, customer records, credentials, tokens, cookies, or financial payloads to trace events.
+
+The tracer's `record`, `setContext`, `startSpan`, `currentContext`, and `runWithContext` methods are exposed as `app.locals.requestTracing` for application components that are explicitly given access to the app. Prefer dependency injection over importing a process-global singleton.
+
+## Diagnostic API
+
+All endpoints require authentication and `audit.view` permission or Admin Duty:
+
+- `GET /api/v1/erp/diagnostics/traces?requestId=...&traceId=...&ledgerId=...&module=...&limit=50`
+- `GET /api/v1/erp/diagnostics/traces/:traceId`
+
+A tenant-scoped user can only search and retrieve traces belonging to the currently resolved tenant. Catalog administrators may search across tenants. A trace belonging to another tenant is returned as not found, avoiding disclosure of its existence.
+
+The existing `GET /api/v1/erp/diagnostics` response also includes recent trace summaries.
+
+## Retention and limitations
+
+The in-process timeline is deliberately bounded. Configure it with:
+
+- `ENTRY_TRACE_MAX_TRACES` (default 1000)
+- `ENTRY_TRACE_MAX_EVENTS` (default 250 events per trace)
+
+Every trace event is also emitted through the existing structured system logger as a `trace.event` record, so configured application log collection can retain and aggregate events beyond process lifetime. The in-process diagnostic API is not a durable trace archive: entries are lost on process restart and are not shared between workers. A durable, multi-process trace store with explicit retention/expiry and tenant-partitioned querying remains a required production-hardening step before treating the full observability issue as complete.
+
+## Privacy and resilience
+
+The tracer uses an allowlist for context fields and drops detail keys associated with credentials, payloads and common personal/financial data. Trace event callback failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
