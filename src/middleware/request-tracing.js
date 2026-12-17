@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 
+const activeTraceStorage = new AsyncLocalStorage();
+
 const TRACE_ID_RE = /^[a-f0-9]{32}$/i;
 const SAFE_CONTEXT_KEYS = new Set([
   'tenantSlug', 'databaseId', 'ledgerId', 'actorId', 'duty', 'module',
@@ -28,7 +30,6 @@ function safeDetails(details = {}) {
 }
 
 export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE, onEvent = null } = {}) {
-  const storage = new AsyncLocalStorage();
   const traces = new Map();
 
   function ensureTrace(context) {
@@ -49,8 +50,8 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function record(event, details = {}, level = 'info') {
-    const context = storage.getStore();
-    if (!context) return null;
+    const context = activeTraceStorage.getStore();
+    if (!context || context.tracer !== tracer) return null;
     const trace = ensureTrace(context);
     const item = {
       ...safeDetails(details),
@@ -71,8 +72,8 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function setContext(values = {}) {
-    const current = storage.getStore();
-    if (!current) return null;
+    const current = activeTraceStorage.getStore();
+    if (!current || current.tracer !== tracer) return null;
     for (const [key, value] of Object.entries(values)) {
       if (SAFE_CONTEXT_KEYS.has(key)) current.context[key] = safeId(value);
     }
@@ -83,14 +84,14 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function startSpan(name, details = {}) {
-    const current = storage.getStore();
-    if (!current) return () => {};
+    const current = activeTraceStorage.getStore();
+    if (!current || current.tracer !== tracer) return () => {};
     const parentSpanId = current.spanId || null;
     const spanId = crypto.randomBytes(8).toString('hex');
     const started = process.hrtime.bigint();
     const child = { ...current, spanId, parentSpanId };
     const trace = ensureTrace(current);
-    storage.enterWith(child);
+    activeTraceStorage.enterWith(child);
     record('span.started', { operation: name, spanId, parentSpanId, ...safeDetails(details) });
     let ended = false;
     return (outcome = 'ok', extra = {}) => {
@@ -98,7 +99,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       ended = true;
       const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
       record('span.completed', { operation: name, spanId, parentSpanId, outcome, durationMs: Number(durationMs.toFixed(2)), ...safeDetails(extra) }, outcome === 'error' ? 'error' : 'info');
-      storage.enterWith(current);
+      activeTraceStorage.enterWith(current);
     };
   }
 
@@ -120,7 +121,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       context: { tenantSlug: null, databaseId: null, ledgerId: null, actorId: null, duty: null, module: 'entry' },
     };
     res.setHeader('X-Trace-Id', traceId);
-    storage.run(context, () => {
+    activeTraceStorage.run(context, () => {
       ensureTrace(context);
       record('http.request.started', { method: req.method, path: req.path, upstreamTraceId });
       res.once('finish', () => {
@@ -165,8 +166,9 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       spanId: crypto.randomBytes(8).toString('hex'),
       parentSpanId: parent?.spanId || null,
       context: Object.fromEntries([...SAFE_CONTEXT_KEYS].map((key) => [key, safeId(parent?.context?.[key])])),
+      tracer,
     };
-    return storage.run(context, () => {
+    return activeTraceStorage.run(context, () => {
       ensureTrace(context);
       record('background.operation.started', { parentEventId: safeId(parent?.eventId) });
       return callback();
@@ -174,12 +176,18 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   }
 
   function currentContext() {
-    const current = storage.getStore();
-    return current ? {
+    const current = activeTraceStorage.getStore();
+    return current && current.tracer === tracer ? {
       traceId: current.traceId, requestId: current.requestId, spanId: current.spanId,
       parentSpanId: current.parentSpanId, context: { ...current.context },
     } : null;
   }
 
-  return { middleware, record, setContext, startSpan, getTrace, search, runWithContext, currentContext };
+  const tracer = { middleware, record, setContext, startSpan, getTrace, search, runWithContext, currentContext };
+  return tracer;
+}
+
+export function recordCurrentTraceEvent(event, details = {}, level = 'info') {
+  const context = activeTraceStorage.getStore();
+  return context?.tracer?.record?.(event, details, level) || null;
 }
