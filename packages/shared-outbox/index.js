@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import { utcNowIso, withTransaction } from '../../src/models/ledger/db.js';
 import { signModuleDispatchHeader } from '../shared-config/index.js';
+import { getCurrentTraceContext, recordCurrentTraceEvent } from '../../src/middleware/request-tracing.js';
 
 const PERMANENT_REJECTION_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
@@ -75,6 +76,7 @@ export async function dispatchSharedOutbox(
   const hasAttempts = cols.has('attempts');
 
   const nowIso = utcNowIso();
+  const traceContext = getCurrentTraceContext();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
@@ -91,9 +93,11 @@ export async function dispatchSharedOutbox(
 
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
+  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, tableName, eventCount: rows.length });
 
   for (const evt of rows) {
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, requestId });
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
     const ledgerId = hasLedgerId ? Number(evt.ledger_id || 1) : 1;
@@ -126,6 +130,7 @@ export async function dispatchSharedOutbox(
           'X-Requested-With': 'fetch',
           'Idempotency-Key': idemKey,
           'X-Request-Id': requestId,
+          ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
           'X-Entity-Id': entityId,
           'X-Ledger-Id': String(ledgerId),
           'X-Entry-Module-Auth': signModuleDispatchHeader({
@@ -182,6 +187,7 @@ export async function dispatchSharedOutbox(
         journalEntryId: Number(body.journalEntryId || 0),
         requestId,
       });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', requestId });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
@@ -216,10 +222,12 @@ export async function dispatchSharedOutbox(
         error: String(err?.message || err),
         requestId,
       });
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: nextStatus, code: err?.code || null, requestId }, 'error');
     }
   }
 
   const posted = results.filter((r) => r.status === 'posted').length;
+  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem, tableName, processed: results.length, posted, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
   return {
     processed: results.length,
     posted,

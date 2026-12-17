@@ -72,7 +72,7 @@ test('#83: Commercial Lifecycle endpoints enforce requirePermission (viewer bloc
     }
   } finally {
     server.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

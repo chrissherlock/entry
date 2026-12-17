@@ -192,7 +192,7 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     app.erpApps.payablesApp.closeAll();
     app.erpApps.taxApp.closeAll();
     app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') catalog.closeAll();
+    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

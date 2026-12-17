@@ -109,7 +109,7 @@ test('#66: Provisioning, diagnostics, and /leases deprecation compatibility adap
   } finally {
     server.close();
     app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') catalog.closeAll();
+    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

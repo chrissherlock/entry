@@ -138,7 +138,7 @@ test('Issue #53: Novated Lease Deduction Schedules validate > $0, support audite
     assert.ok(erpLogs.some((l) => l.action === 'leases.schedule.deleted'));
   } finally {
     await srv.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

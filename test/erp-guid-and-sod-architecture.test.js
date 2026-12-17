@@ -295,7 +295,7 @@ test('Entry.ERP Foundational Architecture: erp_guid, erp_modules, per-ERP erp.db
     app.erpApps?.stockApp?.closeAll?.();
     app.erpApps?.payrollApp?.closeAll?.();
     app.erpApps?.closeIdentityDb?.();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

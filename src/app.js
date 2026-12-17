@@ -86,12 +86,17 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
+  const traceStore = options.traceStore || (dbOrCatalog?.isCatalog ? dbOrCatalog.traceStore : null);
   const requestTracing = createRequestTracing({
     maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
     maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
-    onEvent: (event) => systemLogger.writeLogRecord(event.level, 'trace.event', event),
+    store: traceStore,
+    onEvent: (event) => {
+      try { systemLogger.writeLogRecord(event.level, 'trace.event', event); } catch { /* logging must remain non-blocking for domain work */ }
+    },
   });
   app.locals.requestTracing = requestTracing;
+  app.locals.traceStore = traceStore;
   app.use((req, res, next) => {
     const requestId = generateRequestId(req.headers['x-request-id']);
     req.requestId = requestId;
@@ -220,6 +225,10 @@ export function createApp(dbOrCatalog, options = {}) {
 
   app.get('/settings', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
+  });
+
+  app.get('/diagnostics/traces', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'request-traces.html'));
   });
 
   app.get('/erp/settings', (_req, res) => {
@@ -414,8 +423,8 @@ export function createApp(dbOrCatalog, options = {}) {
     next();
   });
 
-  // Enrich the trace only from server-resolved context; never trust tenant or
-  // actor identifiers supplied by request headers or bodies.
+  // Enrich traces only from server-resolved context, never caller-supplied
+  // tenant or actor identifiers.
   app.use((req, res, next) => {
     const user = req.user || req.catalogUser || null;
     const tenantSlug = req.system?.slug || (isMultiDb ? null : 'single');
@@ -428,14 +437,13 @@ export function createApp(dbOrCatalog, options = {}) {
       ['/leases', 'entry.leases'], ['/tax', 'entry.tax'],
     ];
     const moduleKey = moduleByPrefix.find(([prefix]) => req.path.startsWith(prefix))?.[1] || 'entry.books';
-    const context = {
+    requestTracing.setContext({
       tenantSlug,
       databaseId: req.ctx ? (req.system?.slug || 'tenant-db') : (isMultiDb ? null : 'single-db'),
       actorId: user?.id ?? user?.userId ?? null,
       duty: user?.activeDuty ?? user?.duty ?? null,
       module: moduleKey,
-    };
-    requestTracing.setContext(context);
+    });
     requestTracing.record('request.security-context.resolved', {
       sessionMode: req.sessionMode || 'anonymous',
       authenticated: Boolean(user),
@@ -491,10 +499,7 @@ export function createApp(dbOrCatalog, options = {}) {
 
   function requireAuth(req, res, next) {
     if (req.sessionMode === 'token' && req.user) {
-      requestTracing.setContext({
-        actorId: req.user.id ?? req.user.userId ?? null,
-        duty: req.user.activeDuty ?? req.user.duty ?? null,
-      });
+      requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
       requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
       next();
       return;
@@ -524,10 +529,8 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     req.user = user;
     requestTracing.setContext({
-      tenantSlug: 'single',
-      databaseId: 'single-db',
-      actorId: user.id ?? user.userId ?? null,
-      duty: user.activeDuty ?? user.duty ?? null,
+      tenantSlug: 'single', databaseId: 'single-db',
+      actorId: user.id ?? user.userId ?? null, duty: user.activeDuty ?? user.duty ?? null,
     });
     requestTracing.record('auth.request.authorized', { sessionMode: 'session' });
     next();
@@ -1342,23 +1345,35 @@ export function createApp(dbOrCatalog, options = {}) {
     res.status(201).json({ systemSlug: rawSlug, initialized, requestId: req.requestId || '' });
   });
 
-  // Request execution traces are operational diagnostics, separate from the
-  // immutable accounting audit trail. Tenant users are always scoped to their
-  // resolved system; only catalog administrators may query across tenants.
+  const isCatalogAdmin = (req) =>
+    Boolean(isMultiDb && req.catalogUser) || req.user?.isCatalogAdmin === true;
+
   const canViewTraceDiagnostics = (req) =>
-    req.user?.isCatalogAdmin === true ||
+    isCatalogAdmin(req) ||
     String(req.user?.activeDuty || '').toLowerCase() === 'admin' ||
     actorHasPermission(req.user, 'audit.view');
 
-  app.get('/api/v1/erp/diagnostics/traces', requireAuth, (req, res) => {
+  // Catalog administrators have a catalog session rather than a tenant
+  // bookkeeping context. Permit that identity for cross-tenant diagnostics;
+  // ordinary system users still pass through the normal tenant auth guard.
+  function requireTraceDiagnosticsAuth(req, res, next) {
+    if (isMultiDb && req.catalogUser) {
+      req.user = req.catalogUser;
+      next();
+      return;
+    }
+    return requireAuth(req, res, next);
+  }
+
+  app.get('/api/v1/erp/diagnostics/traces', requireTraceDiagnosticsAuth, (req, res) => {
     if (!canViewTraceDiagnostics(req)) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
-    const isCatalogAdmin = req.user?.isCatalogAdmin === true;
-    if (isMultiDb && !isCatalogAdmin && !req.system?.slug) {
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
       return res.status(403).json({ error: 'A resolved tenant context is required to search traces.', code: 'TRACE_TENANT_REQUIRED' });
     }
-    const tenantSlug = isMultiDb && !isCatalogAdmin ? req.system.slug : '';
+    const tenantSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
     const traces = requestTracing.search({
       requestId: String(req.query.requestId || '').trim(),
       traceId: String(req.query.traceId || '').trim(),
@@ -1370,17 +1385,17 @@ export function createApp(dbOrCatalog, options = {}) {
     res.json({ requestId: req.requestId || '', traces });
   });
 
-  app.get('/api/v1/erp/diagnostics/traces/:traceId', requireAuth, (req, res) => {
+  app.get('/api/v1/erp/diagnostics/traces/:traceId', requireTraceDiagnosticsAuth, (req, res) => {
     if (!canViewTraceDiagnostics(req)) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
     const trace = requestTracing.getTrace(req.params.traceId);
     if (!trace) return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
-    const isCatalogAdmin = req.user?.isCatalogAdmin === true;
-    if (isMultiDb && !isCatalogAdmin && !req.system?.slug) {
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
       return res.status(403).json({ error: 'A resolved tenant context is required to view traces.', code: 'TRACE_TENANT_REQUIRED' });
     }
-    const activeSlug = isMultiDb && !isCatalogAdmin ? req.system.slug : '';
+    const activeSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
     if (activeSlug && trace.context.tenantSlug !== activeSlug) {
       return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
     }
@@ -1431,11 +1446,7 @@ export function createApp(dbOrCatalog, options = {}) {
         { key: 'entry.books.ar', name: 'Entry.Receivables', healthPath: '/receivables/health', status: 'ok' },
       ],
       recentErrors: filteredErrors.slice(0, 50),
-      recentTraces: requestTracing.search({
-        requestId: searchRequestId,
-        tenantSlug: activeSlug,
-        limit: 50,
-      }),
+      recentTraces: requestTracing.search({ requestId: searchRequestId, tenantSlug: activeSlug, limit: 50 }),
     });
   });
 
@@ -1667,12 +1678,17 @@ export function createApp(dbOrCatalog, options = {}) {
       closeSatelliteApps();
     });
   }
-  app.closeAll = () => {
+  app.closeAll = async () => {
     closeSatelliteApps();
     try {
       sharedIdentityDb.close();
     } catch {
       /* ignore */
+    }
+    // In catalog mode the catalog owns this store and closes it after the app.
+    // A single-database deployment may inject its own durable trace store.
+    if (!isMultiDb) {
+      try { await traceStore?.close?.(); } catch { /* best-effort diagnostics cleanup */ }
     }
   };
   app.erpApps = {

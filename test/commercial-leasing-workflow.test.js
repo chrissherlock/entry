@@ -173,7 +173,7 @@ test('Issue #54: Commercial lease contracts persist financial/GL terms, support 
     assert.equal(doubleRevRes.status, 409);
   } finally {
     await srv.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

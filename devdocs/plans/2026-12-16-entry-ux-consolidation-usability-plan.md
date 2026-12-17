@@ -1,10 +1,13 @@
 # Entry UX Consolidation & Usability Plan
 
-> **Status:** `In Progress`
-> **Updated:** 2026-12-17
-> **Owner:** `Entry maintainers`
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.erp
+> **Updated:** 2026-12-18
+> **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
 
-**Document stage:** Working Draft (Living Document)\
+
+**Status:** Working Draft (Living Document)\
 **Date:** December 2026\
 **Repository:** `chrissherlock/entry`\
 **Related Spec:** `docs/specs/entry-ux-architecture-spec.md`\

@@ -6168,7 +6168,7 @@ test('Dual-duty authentication: one account can hold Operational + Admin duties 
   db.close();
 });
 
-test('Catalog createSystem configures a Master System Administrator with explicit Admin Duties', () => {
+test('Catalog createSystem configures a Master System Administrator with explicit Admin Duties', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-admin-'));
   const catalog = createCatalog(tmpDir);
   try {
@@ -6250,7 +6250,7 @@ test('Catalog createSystem configures a Master System Administrator with explici
       (err) => err instanceof LedgerError && err.status === 403
     );
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -6358,7 +6358,7 @@ MONTH 1 "Opening" (Jul 2026) quarter=1
   assert.deepEqual(roundTripped.steps[0].instructionSteps, parsed.steps[0].instructionSteps);
 });
 
-test('Catalog resetTutorialSystems deletes only tutorial databases and preserves real business systems', () => {
+test('Catalog resetTutorialSystems deletes only tutorial databases and preserves real business systems', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-'));
   const catalog = createCatalog(tmpDir);
   try {
@@ -6391,12 +6391,12 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     assert.equal(catalog.getSystemById(tutSys.id), null);
     assert.ok(catalog.getSystemById(realSys.id));
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', () => {
+test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-clone-'));
   const catalog = createCatalog(tmpDir);
   try {
@@ -6501,12 +6501,12 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.equal(catalog.getSystemById(prod.id).isDefault, true);
     assert.equal(catalog.getSystemById(devClone.system.id).isDefault, false);
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', () => {
+test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-'));
   const catalog = createCatalog(tmpDir);
   try {
@@ -6623,12 +6623,12 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       )
     );
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from existing PROD or from scratch', () => {
+test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from existing PROD or from scratch', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pipe-prov-'));
   const catalog = createCatalog(tmpDir);
   try {
@@ -6661,7 +6661,7 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     assert.equal(res2.pipeline.stages.prod.environment, 'prod');
     assert.equal(res2.createdSystems.length, 3);
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

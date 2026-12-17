@@ -15,9 +15,9 @@ Entry's request tracing layer supplements (and does not replace) the HTTP reques
 
 Only server-resolved context should be attached. The application currently enriches traces with tenant/system slug, a logical database-context identifier, actor ID and effective duty after authentication. Do not populate these values from caller-supplied headers or request bodies.
 
-Use stable event names such as `tenant.context.resolved`, `database.transaction.started`, `posting_rule.matched`, `ledger.journal.created`, and `outbox.delivery.completed`. Record identifiers and safe state facts only; never pass complete request bodies, customer records, credentials, tokens, cookies, or financial payloads to trace events.
+The core application records authenticated actor/duty, tenant/database context, authorized ledger resolution, and HTTP failures. The shared transaction helper records transaction begin, commit, rollback and begin failure. The authoritative ledger-event controller records validation and posting spans. The shared outbox records dispatch and per-event outcomes, and propagates the originating trace ID in `X-Trace-Id` so Books can record the upstream relationship. Use stable event names such as `tenant.context.resolved`, `database.transaction.started`, `posting_rule.matched`, `ledger.journal.created`, and `outbox.delivery.completed` for further instrumentation. Record identifiers and safe state facts only; never pass complete request bodies, customer records, credentials, tokens, cookies, or financial payloads to trace events.
 
-The tracer's `record`, `setContext`, `startSpan`, `currentContext`, and `runWithContext` methods are exposed as `app.locals.requestTracing` for application components that are explicitly given access to the app. Prefer dependency injection over importing a process-global singleton.
+The tracer's `record`, `setContext`, `startSpan`, `currentContext`, and `runWithContext` methods are exposed as `app.locals.requestTracing` for application components that are explicitly given access to the app. The `recordCurrentTraceEvent` and `getCurrentTraceContext` helpers expose the active AsyncLocalStorage context to infrastructure code such as transaction helpers and the shared outbox. Prefer explicit dependency injection for new domain services.
 
 ## Diagnostic API
 
@@ -30,15 +30,28 @@ A tenant-scoped user can only search and retrieve traces belonging to the curren
 
 The existing `GET /api/v1/erp/diagnostics` response also includes recent trace summaries.
 
-## Retention and limitations
+## Retention and storage
 
-The in-process timeline is deliberately bounded. Configure it with:
+In multi-database catalog mode, trace records are persisted in a dedicated `traces.db` SQLite database in the catalog data directory. This database is separate from both `catalog.db` and every tenant's Books and module databases. It uses WAL mode. The diagnostic read connection has a 250 ms busy timeout; the dedicated writer thread has a 100 ms timeout and commits batches of up to 100 events. The HTTP request path only enqueues into a bounded in-memory queue and never waits for SQLite locks or commits. Application workers that share the data directory can search the same trace archive.
 
-- `ENTRY_TRACE_MAX_TRACES` (default 1000)
-- `ENTRY_TRACE_MAX_EVENTS` (default 250 events per trace)
+The diagnostic API reads from this shared store, so traces remain available after an application restart and are visible across workers. The bounded in-process cache remains as a fallback if the trace store is temporarily unavailable. Trace storage writes are best-effort and must never participate in or block accounting transactions. The worker queue is bounded; when it is full, new diagnostic events are dropped rather than applying backpressure to application requests. The default queue capacity is 5000 events and can be changed with `ENTRY_TRACE_MAX_QUEUED_EVENTS`. The in-process trace cache makes newly recorded traces immediately visible to diagnostics while their durable writes are pending. Successful graceful shutdown drains the queue before closing the worker and trace database; a forced process termination can still lose queued diagnostic events.
 
-Every trace event is also emitted through the existing structured system logger as a `trace.event` record, so configured application log collection can retain and aggregate events beyond process lifetime. The in-process diagnostic API is not a durable trace archive: entries are lost on process restart and are not shared between workers. A durable, multi-process trace store with explicit retention/expiry and tenant-partitioned querying remains a required production-hardening step before treating the full observability issue as complete.
+Configure retention with:
+
+- `ENTRY_TRACE_MAX_TRACES` (in-process fallback cache; default 1000)
+- `ENTRY_TRACE_MAX_EVENTS` (maximum persisted and in-memory events per trace; default 250)
+- `ENTRY_TRACE_STORE_MAX_TRACES` (maximum persisted traces; default 10000)
+- `ENTRY_TRACE_RETENTION_DAYS` (age-based expiry; default 30 days)
+- `ENTRY_TRACE_MAX_QUEUED_EVENTS` (maximum queued plus in-flight durable writes; default 5000)
+
+Expired traces and traces beyond the persisted count limit are pruned periodically and at store startup. Deleting a trace also deletes its associated event rows. The persisted trace store is initialized with the multi-database catalog and closed through the catalog's normal shutdown lifecycle. Single-database deployments can supply a trace store through the `createApp` `traceStore` option; otherwise they retain the bounded in-process fallback.
+
 
 ## Privacy and resilience
 
-The tracer uses an allowlist for context fields and drops detail keys associated with credentials, payloads and common personal/financial data. Trace event callback failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
+The tracer uses an allowlist for context fields and recursively removes detail keys associated with credentials, payloads, personal identifiers and financial data. Nested values are bounded by depth, key count, array length and string length; circular references are safely represented. Trace storage and logger failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
+
+
+## Browser diagnostics UI
+
+Open `/diagnostics/traces` (also linked from ERP Administration) while signed in with Admin Duty or `audit.view`. The page searches recent traces by request ID, trace ID, ledger ID and module, then displays the selected trace's ordered event timeline and safe event details. It uses the same tenant-scoped diagnostics API as other clients; the page itself grants no additional access. The UI reports expired/not-found traces and permission failures without exposing trace contents.

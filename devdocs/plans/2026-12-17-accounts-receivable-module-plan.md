@@ -1,8 +1,9 @@
 # Entry.Receivables — Accounts Receivable Module & Implementation Plan
 
 > **Status:** `In Progress`
+> **Owner:** entry.receivables
 > **Updated:** 2026-12-18
-> **Owner:** `Entry maintainers`
+> **Roadmap Stage:** Wave 4 / Layer 4 — Receivables Satellite Module
 
 ## 1. Executive Summary & Architectural Fit
 
