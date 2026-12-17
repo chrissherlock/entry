@@ -162,7 +162,7 @@ test('HTTP SSRF hardening (#72, #73): tie-out ignores leasingBaseUrl and all 7 s
     }
   } finally {
     server.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
