@@ -65,6 +65,15 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     const cookieA = await loginAsTenantOwner(base, ownerA);
     const cookieB = await loginAsTenantOwner(base, ownerB);
 
+    // Repeated provisioning must be safe and must target the authenticated tenant only.
+    for (const cookie of [cookieA, cookieB]) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const provision = await postJson(`${base}/api/v1/erp/provision`, cookie, { modules: ['receivables'] });
+        const provisionPayload = await provision.json();
+        assert.equal(provision.status, 201, JSON.stringify(provisionPayload));
+      }
+    }
+
     for (const [cookie, suffix] of [[cookieA, 'A'], [cookieB, 'B']]) {
       const customerResponse = await postJson(`${base}/receivables/api/v1/customers`, cookie, {
         customerCode: `CUST-${suffix}`, legalName: `Receivables Customer ${suffix}`,
@@ -97,6 +106,21 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
     const customersB = await (await fetch(`${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieB } })).json();
     assert.deepEqual(customersA.customers.map((row) => row.customerCode), ['CUST-A']);
     assert.deepEqual(customersB.customers.map((row) => row.customerCode), ['CUST-B']);
+
+    // Concurrent writes in one tenant must remain isolated and survive SQLite busy handling.
+    const concurrentCreates = await Promise.all(Array.from({ length: 6 }, (_, index) =>
+      postJson(`${base}/receivables/api/v1/customers`, cookieB, {
+        customerCode: `CUST-B-${index}`, legalName: `Concurrent Customer B ${index}`,
+      })
+    ));
+    for (const response of concurrentCreates) {
+      const payload = await response.json();
+      assert.equal(response.status, 201, JSON.stringify(payload));
+    }
+    const customersBAfterConcurrentWrites = await (await fetch(
+      `${base}/receivables/api/v1/customers`, { headers: { Cookie: cookieB } }
+    )).json();
+    assert.equal(customersBAfterConcurrentWrites.customers.length, 7);
 
     for (const [dbPath, suffix] of [[dbPathA, 'A'], [dbPathB, 'B']]) {
       const db = new DatabaseSync(dbPath);
