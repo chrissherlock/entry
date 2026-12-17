@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 import { createGracefulShutdown } from '../src/runtime.js';
+import { openReceivablesDatabase } from '../apps/receivables/db.js';
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -37,6 +38,14 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
     stockDb.prepare("INSERT INTO stock_marker (label) VALUES ('satellite-ok')").run();
     stockDb.close();
 
+    // Receivables is a first-class satellite and must travel through backup/restore.
+    const receivablesDir = path.join(dataDir, 'apps', 'receivables');
+    const receivablesPath = path.join(receivablesDir, `${sys.slug}.db`);
+    const receivablesDb = openReceivablesDatabase(receivablesPath);
+    receivablesDb.exec('CREATE TABLE receivables_backup_marker (id INTEGER PRIMARY KEY, label TEXT);');
+    receivablesDb.prepare("INSERT INTO receivables_backup_marker (label) VALUES ('receivables-ok')").run();
+    receivablesDb.close();
+
     // Backup the system
     const backup = catalog.backupSystemDatabase(sys.id, 'admin');
     assert.ok(backup.buffer.length > 0);
@@ -50,6 +59,7 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
     assert.equal(restored.mode, 'new');
     assert.equal(restored.erpRestored, true);
     assert.ok(restored.appDbsRestored.includes('stock'), 'stock satellite DB should be restored');
+    assert.ok(restored.appDbsRestored.includes('receivables'), 'Receivables satellite DB should be restored');
 
     // Verify restored erp.db contains our marker
     const restoredCtx = catalog.getSystemContext(restored.system.slug);
@@ -65,6 +75,13 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
     const stockMarker = restoredStockDb.prepare('SELECT label FROM stock_marker LIMIT 1').get();
     restoredStockDb.close();
     assert.equal(stockMarker?.label, 'satellite-ok');
+
+    const restoredReceivablesPath = path.join(receivablesDir, `${restored.system.slug}.db`);
+    assert.ok(fs.existsSync(restoredReceivablesPath), 'restored Receivables DB file must exist');
+    const restoredReceivablesDb = new DatabaseSync(restoredReceivablesPath);
+    const receivablesMarker = restoredReceivablesDb.prepare('SELECT label FROM receivables_backup_marker LIMIT 1').get();
+    restoredReceivablesDb.close();
+    assert.equal(receivablesMarker?.label, 'receivables-ok');
   } finally {
     await catalog.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -85,6 +102,12 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     fs.mkdirSync(leasingDir, { recursive: true });
     const leasingDbPath = path.join(leasingDir, `${sys.slug}.db`);
     fs.writeFileSync(leasingDbPath, 'placeholder');
+    const receivablesDir = path.join(dataDir, 'apps', 'receivables');
+    fs.mkdirSync(receivablesDir, { recursive: true });
+    const receivablesDbPath = path.join(receivablesDir, `${sys.slug}.db`);
+    fs.writeFileSync(receivablesDbPath, 'receivables-placeholder');
+    fs.writeFileSync(`${receivablesDbPath}-wal`, 'wal-placeholder');
+    fs.writeFileSync(`${receivablesDbPath}-shm`, 'shm-placeholder');
 
     const modsBefore = catalog.catalogDb
       .prepare('SELECT COUNT(*) AS cnt FROM erp_modules WHERE erp_guid = ?')
@@ -101,6 +124,9 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     assert.equal(listenerSlug, sys.slug, 'onSystemDeleted callback must fire');
     assert.equal(fs.existsSync(erpDir), false, 'erpDir must be deleted');
     assert.equal(fs.existsSync(leasingDbPath), false, 'satellite leasing DB must be deleted');
+    assert.equal(fs.existsSync(receivablesDbPath), false, 'Receivables satellite DB must be deleted');
+    assert.equal(fs.existsSync(`${receivablesDbPath}-wal`), false, 'Receivables WAL must be deleted');
+    assert.equal(fs.existsSync(`${receivablesDbPath}-shm`), false, 'Receivables SHM must be deleted');
     const modsAfter = catalog.catalogDb
       .prepare('SELECT COUNT(*) AS cnt FROM erp_modules WHERE erp_guid = ?')
       .get(sys.erpGuid).cnt;
