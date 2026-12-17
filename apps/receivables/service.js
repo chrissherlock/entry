@@ -1046,13 +1046,24 @@ export function createReceivablesService(db) {
       Number(ledgerId || 1),
       asOf
     );
+    const balanceCents = Number(row.balanceCents || 0);
+    const recordCount = Number(row.invoiceCount || 0);
     return {
       asOfDate: asOf,
       moduleKey: 'entry.books.ar',
       moduleGuid: moduleGuid || null,
-      controlAccounts: [{ accountCode, balanceCents: Number(row.balanceCents || 0), recordCount: Number(row.invoiceCount || 0) }],
-      balanceCents: Number(row.balanceCents || 0),
-      recordCount: Number(row.invoiceCount || 0),
+      // Entry.Books' tie-out contract matches each control account by role.
+      // AR currently owns one general receivables control account.
+      balances: [{
+        controlAccountRole: 'GENERAL_CONTROL',
+        controlAccountCode: accountCode,
+        subledgerBalanceCents: balanceCents,
+        recordCount,
+      }],
+      // Retain the explicit AR shape for existing diagnostics/consumers.
+      controlAccounts: [{ accountCode, balanceCents, recordCount }],
+      balanceCents,
+      recordCount,
     };
   }
 
