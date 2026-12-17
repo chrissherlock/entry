@@ -54,6 +54,7 @@ export async function dispatchSharedOutbox(
     moduleGuid = null,
     fetchImpl = globalThis.fetch,
     limit = 25,
+    ledgerId = null,
     maxAttempts = 5,
     onPosted = null,
   } = {}
@@ -75,12 +76,18 @@ export async function dispatchSharedOutbox(
 
   const nowIso = utcNowIso();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
-  const whereRetry = hasNextRetry
+  const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
+  const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+  const retryClause = hasNextRetry
     ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
     : "status IN ('pending', 'failed')";
-  const rows = hasNextRetry
-    ? db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(nowIso, maxRows)
-    : db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(maxRows);
+  const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+  const queryParams = [
+    ...(hasNextRetry ? [nowIso] : []),
+    ...(filterLedger ? [requestedLedgerId] : []),
+    maxRows,
+  ];
+  const rows = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(...queryParams);
 
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
