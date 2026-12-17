@@ -1704,6 +1704,11 @@ export function createApp(dbOrCatalog, options = {}) {
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, req, res, _next) => {
     const requestId = req.requestId || generateRequestId();
+    const traceId = requestTracing.currentContext()?.traceId || null;
+    requestTracing.record('http.error', {
+      code: err?.code || (Number.isInteger(err?.status) ? `HTTP_${err.status}` : 'INTERNAL_SERVER_ERROR'),
+      statusCode: err?.status || 500,
+    }, 'error');
     const isDev = process.env.NODE_ENV === 'development';
     const sanitizeMessage = (msg) => (isDev ? String(msg) : stripFilePathsFromText(String(msg)));
 
@@ -1713,6 +1718,7 @@ export function createApp(dbOrCatalog, options = {}) {
       if (err.status >= 500) {
         systemLogger.recordSystemError('http.error', err, {
           requestId,
+          traceId,
           method: req.method,
           path: req.originalUrl || req.url,
           statusCode: err.status,
@@ -1723,11 +1729,13 @@ export function createApp(dbOrCatalog, options = {}) {
         error: message,
         code,
         requestId,
+        traceId,
         ...(err.details ? { details: err.details } : {}),
         errorDetails: {
           code,
           message,
           requestId,
+          traceId,
           ...(err.details ? { details: err.details } : {}),
         },
       };
@@ -1740,13 +1748,13 @@ export function createApp(dbOrCatalog, options = {}) {
     if (err?.type === 'entity.parse.failed') {
       const code = 'INVALID_JSON';
       const message = 'Invalid JSON request body.';
-      res.status(400).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+      res.status(400).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
       return;
     }
     if (err?.type === 'entity.too.large') {
       const code = 'PAYLOAD_TOO_LARGE';
       const message = 'Uploaded file exceeds the 10 MB size limit.';
-      res.status(413).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+      res.status(413).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
       return;
     }
     if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 && err.message) {
@@ -1761,7 +1769,7 @@ export function createApp(dbOrCatalog, options = {}) {
           code,
         });
       }
-      res.status(err.status).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+      res.status(err.status).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
       return;
     }
     const code = err?.code || 'INTERNAL_SERVER_ERROR';
@@ -1773,7 +1781,7 @@ export function createApp(dbOrCatalog, options = {}) {
       code,
     });
     const message = 'Internal server error.';
-    res.status(500).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+    res.status(500).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
   });
 
   return app;
