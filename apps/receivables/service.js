@@ -269,6 +269,7 @@ export function createReceivablesService(db) {
     });
     const subtotal = cleanLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
     if (!Number.isSafeInteger(subtotal)) throw new ReceivablesError('Invoice subtotal exceeds supported range.', 400, 'AMOUNT_OVERFLOW');
+    if (subtotal <= 0) throw new ReceivablesError('Invoice subtotal must be greater than zero.', 400, 'INVALID_INVOICE_SUBTOTAL');
     const tax = nonNegativeCents(taxCents, 'taxCents');
     const total = subtotal + tax;
     if (!Number.isSafeInteger(total) || total <= 0) throw new ReceivablesError('Invoice total must be greater than zero and within the supported range.', 400, 'INVALID_INVOICE_TOTAL');
@@ -355,6 +356,7 @@ export function createReceivablesService(db) {
     const date = memoDate ? dateOnly(memoDate, 'memoDate') : utcNowIso().slice(0, 10);
     const tax = nonNegativeCents(taxCents, 'taxCents');
     const subtotal = subtotalCents === null ? Number(original.balanceCents) - tax : nonNegativeCents(subtotalCents, 'subtotalCents');
+    if (subtotal <= 0) throw new ReceivablesError('Credit memo subtotal must be greater than zero.', 400, 'INVALID_CREDIT_MEMO_SUBTOTAL');
     const total = subtotal + tax;
     const pendingCredits = db.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS pendingCents FROM ar_invoices WHERE related_invoice_id = ? AND posting_status = 'PENDING' AND invoice_type = 'CREDIT_MEMO'`).get(Number(original.id));
     const availableToCredit = Number(original.balanceCents) - Number(pendingCredits.pendingCents || 0);
