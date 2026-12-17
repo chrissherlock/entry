@@ -119,6 +119,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       parentSpanId: null,
       upstreamTraceId,
       context: { tenantSlug: null, databaseId: null, ledgerId: null, actorId: null, duty: null, module: 'entry' },
+      tracer,
     };
     res.setHeader('X-Trace-Id', traceId);
     activeTraceStorage.run(context, () => {
