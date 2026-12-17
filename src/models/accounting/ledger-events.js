@@ -507,7 +507,7 @@ export function createLedgerEventsService(db, ledger) {
     if (eventType === 'AR_CREDIT_MEMO_POSTED') {
       const subtotalCents = Number(payload.subtotalCents ?? amountCents);
       const taxCents = Number(payload.taxCents ?? 0);
-      if (!Number.isSafeInteger(subtotalCents) || subtotalCents < 0 ||
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
           !Number.isSafeInteger(taxCents) || taxCents < 0 ||
           subtotalCents + taxCents !== amountCents) {
         throw new LedgerError('AR credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS');
