@@ -143,3 +143,22 @@ test('trace details recursively redact sensitive keys and bound nested values', 
   assert.equal(event.longText.length, 256);
   assert.equal(JSON.stringify(event).includes('never-store'), false);
 });
+
+
+test('trace storage failures never interrupt request work and retain bounded local diagnostics', () => {
+  const failingStore = {
+    recordEvent() { throw new Error('trace database unavailable'); },
+    search() { throw new Error('trace database unavailable'); },
+    getTrace() { throw new Error('trace database unavailable'); },
+  };
+  const tracing = createRequestTracing({ store: failingStore });
+  let handlerRan = false;
+  const { res, traceId } = runRequest(tracing, {}, () => {
+    handlerRan = true;
+    tracing.record('business.operation.completed', { resultCount: 1 });
+  });
+  res.emit('finish');
+  assert.equal(handlerRan, true);
+  assert.ok(tracing.search({ traceId }).some((row) => row.traceId === traceId));
+  assert.ok(tracing.getTrace(traceId).events.some((event) => event.event === 'business.operation.completed'));
+});
