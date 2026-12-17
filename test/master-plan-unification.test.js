@@ -134,10 +134,13 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     });
     assert.equal(provRes.status, 201);
     const provBody = await provRes.json();
-    // ADR-0011: 4 canonical satellite modules (leasing, loans, stock, payroll) — no duplicate leases DB
-    assert.equal(provBody.initialized.length, 4);
+    // ADR-0011: five canonical satellites; /leases is a compatibility alias for /leasing.
+    assert.deepEqual(
+      provBody.initialized.map((entry) => entry.module).sort(),
+      ['leasing', 'loans', 'payroll', 'receivables', 'stock']
+    );
 
-    for (const mod of ['leases', 'loans', 'stock', 'payroll', 'leasing']) {
+    for (const mod of ['leases', 'loans', 'stock', 'payroll', 'leasing', 'receivables']) {
       const hRes = await fetch(`${erpBooksBase}/${mod}/health`);
       assert.equal(hRes.status, 200);
       assert.equal((await hRes.json()).status, 'ok');
