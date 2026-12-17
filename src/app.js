@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
+import { createRequestTracing } from './middleware/request-tracing.js';
 
 import { createApiV1Router } from './controllers/index.js';
 import {
@@ -85,6 +86,11 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
+  const requestTracing = createRequestTracing({
+    maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
+    maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+  });
+  app.locals.requestTracing = requestTracing;
   app.use((req, res, next) => {
     const requestId = generateRequestId(req.headers['x-request-id']);
     req.requestId = requestId;
@@ -93,6 +99,7 @@ export function createApp(dbOrCatalog, options = {}) {
     res.on('finish', () => systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6));
     next();
   });
+  app.use(requestTracing.middleware);
   app.disable('x-powered-by');
   const rawTrustProxy =
     options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
@@ -403,6 +410,26 @@ export function createApp(dbOrCatalog, options = {}) {
         }
       }
     }
+    next();
+  });
+
+  // Enrich the trace only from server-resolved context; never trust tenant or
+  // actor identifiers supplied by request headers or bodies.
+  app.use((req, res, next) => {
+    const user = req.user || req.catalogUser || null;
+    const tenantSlug = req.system?.slug || (isMultiDb ? null : 'single');
+    const context = {
+      tenantSlug,
+      databaseId: req.ctx ? (req.system?.slug || 'tenant-db') : (isMultiDb ? null : 'single-db'),
+      actorId: user?.id ?? user?.userId ?? null,
+      duty: user?.activeDuty ?? user?.duty ?? null,
+    };
+    requestTracing.setContext(context);
+    requestTracing.record('request.security-context.resolved', {
+      sessionMode: req.sessionMode || 'anonymous',
+      authenticated: Boolean(user),
+      tenantResolved: Boolean(tenantSlug),
+    });
     next();
   });
 
@@ -1282,6 +1309,45 @@ export function createApp(dbOrCatalog, options = {}) {
     res.status(201).json({ systemSlug: rawSlug, initialized, requestId: req.requestId || '' });
   });
 
+  // Request execution traces are operational diagnostics, separate from the
+  // immutable accounting audit trail. Tenant users are always scoped to their
+  // resolved system; only catalog administrators may query across tenants.
+  const canViewTraceDiagnostics = (req) =>
+    req.user?.isCatalogAdmin === true ||
+    String(req.user?.activeDuty || '').toLowerCase() === 'admin' ||
+    actorHasPermission(req.user, 'audit.view');
+
+  app.get('/api/v1/erp/diagnostics/traces', requireAuth, (req, res) => {
+    if (!canViewTraceDiagnostics(req)) {
+      return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
+    }
+    const isCatalogAdmin = req.user?.isCatalogAdmin === true;
+    const tenantSlug = isMultiDb && !isCatalogAdmin ? req.system?.slug || '' : '';
+    const traces = requestTracing.search({
+      requestId: String(req.query.requestId || '').trim(),
+      traceId: String(req.query.traceId || '').trim(),
+      tenantSlug,
+      ledgerId: String(req.query.ledgerId || '').trim(),
+      module: String(req.query.module || '').trim(),
+      limit: req.query.limit,
+    });
+    res.json({ requestId: req.requestId || '', traces });
+  });
+
+  app.get('/api/v1/erp/diagnostics/traces/:traceId', requireAuth, (req, res) => {
+    if (!canViewTraceDiagnostics(req)) {
+      return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
+    }
+    const trace = requestTracing.getTrace(req.params.traceId);
+    if (!trace) return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
+    const isCatalogAdmin = req.user?.isCatalogAdmin === true;
+    const activeSlug = isMultiDb && !isCatalogAdmin ? req.system?.slug || '' : '';
+    if (activeSlug && trace.context.tenantSlug !== activeSlug) {
+      return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
+    }
+    res.json({ requestId: req.requestId || '', trace });
+  });
+
   // Central Diagnostics aggregation across erp.books and registered canonical modules (ADR-0011)
   app.get('/api/v1/erp/diagnostics', requireAuth, (req, res) => {
     const isAdminOrCatalog =
@@ -1326,6 +1392,11 @@ export function createApp(dbOrCatalog, options = {}) {
         { key: 'entry.books.ar', name: 'Entry.Receivables', healthPath: '/receivables/health', status: 'ok' },
       ],
       recentErrors: filteredErrors.slice(0, 50),
+      recentTraces: requestTracing.search({
+        requestId: searchRequestId,
+        tenantSlug: activeSlug,
+        limit: 50,
+      }),
     });
   });
 
