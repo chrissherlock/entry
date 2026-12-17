@@ -53,12 +53,16 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     if (!context) return null;
     const trace = ensureTrace(context);
     const item = {
+      ...safeDetails(details),
       sequence: trace.events.length + 1,
+      traceId: context.traceId,
+      requestId: context.requestId,
+      spanId: context.spanId || null,
+      parentSpanId: context.parentSpanId || null,
       timestamp: new Date().toISOString(),
       event: String(event).slice(0, 120),
       level,
       context: { ...context.context },
-      ...safeDetails(details),
     };
     trace.events.push(item);
     if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
