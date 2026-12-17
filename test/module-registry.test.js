@@ -53,6 +53,9 @@ test('#55: Canonical module registry resolves all documented legacy aliases to i
   assert.equal(getModuleDisplayName('*'), 'Any Module (*)');
   assert.ok(listCanonicalModules().length >= 10);
   assert.ok(CANONICAL_MODULE_REGISTRY['entry.lease'].apiNamespace === '/leasing/api/v1');
+  assert.equal(CANONICAL_MODULE_REGISTRY['entry.books.ar'].packageName, 'apps/receivables');
+  assert.equal(CANONICAL_MODULE_REGISTRY['entry.books.ar'].apiNamespace, '/receivables/api/v1');
+  assert.equal(CANONICAL_MODULE_REGISTRY['entry.books.ar'].moduleType, 'receivables');
 });
 
 test('#55: Registry strictly rejects unknown and ambiguous identifiers rather than treating them as wildcards', () => {
