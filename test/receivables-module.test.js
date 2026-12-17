@@ -166,3 +166,50 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     service.close();
   }
 });
+
+test('Receivables ages by due date and applies only exact-remittance receipts after Books acknowledgement', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let eventId = 100;
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'CASH-1', legalName: 'Cash Application Customer' });
+    const created = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'INV-CASH-1',
+      issueDate: '2026-10-01', dueDate: '2026-11-01',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 20000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const aging = service.getAging(1, { asOfDate: '2026-12-17' });
+    assert.equal(aging.totals.days31to60Cents, 20000);
+    assert.equal(aging.invoices[0].daysPastDue, 46);
+
+    const receipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-17',
+      method: 'EFT', reference: 'INV-CASH-1', totalCents: 20000,
+    });
+    assert.equal(receipt.receipt.unappliedCents, 20000);
+    assert.throws(
+      () => service.applyReceipt({ receiptId: receipt.receipt.id }),
+      (err) => err instanceof ReceivablesError && err.code === 'RECEIPT_NOT_POSTED'
+    );
+
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const applied = service.applyReceipt({ receiptId: receipt.receipt.id });
+    assert.equal(applied.applications.length, 1);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    const invoice = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
+    const finalReceipt = service.listReceipts(1).find((row) => row.id === receipt.receipt.id);
+    assert.equal(invoice.balanceCents, 0);
+    assert.equal(invoice.status, 'PAID');
+    assert.equal(finalReceipt.unappliedCents, 0);
+    assert.equal(finalReceipt.status, 'APPLIED');
+  } finally {
+    service.close();
+  }
+});
