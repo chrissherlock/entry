@@ -416,12 +416,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const catalogDbPath = path.join(resolvedDataDir, 'catalog.db');
 
   fs.mkdirSync(systemsDir, { recursive: true });
-  const traceStore = createTraceStore({
-    dbPath: path.join(resolvedDataDir, 'traces.db'),
-    maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
-    retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
-    maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
-  });
+  let traceStore = null;
+  try {
+    traceStore = createTraceStore({
+      dbPath: path.join(resolvedDataDir, 'traces.db'),
+      maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
+      retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
+      maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+    });
+  } catch {
+    // Diagnostics storage is optional: failure must never prevent accounting startup.
+    console.warn('[diagnostics] Durable trace storage unavailable; using in-memory tracing.');
+  }
 
   const catalogDb = new DatabaseSync(catalogDbPath);
   catalogDb.exec('PRAGMA foreign_keys = ON;');
