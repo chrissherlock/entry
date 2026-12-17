@@ -21,6 +21,7 @@ export function normalizeCustomerName(raw) {
   return String(raw || '')
     .normalize('NFKC')
     .toUpperCase()
+    .replace(/^THE\s+/, '')
     .replace(/\b(PTY|LTD|LIMITED|INC|LLC|CORP|CO)\b\.?/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
@@ -342,11 +343,11 @@ export function createReceivablesService(db) {
       WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
     `).get(Number(ledgerId || 1), Number(invoiceId));
     if (!original) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
-    if (!['OPEN', 'PARTIAL'].includes(original.status) || Number(original.balanceCents) <= 0) {
-      throw new ReceivablesError('Credit memos can only be issued against an open or partially paid invoice.', 409, 'INVOICE_NOT_CREDITABLE');
-    }
     if (original.postingStatus !== 'POSTED') {
       throw new ReceivablesError('The original invoice must be posted to Entry.Books before a credit memo can be issued.', 409, 'ORIGINAL_INVOICE_NOT_POSTED');
+    }
+    if (!['OPEN', 'PARTIAL'].includes(original.status) || Number(original.balanceCents) <= 0) {
+      throw new ReceivablesError('Credit memos can only be issued against an open or partially paid invoice.', 409, 'INVOICE_NOT_CREDITABLE');
     }
     const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
     const cleanReason = String(reason || '').trim().slice(0, 500);
