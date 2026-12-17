@@ -611,7 +611,7 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
     assert.equal(confirmedToggleRes.data.account.ownerModuleKey, 'entry.pay');
   } finally {
     await srv.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
