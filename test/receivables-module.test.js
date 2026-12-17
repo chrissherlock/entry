@@ -106,8 +106,12 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
-    assert.equal(service.getControlBalances({ asOfDate: '2026-09-30' }).balanceCents, 0);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-10-01' }).balanceCents, 10000);
+    assert.throws(
+      () => service.getControlBalances({ asOfDate: '2026-09-30' }),
+      (err) => err instanceof ReceivablesError && err.code === 'AR_CONTROL_ACCOUNT_UNRESOLVED'
+    );
+    assert.equal(service.getControlBalances({ asOfDate: '2026-09-30', controlAccountCode: '1200' }).balanceCents, 0);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-10-01', controlAccountCode: '1200' }).balanceCents, 10000);
 
     const creditMemo = service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'HIST-CM-1',
@@ -115,8 +119,8 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.equal(creditMemo.creditMemo.postingStatus, 'PENDING');
-    assert.equal(service.getControlBalances({ asOfDate: '2026-10-31' }).balanceCents, 10000);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-11-01' }).balanceCents, 8000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-10-31', controlAccountCode: '1200' }).balanceCents, 10000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-11-01', controlAccountCode: '1200' }).balanceCents, 8000);
 
     const receipt = service.recordReceipt({
       ledgerId: 1, customerId: customer.id, receiptDate: '2026-12-01',
@@ -129,9 +133,9 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
-    assert.equal(service.getControlBalances({ asOfDate: '2026-11-30' }).balanceCents, 8000);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-12-01' }).balanceCents, 5000);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-12-01' }).recordCount, 1);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-11-30', controlAccountCode: '1200' }).balanceCents, 8000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-01', controlAccountCode: '1200' }).balanceCents, 5000);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-01', controlAccountCode: '1200' }).recordCount, 1);
   } finally {
     service.close();
   }
