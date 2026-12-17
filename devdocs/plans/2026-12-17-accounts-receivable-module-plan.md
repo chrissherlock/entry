@@ -1,5 +1,9 @@
 # Entry.Receivables — Accounts Receivable Module & Implementation Plan
 
+> **Status:** `In Progress`
+> **Updated:** 2026-12-18
+> **Owner:** `Entry maintainers`
+
 ## 1. Executive Summary & Architectural Fit
 
 ### Current State
