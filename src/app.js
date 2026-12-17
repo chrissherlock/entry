@@ -90,7 +90,6 @@ export function createApp(dbOrCatalog, options = {}) {
     maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
     store: traceStore,
     onEvent: (event) => {
-      try { traceStore?.recordEvent?.(event); } catch { /* tracing storage must never affect application work */ }
       try { systemLogger.writeLogRecord(event.level, 'trace.event', event); } catch { /* logging must remain non-blocking for domain work */ }
     },
   });
