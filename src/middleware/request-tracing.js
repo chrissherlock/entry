@@ -22,11 +22,11 @@ const MAX_DETAIL_ARRAY_ITEMS = 20;
 const SENSITIVE_DETAIL_KEY = /(?:password|passphrase|secret|token|cookie|authorization|credential|apikey|privatekey|payload|body|email|phone|mobile|address|firstname|lastname|fullname|taxid|taxamount|taxrate|bank|amount|balance|currency|exchangerate|unitprice|unitcost|price|subtotal|totalamount|gross|netamount|debit|credit|payment|salary|wage|payroll|revenue|expense|iban|swift|routing|accountnumber|cardnumber|cvv|ssn|dateofbirth|birthdate|passport|nationalid|governmentid|postcode|zipcode|customer|supplier|employee|contact)/i;
 
 function sanitizeDetailValue(value, depth, seen) {
+  if (depth >= MAX_DETAIL_DEPTH) return '[truncated]';
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'string') return value.slice(0, 256);
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value !== 'object') return undefined;
-  if (depth >= MAX_DETAIL_DEPTH) return '[truncated]';
   if (seen.has(value)) return '[circular]';
   seen.add(value);
   let result;
