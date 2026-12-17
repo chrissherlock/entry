@@ -525,7 +525,17 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (eventType === 'AR_CASH_APPLIED') {
-      const cashAcc = resolveAccountByIdOrFallback(ledgerId, payload.cashAccountId, ['asset'], /cash|bank|checking|savings/i, 'Cash / Bank Account');
+      // Receivables applies the customer balance against an AR-owned clearing
+      // account. Treasury owns bank accounts and records the actual bank movement.
+      const cashAcc = payload.cashClearingAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.cashClearingAccountId, ['asset'], null, 'AR Cash Clearing Account')
+        : ledger.listAccounts(ledgerId).find((account) =>
+            !account.isArchived && account.type === 'asset' &&
+            /unapplied cash|cash clearing|undeposited funds/i.test(`${account.code} ${account.name}`)
+          );
+      if (!cashAcc || !/unapplied cash|cash clearing|undeposited funds/i.test(`${cashAcc.code} ${cashAcc.name}`)) {
+        throw new LedgerError('Configure an AR-owned Unapplied Cash / Cash Clearing asset account before applying receipts. Treasury remains the owner of bank accounts.', 422, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED', { nonRetryable: true });
+      }
       const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
       return [
         { accountId: cashAcc.id, debit: amountDec, credit: '0' },
