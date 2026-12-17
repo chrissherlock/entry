@@ -44,6 +44,7 @@ export function ensureReceivablesSchema(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL DEFAULT 1,
       customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT,
       invoice_number TEXT NOT NULL,
       invoice_type TEXT NOT NULL DEFAULT 'INVOICE' CHECK (invoice_type IN ('INVOICE', 'CREDIT_MEMO', 'DEBIT_MEMO', 'LATE_FEE')),
       issue_date TEXT NOT NULL,
@@ -192,6 +193,10 @@ export function ensureReceivablesSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_ar_outbox_dispatch ON ar_events_outbox(status, next_retry_at, id);
   `);
+  const invoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  if (!invoiceColumns.has('related_invoice_id')) {
+    db.exec('ALTER TABLE ar_invoices ADD COLUMN related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT;');
+  }
 }
 
 export function openReceivablesDatabase(dbPath = ':memory:') {
