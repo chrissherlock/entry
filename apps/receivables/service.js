@@ -642,8 +642,9 @@ export function createReceivablesService(db) {
     const amount = nonNegativeCents(amountCents, 'amountCents');
     if (amount <= 0) throw new ReceivablesError('Dispute amount must be greater than zero.', 400, 'INVALID_DISPUTE_AMOUNT');
     if (invoiceId) {
-      const invoice = db.prepare('SELECT customer_id AS customerId FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(invoiceId));
+      const invoice = db.prepare('SELECT customer_id AS customerId, balance_cents AS balanceCents FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(invoiceId));
       if (!invoice || Number(invoice.customerId) !== Number(customerId)) throw new ReceivablesError('Dispute invoice must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
+      if (amount > Number(invoice.balanceCents)) throw new ReceivablesError('Dispute amount cannot exceed the linked invoice balance.', 400, 'DISPUTE_EXCEEDS_BALANCE');
     }
     if (receiptId) {
       const receipt = db.prepare('SELECT customer_id AS customerId FROM ar_receipts WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(receiptId));
@@ -763,6 +764,8 @@ export function createReceivablesService(db) {
   } = {}) {
     if (!getCustomer(ledgerId, customerId)) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
     const total = nonNegativeCents(totalCents, 'totalCents');
+    const exposure = getCreditExposure(ledgerId, customerId).exposureCents;
+    if (total > exposure) throw new ReceivablesError('Payment plan cannot exceed the customer group’s open receivables exposure.', 400, 'PAYMENT_PLAN_EXCEEDS_EXPOSURE');
     if (total <= 0 || !Array.isArray(installments) || installments.length < 2 || installments.length > 60) {
       throw new ReceivablesError('Payment plan requires a positive total and between 2 and 60 installments.', 400, 'INVALID_PAYMENT_PLAN');
     }
@@ -770,7 +773,7 @@ export function createReceivablesService(db) {
       dueDate: dateOnly(item.dueDate, 'installment.dueDate'),
       amountCents: nonNegativeCents(item.amountCents, 'installment.amountCents'),
     }));
-    if (rows.some((item) => item.amountCents <= 0) || rows.reduce((sum, item) => sum + item.amountCents, 0) !== total) {
+    if (rows.some((item, index) => item.amountCents <= 0 || (index > 0 && item.dueDate < rows[index - 1].dueDate)) || rows.reduce((sum, item) => sum + item.amountCents, 0) !== total) {
       throw new ReceivablesError('Installments must be positive and sum exactly to totalCents.', 400, 'PAYMENT_PLAN_TOTAL_MISMATCH');
     }
     return withTransaction(db, () => {
@@ -792,12 +795,12 @@ export function createReceivablesService(db) {
     `).get(Number(ledgerId || 1), Number(planId));
     if (!plan) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
     if (plan.status !== 'PENDING_APPROVAL') throw new ReceivablesError('Payment plan is not awaiting approval.', 409, 'PAYMENT_PLAN_NOT_PENDING');
-    if (String(plan.preparedBy) === String(approverId)) {
+    if (String(plan.preparedBy).trim().toLowerCase() === String(approverId).trim().toLowerCase()) {
       throw new ReceivablesError('Payment plan preparer cannot approve their own plan.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
     }
-    db.prepare("UPDATE ar_payment_plans SET status = 'ACTIVE', approved_by = ? WHERE id = ?")
-      .run(String(approverId || '').slice(0, 120), Number(planId));
-    return db.prepare('SELECT * FROM ar_payment_plans WHERE id = ?').get(Number(planId));
+    db.prepare("UPDATE ar_payment_plans SET status = 'ACTIVE', approved_by = ? WHERE id = ? AND ledger_id = ?")
+      .run(String(approverId || '').slice(0, 120), Number(planId), Number(ledgerId || 1));
+    return db.prepare('SELECT * FROM ar_payment_plans WHERE id = ? AND ledger_id = ?').get(Number(planId), Number(ledgerId || 1));
   }
 
   function createWriteOff({
@@ -852,6 +855,7 @@ export function createReceivablesService(db) {
     if (amount <= 0) throw new ReceivablesError('reserveCents must be greater than zero.', 400, 'INVALID_RESERVE');
     if (customerId && !getCustomer(ledgerId, customerId)) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
     const risk = String(riskClass || '').toUpperCase();
+    if (risk && !['LOW', 'STANDARD', 'ELEVATED', 'HIGH', 'UNRATED'].includes(risk)) throw new ReceivablesError('riskClass is invalid.', 400, 'INVALID_RISK_CLASS');
     return withTransaction(db, () => {
       const info = db.prepare(`
         INSERT INTO ar_bad_debt_provisions (ledger_id, period, risk_class, specific_customer_id, reserve_cents)
