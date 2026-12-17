@@ -1240,7 +1240,7 @@ export function createApp(dbOrCatalog, options = {}) {
       .replace(/[^a-z0-9_-]/g, '-');
     const rawModules = Array.isArray(req.body?.modules) && req.body.modules.length
       ? req.body.modules
-      : ['leasing', 'loans', 'stock', 'payroll'];
+      : ['leasing', 'loans', 'stock', 'payroll', 'receivables'];
     const modules = [...new Set(rawModules.map((m) => (String(m).toLowerCase() === 'leases' ? 'leasing' : String(m).toLowerCase())))];
     const initialized = [];
     if (!erpInMemory) {
