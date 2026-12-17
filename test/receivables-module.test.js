@@ -332,7 +332,8 @@ test('Receivables outbox dispatch is scoped to the authorized ledger', async () 
     });
     assert.equal(result.processed, 1);
     assert.equal(dispatched, 1);
-    const states = db.prepare('SELECT ledger_id, status FROM ar_events_outbox ORDER BY ledger_id').all();
+    const states = db.prepare('SELECT ledger_id, status FROM ar_events_outbox ORDER BY ledger_id')
+      .all().map((row) => ({ ledger_id: row.ledger_id, status: row.status }));
     assert.deepEqual(states, [
       { ledger_id: 1, status: 'posted' },
       { ledger_id: 2, status: 'pending' },
