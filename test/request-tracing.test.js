@@ -51,10 +51,10 @@ test('request tracing correlates async work and records tenant-scoped execution 
 
 test('trace search filters by tenant and request ID', () => {
   const tracing = createRequestTracing();
-  const one = runRequest(tracing, { requestId: 'req-one', traceId: first }, () => {
+  const one = runRequest(tracing, { requestId: 'req-one', traceId: '1'.repeat(32) }, () => {
     tracing.setContext({ tenantSlug: 'tenant-one', ledgerId: 1 });
   });
-  const two = runRequest(tracing, { requestId: 'req-two', traceId: second }, () => {
+  const two = runRequest(tracing, { requestId: 'req-two', traceId: '2'.repeat(32) }, () => {
     tracing.setContext({ tenantSlug: 'tenant-two', ledgerId: 2 });
   });
   one.res.emit('finish');
