@@ -224,7 +224,8 @@ export function createReceivablesService(db) {
              i.balance_cents AS balanceCents, i.currency, i.status,
              i.posting_status AS postingStatus, i.approval_status AS approvalStatus,
              i.prepared_by AS preparedBy, i.approved_by AS approvedBy,
-             i.rejected_by AS rejectedBy, i.rejection_reason AS rejectionReason,
+             i.approved_at AS approvedAt, i.rejected_by AS rejectedBy,
+             i.rejected_at AS rejectedAt, i.rejection_reason AS rejectionReason,
              i.po_number AS poNumber, i.is_disputed AS isDisputed,
              i.journal_entry_id AS journalEntryId, i.description, i.created_at AS createdAt
       FROM ar_invoices i JOIN ar_customers c ON c.id = i.customer_id
