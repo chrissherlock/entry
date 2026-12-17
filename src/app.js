@@ -220,6 +220,10 @@ export function createApp(dbOrCatalog, options = {}) {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });
 
+  app.get('/diagnostics/traces', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'request-traces.html'));
+  });
+
   app.get('/erp/settings', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
   });
