@@ -145,25 +145,32 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
 
   function search({ requestId = '', traceId = '', tenantSlug = '', ledgerId = '', module = '', limit = 50 } = {}) {
     const max = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const rowsByTraceId = new Map();
     try {
-      if (store?.search) return store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max });
-    } catch { /* fall back to the bounded in-process trace cache */ }
-    const rows = [];
+      if (store?.search) {
+        for (const row of store.search({ requestId, traceId, tenantSlug, ledgerId, module, limit: max })) {
+          rowsByTraceId.set(row.traceId, row);
+        }
+      }
+    } catch { /* retain visibility through the bounded in-process trace cache */ }
     for (const trace of [...traces.values()].reverse()) {
       if (traceId && trace.traceId !== traceId) continue;
       if (requestId && trace.requestId !== requestId) continue;
       if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
       if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
       if (module && trace.context.module !== module) continue;
-      rows.push({
-        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
-        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
-        ledgerId: trace.context.ledgerId, module: trace.context.module,
-        eventCount: trace.events.length,
-      });
-      if (rows.length >= max) break;
+      if (!rowsByTraceId.has(trace.traceId)) {
+        rowsByTraceId.set(trace.traceId, {
+          traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+          completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+          ledgerId: trace.context.ledgerId, module: trace.context.module,
+          eventCount: trace.events.length,
+        });
+      }
     }
-    return rows;
+    return [...rowsByTraceId.values()]
+      .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+      .slice(0, max);
   }
 
   function runWithContext(parent, callback) {
