@@ -84,6 +84,7 @@ import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
 import { openPayablesDatabase } from '../../../apps/payables/db.js';
+import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { openTaxDatabase } from '../../../apps/tax/db.js';
 import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
@@ -554,7 +555,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
   );
   if (!sysColsForModules.has('enabled_modules_json')) {
-    catalogDb.exec(`ALTER TABLE systems ADD COLUMN enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll"]'`);
+    catalogDb.exec(`ALTER TABLE systems ADD COLUMN enabled_modules_json TEXT NOT NULL DEFAULT '["leases","loans","stock","payroll","receivables"]'`);
   }
   if (!sysColsForModules.has('erp_guid')) {
     catalogDb.exec(`ALTER TABLE systems ADD COLUMN erp_guid TEXT NOT NULL DEFAULT ''`);
@@ -571,7 +572,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       module_guid TEXT NOT NULL UNIQUE,
       erp_guid TEXT NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
       display_name TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
       db_filename TEXT NOT NULL DEFAULT '',
@@ -584,14 +585,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   // Lossless upgrade for existing catalog.db files whose erp_modules CHECK constraint predates Layer 2-4 modules
   const erpModTableSql =
     catalogDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get()?.sql || '';
-  if (erpModTableSql && !erpModTableSql.includes("'investments'")) {
+  if (erpModTableSql && !erpModTableSql.includes("'receivables'")) {
     catalogDb.exec(`
       BEGIN IMMEDIATE;
       CREATE TABLE erp_modules_new (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         module_guid TEXT NOT NULL UNIQUE,
         erp_guid TEXT NOT NULL,
-        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
         display_name TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
         db_filename TEXT NOT NULL DEFAULT '',
@@ -626,10 +627,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     let enabledSet;
     try {
-      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
-      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll","receivables"]');
+      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll', 'receivables']);
     } catch {
-      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll', 'receivables']);
     }
 
     const existingMods = new Set(
@@ -1436,12 +1437,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       enabledModules: (() => {
         try {
           const OPTIONAL_MODULES = ERP_MODULE_TYPES.filter((m) => m !== 'books');
-          const parsed = JSON.parse(row.enabledModulesJson || '["leases","loans","stock","payroll"]');
+          const parsed = JSON.parse(row.enabledModulesJson || '["leases","loans","stock","payroll","receivables"]');
           return Array.isArray(parsed)
             ? parsed.filter((m) => OPTIONAL_MODULES.includes(m))
-            : ['leases', 'loans', 'stock', 'payroll'];
+            : ['leases', 'loans', 'stock', 'payroll', 'receivables'];
         } catch {
-          return ['leases', 'loans', 'stock', 'payroll'];
+          return ['leases', 'loans', 'stock', 'payroll', 'receivables'];
         }
       })(),
       modules,
@@ -1630,7 +1631,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureSystemErpRegistration({
       id: newId,
       db_filename: dbFilename,
-      enabled_modules_json: '["leases","loans","stock","payroll"]',
+      enabled_modules_json: '["leases","loans","stock","payroll","receivables"]',
     });
     return getSystemById(newId);
   }
@@ -2108,6 +2109,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       payroll: openPayrollDatabase,
       treasury: openTreasuryDatabase,
       payables: openPayablesDatabase,
+      receivables: openReceivablesDatabase,
       tax: openTaxDatabase,
       assets: openAssetsDatabase,
       projects: openProjectsDatabase,

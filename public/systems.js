@@ -296,6 +296,7 @@ function renderSystemsTable() {
             payroll: 'Pay',
             treasury: 'Treasury',
             payables: 'Payables',
+            receivables: 'Receivables',
             tax: 'Tax',
             assets: 'Assets',
             projects: 'Projects',

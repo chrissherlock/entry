@@ -19,6 +19,14 @@ export class DomainOwnershipError extends Error {
 }
 
 export const DOMAIN_OWNERSHIP_MATRIX = Object.freeze({
+  receivables_customer_invoice_subledger: Object.freeze({
+    domain: 'receivables_customer_invoice_subledger',
+    authoritativeOwner: 'entry.receivables',
+    authoritativeWrites: Object.freeze(['ar_customers', 'ar_invoices', 'ar_invoice_lines', 'ar_receipts', 'ar_disputes']),
+    readConsumers: Object.freeze(['entry.books', 'entry.tax', 'entry.projects']),
+    emittedEvents: Object.freeze(['receivables.invoice_issued', 'receivables.credit_memo_issued', 'receivables.cash_applied']),
+    correctionAuthority: 'entry.receivables',
+  }),
   bank_statements_and_feeds: Object.freeze({
     domain: 'bank_statements_and_feeds',
     authoritativeOwner: 'entry.treasury',
@@ -153,18 +161,18 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
   receivables_collections: Object.freeze({
     domain: 'receivables_collections',
     displayName: 'Receivables & Collections',
-    deploymentModel: 'books_native',
-    operationalOwner: 'entry.books.ar',
+    deploymentModel: 'extracted_module',
+    operationalOwner: 'entry.receivables',
     accountingOwner: 'entry.books',
-    controlAccountRelation: 'Accounts Receivable (1200) control account reconciled to open customer invoices',
-    commandsAndEvents: Object.freeze(['invoice.issue', 'receipt.record']),
+    controlAccountRelation: 'Accounts Receivable (1200) control account reconciled to the isolated Entry.Receivables customer/invoice subledger',
+    commandsAndEvents: Object.freeze(['receivables.invoice_issued', 'receivables.credit_memo_issued', 'receivables.cash_applied']),
     reconciliation: Object.freeze({
       owner: 'entry.books',
-      cadence: 'monthly_close',
-      exceptionHandling: 'Aged Receivables vs GL AR Control tie-out; unallocated receipts held in clearing until matched',
+      cadence: 'daily_and_monthly_close',
+      exceptionHandling: 'Aged Receivables vs GL AR Control tie-out; unallocated receipts remain in a separately identified liability clearing balance',
     }),
-    correctionAndRetention: 'Immutable issued invoices; corrections via credit notes or bad-debt write-off journals; 7-year statutory retention',
-    governanceAndBoundaries: 'Requires ar.post / cash.receive / journal.create; external billing/CRM tools submit via POST /api/v1/accounting/commands',
+    correctionAndRetention: 'Issued invoices are immutable; corrections use linked credit memos and compensating Books events; 7-year statutory retention',
+    governanceAndBoundaries: 'Isolated apps/receivables/<slug>.db; Entry.Receivables owns customer/invoice operations and emits versioned idempotent events; Entry.Books alone creates journals and enforces period locks/control-account ownership',
   }),
   inventory_stock: Object.freeze({
     domain: 'inventory_stock',

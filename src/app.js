@@ -28,6 +28,8 @@ import { createLoanApp } from '../apps/loans/app.js';
 import { createStockApp } from '../apps/stock/app.js';
 import { createPayrollApp } from '../apps/payroll/app.js';
 import { createPayablesApp } from '../apps/payables/app.js';
+import { createReceivablesApp } from '../apps/receivables/app.js';
+import { openReceivablesDatabase } from '../apps/receivables/db.js';
 import { createTaxApp } from '../apps/tax/app.js';
 import { createProjectsApp } from '../apps/projects/app.js';
 import { createInvestmentsApp } from '../apps/investments/app.js';
@@ -693,6 +695,10 @@ export function createApp(dbOrCatalog, options = {}) {
           });
         }
       }
+      if (moduleKey === 'entry.receivables' && app.erpApps?.receivablesApp?.getControlBalancesForSlug) {
+        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'receivables');
+        return app.erpApps.receivablesApp.getControlBalancesForSlug(slug, { asOfDate, ledgerId, moduleGuid: modRow?.moduleGuid || null });
+      }
       if (moduleKey === 'entry.loan' && app.erpApps?.loanApp?.getControlBalancesForSlug) {
         const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'loans');
         return app.erpApps.loanApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
@@ -1232,12 +1238,13 @@ export function createApp(dbOrCatalog, options = {}) {
       .replace(/[^a-z0-9_-]/g, '-');
     const rawModules = Array.isArray(req.body?.modules) && req.body.modules.length
       ? req.body.modules
-      : ['leasing', 'loans', 'stock', 'payroll'];
+      : ['leasing', 'loans', 'stock', 'payroll', 'receivables'];
     const modules = [...new Set(rawModules.map((m) => (String(m).toLowerCase() === 'leases' ? 'leasing' : String(m).toLowerCase())))];
     const initialized = [];
     if (!erpInMemory) {
       const openers = {
         leasing: openLeasingDatabase,
+        receivables: openReceivablesDatabase,
         loans: openLoanDatabase,
         stock: openStockDatabase,
         payroll: openPayrollDatabase,
@@ -1297,6 +1304,7 @@ export function createApp(dbOrCatalog, options = {}) {
         { key: 'loans', name: 'Entry.Loan', healthPath: '/loans/health', status: 'ok' },
         { key: 'stock', name: 'Entry.Stock', healthPath: '/stock/health', status: 'ok' },
         { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
+        { key: 'receivables', name: 'Entry.Receivables', healthPath: '/receivables/health', status: 'ok' },
       ],
       recentErrors: filteredErrors.slice(0, 50),
     });
@@ -1454,6 +1462,7 @@ export function createApp(dbOrCatalog, options = {}) {
   const stockApp = createStockApp(erpAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
   const payablesApp = createPayablesApp(erpAppOpts);
+  const receivablesApp = createReceivablesApp({ ...erpAppOpts, getLedgerId });
   const taxApp = createTaxApp(erpAppOpts);
   const projectsApp = createProjectsApp(erpAppOpts);
   const investmentsApp = createInvestmentsApp(erpAppOpts);
@@ -1467,6 +1476,7 @@ export function createApp(dbOrCatalog, options = {}) {
     '/stock/api/v1',
     '/payroll/api/v1',
     '/payables/api/v1',
+    '/receivables/api/v1',
     '/tax/api/v1',
     '/projects/api/v1',
     '/investments/api/v1',
@@ -1494,6 +1504,7 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/stock', stockApp);
   app.use('/payroll', payrollApp);
   app.use('/payables', payablesApp);
+  app.use('/receivables', receivablesApp);
   app.use('/tax', taxApp);
   app.use('/projects', projectsApp);
   app.use('/investments', investmentsApp);
@@ -1506,6 +1517,7 @@ export function createApp(dbOrCatalog, options = {}) {
     stockApp,
     payrollApp,
     payablesApp,
+    receivablesApp,
     taxApp,
     projectsApp,
     investmentsApp,
@@ -1541,6 +1553,7 @@ export function createApp(dbOrCatalog, options = {}) {
     stockApp,
     payrollApp,
     payablesApp,
+    receivablesApp,
     taxApp,
     projectsApp,
     investmentsApp,

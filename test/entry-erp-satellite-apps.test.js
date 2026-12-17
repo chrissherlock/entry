@@ -90,7 +90,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     const regRes = await fetch(`${base}/api/v1/erp/apps`);
     assert.equal(regRes.status, 200);
     const regBody = await regRes.json();
-    for (const key of ['entry', 'leases', 'loans', 'stock', 'payroll']) {
+    for (const key of ['entry', 'leases', 'loans', 'stock', 'payroll', 'receivables']) {
       const found = regBody.apps.find((a) => a.key === key);
       assert.ok(found, `Expected ${key} in Entry.ERP registry`);
       assert.equal(found.status, 'active');

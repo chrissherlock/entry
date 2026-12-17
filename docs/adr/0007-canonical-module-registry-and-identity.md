@@ -18,7 +18,7 @@ Across Entry.ERP architecture plans, UI labels, API paths, and legacy integratio
 | Canonical ID | Display Name | API Namespace | Event Namespace | Control Owner Key | Status | Legacy Aliases |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `entry.books` | Entry.Books | `/api/v1` | `books` | `entry.books` | `core` | `erp.books`, `books`, `entry`, `Entry.Books` |
-| `entry.books.ar` | Entry.Books (AR) | `/api/v1/ar` | `ar` | `entry.books.ar` | `active` | `entry.receivables`, `Entry.Receivables`, `ar`, `receivables` |
+| `entry.receivables` | Entry.Receivables | `/receivables/api/v1` | `receivables` | `entry.receivables` | `active` | `entry.books.ar`, `Entry.Books (AR)`, `ar`, `receivables` |
 | `entry.books.ap` | Entry.Books (AP) | `/api/v1/ap` | `ap` | `entry.books.ap` | `active` | `entry.payables`, `Entry.Payables`, `ap`, `payables` |
 | `entry.lease` | Entry.Lease | `/leasing/api/v1` | `lease` | `entry.lease` | `active` | `entry.leasing`, `erp.lease`, `erp.leasing`, `leases`, `leasing`, `lease` |
 | `entry.loan` | Entry.Loan | `/loans/api/v1` | `loan` | `entry.loan` | `active` | `entry.loans`, `erp.loan`, `erp.loans`, `loans`, `loan` |

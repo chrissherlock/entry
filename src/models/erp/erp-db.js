@@ -28,10 +28,14 @@ import {
 } from './sod-conflict-matrix.js';
 
 export const BUSINESS_STARTER_ACCOUNTS = Object.freeze([
+  { code: '1190', name: 'Receipts Clearing', type: 'asset', subtype: 'current_asset' },
   { code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' },
   { code: '2000', name: 'Accounts Payable', type: 'liability', subtype: 'current_liability' },
   { code: '2100', name: 'GST Collected', type: 'liability', subtype: 'current_liability' },
   { code: '2110', name: 'GST Paid (Input Tax Credits)', type: 'liability', subtype: 'current_liability' },
+  { code: '4050', name: 'Sales Returns & Allowances', type: 'income', isContra: true },
+  { code: '4060', name: 'Sales Discounts', type: 'income', isContra: true },
+  { code: '5300', name: 'Bad Debt Expense', type: 'expense' },
 ]);
 
 export const ERP_MODULE_TYPES = [
@@ -42,6 +46,7 @@ export const ERP_MODULE_TYPES = [
   'payroll',
   'treasury',
   'payables',
+  'receivables',
   'tax',
   'assets',
   'projects',
@@ -55,6 +60,7 @@ export const ERP_MODULE_LABELS = {
   payroll: 'Entry.Pay',
   treasury: 'Entry.Treasury',
   payables: 'Entry.Payables',
+  receivables: 'Entry.Receivables',
   tax: 'Entry.Tax',
   assets: 'Entry.Assets',
   projects: 'Entry.Projects',
@@ -67,6 +73,7 @@ export function normalizeAppKeyToModuleType(appKey) {
   const clean = String(appKey || '').trim().toLowerCase();
   if (clean === 'entry' || clean === 'books') return 'books';
   if (clean === 'leasing' || clean === 'leases') return 'leases';
+  if (clean === 'entry.receivables' || clean === 'entry.books.ar' || clean === 'ar') return 'receivables';
   if (ERP_MODULE_TYPES.includes(clean)) return clean;
   return null;
 }
@@ -114,8 +121,9 @@ export function openErpDatabase(erpDbPath) {
 
     CREATE TABLE IF NOT EXISTS user_module_grants (
       user_id INTEGER NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
       module_guid TEXT NOT NULL DEFAULT '',
+      domain_role TEXT NOT NULL DEFAULT '',
       operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
       is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -134,23 +142,30 @@ export function openErpDatabase(erpDbPath) {
     );
   `);
 
-  // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
+  // Ensure domain_role exists before the lossless module-type CHECK-constraint rebuild.
+  const existingGrantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
+  if (!existingGrantCols.has('domain_role')) {
+    db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
+  }
+
+  // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Entry.Receivables.
   const grantsTableSql =
     db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
-  if (grantsTableSql && !grantsTableSql.includes("'investments'")) {
+  if (grantsTableSql && !grantsTableSql.includes("'receivables'")) {
     db.exec(`
       BEGIN IMMEDIATE;
       CREATE TABLE user_module_grants_new (
         user_id INTEGER NOT NULL,
-        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
         module_guid TEXT NOT NULL DEFAULT '',
+        domain_role TEXT NOT NULL DEFAULT '',
         operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
         is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         PRIMARY KEY (user_id, module_type)
       );
-      INSERT INTO user_module_grants_new (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
-      SELECT user_id, module_type, module_guid, operational_role, is_module_admin, updated_at FROM user_module_grants;
+      INSERT INTO user_module_grants_new (user_id, module_type, module_guid, domain_role, operational_role, is_module_admin, updated_at)
+      SELECT user_id, module_type, module_guid, COALESCE(domain_role, ''), operational_role, is_module_admin, updated_at FROM user_module_grants;
       DROP TABLE user_module_grants;
       ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
       COMMIT;
@@ -1020,7 +1035,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const missingStarterAccounts = [];
     const suggestedModules = [];
     if (resolvedTarget.bookPurpose === 'BUSINESS_OPERATING') {
-      suggestedModules.push('payables', 'tax', 'assets', 'treasury');
+      suggestedModules.push('payables', 'receivables', 'tax', 'assets', 'treasury');
       if (targetBooksDb) {
         try {
           const existingCodes = new Set(
@@ -1098,7 +1113,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         if (!wanted.has(starter.code)) continue;
         try {
           const created = booksLedger.createAccount(
-            { code: starter.code, name: starter.name, type: starter.type, subtype: starter.subtype },
+            { code: starter.code, name: starter.name, type: starter.type, subtype: starter.subtype, isContra: Boolean(starter.isContra) },
             ledgerId,
             { actor: typeof actor === 'object' ? actor : null }
           );
