@@ -419,11 +419,21 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use((req, res, next) => {
     const user = req.user || req.catalogUser || null;
     const tenantSlug = req.system?.slug || (isMultiDb ? null : 'single');
+    const moduleByPrefix = [
+      ['/receivables', 'entry.books.ar'], ['/payables', 'entry.books.ap'],
+      ['/payroll', 'entry.pay'], ['/treasury', 'entry.treasury'],
+      ['/loans', 'entry.loans'], ['/stock', 'entry.stock'],
+      ['/projects', 'entry.projects'], ['/investments', 'entry.investments'],
+      ['/assets', 'entry.assets'], ['/leasing', 'entry.leasing'],
+      ['/leases', 'entry.leases'], ['/tax', 'entry.tax'],
+    ];
+    const moduleKey = moduleByPrefix.find(([prefix]) => req.path.startsWith(prefix))?.[1] || 'entry.books';
     const context = {
       tenantSlug,
       databaseId: req.ctx ? (req.system?.slug || 'tenant-db') : (isMultiDb ? null : 'single-db'),
       actorId: user?.id ?? user?.userId ?? null,
       duty: user?.activeDuty ?? user?.duty ?? null,
+      module: moduleKey,
     };
     requestTracing.setContext(context);
     requestTracing.record('request.security-context.resolved', {
@@ -555,17 +565,18 @@ export function createApp(dbOrCatalog, options = {}) {
         403
       );
     }
-    if (rawLedgerId === undefined || rawLedgerId === null || rawLedgerId === '') {
-      return accessible[0].id;
-    }
-    const requestedId = Number(rawLedgerId);
-    if (!Number.isInteger(requestedId) || requestedId <= 0) {
+    const selectedLedgerId = rawLedgerId === undefined || rawLedgerId === null || rawLedgerId === ''
+      ? accessible[0].id
+      : Number(rawLedgerId);
+    if (!Number.isInteger(Number(selectedLedgerId)) || Number(selectedLedgerId) <= 0) {
       throw new LedgerError('Invalid bookkeeping system ID.', 400);
     }
-    if (!accessible.some((l) => Number(l.id) === requestedId)) {
+    if (!accessible.some((l) => Number(l.id) === Number(selectedLedgerId))) {
       throw new LedgerError('You do not have access to this bookkeeping system.', 403);
     }
-    return requestedId;
+    requestTracing.setContext({ ledgerId: Number(selectedLedgerId) });
+    requestTracing.record('ledger.context.resolved', { ledgerId: Number(selectedLedgerId) });
+    return Number(selectedLedgerId);
   }
 
   function getLedgerId(req) {
