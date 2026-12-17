@@ -425,7 +425,7 @@ export function createReceivablesService(db) {
              c.legal_name AS customerName, r.receipt_date AS receiptDate,
              r.method, r.reference, r.total_cents AS totalCents,
              r.unapplied_cents AS unappliedCents, r.status,
-             r.gl_event_id AS glEventId, r.journal_entry_id AS journalEntryId,
+             r.posting_status AS postingStatus, r.gl_event_id AS glEventId, r.journal_entry_id AS journalEntryId,
              r.created_at AS createdAt
       FROM ar_receipts r LEFT JOIN ar_customers c ON c.id = r.customer_id
       WHERE ${clauses.join(' AND ')}
@@ -523,11 +523,11 @@ export function createReceivablesService(db) {
     const receipt = db.prepare(`
       SELECT id, customer_id AS customerId, receipt_date AS receiptDate,
              reference, total_cents AS totalCents, unapplied_cents AS unappliedCents,
-             status, gl_event_id AS glEventId
+             status, posting_status AS postingStatus, gl_event_id AS glEventId
       FROM ar_receipts WHERE ledger_id = ? AND id = ?
     `).get(Number(ledgerId || 1), Number(receiptId));
     if (!receipt) throw new ReceivablesError('Receipt not found.', 404, 'RECEIPT_NOT_FOUND');
-    if (!receipt.glEventId) {
+    if (receipt.postingStatus !== 'POSTED') {
       throw new ReceivablesError('Receipt must be accepted by Entry.Books before it can be applied.', 409, 'RECEIPT_NOT_POSTED');
     }
     if (!['UNAPPLIED', 'PARTIAL'].includes(receipt.status)) {
@@ -536,7 +536,7 @@ export function createReceivablesService(db) {
     const pendingReceipt = db.prepare(`
       SELECT COALESCE(SUM(applied_cents), 0) AS pendingCents
       FROM ar_receipt_applications
-      WHERE receipt_id = ? AND gl_event_id IS NULL AND reversed_at IS NULL
+      WHERE receipt_id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
     `).get(Number(receiptId));
     const availableCents = Number(receipt.unappliedCents) - Number(pendingReceipt.pendingCents || 0);
     if (availableCents <= 0) throw new ReceivablesError('Receipt has no unapplied balance available.', 409, 'NO_UNAPPLIED_CASH');
@@ -584,7 +584,7 @@ export function createReceivablesService(db) {
       const pendingInvoice = db.prepare(`
         SELECT COALESCE(SUM(applied_cents), 0) AS pendingCents
         FROM ar_receipt_applications
-        WHERE invoice_id = ? AND gl_event_id IS NULL AND reversed_at IS NULL
+        WHERE invoice_id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
       `).get(invoiceId);
       const remaining = Number(invoice.balanceCents) - Number(pendingInvoice.pendingCents || 0);
       if (amount > remaining) throw new ReceivablesError(`Application exceeds the remaining balance on invoice ${invoice.invoiceNumber}.`, 400, 'APPLICATION_EXCEEDS_INVOICE');
@@ -713,7 +713,7 @@ export function createReceivablesService(db) {
     if (resolution === 'CASH_APPLIED') {
       const application = db.prepare(`
         SELECT id FROM ar_receipt_applications
-        WHERE id = ? AND gl_event_id IS NOT NULL AND invoice_id = ?
+        WHERE id = ? AND posting_status = 'POSTED' AND invoice_id = ?
       `).get(Number(applicationId), Number(dispute.invoiceId));
       if (!application) throw new ReceivablesError('A posted cash application against the disputed invoice is required.', 409, 'CASH_APPLICATION_NOT_POSTED');
     }
@@ -912,13 +912,13 @@ export function createReceivablesService(db) {
       onPosted: (_evt, payload, body) => {
         if (_evt.event_type === 'AR_CASH_RECEIVED' && payload?.receiptId) {
           db.prepare(`
-            UPDATE ar_receipts SET gl_event_id = ?, journal_entry_id = ?
+            UPDATE ar_receipts SET posting_status = 'POSTED', gl_event_id = ?, journal_entry_id = ?
             WHERE id = ?
           `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), Number(payload.receiptId));
         } else if (_evt.event_type === 'AR_CASH_APPLIED' && payload?.applicationId) {
           const application = db.prepare(`
             SELECT receipt_id AS receiptId, invoice_id AS invoiceId, applied_cents AS appliedCents
-            FROM ar_receipt_applications WHERE id = ? AND gl_event_id IS NULL AND reversed_at IS NULL
+            FROM ar_receipt_applications WHERE id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
           `).get(Number(payload.applicationId));
           if (application) {
             db.prepare(`
@@ -935,7 +935,7 @@ export function createReceivablesService(db) {
             `).run(Number(application.appliedCents), Number(application.appliedCents), Number(application.receiptId));
             db.prepare(`
               UPDATE ar_receipt_applications
-              SET gl_event_id = ?, journal_entry_id = ?, posted_at = ?
+              SET posting_status = 'POSTED', gl_event_id = ?, journal_entry_id = ?, posted_at = ?
               WHERE id = ?
             `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.applicationId));
           }
