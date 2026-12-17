@@ -66,7 +66,7 @@ async function fixture(t) {
   const { server, baseUrl } = await startServer(app);
   t.after(async () => {
     await closeServer(server);
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
