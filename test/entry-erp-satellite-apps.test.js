@@ -212,7 +212,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     app.erpApps?.loanApp?.closeAll?.();
     app.erpApps?.stockApp?.closeAll?.();
     app.erpApps?.payrollApp?.closeAll?.();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -342,7 +342,7 @@ test('Entry.ERP Per-App User Entitlements: restricted app access, 403 enforcemen
     app.erpApps?.loanApp?.closeAll?.();
     app.erpApps?.stockApp?.closeAll?.();
     app.erpApps?.payrollApp?.closeAll?.();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -469,7 +469,7 @@ test('Catalog Admin Module Governance & Diagnostics: enable/disable per-system m
     app.erpApps?.loanApp?.closeAll?.();
     app.erpApps?.stockApp?.closeAll?.();
     app.erpApps?.payrollApp?.closeAll?.();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
