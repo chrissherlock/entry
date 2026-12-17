@@ -5,11 +5,13 @@ import { runMigrations } from '../shared/migrations.js';
 
 const DEFAULT_MAX_TRACES = 10_000;
 const DEFAULT_RETENTION_DAYS = 30;
+const DEFAULT_MAX_EVENTS_PER_TRACE = 250;
 
 export function createTraceStore({
   dbPath = ':memory:',
   maxTraces = DEFAULT_MAX_TRACES,
   retentionDays = DEFAULT_RETENTION_DAYS,
+  maxEventsPerTrace = DEFAULT_MAX_EVENTS_PER_TRACE,
   database = null,
 } = {}) {
   const ownsDatabase = !database;
@@ -79,6 +81,12 @@ export function createTraceStore({
     INSERT INTO trace_events (trace_id, sequence, occurred_at, event, level, event_json)
     VALUES (?, ?, ?, ?, ?, ?)
   `);
+  const trimEvents = db.prepare(`
+    DELETE FROM trace_events WHERE trace_id = ? AND id NOT IN (
+      SELECT id FROM trace_events WHERE trace_id = ? ORDER BY id DESC LIMIT ?
+    )
+  `);
+  const updateEventCount = db.prepare('UPDATE traces SET event_count = (SELECT COUNT(*) FROM trace_events WHERE trace_id = ?) WHERE trace_id = ?');
 
   let writesSincePrune = 0;
   let closed = false;
@@ -86,25 +94,37 @@ export function createTraceStore({
   function recordEvent(event) {
     if (closed || !event?.traceId || !event?.event) return false;
     const context = event.context || {};
-    const completedAt = event.event === 'http.request.completed' ? event.timestamp : null;
-    insertTrace.run(
-      String(event.traceId),
-      event.requestId == null ? null : String(event.requestId),
-      String(event.timestamp || new Date().toISOString()),
-      completedAt,
-      context.tenantSlug == null ? null : String(context.tenantSlug),
-      context.databaseId == null ? null : String(context.databaseId),
-      context.ledgerId == null ? null : String(context.ledgerId),
-      context.module == null ? null : String(context.module),
-    );
-    insertEvent.run(
-      String(event.traceId),
-      Number(event.sequence) || 0,
-      String(event.timestamp || new Date().toISOString()),
-      String(event.event).slice(0, 120),
-      String(event.level || 'info').slice(0, 16),
-      JSON.stringify(event),
-    );
+    const timestamp = String(event.timestamp || new Date().toISOString());
+    const completedAt = event.event === 'http.request.completed' ? timestamp : null;
+    const traceId = String(event.traceId);
+    const eventLimit = Math.max(1, Number(maxEventsPerTrace) || DEFAULT_MAX_EVENTS_PER_TRACE);
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      insertTrace.run(
+        traceId,
+        event.requestId == null ? null : String(event.requestId),
+        timestamp,
+        completedAt,
+        context.tenantSlug == null ? null : String(context.tenantSlug),
+        context.databaseId == null ? null : String(context.databaseId),
+        context.ledgerId == null ? null : String(context.ledgerId),
+        context.module == null ? null : String(context.module),
+      );
+      insertEvent.run(
+        traceId,
+        Number(event.sequence) || 0,
+        timestamp,
+        String(event.event).slice(0, 120),
+        String(event.level || 'info').slice(0, 16),
+        JSON.stringify(event),
+      );
+      trimEvents.run(traceId, traceId, eventLimit);
+      updateEventCount.run(traceId, traceId);
+      db.exec('COMMIT;');
+    } catch (error) {
+      try { db.exec('ROLLBACK;'); } catch { /* preserve original storage error */ }
+      throw error;
+    }
     writesSincePrune += 1;
     if (writesSincePrune >= 100) {
       prune();
@@ -185,6 +205,8 @@ export function createTraceStore({
       events,
     };
   }
+
+  prune();
 
   function close() {
     if (closed) return;
