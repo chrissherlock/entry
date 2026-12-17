@@ -829,6 +829,34 @@ export function createReceivablesService(db) {
     });
   }
 
+  function listPendingApprovals(ledgerId = 1) {
+    const ledger = Number(ledgerId || 1);
+    const creditMemos = db.prepare(`
+      SELECT i.id, i.invoice_number AS invoiceNumber, i.related_invoice_id AS originalInvoiceId,
+        original.invoice_number AS originalInvoiceNumber, c.legal_name AS customerName,
+        i.total_cents AS totalCents, i.description, i.prepared_by AS preparedBy,
+        i.created_at AS preparedAt
+      FROM ar_invoices i
+      JOIN ar_invoices original ON original.id = i.related_invoice_id AND original.ledger_id = i.ledger_id
+      JOIN ar_customers c ON c.id = i.customer_id
+      WHERE i.ledger_id = ? AND i.invoice_type = 'CREDIT_MEMO'
+        AND i.approval_status = 'PENDING_APPROVAL'
+      ORDER BY i.created_at, i.id
+    `).all(ledger);
+    const writeOffs = db.prepare(`
+      SELECT w.id, w.invoice_id AS invoiceId, i.invoice_number AS invoiceNumber,
+        c.legal_name AS customerName, w.amount_cents AS amountCents, w.reason,
+        w.prepared_by AS preparedBy, w.created_at AS preparedAt
+      FROM ar_write_offs w
+      JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id
+      JOIN ar_customers c ON c.id = i.customer_id
+      WHERE w.ledger_id = ? AND w.approval_status = 'PENDING_APPROVAL'
+        AND w.status = 'PENDING_POSTING'
+      ORDER BY w.created_at, w.id
+    `).all(ledger);
+    return { creditMemos, writeOffs };
+  }
+
   function approveCreditMemo(ledgerId, memoId, approverId) {
     const ledger = Number(ledgerId || 1);
     const approver = String(approverId || '').trim();
@@ -1122,6 +1150,7 @@ export function createReceivablesService(db) {
     setCreditHold,
     createInvoice,
     createCreditMemo,
+    listPendingApprovals,
     approveCreditMemo,
     rejectCreditMemo,
     listInvoices,
