@@ -170,7 +170,7 @@ export function migrateLegacyReceivables({
     for (const payment of payments) {
       const customerId = customerMap.get(Number(payment.customer_id));
       if (!customerId) throw new Error(`Legacy receipt ${payment.id} references a customer that was not migrated.`);
-      const allocations = sourceDb.prepare('SELECT invoice_id, amount_cents FROM invoice_payment_allocations WHERE payment_id = ? ORDER BY id').all(Number(payment.id));
+      const allocations = sourceDb.prepare('SELECT id, invoice_id, amount_cents FROM invoice_payment_allocations WHERE payment_id = ? ORDER BY id').all(Number(payment.id));
       const validAllocations = allocations.filter((row) => invoiceMap.has(Number(row.invoice_id)));
       const allocated = validAllocations.reduce((sum, row) => sum + Number(row.amount_cents), 0);
       for (const skipped of allocations.filter((row) => !invoiceMap.has(Number(row.invoice_id)))) {
