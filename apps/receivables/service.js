@@ -356,7 +356,7 @@ export function createReceivablesService(db) {
     const tax = nonNegativeCents(taxCents, 'taxCents');
     const subtotal = subtotalCents === null ? Number(original.balanceCents) - tax : nonNegativeCents(subtotalCents, 'subtotalCents');
     const total = subtotal + tax;
-    const pendingCredits = db.prepare(\`SELECT COALESCE(SUM(total_cents), 0) AS pendingCents FROM ar_invoices WHERE related_invoice_id = ? AND posting_status = 'PENDING' AND invoice_type = 'CREDIT_MEMO'\`).get(Number(original.id));
+    const pendingCredits = db.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS pendingCents FROM ar_invoices WHERE related_invoice_id = ? AND posting_status = 'PENDING' AND invoice_type = 'CREDIT_MEMO'`).get(Number(original.id));
     const availableToCredit = Number(original.balanceCents) - Number(pendingCredits.pendingCents || 0);
     if (!Number.isSafeInteger(total) || total <= 0 || total > availableToCredit) {
       throw new ReceivablesError('Credit memo total must be positive and cannot exceed the invoice balance.', 400, 'CREDIT_MEMO_EXCEEDS_BALANCE');
@@ -814,7 +814,7 @@ export function createReceivablesService(db) {
     }
     const amount = nonNegativeCents(amountCents, 'amountCents');
     const cleanReason = String(reason || '').trim().slice(0, 500);
-    const pendingWriteOffs = db.prepare(\`SELECT COALESCE(SUM(amount_cents), 0) AS pendingCents FROM ar_write_offs WHERE invoice_id = ? AND status = 'PENDING_POSTING'\`).get(Number(invoiceId));
+    const pendingWriteOffs = db.prepare(`SELECT COALESCE(SUM(amount_cents), 0) AS pendingCents FROM ar_write_offs WHERE invoice_id = ? AND status = 'PENDING_POSTING'`).get(Number(invoiceId));
     const availableToWriteOff = Number(invoice.balanceCents) - Number(pendingWriteOffs.pendingCents || 0);
     if (amount <= 0 || amount > availableToWriteOff || !cleanReason) {
       throw new ReceivablesError('Write-off amount must be positive, within the invoice balance, and include a reason.', 400, 'INVALID_WRITE_OFF');
