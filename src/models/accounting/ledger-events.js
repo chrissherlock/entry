@@ -780,7 +780,18 @@ export function createLedgerEventsService(db, ledger) {
           'AR_CONTROL_ACCOUNT_REQUIRED',
           {
             postingRuleId: matchedRule.id,
+            ledgerId: resolvedLedger.id,
             accountId: configuredArAccountId,
+            accountFound: Boolean(arControlAccount),
+            actualAccount: arControlAccount
+              ? {
+                  ledgerId: arControlAccount.ledgerId,
+                  isActive: arControlAccount.isActive,
+                  isControlAccount: arControlAccount.isControlAccount,
+                  type: arControlAccount.type,
+                  ownerModuleKey: arControlAccount.ownerModuleKey,
+                }
+              : null,
             expectedOwnerModuleKey: 'entry.books.ar',
             nonRetryable: true,
           }
