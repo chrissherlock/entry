@@ -123,10 +123,10 @@ export function migrateLegacyReceivables({
       if (!customerId) throw new Error(`Legacy invoice ${invoice.id} references a customer that was not migrated.`);
       const number = legacyInvoiceNumber(invoice.invoice_number, invoice.id, usedNumbers);
       const total = Number(invoice.total_cents);
+      const oldStatus = String(invoice.status || 'open').toLowerCase();
       const balance = ['void', 'cancelled', 'draft', 'rejected'].includes(oldStatus)
         ? 0
         : Math.max(0, total - Number(invoice.paid_cents || 0) - Number(invoice.credited_cents || 0));
-      const oldStatus = String(invoice.status || 'open').toLowerCase();
       const status = ['void', 'cancelled'].includes(oldStatus) ? 'VOID'
         : oldStatus === 'draft' ? 'DRAFT' : oldStatus === 'rejected' ? 'REJECTED'
         : balance === 0 ? 'PAID'
