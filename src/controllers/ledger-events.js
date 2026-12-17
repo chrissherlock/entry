@@ -24,7 +24,13 @@ export function createLedgerEventsRouter({
 
   router.get('/ledger-events', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const db = resolveDb(req);
-    const svc = createLedgerEventsService(db, ledger);
+    // Bind the service to the same tenant context as its database. The global
+    // ledger proxy is useful for routers wired once at startup, but this
+    // request-scoped controller already has the resolved context on req.ctx.
+    // Using req.ctx.ledger prevents a context mismatch between the event DB
+    // and account lookups performed by the posting service.
+    const requestLedger = req.ctx?.ledger || ledger;
+    const svc = createLedgerEventsService(db, requestLedger);
     const opts = {
       ledgerId: getLedgerId(req),
       sourceSystem: req.query.sourceSystem || '',
@@ -41,7 +47,13 @@ export function createLedgerEventsRouter({
 
   router.post('/ledger-events', requireAuth, requirePermission('journal.create'), (req, res) => {
     const db = resolveDb(req);
-    const svc = createLedgerEventsService(db, ledger);
+    // Bind the service to the same tenant context as its database. The global
+    // ledger proxy is useful for routers wired once at startup, but this
+    // request-scoped controller already has the resolved context on req.ctx.
+    // Using req.ctx.ledger prevents a context mismatch between the event DB
+    // and account lookups performed by the posting service.
+    const requestLedger = req.ctx?.ledger || ledger;
+    const svc = createLedgerEventsService(db, requestLedger);
     const body = req.body ?? {};
     const eventVersion = body.eventVersion !== undefined ? Number(body.eventVersion) : 1;
     if (!SUPPORTED_LEDGER_EVENT_VERSIONS.includes(eventVersion)) {
