@@ -122,6 +122,7 @@ export function createTraceStore({
 
   function settleFlushWaiters() {
     if (queue.length || inFlightCount) return;
+    if (!closing) worker?.unref?.();
     for (const resolve of flushWaiters.splice(0)) resolve();
   }
 
@@ -193,6 +194,9 @@ export function createTraceStore({
         resolve();
       }
     });
+    // Do not keep otherwise-idle processes alive solely for optional diagnostics.
+    // flush() and close() take a temporary reference while callers await durability.
+    worker.unref();
     worker.on('exit', () => {
       if (!closing && !workerFailed) {
         workerFailed = true;
@@ -337,6 +341,7 @@ export function createTraceStore({
 
   function flush() {
     if (!asynchronousWriter || (!queue.length && !inFlight)) return Promise.resolve();
+    worker.ref();
     return new Promise((resolve) => {
       flushWaiters.push(resolve);
       dispatchNext();
@@ -355,6 +360,7 @@ export function createTraceStore({
       return closePromise;
     }
     closing = true;
+    worker.ref();
     closePromise = (async () => {
       await flush();
       if (!workerFailed) {
