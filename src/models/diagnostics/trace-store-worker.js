@@ -2,7 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 
 const db = new DatabaseSync(workerData.dbPath);
-db.exec('PRAGMA busy_timeout = 250;');
+db.exec('PRAGMA busy_timeout = 100;');
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA journal_mode = WAL;');
 
@@ -47,49 +47,51 @@ function prune() {
 
 let writesSincePrune = 0;
 parentPort.on('message', (message) => {
-  if (message.type === 'event') {
-    const event = message.event;
-    const context = event.context || {};
-    const timestamp = String(event.timestamp || new Date().toISOString());
-    const completedAt = event.event === 'http.request.completed' ? timestamp : null;
-    const traceId = String(event.traceId);
-    const eventLimit = Math.max(1, Number(workerData.maxEventsPerTrace) || 250);
+  if (message.type === 'batch') {
+    const events = Array.isArray(message.events) ? message.events : [];
     try {
       db.exec('BEGIN IMMEDIATE;');
       try {
-        insertTrace.run(
-          traceId,
-          event.requestId == null ? null : String(event.requestId),
-          timestamp,
-          completedAt,
-          context.tenantSlug == null ? null : String(context.tenantSlug),
-          context.databaseId == null ? null : String(context.databaseId),
-          context.ledgerId == null ? null : String(context.ledgerId),
-          context.module == null ? null : String(context.module),
-        );
-        insertEvent.run(
-          traceId,
-          Number(event.sequence) || 0,
-          timestamp,
-          String(event.event).slice(0, 120),
-          String(event.level || 'info').slice(0, 16),
-          JSON.stringify(event),
-        );
-        trimEvents.run(traceId, traceId, eventLimit);
-        updateEventCount.run(traceId, traceId);
+        for (const event of events) {
+          const context = event.context || {};
+          const timestamp = String(event.timestamp || new Date().toISOString());
+          const completedAt = event.event === 'http.request.completed' ? timestamp : null;
+          const traceId = String(event.traceId);
+          const eventLimit = Math.max(1, Number(workerData.maxEventsPerTrace) || 250);
+          insertTrace.run(
+            traceId,
+            event.requestId == null ? null : String(event.requestId),
+            timestamp,
+            completedAt,
+            context.tenantSlug == null ? null : String(context.tenantSlug),
+            context.databaseId == null ? null : String(context.databaseId),
+            context.ledgerId == null ? null : String(context.ledgerId),
+            context.module == null ? null : String(context.module),
+          );
+          insertEvent.run(
+            traceId,
+            Number(event.sequence) || 0,
+            timestamp,
+            String(event.event).slice(0, 120),
+            String(event.level || 'info').slice(0, 16),
+            JSON.stringify(event),
+          );
+          trimEvents.run(traceId, traceId, eventLimit);
+          updateEventCount.run(traceId, traceId);
+        }
         db.exec('COMMIT;');
       } catch (error) {
         try { db.exec('ROLLBACK;'); } catch { /* preserve original error */ }
         throw error;
       }
-      writesSincePrune += 1;
+      writesSincePrune += events.length;
       if (writesSincePrune >= 100) {
-        prune();
+        try { prune(); } catch { /* retention cleanup must not discard committed trace writes */ }
         writesSincePrune = 0;
       }
-      parentPort.postMessage({ type: 'written', id: message.id });
+      parentPort.postMessage({ type: 'written', id: message.id, count: events.length });
     } catch (error) {
-      parentPort.postMessage({ type: 'write-error', id: message.id, message: error.message });
+      parentPort.postMessage({ type: 'write-error', id: message.id, count: events.length, message: error.message });
     }
     return;
   }
