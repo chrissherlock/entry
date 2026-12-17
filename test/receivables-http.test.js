@@ -50,6 +50,8 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       body: JSON.stringify({
         customerId: customer.id,
+        // A caller must not be able to override the ledger resolved by authorization.
+        ledgerId: 1,
         invoiceNumber: 'API-INV-1',
         issueDate: '2026-12-01',
         lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345 }],
@@ -58,6 +60,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal(invoiceResponse.status, 202);
     const invoice = (await invoiceResponse.json()).invoice;
     assert.equal(invoice.totalCents, 12345);
+    assert.equal(invoice.ledgerId, 7);
     assert.equal(invoice.postingStatus, 'PENDING');
 
     const outboxResponse = await fetch(`${base}/api/v1/outbox`);
