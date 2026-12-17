@@ -12,7 +12,7 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db and satellite module DBs', () => {
+test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db and satellite module DBs', async () => {
   const dataDir = makeTempDir('entry-backup-multidb-');
   const catalog = createCatalog(dataDir, { skipAutoSeed: true });
   try {
@@ -66,12 +66,12 @@ test('Issue #81: backupSystemDatabase and restoreSystemFromZip preserve erp.db a
     restoredStockDb.close();
     assert.equal(stockMarker?.label, 'satellite-ok');
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
-test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modules, and satellite DBs', () => {
+test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modules, and satellite DBs', async () => {
   const dataDir = makeTempDir('entry-delete-cleanup-');
   const catalog = createCatalog(dataDir, { skipAutoSeed: true });
   try {
@@ -123,7 +123,7 @@ test('Issue #96: deleteSystem and resetTutorialSystems clean up erp.db, erp_modu
     assert.equal(fs.existsSync(tutErpDir), false, 'tutorial erpDir must be deleted');
     assert.equal(fs.existsSync(tutLoanDb), false, 'tutorial satellite DB must be deleted');
   } finally {
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -136,9 +136,9 @@ test('Issue #97: createGracefulShutdown invokes app.closeAll() and catalog.close
 
   let appClosed = false;
   const origCloseAll = app.closeAll;
-  app.closeAll = () => {
+  app.closeAll = async () => {
     appClosed = true;
-    origCloseAll();
+    await origCloseAll();
   };
 
   let exitCode = null;
