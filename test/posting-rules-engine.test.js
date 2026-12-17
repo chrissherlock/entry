@@ -260,7 +260,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
 
     // Receivables may only post against its own configured AR control account.
     const arAccountsRes = await reqJson(srv.baseUrl, 'GET', '/api/v1/accounts', {
-      headers: adminHeaders,
+      headers: ownerHeaders,
     });
     assert.equal(arAccountsRes.status, 200);
     const arControlCandidate = arAccountsRes.data.accounts.find((account) => account.code === '1200');
