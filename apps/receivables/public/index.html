@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entry.Receivables</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #172033; background: #f4f6fa; }
+    body { margin: 0; }
+    header { background: #15233b; color: white; padding: 1.2rem clamp(1rem, 4vw, 3rem); }
+    header h1 { margin: 0; font-size: 1.35rem; }
+    header p { margin: .35rem 0 0; color: #c7d2e3; }
+    main { max-width: 1180px; margin: 1.5rem auto; padding: 0 1rem 3rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+    section { background: white; border: 1px solid #dce2eb; border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+    h2 { font-size: 1.05rem; margin: 0 0 .9rem; }
+    label { display: block; font-size: .85rem; font-weight: 650; margin: .65rem 0 .25rem; }
+    input, select { width: 100%; box-sizing: border-box; padding: .65rem; border: 1px solid #b8c3d3; border-radius: 7px; font: inherit; }
+    button { border: 0; border-radius: 7px; background: #2457a6; color: white; padding: .65rem .9rem; font: inherit; font-weight: 650; cursor: pointer; margin-top: .8rem; }
+    button.secondary { background: #e8edf5; color: #20314b; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .muted { color: #64748b; font-size: .9rem; }
+    .status { min-height: 1.4rem; color: #14532d; }
+    .error { color: #9f1239; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: .65rem; }
+    .metric { background: #f7f9fc; border: 1px solid #e2e8f0; padding: .8rem; border-radius: 8px; }
+    .metric strong { display: block; font-size: 1.2rem; margin-top: .25rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .65rem .5rem; border-bottom: 1px solid #e8edf3; font-size: .9rem; }
+    th { color: #526178; font-weight: 650; }
+    .table-wrap { overflow-x: auto; }
+    @media (max-width: 560px) { th, td { white-space: nowrap; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Entry.Receivables</h1>
+    <p>Customer credit, invoicing and receivables control — Entry.Books remains the accounting authority.</p>
+  </header>
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite">Loading receivables data…</p>
+    <section>
+      <h2>Receivables ageing</h2>
+      <div id="aging" class="metrics"><p class="muted">Loading…</p></div>
+    </section>
+    <div class="grid">
+      <section>
+        <h2>Create customer</h2>
+        <form id="customer-form">
+          <label for="customer-code">Customer code</label><input id="customer-code" autocomplete="off" placeholder="CUS-001">
+          <label for="customer-name">Legal name</label><input id="customer-name" required maxlength="180">
+          <label for="customer-terms">Payment terms (days)</label><input id="customer-terms" type="number" min="0" max="3650" value="30" required>
+          <label for="customer-limit">Credit limit (AUD)</label><input id="customer-limit" type="number" min="0" step="0.01" value="0">
+          <button type="submit">Create customer</button>
+        </form>
+      </section>
+      <section>
+        <h2>Create invoice draft</h2>
+        <form id="invoice-form">
+          <label for="invoice-customer">Customer</label><select id="invoice-customer" required><option value="">Select customer</option></select>
+          <label for="invoice-number">Invoice number</label><input id="invoice-number" required maxlength="80">
+          <label for="invoice-date">Issue date</label><input id="invoice-date" type="date" required>
+          <label for="invoice-po">Purchase order</label><input id="invoice-po" maxlength="80">
+          <label for="invoice-receivable-type">Receivable classification</label><select id="invoice-receivable-type"><option value="TRADE">Trade receivable</option><option value="OTHER">Other receivable</option></select>
+          <label for="invoice-description">Line description</label><input id="invoice-description" required maxlength="240">
+          <label for="invoice-quantity">Quantity</label><input id="invoice-quantity" type="number" min="0.001" step="0.001" value="1" required>
+          <label for="invoice-price">Unit price (AUD)</label><input id="invoice-price" type="number" min="0.01" step="0.01" required>
+          <label for="invoice-tax">Tax (AUD)</label><input id="invoice-tax" type="number" min="0" step="0.01" value="0">
+          <button type="submit">Save draft</button>
+        </form>
+      </section>
+    </div>
+    <section>
+      <h2>Customers</h2>
+      <div class="table-wrap"><table><thead><tr><th>Code</th><th>Customer</th><th>Terms</th><th>Credit limit</th><th>Credit status</th></tr></thead><tbody id="customers"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+    </section>
+    <section>
+      <h2>Invoices</h2>
+      <div class="table-wrap"><table><thead><tr><th>Number</th><th>Customer</th><th>Due</th><th>Total</th><th>Balance</th><th>Status</th><th>Action</th></tr></thead><tbody id="invoices"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+    </section>
+
+    <section id="cash-application">
+      <h2>Cash application</h2>
+      <p class="muted">Receipts without explicit remittance remain unapplied. Books posting is dispatched through the shared outbox.</p>
+      <form id="receipt-form" class="grid">
+        <div><label for="receipt-customer">Payer</label><select id="receipt-customer" required><option value="">Select customer</option></select></div>
+        <div><label for="receipt-number">Receipt reference</label><input id="receipt-number" required></div>
+        <div><label for="receipt-date">Receipt date</label><input id="receipt-date" type="date" required></div>
+        <div><label for="receipt-method">Method</label><select id="receipt-method"><option value="EFT">EFT / Bank transfer</option><option value="CHECK">Cheque</option><option value="CARD">Card</option><option value="WIRE">Wire</option><option value="CASH">Cash</option><option value="DIRECT_DEBIT">Direct debit</option></select></div>
+        <div><label for="receipt-total">Total received (AUD)</label><input id="receipt-total" type="number" min="0.01" step="0.01" required></div>
+        <div><label for="receipt-invoice">Remittance invoice number (optional)</label><input id="receipt-invoice"></div>
+        <div><label for="receipt-applied">Amount applied (AUD)</label><input id="receipt-applied" type="number" min="0" step="0.01"></div>\n        <div><label for="receipt-installment">Payment plan installment (optional)</label><select id="receipt-installment"><option value="">No payment plan</option></select></div>
+        <div><label for="receipt-reason">Short-pay reason</label><select id="receipt-reason"><option value="">None</option><option value="PRICE_VAR">Price variance</option><option value="QTY_SHORT">Quantity short</option><option value="DAMAGED">Damaged goods</option><option value="UNEARNED_DISC">Unearned discount</option><option value="PROMO_ALLOW">Promotion allowance</option><option value="TAX_VAR">Tax variance</option><option value="MISSING_POD">Missing proof of delivery</option><option value="OTHER">Other</option></select></div>
+        <button type="submit">Record receipt</button>
+      </form>
+      <button type="button" id="dispatch-cash">Dispatch Books outbox</button>
+      <h3>Unapplied cash</h3>
+      <div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Customer</th><th>Date</th><th>Received</th><th>Unapplied</th><th>Status</th></tr></thead><tbody id="unapplied"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+    </section>
+    <section id="collections">
+      <h2>Collections work queue</h2>
+      <button type="button" id="run-dunning">Generate dunning queue</button>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Invoice</th><th>Due</th><th>Days overdue</th><th>Balance</th><th>Priority</th></tr></thead><tbody id="collections-queue"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+      <h3>Record collection activity</h3>
+      <form id="activity-form" class="grid">
+        <div><label for="activity-customer">Customer</label><select id="activity-customer" required><option value="">Select customer</option></select></div>
+        <div><label for="activity-invoice">Invoice (optional)</label><select id="activity-invoice"><option value="">Customer-level activity</option></select></div>
+        <div><label for="activity-type">Activity</label><select id="activity-type"><option value="CALL">Call</option><option value="EMAIL">Email</option><option value="VISIT">Visit</option><option value="PROMISE">Payment promise</option><option value="NOTE">Note</option><option value="BANKRUPTCY">Bankruptcy notice</option></select></div>
+        <div><label for="activity-promise">Promise amount (AUD)</label><input id="activity-promise" type="number" min="0" step="0.01" value="0"></div>
+        <div><label for="activity-promise-date">Promise date</label><input id="activity-promise-date" type="date"></div>
+        <div><label for="activity-next-date">Next action date</label><input id="activity-next-date" type="date"></div>
+        <div><label for="activity-notes">Notes</label><input id="activity-notes" required></div>
+        <button type="submit">Save activity</button>
+      </form>
+      <h3>Dunning queue</h3>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Invoice</th><th>Channel</th><th>Template</th><th>Status</th></tr></thead><tbody id="dunning-queue"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+      <h3>Payment plans</h3>
+      <form id="payment-plan-form" class="grid">
+        <div><label for="plan-customer">Customer</label><select id="plan-customer" required><option value="">Select customer</option></select></div>
+        <div><label for="plan-total">Total plan amount (AUD)</label><input id="plan-total" type="number" min="0.01" step="0.01" required></div>
+        <div><label for="plan-date-1">First installment date</label><input id="plan-date-1" type="date" required></div>
+        <div><label for="plan-amount-1">First installment (AUD)</label><input id="plan-amount-1" type="number" min="0.01" step="0.01" required></div>
+        <div><label for="plan-date-2">Second installment date</label><input id="plan-date-2" type="date" required></div>
+        <div><label for="plan-amount-2">Second installment (AUD)</label><input id="plan-amount-2" type="number" min="0.01" step="0.01" required></div>
+        <button type="submit">Propose payment plan</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Total</th><th>Installments</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead><tbody id="payment-plans"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+      <h3>Missed installments</h3>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Due</th><th>Amount</th><th>Paid</th><th>Status</th></tr></thead><tbody id="missed-plans"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+    </section>
+    <section id="disputes">
+      <h2>Disputes and deductions</h2>
+      <form id="dispute-form" class="grid">
+        <div><label for="dispute-customer">Customer</label><select id="dispute-customer" required><option value="">Select customer</option></select></div>
+        <div><label for="dispute-invoice">Invoice</label><select id="dispute-invoice" required><option value="">Select invoice</option></select></div>
+        <div><label for="dispute-reason">Reason code</label><select id="dispute-reason"><option value="PRICE_VAR">Price variance</option><option value="QTY_SHORT">Quantity short</option><option value="DAMAGED">Damaged goods</option><option value="UNEARNED_DISC">Unearned discount</option><option value="PROMO_ALLOW">Promotion allowance</option><option value="TAX_VAR">Tax variance</option><option value="MISSING_POD">Missing proof of delivery</option><option value="OTHER">Other</option></select></div>
+        <div><label for="dispute-amount">Amount (AUD)</label><input id="dispute-amount" type="number" min="0.01" step="0.01" required></div>
+        <button type="submit">Open dispute</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Invoice</th><th>Reason</th><th>Amount</th><th>SLA due</th><th>Status</th><th>Action</th></tr></thead><tbody id="disputes"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+    </section>
+    <section id="credit-control">
+      <h2>Credit control and portfolio</h2>
+      <button type="button" id="resegment">Recalculate A/B/C/D segments</button>
+      <div id="portfolio" class="metrics"></div>
+      <h3>Credit review due</h3>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Risk</th><th>Credit limit</th><th>Review due</th><th>Status</th></tr></thead><tbody id="credit-review"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+      <h3>Security instruments expiring</h3>
+      <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Type</th><th>Reference</th><th>Amount</th><th>Expiry</th></tr></thead><tbody id="security-expiry"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+      <h3>Record credit security</h3>
+      <form id="security-form" class="grid">
+        <div><label for="security-customer">Customer</label><select id="security-customer" required><option value="">Select customer</option></select></div>
+        <div><label for="security-type">Instrument type</label><select id="security-type"><option value="DEPOSIT">Deposit</option><option value="GUARANTEE">Guarantee</option><option value="LETTER_OF_CREDIT">Letter of credit</option><option value="SECURITY_INTEREST">Security interest</option><option value="CREDIT_INSURANCE">Credit insurance</option></select></div>
+        <div><label for="security-reference">Reference</label><input id="security-reference" required></div>
+        <div><label for="security-provider">Provider</label><input id="security-provider"></div>
+        <div><label for="security-amount">Amount (AUD)</label><input id="security-amount" type="number" min="0" step="0.01"></div>
+        <div><label for="security-expiry">Expiry date</label><input id="security-expiry" type="date"></div>
+        <button type="submit">Save security instrument</button>
+      </form>
+    </section>
+    <section id="reports">
+      <h2>Portfolio performance</h2>
+      <form id="metrics-form" class="grid">
+        <div><label for="metrics-start">Start date</label><input id="metrics-start" type="date" required></div>
+        <div><label for="metrics-end">End date</label><input id="metrics-end" type="date" required></div>
+        <button type="submit">Calculate metrics</button>
+      </form>
+      <div id="metrics" class="metrics"></div>
+      <h3>Account maintenance clutter</h3>
+      <div id="clutter" class="metrics"></div>
+      <h3>Bad-debt reserve</h3>
+      <form id="reserve-form" class="grid">
+        <div><label for="reserve-period">Period</label><input id="reserve-period" type="month" required></div>
+        <div><label for="reserve-high-rate">High-risk loss rate (%)</label><input id="reserve-high-rate" type="number" min="0" max="100" step="0.01" value="25"></div>
+        <button type="submit">Calculate reserve</button>
+      </form>
+      <pre id="reserve-result" class="muted" aria-live="polite"></pre><div id="reserve-actions" class="actions"></div>
+      <h3>Bad-debt write-off requests</h3>
+      <form id="writeoff-form" class="grid">
+        <div><label for="writeoff-invoice">Invoice</label><select id="writeoff-invoice" required><option value="">Select invoice</option></select></div>
+        <div><label for="writeoff-amount">Amount (AUD)</label><input id="writeoff-amount" type="number" min="0.01" step="0.01" required></div>
+        <div><label for="writeoff-reason">Reason</label><input id="writeoff-reason" required minlength="10"></div>
+        <button type="submit">Request write-off</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Amount</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead><tbody id="writeoffs"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+    </section>
+  </main>
+  <script src="/receivables-app.js" defer></script>
+</body>
+</html>
