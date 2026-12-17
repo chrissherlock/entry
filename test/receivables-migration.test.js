@@ -71,7 +71,9 @@ test('legacy AR migration is dry-run safe, idempotent and preserves Books journa
     const receipt = targetDb.prepare('SELECT * FROM ar_receipts').get();
     const allocation = targetDb.prepare('SELECT * FROM ar_receipt_applications').get();
     assert.equal(invoice.journal_entry_id, 55);
+    assert.equal(invoice.created_by, 'legacy.user');
     assert.equal(invoice.legacy_source_id, 11);
+    assert.equal(invoice.legacy_ar_account_id, 1200);
     assert.equal(invoice.legacy_ar_account_id, 1200);
     assert.equal(invoice.balance_cents, 7000);
     assert.equal(invoice.posting_status, 'POSTED');
