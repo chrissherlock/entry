@@ -238,7 +238,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       body: {
         eventType: 'loan.interest_accrued',
         sourceSystem: 'entry.loan',
-        effectiveDate: '2026-12-08',
+        ledgerId: arControlCandidate.ledgerId,
+      effectiveDate: '2026-12-08',
         externalRef: 'HL-001',
         payload: { amountCents: 145000 }, // $1,450.00
       },
@@ -269,10 +270,11 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.ok(arRevenueAcc, 'Starter chart must include Operating Revenue (4000)');
     const arControlRes = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/accounts/${arControlCandidate.id}`, {
       headers: adminHeaders,
-      body: { isControlAccount: true, ownerModuleKey: 'entry.books.ar' },
+      body: { ledgerId: arControlCandidate.ledgerId, isControlAccount: true, ownerModuleKey: 'entry.books.ar' }, 
     });
     assert.equal(arControlRes.status, 200);
     const arControlAcc = arControlRes.data.account;
+    assert.equal(arControlAcc.ledgerId, arControlCandidate.ledgerId, 'AR account update must target the same ledger as the account lookup');
     assert.equal(arControlAcc.isActive, true, `AR account must be active: ${JSON.stringify(arControlAcc)}`);
     assert.equal(arControlAcc.isControlAccount, true, `AR account must be a control account: ${JSON.stringify(arControlAcc)}`);
     assert.equal(arControlAcc.type, 'asset', `AR account must be an asset: ${JSON.stringify(arControlAcc)}`);
@@ -281,6 +283,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     const badArRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
       body: {
+        ledgerId: arControlCandidate.ledgerId,
         moduleKey: 'entry.books.ar',
         eventType: 'AR_INVOICE_POSTED',
         debitAccountId: cashAcc.id,
@@ -313,7 +316,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
 
     const repairedArRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${arRule.id}`, {
       headers: adminHeaders,
-      body: { debitAccountId: arControlAcc.id },
+      body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: arControlAcc.id }, 
     });
     assert.equal(repairedArRule.status, 200);
     const postedArEvent = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
