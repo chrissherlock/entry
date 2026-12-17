@@ -157,7 +157,7 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
     operationalOwner: 'entry.books.ar',
     accountingOwner: 'entry.books',
     controlAccountRelation: 'Accounts Receivable (1200) control account reconciled to open customer invoices',
-    commandsAndEvents: Object.freeze(['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_CASH_APPLIED', 'AR_BAD_DEBT_PROVISION', 'AR_WRITE_OFF']),
+    commandsAndEvents: Object.freeze(['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_CASH_RECEIVED', 'AR_CASH_APPLIED', 'AR_BAD_DEBT_PROVISION', 'AR_WRITE_OFF']),
     reconciliation: Object.freeze({
       owner: 'entry.books',
       cadence: 'monthly_close',
