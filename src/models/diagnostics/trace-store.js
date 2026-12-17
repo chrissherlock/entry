@@ -18,6 +18,7 @@ export function createTraceStore({
   }
   const db = database || new DatabaseSync(dbPath);
   db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA foreign_keys = ON;');
   if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
 
   runMigrations(db, {
@@ -55,7 +56,6 @@ export function createTraceStore({
             event_json TEXT NOT NULL
           );
           CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
-          PRAGMA foreign_keys = ON;
         `);
       },
     }],
