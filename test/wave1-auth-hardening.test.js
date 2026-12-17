@@ -183,7 +183,7 @@ test('Wave 1 Auth Hardening (#86, #87, #88, #89)', async () => {
     assert.deepEqual(resolvedTokenUser.allowedLedgerIds, [1]);
   } finally {
     server.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

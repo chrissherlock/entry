@@ -65,13 +65,13 @@ test('#13 Readiness: multi-DB readiness distinguishes ready, per-system degraded
     }
 
     // 4. Catalog unavailable -> unready (503)
-    cat.closeAll();
+    await cat.closeAll();
     const rCatDown = evaluateReadiness({ catalog: cat });
     assert.equal(rCatDown.ok, false);
     assert.equal(rCatDown.status, 'unready');
     assert.equal(rCatDown.checks.catalog, 'unavailable');
   } finally {
-    cat.closeAll();
+    await cat.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

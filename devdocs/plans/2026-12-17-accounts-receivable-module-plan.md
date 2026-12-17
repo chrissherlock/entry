@@ -1,5 +1,12 @@
 # Entry.Receivables — Accounts Receivable Module & Implementation Plan
 
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.receivables
+> **Updated:** 2026-12-18
+> **Roadmap Stage:** Wave 4 / Layer 4 — Receivables Satellite Module
+
+
 ## 1. Executive Summary & Architectural Fit
 
 ### Current State

@@ -63,6 +63,14 @@ export function createLedgerEventsRouter({
     const sourceModuleGuid =
       req.headers['x-module-guid'] || body.sourceModuleGuid || null;
     const sourceSystem = body.sourceSystem || 'external';
+    const tracing = req.app?.locals?.requestTracing;
+    tracing?.setContext({ ledgerId: Number(targetLedgerId), module: 'entry.books' });
+    tracing?.record('ledger_event.validation.completed', {
+      eventType: body.eventType || '',
+      sourceSystem,
+      ledgerId: Number(targetLedgerId),
+      eventVersion,
+    });
     const verifiedModuleProducer = verifyModuleDispatchHeader(
       req.headers['x-entry-module-auth'],
       {
@@ -72,22 +80,44 @@ export function createLedgerEventsRouter({
       }
     );
 
-    const result = svc.processLedgerEvent({
-      idempotencyKey,
-      eventType: body.eventType,
+    const finishTrace = tracing?.startSpan('ledger_event.post', {
+      eventType: body.eventType || '',
       sourceSystem,
-      sourceModuleGuid,
-      verifiedModuleProducer,
-      entityId,
-      ledgerId: targetLedgerId,
-      effectiveDate: body.effectiveDate,
-      externalRef: body.externalRef,
-      description: body.description,
-      payload: body.payload ?? {},
-      strictPostingRules: Boolean(body.strictPostingRules),
-      requestId: req.requestId || '',
-      actor: req.user,
+      ledgerId: Number(targetLedgerId),
     });
+    let result;
+    try {
+      result = svc.processLedgerEvent({
+        idempotencyKey,
+        eventType: body.eventType,
+        sourceSystem,
+        sourceModuleGuid,
+        verifiedModuleProducer,
+        entityId,
+        ledgerId: targetLedgerId,
+        effectiveDate: body.effectiveDate,
+        externalRef: body.externalRef,
+        description: body.description,
+        payload: body.payload ?? {},
+        strictPostingRules: Boolean(body.strictPostingRules),
+        requestId: req.requestId || '',
+        actor: req.user,
+      });
+      finishTrace?.('ok', {
+        eventId: result.eventId,
+        journalEntryId: result.journalEntryId,
+        idempotentReplay: Boolean(result.idempotentReplay),
+      });
+      tracing?.record('ledger_event.posted', {
+        eventId: result.eventId,
+        eventType: result.eventType,
+        journalEntryId: result.journalEntryId,
+        idempotentReplay: Boolean(result.idempotentReplay),
+      });
+    } catch (error) {
+      finishTrace?.('error', { code: error?.code || 'LEDGER_EVENT_FAILED' });
+      throw error;
+    }
 
     if (!result.idempotentReplay) {
       audit?.record?.({

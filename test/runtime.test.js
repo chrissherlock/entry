@@ -127,7 +127,7 @@ test('Phase 12: GET /readyz through createApp supports raw DB and catalog with s
     assert.equal(body.checks.database, undefined);
   } finally {
     await closeServer(catServer);
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(catDir, { recursive: true, force: true });
   }
 });
@@ -252,6 +252,22 @@ test('evaluateReadiness covers single-system targeting, archived/missing slugs, 
     degraded: 1,
     degradedSlugs: ['beta'],
   });
+});
+
+test('createGracefulShutdown awaits asynchronous catalog storage cleanup', async () => {
+  let released = false;
+  const shutdown = createGracefulShutdown({
+    catalog: {
+      async closeAll() {
+        await new Promise((resolve) => setImmediate(resolve));
+        released = true;
+      },
+    },
+    timeoutMs: 1000,
+  });
+  const result = await shutdown('SIGTERM');
+  assert.equal(result.ok, true);
+  assert.equal(released, true);
 });
 
 test('createGracefulShutdown invokes app/catalog close hooks and enforces timeout fallback', async () => {

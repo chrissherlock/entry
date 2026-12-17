@@ -161,7 +161,7 @@ test('#84 & #85: Satellite operationalRole/domainRole enforcement and /api/v1/co
     assert.equal(idorBody.code || idorBody.error?.code, 'CROSS_TENANT_BOOK_FORBIDDEN');
   } finally {
     server.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

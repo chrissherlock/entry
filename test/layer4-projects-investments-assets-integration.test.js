@@ -164,7 +164,7 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
     app.erpApps.investmentsApp.closeAll();
     app.erpApps.assetsApp.closeAll();
     app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') catalog.closeAll();
+    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

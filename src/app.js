@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
+import { createRequestTracing } from './middleware/request-tracing.js';
 
 import { createApiV1Router } from './controllers/index.js';
 import {
@@ -83,6 +84,17 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
+  const traceStore = options.traceStore || (dbOrCatalog?.isCatalog ? dbOrCatalog.traceStore : null);
+  const requestTracing = createRequestTracing({
+    maxTraces: Number(process.env.ENTRY_TRACE_MAX_TRACES) || 1000,
+    maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+    store: traceStore,
+    onEvent: (event) => {
+      try { systemLogger.writeLogRecord(event.level, 'trace.event', event); } catch { /* logging must remain non-blocking for domain work */ }
+    },
+  });
+  app.locals.requestTracing = requestTracing;
+  app.locals.traceStore = traceStore;
   app.use((req, res, next) => {
     const requestId = generateRequestId(req.headers['x-request-id']);
     req.requestId = requestId;
@@ -91,6 +103,7 @@ export function createApp(dbOrCatalog, options = {}) {
     res.on('finish', () => systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6));
     next();
   });
+  app.use(requestTracing.middleware);
   app.disable('x-powered-by');
   const rawTrustProxy =
     options.trustProxy !== undefined ? options.trustProxy : process.env.ENTRY_TRUST_PROXY;
@@ -210,6 +223,10 @@ export function createApp(dbOrCatalog, options = {}) {
 
   app.get('/settings', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'settings.html'));
+  });
+
+  app.get('/diagnostics/traces', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'request-traces.html'));
   });
 
   app.get('/erp/settings', (_req, res) => {
@@ -404,6 +421,35 @@ export function createApp(dbOrCatalog, options = {}) {
     next();
   });
 
+  // Enrich traces only from server-resolved context, never caller-supplied
+  // tenant or actor identifiers.
+  app.use((req, res, next) => {
+    const user = req.user || req.catalogUser || null;
+    const tenantSlug = req.system?.slug || (isMultiDb ? null : 'single');
+    const moduleByPrefix = [
+      ['/receivables', 'entry.books.ar'], ['/payables', 'entry.books.ap'],
+      ['/payroll', 'entry.pay'], ['/treasury', 'entry.treasury'],
+      ['/loans', 'entry.loans'], ['/stock', 'entry.stock'],
+      ['/projects', 'entry.projects'], ['/investments', 'entry.investments'],
+      ['/assets', 'entry.assets'], ['/leasing', 'entry.leasing'],
+      ['/leases', 'entry.leases'], ['/tax', 'entry.tax'],
+    ];
+    const moduleKey = moduleByPrefix.find(([prefix]) => req.path.startsWith(prefix))?.[1] || 'entry.books';
+    requestTracing.setContext({
+      tenantSlug,
+      databaseId: req.ctx ? (req.system?.slug || 'tenant-db') : (isMultiDb ? null : 'single-db'),
+      actorId: user?.id ?? user?.userId ?? null,
+      duty: user?.activeDuty ?? user?.duty ?? null,
+      module: moduleKey,
+    });
+    requestTracing.record('request.security-context.resolved', {
+      sessionMode: req.sessionMode || 'anonymous',
+      authenticated: Boolean(user),
+      tenantResolved: Boolean(tenantSlug),
+    });
+    next();
+  });
+
   function isHttpsRequest(req) {
     return Boolean(req.secure);
   }
@@ -451,24 +497,40 @@ export function createApp(dbOrCatalog, options = {}) {
 
   function requireAuth(req, res, next) {
     if (req.sessionMode === 'token' && req.user) {
+      requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
+      requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
       next();
       return;
     }
     if (isMultiDb) {
       if (!req.user || !req.ctx) {
+        requestTracing.record('auth.request.rejected', { reason: 'missing_tenant_session' }, 'warn');
         res.status(401).json({ error: 'Authentication to a bookkeeping system is required.' });
         return;
       }
+      requestTracing.setContext({
+        tenantSlug: req.system?.slug || null,
+        databaseId: req.system?.slug ? `tenant:${req.system.slug}` : null,
+        actorId: req.user.id ?? req.user.userId ?? null,
+        duty: req.user.activeDuty ?? req.user.duty ?? null,
+      });
+      requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'system' });
       next();
       return;
     }
     const token = getSessionToken(req);
     const user = auth.getSessionUser(token);
     if (!user) {
+      requestTracing.record('auth.request.rejected', { reason: 'invalid_session' }, 'warn');
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
     req.user = user;
+    requestTracing.setContext({
+      tenantSlug: 'single', databaseId: 'single-db',
+      actorId: user.id ?? user.userId ?? null, duty: user.activeDuty ?? user.duty ?? null,
+    });
+    requestTracing.record('auth.request.authorized', { sessionMode: 'session' });
     next();
   }
 
@@ -504,17 +566,18 @@ export function createApp(dbOrCatalog, options = {}) {
         403
       );
     }
-    if (rawLedgerId === undefined || rawLedgerId === null || rawLedgerId === '') {
-      return accessible[0].id;
-    }
-    const requestedId = Number(rawLedgerId);
-    if (!Number.isInteger(requestedId) || requestedId <= 0) {
+    const selectedLedgerId = rawLedgerId === undefined || rawLedgerId === null || rawLedgerId === ''
+      ? accessible[0].id
+      : Number(rawLedgerId);
+    if (!Number.isInteger(Number(selectedLedgerId)) || Number(selectedLedgerId) <= 0) {
       throw new LedgerError('Invalid bookkeeping system ID.', 400);
     }
-    if (!accessible.some((l) => Number(l.id) === requestedId)) {
+    if (!accessible.some((l) => Number(l.id) === Number(selectedLedgerId))) {
       throw new LedgerError('You do not have access to this bookkeeping system.', 403);
     }
-    return requestedId;
+    requestTracing.setContext({ ledgerId: Number(selectedLedgerId) });
+    requestTracing.record('ledger.context.resolved', { ledgerId: Number(selectedLedgerId) });
+    return Number(selectedLedgerId);
   }
 
   function getLedgerId(req) {
@@ -1256,6 +1319,63 @@ export function createApp(dbOrCatalog, options = {}) {
     res.status(201).json({ systemSlug: rawSlug, initialized, requestId: req.requestId || '' });
   });
 
+  const isCatalogAdmin = (req) =>
+    Boolean(isMultiDb && req.catalogUser) || req.user?.isCatalogAdmin === true;
+
+  const canViewTraceDiagnostics = (req) =>
+    isCatalogAdmin(req) ||
+    String(req.user?.activeDuty || '').toLowerCase() === 'admin' ||
+    actorHasPermission(req.user, 'audit.view');
+
+  // Catalog administrators have a catalog session rather than a tenant
+  // bookkeeping context. Permit that identity for cross-tenant diagnostics;
+  // ordinary system users still pass through the normal tenant auth guard.
+  function requireTraceDiagnosticsAuth(req, res, next) {
+    if (isMultiDb && req.catalogUser) {
+      req.user = req.catalogUser;
+      next();
+      return;
+    }
+    return requireAuth(req, res, next);
+  }
+
+  app.get('/api/v1/erp/diagnostics/traces', requireTraceDiagnosticsAuth, (req, res) => {
+    if (!canViewTraceDiagnostics(req)) {
+      return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
+    }
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
+      return res.status(403).json({ error: 'A resolved tenant context is required to search traces.', code: 'TRACE_TENANT_REQUIRED' });
+    }
+    const tenantSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
+    const traces = requestTracing.search({
+      requestId: String(req.query.requestId || '').trim(),
+      traceId: String(req.query.traceId || '').trim(),
+      tenantSlug,
+      ledgerId: String(req.query.ledgerId || '').trim(),
+      module: String(req.query.module || '').trim(),
+      limit: req.query.limit,
+    });
+    res.json({ requestId: req.requestId || '', traces });
+  });
+
+  app.get('/api/v1/erp/diagnostics/traces/:traceId', requireTraceDiagnosticsAuth, (req, res) => {
+    if (!canViewTraceDiagnostics(req)) {
+      return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
+    }
+    const trace = requestTracing.getTrace(req.params.traceId);
+    if (!trace) return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
+      return res.status(403).json({ error: 'A resolved tenant context is required to view traces.', code: 'TRACE_TENANT_REQUIRED' });
+    }
+    const activeSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
+    if (activeSlug && trace.context.tenantSlug !== activeSlug) {
+      return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
+    }
+    res.json({ requestId: req.requestId || '', trace });
+  });
+
   // Central Diagnostics aggregation across erp.books and registered canonical modules (ADR-0011)
   app.get('/api/v1/erp/diagnostics', requireAuth, (req, res) => {
     const isAdminOrCatalog =
@@ -1299,6 +1419,7 @@ export function createApp(dbOrCatalog, options = {}) {
         { key: 'payroll', name: 'Entry.Pay', healthPath: '/payroll/health', status: 'ok' },
       ],
       recentErrors: filteredErrors.slice(0, 50),
+      recentTraces: requestTracing.search({ requestId: searchRequestId, tenantSlug: activeSlug, limit: 50 }),
     });
   });
 
@@ -1526,12 +1647,17 @@ export function createApp(dbOrCatalog, options = {}) {
       closeSatelliteApps();
     });
   }
-  app.closeAll = () => {
+  app.closeAll = async () => {
     closeSatelliteApps();
     try {
       sharedIdentityDb.close();
     } catch {
       /* ignore */
+    }
+    // In catalog mode the catalog owns this store and closes it after the app.
+    // A single-database deployment may inject its own durable trace store.
+    if (!isMultiDb) {
+      try { await traceStore?.close?.(); } catch { /* best-effort diagnostics cleanup */ }
     }
   };
   app.erpApps = {
@@ -1562,6 +1688,11 @@ export function createApp(dbOrCatalog, options = {}) {
   // Error handler for LedgerError, malformed JSON, and unexpected errors
   app.use((err, req, res, _next) => {
     const requestId = req.requestId || generateRequestId();
+    const traceId = requestTracing.currentContext()?.traceId || null;
+    requestTracing.record('http.error', {
+      code: err?.code || (Number.isInteger(err?.status) ? `HTTP_${err.status}` : 'INTERNAL_SERVER_ERROR'),
+      statusCode: err?.status || 500,
+    }, 'error');
     const isDev = process.env.NODE_ENV === 'development';
     const sanitizeMessage = (msg) => (isDev ? String(msg) : stripFilePathsFromText(String(msg)));
 
@@ -1571,6 +1702,7 @@ export function createApp(dbOrCatalog, options = {}) {
       if (err.status >= 500) {
         systemLogger.recordSystemError('http.error', err, {
           requestId,
+          traceId,
           method: req.method,
           path: req.originalUrl || req.url,
           statusCode: err.status,
@@ -1581,11 +1713,13 @@ export function createApp(dbOrCatalog, options = {}) {
         error: message,
         code,
         requestId,
+        traceId,
         ...(err.details ? { details: err.details } : {}),
         errorDetails: {
           code,
           message,
           requestId,
+          traceId,
           ...(err.details ? { details: err.details } : {}),
         },
       };
@@ -1598,13 +1732,13 @@ export function createApp(dbOrCatalog, options = {}) {
     if (err?.type === 'entity.parse.failed') {
       const code = 'INVALID_JSON';
       const message = 'Invalid JSON request body.';
-      res.status(400).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+      res.status(400).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
       return;
     }
     if (err?.type === 'entity.too.large') {
       const code = 'PAYLOAD_TOO_LARGE';
       const message = 'Uploaded file exceeds the 10 MB size limit.';
-      res.status(413).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+      res.status(413).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
       return;
     }
     if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 && err.message) {
@@ -1619,7 +1753,7 @@ export function createApp(dbOrCatalog, options = {}) {
           code,
         });
       }
-      res.status(err.status).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+      res.status(err.status).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
       return;
     }
     const code = err?.code || 'INTERNAL_SERVER_ERROR';
@@ -1631,7 +1765,7 @@ export function createApp(dbOrCatalog, options = {}) {
       code,
     });
     const message = 'Internal server error.';
-    res.status(500).json({ error: message, code, requestId, errorDetails: { code, message, requestId } });
+    res.status(500).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
   });
 
   return app;

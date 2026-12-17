@@ -4,6 +4,7 @@
  */
 
 import crypto from 'node:crypto';
+import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,10 +41,16 @@ export function runInTransaction(db, fn) {
   const depth = Number(db._txDepth || 0);
   const alreadyInTx = depth > 0 || Boolean(db.isTransaction);
   const spName = `sp_tx_${depth}_${Math.floor(Math.random() * 1e6)}`;
-  if (!alreadyInTx) {
-    db.exec('BEGIN IMMEDIATE;');
-  } else {
-    db.exec(`SAVEPOINT ${spName};`);
+  recordCurrentTraceEvent('database.transaction.started', { nested: alreadyInTx, depth });
+  try {
+    if (!alreadyInTx) {
+      db.exec('BEGIN IMMEDIATE;');
+    } else {
+      db.exec(`SAVEPOINT ${spName};`);
+    }
+  } catch (error) {
+    recordCurrentTraceEvent('database.transaction.begin_failed', { code: error?.code || 'DB_TRANSACTION_BEGIN_FAILED' }, 'error');
+    throw error;
   }
   db._txDepth = depth + 1;
   try {
@@ -54,6 +61,7 @@ export function runInTransaction(db, fn) {
     } else {
       db.exec(`RELEASE SAVEPOINT ${spName};`);
     }
+    recordCurrentTraceEvent('database.transaction.committed', { nested: alreadyInTx, depth });
     return result;
   } catch (err) {
     db._txDepth = depth;
@@ -67,6 +75,9 @@ export function runInTransaction(db, fn) {
     } catch {
       // Preserve the original error if rollback/release fails.
     }
+    recordCurrentTraceEvent('database.transaction.rolled_back', {
+      nested: alreadyInTx, depth, code: err?.code || 'DB_TRANSACTION_FAILED',
+    }, 'error');
     throw err;
   }
 }

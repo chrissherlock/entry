@@ -140,7 +140,7 @@ test('#74: PATCH/POST /api/v1/users strips enforceSod: false and enforces Cross-
     assert.equal(crit1Sync.status, 409, 'Admin self-escalation via syncUserGrantsFromAppAccess must be blocked');
   } finally {
     server.close();
-    catalog.closeAll();
+    await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
