@@ -198,7 +198,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
   external_auditor: {
     key: 'external_auditor',
     label: 'External Auditor (Read-Only)',
-    description: 'Read-only viewer across all 11 ERP modules with zero write or approval permissions.',
+    description: 'Read-only viewer across all 12 ERP modules with zero write or approval permissions.',
     modules: {
       books: { operationalRole: 'viewer', domainRole: '' },
       leases: { operationalRole: 'viewer', domainRole: '' },
