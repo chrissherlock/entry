@@ -85,6 +85,15 @@ export const DEFAULT_ERP_APPS = Object.freeze([
     storageMode: 'isolated-sqlite-db',
   },
   {
+    key: 'receivables',
+    name: 'Entry.Receivables',
+    subtitle: 'Customer Credit, Invoicing, Cash Application & Collections',
+    path: '/receivables',
+    category: 'operational_app',
+    status: 'active',
+    storageMode: 'isolated-sqlite-db',
+  },
+  {
     key: 'tax',
     name: 'Entry.Tax',
     subtitle: 'Redraw Interest Deductibility, Tax Periods & Accountant Review Packs',
