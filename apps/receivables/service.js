@@ -625,6 +625,251 @@ export function createReceivablesService(db) {
     });
   }
 
+  function createDispute({
+    ledgerId = 1, customerId, invoiceId = null, receiptId = null,
+    disputeType = 'DISPUTE', reasonCode, amountCents, assignedDept = '',
+    assignedTo = '', slaDueDate = null,
+  } = {}) {
+    const customer = getCustomer(ledgerId, customerId);
+    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const type = String(disputeType || 'DISPUTE').toUpperCase();
+    if (!['DISPUTE', 'DEDUCTION'].includes(type)) throw new ReceivablesError('disputeType must be DISPUTE or DEDUCTION.', 400, 'INVALID_DISPUTE_TYPE');
+    const reason = String(reasonCode || '').trim().toUpperCase();
+    const allowedReasons = ['PRICE_ERROR', 'DAMAGED_GOODS', 'MISSING_PO', 'SERVICE_QUALITY', 'TAX_DISPUTE', 'SHORT_PAY', 'DUPLICATE_BILLING', 'OTHER'];
+    if (!allowedReasons.includes(reason)) throw new ReceivablesError('reasonCode is not supported.', 400, 'INVALID_DISPUTE_REASON');
+    const amount = nonNegativeCents(amountCents, 'amountCents');
+    if (amount <= 0) throw new ReceivablesError('Dispute amount must be greater than zero.', 400, 'INVALID_DISPUTE_AMOUNT');
+    if (invoiceId) {
+      const invoice = db.prepare('SELECT customer_id AS customerId FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(invoiceId));
+      if (!invoice || Number(invoice.customerId) !== Number(customerId)) throw new ReceivablesError('Dispute invoice must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
+    }
+    if (receiptId) {
+      const receipt = db.prepare('SELECT customer_id AS customerId FROM ar_receipts WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(receiptId));
+      if (!receipt || (receipt.customerId && Number(receipt.customerId) !== Number(customerId))) throw new ReceivablesError('Dispute receipt must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
+    }
+    const due = slaDueDate ? dateOnly(slaDueDate, 'slaDueDate') : addDays(utcNowIso().slice(0, 10), 5);
+    const info = db.prepare(`
+      INSERT INTO ar_disputes (
+        ledger_id, customer_id, invoice_id, receipt_id, dispute_type, reason_code,
+        amount_cents, assigned_dept, assigned_to, sla_due_date
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(Number(ledgerId || 1), Number(customerId), invoiceId ? Number(invoiceId) : null,
+      receiptId ? Number(receiptId) : null, type, reason, amount,
+      String(assignedDept || '').slice(0, 80), String(assignedTo || '').slice(0, 120), due);
+    return getDispute(ledgerId, Number(info.lastInsertRowid));
+  }
+
+  function getDispute(ledgerId, disputeId) {
+    return db.prepare(`
+      SELECT d.id, d.ledger_id AS ledgerId, d.customer_id AS customerId,
+             c.legal_name AS customerName, d.invoice_id AS invoiceId,
+             d.receipt_id AS receiptId, d.dispute_type AS disputeType,
+             d.reason_code AS reasonCode, d.amount_cents AS amountCents,
+             d.assigned_dept AS assignedDept, d.assigned_to AS assignedTo,
+             d.sla_due_date AS slaDueDate, d.status,
+             d.resolution_type AS resolutionType, d.resolved_at AS resolvedAt,
+             d.created_at AS createdAt
+      FROM ar_disputes d JOIN ar_customers c ON c.id = d.customer_id
+      WHERE d.ledger_id = ? AND d.id = ?
+    `).get(Number(ledgerId || 1), Number(disputeId)) || null;
+  }
+
+  function listDisputes(ledgerId = 1, { status = null, overdueOnly = false } = {}) {
+    const clauses = ['d.ledger_id = ?'];
+    const params = [Number(ledgerId || 1)];
+    if (status) { clauses.push('d.status = ?'); params.push(String(status).toUpperCase()); }
+    if (overdueOnly) { clauses.push("d.status IN ('OPEN', 'IN_REVIEW') AND d.sla_due_date < ?"); params.push(utcNowIso().slice(0, 10)); }
+    return db.prepare(`
+      SELECT d.id, d.customer_id AS customerId, c.legal_name AS customerName,
+             d.invoice_id AS invoiceId, d.receipt_id AS receiptId,
+             d.dispute_type AS disputeType, d.reason_code AS reasonCode,
+             d.amount_cents AS amountCents, d.assigned_dept AS assignedDept,
+             d.assigned_to AS assignedTo, d.sla_due_date AS slaDueDate,
+             d.status, d.resolution_type AS resolutionType, d.created_at AS createdAt
+      FROM ar_disputes d JOIN ar_customers c ON c.id = d.customer_id
+      WHERE ${clauses.join(' AND ')} ORDER BY d.sla_due_date, d.id
+    `).all(...params);
+  }
+
+  function resolveDispute(ledgerId, disputeId, { resolutionType, creditMemoId = null, applicationId = null, writeOffId = null } = {}) {
+    const dispute = getDispute(ledgerId, disputeId);
+    if (!dispute) throw new ReceivablesError('Dispute not found.', 404, 'DISPUTE_NOT_FOUND');
+    if (!['OPEN', 'IN_REVIEW'].includes(dispute.status)) throw new ReceivablesError('Dispute is already closed.', 409, 'DISPUTE_ALREADY_CLOSED');
+    const resolution = String(resolutionType || '').toUpperCase();
+    if (!['CREDIT_MEMO', 'CASH_APPLIED', 'WRITE_OFF', 'DENIED', 'NO_ACTION'].includes(resolution)) {
+      throw new ReceivablesError('resolutionType is invalid.', 400, 'INVALID_DISPUTE_RESOLUTION');
+    }
+    if (resolution === 'CREDIT_MEMO') {
+      const memo = db.prepare(`
+        SELECT id FROM ar_invoices WHERE ledger_id = ? AND id = ?
+          AND invoice_type = 'CREDIT_MEMO' AND posting_status = 'POSTED'
+          AND related_invoice_id = ?
+      `).get(Number(ledgerId || 1), Number(creditMemoId), Number(dispute.invoiceId));
+      if (!memo) throw new ReceivablesError('A posted credit memo against the disputed invoice is required.', 409, 'CREDIT_MEMO_NOT_POSTED');
+    }
+    if (resolution === 'CASH_APPLIED') {
+      const application = db.prepare(`
+        SELECT id FROM ar_receipt_applications
+        WHERE id = ? AND gl_event_id IS NOT NULL AND invoice_id = ?
+      `).get(Number(applicationId), Number(dispute.invoiceId));
+      if (!application) throw new ReceivablesError('A posted cash application against the disputed invoice is required.', 409, 'CASH_APPLICATION_NOT_POSTED');
+    }
+    if (resolution === 'WRITE_OFF') {
+      const writeOff = db.prepare(`
+        SELECT id FROM ar_write_offs
+        WHERE ledger_id = ? AND id = ? AND invoice_id = ? AND status = 'POSTED'
+      `).get(Number(ledgerId || 1), Number(writeOffId), Number(dispute.invoiceId));
+      if (!writeOff) throw new ReceivablesError('A posted write-off against the disputed invoice is required.', 409, 'WRITE_OFF_NOT_POSTED');
+    }
+    db.prepare(`
+      UPDATE ar_disputes SET status = 'RESOLVED', resolution_type = ?, resolved_at = ?
+      WHERE ledger_id = ? AND id = ?
+    `).run(resolution, utcNowIso(), Number(ledgerId || 1), Number(disputeId));
+    return getDispute(ledgerId, disputeId);
+  }
+
+  function recordCollectionActivity({
+    ledgerId = 1, customerId, invoiceId = null, activityType,
+    notes = '', promiseAmountCents = null, promiseDate = null,
+    nextActionDate = null, actorId = '',
+  } = {}) {
+    if (!getCustomer(ledgerId, customerId)) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const type = String(activityType || '').toUpperCase();
+    if (!['CALL', 'EMAIL', 'DUNNING', 'VISIT', 'PROMISE', 'NOTE'].includes(type)) {
+      throw new ReceivablesError('activityType is invalid.', 400, 'INVALID_ACTIVITY_TYPE');
+    }
+    if (invoiceId) {
+      const invoice = db.prepare('SELECT customer_id FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(invoiceId));
+      if (!invoice || Number(invoice.customer_id) !== Number(customerId)) throw new ReceivablesError('Activity invoice must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
+    }
+    const amount = promiseAmountCents === null || promiseAmountCents === '' ? null : nonNegativeCents(promiseAmountCents, 'promiseAmountCents');
+    const promise = promiseDate ? dateOnly(promiseDate, 'promiseDate') : null;
+    const next = nextActionDate ? dateOnly(nextActionDate, 'nextActionDate') : null;
+    if (type === 'PROMISE' && (!amount || !promise)) throw new ReceivablesError('A promise requires promiseAmountCents and promiseDate.', 400, 'PROMISE_REQUIRED_FIELDS');
+    const info = db.prepare(`
+      INSERT INTO ar_collection_activities (
+        ledger_id, customer_id, invoice_id, activity_type, notes,
+        promise_amount_cents, promise_date, next_action_date, actor_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(Number(ledgerId || 1), Number(customerId), invoiceId ? Number(invoiceId) : null,
+      type, String(notes || '').slice(0, 2000), amount, promise, next, String(actorId || '').slice(0, 120));
+    return db.prepare('SELECT * FROM ar_collection_activities WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  function createPaymentPlan({
+    ledgerId = 1, customerId, totalCents, installments = [], preparedBy = '',
+  } = {}) {
+    if (!getCustomer(ledgerId, customerId)) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const total = nonNegativeCents(totalCents, 'totalCents');
+    if (total <= 0 || !Array.isArray(installments) || installments.length < 2 || installments.length > 60) {
+      throw new ReceivablesError('Payment plan requires a positive total and between 2 and 60 installments.', 400, 'INVALID_PAYMENT_PLAN');
+    }
+    const rows = installments.map((item) => ({
+      dueDate: dateOnly(item.dueDate, 'installment.dueDate'),
+      amountCents: nonNegativeCents(item.amountCents, 'installment.amountCents'),
+    }));
+    if (rows.some((item) => item.amountCents <= 0) || rows.reduce((sum, item) => sum + item.amountCents, 0) !== total) {
+      throw new ReceivablesError('Installments must be positive and sum exactly to totalCents.', 400, 'PAYMENT_PLAN_TOTAL_MISMATCH');
+    }
+    return withTransaction(db, () => {
+      const info = db.prepare(`
+        INSERT INTO ar_payment_plans (ledger_id, customer_id, total_cents, prepared_by)
+        VALUES (?, ?, ?, ?)
+      `).run(Number(ledgerId || 1), Number(customerId), total, String(preparedBy || '').slice(0, 120));
+      const planId = Number(info.lastInsertRowid);
+      const insert = db.prepare('INSERT INTO ar_payment_plan_installments (payment_plan_id, due_date, amount_cents) VALUES (?, ?, ?)');
+      for (const item of rows) insert.run(planId, item.dueDate, item.amountCents);
+      return { id: planId, customerId: Number(customerId), totalCents: total, status: 'PENDING_APPROVAL', installments: rows };
+    });
+  }
+
+  function approvePaymentPlan(ledgerId, planId, approverId) {
+    const plan = db.prepare(`
+      SELECT id, prepared_by AS preparedBy, status FROM ar_payment_plans
+      WHERE ledger_id = ? AND id = ?
+    `).get(Number(ledgerId || 1), Number(planId));
+    if (!plan) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
+    if (plan.status !== 'PENDING_APPROVAL') throw new ReceivablesError('Payment plan is not awaiting approval.', 409, 'PAYMENT_PLAN_NOT_PENDING');
+    if (String(plan.preparedBy) === String(approverId)) {
+      throw new ReceivablesError('Payment plan preparer cannot approve their own plan.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+    }
+    db.prepare("UPDATE ar_payment_plans SET status = 'ACTIVE', approved_by = ? WHERE id = ?")
+      .run(String(approverId || '').slice(0, 120), Number(planId));
+    return db.prepare('SELECT * FROM ar_payment_plans WHERE id = ?').get(Number(planId));
+  }
+
+  function createWriteOff({
+    ledgerId = 1, invoiceId, amountCents, reason, actor = '',
+    entityId = 'default', requestId = '',
+  } = {}) {
+    const invoice = db.prepare(`
+      SELECT id, invoice_number AS invoiceNumber, balance_cents AS balanceCents,
+             status, posting_status AS postingStatus
+      FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+    `).get(Number(ledgerId || 1), Number(invoiceId));
+    if (!invoice || invoice.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(invoice.status)) {
+      throw new ReceivablesError('Only posted open invoices can be written off.', 409, 'INVOICE_NOT_WRITEOFFABLE');
+    }
+    const amount = nonNegativeCents(amountCents, 'amountCents');
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (amount <= 0 || amount > Number(invoice.balanceCents) || !cleanReason) {
+      throw new ReceivablesError('Write-off amount must be positive, within the invoice balance, and include a reason.', 400, 'INVALID_WRITE_OFF');
+    }
+    return withTransaction(db, () => {
+      const info = db.prepare(`
+        INSERT INTO ar_write_offs (ledger_id, invoice_id, amount_cents, reason, created_by)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(Number(ledgerId || 1), Number(invoiceId), amount, cleanReason, String(actor || '').slice(0, 120));
+      const writeOffId = Number(info.lastInsertRowid);
+      const payload = { amountCents: amount, invoiceId: Number(invoiceId), writeOffId };
+      db.prepare(`
+        INSERT INTO ar_events_outbox (
+          idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json
+        ) VALUES (?, ?, 'AR_WRITE_OFF', ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `ar-write-off:${Number(ledgerId || 1)}:${writeOffId}:v1`,
+        String(requestId || '').slice(0, 120), writeOffId,
+        String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
+        utcNowIso().slice(0, 10), invoice.invoiceNumber, `AR write-off ${invoice.invoiceNumber}`,
+        JSON.stringify(payload)
+      );
+      return db.prepare('SELECT * FROM ar_write_offs WHERE id = ?').get(writeOffId);
+    });
+  }
+
+  function createBadDebtProvision({
+    ledgerId = 1, period, riskClass = '', customerId = null, reserveCents,
+    entityId = 'default', requestId = '',
+  } = {}) {
+    const cleanPeriod = String(period || '').trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cleanPeriod)) throw new ReceivablesError('period must be YYYY-MM.', 400, 'INVALID_PERIOD');
+    const amount = nonNegativeCents(reserveCents, 'reserveCents');
+    if (amount <= 0) throw new ReceivablesError('reserveCents must be greater than zero.', 400, 'INVALID_RESERVE');
+    if (customerId && !getCustomer(ledgerId, customerId)) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const risk = String(riskClass || '').toUpperCase();
+    return withTransaction(db, () => {
+      const info = db.prepare(`
+        INSERT INTO ar_bad_debt_provisions (ledger_id, period, risk_class, specific_customer_id, reserve_cents)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(Number(ledgerId || 1), cleanPeriod, risk, customerId ? Number(customerId) : null, amount);
+      const provisionId = Number(info.lastInsertRowid);
+      const payload = { amountCents: amount, provisionId, period: cleanPeriod, riskClass: risk, customerId: customerId ? Number(customerId) : null };
+      db.prepare(`
+        INSERT INTO ar_events_outbox (
+          idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json
+        ) VALUES (?, ?, 'AR_BAD_DEBT_PROVISION', ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `ar-bad-debt:${Number(ledgerId || 1)}:${cleanPeriod}:${risk || 'ALL'}:${customerId || 'ALL'}:v1`,
+        String(requestId || '').slice(0, 120), provisionId,
+        String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
+        `${cleanPeriod}-01`, String(provisionId), `AR bad debt provision ${cleanPeriod}`, JSON.stringify(payload)
+      );
+      return db.prepare('SELECT * FROM ar_bad_debt_provisions WHERE id = ?').get(provisionId);
+    });
+  }
+
   function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), ledgerId = 1, moduleGuid = null } = {}) {
     const asOf = dateOnly(asOfDate, 'asOfDate');
     const row = db.prepare(`
@@ -686,6 +931,25 @@ export function createReceivablesService(db) {
               WHERE id = ?
             `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.applicationId));
           }
+        } else if (_evt.event_type === 'AR_WRITE_OFF' && payload?.writeOffId) {
+          const writeOff = db.prepare('SELECT invoice_id AS invoiceId, amount_cents AS amountCents FROM ar_write_offs WHERE id = ? AND status = \'PENDING_POSTING\'')
+            .get(Number(payload.writeOffId));
+          if (writeOff) {
+            db.prepare(`
+              UPDATE ar_invoices SET balance_cents = MAX(0, balance_cents - ?),
+                status = CASE WHEN balance_cents - ? <= 0 THEN 'PAID' ELSE 'PARTIAL' END
+              WHERE id = ?
+            `).run(Number(writeOff.amountCents), Number(writeOff.amountCents), Number(writeOff.invoiceId));
+            db.prepare(`
+              UPDATE ar_write_offs SET status = 'POSTED', gl_event_id = ?, journal_entry_id = ?, posted_at = ?
+              WHERE id = ?
+            `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.writeOffId));
+          }
+        } else if (_evt.event_type === 'AR_BAD_DEBT_PROVISION' && payload?.provisionId) {
+          db.prepare(`
+            UPDATE ar_bad_debt_provisions SET gl_event_id = ?, journal_entry_id = ?, posted_at = ?
+            WHERE id = ?
+          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.provisionId));
         } else if (payload?.invoiceId && payload.invoiceType === 'CREDIT_MEMO') {
           db.prepare(`
             UPDATE ar_invoices SET posting_status = 'POSTED', status = 'PAID',
@@ -727,6 +991,15 @@ export function createReceivablesService(db) {
     getAging,
     recordReceipt,
     applyReceipt,
+    createDispute,
+    getDispute,
+    listDisputes,
+    resolveDispute,
+    recordCollectionActivity,
+    createPaymentPlan,
+    approvePaymentPlan,
+    createWriteOff,
+    createBadDebtProvision,
     getControlBalances,
     dispatchReceivablesOutbox,
     close,
