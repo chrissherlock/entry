@@ -1,0 +1,207 @@
+/**
+ * Tenant-isolated SQLite store for Entry.Receivables.
+ *
+ * Receivables owns operational customer, invoice, receipt and collection records.
+ * Entry.Books remains authoritative for journals and control-account balances.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export function ensureReceivablesSchema(db) {
+  db.exec(`
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS ar_customers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      customer_code TEXT NOT NULL,
+      legal_name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL,
+      external_party_id TEXT NOT NULL DEFAULT '',
+      parent_customer_id INTEGER REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      tax_id_ref TEXT NOT NULL DEFAULT '',
+      billing_address_json TEXT NOT NULL DEFAULT '{}',
+      shipping_address_json TEXT NOT NULL DEFAULT '{}',
+      payment_terms_days INTEGER NOT NULL DEFAULT 30 CHECK (payment_terms_days BETWEEN 0 AND 3650),
+      discount_bps INTEGER NOT NULL DEFAULT 0 CHECK (discount_bps BETWEEN 0 AND 10000),
+      discount_days INTEGER NOT NULL DEFAULT 0 CHECK (discount_days BETWEEN 0 AND 3650),
+      credit_limit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_limit_cents >= 0),
+      credit_score INTEGER CHECK (credit_score IS NULL OR credit_score BETWEEN 0 AND 1000),
+      risk_class TEXT NOT NULL DEFAULT 'STANDARD' CHECK (risk_class IN ('LOW', 'STANDARD', 'ELEVATED', 'HIGH', 'UNRATED')),
+      credit_review_due_date TEXT,
+      credit_hold_flag INTEGER NOT NULL DEFAULT 0 CHECK (credit_hold_flag IN (0, 1)),
+      hold_reason TEXT NOT NULL DEFAULT '',
+      segment TEXT NOT NULL DEFAULT 'B' CHECK (segment IN ('A', 'B', 'C', 'D')),
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ON_HOLD', 'INACTIVE', 'BLOCKED')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, customer_code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ar_customers_parent ON ar_customers(ledger_id, parent_customer_id);
+
+    CREATE TABLE IF NOT EXISTS ar_invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      invoice_number TEXT NOT NULL,
+      invoice_type TEXT NOT NULL DEFAULT 'INVOICE' CHECK (invoice_type IN ('INVOICE', 'CREDIT_MEMO', 'DEBIT_MEMO', 'LATE_FEE')),
+      issue_date TEXT NOT NULL,
+      due_date TEXT NOT NULL,
+      discount_due_date TEXT,
+      subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+      tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+      total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+      balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0),
+      currency TEXT NOT NULL DEFAULT 'AUD',
+      status TEXT NOT NULL DEFAULT 'PENDING_POSTING' CHECK (status IN ('DRAFT', 'PENDING_POSTING', 'OPEN', 'PARTIAL', 'PAID', 'VOID', 'REJECTED')),
+      posting_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (posting_status IN ('PENDING', 'POSTED', 'FAILED')),
+      po_number TEXT NOT NULL DEFAULT '',
+      is_disputed INTEGER NOT NULL DEFAULT 0 CHECK (is_disputed IN (0, 1)),
+      description TEXT NOT NULL DEFAULT '',
+      gl_event_id INTEGER,
+      journal_entry_id INTEGER,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, invoice_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ar_invoices_due ON ar_invoices(ledger_id, due_date, status);
+    CREATE INDEX IF NOT EXISTS idx_ar_invoices_customer ON ar_invoices(ledger_id, customer_id, issue_date);
+
+    CREATE TABLE IF NOT EXISTS ar_invoice_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id INTEGER NOT NULL REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+      line_number INTEGER NOT NULL,
+      sku TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
+      quantity_milli INTEGER NOT NULL DEFAULT 1000 CHECK (quantity_milli > 0),
+      unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+      line_total_cents INTEGER NOT NULL CHECK (line_total_cents >= 0),
+      tax_code TEXT NOT NULL DEFAULT '',
+      revenue_account_code TEXT NOT NULL DEFAULT '',
+      UNIQUE (invoice_id, line_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_receipts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      customer_id INTEGER REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      receipt_date TEXT NOT NULL,
+      method TEXT NOT NULL CHECK (method IN ('ACH', 'EFT', 'CHECK', 'CARD', 'WIRE', 'CASH', 'OTHER')),
+      reference TEXT NOT NULL DEFAULT '',
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      unapplied_cents INTEGER NOT NULL CHECK (unapplied_cents >= 0),
+      status TEXT NOT NULL DEFAULT 'UNAPPLIED' CHECK (status IN ('UNAPPLIED', 'PARTIAL', 'APPLIED', 'REVERSED')),
+      gl_event_id INTEGER,
+      journal_entry_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_receipt_applications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      receipt_id INTEGER NOT NULL REFERENCES ar_receipts(id) ON DELETE RESTRICT,
+      invoice_id INTEGER NOT NULL REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+      applied_cents INTEGER NOT NULL CHECK (applied_cents > 0),
+      discount_taken_cents INTEGER NOT NULL DEFAULT 0 CHECK (discount_taken_cents >= 0),
+      write_off_cents INTEGER NOT NULL DEFAULT 0 CHECK (write_off_cents >= 0),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      reversed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_disputes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+      receipt_id INTEGER REFERENCES ar_receipts(id) ON DELETE RESTRICT,
+      dispute_type TEXT NOT NULL CHECK (dispute_type IN ('DISPUTE', 'DEDUCTION')),
+      reason_code TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+      assigned_dept TEXT NOT NULL DEFAULT '',
+      assigned_to TEXT NOT NULL DEFAULT '',
+      sla_due_date TEXT,
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED', 'CLOSED')),
+      resolution_type TEXT NOT NULL DEFAULT '',
+      resolved_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_collection_activities (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+      activity_type TEXT NOT NULL CHECK (activity_type IN ('CALL', 'EMAIL', 'DUNNING', 'VISIT', 'PROMISE', 'NOTE')),
+      notes TEXT NOT NULL DEFAULT '',
+      promise_amount_cents INTEGER,
+      promise_date TEXT,
+      next_action_date TEXT,
+      actor_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_payment_plans (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (status IN ('PENDING_APPROVAL', 'ACTIVE', 'COMPLETED', 'DEFAULTED', 'CANCELLED')),
+      total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+      approved_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_payment_plan_installments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payment_plan_id INTEGER NOT NULL REFERENCES ar_payment_plans(id) ON DELETE RESTRICT,
+      due_date TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      status TEXT NOT NULL DEFAULT 'DUE' CHECK (status IN ('DUE', 'PAID', 'MISSED'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_bad_debt_provisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      period TEXT NOT NULL,
+      risk_class TEXT NOT NULL DEFAULT '',
+      specific_customer_id INTEGER REFERENCES ar_customers(id) ON DELETE RESTRICT,
+      reserve_cents INTEGER NOT NULL CHECK (reserve_cents >= 0),
+      gl_event_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, period, risk_class, specific_customer_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS ar_events_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      request_id TEXT NOT NULL DEFAULT '',
+      event_type TEXT NOT NULL,
+      aggregate_id INTEGER NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      ledger_id INTEGER NOT NULL DEFAULT 1,
+      effective_date TEXT NOT NULL,
+      external_ref TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT '',
+      next_retry_at TEXT,
+      journal_entry_id INTEGER,
+      posted_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_ar_outbox_dispatch ON ar_events_outbox(status, next_retry_at, id);
+  `);
+}
+
+export function openReceivablesDatabase(dbPath = ':memory:') {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  }
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  if (dbPath !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  ensureReceivablesSchema(db);
+  return db;
+}
