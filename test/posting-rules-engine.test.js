@@ -259,24 +259,20 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(postedJe.lines.find((l) => l.accountId === loanCtrlAcc.id).creditCents, 145000);
 
     // Receivables may only post against its own configured AR control account.
-    const arControlRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+    const arAccountsRes = await reqJson(srv.baseUrl, 'GET', '/api/v1/accounts', {
       headers: adminHeaders,
-      body: {
-        code: '1200',
-        name: 'Accounts Receivable Control',
-        type: 'asset',
-        isControlAccount: true,
-        ownerModuleKey: 'entry.books.ar',
-      },
     });
-    assert.equal(arControlRes.status, 201);
+    assert.equal(arAccountsRes.status, 200);
+    const arControlCandidate = arAccountsRes.data.accounts.find((account) => account.code === '1200');
+    const arRevenueAcc = arAccountsRes.data.accounts.find((account) => account.code === '4000');
+    assert.ok(arControlCandidate, 'Starter chart must include Accounts Receivable (1200)');
+    assert.ok(arRevenueAcc, 'Starter chart must include Operating Revenue (4000)');
+    const arControlRes = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/accounts/${arControlCandidate.id}`, {
+      headers: adminHeaders,
+      body: { isControlAccount: true, ownerModuleKey: 'entry.books.ar' },
+    });
+    assert.equal(arControlRes.status, 200);
     const arControlAcc = arControlRes.data.account;
-    const arRevenueRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
-      headers: ownerHeaders,
-      body: { code: '4100', name: 'Sales Revenue', type: 'income' },
-    });
-    assert.equal(arRevenueRes.status, 201);
-    const arRevenueAcc = arRevenueRes.data.account;
 
     const badArRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
