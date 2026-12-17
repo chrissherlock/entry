@@ -1,0 +1,88 @@
+# Entry.Receivables — Level 4 Module Specification
+
+- **Canonical identity:** `entry.books.ar` (legacy/public alias: `entry.receivables`)
+- **Application:** `apps/receivables/`, mounted at `/receivables`
+- **Operational database:** `data/apps/receivables/<system-slug>.db`
+- **Accounting authority:** Entry.Books (`entry.books`)
+- **Control account owner identity:** `entry.books.ar`
+- **Status:** Initial satellite implementation; phased lifecycle delivery tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165)
+
+## 1. Ownership boundary
+
+Entry.Receivables owns customer master data, customer hierarchies, credit policy state, invoices, credit memos, receipts, receipt allocations, disputes, collections activity, payment plans, bad-debt provision records and write-off workflow state.
+
+Entry.Books remains authoritative for the chart of accounts, posting rules, fiscal periods, immutable journal entries, control-account balances and statutory financial reports. Receivables does not open or mutate Books tables. It emits structured, authenticated, idempotent events through `POST /api/v1/ledger-events`.
+
+Treasury owns bank accounts, bank statement ingestion and bank reconciliation. Receivables therefore records incoming cash first against an AR-owned cash-clearing asset and unapplied-customer-cash liability. Treasury records the actual bank movement. Receipt allocation then debits unapplied cash and credits the Accounts Receivable control account.
+
+## 2. Operational schema
+
+The tenant-scoped SQLite schema is created by `apps/receivables/db.js`:
+
+- `ar_customers`: customer codes, legal/normalized names, parent group, addresses, terms, early-payment discount, credit limit, risk class, review date, credit hold and segment.
+- `ar_invoices` / `ar_invoice_lines`: invoices, credit memos, debit memos, due dates, tax and integer-cent line totals, posting status, balance and journal reference.
+- `ar_receipts` / `ar_receipt_applications`: customer receipts, unapplied balances, allocations and Books posting acknowledgements.
+- `ar_disputes`: dispute/deduction reason, assignment, SLA and resolution lifecycle.
+- `ar_collection_activities`: calls, emails, dunning, promises and next actions.
+- `ar_payment_plans` / `ar_payment_plan_installments`: installment schedules and separate preparer/approver identities.
+- `ar_bad_debt_provisions` / `ar_write_offs`: reserve and write-off lifecycle with GL event references.
+- `ar_events_outbox`: transactional outbox with stable idempotency key, retry/dead-letter state and Books journal reference.
+
+All financial amounts are integer cents. Invoice quantities are represented in thousandths; line extensions use integer arithmetic and deterministic half-up rounding.
+
+## 3. API surface
+
+All operational routes are under `/receivables/api/v1` and require authenticated module access:
+
+- `GET/POST /customers`
+- `GET /customers/:id/credit-exposure`
+- `POST /customers/:id/credit-hold`
+- `GET/POST /invoices`
+- `POST /invoices/:id/credit-memos`
+- `POST /invoices/:id/write-offs`
+- `GET /aging`
+- `GET/POST /receipts`
+- `GET /receipts/unapplied`
+- `POST /receipts/:id/applications`
+- `GET/POST /disputes`
+- `POST /disputes/:id/resolve`
+- `GET /collections/queue`
+- `POST /collections/activities`
+- `POST /payment-plans`
+- `POST /payment-plans/:id/approve`
+- `POST /bad-debt-provisions`
+- `GET /reconciliation/control-balances`
+- `GET /outbox`, `POST /outbox/dispatch`
+
+A newly issued invoice is `PENDING_POSTING` until Books acknowledges its event. Credit memos, receipt allocations and write-offs only change the operational AR balance after their corresponding Books event is acknowledged.
+
+## 4. Books event contract
+
+Trusted producer identity is `entry.books.ar`; the `entry.receivables` alias resolves to that same immutable identity. Supported event types:
+
+- `AR_INVOICE_POSTED`: Dr Accounts Receivable; Cr Revenue; Cr Sales Tax Payable.
+- `AR_CREDIT_MEMO_POSTED`: Dr Sales Returns & Allowances and applicable Sales Tax Payable; Cr Accounts Receivable.
+- `AR_CASH_RECEIVED`: Dr AR Cash Clearing; Cr Unapplied Customer Cash.
+- `AR_CASH_APPLIED`: Dr Unapplied Customer Cash; Cr Accounts Receivable.
+- `AR_BAD_DEBT_PROVISION`: Dr Bad Debt Expense; Cr Allowance for Doubtful Accounts.
+- `AR_WRITE_OFF`: Dr Allowance for Doubtful Accounts; Cr Accounts Receivable.
+
+Posting Rules take precedence where configured. Receivables never supplies arbitrary debit/credit journal lines. Account selection must resolve to the intended control/clearing account and pass Books ownership and fiscal-period enforcement.
+
+## 5. RBAC and SoD
+
+Module tiers are `none`, `viewer`, `operator`, `approver`, `owner`. Named domain roles:
+
+- `ar_billing_clerk`
+- `ar_cash_applier`
+- `credit_analyst`
+- `collections_specialist`
+- `ar_approver`
+
+Credit holds require Credit Analyst or AR Approver authority. Credit memos, write-offs, bad-debt provisions and payment-plan approvals require AR Approver authority. Payment-plan preparer cannot approve their own plan. SoD rule `SOD-HIGH-07` detects combined cash-application and approval authority; Books control override plus Receivables operational access is covered by `SOD-HIGH-03`.
+
+## 6. Migration and delivery status
+
+The initial implementation includes tenant provisioning, customer/credit master, invoices, credit memos, aging, receipts, exact-reference cash application, disputes, collection activities, payment plans, write-offs, reserve records, a transactional outbox, Books event handlers and an initial customer/billing workbench.
+
+The migration from the legacy in-core `src/models/operations/receivables.js` data model, full dispute-resolution automation, dunning communications, statement generation, richer cash matching, and end-to-end reconciliation verification remain follow-on work under Issue #165. Legacy routes must not be removed until parity and migration verification are complete.
