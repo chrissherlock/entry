@@ -78,6 +78,7 @@ async function fixture(t) {
   return {
     baseUrl,
     traceId,
+    tenantASlug: tenantA.slug,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
   };
