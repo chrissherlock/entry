@@ -10,6 +10,18 @@ Entry.Books currently contains an in-core operational receivables slice (`src/mo
 
 Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, module key `entry.receivables`)—that owns the full **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
 
+## Implementation status (2026-12-17)
+
+The initial implementation is tracked in [Issue #165](https://github.com/chrissherlock/entry/issues/165) and [draft PR #166](https://github.com/chrissherlock/entry/pull/166). Code is present on the feature branch; tests have been added but have **not** been executed in this environment.
+
+| Plan phase | Implementation status |
+|---|---|
+| 1. Satellite, customer/credit master, invoicing and Books posting | Core database, customer/credit, invoice, credit memo, outbox, Books event handlers, RBAC/SoD and initial workbench implemented; execution/integration verification pending. |
+| 2. Aging, cash application and reconciliation | Due-date aging, receipt capture, unapplied cash, exact-reference matching, controlled allocations and control-balance export implemented; reversal/reapplication and full live Books reconciliation verification remain. |
+| 3. Deductions, disputes and collections | Dispute/deduction records, SLA dates, collection activity, resolution gates and collections queue implemented; automated escalation/communications and full workflow integration remain. |
+| 4. Collections and reserves | Payment-plan preparation/approval, write-offs and bad-debt provision events implemented; installment execution, dunning delivery, reserve modelling and management metrics remain. |
+| 5. Migration and deprecation | Idempotent dry-run/commit migration utility and balance-parity gate implemented; production rehearsal and legacy-route deprecation remain blocked on parity sign-off. |
+
 **Canonical identity note:** The existing module registry already reserves `entry.books.ar` as the immutable canonical ID and maps `entry.receivables` / `Entry.Receivables` to it. The satellite is therefore mounted at `/receivables` and uses `entry.books.ar` for trusted producer identity, while `entry.receivables` remains a supported alias. This avoids creating a second identity for the same control-account owner.
 
 This plan synthesizes operational and accounting best practices from:
