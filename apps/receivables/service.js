@@ -212,7 +212,8 @@ export function createReceivablesService(db) {
     return db.prepare(`
       SELECT i.id, i.ledger_id AS ledgerId, i.customer_id AS customerId,
              c.legal_name AS customerName, i.invoice_number AS invoiceNumber,
-             i.invoice_type AS invoiceType, i.issue_date AS issueDate, i.due_date AS dueDate,
+             i.invoice_type AS invoiceType, i.related_invoice_id AS relatedInvoiceId,
+             i.issue_date AS issueDate, i.due_date AS dueDate,
              i.discount_due_date AS discountDueDate, i.subtotal_cents AS subtotalCents,
              i.tax_cents AS taxCents, i.total_cents AS totalCents,
              i.balance_cents AS balanceCents, i.currency, i.status,
@@ -301,6 +302,7 @@ export function createReceivablesService(db) {
           subtotalCents: subtotal,
           taxCents: tax,
           invoiceId,
+          invoiceType: 'INVOICE',
           invoiceNumber: number,
           customerId: Number(customerId),
           currency: cleanCurrency,
@@ -317,6 +319,91 @@ export function createReceivablesService(db) {
     } catch (err) {
       if (/UNIQUE constraint failed/i.test(String(err?.message))) {
         throw new ReceivablesError(`Invoice number "${number}" already exists in this ledger.`, 409, 'DUPLICATE_INVOICE');
+      }
+      throw err;
+    }
+  }
+
+  function createCreditMemo({
+    ledgerId = 1, invoiceId, creditMemoNumber, memoDate,
+    reason, subtotalCents = null, taxCents = 0,
+    entityId = 'default', requestId = '', actor = '',
+  } = {}) {
+    const original = db.prepare(`
+      SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
+             issue_date AS issueDate, balance_cents AS balanceCents,
+             status, posting_status AS postingStatus
+      FROM ar_invoices
+      WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+    `).get(Number(ledgerId || 1), Number(invoiceId));
+    if (!original) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
+    if (!['OPEN', 'PARTIAL'].includes(original.status) || Number(original.balanceCents) <= 0) {
+      throw new ReceivablesError('Credit memos can only be issued against an open or partially paid invoice.', 409, 'INVOICE_NOT_CREDITABLE');
+    }
+    if (original.postingStatus !== 'POSTED') {
+      throw new ReceivablesError('The original invoice must be posted to Entry.Books before a credit memo can be issued.', 409, 'ORIGINAL_INVOICE_NOT_POSTED');
+    }
+    const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (!number || !cleanReason) {
+      throw new ReceivablesError('creditMemoNumber and reason are required.', 400, 'CREDIT_MEMO_REQUIRED_FIELDS');
+    }
+    const date = memoDate ? dateOnly(memoDate, 'memoDate') : utcNowIso().slice(0, 10);
+    const tax = nonNegativeCents(taxCents, 'taxCents');
+    const subtotal = subtotalCents === null ? Number(original.balanceCents) - tax : nonNegativeCents(subtotalCents, 'subtotalCents');
+    const total = subtotal + tax;
+    if (!Number.isSafeInteger(total) || total <= 0 || total > Number(original.balanceCents)) {
+      throw new ReceivablesError('Credit memo total must be positive and cannot exceed the invoice balance.', 400, 'CREDIT_MEMO_EXCEEDS_BALANCE');
+    }
+    const idemKey = `ar-credit-memo:${Number(ledgerId || 1)}:${number}:posted:v1`;
+    try {
+      return withTransaction(db, () => {
+        const info = db.prepare(`
+          INSERT INTO ar_invoices (
+            ledger_id, customer_id, related_invoice_id, invoice_number, invoice_type,
+            issue_date, due_date, subtotal_cents, tax_cents, total_cents, balance_cents,
+            currency, status, posting_status, description, created_by
+          )
+          SELECT ?, ?, ?, ?, 'CREDIT_MEMO', ?, ?, ?, ?, ?, ?, currency,
+                 'PENDING_POSTING', 'PENDING', ?, ?
+          FROM ar_invoices WHERE id = ? AND ledger_id = ?
+        `).run(
+          Number(ledgerId || 1), Number(original.customerId), Number(original.id), number,
+          date, date, subtotal, tax, total, total, `Credit memo: ${cleanReason}`,
+          String(actor || '').slice(0, 120), Number(original.id), Number(ledgerId || 1)
+        );
+        const memoId = Number(info.lastInsertRowid);
+        db.prepare(`
+          INSERT INTO ar_invoice_lines (
+            invoice_id, line_number, description, quantity_milli,
+            unit_price_cents, line_total_cents
+          ) VALUES (?, 1, ?, 1000, ?, ?)
+        `).run(memoId, cleanReason, subtotal, subtotal);
+        const payload = {
+          amountCents: total, subtotalCents: subtotal, taxCents: tax,
+          invoiceId: memoId, originalInvoiceId: Number(original.id),
+          invoiceType: 'CREDIT_MEMO', invoiceNumber: number,
+          customerId: Number(original.customerId),
+        };
+        db.prepare(`
+          INSERT INTO ar_events_outbox (
+            idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+            effective_date, external_ref, description, payload_json
+          ) VALUES (?, ?, 'AR_CREDIT_MEMO_POSTED', ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          idemKey, String(requestId || '').slice(0, 120), memoId,
+          String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
+          date, number, `AR credit memo ${number} against ${original.invoiceNumber}`,
+          JSON.stringify(payload)
+        );
+        return {
+          creditMemo: listInvoices(ledgerId, { customerId: original.customerId }).find((row) => row.id === memoId),
+          outboxStatus: 'pending',
+        };
+      });
+    } catch (err) {
+      if (/UNIQUE constraint failed/i.test(String(err?.message))) {
+        throw new ReceivablesError(`Credit memo number "${number}" already exists in this ledger.`, 409, 'DUPLICATE_CREDIT_MEMO');
       }
       throw err;
     }
@@ -354,7 +441,20 @@ export function createReceivablesService(db) {
       fetchImpl,
       limit,
       onPosted: (_evt, payload, body) => {
-        if (payload?.invoiceId) {
+        if (payload?.invoiceId && payload.invoiceType === 'CREDIT_MEMO') {
+          db.prepare(`
+            UPDATE ar_invoices SET posting_status = 'POSTED', status = 'PAID',
+              balance_cents = 0, gl_event_id = ?, journal_entry_id = ?
+            WHERE id = ?
+          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), Number(payload.invoiceId));
+          db.prepare(`
+            UPDATE ar_invoices
+            SET balance_cents = MAX(0, balance_cents - ?),
+                status = CASE WHEN balance_cents - ? <= 0 THEN 'PAID' ELSE 'PARTIAL' END
+            WHERE id = ? AND ledger_id = ?
+          `).run(Number(payload.amountCents || 0), Number(payload.amountCents || 0),
+            Number(payload.originalInvoiceId), Number(_evt.ledger_id || 1));
+        } else if (payload?.invoiceId) {
           db.prepare(`
             UPDATE ar_invoices SET posting_status = 'POSTED', status = 'OPEN',
               gl_event_id = ?, journal_entry_id = ?
@@ -376,6 +476,7 @@ export function createReceivablesService(db) {
     getCreditExposure,
     setCreditHold,
     createInvoice,
+    createCreditMemo,
     listInvoices,
     getControlBalances,
     dispatchReceivablesOutbox,
