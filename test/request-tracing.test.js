@@ -119,7 +119,7 @@ test('trace details recursively redact sensitive keys and bound nested values', 
   const deep = { level2: { level3: { level4: { level5: 'too-deep' } } } };
   const { res, traceId: createdTraceId } = runRequest(tracing, {}, () => {
     tracing.record('diagnostic.safe.details', {
-      safe: { state: 'ok', password: 'never-store', nested: { amount: 125.50, resultCount: 2 } },
+      safe: { state: 'ok', password: 'never-store', firstName: 'Private', nested: { amount: 125.50, resultCount: 2 } },
       entries: [{ email: 'private@example.test', count: 4 }, 'visible'],
       access_token: 'never-store',
       circular: nested,
@@ -131,6 +131,7 @@ test('trace details recursively redact sensitive keys and bound nested values', 
   const event = tracing.getTrace(createdTraceId).events.find((item) => item.event === 'diagnostic.safe.details');
   assert.equal(event.safe.state, 'ok');
   assert.equal(event.safe.password, undefined);
+  assert.equal(event.safe.firstName, undefined);
   assert.equal(event.safe.nested.amount, undefined);
   assert.equal(event.safe.nested.resultCount, 2);
   assert.equal(event.entries[0].email, undefined);
