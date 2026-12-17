@@ -27,7 +27,7 @@ function safeDetails(details = {}) {
   return result;
 }
 
-export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE } = {}) {
+export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEventsPerTrace = MAX_EVENTS_PER_TRACE, onEvent = null } = {}) {
   const storage = new AsyncLocalStorage();
   const traces = new Map();
 
@@ -62,6 +62,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     };
     trace.events.push(item);
     if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
+    try { onEvent?.(item); } catch { /* diagnostics must never disrupt application work */ }
     return item;
   }
 
