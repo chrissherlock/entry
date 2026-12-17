@@ -131,14 +131,14 @@ export function createReceivablesApp({
   router.get('/api/v1/customers/:id/credit-exposure', (req, res) => {
     try {
       const { service } = getContext(req);
-      res.json({ exposure: service.getCreditExposure(req.query.ledgerId || 1, req.params.id) });
+      res.json({ exposure: service.getCreditExposure(ledgerIdFor(req), req.params.id) });
     } catch (err) { handleError(res, req, err); }
   });
 
   router.post('/api/v1/customers/:id/credit-hold', requireDomainRole(['credit_analyst', 'ar_approver']), (req, res) => {
     try {
       const { service } = getContext(req);
-      const result = service.setCreditHold(req.body?.ledgerId || 1, req.params.id, {
+      const result = service.setCreditHold(ledgerIdFor(req), req.params.id, {
         held: req.body?.held,
         reason: req.body?.reason,
       }, req.user?.username || req.user?.id || '');
@@ -149,7 +149,7 @@ export function createReceivablesApp({
   router.get('/api/v1/invoices', (req, res) => {
     try {
       const { service } = getContext(req);
-      res.json({ invoices: service.listInvoices(req.query.ledgerId || 1, {
+      res.json({ invoices: service.listInvoices(ledgerIdFor(req), {
         customerId: req.query.customerId || null,
         status: req.query.status || null,
         limit: req.query.limit || 100,
@@ -162,7 +162,7 @@ export function createReceivablesApp({
       const { service } = getContext(req);
       const result = service.createInvoice({
         ...(req.body || {}),
-        ledgerId: req.body?.ledgerId || 1,
+        ledgerId: ledgerIdFor(req),
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
         actor: req.user?.username || req.user?.id || '',
@@ -176,7 +176,7 @@ export function createReceivablesApp({
       const { service } = getContext(req);
       const result = service.createCreditMemo({
         ...(req.body || {}),
-        ledgerId: req.body?.ledgerId || 1,
+        ledgerId: ledgerIdFor(req),
         invoiceId: req.params.id,
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
@@ -189,7 +189,7 @@ export function createReceivablesApp({
   router.get('/api/v1/aging', (req, res) => {
     try {
       const { service } = getContext(req);
-      res.json({ aging: service.getAging(req.query.ledgerId || 1, {
+      res.json({ aging: service.getAging(ledgerIdFor(req), {
         asOfDate: req.query.asOf || new Date().toISOString().slice(0, 10),
       }) });
     } catch (err) { handleError(res, req, err); }
@@ -198,7 +198,7 @@ export function createReceivablesApp({
   router.get('/api/v1/receipts', (req, res) => {
     try {
       const { service } = getContext(req);
-      res.json({ receipts: service.listReceipts(req.query.ledgerId || 1, {
+      res.json({ receipts: service.listReceipts(ledgerIdFor(req), {
         status: req.query.status || null, limit: req.query.limit || 100,
       }) });
     } catch (err) { handleError(res, req, err); }
@@ -207,7 +207,7 @@ export function createReceivablesApp({
   router.get('/api/v1/receipts/unapplied', (req, res) => {
     try {
       const { service } = getContext(req);
-      const receipts = service.listReceipts(req.query.ledgerId || 1, { limit: 200 })
+      const receipts = service.listReceipts(ledgerIdFor(req), { limit: 200 })
         .filter((receipt) => Number(receipt.unappliedCents) > 0);
       res.json({ receipts });
     } catch (err) { handleError(res, req, err); }
@@ -218,7 +218,7 @@ export function createReceivablesApp({
       const { service } = getContext(req);
       const result = service.recordReceipt({
         ...(req.body || {}),
-        ledgerId: req.body?.ledgerId || 1,
+        ledgerId: ledgerIdFor(req),
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
         actor: req.user?.username || req.user?.id || '',
@@ -232,7 +232,7 @@ export function createReceivablesApp({
       const { service } = getContext(req);
       const result = service.applyReceipt({
         ...(req.body || {}),
-        ledgerId: req.body?.ledgerId || 1,
+        ledgerId: ledgerIdFor(req),
         receiptId: req.params.id,
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
@@ -245,15 +245,15 @@ export function createReceivablesApp({
     try {
       const { service } = getContext(req);
       const asOfDate = req.query.asOf || new Date().toISOString().slice(0, 10);
-      const aging = service.getAging(req.query.ledgerId || 1, { asOfDate });
-      const disputes = service.listDisputes(req.query.ledgerId || 1, { overdueOnly: true });
+      const aging = service.getAging(ledgerIdFor(req), { asOfDate });
+      const disputes = service.listDisputes(ledgerIdFor(req), { overdueOnly: true });
       res.json({ overdueInvoices: aging.invoices.filter((invoice) => invoice.daysPastDue > 0), overdueDisputes: disputes, asOfDate });
     } catch (err) { handleError(res, req, err); }
   });
 
   router.get('/api/v1/disputes', (req, res) => {
     try {
-      res.json({ disputes: getContext(req).service.listDisputes(req.query.ledgerId || 1, {
+      res.json({ disputes: getContext(req).service.listDisputes(ledgerIdFor(req), {
         status: req.query.status || null, overdueOnly: req.query.overdueOnly === 'true',
       }) });
     } catch (err) { handleError(res, req, err); }
@@ -261,14 +261,14 @@ export function createReceivablesApp({
 
   router.post('/api/v1/disputes', requireDomainRole(['collections_specialist', 'ar_cash_applier'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), (req, res) => {
     try {
-      const dispute = getContext(req).service.createDispute({ ...(req.body || {}), ledgerId: req.body?.ledgerId || 1 });
+      const dispute = getContext(req).service.createDispute({ ...(req.body || {}), ledgerId: ledgerIdFor(req) });
       res.status(201).json({ dispute });
     } catch (err) { handleError(res, req, err); }
   });
 
   router.post('/api/v1/disputes/:id/resolve', requireDomainRole(['ar_approver']), (req, res) => {
     try {
-      const dispute = getContext(req).service.resolveDispute(req.body?.ledgerId || 1, req.params.id, req.body || {});
+      const dispute = getContext(req).service.resolveDispute(ledgerIdFor(req), req.params.id, req.body || {});
       res.json({ dispute });
     } catch (err) { handleError(res, req, err); }
   });
@@ -276,7 +276,7 @@ export function createReceivablesApp({
   router.post('/api/v1/collections/activities', requireDomainRole(['collections_specialist', 'ar_billing_clerk'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), (req, res) => {
     try {
       const activity = getContext(req).service.recordCollectionActivity({
-        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        ...(req.body || {}), ledgerId: ledgerIdFor(req),
         actorId: req.user?.username || req.user?.id || '',
       });
       res.status(201).json({ activity });
@@ -286,7 +286,7 @@ export function createReceivablesApp({
   router.post('/api/v1/payment-plans', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const plan = getContext(req).service.createPaymentPlan({
-        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        ...(req.body || {}), ledgerId: ledgerIdFor(req),
         preparedBy: req.user?.username || req.user?.id || '',
       });
       res.status(201).json({ plan });
@@ -296,7 +296,7 @@ export function createReceivablesApp({
   router.post('/api/v1/payment-plans/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
     try {
       const plan = getContext(req).service.approvePaymentPlan(
-        req.body?.ledgerId || 1, req.params.id, req.user?.username || req.user?.id || ''
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
       );
       res.json({ plan });
     } catch (err) { handleError(res, req, err); }
@@ -305,7 +305,7 @@ export function createReceivablesApp({
   router.post('/api/v1/invoices/:id/write-offs', requireDomainRole(['ar_approver']), (req, res) => {
     try {
       const writeOff = getContext(req).service.createWriteOff({
-        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        ...(req.body || {}), ledgerId: ledgerIdFor(req),
         invoiceId: req.params.id, entityId: req.headers['x-entity-id'] || 'default',
         requestId: req.requestId || '', actor: req.user?.username || req.user?.id || '',
       });
@@ -316,7 +316,7 @@ export function createReceivablesApp({
   router.post('/api/v1/bad-debt-provisions', requireDomainRole(['ar_approver']), (req, res) => {
     try {
       const provision = getContext(req).service.createBadDebtProvision({
-        ...(req.body || {}), ledgerId: req.body?.ledgerId || 1,
+        ...(req.body || {}), ledgerId: ledgerIdFor(req),
         entityId: req.headers['x-entity-id'] || 'default', requestId: req.requestId || '',
       });
       res.status(202).json({ provision });
@@ -328,7 +328,7 @@ export function createReceivablesApp({
       const moduleGuid = String(req.query.moduleGuid || '').trim() || null;
       const result = getContext(req).service.getControlBalances({
         asOfDate: req.query.asOf || new Date().toISOString().slice(0, 10),
-        ledgerId: req.query.ledgerId || 1,
+        ledgerId: ledgerIdFor(req),
         moduleGuid,
       });
       res.json(result);
