@@ -51,6 +51,7 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
       moduleGuid: '11111111-1111-4111-8111-111111111111',
       fetchImpl: fakeFetch,
       requestTracing: tracing,
+      traceContext: { tenantSlug: 'tenant-test', databaseId: 'tenant:tenant-test', ledgerId: '1', actorId: 'worker-1', duty: 'service', module: 'entry.stock' },
     });
     assert.equal(res.processed, 2);
     assert.equal(res.posted, 1);
@@ -60,6 +61,9 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
     assert.match(capturedHeaders[0]['X-Trace-Id'], /^[a-f0-9]{32}$/);
     const traceId = tracing.search()[0]?.traceId;
     const trace = tracing.getTrace(traceId);
+    assert.equal(trace.context.tenantSlug, 'tenant-test');
+    assert.equal(trace.context.databaseId, 'tenant:tenant-test');
+    assert.equal(trace.context.module, 'entry.stock');
     assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
     assert.ok(trace.events.some((event) => event.event === 'outbox.event.dispatch.completed' && event.outcome === 'posted'));
     assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
