@@ -89,7 +89,10 @@ test('Loan outbox traces detached dispatch, dead-letters malformed payloads and 
     assert.equal(malformedRow.last_error, 'Malformed loan outbox payload.');
     const trace = tracing.getTrace(tracing.search()[0].traceId);
     assert.equal(trace.context.tenantSlug, 'loan-tenant');
-    assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
+    const deadLetter = trace.events.find((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD');
+    assert.ok(deadLetter);
+    assert.equal(deadLetter.requestId, null);
+    assert.equal(typeof deadLetter.deliveryRequestId, 'string');
     assert.ok(trace.events.some((event) => event.event === 'outbox.event.retry_scheduled' || event.event === 'outbox.event.dead_lettered'));
   } finally {
     db.close();
