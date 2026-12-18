@@ -184,7 +184,8 @@ The export is a downloadable JSON bundle with format `entry.request-trace-bundle
 
 ### Example using curl
 
-`# Replace the host, token and trace ID with values for your environment.
+```bash
+# Replace the host, token and trace ID with values for your environment.
 curl --fail --silent --show-error \
   -H "Authorization: Bearer $ENTRY_TOKEN" \
   -H "Accept: application/json" \
@@ -195,7 +196,8 @@ curl --fail --silent --show-error \
 curl --fail --silent --show-error \
   -H "Authorization: Bearer $ENTRY_TOKEN" \
   "$ENTRY_BASE_URL/api/v1/erp/diagnostics/traces/$TRACE_ID/export" \
-  -o trace-bundle.json`
+  -o trace-bundle.json
+```
 
 Use the authentication mechanism configured for your deployment. Keep tokens out of shell history, source control, logs and shared diagnostic bundles. The examples assume bearer-token authentication; adapt the headers if your deployment uses another supported authentication flow.
 
@@ -205,7 +207,8 @@ External programs should participate in correlation without taking ownership of 
 
 ### Example: call Entry and retain its trace ID
 
-`// Node.js example. Use your application's existing authentication method.
+```js
+// Node.js example. Use your application's existing authentication method.
 const response = await fetch(
   `${process.env.ENTRY_BASE_URL}/api/v1/your-endpoint`,
   {
@@ -228,11 +231,13 @@ if (!response.ok) {
     requestId,
     response: body
   });
-}`
+}
+```
 
 ### Example: propagate W3C trace context
 
-`// traceparent format: version-trace-id-parent-id-trace-flags
+```js
+// traceparent format: version-trace-id-parent-id-trace-flags
 // Generate valid random IDs using a standards-compliant tracing library.
 const headers = {
   traceparent: currentTraceparent,
@@ -245,7 +250,8 @@ const response = await fetch(
 );
 
 // Save Entry's X-Trace-Id for support and downstream correlation.
-const entryTraceId = response.headers.get('X-Trace-Id');`
+const entryTraceId = response.headers.get('X-Trace-Id');
+```
 
 > **Important:** Do not fabricate malformed `traceparent` values or reuse one trace ID as a permanent business identifier. Use a standards-compliant tracing library when generating W3C context. Keep business correlation keys (invoice IDs, event IDs, idempotency keys) separate from trace IDs.
 
@@ -277,7 +283,8 @@ AI can help explain an event sequence, compare related traces, identify likely f
 
 ### Suggested AI troubleshooting prompt
 
-`You are assisting with diagnosis of an Entry ERP incident.
+```text
+You are assisting with diagnosis of an Entry ERP incident.
 
 Use only the supplied trace export and accompanying evidence.
 Do not invent missing events, fields, source code behaviour or causes.
@@ -296,7 +303,8 @@ Please:
    timestamps, evidence, confidence and next actions.
 
 Do not recommend bypassing permissions, validation, period locks,
-idempotency checks or accounting controls.`
+idempotency checks or accounting controls.
+```
 
 ### How to assess the AI's answer
 
