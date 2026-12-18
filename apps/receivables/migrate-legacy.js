@@ -67,9 +67,32 @@ export function migrateLegacyReceivables({
   const invoices = sourceDb.prepare('SELECT * FROM invoices WHERE ledger_id = ? ORDER BY id').all(sourceLedgerId);
   const payments = sourceDb.prepare('SELECT * FROM invoice_payments WHERE ledger_id = ? ORDER BY id').all(sourceLedgerId);
   const creditMemos = sourceDb.prepare('SELECT * FROM credit_memos WHERE ledger_id = ? ORDER BY id').all(sourceLedgerId);
-  const sourceBalance = invoices
-    .filter((row) => ['open', 'partial', 'unpaid', 'overdue', 'paid'].includes(String(row.status || '').toLowerCase()))
-    .reduce((sum, row) => sum + Math.max(0, Number(row.total_cents) - Number(row.paid_cents || 0) - Number(row.credited_cents || 0)), 0);
+
+  // Legacy paid_cents / credited_cents are mutable caches. Only posted
+  // receipt allocations and posted credit memos reduce the Books AR balance.
+  const postedPaidByInvoice = new Map();
+  for (const payment of payments.filter((row) => row.journal_entry_id)) {
+    const allocations = sourceDb.prepare(`
+      SELECT invoice_id AS invoiceId, SUM(amount_cents) AS amountCents
+      FROM invoice_payment_allocations WHERE payment_id = ? GROUP BY invoice_id
+    `).all(Number(payment.id));
+    for (const allocation of allocations) {
+      const id = Number(allocation.invoiceId);
+      postedPaidByInvoice.set(id, (postedPaidByInvoice.get(id) || 0) + Number(allocation.amountCents || 0));
+    }
+  }
+  const postedCreditedByInvoice = new Map();
+  for (const memo of creditMemos.filter((row) => row.journal_entry_id && row.invoice_id)) {
+    const id = Number(memo.invoice_id);
+    postedCreditedByInvoice.set(id, (postedCreditedByInvoice.get(id) || 0) + Number(memo.amount_cents || 0));
+  }
+  const isPostedArInvoice = (row) => Boolean(row.journal_entry_id) &&
+    ['open', 'partial', 'unpaid', 'overdue', 'paid'].includes(String(row.status || '').toLowerCase());
+  const sourceBalance = invoices.filter(isPostedArInvoice).reduce((sum, row) => {
+    const paid = postedPaidByInvoice.get(Number(row.id)) || 0;
+    const credited = postedCreditedByInvoice.get(Number(row.id)) || 0;
+    return sum + Math.max(0, Number(row.total_cents) - paid - credited);
+  }, 0);
 
   const result = {
     alreadyMigrated: false, dryRun: Boolean(dryRun), migrationKey,
@@ -124,13 +147,21 @@ export function migrateLegacyReceivables({
       const number = legacyInvoiceNumber(invoice.invoice_number, invoice.id, usedNumbers);
       const total = Number(invoice.total_cents);
       const oldStatus = String(invoice.status || 'open').toLowerCase();
+      const postedPaid = postedPaidByInvoice.get(Number(invoice.id)) || 0;
+      const postedCredited = postedCreditedByInvoice.get(Number(invoice.id)) || 0;
       const balance = ['void', 'cancelled', 'draft', 'rejected'].includes(oldStatus)
         ? 0
-        : Math.max(0, total - Number(invoice.paid_cents || 0) - Number(invoice.credited_cents || 0));
+        : Math.max(0, total - postedPaid - postedCredited);
+      if (Number(invoice.paid_cents || 0) !== postedPaid) {
+        result.warnings.push(`Invoice ${number}: cached paid amount ${Number(invoice.paid_cents || 0)} cents differs from posted receipt allocations ${postedPaid} cents; migration balance uses posted allocations only.`);
+      }
+      if (Number(invoice.credited_cents || 0) !== postedCredited) {
+        result.warnings.push(`Invoice ${number}: cached credited amount ${Number(invoice.credited_cents || 0)} cents differs from posted credit memos ${postedCredited} cents; migration balance uses posted credit memos only.`);
+      }
       const status = ['void', 'cancelled'].includes(oldStatus) ? 'VOID'
         : oldStatus === 'draft' ? 'DRAFT' : oldStatus === 'rejected' ? 'REJECTED'
         : balance === 0 ? 'PAID'
-        : (Number(invoice.paid_cents || 0) + Number(invoice.credited_cents || 0) > 0 ? 'PARTIAL' : 'OPEN');
+        : (postedPaid + postedCredited > 0 ? 'PARTIAL' : 'OPEN');
       const postingStatus = invoice.journal_entry_id ? 'POSTED' : 'FAILED';
       if (!invoice.journal_entry_id) result.unpostedHistoricalInvoices += 1;
       const issueDate = invoice.invoice_date;
@@ -229,7 +260,8 @@ export function migrateLegacyReceivables({
 
     result.targetArBalanceCents = Number(targetDb.prepare(`
       SELECT COALESCE(SUM(balance_cents), 0) AS total
-      FROM ar_invoices WHERE ledger_id = ? AND invoice_type = 'INVOICE' AND status != 'VOID'
+      FROM ar_invoices WHERE ledger_id = ? AND invoice_type = 'INVOICE'
+        AND posting_status = 'POSTED' AND status NOT IN ('VOID', 'REJECTED', 'DRAFT')
     `).get(targetLedger).total || 0);
     if (result.targetArBalanceCents !== result.sourceArBalanceCents) {
       throw new Error(`AR balance parity failed: source ${result.sourceArBalanceCents} cents vs target ${result.targetArBalanceCents} cents.`);
