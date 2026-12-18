@@ -337,6 +337,7 @@ export function createReceivablesService(db) {
           amountCents: total,
           subtotalCents: subtotal,
           taxCents: tax,
+          taxTreatment: tax > 0 ? 'TAX_EXCLUSIVE' : 'NONE',
           invoiceId,
           invoiceType: 'INVOICE',
           invoiceNumber: number,
@@ -915,7 +916,8 @@ export function createReceivablesService(db) {
         WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), utcNowIso(), ledger, Number(memoId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Credit memo is no longer awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       const payload = { amountCents: Number(memo.totalCents), subtotalCents: Number(memo.subtotalCents),
-        taxCents: Number(memo.taxCents), invoiceId: Number(memo.id), originalInvoiceId: Number(memo.originalInvoiceId),
+        taxCents: Number(memo.taxCents), taxTreatment: Number(memo.taxCents) > 0 ? 'TAX_EXCLUSIVE' : 'NONE',
+        invoiceId: Number(memo.id), originalInvoiceId: Number(memo.originalInvoiceId),
         invoiceType: 'CREDIT_MEMO', invoiceNumber: memo.invoiceNumber, customerId: Number(memo.customerId) };
       db.prepare(`INSERT INTO ar_events_outbox (
         idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
