@@ -171,6 +171,20 @@ apps/receivables/
 
 ---
 
+### 3.4 Invoice tax classification and Books posting contract (Issue #174)
+
+The AR invoice and credit-memo posting contract is governed by [ADR-0013](../../docs/adr/0013-line-level-tax-classification-for-receivables.md).
+
+- Every invoice line must persist an explicit tax-code identifier before issue. No unclassified invoice lines are permitted.
+- Receivables emits a non-empty line breakdown for every AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED event. Each line includes an integer-cent amount and its tax code.
+- Books validates each code against the active ledger configuration, including existence, active status and sales applicability. Books—not Receivables—derives the taxable subtotal from configured tax-code rates.
+- Books verifies that the line amounts reconcile exactly to the event subtotal, validates the tax amount against the matched posting rule, and posts balanced integer-cent journals.
+- Credit memo allocations identify original persisted invoice lines. Receivables inherits their tax codes, rejects unclassified source lines, and prevents cumulative credits above each original line's amount.
+- No invoice-wide legacy event path or implicit fallback is supported. Alpha fixtures and callers must use the new explicit contract.
+- Tax-code identities remain distinct even where rates are both zero (for example GST_FREE, INPUT_TAXED and BAS_EXCL).
+
+**Issue #174 acceptance gate:** mixed taxable/GST-free invoice and partial credit-memo events must be consumed by Books end-to-end; assert correct tax and revenue split, exact AR gross, balanced journals, invalid/missing tax-code rejection, missing-breakdown rejection, and cumulative over-credit rejection. The event payload and examples are documented in [the Books API reference](../../docs/api/books-v1.md#receivables-tax-posting-contract).
+
 ## 4. Key Metrics & Analytics
 
 All AR dashboards and reports will compute the following standard metrics:
@@ -252,4 +266,5 @@ All AR dashboards and reports will compute the following standard metrics:
 * **Accounting Integrity:** Subledger open AR balance reconciles to the penny with the `Entry.Books` GL Accounts Receivable control account across invoices, credit memos, receipts, discounts, and write-offs.
 * **Tenant Isolation:** Per-slug SQLite databases (`src/data/apps/receivables/<slug>.db`) with zero cross-tenant data leakage.
 * **Security & SoD:** All `/receivables/api/v1/*` routes enforce CSRF, rate limits, `requireAppAccess`, and SoD rules (e.g., cash applier blocked from approving credit memos/write-offs; viewer role blocked from mutations).
-* **Automated Test Suite:** Unit and integration tests covering credit holds, due-date aging, Auto-Cash matching/reversals, dispute SLAs, bad-debt reserves, DSO/CEI/BQI calculations, and GL event idempotency.
+* **Automated Test Suite:** Unit and integration tests covering credit holds, due-date aging, Auto-Cash matching/reversals, dispute SLAs, bad-debt reserves, DSO/CEI/BQI calculations, GL event idempotency, and the Issue #174 invoice/credit-memo line-level tax contract.
+* **Documentation Gate:** Module specifications, ADR, Books event API reference, active implementation plan and relevant user-manual guidance must agree with the implemented event contract before the work is considered complete.
