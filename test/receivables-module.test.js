@@ -61,8 +61,8 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
       invoiceNumber: 'INV-1001',
       issueDate: '2026-12-01',
       lines: [
-        { description: 'Consulting services', quantityMilli: 1000, unitPriceCents: 10000 },
-        { description: 'Support services', quantityMilli: 2000, unitPriceCents: 2500 },
+        { description: 'Consulting services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST' },
+        { description: 'Support services', quantityMilli: 2000, unitPriceCents: 2500, taxCode: 'GST' },
       ],
       taxCents: 1500,
       requestId: 'req-test-1',
@@ -90,7 +90,7 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
     assert.throws(
       () => service.createInvoice({
         customerId: customer.id, invoiceNumber: 'MISSING-TAX-CODE', issueDate: '2026-12-01',
-        lines: [{ description: 'Unclassified', quantityMilli: 1000, unitPriceCents: 100 }],
+        lines: [{ description: 'Unclassified', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
       }),
       (err) => err instanceof ReceivablesError && err.code === 'INVOICE_LINE_TAX_CODE_REQUIRED'
     );
@@ -98,7 +98,7 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
     assert.throws(
       () => service.createInvoice({
         customerId: customer.id, invoiceNumber: 'INV-1001', issueDate: '2026-12-01',
-        lines: [{ description: 'Duplicate', quantityMilli: 1000, unitPriceCents: 100 }],
+        lines: [{ description: 'Duplicate', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
       }),
       (err) => err instanceof ReceivablesError && err.code === 'DUPLICATE_INVOICE'
     );
@@ -118,8 +118,8 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
       invoiceNumber: 'MIXED-TAX-INV-1',
       issueDate: '2026-12-10',
       lines: [
-        { description: 'Taxable goods', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST' },
-        { description: 'GST-free goods', quantityMilli: 1000, unitPriceCents: 5000, taxCode: 'GST_FREE' },
+        { description: 'Taxable goods', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE'0, taxCode: 'GST' },
+        { description: 'GST-free goods', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE'0, taxCode: 'GST_FREE' },
       ],
       taxCents: 1000,
     });
@@ -195,7 +195,7 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     const customer = service.createCustomer({ customerCode: 'HIST-1', legalName: 'Historical Balance Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'HIST-INV-1', issueDate: '2026-10-01',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
@@ -253,7 +253,7 @@ test('Receivables group credit exposure includes child accounts and credit holds
     });
     service.createInvoice({
       customerId: child.id, invoiceNumber: 'CH-001', issueDate: '2026-12-01',
-      lines: [{ description: 'Goods delivered', quantityMilli: 1000, unitPriceCents: 75000 }],
+      lines: [{ description: 'Goods delivered', quantityMilli: 1000, unitPriceCents: 75000, taxCode: 'GST_FREE' }],
     });
     const exposure = service.getCreditExposure(1, parent.id);
     assert.equal(exposure.exposureCents, 75000);
@@ -282,7 +282,7 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     const customer = service.createCustomer({ customerCode: 'CM-1', legalName: 'Credit Memo Customer' });
     const created = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'INV-CM-1', issueDate: '2026-12-01',
-      lines: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
     assert.throws(
       () => service.createCreditMemo({
@@ -383,7 +383,7 @@ test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled i
     const created = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'DUP-ACK-INV',
       issueDate: '2026-12-01',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
 
     // Both dispatchers select the same pending invoice event. The second
@@ -435,7 +435,7 @@ test('voided posted invoices are excluded from AR control balances', async () =>
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'VOID-AR-INV',
       issueDate: '2026-12-01',
-      lines: [{ description: 'Voided services', quantityMilli: 1000, unitPriceCents: 3000 }],
+      lines: [{ description: 'Voided services', quantityMilli: 1000, unitPriceCents: 3000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({
       erpBooksBaseUrl: 'http://books.local',
@@ -465,7 +465,7 @@ test('historical receivables aging reconstructs balances as of the requested dat
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'AGING-HIST-INV', issueDate: '2026-10-01',
       dueDate: '2026-10-31',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const receipt = service.recordReceipt({
@@ -503,7 +503,7 @@ test('dead-lettered cash applications release their invoice and receipt reservat
     const customer = service.createCustomer({ customerCode: 'DEAD-LETTER', legalName: 'Dead Letter Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'DEAD-LETTER-INV', issueDate: '2026-12-01',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl: successfulFetch });
     const receipt = service.recordReceipt({
@@ -553,7 +553,7 @@ test('credit holds block invoicing and dispute flags track open disputes', async
     service.setCreditHold(1, heldCustomer.id, { held: true, reason: 'Credit review' });
     assert.throws(() => service.createInvoice({
       customerId: heldCustomer.id, invoiceNumber: 'HELD-INV',
-      lines: [{ description: 'Blocked work', quantityMilli: 1000, unitPriceCents: 1000 }],
+      lines: [{ description: 'Blocked work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
     }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD');
 
     const customer = service.createCustomer({
@@ -561,7 +561,7 @@ test('credit holds block invoicing and dispute flags track open disputes', async
     });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'DISPUTE-INV',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
@@ -592,7 +592,7 @@ test('credit memos and receipt applications cannot predate their source transact
     const customer = service.createCustomer({ customerCode: 'DATE-CHECK', legalName: 'Date Check Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'DATE-CHECK-INV', issueDate: '2026-12-10',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.throws(() => service.createCreditMemo({
@@ -630,7 +630,7 @@ test('Receivables reserves invoice balance across pending credit memos, write-of
     const makeInvoice = async (invoiceNumber) => {
       const created = service.createInvoice({
         customerId: customer.id, invoiceNumber, issueDate: '2026-12-01',
-        lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+        lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
       });
       await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
       return created.invoice;
@@ -716,7 +716,7 @@ test('Receivables ages by due date and applies only exact-remittance receipts af
     const created = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'INV-CASH-1',
       issueDate: '2026-10-01', dueDate: '2026-11-01',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 20000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 20000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const aging = service.getAging(1, { asOfDate: '2026-12-17' });
@@ -761,7 +761,7 @@ test('Receivables dispute resolution requires posted financial correction and pa
     const customer = service.createCustomer({ customerCode: 'DSP-1', legalName: 'Dispute Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'DSP-INV-1', issueDate: '2026-12-01',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 50000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 50000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const dispute = service.createDispute({
@@ -816,7 +816,7 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
     const customer = service.createCustomer({ customerCode: 'WO-1', legalName: 'Write Off Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'WO-INV-1', issueDate: '2026-12-01',
-      lines: [{ description: 'Unpaid services', quantityMilli: 1000, unitPriceCents: 20000 }],
+      lines: [{ description: 'Unpaid services', quantityMilli: 1000, unitPriceCents: 20000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const writeOff = service.createWriteOff({
@@ -872,7 +872,7 @@ test('Receivables credit adjustment rejection is audited and never reaches the B
     const customer = service.createCustomer({ customerCode: 'SOD-REJECT', legalName: 'SoD Rejection Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'SOD-INV-1',
-      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 15000 }],
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 15000, taxCode: 'GST_FREE' }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
@@ -926,11 +926,11 @@ test('Receivables outbox dispatch is scoped to the authorized ledger', async () 
     const two = service.createCustomer({ ledgerId: 2, customerCode: 'L2', legalName: 'Ledger Two' });
     service.createInvoice({
       ledgerId: 1, customerId: one.id, invoiceNumber: 'L1-INV', issueDate: '2026-12-01',
-      lines: [{ description: 'L1 work', quantityMilli: 1000, unitPriceCents: 1000 }],
+      lines: [{ description: 'L1 work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
     });
     service.createInvoice({
       ledgerId: 2, customerId: two.id, invoiceNumber: 'L2-INV', issueDate: '2026-12-01',
-      lines: [{ description: 'L2 work', quantityMilli: 1000, unitPriceCents: 2000 }],
+      lines: [{ description: 'L2 work', quantityMilli: 1000, unitPriceCents: 2000, taxCode: 'GST_FREE' }],
     });
 
     const result = await service.dispatchReceivablesOutbox({
