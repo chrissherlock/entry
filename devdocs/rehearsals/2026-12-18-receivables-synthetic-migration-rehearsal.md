@@ -1,7 +1,13 @@
 # Receivables synthetic legacy migration rehearsal
 
+> **Review correction — 2026-12-18:** The original rehearsal below is a historical record and is **superseded as current migration evidence**. Its $140.00 parity compared mutable invoice `paid_cents` / `credited_cents` caches with target `balance_cents`; it did not establish parity from posted, dated accounting movements. The migration now derives AR from posted invoices, journal-linked receipt allocations, and posted credit memos, and verifies the reconstructed movement balance before recording success. Unposted receipts and allocations do not reduce AR. Cache discrepancies are reported as warnings, and the migrated invoice balance follows posted movements rather than stale paid/credited fields.
+
+> In the matching three-receipt fixture, the paid legacy invoice has no corresponding posted receipt settlement, and the partially allocated receipt has no journal entry. The previous $140.00 result therefore cannot be relied on as the Books control balance. The current automated migration test reproduces the incomplete-history case at $195.00 and confirms the invoice is migrated open with a warning. A separate complete-settlement fixture verifies movement parity at $145.00. **The file-backed rehearsal database must be rerun against the current migration code**; confirm whether any additional posted settlement journal exists before accepting its new balance.
+
+
+
 - **Date:** 2026-12-18
-- **Status:** Completed — synthetic rehearsal only
+- **Historical status:** Completed under the earlier cached-balance validation; superseded by the review correction above. Manual file-backed rerun is pending.
 - **Repository branch:** `feature/receivables-satellite-165`
 - **Observed branch head during documentation:** `9d12e09512f88655dda673ab30e88823643f8c85`
 - **Related work:** [PR #166](https://github.com/chrissherlock/entry/pull/166), [issue #168](https://github.com/chrissherlock/entry/issues/168)
