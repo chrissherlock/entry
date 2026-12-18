@@ -87,7 +87,7 @@ export function createLedgerEventsRouter({
       req.headers['x-module-guid'] || body.sourceModuleGuid || null;
     const sourceSystem = body.sourceSystem || 'external';
     recordCurrentTraceEvent('ledger_event.execution_context.resolved', {
-      requestDatabaseMatched: !req.ctx?.db || req.ctx.db === db,
+      requestDatabaseMatched: Boolean(req.ctx?.db && req.ctx.db === db),
       requestLedgerBoundToDatabase: Boolean(req.ctx?.ledger && req.ctx.db === db),
       ledgerResolution: req.ctx?.ledger && req.ctx.db === db ? 'request_context' : 'database_local_fallback',
       ledgerId: Number(targetLedgerId),
