@@ -918,42 +918,47 @@ export function createLedgerEventsService(db, ledger) {
                 { nonRetryable: true }
               );
             }
-            let taxableSubtotalCents = subtotalCents;
-            const hasLineTaxBreakdown = Object.prototype.hasOwnProperty.call(payload, 'lines');
-            if (hasLineTaxBreakdown) {
-              if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
-                throw new LedgerError('AR line tax breakdown must contain between 1 and 500 lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+            if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
+              throw new LedgerError('AR invoice and credit memo events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+            }
+            let lineSubtotalCents = 0;
+            let taxableSubtotalCents = 0;
+            const seenLineNumbers = new Set();
+            for (const [index, line] of payload.lines.entries()) {
+              const lineNumber = Number(line?.lineNumber);
+              const lineAmountCents = Number(line?.amountCents);
+              const taxCode = String(line?.taxCode || '').trim();
+              if (!Number.isSafeInteger(lineNumber) || lineNumber <= 0 || seenLineNumbers.has(lineNumber) ||
+                  !Number.isSafeInteger(lineAmountCents) || lineAmountCents < 0 || !taxCode) {
+                throw new LedgerError(`AR tax line ${index + 1} requires a unique positive line number, non-negative integer amount, and tax code.`, 400, 'INVALID_AR_TAX_LINE', { nonRetryable: true });
               }
-              let lineSubtotalCents = 0;
-              taxableSubtotalCents = 0;
-              for (const [index, line] of payload.lines.entries()) {
-                const lineAmountCents = Number(line?.amountCents);
-                const taxCode = String(line?.taxCode || '').trim();
-                if (!Number.isSafeInteger(lineAmountCents) || lineAmountCents < 0 || !taxCode) {
-                  throw new LedgerError(`AR tax line ${index + 1} requires a non-negative integer amount and a tax code.`, 400, 'INVALID_AR_TAX_LINE', { nonRetryable: true });
-                }
-                lineSubtotalCents += lineAmountCents;
-                if (!Number.isSafeInteger(lineSubtotalCents)) {
-                  throw new LedgerError('AR line subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
-                }
-                const configuredTaxCode = db.prepare(`
-                  SELECT rate_bps AS rateBps, applies_to AS appliesTo, is_active AS isActive
-                  FROM tax_codes
-                  WHERE ledger_id = ? AND code = ? COLLATE NOCASE
-                `).get(resolvedLedger.id, taxCode);
-                if (!configuredTaxCode || Number(configuredTaxCode.isActive) !== 1 ||
-                    !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
-                  throw new LedgerError(`AR line ${index + 1} uses an unknown, inactive, or non-sales tax code ("${taxCode}").`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
-                }
-                const rateBps = Number(configuredTaxCode.rateBps);
-                if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000) {
-                  throw new LedgerError(`Books tax code "${taxCode}" has an invalid rate.`, 422, 'AR_TAX_CODE_RATE_INVALID', { taxCode, nonRetryable: true });
-                }
-                if (rateBps > 0) taxableSubtotalCents += lineAmountCents;
+              seenLineNumbers.add(lineNumber);
+              lineSubtotalCents += lineAmountCents;
+              if (!Number.isSafeInteger(lineSubtotalCents)) {
+                throw new LedgerError('AR line subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
               }
-              if (lineSubtotalCents !== subtotalCents) {
-                throw new LedgerError('AR line amounts must sum exactly to subtotalCents.', 422, 'AR_TAX_LINE_SUBTOTAL_MISMATCH', { lineSubtotalCents, subtotalCents, nonRetryable: true });
+              const configuredTaxCode = db.prepare(`
+                SELECT rate_bps AS rateBps, applies_to AS appliesTo, is_active AS isActive
+                FROM tax_codes
+                WHERE ledger_id = ? AND code = ? COLLATE NOCASE
+              `).get(resolvedLedger.id, taxCode);
+              if (!configuredTaxCode || Number(configuredTaxCode.isActive) !== 1 ||
+                  !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
+                throw new LedgerError(`AR line ${index + 1} uses an unknown, inactive, or non-sales tax code ("${taxCode}").`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
               }
+              const rateBps = Number(configuredTaxCode.rateBps);
+              if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000) {
+                throw new LedgerError(`Books tax code "${taxCode}" has an invalid rate.`, 422, 'AR_TAX_CODE_RATE_INVALID', { taxCode, nonRetryable: true });
+              }
+              if (rateBps > 0) {
+                taxableSubtotalCents += lineAmountCents;
+                if (!Number.isSafeInteger(taxableSubtotalCents)) {
+                  throw new LedgerError('AR taxable subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+                }
+              }
+            }
+            if (lineSubtotalCents !== subtotalCents) {
+              throw new LedgerError('AR line amounts must sum exactly to subtotalCents.', 422, 'AR_TAX_LINE_SUBTOTAL_MISMATCH', { lineSubtotalCents, subtotalCents, nonRetryable: true });
             }
             const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
             lines = isCreditMemo
@@ -976,16 +981,14 @@ export function createLedgerEventsService(db, ledger) {
                   { postingRuleId: matchedRule.id, nonRetryable: true }
                 );
               }
-              if (hasLineTaxBreakdown) {
-                for (const line of payload.lines) {
-                  const taxCode = String(line.taxCode).trim();
-                  const configuredTaxCode = db.prepare(`
-                    SELECT rate_bps AS rateBps FROM tax_codes
-                    WHERE ledger_id = ? AND code = ? COLLATE NOCASE
-                  `).get(resolvedLedger.id, taxCode);
-                  if (Number(configuredTaxCode.rateBps) > 0 && Number(configuredTaxCode.rateBps) !== taxRateBps) {
-                    throw new LedgerError(`AR tax code "${taxCode}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode, taxCodeRateBps: Number(configuredTaxCode.rateBps), postingRuleRateBps: taxRateBps, nonRetryable: true });
-                  }
+              for (const line of payload.lines) {
+                const taxCode = String(line.taxCode).trim();
+                const configuredTaxCode = db.prepare(`
+                  SELECT rate_bps AS rateBps FROM tax_codes
+                  WHERE ledger_id = ? AND code = ? COLLATE NOCASE
+                `).get(resolvedLedger.id, taxCode);
+                if (Number(configuredTaxCode.rateBps) > 0 && Number(configuredTaxCode.rateBps) !== taxRateBps) {
+                  throw new LedgerError(`AR tax code "${taxCode}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode, taxCodeRateBps: Number(configuredTaxCode.rateBps), postingRuleRateBps: taxRateBps, nonRetryable: true });
                 }
               }
               const expectedTaxCents = Number(
@@ -999,7 +1002,7 @@ export function createLedgerEventsService(db, ledger) {
                   { postingRuleId: matchedRule.id, taxableSubtotalCents, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true }
                 );
               }
-            } else if (taxCents > 0 || (hasLineTaxBreakdown && taxableSubtotalCents > 0)) {
+            } else if (taxCents > 0 || taxableSubtotalCents > 0) {
               throw new LedgerError(
                 'Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.',
                 422,
