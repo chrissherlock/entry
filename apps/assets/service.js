@@ -223,7 +223,7 @@ export function createAssetsService(db) {
     });
   }
 
-  async function dispatchAssetsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25 } = {}) {
+  async function dispatchAssetsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null } = {}) {
     return dispatchSharedOutbox(db, {
       tableName: 'asset_events_outbox',
       sourceSystem: 'entry.assets',
@@ -233,6 +233,7 @@ export function createAssetsService(db) {
       moduleGuid,
       fetchImpl,
       limit,
+      requestTracing,
     });
   }
 
