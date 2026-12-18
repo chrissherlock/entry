@@ -870,7 +870,51 @@ export function createLedgerEventsService(db, ledger) {
           );
           const costBasisCents = Number(payload?.costBasisCents);
           const realizedGainCents = Number(payload?.realizedGainCents || 0);
-          if (
+          if (cleanType === 'AR_INVOICE_POSTED' || cleanType === 'AR_CREDIT_MEMO_POSTED') {
+            // Receivables has already calculated and persisted the exact tax
+            // cents. Use the posting rule for account mapping and the source
+            // transaction for the exact split; do not collapse gross AR into
+            // revenue/returns or recalculate tax from a percentage.
+            const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+            const taxCents = Number(payload.taxCents ?? 0);
+            if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+                !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+                subtotalCents + taxCents !== amountCents) {
+              throw new LedgerError(
+                'AR invoice and credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.',
+                400,
+                'INVALID_AR_EVENT_AMOUNTS',
+                { nonRetryable: true }
+              );
+            }
+            const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
+            lines = isCreditMemo
+              ? [
+                  { accountId: matchedRule.debitAccountId, debit: formatCentsToDecimal(subtotalCents), credit: '0' },
+                  { accountId: matchedRule.creditAccountId, debit: '0', credit: formatCentsToDecimal(amountCents) },
+                ]
+              : [
+                  { accountId: matchedRule.debitAccountId, debit: formatCentsToDecimal(amountCents), credit: '0' },
+                  { accountId: matchedRule.creditAccountId, debit: '0', credit: formatCentsToDecimal(subtotalCents) },
+                ];
+            if (taxCents > 0) {
+              const taxAccount = ledger.listAccounts(resolvedLedger.id).find(
+                (account) => Number(account.id) === Number(matchedRule.taxAccountId)
+              );
+              if (!taxAccount || !taxAccount.isActive || taxAccount.type !== 'liability' ||
+                  taxAccount.isContra || String(taxAccount.normalBalance || '').toLowerCase() !== 'credit') {
+                throw new LedgerError(
+                  'Taxable AR invoices and credit memos require an active credit-normal liability tax account on the posting rule.',
+                  422,
+                  'AR_TAX_ACCOUNT_REQUIRED',
+                  { postingRuleId: matchedRule.id, taxAccountId: matchedRule.taxAccountId || null, nonRetryable: true }
+                );
+              }
+              lines.push(isCreditMemo
+                ? { accountId: taxAccount.id, debit: formatCentsToDecimal(taxCents), credit: '0' }
+                : { accountId: taxAccount.id, debit: '0', credit: formatCentsToDecimal(taxCents) });
+            }
+          } else if (
             cleanType === 'investment.trade_sell' &&
             Number.isSafeInteger(costBasisCents) &&
             costBasisCents > 0 &&
@@ -883,13 +927,13 @@ export function createLedgerEventsService(db, ledger) {
             ];
             if (realizedGainCents > 0) {
               const gainAcc =
-                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'income' && !a.isArchived && /capital\s+gain|realized\s+gain/i.test(a.name)) ||
-                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\s+income|income/i, 'Realized Capital Gain Account');
+                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'income' && !a.isArchived && /capital\\s+gain|realized\\s+gain/i.test(a.name)) ||
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\\s+income|income/i, 'Realized Capital Gain Account');
               lines.push({ accountId: gainAcc.id, debit: '0', credit: (realizedGainCents / 100).toFixed(2) });
             } else {
               const lossAcc =
-                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
-                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
+                ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'expense' && !a.isArchived && /capital\\s+loss|realized\\s+loss/i.test(a.name)) ||
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\\s+expense|expense/i, 'Realized Capital Loss Account');
               lines.push({ accountId: lossAcc.id, debit: (-realizedGainCents / 100).toFixed(2), credit: '0' });
             }
           } else {
