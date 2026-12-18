@@ -2,8 +2,10 @@
 
 > **Status:** `In Progress`
 > **Owner:** entry.receivables
-> **Updated:** 2026-12-18
-> **Roadmap Stage:** Wave 4 / Layer 4 — Receivables Satellite Module
+> **Updated:** `2026-12-18`
+> **Roadmap Stage:** [Wave 4 / Layer 4 — Receivables Satellite Module](2026-12-10-entry_erp_unified_roadmap.md)
+> **Linked Issues:** [#165](https://github.com/chrissherlock/entry/issues/165), [#174](https://github.com/chrissherlock/entry/issues/174)
+> **Related ADR:** [ADR-0013 — Line-Level Tax Classification for Receivables Posting](../../docs/adr/0013-line-level-tax-classification-for-receivables.md)
 
 ## 1. Executive Summary & Architectural Fit
 
