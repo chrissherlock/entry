@@ -71,7 +71,7 @@ Posting Rules take precedence where configured. Receivables never supplies arbit
 
 ### 4.1 Invoice and credit-memo tax contract (ADR-0013)
 
-Every invoice line must persist an explicit, non-empty Books tax-code identifier before the invoice can be issued. The Receivables database stores the classification with the source line; the event is not allowed to substitute an invoice-wide rate or caller-supplied taxable subtotal.
+Every invoice line must persist an explicit, non-empty Books tax-code identifier before the invoice can be issued. The Receivables workbench obtains active sales-applicable codes from Books tax configuration (GET /api/v1/tax/config); Books remains the code authority and Receivables does not maintain a competing tax-code catalogue. The invoice composer supports multiple lines and calculates the displayed tax from the selected line codes. The Receivables database stores the classification with the source line; the event is not allowed to substitute an invoice-wide rate or caller-supplied taxable subtotal.
 
 Both AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED events must include a non-empty lines array. Each entry contains the line number, integer-cent line amount, and taxCode. Books validates the line count and amounts, resolves each tax code in the target ledger, requires the code to be active and applicable to sales, and verifies that line amounts sum exactly to subtotalCents. Books derives the taxable subtotal from its own configured tax-code rates and validates taxCents against the applicable Books posting rule. Missing or invalid breakdowns are rejected; there is no legacy invoice-wide fallback.
 
