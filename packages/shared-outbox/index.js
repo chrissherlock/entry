@@ -58,6 +58,7 @@ export async function dispatchSharedOutbox(
     ledgerId = null,
     maxAttempts = 5,
     onPosted = null,
+    onDeadLetter = null,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
@@ -117,6 +118,7 @@ export async function dispatchSharedOutbox(
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
         params.push(evt.id);
         db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
+        if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
       });
       results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: `Malformed payload_json: ${parseErr.message}` });
       continue;
@@ -206,11 +208,16 @@ export async function dispatchSharedOutbox(
           params.push(evt.id);
           db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
         };
+        let deadLettered = false;
         try {
           updateStatus(nextStatus);
+          deadLettered = isDeadLetter;
         } catch {
           // Fallback if legacy table CHECK constraint doesn't include 'dead_letter'
           updateStatus('failed');
+        }
+        if (deadLettered && typeof onDeadLetter === 'function') {
+          onDeadLetter(evt, payload, err);
         }
       });
 
