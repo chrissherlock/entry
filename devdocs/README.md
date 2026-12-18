@@ -13,7 +13,7 @@ To prevent stale or similarly named plans from competing as sources of truth, En
 | Level | Artifact Class | Canonical Location | Authority |
 | :---: | :--- | :--- | :--- |
 | **1** | **Architecture & Product Charter** | `ARCHITECTURE.md`, `devdocs/architecture/entry-financial-authority.md` | Enduring purpose, financial authority doctrine, and system boundaries. |
-| **2** | **Accepted ADRs** | `docs/adr/0001-*.md` – `0011-*.md` (`docs/adr/README.md`) | Binding architectural decisions and supersession history. |
+| **2** | **Accepted ADRs** | `docs/adr/0001-*.md` – `0014-*.md` (`docs/adr/README.md`) | Binding architectural decisions and supersession history. Proposed ADRs are visible in the index but are not binding until accepted. |
 | **3** | **Master ERP Roadmap** | `devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md` | **Single authoritative** dependency-ordered delivery sequence and stage gates. |
 | **4** | **Module & Integration Specifications** | `docs/specs/*.md`, `docs/api/*.md`, `docs/openapi/v1.json` | Current ownership matrix, commands vs. trusted events boundary, API contracts, and precision rules. |
 | **5** | **Active Implementation Plans** | `devdocs/plans/*.md` | Short-lived execution plans linked to a roadmap stage and GitHub issues. |
