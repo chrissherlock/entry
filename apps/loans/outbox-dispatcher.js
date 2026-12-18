@@ -96,7 +96,7 @@ async function dispatchLoanOutboxInContext(
   for (const evt of rows) {
     const requestId = `req_ln_${crypto.randomBytes(6).toString('hex')}`;
     const finishSpan = startCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType });
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, requestId });
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId });
     let payload;
     try {
       payload = JSON.parse(evt.payloadJson || '{}');
@@ -174,7 +174,7 @@ async function dispatchLoanOutboxInContext(
         journalEntryId: Number(body.journalEntryId || 0),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId });
       finishSpan('ok', { outcome: 'posted', journalEntryId: Number(body.journalEntryId || 0) });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
