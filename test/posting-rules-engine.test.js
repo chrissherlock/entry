@@ -269,6 +269,15 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.ok(arControlCandidate, 'Starter chart must include Accounts Receivable (1200)');
     assert.ok(arRevenueAcc, 'Starter chart must include Operating Revenue (4000)');
     assert.ok(arCashAcc, 'Starter chart must include Cash at Bank (1000)');
+    const usedAccountCodes = new Set(arAccountsRes.data.accounts.map((account) => String(account.code)));
+    let gstCollectedCode = '2190';
+    while (usedAccountCodes.has(gstCollectedCode)) gstCollectedCode = String(Number(gstCollectedCode) + 1);
+    const gstCollectedRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: gstCollectedCode, name: 'GST Collected - AR Posting Test', type: 'liability' },
+    });
+    assert.equal(gstCollectedRes.status, 201, JSON.stringify(gstCollectedRes.data));
+    const gstCollectedAcc = gstCollectedRes.data.account;
     const arControlRes = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/accounts/${arControlCandidate.id}`, {
       headers: adminHeaders,
       body: { ledgerId: arControlCandidate.ledgerId, isControlAccount: true, ownerModuleKey: 'entry.books.ar' }, 
@@ -309,6 +318,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_INVOICE_POSTED',
         debitAccountId: arCashAcc.id,
         creditAccountId: arRevenueAcc.id,
+        taxAccountId: gstCollectedAcc.id,
       },
     });
     assert.equal(badArRuleRes.status, 201);
@@ -328,7 +338,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       ledgerId: arControlCandidate.ledgerId,
       effectiveDate: '2026-12-08',
       externalRef: 'AR-1001',
-      payload: { amountCents: 10000, subtotalCents: 10000, taxCents: 0 },
+      payload: { amountCents: 11000, subtotalCents: 10000, taxCents: 1000 },
     };
     const rejectedArPost = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: arEventHeaders,
@@ -440,8 +450,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(arJournals.status, 200);
     const arJournal = arJournals.data.journalEntries.find((entry) => entry.id === postedArEvent.data.journalEntryId);
     assert.ok(arJournal);
-    assert.equal(arJournal.lines.find((line) => line.accountId === arControlAcc.id).debitCents, 10000);
+    assert.equal(arJournal.lines.find((line) => line.accountId === arControlAcc.id).debitCents, 11000);
     assert.equal(arJournal.lines.find((line) => line.accountId === arRevenueAcc.id).creditCents, 10000);
+    assert.equal(arJournal.lines.find((line) => line.accountId === gstCollectedAcc.id).creditCents, 1000,
+      'AR invoice posting must credit GST payable separately from revenue');
 
     // Exercise every Receivables event emitted by the satellite through the
     // authoritative Books ledger-event endpoint. Receipt receipt and
