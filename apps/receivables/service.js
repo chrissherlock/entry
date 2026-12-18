@@ -1205,7 +1205,7 @@ export function createReceivablesService(db) {
 
   async function dispatchReceivablesOutbox({
     erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, ledgerId = null,
-    fetchImpl = globalThis.fetch, limit = 25, requestTracing = null,
+    fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null,
   } = {}) {
     return dispatchSharedOutbox(db, {
       tableName: 'ar_events_outbox',
@@ -1218,6 +1218,7 @@ export function createReceivablesService(db) {
       fetchImpl,
       limit,
       requestTracing,
+      traceContext,
       onDeadLetter: (_evt, payload) => {
         const aggregateId = Number(_evt.aggregate_id || 0);
         const sourceId = Number(
