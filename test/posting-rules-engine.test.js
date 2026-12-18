@@ -405,7 +405,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
 
     // Configure the Books tax-code authority used to validate Receivables line classifications.
     const taxPreset = await reqJson(srv.baseUrl, 'POST', '/api/v1/tax/preset', {
-      headers: adminHeaders,
+      headers: ownerHeaders,
       body: { jurisdiction: 'AU', isTaxRegistered: true },
     });
     assert.equal(taxPreset.status, 200, JSON.stringify(taxPreset.data));
