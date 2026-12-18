@@ -409,7 +409,7 @@ test('dead-lettered cash applications release their invoice and receipt reservat
   try {
     const customer = service.createCustomer({ customerCode: 'DEAD-LETTER', legalName: 'Dead Letter Customer' });
     const invoice = service.createInvoice({
-      customerId: customer.id, invoiceNumber: 'DEAD-LETTER-INV',
+      customerId: customer.id, invoiceNumber: 'DEAD-LETTER-INV', issueDate: '2026-12-01',
       lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl: successfulFetch });
