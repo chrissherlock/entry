@@ -1,5 +1,7 @@
 # Request tracing and execution diagnostics
 
+**Architecture decision:** [ADR-0014 — Correlated Request Tracing & Execution Diagnostics](adr/0014-correlated-request-tracing-and-execution-diagnostics.md).
+
 Entry's request tracing layer supplements (and does not replace) the HTTP request log, integration observability records, or immutable accounting audit trail.
 
 ## Correlation model
@@ -46,11 +48,9 @@ Configure retention with:
 
 Expired traces and traces beyond the persisted count limit are pruned periodically and at store startup. Deleting a trace also deletes its associated event rows. The persisted trace store is initialized with the multi-database catalog and closed through the catalog's normal shutdown lifecycle. Single-database deployments can supply a trace store through the `createApp` `traceStore` option; otherwise they retain the bounded in-process fallback.
 
-
 ## Privacy and resilience
 
 The tracer uses an allowlist for context fields and recursively removes detail keys associated with credentials, payloads, personal identifiers and financial data. Nested values are bounded by depth, key count, array length and string length; circular references are safely represented. Trace storage and logger failures are swallowed so diagnostics cannot change accounting outcomes. Keep operational trace access restricted and retention aligned with the organisation's privacy and operational policies.
-
 
 ## Browser diagnostics UI
 
