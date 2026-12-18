@@ -415,7 +415,7 @@ export function createInvestmentsService(db) {
     };
   }
 
-  async function dispatchInvestmentsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null } = {}) {
+  async function dispatchInvestmentsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null } = {}) {
     return dispatchSharedOutbox(db, {
       tableName: 'investment_events_outbox',
       sourceSystem: 'entry.investments',
@@ -426,6 +426,7 @@ export function createInvestmentsService(db) {
       fetchImpl,
       limit,
       requestTracing,
+      traceContext,
     });
   }
 
