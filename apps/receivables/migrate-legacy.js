@@ -6,7 +6,7 @@
  * are preserved; historical rows are not re-posted.
  */
 import { withTransaction } from '../../src/models/ledger/db.js';
-import { normalizeCustomerName } from './service.js';
+import { createReceivablesService, normalizeCustomerName } from './service.js';
 
 class DryRunRollback extends Error {
   constructor(result) { super('Dry run rollback'); this.result = result; }
@@ -233,6 +233,20 @@ export function migrateLegacyReceivables({
     `).get(targetLedger).total || 0);
     if (result.targetArBalanceCents !== result.sourceArBalanceCents) {
       throw new Error(`AR balance parity failed: source ${result.sourceArBalanceCents} cents vs target ${result.targetArBalanceCents} cents.`);
+    }
+    // The cached balance check above is necessary but not sufficient: Books
+    // reconciliation reconstructs AR from posted, dated invoice, receipt,
+    // credit-memo and write-off movements. Refuse to declare migration parity
+    // when the legacy source lacks settlement movements for its paid balances.
+    const movementBalance = createReceivablesService(targetDb).getControlBalances({
+      asOfDate: '9999-12-31',
+      ledgerId: targetLedger,
+      controlAccountCode: 'MIGRATION_VALIDATION',
+    }).balanceCents;
+    if (movementBalance !== result.sourceArBalanceCents) {
+      throw new Error(
+        `AR movement parity failed: source ${result.sourceArBalanceCents} cents vs reconstructed target ${movementBalance} cents. Check legacy payment allocations, credit memos and posting references before retrying migration.`
+      );
     }
 
     targetDb.prepare(`
