@@ -255,7 +255,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     }
     for (const tenant of tenants) {
       const cookie = await login(base, tenant.owner);
-      const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=2026-12-10', { headers: { Cookie: cookie } });
+      const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=2026-12-11', { headers: { Cookie: cookie } });
       const report = await response.json();
       assert.equal(response.status, 200, JSON.stringify(report));
       const ar = report.items.find((item) => item.accountCode === tenant.controlCode);
