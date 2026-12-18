@@ -27,9 +27,13 @@ flowchart TD
     J --> K["Records caller identity as upstreamTraceId"]
     F --> L["Bounded asynchronous writer queue"]
     H --> L
-    K --> L
-    L --> M["Trace store"]
-    M --> N["Diagnostics UI / detail API / export"]
+    F --> L["Entry bounded writer queue"]
+    H --> L
+    L --> M["Entry trace store"]
+    M --> N["Entry diagnostics UI / detail API / export"]
+    K --> L2["Downstream bounded writer queue"]
+    L2 --> M2["Downstream trace store"]
+    M2 --> N2["Downstream diagnostics"]
 ```
 
 The in-process background path can continue the originating trace context. A separate service creates its own local trace and links it to the caller using upstream correlation. Trace persistence is best-effort and asynchronous; it is not part of the accounting transaction.
