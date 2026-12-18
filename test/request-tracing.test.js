@@ -221,13 +221,19 @@ test('span context is restored after an asynchronous operation throws', async ()
   let completion;
   const { res, traceId } = runRequest(tracing, { requestId: 'req-span-finally' }, () => {
     rootSpanId = tracing.currentContext().spanId;
-    completion = tracing.withSpan('operation.fails', {}, async () => {
-      await Promise.resolve();
-      throw Object.assign(new Error('expected failure'), { code: 'EXPECTED_FAILURE' });
-    });
+    completion = (async () => {
+      await assert.rejects(
+        tracing.withSpan('operation.fails', {}, async () => {
+          await Promise.resolve();
+          throw Object.assign(new Error('expected failure'), { code: 'EXPECTED_FAILURE' });
+        }),
+        /expected failure/
+      );
+      assert.equal(tracing.currentContext().spanId, rootSpanId);
+      tracing.record('operation.after_failure');
+    })();
   });
-  await assert.rejects(completion, /expected failure/);
-  tracing.record('operation.after_failure');
+  await completion;
   res.emit('finish');
   const trace = tracing.getTrace(traceId);
   const completed = trace.events.find((event) => event.event === 'span.completed' && event.operation === 'operation.fails');
