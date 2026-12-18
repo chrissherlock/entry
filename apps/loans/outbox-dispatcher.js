@@ -112,7 +112,7 @@ async function dispatchLoanOutboxInContext(
         WHERE id = ?
       `).run(error.message, requestId, evt.id));
       results.push({ outboxEventId: Number(evt.id), eventType: evt.eventType, status: 'dead_letter', code: error.code, requestId });
-      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code: error.code }, 'error');
+      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code: error.code, deliveryRequestId: requestId }, 'error');
       
       return;
     }
@@ -200,8 +200,8 @@ async function dispatchLoanOutboxInContext(
         error: String(err?.message || err),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED' }, 'error');
-      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', nextRetryAt }, isDeadLetter ? 'error' : 'warn');
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', deliveryRequestId: requestId }, 'error');
+      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, deliveryRequestId: requestId }, isDeadLetter ? 'error' : 'warn');
       
     }
     });
