@@ -18,6 +18,8 @@ const insertTrace = db.prepare(`
     database_id = COALESCE(excluded.database_id, traces.database_id),
     ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
     module = COALESCE(excluded.module, traces.module),
+    actor_id = COALESCE(excluded.actor_id, traces.actor_id),
+    duty = COALESCE(excluded.duty, traces.duty),
     event_count = traces.event_count + 1
 `);
 const insertEvent = db.prepare(`
@@ -67,6 +69,8 @@ parentPort.on('message', (message) => {
             context.databaseId == null ? null : String(context.databaseId),
             context.ledgerId == null ? null : String(context.ledgerId),
             context.module == null ? null : String(context.module),
+            context.actorId == null ? null : String(context.actorId),
+            context.duty == null ? null : String(context.duty),
           );
           insertEvent.run(
             traceId,
