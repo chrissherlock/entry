@@ -36,9 +36,11 @@ The existing request logger, integration observability facilities and accounting
 
 9. **Redact and bound diagnostic data.** Trace context uses an allowlist. Sensitive detail keys and nested values are recursively redacted or bounded; credentials, tokens, cookies, personal identifiers, customer records and financial payloads must not be recorded. Trace access and retention must follow the organisation's privacy and operational policies.
 
-10. **Bound storage and retention through configuration.** The in-process fallback cache, events per trace, persisted trace count, age-based retention and pending write queue have explicit limits. Current defaults and configuration names are specified in [Request Tracing & Execution Diagnostics](../request-tracing.md). Expired and over-limit persisted traces are pruned. The trace store participates in the catalog lifecycle and is closed during normal shutdown.
+10. **Persist upstream correlation on the trace aggregate.** The receiving service stores the upstream trace ID on its local trace record, independently of the bounded event timeline. Related-trace lookup therefore remains available after older events are trimmed.
 
-11. **Expose a searchable diagnostic workflow.** Authorized operators can search traces by request ID, trace ID, ledger and module, inspect ordered event timelines and safe details, and use the browser diagnostics page at `/diagnostics/traces`. The API and UI enforce the same tenant and permission boundaries.
+11. **Bound storage and retention through configuration.** The in-process fallback cache, events per trace, persisted trace count, age-based retention and pending write queue have explicit limits. Current defaults and configuration names are specified in [Request Tracing & Execution Diagnostics](../request-tracing.md). Expired and over-limit persisted traces are pruned. The trace store participates in the catalog lifecycle and is closed during normal shutdown.
+
+12. **Expose a searchable diagnostic workflow.** Authorized operators can search traces by request ID, trace ID, ledger and module, inspect ordered event timelines and safe details, and use the browser diagnostics page at `/diagnostics/traces`. The API and UI enforce the same tenant and permission boundaries.
 
 ## Consequences
 
