@@ -259,7 +259,7 @@ async function dispatchSharedOutboxInContext(
  * pass their application's requestTracing instance to persist detached runs.
  */
 export async function dispatchSharedOutbox(db, options = {}) {
-  const parent = getCurrentTraceContext();
+  const parent = getCurrentTraceContext() || (options.traceContext ? { context: options.traceContext } : null);
   return runWithTraceContext(options.requestTracing || null, parent, () =>
     dispatchSharedOutboxInContext(db, options)
   );
