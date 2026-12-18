@@ -226,7 +226,34 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'second.approver'),
       (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_NOT_PENDING');
 
-    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    // Force two dispatchers to select the same pending credit-memo event
+    // before either receives the Books acknowledgement. The Books inbox
+    // deduplicates the journal; the Receivables callback must not debit the
+    // original invoice twice.
+    let concurrentFetches = 0;
+    let releaseFetches;
+    const bothFetchesStarted = new Promise((resolve) => { releaseFetches = resolve; });
+    const concurrentFetchImpl = async () => {
+      concurrentFetches += 1;
+      if (concurrentFetches === 2) releaseFetches();
+      await bothFetchesStarted;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ eventId: 17, journalEntryId: 901 }),
+      };
+    };
+    const dispatchResults = await Promise.all([
+      service.dispatchReceivablesOutbox({
+        erpBooksBaseUrl: 'http://books.local', fetchImpl: concurrentFetchImpl,
+      }),
+      service.dispatchReceivablesOutbox({
+        erpBooksBaseUrl: 'http://books.local', fetchImpl: concurrentFetchImpl,
+      }),
+    ]);
+    assert.equal(concurrentFetches, 2);
+    assert.ok(dispatchResults.every((result) => result.posted === 1));
+
     const invoices = service.listInvoices(1, { customerId: customer.id });
     const original = invoices.find((row) => row.id === created.invoice.id);
     const creditMemo = invoices.find((row) => row.id === memo.creditMemo.id);
