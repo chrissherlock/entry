@@ -9,8 +9,8 @@ db.exec('PRAGMA journal_mode = WAL;');
 const insertTrace = db.prepare(`
   INSERT INTO traces (
     trace_id, request_id, started_at, completed_at, tenant_slug,
-    database_id, ledger_id, module, event_count
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+    database_id, ledger_id, module, event_count, actor_id, duty
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
   ON CONFLICT(trace_id) DO UPDATE SET
     request_id = COALESCE(excluded.request_id, traces.request_id),
     completed_at = COALESCE(excluded.completed_at, traces.completed_at),
