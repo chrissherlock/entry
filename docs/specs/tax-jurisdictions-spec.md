@@ -16,6 +16,12 @@
 
 ---
 
+### Tax classification is not rate equivalence
+
+A numeric rate is a measurement input, not a complete tax classification. In particular, zero-rate codes can have different statutory and reporting meanings. For Australian GST configuration, GST-free, input-taxed and out-of-scope classifications must retain distinct tax-code identities through the source transaction, Books posting and tax reporting. Do not infer that two codes are equivalent merely because both currently have a rate of zero. The actual configured code identifiers and report categories are authoritative.
+
+Receivables records the selected tax code on each invoice line. Books validates the code against the active ledger configuration and derives the taxable base from those configured codes. See [ADR-0013](../adr/0013-line-level-tax-classification-for-receivables.md).
+
 ## 2. Dated Test Vectors (`test/tax-presets-vectors.test.js`)
 
 | Vector | Jurisdiction | Effective Date | Inputs | Expected Net | Expected Tax | Expected Gross |
