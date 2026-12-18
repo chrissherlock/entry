@@ -762,6 +762,36 @@ export function createLedgerEventsService(db, ledger) {
       AR_WRITE_OFF: 'creditAccountId',
     };
     const arControlSide = arControlSideByEvent[rawType];
+    if (matchedRule && rawType === 'AR_CASH_RECEIVED') {
+      const accounts = ledger.listAccounts(resolvedLedger.id);
+      const cashClearing = accounts.find((account) =>
+        Number(account.id) === Number(matchedRule.debitAccountId)
+      );
+      const unappliedCash = accounts.find((account) =>
+        Number(account.id) === Number(matchedRule.creditAccountId)
+      );
+      const cashClearingName = cashClearing ? `${cashClearing.code} ${cashClearing.name}` : '';
+      const unappliedCashName = unappliedCash ? `${unappliedCash.code} ${unappliedCash.name}` : '';
+      if (
+        !cashClearing || !cashClearing.isActive || cashClearing.type !== 'asset' ||
+        cashClearing.isContra || !cashClearing.isControlAccount ||
+        cashClearing.ownerModuleKey !== 'entry.books.ar' ||
+        !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(cashClearingName) ||
+        !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
+        unappliedCash.isContra || !unappliedCash.isControlAccount ||
+        unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
+        !/unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
+      ) {
+        const err = new LedgerError(
+          'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
+          422,
+          'AR_CASH_CLEARING_ACCOUNT_REQUIRED',
+          { postingRuleId: matchedRule.id, nonRetryable: true }
+        );
+        recordRejection(err);
+        throw err;
+      }
+    }
     if (matchedRule && arControlSide) {
       const configuredArAccountId = Number(matchedRule[arControlSide]);
       const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
