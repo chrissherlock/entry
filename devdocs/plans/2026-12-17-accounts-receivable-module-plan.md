@@ -2,7 +2,7 @@
 
 > **Status:** `In Progress`
 > **Owner:** entry.receivables
-> **Updated:** `2026-12-18`
+> **Updated:** `2026-12-19`
 > **Roadmap Stage:** [Wave 4 / Layer 4 — Receivables Satellite Module](2026-12-10-entry_erp_unified_roadmap.md)
 > **Linked Issues:** [#165](https://github.com/chrissherlock/entry/issues/165), [#174](https://github.com/chrissherlock/entry/issues/174)
 > **Related ADR:** [ADR-0013 — Line-Level Tax Classification for Receivables Posting](../../docs/adr/0013-line-level-tax-classification-for-receivables.md)
@@ -19,11 +19,13 @@ Promote Accounts Receivable into a first-class, isolated satellite application�
 
 ## Implementation status (2026-12-19)
 
-The initial satellite implementation is tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165) and merged [PR #166](https://github.com/chrissherlock/entry/pull/166). The line-level mixed-tax contract is tracked by [Issue #174](https://github.com/chrissherlock/entry/issues/174) and implemented in [PR #175](https://github.com/chrissherlock/entry/pull/175), which is open and not merged. The latest recorded full GitHub Actions run for PR #175, [run #50302692916](https://github.com/chrissherlock/entry/actions/runs/50302692916), passed **377 tests (377 passed, 0 failed)** on head `7bc02f690e9b0ba73794f4688d2384fd18900d39`. This includes end-to-end tests consuming Receivables invoice and credit-memo outbox events in Books, checking balanced journals and BAS tax-code buckets. This is CI evidence for that PR head; it is not a local test run and must be refreshed after the branch is updated against current `main`.
+The status below reflects merged work on main as of 2026-12-19. PR merge and CI evidence do not constitute production deployment or production-tenant migration sign-off.
+
+The initial satellite implementation is tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165) and merged [PR #166](https://github.com/chrissherlock/entry/pull/166). The line-level mixed-tax contract is tracked by [Issue #174](https://github.com/chrissherlock/entry/issues/174) and was implemented in [PR #175](https://github.com/chrissherlock/entry/pull/175), merged on 2026-12-19. GitHub Actions passed on the PR head before merge; the merged implementation includes end-to-end tests consuming Receivables invoice and credit-memo outbox events in Books, checking balanced journals and BAS tax-code buckets. The merge is implementation evidence, not production migration or deployment sign-off.
 
 | Plan phase | Implementation status |
 |---|---|
-| 1. Satellite, customer/credit master, invoicing and Books posting | Satellite database, customer/credit, invoice and credit-memo services, outbox, Books handlers, RBAC/SoD and initial workbench are implemented. Books posting/reconciliation integration and tenant lifecycle/isolation verification are recorded as complete by #167 and #171. Line-level mixed-tax posting and BAS tax-code traceability are covered by PR #175 CI; PR review, branch synchronisation and merge remain pending. |
+| 1. Satellite, customer/credit master, invoicing and Books posting | Satellite database, customer/credit, invoice and credit-memo services, outbox, Books handlers, RBAC/SoD and initial workbench are implemented. Books posting/reconciliation integration and tenant lifecycle/isolation verification are recorded as complete by #167 and #171. Line-level mixed-tax posting and BAS tax-code traceability were implemented and merged in PR #175; ADR-0013 records the accepted contract. |
 | 2. Aging, cash application and reconciliation | Aging, receipt capture, unapplied cash, exact-reference allocation and control-balance export have service/API implementations. Tenant-specific Books tie-out and historical movement calculations have automated test coverage. The current UI does not expose these workflows. Receipt/application reversal and reapplication remain deferred to #169. |
 | 3. Deductions, disputes and collections | Dispute/deduction records, collection activities, resolution gates and a collections queue have service/API foundations. Automated escalation and delivered communications remain deferred to #169; the current UI does not expose a full collections workbench. |
 | 4. Collections and reserves | Payment-plan preparation/approval, write-off approval and bad-debt provision event foundations are implemented. Payment-plan installment execution, dunning delivery, reserve modelling and management metrics remain deferred to #169. The current UI does not expose these workflows. |
