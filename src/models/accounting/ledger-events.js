@@ -928,12 +928,12 @@ export function createLedgerEventsService(db, ledger) {
             if (realizedGainCents > 0) {
               const gainAcc =
                 ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'income' && !a.isArchived && /capital\s+gain|realized\s+gain/i.test(a.name)) ||
-                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\\s+income|income/i, 'Realized Capital Gain Account');
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['income'], /investment.*income|other\s+income|income/i, 'Realized Capital Gain Account');
               lines.push({ accountId: gainAcc.id, debit: '0', credit: (realizedGainCents / 100).toFixed(2) });
             } else {
               const lossAcc =
                 ledger.listAccounts(resolvedLedger.id).find((a) => a.type === 'expense' && !a.isArchived && /capital\s+loss|realized\s+loss/i.test(a.name)) ||
-                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\\s+expense|expense/i, 'Realized Capital Loss Account');
+                resolveAccountByIdOrFallback(resolvedLedger.id, null, ['expense'], /investment.*loss|other\s+expense|expense/i, 'Realized Capital Loss Account');
               lines.push({ accountId: lossAcc.id, debit: (-realizedGainCents / 100).toFixed(2), credit: '0' });
             }
           } else {
