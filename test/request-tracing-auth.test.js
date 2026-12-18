@@ -125,7 +125,7 @@ test('unauthenticated requests cannot search or retrieve traces', async (t) => {
 
 test('catalog administrator can export a sanitised trace bundle', async (t) => {
   const f = await fixture(t);
-  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId.toUpperCase()}/export`, {
     headers: { Cookie: f.catalogCookie },
   });
   assert.equal(response.status, 200);
@@ -153,4 +153,15 @@ test('unauthenticated users cannot export traces', async (t) => {
   const f = await fixture(t);
   const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`);
   assert.equal(response.status, 401);
+});
+
+
+test('trace detail lookup normalises uppercase hexadecimal IDs', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId.toUpperCase()}`, {
+    headers: { Cookie: f.catalogCookie },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.trace.traceId, f.traceId);
 });
