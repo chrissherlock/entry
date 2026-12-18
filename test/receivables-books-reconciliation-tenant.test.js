@@ -243,6 +243,22 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(creditJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), creditSubtotalCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.debitCents, creditTaxCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === controlAccount.id)?.creditCents, creditGrossCents);
+
+        const taxReportResponse = await fetch(
+          base + '/api/v1/reports/tax-return?startDate=2026-12-10&endDate=2026-12-11',
+          { headers: { Cookie: cookie } }
+        );
+        const taxReportPayload = await taxReportResponse.json();
+        assert.equal(taxReportResponse.status, 200, JSON.stringify(taxReportPayload));
+        const gstBucket = taxReportPayload.report.byCode.find((bucket) => bucket.code === 'GST');
+        const gstFreeBucket = taxReportPayload.report.byCode.find((bucket) => bucket.code === 'GST_FREE');
+        assert.ok(gstBucket, 'BAS report must preserve the GST tax-code identity');
+        assert.ok(gstFreeBucket, 'BAS report must preserve the GST-free tax-code identity');
+        assert.equal(gstBucket.netSalesCents, taxableSubtotalCents - creditTaxableCents);
+        assert.equal(gstBucket.taxCollectedCents, invoiceTaxCents - creditTaxCents);
+        assert.equal(gstFreeBucket.netSalesCents, gstFreeSubtotalCents - creditGstFreeCents);
+        assert.equal(gstFreeBucket.taxCollectedCents, 0);
+
         tenant.expectedNetBalanceCents = tenant.amountCents - creditGrossCents;
         assert.equal(
           journals.journalEntries.filter((entry) => entry.id === acceptedJournalEntryId).length,
