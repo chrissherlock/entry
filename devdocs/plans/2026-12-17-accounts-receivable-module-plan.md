@@ -175,7 +175,7 @@ apps/receivables/
 
 The AR invoice and credit-memo posting contract is governed by [ADR-0013](../../docs/adr/0013-line-level-tax-classification-for-receivables.md).
 
-- Every invoice line must persist an explicit tax-code identifier before issue. No unclassified invoice lines are permitted.
+- Every invoice line must persist an explicit tax-code identifier before issue. No unclassified invoice lines are permitted. The Receivables invoice composer retrieves active sales tax codes from Books and supports mixed-tax multi-line entry.
 - Receivables emits a non-empty line breakdown for every AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED event. Each line includes an integer-cent amount and its tax code.
 - Books validates each code against the active ledger configuration, including existence, active status and sales applicability. Books—not Receivables—derives the taxable subtotal from configured tax-code rates.
 - Books verifies that the line amounts reconcile exactly to the event subtotal, validates the tax amount against the matched posting rule, and posts balanced integer-cent journals.
