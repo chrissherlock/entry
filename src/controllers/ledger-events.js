@@ -7,7 +7,7 @@ import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../mode
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
 import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { createLedger } from '../models/ledger/ledger.js';
-import { recordCurrentTraceEvent, setCurrentTraceContext, startCurrentTraceSpan } from '../middleware/request-tracing.js';
+import { recordCurrentTraceEvent, runWithCurrentTraceSpan, setCurrentTraceContext } from '../middleware/request-tracing.js';
 
 export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
   // A request-scoped ledger is safe only when it was resolved from the exact
@@ -109,14 +109,12 @@ export function createLedgerEventsRouter({
       }
     );
 
-    const finishTrace = startCurrentTraceSpan('ledger_event.post', {
+    const result = runWithCurrentTraceSpan('ledger_event.post', {
       eventType: body.eventType || '',
       sourceSystem,
       ledgerId: Number(targetLedgerId),
-    });
-    let result;
-    try {
-      result = svc.processLedgerEvent({
+    }, () => {
+      const posted = svc.processLedgerEvent({
         idempotencyKey,
         eventType: body.eventType,
         sourceSystem,
@@ -132,21 +130,14 @@ export function createLedgerEventsRouter({
         requestId: req.requestId || '',
         actor: req.user,
       });
-      finishTrace?.('ok', {
-        eventId: result.eventId,
-        journalEntryId: result.journalEntryId,
-        idempotentReplay: Boolean(result.idempotentReplay),
-      });
       recordCurrentTraceEvent('ledger_event.posted', {
-        eventId: result.eventId,
-        eventType: result.eventType,
-        journalEntryId: result.journalEntryId,
-        idempotentReplay: Boolean(result.idempotentReplay),
+        eventId: posted.eventId,
+        eventType: posted.eventType,
+        journalEntryId: posted.journalEntryId,
+        idempotentReplay: Boolean(posted.idempotentReplay),
       });
-    } catch (error) {
-      finishTrace?.('error', { code: error?.code || 'LEDGER_EVENT_FAILED' });
-      throw error;
-    }
+      return posted;
+    });
 
     if (!result.idempotentReplay) {
       audit?.record?.({
