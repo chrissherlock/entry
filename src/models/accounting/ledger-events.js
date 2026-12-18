@@ -902,7 +902,7 @@ export function createLedgerEventsService(db, ledger) {
                 (account) => Number(account.id) === Number(matchedRule.taxAccountId)
               );
               if (!taxAccount || !taxAccount.isActive || taxAccount.type !== 'liability' ||
-                  taxAccount.isContra || String(taxAccount.normalBalance || '').toLowerCase() !== 'credit') {
+                  taxAccount.isContra || String(taxAccount.normalSide || '').toLowerCase() !== 'credit') {
                 throw new LedgerError(
                   'Taxable AR invoices and credit memos require an active credit-normal liability tax account on the posting rule.',
                   422,
