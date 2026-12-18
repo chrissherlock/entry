@@ -772,6 +772,7 @@ export function createLedgerEventsService(db, ledger) {
         !arControlAccount.isActive ||
         !arControlAccount.isControlAccount ||
         arControlAccount.type !== 'asset' ||
+        arControlAccount.isContra ||
         arControlAccount.ownerModuleKey !== 'entry.books.ar'
       ) {
         const err = new LedgerError(
