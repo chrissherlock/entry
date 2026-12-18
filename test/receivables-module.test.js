@@ -253,6 +253,7 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     ]);
     assert.equal(concurrentFetches, 2);
     assert.ok(dispatchResults.every((result) => result.posted === 1));
+    assert.ok(dispatchResults.every((result) => result.results[0].journalEntryId === 901));
 
     const invoices = service.listInvoices(1, { customerId: customer.id });
     const original = invoices.find((row) => row.id === created.invoice.id);
