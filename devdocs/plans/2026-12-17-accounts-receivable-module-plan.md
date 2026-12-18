@@ -178,12 +178,12 @@ The AR invoice and credit-memo posting contract is governed by [ADR-0013](../../
 - Every invoice line must persist an explicit tax-code identifier before issue. No unclassified invoice lines are permitted. The Receivables invoice composer retrieves active sales tax codes from Books and supports mixed-tax multi-line entry.
 - Receivables emits a non-empty line breakdown for every AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED event. Each line includes an integer-cent amount and its tax code.
 - Books validates each code against the active ledger configuration, including existence, active status and sales applicability. Books—not Receivables—derives the taxable subtotal from configured tax-code rates.
-- Books verifies that the line amounts reconcile exactly to the event subtotal, validates the tax amount against the matched posting rule, and posts balanced integer-cent journals.
+- Books verifies that the line amounts reconcile exactly to the event subtotal, validates the tax amount against the matched posting rule, posts balanced integer-cent journals split by tax-code identity, and stamps journal-line tax metadata used by BAS/tax-return reporting.
 - Credit memo allocations identify original persisted invoice lines. Receivables inherits their tax codes, rejects unclassified source lines, and prevents cumulative credits above each original line's amount.
 - No invoice-wide legacy event path or implicit fallback is supported. Alpha fixtures and callers must use the new explicit contract.
 - Tax-code identities remain distinct even where rates are both zero (for example GST_FREE, INPUT_TAXED and BAS_EXCL).
 
-**Issue #174 acceptance gate:** mixed taxable/GST-free invoice and partial credit-memo events must be consumed by Books end-to-end; assert correct tax and revenue split, exact AR gross, balanced journals, invalid/missing tax-code rejection, missing-breakdown rejection, and cumulative over-credit rejection. The event payload and examples are documented in [the Books API reference](../../docs/api/books-v1.md#receivables-tax-posting-contract).
+**Issue #174 acceptance gate:** mixed taxable/GST-free invoice and partial credit-memo events must be consumed by Books end-to-end; assert correct tax and revenue split, exact AR gross, balanced journals, persisted tax-code metadata and BAS by-code totals, invalid/missing tax-code rejection, missing-breakdown rejection, and cumulative over-credit rejection. The event payload and examples are documented in [the Books API reference](../../docs/api/books-v1.md#receivables-tax-posting-contract).
 
 ## 4. Key Metrics & Analytics
 
