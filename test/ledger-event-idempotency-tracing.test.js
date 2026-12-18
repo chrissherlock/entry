@@ -91,7 +91,7 @@ test('ledger-event HTTP controller distinguishes an idempotent replay from a pay
 
   const conflictResponse = await post(100001);
   assert.equal(conflictResponse.status, 409);
-  assert.equal((await conflictResponse.json()).code, 'LEDGER_ERROR');
+  assert.match((await conflictResponse.json()).error, /Idempotency-Key/);
 
   const conflictTrace = tracing.getTrace(conflictResponse.headers.get('x-trace-id'));
   assert.ok(conflictTrace.events.some((event) => event.event === 'ledger_event.idempotency_conflict'));
