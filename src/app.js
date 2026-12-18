@@ -764,6 +764,7 @@ export function createApp(dbOrCatalog, options = {}) {
           account.isActive &&
           account.isControlAccount &&
           account.type === 'asset' &&
+          !account.isContra &&
           account.ownerModuleKey === 'entry.books.ar'
         );
         if (arControlAccounts.length !== 1) {
