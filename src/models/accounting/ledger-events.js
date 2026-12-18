@@ -258,13 +258,16 @@ export function createLedgerEventsService(db, ledger) {
       if (!found) {
         throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${ledgerId}.`, 400);
       }
+      recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(found.id), accountType: found.type, resolution: 'configured' });
       return found;
     }
     const candidates = accounts.filter((a) => preferredTypes.includes(a.type));
     const matched = (namePattern && candidates.find((a) => namePattern.test(`${a.code} ${a.name}`))) || candidates[0];
     if (!matched) {
+      recordCurrentTraceEvent('ledger.account.resolution_failed', { ledgerId: Number(ledgerId), expectedTypes: preferredTypes }, 'error');
       throw new LedgerError(`No active ${preferredTypes.join('/')} account available in ledger #${ledgerId} for ${label}.`, 400);
     }
+    recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(matched.id), accountType: matched.type, resolution: 'fallback' });
     return matched;
   }
 
@@ -714,6 +717,7 @@ export function createLedgerEventsService(db, ledger) {
     const cleanRef = String(externalRef || '').trim().slice(0, 120);
 
     const recordRejection = (err) => {
+      recordCurrentTraceEvent('ledger_event.rejected', { eventType: rawType, sourceSystem: cleanSource, ledgerId: Number(resolvedLedger.id), code: err?.code || 'LEDGER_EVENT_REJECTED', status: Number(err?.status || 400) }, 'error');
       try {
         db.prepare(
           `INSERT INTO ledger_events_rejections (
@@ -877,6 +881,7 @@ export function createLedgerEventsService(db, ledger) {
       .get(cleanKey);
 
     if (existing) {
+      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
       if (existing.payloadHash !== hash) {
         throw new LedgerError(
           `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
