@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { utcNowIso, withTransaction } from '../../src/models/ledger/db.js';
 import { signModuleDispatchHeader } from '../shared-config/index.js';
-import { getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../../src/middleware/request-tracing.js';
+import { getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext, startCurrentTraceSpan } from '../../src/middleware/request-tracing.js';
 
 const PERMANENT_REJECTION_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
@@ -99,9 +99,7 @@ async function dispatchSharedOutboxInContext(
   for (const evt of rows) {
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, requestId });
-    const finishDeliverySpan = getCurrentTraceContext()?.traceId
-      ? (getCurrentTraceContext().tracer?.startSpan?.('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }) || (() => {}))
-      : (() => {});
+    const finishDeliverySpan = startCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type });
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
     const ledgerId = hasLedgerId ? Number(evt.ledger_id || 1) : 1;
