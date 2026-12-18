@@ -464,9 +464,28 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     // authoritative Books ledger-event endpoint. Receipt receipt and
     // application are separate accounting legs: receipt posts cash against
     // unapplied receipts; application clears unapplied receipts against AR.
+    let cashClearingCode = '1055';
+    while (usedAccountCodes.has(cashClearingCode)) cashClearingCode = String(Number(cashClearingCode) + 1);
+    usedAccountCodes.add(cashClearingCode);
+    const cashClearingRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: {
+        code: cashClearingCode, name: 'AR Cash Clearing', type: 'asset',
+        isControlAccount: true, ownerModuleKey: 'entry.books.ar',
+      },
+    });
+    assert.equal(cashClearingRes.status, 201, JSON.stringify(cashClearingRes.data));
+    const cashClearingAcc = cashClearingRes.data.account;
+
+    let unappliedReceiptsCode = '2145';
+    while (usedAccountCodes.has(unappliedReceiptsCode)) unappliedReceiptsCode = String(Number(unappliedReceiptsCode) + 1);
+    usedAccountCodes.add(unappliedReceiptsCode);
     const unappliedReceiptsRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
       headers: ownerHeaders,
-      body: { code: '2145', name: 'Unapplied Customer Receipts', type: 'liability' },
+      body: {
+        code: unappliedReceiptsCode, name: 'Unapplied Customer Receipts', type: 'liability',
+        isControlAccount: true, ownerModuleKey: 'entry.books.ar',
+      },
     });
     assert.equal(unappliedReceiptsRes.status, 201);
     const unappliedReceiptsAcc = unappliedReceiptsRes.data.account;
@@ -528,7 +547,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       },
       {
         eventType: 'AR_CASH_RECEIVED',
-        debitAccountId: arCashAcc.id,
+        debitAccountId: cashClearingAcc.id,
         creditAccountId: unappliedReceiptsAcc.id,
         amountCents: 3202,
       },
@@ -576,6 +595,34 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           idempotencyKey: key,
         }),
       };
+      if (item.eventType === 'AR_CASH_RECEIVED') {
+        const invalidRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${rule.data.rule.id}`, {
+          headers: adminHeaders,
+          body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: arCashAcc.id },
+        });
+        assert.equal(invalidRule.status, 200);
+        const invalidKey = 'ar-cash-bank-boundary-regression-001';
+        const invalidCashPost = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+          headers: {
+            ...ownerHeaders,
+            'Idempotency-Key': invalidKey,
+            'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: invalidKey }),
+          },
+          body: {
+            eventType: 'AR_CASH_RECEIVED', sourceSystem: 'entry.books.ar',
+            ledgerId: arControlCandidate.ledgerId, effectiveDate: '2026-12-09',
+            externalRef: 'AR-CASH-BANK-BOUNDARY',
+            payload: { amountCents: item.amountCents },
+          },
+        });
+        assert.equal(invalidCashPost.status, 422);
+        assert.equal(invalidCashPost.data.code, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED');
+        const restoredRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${rule.data.rule.id}`, {
+          headers: adminHeaders,
+          body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: cashClearingAcc.id },
+        });
+        assert.equal(restoredRule.status, 200);
+      }
       const body = {
         eventType: item.eventType,
         sourceSystem: 'entry.books.ar',
