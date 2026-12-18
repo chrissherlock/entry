@@ -256,6 +256,7 @@ export function createLedgerEventsService(db, ledger) {
     if (accountId) {
       const found = accounts.find((a) => Number(a.id) === Number(accountId));
       if (!found) {
+        recordCurrentTraceEvent('ledger.account.resolution_failed', { ledgerId: Number(ledgerId), accountId: Number(accountId), resolution: 'configured' }, 'error');
         throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${ledgerId}.`, 400);
       }
       recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(found.id), accountType: found.type, resolution: 'configured' });
@@ -881,13 +882,14 @@ export function createLedgerEventsService(db, ledger) {
       .get(cleanKey);
 
     if (existing) {
-      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
       if (existing.payloadHash !== hash) {
+        recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
         throw new LedgerError(
           `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
           409
         );
       }
+      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
       return {
         eventId: Number(existing.id),
         eventType: existing.eventType,
