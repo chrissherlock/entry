@@ -148,7 +148,7 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
       subtotalCents: 7500,
       taxCents: 500,
       lines: [
-        { originalLineId: originalLines[0].id, amountCents: 5000 },
+        { originalLineId: originalLines[0].id, amountCents: 5000, taxCode: 'GST_FREE' },
         { originalLineId: originalLines[1].id, amountCents: 2500 },
       ],
       actor: 'billing.preparer',
@@ -176,6 +176,18 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
         actor: 'billing.preparer',
       }),
       (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_LINE_EXCEEDS_REMAINING'
+    );
+    db.prepare("UPDATE ar_invoice_lines SET tax_code = '' WHERE id = ?").run(originalLines[0].id);
+    assert.throws(
+      () => service.createCreditMemo({
+        invoiceId: created.invoice.id,
+        creditMemoNumber: 'MIXED-TAX-CM-UNCLASSIFIED',
+        reason: 'Reject an unclassified source line',
+        subtotalCents: 1000,
+        lines: [{ originalLineId: originalLines[0].id, amountCents: 1000 }],
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'ORIGINAL_INVOICE_TAX_CODES_INCOMPLETE'
     );
   } finally {
     service.close();
