@@ -259,7 +259,7 @@ const entryTraceId = response.headers.get('X-Trace-Id');
 
 ### Instrumenting internal Entry components
 
-Server-side components that are explicitly given the application tracer can use `app.locals.requestTracing` methods such as `record`, `setContext`, `startSpan`, `currentContext`, `findRelatedTraces` and `runWithContext`. Infrastructure helpers can use the active-context helpers exported by the tracing module, including `recordCurrentTraceEvent`, `startCurrentTraceSpan`, `getCurrentTraceContext` and `runWithTraceContext`.
+Server-side components that are explicitly given the application tracer can use `app.locals.requestTracing` methods such as `record`, `setContext`, `withSpan`, `currentContext`, `findRelatedTraces` and `runWithContext`. Infrastructure helpers can use `runWithCurrentTraceSpan(operation, details, callback)` to scope asynchronous work, alongside `recordCurrentTraceEvent`, `getCurrentTraceContext` and `runWithTraceContext`. Span completion is automatic on both success and failure; do not manage a separate finish callback.
 
 For detached background dispatch, explicitly pass the application tracer as `requestTracing` and a server-resolved `traceContext` when no parent HTTP context exists. Context fields are allowlisted: tenant slug, logical database ID, ledger ID, actor ID, duty and module. Never derive trusted context from caller-provided headers or payload fields.
 
