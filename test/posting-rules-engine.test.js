@@ -444,7 +444,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.ok(mixedInvoiceJournal);
     assert.equal(mixedInvoiceJournal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0), 16000);
     assert.equal(mixedInvoiceJournal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0), 16000);
-    assert.equal(mixedInvoiceJournal.lines.find((line) => line.accountId === arRevenueAcc.id)?.creditCents, 15000);
+    assert.equal(mixedInvoiceJournal.lines.filter((line) => line.accountId === arRevenueAcc.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), 15000);
     assert.equal(mixedInvoiceJournal.lines.find((line) => line.accountId === gstCollectedAcc.id)?.creditCents, 1000);
 
     const invalidArCases = [
@@ -552,7 +552,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     const arJournal = arJournals.data.journalEntries.find((entry) => entry.id === postedArEvent.data.journalEntryId);
     assert.ok(arJournal);
     assert.equal(arJournal.lines.find((line) => line.accountId === arControlAcc.id).debitCents, 11000);
-    assert.equal(arJournal.lines.find((line) => line.accountId === arRevenueAcc.id).creditCents, 10000);
+    assert.equal(arJournal.lines.filter((line) => line.accountId === arRevenueAcc.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), 10000);
     assert.equal(arJournal.lines.find((line) => line.accountId === gstCollectedAcc.id).creditCents, 1000,
       'AR invoice posting must credit GST payable separately from revenue');
 
@@ -755,8 +755,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       const expectedCreditCents = item.eventType === 'AR_INVOICE_POSTED'
         ? (item.subtotalCents ?? item.amountCents)
         : item.amountCents;
-      assert.equal(journal.lines.find((line) => line.accountId === item.debitAccountId)?.debitCents, expectedDebitCents);
-      assert.equal(journal.lines.find((line) => line.accountId === item.creditAccountId)?.creditCents, expectedCreditCents);
+      assert.equal(journal.lines.filter((line) => line.accountId === item.debitAccountId).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), expectedDebitCents);
+      assert.equal(journal.lines.filter((line) => line.accountId === item.creditAccountId).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), expectedCreditCents);
       if (Number(item.taxCents || 0) > 0) {
         const taxLine = journal.lines.find((line) => line.accountId === item.taxAccountId);
         assert.ok(taxLine, 'Taxable AR event must include its configured tax account');
