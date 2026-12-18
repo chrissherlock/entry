@@ -98,7 +98,7 @@ async function dispatchSharedOutboxInContext(
 
   for (const evt of rows) {
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, requestId });
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId });
     const finishDeliverySpan = startCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type });
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
@@ -122,8 +122,8 @@ async function dispatchSharedOutboxInContext(
         if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
       });
       results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: 'Malformed outbox payload.' });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', requestId }, 'error');
-      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', deliveryRequestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', deliveryRequestId }, 'error');
       finishDeliverySpan('error', { code: 'MALFORMED_OUTBOX_PAYLOAD', outcome: 'dead_letter' });
       continue;
     }
@@ -193,7 +193,7 @@ async function dispatchSharedOutboxInContext(
         journalEntryId: Number(body.journalEntryId || 0),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId });
       finishDeliverySpan('ok', { outcome: 'posted', journalEntryId: Number(body.journalEntryId || 0) });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
@@ -234,7 +234,7 @@ async function dispatchSharedOutboxInContext(
         error: String(err?.message || err),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: nextStatus, code: err?.code || null, requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: nextStatus, code: err?.code || null, deliveryRequestId }, 'error');
       recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.event_type, attempt: nextAttempts, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', nextRetryAt }, isDeadLetter ? 'error' : 'warn');
       finishDeliverySpan('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED', outcome: nextStatus, attempt: nextAttempts });
     }
