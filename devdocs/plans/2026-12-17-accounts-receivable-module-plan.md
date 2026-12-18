@@ -2,8 +2,10 @@
 
 > **Status:** `In Progress`
 > **Owner:** entry.receivables
-> **Updated:** 2026-12-18
-> **Roadmap Stage:** Wave 4 / Layer 4 — Receivables Satellite Module
+> **Updated:** `2026-12-18`
+> **Roadmap Stage:** [Wave 4 / Layer 4 — Receivables Satellite Module](2026-12-10-entry_erp_unified_roadmap.md)
+> **Linked Issues:** [#165](https://github.com/chrissherlock/entry/issues/165), [#174](https://github.com/chrissherlock/entry/issues/174)
+> **Related ADR:** [ADR-0013 — Line-Level Tax Classification for Receivables Posting](../../docs/adr/0013-line-level-tax-classification-for-receivables.md)
 
 ## 1. Executive Summary & Architectural Fit
 
@@ -15,27 +17,27 @@ Entry.Books currently contains an in-core operational receivables slice (`src/mo
 
 Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, canonical module ID `entry.books.ar`, with `entry.receivables` retained as an alias)—that owns the operational **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
 
-## Implementation status (2026-12-18)
+## Implementation status (2026-12-19)
 
-The initial implementation is tracked in [Issue #165](https://github.com/chrissherlock/entry/issues/165) and [PR #166](https://github.com/chrissherlock/entry/pull/166). The branch author reports that the full repository suite passes locally: **341 tests passed**. No GitHub Actions workflow runs are currently recorded for the branch head. Passing tests do not yet establish end-to-end Books posting/reconciliation or production migration parity.
+The initial satellite implementation is tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165) and merged [PR #166](https://github.com/chrissherlock/entry/pull/166). The line-level mixed-tax contract is tracked by [Issue #174](https://github.com/chrissherlock/entry/issues/174) and implemented in [PR #175](https://github.com/chrissherlock/entry/pull/175), which is open and not merged. The latest recorded full GitHub Actions run for PR #175, [run #50302692916](https://github.com/chrissherlock/entry/actions/runs/50302692916), passed **377 tests (377 passed, 0 failed)** on head `7bc02f690e9b0ba73794f4688d2384fd18900d39`. This includes end-to-end tests consuming Receivables invoice and credit-memo outbox events in Books, checking balanced journals and BAS tax-code buckets. This is CI evidence for that PR head; it is not a local test run and must be refreshed after the branch is updated against current `main`.
 
 | Plan phase | Implementation status |
 |---|---|
-| 1. Satellite, customer/credit master, invoicing and Books posting | Core database, customer/credit, invoice, credit memo, outbox, Books event handlers, RBAC/SoD and initial workbench implemented; execution/integration verification pending. |
-| 2. Aging, cash application and reconciliation | Due-date aging, receipt capture, unapplied cash, exact-reference matching, controlled allocations and control-balance export implemented; reversal/reapplication and full live Books reconciliation verification remain. |
-| 3. Deductions, disputes and collections | Dispute/deduction records, SLA dates, collection activity, resolution gates and collections queue implemented; automated escalation/communications and full workflow integration remain. |
-| 4. Collections and reserves | Payment-plan preparation/approval, write-offs and bad-debt provision events implemented; installment execution, dunning delivery, reserve modelling and management metrics remain. |
-| 5. Migration and deprecation | Idempotent dry-run/commit migration utility and balance-parity gate implemented; production rehearsal and legacy-route deprecation remain blocked on parity sign-off. |
+| 1. Satellite, customer/credit master, invoicing and Books posting | Satellite database, customer/credit, invoice and credit-memo services, outbox, Books handlers, RBAC/SoD and initial workbench are implemented. Books posting/reconciliation integration and tenant lifecycle/isolation verification are recorded as complete by #167 and #171. Line-level mixed-tax posting and BAS tax-code traceability are covered by PR #175 CI; PR review, branch synchronisation and merge remain pending. |
+| 2. Aging, cash application and reconciliation | Aging, receipt capture, unapplied cash, exact-reference allocation and control-balance export have service/API implementations. Tenant-specific Books tie-out and historical movement calculations have automated test coverage. The current UI does not expose these workflows. Receipt/application reversal and reapplication remain deferred to #169. |
+| 3. Deductions, disputes and collections | Dispute/deduction records, collection activities, resolution gates and a collections queue have service/API foundations. Automated escalation and delivered communications remain deferred to #169; the current UI does not expose a full collections workbench. |
+| 4. Collections and reserves | Payment-plan preparation/approval, write-off approval and bad-debt provision event foundations are implemented. Payment-plan installment execution, dunning delivery, reserve modelling and management metrics remain deferred to #169. The current UI does not expose these workflows. |
+| 5. Migration and deprecation | Guarded, idempotent migration tooling has passed alpha-stage synthetic, file-backed migration and backup/restore verification recorded under closed #168. This is not production migration evidence. Real-tenant cutover and legacy-route retirement remain deferred until production tenants exist and deployment-specific parity/sign-off is completed. |
 
-**Outstanding verification and follow-up issues:**
+**Verification issue status:**
 
-- [#167](https://github.com/chrissherlock/entry/issues/167): Books posting integration, configured control-account identity and correct as-of reconciliation semantics.
-- [#168](https://github.com/chrissherlock/entry/issues/168): representative non-production legacy migration rehearsal, record-level parity and rollback evidence.
-- [#169](https://github.com/chrissherlock/entry/issues/169): receipt reversal/reapplication, statements, delivered dunning, richer remittance matching, payment-plan installment execution and management metrics.
-- [#170](https://github.com/chrissherlock/entry/issues/170): maker-checker approval lifecycle for credit memos and write-offs.
-- [#171](https://github.com/chrissherlock/entry/issues/171): tenant isolation, provisioning/deletion lifecycle, backup/restore and cross-tenant outbox/reconciliation tests.
+- [#167](https://github.com/chrissherlock/entry/issues/167) — **Closed.** Books posting integration, configured control-account identity, historical movement calculations, failure/retry and tenant GL/subledger tie-out have automated verification.
+- [#168](https://github.com/chrissherlock/entry/issues/168) — **Closed for alpha acceptance.** Representative synthetic file-backed migration, record/reference preservation, balance parity, idempotency and backup/restore were tested. This does not authorise production migration or legacy-route retirement.
+- [#169](https://github.com/chrissherlock/entry/issues/169) — **Open.** Tracks deferred O2C workflows: reversals/reapplication, statements, delivered dunning, richer remittance matching, payment-plan installment execution and management metrics.
+- [#170](https://github.com/chrissherlock/entry/issues/170) — **Closed.** Maker-checker approval for credit memos and write-offs is implemented and covered by regression tests.
+- [#171](https://github.com/chrissherlock/entry/issues/171) — **Closed.** Tenant isolation, provisioning/deletion lifecycle, backup/restore, concurrent writes and tenant-specific reconciliation callback selection are covered by integration tests.
 
-These items are not represented as complete by the initial satellite implementation. Issues #167, #170 and #171 are merge/operational safety gates; #168 is required before migration or legacy-route deprecation; #169 tracks subsequent O2C capability completion.
+Issue [#165](https://github.com/chrissherlock/entry/issues/165) remains open because the full phased Order-to-Cash scope is not complete. The current UI is intentionally narrower than the service/API foundation; in particular, the dedicated credit-memo composer remains tracked by [#176](https://github.com/chrissherlock/entry/issues/176). Alpha test evidence must not be described as production readiness.
 
 **Canonical identity note:** The existing module registry already reserves `entry.books.ar` as the immutable canonical ID and maps `entry.receivables` / `Entry.Receivables` to it. The satellite is therefore mounted at `/receivables` and uses `entry.books.ar` for trusted producer identity, while `entry.receivables` remains a supported alias. This avoids creating a second identity for the same control-account owner.
 
@@ -171,6 +173,20 @@ apps/receivables/
 
 ---
 
+### 3.4 Invoice tax classification and Books posting contract (Issue #174)
+
+The AR invoice and credit-memo posting contract is governed by [ADR-0013](../../docs/adr/0013-line-level-tax-classification-for-receivables.md).
+
+- Every invoice line must persist an explicit tax-code identifier before issue. No unclassified invoice lines are permitted. The Receivables invoice composer retrieves active sales tax codes from Books and supports mixed-tax multi-line entry.
+- Receivables emits a non-empty line breakdown for every AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED event. Each line includes an integer-cent amount and its tax code.
+- Books validates each code against the active ledger configuration, including existence, active status and sales applicability. Books—not Receivables—derives the taxable subtotal from configured tax-code rates.
+- Books verifies that the line amounts reconcile exactly to the event subtotal, validates the tax amount against the matched posting rule, posts balanced integer-cent journals split by tax-code identity, and stamps journal-line tax metadata used by BAS/tax-return reporting.
+- Credit memo allocations identify original persisted invoice lines. Receivables inherits their tax codes, rejects unclassified source lines, and prevents cumulative credits above each original line's amount.
+- No invoice-wide legacy event path or implicit fallback is supported. Alpha fixtures and callers must use the new explicit contract.
+- Tax-code identities remain distinct even where rates are both zero (for example GST_FREE, INPUT_TAXED and BAS_EXCL).
+
+**Issue #174 acceptance gate:** mixed taxable/GST-free invoice and partial credit-memo events must be consumed by Books end-to-end; assert correct tax and revenue split, exact AR gross, balanced journals, persisted tax-code metadata and BAS by-code totals, invalid/missing tax-code rejection, missing-breakdown rejection, and cumulative over-credit rejection. The event payload and examples are documented in [the Books API reference](../../docs/api/books-v1.md#receivables-tax-posting-contract).
+
 ## 4. Key Metrics & Analytics
 
 All AR dashboards and reports will compute the following standard metrics:
@@ -252,4 +268,5 @@ All AR dashboards and reports will compute the following standard metrics:
 * **Accounting Integrity:** Subledger open AR balance reconciles to the penny with the `Entry.Books` GL Accounts Receivable control account across invoices, credit memos, receipts, discounts, and write-offs.
 * **Tenant Isolation:** Per-slug SQLite databases (`src/data/apps/receivables/<slug>.db`) with zero cross-tenant data leakage.
 * **Security & SoD:** All `/receivables/api/v1/*` routes enforce CSRF, rate limits, `requireAppAccess`, and SoD rules (e.g., cash applier blocked from approving credit memos/write-offs; viewer role blocked from mutations).
-* **Automated Test Suite:** Unit and integration tests covering credit holds, due-date aging, Auto-Cash matching/reversals, dispute SLAs, bad-debt reserves, DSO/CEI/BQI calculations, and GL event idempotency.
+* **Automated Test Suite:** Unit and integration tests covering credit holds, due-date aging, Auto-Cash matching/reversals, dispute SLAs, bad-debt reserves, DSO/CEI/BQI calculations, GL event idempotency, and the Issue #174 invoice/credit-memo line-level tax contract.
+* **Documentation Gate:** Module specifications, ADR, Books event API reference, active implementation plan and relevant user-manual guidance must agree with the implemented event contract before the work is considered complete.

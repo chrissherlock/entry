@@ -4,7 +4,7 @@
 
 | Jurisdiction | Tax System | Default Presets | Status | Authoritative Guidance Reference |
 |---|---|---|---|---|
-| **Australia (`AU`)** | GST / BAS | `GST` (10%), `FRE` (0% GST-Free), `INP` (0% Input-Taxed), `EXP` (0% Export), `CAP` (10% Capital) | **Verified** | ATO *GST and BAS reporting* (1/11th inclusive GST extraction; G1, 1A, 1B summary boxes) |
+| **Australia (`AU`)** | GST / BAS | `GST` (10%, sales and purchases), `GST_CAP` (10%, capital purchases only), `GST_FREE` (0%, GST-free), `INPUT_TAXED` (0%, input-taxed), `BAS_EXCL` (0%, outside BAS scope) | **Verified** | ATO *GST and BAS reporting* (1/11th inclusive GST extraction; G1, 1A, 1B summary boxes) |
 | **United Kingdom (`UK`)** | VAT | `STD` (20% Standard), `RED` (5% Reduced), `ZERO` (0% Zero-Rated), `EXEMPT` (0% Exempt) | **Verified** | HMRC *VAT Notice 700* (VAT fraction 1/6th for 20% inclusive; 1/21st for 5% inclusive) |
 | **United States (`US`)** | State/Local Sales Tax | Configurable exclusive rates (e.g., `SALES` 8.25%, `EXEMPT` 0%) | **Verified (single-rate per code)** | State sales tax exclusive calculation on net taxable sales |
 | **Custom / Other** | User-Defined Tax Codes | User-configured `rateBps` (0–10000), inclusive or exclusive, recoverable/non-recoverable | **Configurable (unverified for statutory filing)** | Operator-configured |
@@ -15,6 +15,12 @@
 - **Effective-Date Immutability:** Updating a tax code's rate (`updateTaxCode`) applies to *future* transactions only; historical posted journal lines retain the exact tax amount and tax code recorded on their original transaction date.
 
 ---
+
+### Tax classification is not rate equivalence
+
+A numeric rate is a measurement input, not a complete tax classification. In particular, zero-rate codes can have different statutory and reporting meanings. For Australian GST configuration, GST-free, input-taxed and out-of-scope classifications must retain distinct tax-code identities through the source transaction, Books posting and tax reporting. Do not infer that two codes are equivalent merely because both currently have a rate of zero. The actual configured code identifiers and report categories are authoritative.
+
+Receivables records the selected tax code on each invoice line. Books validates the code against the active ledger configuration and derives the taxable base from those configured codes. See [ADR-0013](../adr/0013-line-level-tax-classification-for-receivables.md).
 
 ## 2. Dated Test Vectors (`test/tax-presets-vectors.test.js`)
 

@@ -116,50 +116,32 @@
 
 <h2 id="4-2-managing-customers-accounts-receivable-ar">4.2 Managing Customers — Accounts Receivable (AR)</h2>
 
-<p>When a local school or football club hires Sam's Burger Van for a <code>AUD 1,500</code> catering job and asks for an invoice to pay next week, that unpaid balance is <strong>Accounts Receivable (AR)</strong> — a Current Asset (money owed <em>to</em> you!).</p>
+<p>Accounts Receivable records amounts customers owe the business. In Entry.ERP, the Receivables satellite manages customer and invoice operations, while <strong>Entry.Books remains the financial system of record</strong> for journals, posting rules, fiscal periods and general-ledger balances.</p>
 
-<p>Open the <strong>Receivables (AR)</strong> tab:</p>
+<p>Open <strong>Receivables</strong> from the ERP workspace. The current satellite workbench exposes a customer list and invoice list, with summary counts for customers, invoices, invoices awaiting Books posting and the operational open-AR amount.</p>
 
 <h3 id="4-2-1-customers-issuing-invoices">4.2.1 Customers &amp; Issuing Invoices</h3>
 
 <ol>
-  <li>Add the customer under <strong>Customers</strong> with their payment terms (<code>Net 14</code>, <code>Net 30</code>, etc.).</li>
-  <li>Under <strong>Invoices &amp; Receive Payment → + Issue Customer Invoice</strong>, enter the invoice lines and click <strong>Issue Invoice</strong>.</li>
-  <li>Entry auto-provisions <code>1150 Accounts Receivable</code> if needed, numbers the invoice (<code>INV-0001</code>), and posts:</li>
+  <li>Choose <strong>New customer</strong> and enter the customer code, legal name, payment terms, credit limit, optional credit-review due date and risk class.</li>
+  <li>Choose <strong>New invoice</strong>, select the customer, enter the invoice number and dates, then add one or more invoice lines.</li>
+  <li>For each line, enter its description, quantity and unit price, and select an active sales tax code supplied by Entry.Books. Tax is previewed from the classified lines; GST-free, input-taxed and out-of-scope classifications must not be treated as interchangeable.</li>
+  <li>Review the subtotal, tax and total, then choose <strong>Issue invoice</strong>. The invoice is saved in Receivables and queued for authoritative posting by Entry.Books.</li>
 </ol>
 
-<div class="flow-diagram" aria-label="Value flow diagram">
-          <div class="flow-row">
-            <div class="flow-node flow-node-source">SOURCE (Credit)
-4000 Catering Revenue
-(Earned today!)</div>
-            <span class="flow-arrow">AUD 1,500 &rarr;</span>
-            <div class="flow-node flow-node-dest">DESTINATION (Debit)
-1150 Accounts Receivable
-(Customer owes us)</div>
-          </div>
-        </div>
+<p>An invoice awaiting Books acknowledgement is not yet a posted financial transaction. Check the invoice's <strong>Books</strong> status in the list. The operational open-AR figure on this workbench is a Receivables summary, not a substitute for the Books general ledger or a formal control-account reconciliation.</p>
 
-<h3 id="4-2-2-receiving-customer-payments">4.2.2 Receiving Customer Payments</h3>
+<h3 id="4-2-2-current-workbench-boundary">4.2.2 What the Current Workbench Does Not Yet Provide</h3>
 
-<p>When the school transfers the money into your bank:</p>
+<p>The current satellite screen is an initial customer-and-invoice workbench. It does not yet expose receipt capture or cash application, an aging report, customer statements, a reconciliation screen, a collections workbench, or a credit-memo composer. Some of these workflows have service/API foundations, but an API capability should not be mistaken for a user-facing workflow.</p>
 
-<ol>
-  <li>Check the open invoice(s) (supporting partial or multi-invoice payments).</li>
-  <li>Choose <strong>Deposit Into (Cash/Bank)</strong>, method, and reference, then click <strong><code>Receive Payment</code></strong>.</li>
-  <li>Entry posts <code>Dr Checking Account / Cr Accounts Receivable</code> and updates the invoice status to <code>partial</code> or <code>paid</code>.</li>
-</ol>
+<p><strong>Credit memos:</strong> The service supports credit memos against posted invoices, including source-line allocations and inherited tax classifications, and the backend enforces the approval and Books-posting workflow. The current screen does not provide a dedicated credit-memo composer. That UI workflow is tracked separately under <a href="https://github.com/chrissherlock/entry/issues/176">Issue #176</a>.</p>
 
-<h3 id="4-2-3-credit-memos">4.2.3 Credit Memos</h3>
+<p><strong>Receipts and bank reconciliation:</strong> Receivables records receipt and allocation activity through its operational service. Receipt recognition uses Receivables-owned cash-clearing and unapplied-customer-cash accounts; Treasury owns bank statement ingestion and bank reconciliation. Do not interpret receipt capture as a direct posting to a bank account.</p>
 
-<p>If you give a customer a <code>AUD 100</code> discount or refund for a missing tray of fries, issue a <strong>Credit Memo</strong> (<code>CM-0001</code>) under <strong>Credit Memos</strong> (optionally linked directly to their open invoice). Entry posts <code>Dr Sales Returns &amp; Allowances / Cr Accounts Receivable</code> and reduces their balance due.</p>
+<p><strong>Deferred workflows:</strong> Receipt/application reversal and reapplication, customer statements, delivered dunning, richer remittance matching, payment-plan installment execution and collections metrics remain follow-on work tracked by <a href="https://github.com/chrissherlock/entry/issues/169">Issue #169</a>.</p>
 
-<h3 id="4-2-4-ar-aging-bad-debt-allowance-printable-customer-statements">4.2.4 AR Aging, Bad Debt Allowance &amp; Printable Customer Statements</h3>
-
-<ul>
-  <li><strong>AR Aging &amp; Bad Debt:</strong> Buckets unpaid customer invoices (<code>Current</code>, <code>1–30</code>, <code>31–60</code>, <code>61–90</code>, <code>90+</code>), proves <code>Total AR Aging === GL 1150 Accounts Receivable</code>, and calculates an <strong>Estimated Allowance for Doubtful Accounts</strong> (<code>1% / 3% / 10% / 25% / 50%</code>) with a one-click <strong><code>Post Allowance Adjustment</code></strong> button.</li>
-  <li><strong>Customer Statement:</strong> Pick any customer and date range, click <strong>Generate</strong> to see Opening Balance → chronological invoices/payments/credits → Running Balance → Closing Balance Due, and click <strong>Print</strong> to save or print a clean customer statement.</li>
-</ul>
+<p>For the accounting boundary and line-level tax rules, see the <a href="../specs/modules/entry-receivables.md">Receivables module specification</a>, the <a href="../api/books-v1.md">Books API reference</a> and <a href="../adr/0013-line-level-tax-classification-for-receivables.md">ADR-0013</a>.</p>
 
 <hr />
 

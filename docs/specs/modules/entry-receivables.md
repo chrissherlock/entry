@@ -5,7 +5,7 @@
 - **Operational database:** `data/apps/receivables/<system-slug>.db`
 - **Accounting authority:** Entry.Books (`entry.books`)
 - **Control account owner identity:** `entry.books.ar`
-- **Status:** Initial satellite implementation; phased lifecycle delivery tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165)
+- **Status:** Initial satellite implementation; phased lifecycle delivery tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165). AR tax contract tracked by [Issue #174](https://github.com/chrissherlock/entry/issues/174) and [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md).
 
 ## 1. Ownership boundary
 
@@ -69,6 +69,18 @@ Trusted producer identity is `entry.books.ar`; the `entry.receivables` alias res
 
 Posting Rules take precedence where configured. Receivables never supplies arbitrary debit/credit journal lines. Account selection must resolve to the intended control/clearing account and pass Books ownership and fiscal-period enforcement.
 
+### 4.1 Invoice and credit-memo tax contract (ADR-0013)
+
+Every invoice line must persist an explicit, non-empty Books tax-code identifier before the invoice can be issued. The Receivables workbench obtains active sales-applicable codes from Books tax configuration (GET /api/v1/tax/config); Books remains the code authority and Receivables does not maintain a competing tax-code catalogue. The invoice composer supports multiple lines and calculates the displayed tax from the selected line codes. The Receivables database stores the classification with the source line; the event is not allowed to substitute an invoice-wide rate or caller-supplied taxable subtotal.
+
+Both AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED events must include a non-empty lines array. Each entry contains the line number, integer-cent line amount, and taxCode. Books validates the line count and amounts, resolves each tax code in the target ledger, requires the code to be active and applicable to sales, and verifies that line amounts sum exactly to subtotalCents. Books derives the taxable subtotal from its own configured tax-code rates and validates taxCents against the applicable Books posting rule. Missing or invalid breakdowns are rejected; there is no legacy invoice-wide fallback.
+
+Tax-code identity must be preserved even where multiple codes have a zero rate. GST_FREE, INPUT_TAXED and BAS_EXCL are distinct reporting classifications and must not be collapsed into a generic zero-rated category.
+
+Credit memo lines are allocations against persisted original invoice lines. The caller supplies the original line identity and credit amount; Receivables loads and copies the original line's tax code rather than accepting a caller override. Cumulative allocations cannot exceed the original line amount. A credit memo cannot be posted against an original line with no tax classification.
+
+The event subtotal is a reconciliation total only. It is not an authority for tax classification, and a separately supplied taxable subtotal is not trusted. All amounts and tax calculations use integer cents. See [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md) and the [Books event API contract](../../api/books-v1.md#receivables-tax-posting-contract).
+
 ## 5. RBAC and SoD
 
 Module tiers are `none`, `viewer`, `operator`, `approver`, `owner`. Named domain roles:
@@ -83,6 +95,6 @@ Credit holds require Credit Analyst or AR Approver authority. Credit memos, writ
 
 ## 6. Migration and delivery status
 
-The initial implementation includes tenant provisioning, customer/credit master, invoices, credit memos, aging, receipts, exact-reference cash application, disputes, collection activities, payment plans, write-offs, reserve records, a transactional outbox, Books event handlers and an initial customer/billing workbench.
+The service/API foundation includes tenant provisioning, customer/credit master, invoices, credit memos, aging, receipts, exact-reference cash application, disputes, collection activities, payment plans, write-offs, reserve records, a transactional outbox and Books event handlers. The current user interface is narrower: it is an initial customer-and-invoice workbench. It does not expose receipt capture/application, aging, reconciliation, disputes/collections, payment plans, write-offs or a dedicated credit-memo composer. The latter remains tracked by [Issue #176](https://github.com/chrissherlock/entry/issues/176); further operational workflow completion is tracked by [Issue #169](https://github.com/chrissherlock/entry/issues/169).
 
-A guarded, idempotent migration utility is provided at `apps/receivables/migrate-legacy.js` with CLI `scripts/migrate-legacy-receivables.mjs`. It preserves historical Books journal references, source IDs and receipt allocations, performs a dry-run preview by default, and refuses to commit unless the source and target AR balance totals match. It has not yet been run against a production tenant database. Full dispute-resolution automation, dunning communications, statement generation, richer remittance matching, and end-to-end reconciliation verification remain follow-on work under Issue #165. Legacy routes must not be removed until tenant-by-tenant parity and migration verification are complete.
+A guarded, idempotent migration utility is provided at `apps/receivables/migrate-legacy.js` with CLI `scripts/migrate-legacy-receivables.mjs`. It preserves historical Books journal references, source IDs and receipt allocations, performs a dry-run preview by default, and refuses to commit unless the source and target AR balance totals match. Issue [#168](https://github.com/chrissherlock/entry/issues/168) records successful synthetic, file-backed alpha rehearsal, including dry-run, parity, idempotency and backup/restore checks. Entry has no live production tenants, so this is alpha verification—not production migration evidence, production readiness, or approval to cut over. A real-tenant rehearsal and deployment-specific sign-off are required when representative non-production tenant data exists. Legacy routes must not be removed until tenant-by-tenant parity and migration verification are complete.

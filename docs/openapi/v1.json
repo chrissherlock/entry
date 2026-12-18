@@ -4,7 +4,7 @@
     "title": "Entry Financial System of Record API",
     "version": "1.2.0",
     "summary": "Versioned REST API for Entry, an API-first double-entry bookkeeping and financial system of record.",
-    "description": "Entry owns the authoritative accounting domain (ledgers, journals, sub-ledgers, tax, periods, approvals, and financial statements). External business applications and first-party modules integrate exclusively through `/api/v1/*`.\n\n### Versioning & Compatibility Policy\n- `/api/v1/*` is backward-compatible for additive fields, endpoints, and event types.\n- Breaking contract changes require a new major path prefix (`/api/v2/*`) with a documented deprecation window.\n\n### Data Representations\n- **Dates:** ISO-8601 calendar date `YYYY-MM-DD` or UTC timestamp `YYYY-MM-DDTHH:mm:ss.sssZ`.\n- **Monetary Amounts:** Integer cents (`*Cents`) in responses; decimal strings (e.g. `\"150.00\"`) or integer cents in command inputs. Floating-point arithmetic is never used for balances.\n- **Identifiers:** Positive integer IDs scoped to the authenticated bookkeeping system (`system.slug`) and ledger (`ledgerId`).\n\n### Idempotency & Correlation\n- Mutating `POST` requests should include an `Idempotency-Key` header (1–255 printable ASCII chars). Matching retries return `Idempotent-Replayed: true`; payload mismatches return HTTP `422`.\n- Every request accepts an optional `X-Request-Id` header and returns `X-Request-Id` on all responses and error envelopes.",
+    "description": "Entry owns the authoritative accounting domain (ledgers, journals, sub-ledgers, tax, periods, approvals, and financial statements). External business applications and first-party modules integrate exclusively through `/api/v1/*`.\n\n### Versioning & Compatibility Policy\n- `/api/v1/*` is backward-compatible for additive fields, endpoints, and event types.\n- **Pre-stable alpha exception:** While Entry remains alpha and has no production consumers, existing contracts may change incompatibly within `/api/v1/*`; legacy payload compatibility is not maintained. Such changes must update OpenAPI, canonical specifications, ADRs and tests.\n- **After stable release:** Breaking contract changes require a new major path prefix (`/api/v2/*`) with a documented deprecation window.\n\n### Data Representations\n- **Dates:** ISO-8601 calendar date `YYYY-MM-DD` or UTC timestamp `YYYY-MM-DDTHH:mm:ss.sssZ`.\n- **Monetary Amounts:** Integer cents (`*Cents`) in responses; decimal strings (e.g. `\"150.00\"`) or integer cents in command inputs. Floating-point arithmetic is never used for balances.\n- **Identifiers:** Positive integer IDs scoped to the authenticated bookkeeping system (`system.slug`) and ledger (`ledgerId`).\n\n### Idempotency & Correlation\n- Mutating `POST` requests should include an `Idempotency-Key` header (1–255 printable ASCII chars). Matching retries return `Idempotent-Replayed: true`; payload mismatches return HTTP `422`.\n- Every request accepts an optional `X-Request-Id` header and returns `X-Request-Id` on all responses and error envelopes.",
     "license": {
       "name": "MIT"
     }
@@ -437,7 +437,7 @@
                     "type": "boolean",
                     "description": "When true, reject unmapped events with 422 UNMAPPED_EVENT_TYPE instead of using legacy fallbacks."
                   },
-                  "payload": { "type": "object" }
+                  "payload": { "type": "object", "description": "For AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED from entry.books.ar, requires subtotalCents, taxCents, amountCents, taxTreatment and a non-empty lines array. Each line requires a unique positive lineNumber, non-negative integer amountCents and taxCode. Books validates the code against active sales-applicable tax_codes, reconciles line amounts to subtotalCents, derives the taxable subtotal from Books-owned rates, validates tax against the posting rule, and persists tax-code metadata on journal lines. No invoice-wide fallback is supported." }
                 }
               }
             }
@@ -446,10 +446,10 @@
         "responses": {
           "200": { "description": "Idempotent replay of previously posted event" },
           "201": { "description": "Balanced journal entry posted atomically" },
-          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, or invalid payload" },
+          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, invalid payload, or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)" },
           "403": { "description": "Control account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH) or untrusted producer" },
           "409": { "description": "Idempotency-Key reused with a different payload" },
-          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE) or inactive account (ACCOUNT_INACTIVE)" },
+          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE), invalid AR tax code/rate or tax amount (AR_TAX_CODE_INVALID / AR_TAX_CODE_RATE_MISMATCH / AR_TAX_AMOUNT_MISMATCH), or inactive account (ACCOUNT_INACTIVE)" },
           "423": { "description": "Accounting period locked (PERIOD_LOCKED)" }
         }
       }

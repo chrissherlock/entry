@@ -58,12 +58,18 @@
         <label>Invoice number<input name="invoiceNumber" required maxlength="60"></label>
         <label>Issue date<input name="issueDate" type="date" required></label>
         <label>Due date<input name="dueDate" type="date"></label>
-        <label>Line description<input name="lineDescription" required maxlength="500"></label>
-        <label>Quantity (thousandths)<input name="quantityMilli" type="number" min="1" step="1" value="1000" required></label>
-        <label>Unit price (cents)<input name="unitPriceCents" type="number" min="0" step="1" required></label>
-        <label>Tax (cents)<input name="taxCents" type="number" min="0" step="1" value="0" required></label>
-        <div class="form-actions"><button type="submit">Issue invoice</button><button type="button" class="secondary" data-cancel="invoiceForm">Cancel</button></div>
-        <p class="hint">Amounts are entered as integer cents. An issued invoice is queued for authoritative posting by Entry.Books.</p>
+        <div class="invoice-lines-section">
+          <div class="invoice-lines-heading"><strong>Invoice lines</strong><button id="addInvoiceLine" type="button" class="secondary">Add line</button></div>
+          <div id="invoiceLines" class="invoice-lines"></div>
+          <p id="invoiceTaxWarning" class="hint" role="status" aria-live="polite"></p>
+        </div>
+        <div class="invoice-totals" aria-live="polite">
+          <span>Subtotal <strong id="invoiceSubtotal">—</strong></span>
+          <span>GST / tax <strong id="invoiceTax">—</strong></span>
+          <span>Total <strong id="invoiceTotal">—</strong></span>
+        </div>
+        <div class="form-actions"><button id="issueInvoiceButton" type="submit" disabled>Issue invoice</button><button type="button" class="secondary" data-cancel="invoiceForm">Cancel</button></div>
+        <p class="hint">Amounts are entered as integer cents. Select a Books tax code on every line. Tax is calculated from taxable lines; zero-rate classifications remain distinct. An issued invoice is queued for authoritative posting by Entry.Books.</p>
       </form>
       <div class="table-wrap"><table>
         <thead><tr><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Total</th><th>Balance</th><th>Status</th><th>Books</th></tr></thead>

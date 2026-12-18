@@ -42,7 +42,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md) | Transactional Outbox & Financial Event Delivery Lifecycle | Accepted & Implemented |
 | [ADR-0011](0011-canonical-lease-module-consolidation.md) | Canonical Lease Module Consolidation | Accepted & Implemented |
 | [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) | Per-Module RBAC & Cross-Module Segregation of Duties (SoD) Conflict Matrix | Accepted & Implementing |
-| [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md) | Correlated Request Tracing & Execution Diagnostics | Accepted & Implemented |
+| **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0014-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 
 ---
 

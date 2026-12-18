@@ -244,7 +244,7 @@ export function ensureReceivablesSchema(db) {
     if (!invoiceLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
   }
   const lineLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_lines)').all().map((column) => column.name));
-  for (const [column, declaration] of [['legacy_account_id', 'INTEGER'], ['legacy_department_id', 'INTEGER']]) {
+  for (const [column, declaration] of [['legacy_account_id', 'INTEGER'], ['legacy_department_id', 'INTEGER'], ['source_line_id', 'INTEGER']]) {
     if (!lineLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoice_lines ADD COLUMN ${column} ${declaration};`);
   }
   const receiptLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_receipts)').all().map((column) => column.name));

@@ -1,6 +1,7 @@
 # `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`, `books-api 1.2`)
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
+> **Alpha Compatibility:** Until Entry is declared stable and has production consumers, event payload contracts may change incompatibly within v1; legacy payload fallbacks are not maintained. The stable-release versioning and deprecation policy applies thereafter.
 > **Schema & Contract Version:** `books.db` v4 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`).
 
 ---
@@ -99,6 +100,56 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 - `GET /api/v1/ledger-events/types` — List legacy built-in event types (in addition to any custom event types configured in Posting Rules).
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
 - `POST /api/v1/ledger-events` — Resolves matching rules from the **Configurable Posting Rules Engine** (`(moduleKey, eventType, roleScope, taxTreatment)`), validates `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and `Idempotency-Key`, then posts a balanced journal entry atomically (`journal.create`). Returns `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
+
+### Receivables tax posting contract (ADR-0013)
+
+`AR_INVOICE_POSTED` and `AR_CREDIT_MEMO_POSTED` events from `entry.books.ar` require a non-empty `lines` array. Each line must include a non-negative safe-integer `amountCents` and a non-empty `taxCode`. The sum of line amounts must equal `subtotalCents`; the event's `subtotalCents` is a reconciliation total, not a taxable-base declaration.
+
+Books resolves each tax code against the active target ledger. A code must exist, be active, and have `applies_to` equal to `sales` or `both`. Books derives the taxable subtotal from its configured tax-code rates, validates the configured posting-rule rate against positive-rate line codes, and calculates/validates tax using integer cents. Caller-supplied taxable subtotals are not trusted. Missing or invalid line breakdowns are rejected; no invoice-wide compatibility fallback exists.
+
+The original code identity is retained for reporting. Zero-rate codes such as `GST_FREE`, `INPUT_TAXED` and `BAS_EXCL` remain distinct classifications. Credit memo line classifications must be inherited from the original persisted invoice lines by Receivables; Books validates the resulting event independently.
+
+Example mixed invoice event payload (illustrative; IDs and other envelope fields omitted):
+
+```json
+{
+  "eventType": "AR_INVOICE_POSTED",
+  "payload": {
+    "subtotalCents": 15000,
+    "taxCents": 1000,
+    "amountCents": 16000,
+    "taxTreatment": "TAX_EXCLUSIVE",
+    "lines": [
+      { "lineNumber": 1, "amountCents": 10000, "taxCode": "GST" },
+      { "lineNumber": 2, "amountCents": 5000, "taxCode": "GST_FREE" }
+    ]
+  }
+}
+```
+
+For this example, Books derives a taxable subtotal of 10,000 cents and validates 1,000 cents of GST at 10%. It posts Dr Accounts Receivable 16,000; Cr Revenue 10,000 tagged GST; Cr Revenue 5,000 tagged GST_FREE; and Cr GST Payable 1,000 tagged GST. Journal-line tax metadata feeds the BAS/tax-return report. See [ADR-0013](../adr/0013-line-level-tax-classification-for-receivables.md) and the [Receivables module specification](../specs/modules/entry-receivables.md#41-invoice-and-credit-memo-tax-contract).
+
+A credit-memo event uses the same line breakdown, but each line's tax code is inherited from the original persisted invoice line by Receivables. For example, a partial credit of 5,000 cents against the taxable line and 2,500 cents against the GST-free line carries 500 cents of GST:
+
+```json
+{
+  "eventType": "AR_CREDIT_MEMO_POSTED",
+  "payload": {
+    "invoiceId": 456,
+    "originalInvoiceId": 123,
+    "subtotalCents": 7500,
+    "taxCents": 500,
+    "amountCents": 8000,
+    "taxTreatment": "TAX_EXCLUSIVE",
+    "lines": [
+      { "lineNumber": 1, "amountCents": 5000, "taxCode": "GST" },
+      { "lineNumber": 2, "amountCents": 2500, "taxCode": "GST_FREE" }
+    ]
+  }
+}
+```
+
+Books derives a 5,000-cent taxable subtotal and validates 500 cents of GST. The reversing journal is Dr Revenue 7,500; Dr GST Payable 500; Cr Accounts Receivable 8,000. Receivables must source the line codes from the original invoice; caller-supplied replacement tax codes are not used. Only the persisted source-line classifications are emitted.
 - `GET /api/v1/posting-rules` — List configured posting rules (`?moduleKey=&eventType=&includeInactive=`).
 - `GET /api/v1/posting-rules/accounts` — List active non-system GL accounts for rule mapping dropdowns.
 - `POST /api/v1/posting-rules` — Create or upsert a posting rule (`accounts.manage` or **Admin Duty**); enforces control-account ownership at configuration time.

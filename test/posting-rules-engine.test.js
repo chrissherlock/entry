@@ -343,6 +343,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       payload: {
         amountCents: 11000, subtotalCents: 10000, taxCents: 1000,
         taxTreatment: 'TAX_EXCLUSIVE',
+        lines: [{ lineNumber: 1, amountCents: 10000, taxCode: 'GST' }],
       },
     };
     const rejectedArPost = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
@@ -403,6 +404,101 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       `Operational owner must resolve the repaired AR rule; readback: ${JSON.stringify(ownerVisibleArRule)}`
     );
 
+    // Configure the Books tax-code authority used to validate Receivables line classifications.
+    const taxPreset = await reqJson(srv.baseUrl, 'POST', '/api/v1/tax/preset', {
+      headers: ownerHeaders,
+      body: { jurisdiction: 'AU', isTaxRegistered: true },
+    });
+    assert.equal(taxPreset.status, 200, JSON.stringify(taxPreset.data));
+    assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST' && code.rateBps === 1000));
+    assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST_FREE' && code.rateBps === 0));
+
+    const mixedInvoiceKey = 'ar-mixed-tax-invoice-001';
+    const mixedInvoice = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...ownerHeaders,
+        'Idempotency-Key': mixedInvoiceKey,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: mixedInvoiceKey }),
+      },
+      body: {
+        eventType: 'AR_INVOICE_POSTED',
+        sourceSystem: 'entry.books.ar',
+        ledgerId: arControlCandidate.ledgerId,
+        effectiveDate: '2026-12-09',
+        externalRef: 'AR-MIXED-TAX-INVOICE',
+        payload: {
+          amountCents: 16000,
+          subtotalCents: 15000,
+          taxCents: 1000,
+          taxTreatment: 'TAX_EXCLUSIVE',
+          lines: [
+            { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+          ],
+        },
+      },
+    });
+    assert.equal(mixedInvoice.status, 201, JSON.stringify(mixedInvoice.data));
+    const mixedInvoiceJournals = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', { headers: ownerHeaders });
+    const mixedInvoiceJournal = mixedInvoiceJournals.data.journalEntries.find((entry) => entry.id === mixedInvoice.data.journalEntryId);
+    assert.ok(mixedInvoiceJournal);
+    assert.equal(mixedInvoiceJournal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0), 16000);
+    assert.equal(mixedInvoiceJournal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0), 16000);
+    assert.equal(mixedInvoiceJournal.lines.filter((line) => line.accountId === arRevenueAcc.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), 15000);
+    assert.equal(mixedInvoiceJournal.lines.find((line) => line.accountId === gstCollectedAcc.id)?.creditCents, 1000);
+
+    const invalidArCases = [
+      {
+        key: 'ar-mixed-tax-missing-lines',
+        expectedStatus: 400,
+        expectedCode: 'INVALID_AR_TAX_LINES',
+        payload: { amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE' },
+      },
+      {
+        key: 'ar-mixed-tax-unknown-code',
+        expectedStatus: 422,
+        expectedCode: 'AR_TAX_CODE_INVALID',
+        payload: {
+          amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
+          lines: [
+            { lineNumber: 1, amountCents: 10000, taxCode: 'NOT_CONFIGURED' },
+            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+          ],
+        },
+      },
+      {
+        key: 'ar-mixed-tax-wrong-tax',
+        expectedStatus: 422,
+        expectedCode: 'AR_TAX_AMOUNT_MISMATCH',
+        payload: {
+          amountCents: 16500, subtotalCents: 15000, taxCents: 1500, taxTreatment: 'TAX_EXCLUSIVE',
+          lines: [
+            { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+          ],
+        },
+      },
+    ];
+    for (const item of invalidArCases) {
+      const rejected = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+        headers: {
+          ...ownerHeaders,
+          'Idempotency-Key': item.key,
+          'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: item.key }),
+        },
+        body: {
+          eventType: 'AR_INVOICE_POSTED',
+          sourceSystem: 'entry.books.ar',
+          ledgerId: arControlCandidate.ledgerId,
+          effectiveDate: '2026-12-09',
+          externalRef: item.key,
+          payload: item.payload,
+        },
+      });
+      assert.equal(rejected.status, item.expectedStatus, JSON.stringify(rejected.data));
+      assert.equal(rejected.data.code, item.expectedCode);
+    }
+
     // The first request was durably rejected and its idempotency key is
     // intentionally replay-safe. A corrected posting attempt is a new request
     // and must use a fresh key (and matching module-dispatch signature).
@@ -456,7 +552,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     const arJournal = arJournals.data.journalEntries.find((entry) => entry.id === postedArEvent.data.journalEntryId);
     assert.ok(arJournal);
     assert.equal(arJournal.lines.find((line) => line.accountId === arControlAcc.id).debitCents, 11000);
-    assert.equal(arJournal.lines.find((line) => line.accountId === arRevenueAcc.id).creditCents, 10000);
+    assert.equal(arJournal.lines.filter((line) => line.accountId === arRevenueAcc.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), 10000);
     assert.equal(arJournal.lines.find((line) => line.accountId === gstCollectedAcc.id).creditCents, 1000,
       'AR invoice posting must credit GST payable separately from revenue');
 
@@ -539,11 +635,15 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         debitAccountId: arRevenueAcc.id,
         creditAccountId: arControlAcc.id,
         taxAccountId: gstCollectedAcc.id,
-        amountCents: 2090,
+        amountCents: 2000,
         subtotalCents: 1900,
-        taxCents: 190,
+        taxCents: 100,
         taxTreatment: 'TAX_EXCLUSIVE',
         taxRateBps: 1000,
+        lines: [
+          { lineNumber: 1, amountCents: 1000, taxCode: 'GST' },
+          { lineNumber: 2, amountCents: 900, taxCode: 'GST_FREE' },
+        ],
       },
       {
         eventType: 'AR_CASH_RECEIVED',
@@ -634,6 +734,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           ...(item.subtotalCents !== undefined ? { subtotalCents: item.subtotalCents } : {}),
           ...(item.taxCents !== undefined ? { taxCents: item.taxCents } : {}),
           ...(item.taxTreatment ? { taxTreatment: item.taxTreatment } : {}),
+          ...(item.lines ? { lines: item.lines } : {}),
         },
       };
       const posted = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
@@ -654,8 +755,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       const expectedCreditCents = item.eventType === 'AR_INVOICE_POSTED'
         ? (item.subtotalCents ?? item.amountCents)
         : item.amountCents;
-      assert.equal(journal.lines.find((line) => line.accountId === item.debitAccountId)?.debitCents, expectedDebitCents);
-      assert.equal(journal.lines.find((line) => line.accountId === item.creditAccountId)?.creditCents, expectedCreditCents);
+      assert.equal(journal.lines.filter((line) => line.accountId === item.debitAccountId).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), expectedDebitCents);
+      assert.equal(journal.lines.filter((line) => line.accountId === item.creditAccountId).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), expectedCreditCents);
       if (Number(item.taxCents || 0) > 0) {
         const taxLine = journal.lines.find((line) => line.accountId === item.taxAccountId);
         assert.ok(taxLine, 'Taxable AR event must include its configured tax account');

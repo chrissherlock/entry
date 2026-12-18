@@ -13,7 +13,7 @@ To prevent stale or similarly named plans from competing as sources of truth, En
 | Level | Artifact Class | Canonical Location | Authority |
 | :---: | :--- | :--- | :--- |
 | **1** | **Architecture & Product Charter** | `ARCHITECTURE.md`, `devdocs/architecture/entry-financial-authority.md` | Enduring purpose, financial authority doctrine, and system boundaries. |
-| **2** | **Accepted ADRs** | `docs/adr/0001-*.md` – `0014-*.md` (`docs/adr/README.md`) | Binding architectural decisions and supersession history. Proposed ADRs are visible in the index but are not binding until accepted. |
+| **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0014-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 | **3** | **Master ERP Roadmap** | `devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md` | **Single authoritative** dependency-ordered delivery sequence and stage gates. |
 | **4** | **Module & Integration Specifications** | `docs/specs/*.md`, `docs/api/*.md`, `docs/openapi/v1.json` | Current ownership matrix, commands vs. trusted events boundary, API contracts, and precision rules. |
 | **5** | **Active Implementation Plans** | `devdocs/plans/*.md` | Short-lived execution plans linked to a roadmap stage and GitHub issues. |
@@ -21,7 +21,21 @@ To prevent stale or similarly named plans from competing as sources of truth, En
 
 ---
 
-## 2. Planning Document Lifecycle Metadata Standard
+
+## 3. Documentation as a Development Requirement
+
+Documentation is part of the implementation deliverable, not optional post-implementation polish. For every substantive issue and pull request:
+
+1. **Before implementation**, inspect the applicable roadmap stage, active implementation plan, module specifications, API/event contracts, related ADRs, user manuals and existing GitHub issues. Identify the authoritative documents that govern the behaviour being changed.
+2. **Record architectural decisions explicitly.** Add a new sequential ADR for a material change to ownership boundaries, trust, persistence, financial invariants, event contracts or cross-module responsibilities. Do not silently rewrite an accepted ADR to change its historical decision; supersede it with a new ADR when necessary.
+3. **Update the source of truth with the implementation.** Update module specifications and API/event contracts when behaviour or interfaces change; update active plans and acceptance criteria; update user manuals when user-visible workflows or controls change. Avoid creating duplicate documents where an existing canonical document should be amended.
+4. **Link the evidence.** The GitHub issue and PR must link the relevant decision, specification, plan and user-facing documentation. The PR description must list documentation changes or explain why none are warranted.
+5. **Verify consistency before completion.** Review code, tests, API schemas/examples, specifications, plans and manuals together. A change is not complete while these disagree. Record actual test commands/results and remaining limitations in the plan or completion record.
+6. **Close the documentation lifecycle.** When an implementation plan is complete, move it to `devdocs/plans/completed/`, update its lifecycle metadata and record delivered scope, commit/PR references, verification evidence and outstanding limitations.
+
+A documentation review should be proportionate: a local refactor may need only a plan or design note, while a financial posting or cross-module contract change normally affects an ADR, module specifications, event/API contract, implementation plan, tests and relevant user guidance.
+
+## 4. Planning Document Lifecycle Metadata Standard
 
 Every planning document under `devdocs/plans/` (and superseded historical drafts) must include a standardized metadata block immediately below its `# Title`:
 

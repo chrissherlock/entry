@@ -3,7 +3,7 @@
 > **Document Level:** Level 4 (Canonical Module Specification)
 > **Canonical Module Key:** `entry.books` (`books`)
 > **Category:** Mandatory Financial Core (Tier 3 Financial System of Record)
-> **Governing ADRs:** [ADR-0001](../../adr/0001-financial-system-of-record-architecture.md), [ADR-0005](../../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
+> **Governing ADRs:** [ADR-0001](../../adr/0001-financial-system-of-record-architecture.md), [ADR-0005](../../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md)
 
 ---
 
@@ -38,6 +38,16 @@ Full OpenAPI 3.1 contract: [docs/openapi/v1.json](../../openapi/v1.json) and [do
 
 ---
 
-## 5. UI Surface & Companion Specs
+## 5. Receivables line-level tax validation (ADR-0013)
+
+For AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED, Books requires a non-empty line breakdown containing integer-cent amounts and tax-code identifiers. Books resolves every code against the target ledger's tax_codes table and rejects missing, inactive, malformed, or non-sales codes. The sum of line amounts must equal the event subtotal exactly.
+
+Books derives the taxable subtotal from the configured rate of each validated tax code; it does not accept a caller-provided taxable aggregate. The matched posting rule's taxRateBps is validated against the positive-rate line classifications, and the event tax amount is checked using integer-cent arithmetic. Revenue is journalled as separate lines grouped by tax-code identity; the matching tax-account lines carry the same tax-code metadata. Books stamps journal_lines.tax_code_id, tax_rate_bps, net_amount_cents and tax_amount_cents so BAS/tax-return reporting can distinguish GST, GST-free, input-taxed and out-of-scope amounts. Aggregate rounding is allocated deterministically across positive-rate code groups so the tax-code lines reconcile exactly to the validated event tax. Credit-memo journals reverse those amounts and retain the same source classifications. A missing line breakdown is a non-retryable contract violation, not a signal to fall back to invoice-wide tax calculation.
+
+The original tax-code identifier remains part of the source line breakdown for reporting. Zero-rate classifications such as GST_FREE, INPUT_TAXED and BAS_EXCL are not interchangeable. Credit-memo events carry the original invoice-line classifications inherited by Receivables; Books performs the same validation as for invoices. Unsupported multiple-positive-rate combinations must be rejected rather than silently treated as one rate.
+
+See [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [Receivables module contract](entry-receivables.md#41-invoice-and-credit-memo-tax-contract), and [Books API event contract](../../api/books-v1.md#receivables-tax-posting-contract).
+
+## 6. UI Surface & Companion Specs
 - **Routes:** `/` (Entry.Books SPA), `/erp` (Entry.ERP Portal), `/erp/settings` (Entry.ERP Administration), `/onboarding` (Discovery & Baseline Calibration Wizard), `/systems` (Catalog Admin), `/tutorials`, `/manual/`.
 - **Deep-Dive Specs:** [canonical-accounting-commands.md](../canonical-accounting-commands.md), [accounting-reporting-spec.md](../accounting-reporting-spec.md), [commands-vs-trusted-events-boundary.md](../commands-vs-trusted-events-boundary.md), [system-ui-and-entity-conversion.md](../system-ui-and-entity-conversion.md), [discovery-onboarding-wizard-ui.md](../discovery-onboarding-wizard-ui.md).

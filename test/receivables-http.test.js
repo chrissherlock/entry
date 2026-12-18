@@ -106,7 +106,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
         ledgerId: 1,
         invoiceNumber: 'API-INV-1',
         issueDate: '2026-12-01',
-        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345 }],
+        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345, taxCode: 'GST_FREE' }],
       }),
     });
     assert.equal(invoiceResponse.status, 202);
