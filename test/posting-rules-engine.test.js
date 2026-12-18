@@ -468,7 +468,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     while (usedAccountCodes.has(cashClearingCode)) cashClearingCode = String(Number(cashClearingCode) + 1);
     usedAccountCodes.add(cashClearingCode);
     const cashClearingRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
-      headers: ownerHeaders,
+      headers: adminHeaders,
       body: {
         code: cashClearingCode, name: 'AR Cash Clearing', type: 'asset',
         isControlAccount: true, ownerModuleKey: 'entry.books.ar',
@@ -481,7 +481,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     while (usedAccountCodes.has(unappliedReceiptsCode)) unappliedReceiptsCode = String(Number(unappliedReceiptsCode) + 1);
     usedAccountCodes.add(unappliedReceiptsCode);
     const unappliedReceiptsRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
-      headers: ownerHeaders,
+      headers: adminHeaders,
       body: {
         code: unappliedReceiptsCode, name: 'Unapplied Customer Receipts', type: 'liability',
         isControlAccount: true, ownerModuleKey: 'entry.books.ar',
