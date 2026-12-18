@@ -75,6 +75,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
         startedAt: new Date().toISOString(),
         context: { ...context.context },
         events: [],
+        upstreamTraceId: context.upstreamTraceId || null,
         nextSequence: 1,
         completedAt: null,
       };
@@ -101,6 +102,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       context: { ...context.context },
     };
     trace.events.push(item);
+    if (item.upstreamTraceId) trace.upstreamTraceId = String(item.upstreamTraceId);
     if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
     if (store?.recordEvent) {
       try {
@@ -223,7 +225,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
       if (module && trace.context.module !== module) continue;
       rowsById.set(trace.traceId, {
-        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+        traceId: trace.traceId, upstreamTraceId: trace.upstreamTraceId || null, requestId: trace.requestId,
         completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
         ledgerId: trace.context.ledgerId, module: trace.context.module,
         eventCount: trace.events.length,
@@ -261,9 +263,9 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     for (const trace of traces.values()) {
       if (trace.traceId === traceId) continue;
       if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
-      if (!trace.events.some((event) => event.upstreamTraceId === traceId)) continue;
+      if (trace.upstreamTraceId !== traceId) continue;
       related.set(trace.traceId, {
-        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+        traceId: trace.traceId, upstreamTraceId: trace.upstreamTraceId || null, requestId: trace.requestId,
         completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
         ledgerId: trace.context.ledgerId, module: trace.context.module,
         eventCount: trace.events.length,
