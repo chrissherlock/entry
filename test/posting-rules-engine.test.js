@@ -492,7 +492,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_CREDIT_MEMO_POSTED',
         debitAccountId: arRevenueAcc.id,
         creditAccountId: arControlAcc.id,
+        taxAccountId: gstCollectedAcc.id,
         amountCents: 2101,
+        subtotalCents: 1900,
+        taxCents: 201,
       },
       {
         eventType: 'AR_CASH_RECEIVED',
@@ -529,6 +532,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           eventType: item.eventType,
           debitAccountId: item.debitAccountId,
           creditAccountId: item.creditAccountId,
+          ...(item.taxAccountId ? { taxAccountId: item.taxAccountId } : {}),
         },
       });
       assert.equal(rule.status, 201, `Could not configure ${item.eventType}: ${JSON.stringify(rule.data)}`);
@@ -547,7 +551,11 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         effectiveDate: '2026-12-09',
         externalRef: `AR-CONTRACT-${index + 1}`,
-        payload: { amountCents: item.amountCents },
+        payload: {
+          amountCents: item.amountCents,
+          ...(item.subtotalCents !== undefined ? { subtotalCents: item.subtotalCents } : {}),
+          ...(item.taxCents !== undefined ? { taxCents: item.taxCents } : {}),
+        },
       };
       const posted = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
       assert.equal(posted.status, 201, `${item.eventType} failed: ${JSON.stringify(posted.data)}`);
@@ -561,8 +569,22 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       const creditTotal = journal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
       assert.equal(debitTotal, item.amountCents, `${item.eventType} debit total`);
       assert.equal(creditTotal, item.amountCents, `${item.eventType} credit total`);
-      assert.equal(journal.lines.find((line) => line.accountId === item.debitAccountId)?.debitCents, item.amountCents);
-      assert.equal(journal.lines.find((line) => line.accountId === item.creditAccountId)?.creditCents, item.amountCents);
+      const expectedDebitCents = item.eventType === 'AR_CREDIT_MEMO_POSTED'
+        ? (item.subtotalCents ?? item.amountCents)
+        : item.amountCents;
+      const expectedCreditCents = item.eventType === 'AR_INVOICE_POSTED'
+        ? (item.subtotalCents ?? item.amountCents)
+        : item.amountCents;
+      assert.equal(journal.lines.find((line) => line.accountId === item.debitAccountId)?.debitCents, expectedDebitCents);
+      assert.equal(journal.lines.find((line) => line.accountId === item.creditAccountId)?.creditCents, expectedCreditCents);
+      if (Number(item.taxCents || 0) > 0) {
+        const taxLine = journal.lines.find((line) => line.accountId === item.taxAccountId);
+        assert.ok(taxLine, 'Taxable AR event must include its configured tax account');
+        assert.equal(
+          item.eventType === 'AR_CREDIT_MEMO_POSTED' ? taxLine.debitCents : taxLine.creditCents,
+          item.taxCents
+        );
+      }
 
       const replay = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
       // The HTTP idempotency middleware replays the original response (201)
