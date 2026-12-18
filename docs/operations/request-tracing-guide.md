@@ -9,6 +9,10 @@ Entry request tracing connects the steps taken while an HTTP request or backgrou
 
 Tracing supplements application logs, integration records and the immutable accounting audit trail. It is diagnostic evidence, not a replacement for accounting records, approvals, source documents or audit history.
 
+## How the tracing documents fit together
+
+This is the **operational companion** to the [Request tracing technical reference](../request-tracing.md). Use this guide to investigate incidents and operate the diagnostics workflow. The technical reference is the canonical source for the trace/event schema, API contract, instrumentation interfaces, persistence and retention configuration. [ADR-0014](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md) records the architectural decisions and invariants. If implementation details change, update the technical reference first, then check this guide for operational consequences; update the ADR only when an architectural decision changes.
+
 ## How tracing flows through Entry
 
 The diagram below separates the inbound request, work that continues asynchronously inside Entry, and calls made to another service. Entry owns the local trace identity; an incoming correlation identifier is retained as an upstream link rather than adopted as the local storage key.
@@ -25,9 +29,7 @@ flowchart TD
     E -->|"call another service with correlation context"| I["Downstream service"]
     I --> J["Downstream creates its own local traceId"]
     J --> K["Records caller identity as upstreamTraceId"]
-    F --> L["Bounded asynchronous writer queue"]
-    H --> L
-    F --> L["Entry bounded writer queue"]
+    F --> L["Entry bounded asynchronous writer queue"]
     H --> L
     L --> M["Entry trace store"]
     M --> N["Entry diagnostics UI / detail API / export"]
@@ -340,8 +342,8 @@ idempotency checks or accounting controls.
 
 ## 10. Technical reference and further reading
 
-- [Request tracing implementation and canonical schema](request-tracing.md) — event contract, context, API shapes, instrumentation, storage and retention.
-- [ADR-0014: Correlated Request Tracing & Execution Diagnostics](adr/0014-correlated-request-tracing-and-execution-diagnostics.md) — accepted architectural decision and trade-offs.
+- [Request tracing technical reference](../request-tracing.md) — canonical event contract, context, API shapes, instrumentation interfaces, storage and retention.
+- [ADR-0014: Correlated Request Tracing & Execution Diagnostics](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md) — accepted architectural decision and trade-offs.
 - [API documentation](https://github.com/chrissherlock/entry/tree/main/docs/api) — authentication and API contracts.
 
-This operational guide describes the tracing implementation documented by ADR-0014 and the request-tracing reference. If implementation details change, update the reference and this guide together.
+This guide describes operational use. The technical reference owns implementation and API details; ADR-0014 owns the architectural rationale and invariants.
