@@ -95,13 +95,14 @@ async function dispatchLoanOutboxInContext(
 
   for (const evt of rows) {
     const requestId = `req_ln_${crypto.randomBytes(6).toString('hex')}`;
-    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async () => {
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async (setSpanOutcome) => {
 
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId: requestId });
     let payload;
     try {
       payload = JSON.parse(evt.payloadJson || '{}');
     } catch {
+      setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
       const error = new Error('Malformed loan outbox payload.');
       error.code = 'MALFORMED_OUTBOX_PAYLOAD';
       error.nonRetryable = true;
@@ -178,6 +179,7 @@ async function dispatchLoanOutboxInContext(
       recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
+      setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= Math.max(1, Number(maxAttempts) || 5);
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
