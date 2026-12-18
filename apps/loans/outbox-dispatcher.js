@@ -67,6 +67,7 @@ async function dispatchLoanOutboxInContext(
     moduleGuid = null,
     fetchImpl = globalThis.fetch,
     limit = 25,
+    maxAttempts = 5,
     requestTracing = null,
   } = {}
 ) {
@@ -178,7 +179,7 @@ async function dispatchLoanOutboxInContext(
       finishSpan('ok', { outcome: 'posted', journalEntryId: Number(body.journalEntryId || 0) });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
-      const isDeadLetter = Boolean(err?.nonRetryable);
+      const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= Math.max(1, Number(maxAttempts) || 5);
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
       const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
       const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
