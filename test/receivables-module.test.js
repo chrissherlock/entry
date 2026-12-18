@@ -421,6 +421,7 @@ test('dead-lettered cash applications release their invoice and receipt reservat
       receiptId: receipt.receipt.id, applicationDate: '2026-12-10',
       allocations: [{ invoiceId: invoice.invoice.id, appliedCents: 10000 }],
     }).applications[0];
+    const failedApplicationId = failedApplication.applicationId;
 
     const rejected = await service.dispatchReceivablesOutbox({
       erpBooksBaseUrl: 'http://books.local',
@@ -430,7 +431,7 @@ test('dead-lettered cash applications release their invoice and receipt reservat
       }),
     });
     assert.equal(rejected.deadLettered, 1);
-    assert.equal(db.prepare('SELECT posting_status FROM ar_receipt_applications WHERE id = ?').get(failedApplication.id).posting_status, 'FAILED');
+    assert.equal(db.prepare('SELECT posting_status FROM ar_receipt_applications WHERE id = ?').get(failedApplicationId).posting_status, 'FAILED');
     assert.equal(db.prepare('SELECT status FROM ar_events_outbox WHERE event_type = ' + "'AR_CASH_APPLIED'" + ' ORDER BY id DESC LIMIT 1').get().status, 'dead_letter');
 
     const retryApplication = service.applyReceipt({
