@@ -155,6 +155,25 @@ test('legacy AR migration scopes target emptiness to the destination ledger', ()
   }
 });
 
+test('legacy migration refuses cached paid balances without posted settlement movements', () => {
+  const sourceDb = makeRepresentativeLegacyBooksDb();
+  sourceDb.prepare('DELETE FROM invoice_payment_allocations WHERE payment_id = 24').run();
+  sourceDb.prepare('DELETE FROM invoice_payments WHERE id = 24').run();
+  const targetDb = openReceivablesDatabase(':memory:');
+  try {
+    assert.throws(
+      () => migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 }),
+      /AR movement parity failed: source 14000 cents vs reconstructed target 19000 cents/
+    );
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n, 0,
+      'the transaction must roll back when movement-level parity fails');
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 0);
+  } finally {
+    sourceDb.close();
+    targetDb.close();
+  }
+});
+
 test('representative legacy AR rehearsal preserves lifecycle states, references, warnings and backup rollback', () => {
   const sourceDb = makeRepresentativeLegacyBooksDb();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ar-migration-rehearsal-'));
