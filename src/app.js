@@ -1377,7 +1377,7 @@ export function createApp(dbOrCatalog, options = {}) {
     const tenantSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
     const traces = requestTracing.search({
       requestId: String(req.query.requestId || '').trim(),
-      traceId: String(req.query.traceId || '').trim(),
+      traceId: String(req.query.traceId || '').trim().toLowerCase(),
       tenantSlug,
       ledgerId: String(req.query.ledgerId || '').trim(),
       module: String(req.query.module || '').trim(),
