@@ -136,6 +136,7 @@ A trace narrows the investigation; the owning subsystem's records establish what
 ### Common investigation patterns
 
 | Symptom | Trace evidence to inspect | Next verification |
+|---|---|---|
 | Request failed before business work | Authentication, permission, tenant/database resolution and HTTP error events. | Check auth/RBAC policy and server logs; confirm the correct tenant was selected. |
 | Ledger event rejected | Ledger-event validation, posting-rule resolution, control-account checks and rejection code. | Inspect the source event, configured posting rules and Books response. Do not bypass validation. |
 | Journal not created | Posting spans and whether journal creation was reached or rejected. | Verify the authoritative ledger event and journal in Books; trace events are not the ledger. |
