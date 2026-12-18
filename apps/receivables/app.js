@@ -64,7 +64,7 @@ export function createReceivablesApp({
       return res.status(400).json({ error: err.message, code: 'UNTRUSTED_BOOKS_URL', requestId: req.requestId || null });
     }
     return res.status(500).json({
-      error: err?.message || 'Internal receivables error',
+      error: 'Internal receivables error.',
       requestId: req.requestId || null,
     });
   }
@@ -78,13 +78,23 @@ export function createReceivablesApp({
   function requireDomainRole(allowedRoles, { legacyRoles = [] } = {}) {
     return (req, res, next) => {
       const globalRole = String(req.user?.role || '').toLowerCase();
-      if (req.user?.activeDuty === 'admin' || ['admin', 'owner'].includes(globalRole)) return next();
+      const erpStore = req.ctx?.erpStore || null;
+      // Admin Duty is configuration-only under the dual-duty SoD model.
+      if (req.user?.activeDuty === 'admin') {
+        return res.status(403).json({
+          error: 'Operational Receivables access is not available while on Admin Duty.',
+          code: 'RECEIVABLES_DOMAIN_ROLE_REQUIRED',
+        });
+      }
+      // Legacy global roles are a single-database compatibility path only.
+      // Once an ERP grant store is present, its module grant is authoritative.
+      if (!erpStore && ['admin', 'owner'].includes(globalRole)) return next();
       const grant = getModuleGrant(req);
       const operationalRole = String(grant?.operationalRole || '').toLowerCase();
       if (operationalRole === 'owner') return next();
       if (operationalRole === 'approver' && allowedRoles.includes('ar_approver')) return next();
       const domainRole = String(grant?.domainRole || '').toLowerCase();
-      if (allowedRoles.includes(domainRole) || legacyRoles.includes(globalRole)) return next();
+      if (allowedRoles.includes(domainRole) || (!erpStore && legacyRoles.includes(globalRole))) return next();
       return res.status(403).json({
         error: `One of these Receivables roles is required: ${allowedRoles.join(', ')}.`,
         code: 'RECEIVABLES_DOMAIN_ROLE_REQUIRED',
@@ -373,6 +383,7 @@ export function createReceivablesApp({
         asOfDate: req.query.asOf || new Date().toISOString().slice(0, 10),
         ledgerId: ledgerIdFor(req),
         moduleGuid,
+        controlAccountCode: req.query.controlAccountCode || null,
       });
       res.json(result);
     } catch (err) { handleError(res, req, err); }
