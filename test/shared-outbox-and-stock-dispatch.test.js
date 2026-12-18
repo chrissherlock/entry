@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openStockDatabase } from '../apps/stock/db.js';
 import { createConsumablesService } from '../apps/stock/consumables.js';
 import { dispatchSharedOutbox } from '../packages/shared-outbox/index.js';
+import { createRequestTracing } from '../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
 
@@ -32,6 +33,7 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
     `).run();
 
     const capturedHeaders = [];
+    const tracing = createRequestTracing();
     const fakeFetch = async (_url, opts) => {
       capturedHeaders.push(opts.headers);
       return {
@@ -48,12 +50,19 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
       erpBooksBaseUrl: 'http://127.0.0.1:3000',
       moduleGuid: '11111111-1111-4111-8111-111111111111',
       fetchImpl: fakeFetch,
+      requestTracing: tracing,
     });
     assert.equal(res.processed, 2);
     assert.equal(res.posted, 1);
     assert.equal(res.deadLettered, 1);
     assert.equal(capturedHeaders[0]['X-Module-Guid'], '11111111-1111-4111-8111-111111111111');
     assert.ok(capturedHeaders[0]['X-Entry-Module-Auth'].startsWith('v1.'));
+    assert.match(capturedHeaders[0]['X-Trace-Id'], /^[a-f0-9]{32}$/);
+    const traceId = tracing.search()[0]?.traceId;
+    const trace = tracing.getTrace(traceId);
+    assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
+    assert.ok(trace.events.some((event) => event.event === 'outbox.event.dispatch.completed' && event.outcome === 'posted'));
+    assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
   } finally {
     stockDb.close();
   }
