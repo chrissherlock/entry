@@ -1036,12 +1036,14 @@ export function createReceivablesService(db) {
         SELECT i.id AS invoiceId, i.total_cents AS amountCents, i.issue_date AS effectiveDate
         FROM ar_invoices i
         WHERE i.ledger_id = ? AND i.invoice_type IN ('INVOICE', 'DEBIT_MEMO', 'LATE_FEE')
-          AND i.posting_status = 'POSTED' AND i.issue_date <= ?
+          AND i.posting_status = 'POSTED' AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+          AND i.issue_date <= ?
         UNION ALL
         SELECT COALESCE(cm.related_invoice_id, -cm.id) AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
         FROM ar_invoices cm
         WHERE cm.ledger_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
-          AND cm.posting_status = 'POSTED' AND cm.issue_date <= ?
+          AND cm.posting_status = 'POSTED' AND cm.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+          AND cm.issue_date <= ?
         UNION ALL
         SELECT a.invoice_id AS invoiceId, -a.applied_cents AS amountCents,
           COALESCE(
@@ -1189,10 +1191,17 @@ export function createReceivablesService(db) {
           }
         } else if (payload?.invoiceId) {
           db.prepare(`
-            UPDATE ar_invoices SET posting_status = 'POSTED', status = 'OPEN',
-              gl_event_id = ?, journal_entry_id = ?
-            WHERE id = ?
-          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), Number(payload.invoiceId));
+            UPDATE ar_invoices
+            SET posting_status = 'POSTED',
+                status = CASE
+                  WHEN balance_cents <= 0 THEN 'PAID'
+                  WHEN balance_cents < total_cents THEN 'PARTIAL'
+                  ELSE 'OPEN'
+                END,
+                gl_event_id = ?, journal_entry_id = ?
+            WHERE id = ? AND ledger_id = ? AND posting_status <> 'POSTED'
+          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0),
+            Number(payload.invoiceId), Number(_evt.ledger_id || 1));
         }
       },
     });
