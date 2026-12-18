@@ -119,9 +119,11 @@ function readInvoiceLines() {
   if (rates.length > 1) return { error: 'This invoice contains different positive tax rates. Use one positive tax rate per invoice; zero-rate classifications can still be mixed with it.' };
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   const taxableSubtotalCents = lines.reduce((sum, line) => sum + (line.rateBps > 0 ? line.lineTotalCents : 0), 0);
+  if (!Number.isSafeInteger(subtotalCents) || !Number.isSafeInteger(taxableSubtotalCents)) {
+    return { error: 'Invoice totals exceed the supported integer-cent range.' };
+  }
   const taxCents = Number((BigInt(taxableSubtotalCents) * BigInt(rates[0] || 0) * 2n + 10000n) / 20000n);
-  if (!Number.isSafeInteger(subtotalCents) || !Number.isSafeInteger(taxableSubtotalCents) ||
-      !Number.isSafeInteger(taxCents) || !Number.isSafeInteger(subtotalCents + taxCents)) {
+  if (!Number.isSafeInteger(taxCents) || !Number.isSafeInteger(subtotalCents + taxCents)) {
     return { error: 'Invoice totals exceed the supported integer-cent range.' };
   }
   return { lines: lines.map(({ description, quantityMilli, unitPriceCents, taxCode }) =>
