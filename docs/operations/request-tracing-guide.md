@@ -9,6 +9,31 @@ Entry request tracing connects the steps taken while an HTTP request or backgrou
 
 Tracing supplements application logs, integration records and the immutable accounting audit trail. It is diagnostic evidence, not a replacement for accounting records, approvals, source documents or audit history.
 
+## How tracing flows through Entry
+
+The diagram below separates the inbound request, work that continues asynchronously inside Entry, and calls made to another service. Entry owns the local trace identity; an incoming correlation identifier is retained as an upstream link rather than adopted as the local storage key.
+
+```mermaid
+flowchart TD
+    A["External client"] -->|"HTTP request + optional traceparent / X-Trace-Id"| B["Entry tracing middleware"]
+    B --> C["Create Entry-local 128-bit traceId"]
+    C --> D["Resolve trusted tenant, database, actor, duty and ledger context"]
+    D --> E["HTTP handler and application spans"]
+    E --> F["Record events in bounded in-process trace"]
+    E --> G["Detached/background work"]
+    G -->|"runWithContext: retain trace identity and parent linkage"| H["Background spans and events"]
+    E -->|"call another service with correlation context"| I["Downstream service"]
+    I --> J["Downstream creates its own local traceId"]
+    J --> K["Records caller identity as upstreamTraceId"]
+    F --> L["Bounded asynchronous writer queue"]
+    H --> L
+    K --> L
+    L --> M["Trace store"]
+    M --> N["Diagnostics UI / detail API / export"]
+```
+
+The in-process background path can continue the originating trace context. A separate service creates its own local trace and links it to the caller using upstream correlation. Trace persistence is best-effort and asynchronous; it is not part of the accounting transaction.
+
 ## 1. Quick start: find and inspect a trace
 
 - Reproduce or identify the failed operation. Record its approximate time, user-visible error, affected tenant, ledger and module.
@@ -31,6 +56,23 @@ A trace is an ordered collection of events. Spans are represented by paired `spa
 - Named spans show work performed by a controller, transaction, posting service or dispatcher.
 - Child spans and events show lower-level work. Use `parentSpanId` to understand nesting.
 - `span.completed` reports the outcome and `durationMs`. The HTTP completion event, when present, marks request completion.
+
+### Example: a nested execution
+
+This simplified timeline shows how spans group work. The paired start and completion events for a span share the same `spanId`; child spans point to their parent through `parentSpanId`.
+
+```mermaid
+flowchart TD
+    R["HTTP request<br/>traceId = T"] --> A["Authentication"]
+    R --> B["Tenant and ledger resolution"]
+    R --> C["Receivables invoice posting<br/>spanId = S1"]
+    C --> D["Validate invoice<br/>spanId = S2<br/>parentSpanId = S1"]
+    C --> E["Resolve posting rules<br/>spanId = S3<br/>parentSpanId = S1"]
+    C --> F["Create ledger event<br/>spanId = S4<br/>parentSpanId = S1"]
+    R --> G["HTTP response"]
+```
+
+In the actual event list, these operations appear as timestamped events rather than boxes. Use the sequence, timestamps, span identifiers, outcomes and durations together; the diagram is a conceptual example, not a promise that every request emits every named event.
 
 ### Interpret outcomes carefully
 
@@ -68,6 +110,25 @@ Event-specific details are stored alongside the canonical event fields, not insi
 - Form a hypothesis, then verify it using the owning subsystem's state and tests. Do not infer a financial posting solely from a trace event.
 - Document the trace ID, evidence, impact, cause, corrective action and whether a retry/replay is safe.
 
+### Troubleshooting decision path
+
+```mermaid
+flowchart TD
+    A["Reported problem"] --> B["Capture X-Trace-Id and request details"]
+    B --> C["Inspect trace timeline"]
+    C --> D["Find earliest failure or abnormal delay"]
+    D --> E["Identify the owning subsystem"]
+    E --> F["Verify authoritative records and subsystem state"]
+    F --> G{"Cause confirmed?"}
+    G -->|"No"| H["Gather missing logs, events or configuration evidence"]
+    H --> C
+    G -->|"Yes"| I["Assess impact and corrective action"]
+    I --> J["Check idempotency and commit state before any retry"]
+    J --> K["Document findings and safe recovery"]
+```
+
+A trace narrows the investigation; the owning subsystem's records establish what actually happened. If the evidence is incomplete, gather more evidence rather than treating a missing event as proof.
+
 ### Common investigation patterns
 
 | Symptom | Trace evidence to inspect | Next verification |
@@ -79,6 +140,21 @@ Event-specific details are stored alongside the canonical event fields, not insi
 | Slow request | Compare span durations and locate the longest nested operation. | Measure the underlying database, network or external dependency independently. |
 
 > **Do not blindly replay accounting work.** Before retrying or replaying an outbox item, establish whether the downstream operation committed, whether idempotency is intact, and whether the accounting period or configuration requires authorised correction. Follow the owning module's recovery procedure.
+
+### Cross-service correlation
+
+A downstream service does not write into the originating service's trace store or reuse its trace ID as its own local key. It creates a new trace and records the upstream trace identity as correlation metadata.
+
+```mermaid
+flowchart LR
+    A["Entry Receivables<br/>local Trace A"] --> B["Outbox / integration call"]
+    B -->|"correlation propagated"| C["Entry Books or another service"]
+    C --> D["Creates local Trace B"]
+    D --> E["upstreamTraceId = Trace A"]
+    A -. "related-trace lookup / export" .-> D
+```
+
+This relationship helps an investigator follow a business operation across service boundaries without conflating separate local traces. The related-trace export can include linked downstream traces, subject to the same tenant and permission checks.
 
 ## 5. Diagnostic API
 
