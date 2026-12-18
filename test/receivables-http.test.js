@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { createReceivablesApp } from '../apps/receivables/app.js';
+
+test('Receivables HTTP API enforces role gates and queues invoices for Books posting', async () => {
+  let role = 'ar_specialist';
+  let erpGrant = null;
+  let activeDuty = null;
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'test.operator', role, ...(activeDuty ? { activeDuty } : {}) };
+      if (erpGrant) {
+        req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      }
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 7,
+  });
+
+  // The Books reconciliation bridge supplies the authoritative account code.
+  // Verify the satellite forwards it rather than dropping it at the app boundary.
+  const controlBalances = receivables.getControlBalancesForSlug('default', {
+    asOfDate: '2026-12-01',
+    ledgerId: 7,
+    moduleGuid: 'receivables-module-guid',
+    controlAccountCode: 'AR-CTRL',
+  });
+  assert.deepEqual(controlBalances.controlAccounts, [{
+    accountCode: 'AR-CTRL', balanceCents: 0, recordCount: 0,
+  }]);
+  assert.equal(controlBalances.moduleGuid, 'receivables-module-guid');
+
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables`;
+
+  try {
+    const health = await fetch(`${base}/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).moduleKey, 'entry.books.ar');
+
+    const reconciliation = await fetch(`${base}/api/v1/reconciliation/control-balances?asOf=2026-12-01&controlAccountCode=AR-CTRL`);
+    assert.equal(reconciliation.status, 200);
+    const reconciliationBody = await reconciliation.json();
+    assert.equal(reconciliationBody.controlAccounts[0].accountCode, 'AR-CTRL');
+
+    // In multi-DB mode the ERP module grant is authoritative; the legacy
+    // books.db ar_specialist role must not widen a billing-only grant.
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const restrictedReceipt = await fetch(`${base}/api/v1/receipts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ totalCents: 1000, method: 'EFT' }),
+    });
+    assert.equal(restrictedReceipt.status, 403);
+    assert.equal((await restrictedReceipt.json()).code, 'RECEIVABLES_DOMAIN_ROLE_REQUIRED');
+
+    erpGrant = null;
+    activeDuty = 'admin';
+    const adminDutyMutation = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'ADMIN-DUTY', legalName: 'Admin Duty Must Not Operate' }),
+    });
+    assert.equal(adminDutyMutation.status, 403);
+    activeDuty = null;
+
+    role = 'viewer';
+    const forbidden = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'NOPE', legalName: 'Read Only' }),
+    });
+    assert.equal(forbidden.status, 403);
+
+    role = 'ar_specialist';
+    const unauthorizedApproval = await fetch(`${base}/api/v1/credit-memos/999/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unauthorizedApproval.status, 403);
+
+    const customerResponse = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'C-100', legalName: 'API Customer' }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+    assert.equal(customer.ledgerId, 7);
+
+    const invoiceResponse = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        customerId: customer.id,
+        // A caller must not be able to override the ledger resolved by authorization.
+        ledgerId: 1,
+        invoiceNumber: 'API-INV-1',
+        issueDate: '2026-12-01',
+        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345 }],
+      }),
+    });
+    assert.equal(invoiceResponse.status, 202);
+    const invoice = (await invoiceResponse.json()).invoice;
+    assert.equal(invoice.totalCents, 12345);
+    assert.equal(invoice.ledgerId, 7);
+    assert.equal(invoice.postingStatus, 'PENDING');
+
+    const outboxResponse = await fetch(`${base}/api/v1/outbox`);
+    assert.equal(outboxResponse.status, 200);
+    const outbox = await outboxResponse.json();
+    assert.equal(outbox.events.length, 1);
+    assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});

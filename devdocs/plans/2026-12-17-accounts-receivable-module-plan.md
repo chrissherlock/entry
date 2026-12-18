@@ -1,11 +1,9 @@
 # Entry.Receivables — Accounts Receivable Module & Implementation Plan
 
-<!-- lifecycle-metadata -->
-> **Status:** `Proposed`
+> **Status:** `In Progress`
 > **Owner:** entry.receivables
 > **Updated:** 2026-12-18
 > **Roadmap Stage:** Wave 4 / Layer 4 — Receivables Satellite Module
-
 
 ## 1. Executive Summary & Architectural Fit
 
@@ -15,7 +13,31 @@ Entry.Books currently contains an in-core operational receivables slice (`src/mo
 
 ### Target State
 
-Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, module key `entry.receivables`)—that owns the full **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
+Promote Accounts Receivable into a first-class, isolated satellite application—**Entry.Receivables** (`apps/receivables/`, mounted at `/receivables`, canonical module ID `entry.books.ar`, with `entry.receivables` retained as an alias)—that owns the operational **Order-to-Cash (O2C)** receivables lifecycle while posting authoritative double-entry accounting events to `Entry.Books` via `POST /api/v1/ledger-events`.
+
+## Implementation status (2026-12-18)
+
+The initial implementation is tracked in [Issue #165](https://github.com/chrissherlock/entry/issues/165) and [PR #166](https://github.com/chrissherlock/entry/pull/166). The branch author reports that the full repository suite passes locally: **341 tests passed**. No GitHub Actions workflow runs are currently recorded for the branch head. Passing tests do not yet establish end-to-end Books posting/reconciliation or production migration parity.
+
+| Plan phase | Implementation status |
+|---|---|
+| 1. Satellite, customer/credit master, invoicing and Books posting | Core database, customer/credit, invoice, credit memo, outbox, Books event handlers, RBAC/SoD and initial workbench implemented; execution/integration verification pending. |
+| 2. Aging, cash application and reconciliation | Due-date aging, receipt capture, unapplied cash, exact-reference matching, controlled allocations and control-balance export implemented; reversal/reapplication and full live Books reconciliation verification remain. |
+| 3. Deductions, disputes and collections | Dispute/deduction records, SLA dates, collection activity, resolution gates and collections queue implemented; automated escalation/communications and full workflow integration remain. |
+| 4. Collections and reserves | Payment-plan preparation/approval, write-offs and bad-debt provision events implemented; installment execution, dunning delivery, reserve modelling and management metrics remain. |
+| 5. Migration and deprecation | Idempotent dry-run/commit migration utility and balance-parity gate implemented; production rehearsal and legacy-route deprecation remain blocked on parity sign-off. |
+
+**Outstanding verification and follow-up issues:**
+
+- [#167](https://github.com/chrissherlock/entry/issues/167): Books posting integration, configured control-account identity and correct as-of reconciliation semantics.
+- [#168](https://github.com/chrissherlock/entry/issues/168): representative non-production legacy migration rehearsal, record-level parity and rollback evidence.
+- [#169](https://github.com/chrissherlock/entry/issues/169): receipt reversal/reapplication, statements, delivered dunning, richer remittance matching, payment-plan installment execution and management metrics.
+- [#170](https://github.com/chrissherlock/entry/issues/170): maker-checker approval lifecycle for credit memos and write-offs.
+- [#171](https://github.com/chrissherlock/entry/issues/171): tenant isolation, provisioning/deletion lifecycle, backup/restore and cross-tenant outbox/reconciliation tests.
+
+These items are not represented as complete by the initial satellite implementation. Issues #167, #170 and #171 are merge/operational safety gates; #168 is required before migration or legacy-route deprecation; #169 tracks subsequent O2C capability completion.
+
+**Canonical identity note:** The existing module registry already reserves `entry.books.ar` as the immutable canonical ID and maps `entry.receivables` / `Entry.Receivables` to it. The satellite is therefore mounted at `/receivables` and uses `entry.books.ar` for trusted producer identity, while `entry.receivables` remains a supported alias. This avoids creating a second identity for the same control-account owner.
 
 This plan synthesizes operational and accounting best practices from:
 

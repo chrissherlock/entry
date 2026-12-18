@@ -45,9 +45,13 @@ export function createPostingRulesRouter(deps) {
     return requirePermission('ledger.view')(req, res, next);
   };
 
+  function getRequestLedger(req) {
+    return req.ctx?.ledger || ledger;
+  }
+
   function getService(req) {
     const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
-    return createPostingRulesService(db, ledger);
+    return createPostingRulesService(db, getRequestLedger(req));
   }
 
   router.get('/posting-rules', requireAuth, requireViewOrAdminDuty, (req, res) => {
@@ -63,7 +67,7 @@ export function createPostingRulesRouter(deps) {
 
   router.get('/posting-rules/accounts', requireAuth, requireViewOrAdminDuty, (req, res) => {
     const ledgerId = getLedgerId(req);
-    const accounts = ledger
+    const accounts = getRequestLedger(req)
       .listAccounts(ledgerId)
       .filter((a) => a.isActive !== false && !a.isSystem)
       .map((a) => ({

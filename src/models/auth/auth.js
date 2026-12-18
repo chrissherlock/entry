@@ -30,7 +30,7 @@ export const SESSION_COOKIE_NAME = 'entry_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 export const USER_ROLES = PREDEFINED_ROLES.map((r) => r.key);
 export const NAME_ORDERS = ['given_first', 'family_first'];
-export const ERP_APP_KEYS = ['entry', 'leases', 'loans', 'stock', 'payroll', 'leasing'];
+export const ERP_APP_KEYS = ['entry', 'leases', 'loans', 'stock', 'payroll', 'leasing', 'receivables'];
 export const ERP_APP_LABELS = {
   entry: 'Entry.Books',
   leases: 'Entry.Lease',
@@ -38,6 +38,7 @@ export const ERP_APP_LABELS = {
   stock: 'Entry.Stock',
   payroll: 'Entry.Pay',
   leasing: 'erp.leasing',
+  receivables: 'Entry.Receivables',
 };
 
 const PREDEFINED_ROLE_ORDER = new Map(PREDEFINED_ROLES.map((r, i) => [r.key, i]));

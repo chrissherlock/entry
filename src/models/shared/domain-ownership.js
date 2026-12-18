@@ -153,18 +153,18 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
   receivables_collections: Object.freeze({
     domain: 'receivables_collections',
     displayName: 'Receivables & Collections',
-    deploymentModel: 'books_native',
+    deploymentModel: 'extracted_module',
     operationalOwner: 'entry.books.ar',
     accountingOwner: 'entry.books',
     controlAccountRelation: 'Accounts Receivable (1200) control account reconciled to open customer invoices',
-    commandsAndEvents: Object.freeze(['invoice.issue', 'receipt.record']),
+    commandsAndEvents: Object.freeze(['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_CASH_RECEIVED', 'AR_CASH_APPLIED', 'AR_BAD_DEBT_PROVISION', 'AR_WRITE_OFF']),
     reconciliation: Object.freeze({
       owner: 'entry.books',
       cadence: 'monthly_close',
       exceptionHandling: 'Aged Receivables vs GL AR Control tie-out; unallocated receipts held in clearing until matched',
     }),
     correctionAndRetention: 'Immutable issued invoices; corrections via credit notes or bad-debt write-off journals; 7-year statutory retention',
-    governanceAndBoundaries: 'Requires ar.post / cash.receive / journal.create; external billing/CRM tools submit via POST /api/v1/accounting/commands',
+    governanceAndBoundaries: 'Entry.Receivables owns customer, invoice, receipt and collection records in its tenant database; Entry.Books owns posting rules, journals, periods and financial balances. All GL effects use trusted idempotent ledger events; external billing/CRM tools submit intent via POST /api/v1/accounting/commands.',
   }),
   inventory_stock: Object.freeze({
     domain: 'inventory_stock',

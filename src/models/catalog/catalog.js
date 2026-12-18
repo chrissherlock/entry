@@ -85,6 +85,7 @@ import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
 import { openPayablesDatabase } from '../../../apps/payables/db.js';
+import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { openTaxDatabase } from '../../../apps/tax/db.js';
 import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
@@ -585,7 +586,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       module_guid TEXT NOT NULL UNIQUE,
       erp_guid TEXT NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
       display_name TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
       db_filename TEXT NOT NULL DEFAULT '',
@@ -598,14 +599,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   // Lossless upgrade for existing catalog.db files whose erp_modules CHECK constraint predates Layer 2-4 modules
   const erpModTableSql =
     catalogDb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'").get()?.sql || '';
-  if (erpModTableSql && !erpModTableSql.includes("'investments'")) {
+  if (erpModTableSql && !erpModTableSql.includes("'receivables'")) {
     catalogDb.exec(`
       BEGIN IMMEDIATE;
       CREATE TABLE erp_modules_new (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         module_guid TEXT NOT NULL UNIQUE,
         erp_guid TEXT NOT NULL,
-        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'tax', 'assets', 'projects', 'investments')),
+        module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
         display_name TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
         db_filename TEXT NOT NULL DEFAULT '',
@@ -2122,6 +2123,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       payroll: openPayrollDatabase,
       treasury: openTreasuryDatabase,
       payables: openPayablesDatabase,
+      receivables: openReceivablesDatabase,
       tax: openTaxDatabase,
       assets: openAssetsDatabase,
       projects: openProjectsDatabase,
@@ -3518,6 +3520,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     'payroll',
     'treasury',
     'payables',
+    'receivables',
     'tax',
     'assets',
     'projects',

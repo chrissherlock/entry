@@ -1,0 +1,12 @@
+{
+  "name": "Entry ERP Development",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "26.13.1"
+    }
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr sqlite3 && npm ci",
+  "forwardPorts": [3000],
+  "remoteUser": "vscode"
+}

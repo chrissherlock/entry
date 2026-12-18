@@ -31,6 +31,7 @@ export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.loan': ['loan.', 'LOAN_'],
   'entry.treasury': ['treasury.', 'TREASURY_'],
   'entry.books.ap': ['payables.', 'PAYABLES_'],
+  'entry.books.ar': ['receivables.', 'RECEIVABLES_', 'AR_'],
   'entry.stock': ['stock.', 'STOCK_'],
   'entry.pay': ['payroll.', 'PAYROLL_'],
   'entry.projects': ['project.', 'PROJECT_'],
@@ -164,6 +165,12 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LOAN_MODIFIED_OR_EXTINGUISHED',
   'PAYABLES_INVOICE_POSTED',
   'PAYABLES_PAYMENT_DISPATCHED',
+  'AR_INVOICE_POSTED',
+  'AR_CREDIT_MEMO_POSTED',
+  'AR_CASH_RECEIVED',
+  'AR_CASH_APPLIED',
+  'AR_BAD_DEBT_PROVISION',
+  'AR_WRITE_OFF',
   'STOCK_CONSUMABLE_PURCHASED',
   'STOCK_CONSUMABLE_CONSUMED',
   'STOCK_CONSUMABLE_ADJUSTED',
@@ -476,6 +483,105 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
+    if (eventType === 'AR_INVOICE_POSTED') {
+      const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+      const taxCents = Number(payload.taxCents ?? 0);
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+          !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+          subtotalCents + taxCents !== amountCents) {
+        throw new LedgerError('AR invoice subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS');
+      }
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      const revenueAcc = resolveAccountByIdOrFallback(ledgerId, payload.revenueAccountId, ['income'], /sales|revenue|service\s+income/i, 'Sales Revenue Account');
+      const lines = [
+        { accountId: arAcc.id, debit: amountDec, credit: '0' },
+        { accountId: revenueAcc.id, debit: '0', credit: formatCentsToDecimal(subtotalCents) },
+      ];
+      if (taxCents > 0) {
+        const taxAcc = resolveAccountByIdOrFallback(ledgerId, payload.taxAccountId, ['liability'], /gst\s+collected|sales\s+tax|tax\s+payable/i, 'Sales Tax Payable Account');
+        lines.push({ accountId: taxAcc.id, debit: '0', credit: formatCentsToDecimal(taxCents) });
+      }
+      return lines;
+    }
+
+    if (eventType === 'AR_CREDIT_MEMO_POSTED') {
+      const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+      const taxCents = Number(payload.taxCents ?? 0);
+      if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+          !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+          subtotalCents + taxCents !== amountCents) {
+        throw new LedgerError('AR credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS');
+      }
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      const returnsAcc = resolveAccountByIdOrFallback(ledgerId, payload.revenueAccountId, ['expense', 'income'], /sales\s+returns|returns\s+and\s+allowances|sales\s+allowance/i, 'Sales Returns and Allowances Account');
+      const lines = [
+        { accountId: returnsAcc.id, debit: formatCentsToDecimal(subtotalCents), credit: '0' },
+        { accountId: arAcc.id, debit: '0', credit: amountDec },
+      ];
+      if (taxCents > 0) {
+        const taxAcc = resolveAccountByIdOrFallback(ledgerId, payload.taxAccountId, ['liability'], /gst\s+collected|sales\s+tax|tax\s+payable/i, 'Sales Tax Payable Account');
+        lines.push({ accountId: taxAcc.id, debit: formatCentsToDecimal(taxCents), credit: '0' });
+      }
+      return lines;
+    }
+
+    if (eventType === 'AR_CASH_RECEIVED') {
+      // AR records receipt into a dedicated clearing asset and unapplied-cash
+      // liability. Treasury alone records the actual bank-account movement.
+      const accounts = ledger.listAccounts(ledgerId).filter((account) => !account.isArchived);
+      const cashAcc = payload.cashClearingAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.cashClearingAccountId, ['asset'], null, 'AR Cash Clearing Account')
+        : accounts.find((account) => account.type === 'asset' &&
+            /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${account.code} ${account.name}`));
+      const unappliedAcc = payload.unappliedCashAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
+        : accounts.find((account) => account.type === 'liability' &&
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`));
+      if (!cashAcc || !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${cashAcc.code} ${cashAcc.name}`) ||
+          !unappliedAcc || !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+        throw new LedgerError('Configure AR-owned cash-clearing and unapplied-customer-cash control accounts before recording receipts. Treasury remains the owner of bank accounts.', 422, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED', { nonRetryable: true });
+      }
+      return [
+        { accountId: cashAcc.id, debit: amountDec, credit: '0' },
+        { accountId: unappliedAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_CASH_APPLIED') {
+      const unappliedAcc = payload.unappliedCashAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
+        : ledger.listAccounts(ledgerId).find((account) =>
+            !account.isArchived && account.type === 'liability' &&
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`)
+          );
+      if (!unappliedAcc || !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+        throw new LedgerError('Configure an Unapplied Customer Cash liability account before applying receipts.', 422, 'AR_UNAPPLIED_CASH_ACCOUNT_REQUIRED', { nonRetryable: true });
+      }
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      return [
+        { accountId: unappliedAcc.id, debit: amountDec, credit: '0' },
+        { accountId: arAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_BAD_DEBT_PROVISION') {
+      const expenseAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /bad\s+debt|doubtful\s+debt|impairment/i, 'Bad Debt Expense Account');
+      const allowanceAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /allowance\s+for\s+doubtful|bad\s+debt\s+allowance/i, 'Allowance for Doubtful Accounts');
+      return [
+        { accountId: expenseAcc.id, debit: amountDec, credit: '0' },
+        { accountId: allowanceAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_WRITE_OFF') {
+      const allowanceAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /allowance\s+for\s+doubtful|bad\s+debt\s+allowance/i, 'Allowance for Doubtful Accounts');
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      return [
+        { accountId: allowanceAcc.id, debit: amountDec, credit: '0' },
+        { accountId: arAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
     if (eventType === 'STOCK_CONSUMABLE_PURCHASED') {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /inventory|stock|consumable|supplies/i, 'Inventory Asset Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Cash / Payable Account');
@@ -649,7 +755,88 @@ export function createLedgerEventsService(db, ledger) {
       taxTreatment: payload?.taxTreatment || 'NONE',
     });
 
-    if (!matchedRule && (!matchedSupported || strictPostingRules)) {
+    const arControlSideByEvent = {
+      AR_INVOICE_POSTED: 'debitAccountId',
+      AR_CREDIT_MEMO_POSTED: 'creditAccountId',
+      AR_CASH_APPLIED: 'creditAccountId',
+      AR_WRITE_OFF: 'creditAccountId',
+    };
+    const arControlSide = arControlSideByEvent[rawType];
+    if (matchedRule && rawType === 'AR_CASH_RECEIVED') {
+      const accounts = ledger.listAccounts(resolvedLedger.id);
+      const cashClearing = accounts.find((account) =>
+        Number(account.id) === Number(matchedRule.debitAccountId)
+      );
+      const unappliedCash = accounts.find((account) =>
+        Number(account.id) === Number(matchedRule.creditAccountId)
+      );
+      const cashClearingName = cashClearing ? `${cashClearing.code} ${cashClearing.name}` : '';
+      const unappliedCashName = unappliedCash ? `${unappliedCash.code} ${unappliedCash.name}` : '';
+      if (
+        !cashClearing || !cashClearing.isActive || cashClearing.type !== 'asset' ||
+        cashClearing.isContra || !cashClearing.isControlAccount ||
+        cashClearing.ownerModuleKey !== 'entry.books.ar' ||
+        !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(cashClearingName) ||
+        !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
+        unappliedCash.isContra || !unappliedCash.isControlAccount ||
+        unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
+        !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
+      ) {
+        const err = new LedgerError(
+          'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
+          422,
+          'AR_CASH_CLEARING_ACCOUNT_REQUIRED',
+          { postingRuleId: matchedRule.id, nonRetryable: true }
+        );
+        recordRejection(err);
+        throw err;
+      }
+    }
+    if (matchedRule && arControlSide) {
+      const configuredArAccountId = Number(matchedRule[arControlSide]);
+      const arControlAccount = ledger.listAccounts(resolvedLedger.id).find(
+        (account) => Number(account.id) === configuredArAccountId
+      );
+      if (
+        !arControlAccount ||
+        !arControlAccount.isActive ||
+        !arControlAccount.isControlAccount ||
+        arControlAccount.type !== 'asset' ||
+        arControlAccount.isContra ||
+        arControlAccount.ownerModuleKey !== 'entry.books.ar'
+      ) {
+        const err = new LedgerError(
+          `Posting rule #${matchedRule.id} must use an active Entry.Books Receivables-owned asset control account on its ${arControlSide === 'debitAccountId' ? 'debit' : 'credit'} side.`,
+          422,
+          'AR_CONTROL_ACCOUNT_REQUIRED',
+          {
+            postingRuleId: matchedRule.id,
+            ledgerId: resolvedLedger.id,
+            accountId: configuredArAccountId,
+            accountFound: Boolean(arControlAccount),
+            actualAccount: arControlAccount
+              ? {
+                  ledgerId: arControlAccount.ledgerId,
+                  isActive: arControlAccount.isActive,
+                  isControlAccount: arControlAccount.isControlAccount,
+                  type: arControlAccount.type,
+                  ownerModuleKey: arControlAccount.ownerModuleKey,
+                }
+              : null,
+            expectedOwnerModuleKey: 'entry.books.ar',
+            nonRetryable: true,
+          }
+        );
+        recordRejection(err);
+        throw err;
+      }
+    }
+
+    // AR events must never fall through to the legacy heuristic resolver:
+    // that resolver can otherwise choose the first asset account when no
+    // Receivables control account is configured.
+    const isReceivablesEvent = rawType.startsWith('AR_');
+    if (!matchedRule && (isReceivablesEvent || !matchedSupported || strictPostingRules)) {
       const err = new LedgerError(
         `No active posting rule configured for (${normalizeRuleModuleKey(cleanSource)}, ${normalizeRuleEventType(rawType) || rawType}). Configure a posting rule in Entry.Books Settings -> Posting Rules.`,
         422,
@@ -714,7 +901,81 @@ export function createLedgerEventsService(db, ledger) {
           );
           const costBasisCents = Number(payload?.costBasisCents);
           const realizedGainCents = Number(payload?.realizedGainCents || 0);
-          if (
+          if (cleanType === 'AR_INVOICE_POSTED' || cleanType === 'AR_CREDIT_MEMO_POSTED') {
+            // Receivables has already calculated and persisted the exact tax
+            // cents. Use the posting rule for account mapping and the source
+            // transaction for the exact split; do not collapse gross AR into
+            // revenue/returns or recalculate tax from a percentage.
+            const subtotalCents = Number(payload.subtotalCents ?? amountCents);
+            const taxCents = Number(payload.taxCents ?? 0);
+            if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
+                !Number.isSafeInteger(taxCents) || taxCents < 0 ||
+                subtotalCents + taxCents !== amountCents) {
+              throw new LedgerError(
+                'AR invoice and credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.',
+                400,
+                'INVALID_AR_EVENT_AMOUNTS',
+                { nonRetryable: true }
+              );
+            }
+            const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
+            lines = isCreditMemo
+              ? [
+                  { accountId: matchedRule.debitAccountId, debit: formatCentsToDecimal(subtotalCents), credit: '0' },
+                  { accountId: matchedRule.creditAccountId, debit: '0', credit: formatCentsToDecimal(amountCents) },
+                ]
+              : [
+                  { accountId: matchedRule.debitAccountId, debit: formatCentsToDecimal(amountCents), credit: '0' },
+                  { accountId: matchedRule.creditAccountId, debit: '0', credit: formatCentsToDecimal(subtotalCents) },
+                ];
+            const taxTreatment = String(matchedRule.taxTreatment || 'NONE').toUpperCase();
+            if (taxTreatment === 'TAX_EXCLUSIVE') {
+              const taxRateBps = Number(matchedRule.taxRateBps || 0);
+              if (!Number.isSafeInteger(taxRateBps) || taxRateBps <= 0) {
+                throw new LedgerError(
+                  'Taxable AR posting rules require a positive integer tax rate.',
+                  422,
+                  'AR_TAX_RULE_INVALID',
+                  { postingRuleId: matchedRule.id, nonRetryable: true }
+                );
+              }
+              const expectedTaxCents = Number(
+                (BigInt(subtotalCents) * BigInt(taxRateBps) * 2n + 10000n) / 20000n
+              );
+              if (expectedTaxCents !== taxCents) {
+                throw new LedgerError(
+                  'Receivables tax cents do not match the configured Books posting-rule tax rate.',
+                  422,
+                  'AR_TAX_AMOUNT_MISMATCH',
+                  { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true }
+                );
+              }
+            } else if (taxCents > 0) {
+              throw new LedgerError(
+                'Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.',
+                422,
+                'AR_TAX_RULE_REQUIRED',
+                { postingRuleId: matchedRule.id, taxTreatment, nonRetryable: true }
+              );
+            }
+            if (taxCents > 0) {
+              const taxAccount = ledger.listAccounts(resolvedLedger.id).find(
+                (account) => Number(account.id) === Number(matchedRule.taxAccountId)
+              );
+              if (!taxAccount || !taxAccount.isActive || taxAccount.type !== 'liability' ||
+                  taxAccount.isContra || String(taxAccount.normalSide || '').toLowerCase() !== 'credit') {
+                throw new LedgerError(
+                  'Taxable AR invoices and credit memos require an active credit-normal liability tax account on the posting rule.',
+                  422,
+                  'AR_TAX_ACCOUNT_REQUIRED',
+                  { postingRuleId: matchedRule.id, taxAccountId: matchedRule.taxAccountId || null, nonRetryable: true }
+                );
+              }
+              lines.push(isCreditMemo
+                ? { accountId: taxAccount.id, debit: formatCentsToDecimal(taxCents), credit: '0' }
+                : { accountId: taxAccount.id, debit: '0', credit: formatCentsToDecimal(taxCents) });
+            }
+          } else if (
             cleanType === 'investment.trade_sell' &&
             Number.isSafeInteger(costBasisCents) &&
             costBasisCents > 0 &&

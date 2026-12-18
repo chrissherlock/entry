@@ -20,6 +20,7 @@ const APP_BRANDS = {
   leasing: { mark: '📄', title: 'Entry.Lease', subtitle: 'Commercial, equipment & novated leasing', manualPath: '/manual/mod-leasing.html' },
   treasury: { mark: '🏦', title: 'Entry.Treasury', subtitle: 'Cash balances, offsets & sinking funds', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
   payables: { mark: '🧾', title: 'Entry.Payables', subtitle: 'Suppliers, POs, 3-way match & payment batches', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
+  receivables: { mark: '💳', title: 'Entry.Receivables', subtitle: 'Customer credit, invoicing & collections', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
   tax: { mark: '🏛️', title: 'Entry.Tax', subtitle: 'Tax periods, workpapers & review packs', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
   assets: { mark: '🏗️', title: 'Entry.Assets', subtitle: 'Fixed asset register, depreciation & disposals', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
   projects: { mark: '📐', title: 'Entry.Projects', subtitle: 'WBS, job costing, WIP & profitability', manualPath: '/manual/08-entry-erp-suite-and-apps.html' },
@@ -54,6 +55,10 @@ const APP_CARD_VISUALS = {
   payables: {
     accent: '#f97316',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
+  },
+  receivables: {
+    accent: '#0d9488',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M7 15h4"/></svg>',
   },
   tax: {
     accent: '#6366f1',

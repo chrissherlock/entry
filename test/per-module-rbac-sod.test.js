@@ -16,7 +16,7 @@ import {
 
 describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR-0012)', () => {
   it('provides clean SoD-compliant Job Role Templates for segregated roles (Controller, Bookkeeper, Treasury Reconciler, External Auditor)', () => {
-    for (const key of ['controller', 'bookkeeper', 'ap_clerk', 'payroll_officer', 'treasury_reconciler', 'external_auditor']) {
+    for (const key of ['controller', 'bookkeeper', 'ap_clerk', 'payroll_officer', 'treasury_reconciler', 'external_auditor', 'ar_specialist']) {
       const tpl = JOB_ROLE_TEMPLATES[key];
       assert.ok(tpl, `Expected template ${key}`);
       const res = evaluateSodConflicts({
@@ -97,6 +97,33 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.ok(waived.conflicts.filter((c) => c.severity === 'HIGH').every((c) => c.status === 'WAIVED'));
   });
 
+  it('detects the Receivables cash-applier and approver SoD conflict', () => {
+    const conflict = evaluateSodConflicts({
+      grants: {
+        isErpAdmin: false,
+        modules: {
+          receivables: {
+            operationalRole: 'operator',
+            domainRoles: ['ar_cash_applier', 'ar_approver'],
+          },
+        },
+      },
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    });
+    assert.ok(conflict.conflicts.some((item) => item.ruleCode === 'SOD-HIGH-07'));
+
+    const separated = evaluateSodConflicts({
+      grants: {
+        isErpAdmin: false,
+        modules: {
+          receivables: { operationalRole: 'operator', domainRole: 'ar_cash_applier' },
+        },
+      },
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    });
+    assert.ok(!separated.conflicts.some((item) => item.ruleCode === 'SOD-HIGH-07'));
+  });
+
   it('treats all conflicts as non-blocking INFORMATIONAL in SINGLE_OWNER (Personal) mode', () => {
     const ownerGrants = {
       isErpAdmin: true,
@@ -117,10 +144,15 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
   it('validates domain roles, legacy global role mapping, and waiver submission constraints', () => {
     assert.equal(validateDomainRole('treasury', 'bank_reconciler'), 'bank_reconciler');
     assert.throws(() => validateDomainRole('treasury', 'ap_clerk'), (err) => err.code === 'INVALID_DOMAIN_ROLE');
-    assert.equal(Object.keys(MODULE_ROLE_CATALOG).length, 11);
+    assert.equal(Object.keys(MODULE_ROLE_CATALOG).length, 12);
+    assert.equal(validateDomainRole('receivables', 'ar_cash_applier'), 'ar_cash_applier');
+    assert.throws(() => validateDomainRole('receivables', 'ap_clerk'), (err) => err.code === 'INVALID_DOMAIN_ROLE');
 
     const mapped = mapLegacyGlobalRoleToModuleGrants('payroll_clerk');
     assert.equal(mapped.payroll.operationalRole, 'operator');
+    const arMapped = mapLegacyGlobalRoleToModuleGrants('ar_specialist');
+    assert.equal(arMapped.receivables.operationalRole, 'operator');
+    assert.equal(arMapped.receivables.domainRole, 'ar_billing_clerk');
 
     assert.throws(
       () => validateWaiverSubmission({ ruleCode: 'SOD-HIGH-01', mitigatingControl: 'too short', expiresAt: '2099-01-01T00:00:00Z' }),
@@ -193,9 +225,9 @@ describe('Per-Module RBAC & Cross-Module SoD — HTTP Integration Tests (ADR-001
       const catRes = await fetch(`${base}/api/v1/erp/rbac/catalog`, { headers: { Cookie: adminCookie } });
       assert.equal(catRes.status, 200);
       const catBody = await catRes.json();
-      assert.equal(Object.keys(catBody.moduleRoleCatalog).length, 11);
+      assert.equal(Object.keys(catBody.moduleRoleCatalog).length, 12);
       assert.ok(catBody.jobRoleTemplates.length >= 9);
-      assert.ok(catBody.sodRules.length >= 11);
+      assert.ok(catBody.sodRules.length >= 12);
 
       // 2. Preview toxic cross-module combo: Payables ap_clerk + Treasury bank_reconciler -> SOD-HIGH-01
       const toxicModules = {

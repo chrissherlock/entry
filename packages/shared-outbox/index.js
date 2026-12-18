@@ -55,8 +55,10 @@ export async function dispatchSharedOutbox(
     moduleGuid = null,
     fetchImpl = globalThis.fetch,
     limit = 25,
+    ledgerId = null,
     maxAttempts = 5,
     onPosted = null,
+    onDeadLetter = null,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
@@ -77,12 +79,18 @@ export async function dispatchSharedOutbox(
   const nowIso = utcNowIso();
   const traceContext = getCurrentTraceContext();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
-  const whereRetry = hasNextRetry
+  const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
+  const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+  const retryClause = hasNextRetry
     ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
     : "status IN ('pending', 'failed')";
-  const rows = hasNextRetry
-    ? db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(nowIso, maxRows)
-    : db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(maxRows);
+  const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+  const queryParams = [
+    ...(hasNextRetry ? [nowIso] : []),
+    ...(filterLedger ? [requestedLedgerId] : []),
+    maxRows,
+  ];
+  const rows = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(...queryParams);
 
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
@@ -110,6 +118,7 @@ export async function dispatchSharedOutbox(
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
         params.push(evt.id);
         db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
+        if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
       });
       results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: `Malformed payload_json: ${parseErr.message}` });
       continue;
@@ -199,11 +208,16 @@ export async function dispatchSharedOutbox(
           params.push(evt.id);
           db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
         };
+        let deadLettered = false;
         try {
           updateStatus(nextStatus);
+          deadLettered = isDeadLetter;
         } catch {
           // Fallback if legacy table CHECK constraint doesn't include 'dead_letter'
           updateStatus('failed');
+        }
+        if (deadLettered && typeof onDeadLetter === 'function') {
+          onDeadLetter(evt, payload, err);
         }
       });
 

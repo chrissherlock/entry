@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Entry.Receivables</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">ENTRY ERP · ORDER TO CASH</p>
+      <h1>Receivables</h1>
+      <p class="subheading">Customer accounts, billing and credit control</p>
+    </div>
+    <button id="refreshButton" class="secondary" type="button">Refresh data</button>
+  </header>
+
+  <main>
+    <section class="metrics" aria-label="Receivables summary">
+      <article><span>Customers</span><strong id="customerCount">—</strong></article>
+      <article><span>Invoices</span><strong id="invoiceCount">—</strong></article>
+      <article><span>Awaiting Books posting</span><strong id="pendingCount">—</strong></article>
+      <article><span>Open AR (operational)</span><strong id="openBalance">—</strong></article>
+    </section>
+
+    <p id="message" class="message" role="status" aria-live="polite">Loading Receivables…</p>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <div><p class="eyebrow">CUSTOMER MASTER</p><h2>Customers</h2></div>
+        <button id="toggleCustomerForm" type="button" class="secondary">New customer</button>
+      </div>
+      <form id="customerForm" class="form-grid hidden">
+        <label>Customer code<input name="customerCode" required maxlength="40"></label>
+        <label>Legal name<input name="legalName" required maxlength="200"></label>
+        <label>Payment terms (days)<input name="paymentTermsDays" type="number" min="0" max="3650" value="30" required></label>
+        <label>Credit limit (cents)<input name="creditLimitCents" type="number" min="0" step="1" value="0" required></label>
+        <label>Credit review due date<input name="creditReviewDueDate" type="date"></label>
+        <label>Risk class<select name="riskClass"><option>STANDARD</option><option>LOW</option><option>ELEVATED</option><option>HIGH</option><option>UNRATED</option></select></label>
+        <div class="form-actions"><button type="submit">Create customer</button><button type="button" class="secondary" data-cancel="customerForm">Cancel</button></div>
+      </form>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Code</th><th>Customer</th><th>Terms</th><th>Credit limit</th><th>Risk</th><th>Hold</th></tr></thead>
+        <tbody id="customersTable"><tr><td colspan="6">Loading…</td></tr></tbody>
+      </table></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <div><p class="eyebrow">BILLING</p><h2>Invoices</h2></div>
+        <button id="toggleInvoiceForm" type="button" class="secondary">New invoice</button>
+      </div>
+      <form id="invoiceForm" class="form-grid hidden">
+        <label>Customer<select name="customerId" id="invoiceCustomer" required><option value="">Select customer</option></select></label>
+        <label>Invoice number<input name="invoiceNumber" required maxlength="60"></label>
+        <label>Issue date<input name="issueDate" type="date" required></label>
+        <label>Due date<input name="dueDate" type="date"></label>
+        <label>Line description<input name="lineDescription" required maxlength="500"></label>
+        <label>Quantity (thousandths)<input name="quantityMilli" type="number" min="1" step="1" value="1000" required></label>
+        <label>Unit price (cents)<input name="unitPriceCents" type="number" min="0" step="1" required></label>
+        <label>Tax (cents)<input name="taxCents" type="number" min="0" step="1" value="0" required></label>
+        <div class="form-actions"><button type="submit">Issue invoice</button><button type="button" class="secondary" data-cancel="invoiceForm">Cancel</button></div>
+        <p class="hint">Amounts are entered as integer cents. An issued invoice is queued for authoritative posting by Entry.Books.</p>
+      </form>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Total</th><th>Balance</th><th>Status</th><th>Books</th></tr></thead>
+        <tbody id="invoicesTable"><tr><td colspan="8">Loading…</td></tr></tbody>
+      </table></div>
+    </section>
+  </main>
+  <footer>Entry.Books remains the financial system of record. Receivables operational balances are not authoritative GL balances.</footer>
+</body>
+</html>
