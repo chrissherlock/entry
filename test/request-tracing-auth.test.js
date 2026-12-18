@@ -58,6 +58,15 @@ async function fixture(t) {
     username: 'tenant_auditor',
     password: 'Tenant-Auditor-2026!',
   });
+  tenantBContext.auth.createUser({
+    username: 'tenant_viewer',
+    password: 'Tenant-Viewer-2026!',
+    role: 'viewer',
+  });
+  const viewerLogin = tenantBContext.auth.login({
+    username: 'tenant_viewer',
+    password: 'Tenant-Viewer-2026!',
+  });
   const catalogLogin = catalog.loginCatalogAdmin({
     username: 'catalog_admin',
     password: adminPassword,
@@ -82,6 +91,7 @@ async function fixture(t) {
     tenantASlug: tenantA.slug,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
+    viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
   };
 }
 
@@ -164,4 +174,14 @@ test('trace detail lookup normalises uppercase hexadecimal IDs', async (t) => {
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.trace.traceId, f.traceId);
+});
+
+
+test('authenticated tenant users without audit.view cannot export trace bundles', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
+    headers: { Cookie: f.viewerCookie },
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, 'DIAGNOSTICS_FORBIDDEN');
 });
