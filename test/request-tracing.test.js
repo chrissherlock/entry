@@ -192,15 +192,22 @@ test('worker-backed traces remain immediately searchable before durable writes f
   assert.equal(store.getTrace(traceId).events.length, liveTrace.events.length);
 });
 
-test('detached background work creates a persisted trace when no HTTP context exists', async () => {
-  const tracing = createRequestTracing();
+test('detached background work creates a durable trace when no HTTP context exists', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-detached-trace-'));
+  const store = createTraceStore({ dbPath: path.join(dataDir, 'traces.db') });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const tracing = createRequestTracing({ store });
   let observedTraceId = null;
   await runWithTraceContext(tracing, null, async () => {
     observedTraceId = tracing.currentContext().traceId;
     assert.match(observedTraceId, /^[a-f0-9]{32}$/);
     tracing.record('background.job.completed', { outcome: 'ok', processedCount: 2 });
   });
-  const trace = tracing.getTrace(observedTraceId);
+  await store.flush();
+  const trace = store.getTrace(observedTraceId);
   assert.ok(trace);
   assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
   assert.ok(trace.events.some((event) => event.event === 'background.job.completed' && event.processedCount === 2));
