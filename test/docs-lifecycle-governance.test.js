@@ -41,7 +41,7 @@ test('#69: Every active planning document has explicit lifecycle metadata and va
       ALLOWED_STATUSES.has(statusMatch[1]),
       `${rel} has invalid Status "${statusMatch[1]}"`
     );
-    assert.match(content, />\\s*\\*\\*Updated:\\*\\*\\s*`?\\d{4}-\\d{2}-\\d{2}`?/, `${rel} is missing Updated date`);
+    assert.match(content, />\s*\*\*Updated:\*\*\s*`?\d{4}-\d{2}-\d{2}`?/, `${rel} is missing Updated date`);
     assert.match(content, />\s*\*\*Owner:\*\*\s*.+/, `${rel} is missing Owner`);
 
     if (statusMatch[1] === 'Superseded') {
