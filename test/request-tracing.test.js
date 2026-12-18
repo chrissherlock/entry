@@ -25,13 +25,13 @@ test('request tracing correlates async work and records tenant-scoped execution 
     completion = (async () => {
       tracing.setContext({ tenantSlug: 'tenant-one', databaseId: 'tenant:tenant-one', actorId: 'user-7', duty: 'admin' });
       current = tracing.currentContext();
-      const end = tracing.startSpan('accounts.read', { accountId: 42 });
-      await Promise.resolve();
-      assert.equal(tracing.currentContext().traceId, traceId);
-      end('ok', { accountFound: true });
-      tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
-      recordCurrentTraceEvent('database.transaction.committed', { depth: 0 });
-      assert.equal(getCurrentTraceContext().traceId, traceId);
+      await tracing.withSpan('accounts.read', { accountId: 42 }, async () => {
+        await Promise.resolve();
+        assert.equal(tracing.currentContext().traceId, traceId);
+        tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
+        recordCurrentTraceEvent('database.transaction.committed', { depth: 0 });
+        assert.equal(getCurrentTraceContext().traceId, traceId);
+      });
     })();
   });
   await completion;
@@ -213,3 +213,26 @@ test('detached background work creates a durable trace when no HTTP context exis
   assert.ok(trace.events.some((event) => event.event === 'background.job.completed' && event.processedCount === 2));
 });
 
+
+
+test('span context is restored after an asynchronous operation throws', async () => {
+  const tracing = createRequestTracing();
+  let rootSpanId;
+  let completion;
+  const { res, traceId } = runRequest(tracing, { requestId: 'req-span-finally' }, () => {
+    rootSpanId = tracing.currentContext().spanId;
+    completion = tracing.withSpan('operation.fails', {}, async () => {
+      await Promise.resolve();
+      throw Object.assign(new Error('expected failure'), { code: 'EXPECTED_FAILURE' });
+    });
+  });
+  await assert.rejects(completion, /expected failure/);
+  tracing.record('operation.after_failure');
+  res.emit('finish');
+  const trace = tracing.getTrace(traceId);
+  const completed = trace.events.find((event) => event.event === 'span.completed' && event.operation === 'operation.fails');
+  const afterFailure = trace.events.find((event) => event.event === 'operation.after_failure');
+  assert.equal(completed.outcome, 'error');
+  assert.equal(completed.code, 'EXPECTED_FAILURE');
+  assert.equal(afterFailure.spanId, rootSpanId);
+});
