@@ -1,6 +1,6 @@
 # ADR-0013: Line-Level Tax Classification for Receivables Posting
 
-- **Status:** Proposed
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-18
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md)
 - **Tracks:** Issue [#174](https://github.com/chrissherlock/entry/issues/174), PR [#175](https://github.com/chrissherlock/entry/pull/175)
@@ -35,4 +35,4 @@ Entry is alpha software and has no live production users or data to preserve. Ma
 - Mixed-rate positive-tax scenarios require the posting-rule model to represent the applicable tax rate unambiguously; unsupported combinations must be rejected rather than approximated.
 - Tax reporting must retain tax-code identity, including distinctions between zero-rated, exempt, GST-free, input-taxed and out-of-scope classifications where configured.
 - Because Entry is pre-stable alpha with no production consumers, this AR event contract changes within the current v1/eventVersion 1 envelope without a legacy fallback. Once Entry is declared stable, breaking event-contract changes must follow the documented major-version/deprecation policy.
-- The decision is proposed until implementation, integration tests and documentation are reviewed and accepted.
+- The decision was accepted after the implementation, integration tests and documentation were reviewed and merged in PR #175. The contract is now implemented; future changes must preserve the stated accounting and tax-reporting invariants.
