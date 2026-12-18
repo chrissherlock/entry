@@ -897,6 +897,36 @@ export function createLedgerEventsService(db, ledger) {
                   { accountId: matchedRule.debitAccountId, debit: formatCentsToDecimal(amountCents), credit: '0' },
                   { accountId: matchedRule.creditAccountId, debit: '0', credit: formatCentsToDecimal(subtotalCents) },
                 ];
+            const taxTreatment = String(matchedRule.taxTreatment || 'NONE').toUpperCase();
+            if (taxTreatment === 'TAX_EXCLUSIVE') {
+              const taxRateBps = Number(matchedRule.taxRateBps || 0);
+              if (!Number.isSafeInteger(taxRateBps) || taxRateBps <= 0) {
+                throw new LedgerError(
+                  'Taxable AR posting rules require a positive integer tax rate.',
+                  422,
+                  'AR_TAX_RULE_INVALID',
+                  { postingRuleId: matchedRule.id, nonRetryable: true }
+                );
+              }
+              const expectedTaxCents = Number(
+                (BigInt(subtotalCents) * BigInt(taxRateBps) * 2n + 10000n) / 20000n
+              );
+              if (expectedTaxCents !== taxCents) {
+                throw new LedgerError(
+                  'Receivables tax cents do not match the configured Books posting-rule tax rate.',
+                  422,
+                  'AR_TAX_AMOUNT_MISMATCH',
+                  { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true }
+                );
+              }
+            } else if (taxCents > 0) {
+              throw new LedgerError(
+                'Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.',
+                422,
+                'AR_TAX_RULE_REQUIRED',
+                { postingRuleId: matchedRule.id, taxTreatment, nonRetryable: true }
+              );
+            }
             if (taxCents > 0) {
               const taxAccount = ledger.listAccounts(resolvedLedger.id).find(
                 (account) => Number(account.id) === Number(matchedRule.taxAccountId)
