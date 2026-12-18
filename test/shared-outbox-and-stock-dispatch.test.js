@@ -100,3 +100,30 @@ test('#113: Entry.Lease outbox transitions exhausted retries to dead_letter', as
     db.close();
   }
 });
+
+test('leasing outbox traces detached dispatch and dead-letters malformed stored payloads', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO outbox_events (
+        idempotency_key, event_type, entity_id, ledger_id, effective_date, payload_json, status
+      ) VALUES ('lease_bad_json', 'lease.commenced', 'default', 1, '2026-12-18', '{broken', 'pending')
+    `).run();
+    const tracing = createRequestTracing();
+    const result = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      requestTracing: tracing,
+      traceContext: { tenantSlug: 'lease-tenant', databaseId: 'tenant:lease-tenant', ledgerId: '1', module: 'erp.leasing' },
+      fetchImpl: async () => { throw new Error('Malformed payload must never be sent.'); },
+    });
+    assert.equal(result.deadLettered, 1);
+    const row = db.prepare("SELECT status, rejection_code FROM outbox_events WHERE idempotency_key = 'lease_bad_json'").get();
+    assert.equal(row.status, 'dead_letter');
+    assert.equal(row.rejection_code, 'MALFORMED_OUTBOX_PAYLOAD');
+    const trace = tracing.getTrace(tracing.search()[0].traceId);
+    assert.equal(trace.context.tenantSlug, 'lease-tenant');
+    assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
+  } finally {
+    db.close();
+  }
+});
