@@ -267,6 +267,93 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
   }
 });
 
+test('Receivables reserves invoice balance across pending credit memos, write-offs and cash applications', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let eventId = 1200;
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+  });
+  try {
+    const customer = service.createCustomer({
+      customerCode: 'RESERVE-1', legalName: 'Invoice Reservation Customer',
+    });
+    const makeInvoice = async (invoiceNumber) => {
+      const created = service.createInvoice({
+        customerId: customer.id, invoiceNumber, issueDate: '2026-12-01',
+        lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+      });
+      await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+      return created.invoice;
+    };
+
+    // A pending credit memo reserves its amount before approval/posting, so a
+    // receipt cannot consume the same invoice balance.
+    const creditReservedInvoice = await makeInvoice('RESERVE-CM-1');
+    service.createCreditMemo({
+      invoiceId: creditReservedInvoice.id, creditMemoNumber: 'RESERVE-CM-1',
+      reason: 'Pending credit adjustment', subtotalCents: 6000, actor: 'billing.preparer',
+    });
+    const firstReceipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-02', method: 'EFT',
+      reference: 'RESERVE-CM-1', totalCents: 5000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.throws(
+      () => service.applyReceipt({
+        receiptId: firstReceipt.receipt.id,
+        allocations: [{ invoiceId: creditReservedInvoice.id, appliedCents: 5000 }],
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'APPLICATION_EXCEEDS_INVOICE'
+    );
+    const acceptedApplication = service.applyReceipt({
+      receiptId: firstReceipt.receipt.id,
+      allocations: [{ invoiceId: creditReservedInvoice.id, appliedCents: 4000 }],
+    });
+    assert.equal(acceptedApplication.applications[0].appliedCents, 4000);
+
+    // A pending write-off also reserves the same balance against a later
+    // credit memo request.
+    const writeOffReservedInvoice = await makeInvoice('RESERVE-WO-1');
+    service.createWriteOff({
+      invoiceId: writeOffReservedInvoice.id, amountCents: 6000,
+      reason: 'Pending write-off', actor: 'billing.preparer',
+    });
+    assert.throws(
+      () => service.createCreditMemo({
+        invoiceId: writeOffReservedInvoice.id, creditMemoNumber: 'RESERVE-WO-CM-1',
+        reason: 'Would exceed remaining invoice balance', subtotalCents: 5000,
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_EXCEEDS_BALANCE'
+    );
+
+    // A pending cash application reserves invoice balance against a later
+    // write-off request.
+    const applicationReservedInvoice = await makeInvoice('RESERVE-APP-1');
+    const secondReceipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-03', method: 'EFT',
+      reference: 'RESERVE-APP-1', totalCents: 6000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    service.applyReceipt({
+      receiptId: secondReceipt.receipt.id,
+      allocations: [{ invoiceId: applicationReservedInvoice.id, appliedCents: 6000 }],
+    });
+    assert.throws(
+      () => service.createWriteOff({
+        invoiceId: applicationReservedInvoice.id, amountCents: 5000,
+        reason: 'Would exceed remaining invoice balance', actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'INVALID_WRITE_OFF'
+    );
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables ages by due date and applies only exact-remittance receipts after Books acknowledgement', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
