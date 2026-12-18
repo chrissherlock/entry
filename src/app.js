@@ -1377,7 +1377,7 @@ export function createApp(dbOrCatalog, options = {}) {
     const tenantSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
     const traces = requestTracing.search({
       requestId: String(req.query.requestId || '').trim(),
-      traceId: String(req.query.traceId || '').trim(),
+      traceId: String(req.query.traceId || '').trim().toLowerCase(),
       tenantSlug,
       ledgerId: String(req.query.ledgerId || '').trim(),
       module: String(req.query.module || '').trim(),
@@ -1386,11 +1386,47 @@ export function createApp(dbOrCatalog, options = {}) {
     res.json({ requestId: req.requestId || '', traces });
   });
 
+  app.get('/api/v1/erp/diagnostics/traces/:traceId/export', requireTraceDiagnosticsAuth, (req, res) => {
+    if (!canViewTraceDiagnostics(req)) {
+      return res.status(403).json({ error: 'Exporting request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
+    }
+    const catalogAdmin = isCatalogAdmin(req);
+    if (isMultiDb && !catalogAdmin && !req.system?.slug) {
+      return res.status(403).json({ error: 'A resolved tenant context is required to export traces.', code: 'TRACE_TENANT_REQUIRED' });
+    }
+    const activeSlug = isMultiDb && !catalogAdmin ? req.system.slug : '';
+    const traceId = String(req.params.traceId || '').toLowerCase();
+    if (!/^[a-f0-9]{32}$/i.test(traceId)) {
+      return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
+    }
+    const trace = requestTracing.getTrace(traceId);
+    if (!trace || (activeSlug && trace.context.tenantSlug !== activeSlug)) {
+      return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
+    }
+    const relatedRows = requestTracing.findRelatedTraces(traceId, { tenantSlug: activeSlug, limit: 20 });
+    const relatedTraces = relatedRows
+      .map((row) => requestTracing.getTrace(row.traceId))
+      .filter((item) => item && (!activeSlug || item.context.tenantSlug === activeSlug));
+    const bundle = {
+      format: 'entry.request-trace-bundle',
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      trace,
+      relatedTraces,
+      limitations: ['Trace storage is best-effort; events dropped under queue pressure or lost during forced shutdown cannot be exported.'],
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="entry-trace-${traceId}.json"`);
+    return res.status(200).send(JSON.stringify(bundle, null, 2));
+  });
+
   app.get('/api/v1/erp/diagnostics/traces/:traceId', requireTraceDiagnosticsAuth, (req, res) => {
     if (!canViewTraceDiagnostics(req)) {
       return res.status(403).json({ error: 'Viewing request traces requires audit.view permission or Admin Duty.', code: 'DIAGNOSTICS_FORBIDDEN' });
     }
-    const trace = requestTracing.getTrace(req.params.traceId);
+    const traceId = String(req.params.traceId || '').toLowerCase();
+    const trace = requestTracing.getTrace(traceId);
     if (!trace) return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
     const catalogAdmin = isCatalogAdmin(req);
     if (isMultiDb && !catalogAdmin && !req.system?.slug) {

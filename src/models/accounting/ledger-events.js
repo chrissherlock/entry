@@ -25,6 +25,7 @@ import {
   POSTING_RULE_ERROR_CODES,
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
+import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
@@ -255,15 +256,19 @@ export function createLedgerEventsService(db, ledger) {
     if (accountId) {
       const found = accounts.find((a) => Number(a.id) === Number(accountId));
       if (!found) {
+        recordCurrentTraceEvent('ledger.account.resolution_failed', { ledgerId: Number(ledgerId), accountId: Number(accountId), resolution: 'configured' }, 'error');
         throw new LedgerError(`${label} (#${accountId}) does not exist in ledger #${ledgerId}.`, 400);
       }
+      recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(found.id), accountType: found.type, resolution: 'configured' });
       return found;
     }
     const candidates = accounts.filter((a) => preferredTypes.includes(a.type));
     const matched = (namePattern && candidates.find((a) => namePattern.test(`${a.code} ${a.name}`))) || candidates[0];
     if (!matched) {
+      recordCurrentTraceEvent('ledger.account.resolution_failed', { ledgerId: Number(ledgerId), expectedTypes: preferredTypes }, 'error');
       throw new LedgerError(`No active ${preferredTypes.join('/')} account available in ledger #${ledgerId} for ${label}.`, 400);
     }
+    recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(matched.id), accountType: matched.type, resolution: 'fallback' });
     return matched;
   }
 
@@ -706,12 +711,14 @@ export function createLedgerEventsService(db, ledger) {
     );
 
     const resolvedLedger = ledger.resolveLedger(ledgerId);
+    recordCurrentTraceEvent('ledger_event.received', { eventType: rawType, sourceSystem: String(sourceSystem || 'external').slice(0, 80), ledgerId: Number(resolvedLedger.id), requestId: String(requestId || '').slice(0, 128) });
     const validDate = validateDate(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
     const cleanSource = String(sourceSystem || 'external').trim().slice(0, 80);
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
     const cleanRef = String(externalRef || '').trim().slice(0, 120);
 
     const recordRejection = (err) => {
+      recordCurrentTraceEvent('ledger_event.rejected', { eventType: rawType, sourceSystem: cleanSource, ledgerId: Number(resolvedLedger.id), code: err?.code || 'LEDGER_EVENT_REJECTED', status: Number(err?.status || 400) }, 'error');
       try {
         db.prepare(
           `INSERT INTO ledger_events_rejections (
@@ -754,6 +761,7 @@ export function createLedgerEventsService(db, ledger) {
       roleScope: payload?.role || '*',
       taxTreatment: payload?.taxTreatment || 'NONE',
     });
+    recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
 
     const arControlSideByEvent = {
       AR_INVOICE_POSTED: 'debitAccountId',
@@ -827,9 +835,11 @@ export function createLedgerEventsService(db, ledger) {
             nonRetryable: true,
           }
         );
+        recordCurrentTraceEvent('posting_rule.control_account.rejected', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, code: 'AR_CONTROL_ACCOUNT_REQUIRED' }, 'error');
         recordRejection(err);
         throw err;
       }
+      recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
     }
 
     // AR events must never fall through to the legacy heuristic resolver:
@@ -873,11 +883,13 @@ export function createLedgerEventsService(db, ledger) {
 
     if (existing) {
       if (existing.payloadHash !== hash) {
+        recordCurrentTraceEvent('ledger_event.idempotency_conflict', { eventType: existing.eventType, eventId: Number(existing.id), ledgerId: Number(resolvedLedger.id) }, 'error');
         throw new LedgerError(
           `Idempotency-Key "${cleanKey}" was already used with a different event payload.`,
           409
         );
       }
+      recordCurrentTraceEvent('ledger_event.idempotency_replay', { eventType: existing.eventType, eventId: Number(existing.id), journalEntryId: Number(existing.journalEntryId), ledgerId: Number(resolvedLedger.id) });
       return {
         eventId: Number(existing.id),
         eventType: existing.eventType,
@@ -1015,6 +1027,7 @@ export function createLedgerEventsService(db, ledger) {
           ruleDesc ||
           `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
 
+        recordCurrentTraceEvent('ledger.journal.creation.started', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
         const journalEntry = ledger.createJournalEntry(
           {
             entryDate: validDate,
@@ -1032,6 +1045,7 @@ export function createLedgerEventsService(db, ledger) {
           }
         );
 
+        recordCurrentTraceEvent('ledger.journal.created', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), journalEntryId: Number(journalEntry.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
         const now = utcNowIso();
         const info = db
           .prepare(`

@@ -75,6 +75,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
         startedAt: new Date().toISOString(),
         context: { ...context.context },
         events: [],
+        upstreamTraceId: context.upstreamTraceId || null,
         nextSequence: 1,
         completedAt: null,
       };
@@ -101,6 +102,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       context: { ...context.context },
     };
     trace.events.push(item);
+    if (item.upstreamTraceId) trace.upstreamTraceId = String(item.upstreamTraceId);
     if (trace.events.length > maxEventsPerTrace) trace.events.splice(0, trace.events.length - maxEventsPerTrace);
     if (store?.recordEvent) {
       try {
@@ -127,24 +129,55 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     return { ...current.context };
   }
 
-  function startSpan(name, details = {}) {
+  function withSpan(name, details = {}, callback) {
     const current = activeTraceStorage.getStore();
-    if (!current || current.tracer !== tracer) return () => {};
+    if (!current || current.tracer !== tracer) return callback();
     const parentSpanId = current.spanId || null;
     const spanId = crypto.randomBytes(8).toString('hex');
     const started = process.hrtime.bigint();
     const child = { ...current, spanId, parentSpanId };
-    const trace = ensureTrace(current);
-    activeTraceStorage.enterWith(child);
-    record('span.started', { operation: name, spanId, parentSpanId, ...safeDetails(details) });
     let ended = false;
-    return (outcome = 'ok', extra = {}) => {
+    let requestedOutcome = 'ok';
+    let requestedDetails = {};
+    const setOutcome = (outcome = 'ok', extra = {}) => {
+      requestedOutcome = outcome === 'error' ? 'error' : 'ok';
+      requestedDetails = extra || {};
+    };
+    const finish = (outcome, extra = {}) => {
       if (ended) return;
       ended = true;
       const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
-      record('span.completed', { operation: name, spanId, parentSpanId, outcome, durationMs: Number(durationMs.toFixed(2)), ...safeDetails(extra) }, outcome === 'error' ? 'error' : 'info');
-      activeTraceStorage.enterWith(current);
+      record('span.completed', {
+        operation: name, outcome,
+        durationMs: Number(durationMs.toFixed(2)),
+        ...safeDetails(extra),
+      }, outcome === 'error' ? 'error' : 'info');
     };
+    return activeTraceStorage.run(child, () => {
+      record('span.started', { operation: name, ...safeDetails(details) });
+      let result;
+      try {
+        result = callback(setOutcome);
+      } catch (error) {
+        finish('error', { code: error?.code || 'SPAN_FAILED' });
+        throw error;
+      }
+      if (result && typeof result.then === 'function') {
+        return Promise.resolve(result).then(
+          (value) => { finish(requestedOutcome, requestedDetails); return value; },
+          (error) => { finish('error', { code: error?.code || 'SPAN_FAILED' }); throw error; }
+        );
+      }
+      finish(requestedOutcome, requestedDetails);
+      return result;
+    });
+  }
+
+  function startSpan(name, details = {}, callback) {
+    if (typeof callback !== 'function') {
+      throw new TypeError('startSpan requires a callback; use withSpan(name, details, callback).');
+    }
+    return withSpan(name, details, callback);
   }
 
   function middleware(req, res, next) {
@@ -223,7 +256,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       if (ledgerId && String(trace.context.ledgerId) !== String(ledgerId)) continue;
       if (module && trace.context.module !== module) continue;
       rowsById.set(trace.traceId, {
-        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+        traceId: trace.traceId, upstreamTraceId: trace.upstreamTraceId || null, requestId: trace.requestId,
         completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
         ledgerId: trace.context.ledgerId, module: trace.context.module,
         eventCount: trace.events.length,
@@ -251,6 +284,27 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     });
   }
 
+  function findRelatedTraces(traceId, { tenantSlug = '', limit = 20 } = {}) {
+    const related = new Map();
+    if (storeAvailable && store?.findRelatedTraces) {
+      try {
+        for (const row of store.findRelatedTraces(traceId, { tenantSlug, limit })) related.set(row.traceId, row);
+      } catch { storeAvailable = false; }
+    }
+    for (const trace of traces.values()) {
+      if (trace.traceId === traceId) continue;
+      if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
+      if (trace.upstreamTraceId !== traceId) continue;
+      related.set(trace.traceId, {
+        traceId: trace.traceId, upstreamTraceId: trace.upstreamTraceId || null, requestId: trace.requestId,
+        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+        ledgerId: trace.context.ledgerId, module: trace.context.module,
+        eventCount: trace.events.length,
+      });
+    }
+    return [...related.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, Math.min(100, Math.max(1, Number(limit) || 20)));
+  }
+
   function currentContext() {
     const current = activeTraceStorage.getStore();
     return current && current.tracer === tracer ? {
@@ -259,13 +313,45 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     } : null;
   }
 
-  const tracer = { middleware, record, setContext, startSpan, getTrace, search, runWithContext, currentContext };
+  const tracer = { middleware, record, setContext, startSpan, withSpan, getTrace, search, findRelatedTraces, runWithContext, currentContext };
   return tracer;
+}
+
+
+export function runWithTraceContext(tracer, parent, callback) {
+  const active = activeTraceStorage.getStore();
+  const selected = tracer || active?.tracer || null;
+  if (selected?.runWithContext) {
+    return selected.runWithContext(parent || selected.currentContext(), callback);
+  }
+  // Standalone callers still receive a valid local trace context. Production
+  // background dispatchers should inject the application's tracer so events
+  // are written to its configured durable store.
+  const fallback = createRequestTracing();
+  return fallback.runWithContext(parent || null, callback);
 }
 
 export function recordCurrentTraceEvent(event, details = {}, level = 'info') {
   const context = activeTraceStorage.getStore();
   return context?.tracer?.record?.(event, details, level) || null;
+}
+
+export function setCurrentTraceContext(values = {}) {
+  const context = activeTraceStorage.getStore();
+  return context?.tracer?.setContext?.(values) || null;
+}
+
+export function startCurrentTraceSpan(operation, details = {}, callback) {
+  return runWithCurrentTraceSpan(operation, details, callback);
+}
+
+export function runWithCurrentTraceSpan(operation, details = {}, callback) {
+  if (typeof callback !== 'function') throw new TypeError('A span callback is required.');
+  const context = activeTraceStorage.getStore();
+  if (typeof context?.tracer?.withSpan === 'function') {
+    return context.tracer.withSpan(operation, details, callback);
+  }
+  return callback();
 }
 
 export function getCurrentTraceContext() {

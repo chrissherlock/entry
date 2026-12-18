@@ -18,16 +18,17 @@ async function closeServer(server) {
   await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
 }
 
-function addTrace(tracing, tenantSlug, requestId) {
-  const req = { requestId, headers: {}, method: 'GET', path: '/test/trace' };
+function addTrace(tracing, tenantSlug, requestId, upstreamTraceId = null) {
+  const req = { requestId, headers: upstreamTraceId ? { 'x-trace-id': upstreamTraceId } : {}, method: 'GET', path: '/test/trace' };
   const res = new EventEmitter();
-  res.setHeader = () => {};
+  res.headers = {};
+  res.setHeader = (key, value) => { res.headers[key] = value; };
   tracing.middleware(req, res, () => {
     tracing.setContext({ tenantSlug, databaseId: `tenant:${tenantSlug}`, module: 'entry.books' });
     tracing.record('test.trace.created');
   });
   res.emit('finish');
-  return res;
+  return res.headers['X-Trace-Id'];
 }
 
 async function fixture(t) {
@@ -57,6 +58,15 @@ async function fixture(t) {
     username: 'tenant_auditor',
     password: 'Tenant-Auditor-2026!',
   });
+  tenantBContext.auth.createUser({
+    username: 'tenant_viewer',
+    password: 'Tenant-Viewer-2026!',
+    role: 'viewer',
+  });
+  const viewerLogin = tenantBContext.auth.login({
+    username: 'tenant_viewer',
+    password: 'Tenant-Viewer-2026!',
+  });
   const catalogLogin = catalog.loginCatalogAdmin({
     username: 'catalog_admin',
     password: adminPassword,
@@ -70,8 +80,8 @@ async function fixture(t) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  const traceRes = addTrace(app.locals.requestTracing, tenantA.slug, 'req-cross-tenant');
-  const traceId = traceRes.getHeader?.('X-Trace-Id') || app.locals.requestTracing.search({ tenantSlug: tenantA.slug })[0]?.traceId;
+  const traceId = addTrace(app.locals.requestTracing, tenantA.slug, 'req-cross-tenant');
+  addTrace(app.locals.requestTracing, tenantA.slug, 'req-downstream', traceId);
   assert.ok(traceId, 'fixture should create a trace for tenant A');
 
   const cookie = (token, mode) => `${SESSION_COOKIE_NAME}=${encodeURIComponent(`${mode}.${token}`)}`;
@@ -81,6 +91,7 @@ async function fixture(t) {
     tenantASlug: tenantA.slug,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
+    viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
   };
 }
 
@@ -120,4 +131,57 @@ test('unauthenticated requests cannot search or retrieve traces', async (t) => {
 
   const detail = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}`);
   assert.equal(detail.status, 401);
+});
+
+test('catalog administrator can export a sanitised trace bundle', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId.toUpperCase()}/export`, {
+    headers: { Cookie: f.catalogCookie },
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /application\/json/i);
+  assert.match(response.headers.get('content-disposition') || '', /attachment; filename="entry-trace-/);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const bundle = await response.json();
+  assert.equal(bundle.format, 'entry.request-trace-bundle');
+  assert.equal(bundle.formatVersion, 1);
+  assert.equal(bundle.trace.traceId, f.traceId);
+  assert.equal(bundle.relatedTraces.length, 1);
+  assert.equal(bundle.relatedTraces[0].events[0].upstreamTraceId, f.traceId);
+});
+
+test('tenant user cannot export another tenant trace', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
+    headers: { Cookie: f.tenantCookie },
+  });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).code, 'TRACE_NOT_FOUND');
+});
+
+test('unauthenticated users cannot export traces', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`);
+  assert.equal(response.status, 401);
+});
+
+
+test('trace detail lookup normalises uppercase hexadecimal IDs', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId.toUpperCase()}`, {
+    headers: { Cookie: f.catalogCookie },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.trace.traceId, f.traceId);
+});
+
+
+test('authenticated tenant users without audit.view cannot export trace bundles', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
+    headers: { Cookie: f.viewerCookie },
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, 'DIAGNOSTICS_FORBIDDEN');
 });

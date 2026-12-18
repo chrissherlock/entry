@@ -67,6 +67,41 @@ export function createTraceStore({
             CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
           `);
         },
+      }, {
+        version: 2,
+        name: 'persist_actor_and_duty_trace_context',
+        up: (connection) => {
+          connection.exec(`
+            ALTER TABLE traces ADD COLUMN actor_id TEXT;
+            ALTER TABLE traces ADD COLUMN duty TEXT;
+          `);
+        },
+      }, {
+        version: 3,
+        name: 'index_upstream_trace_correlation',
+        up: (connection) => {
+          connection.exec(`
+            CREATE INDEX idx_trace_events_upstream_trace_id
+              ON trace_events(json_extract(event_json, '$.upstreamTraceId'));
+          `);
+        },
+      }, {
+        version: 4,
+        name: 'persist_upstream_trace_id_on_trace_aggregate',
+        up: (connection) => {
+          connection.exec(`
+            ALTER TABLE traces ADD COLUMN upstream_trace_id TEXT;
+            UPDATE traces SET upstream_trace_id = (
+              SELECT json_extract(event_json, '$.upstreamTraceId')
+              FROM trace_events
+              WHERE trace_events.trace_id = traces.trace_id
+                AND json_extract(event_json, '$.upstreamTraceId') IS NOT NULL
+              ORDER BY id ASC LIMIT 1
+            );
+            CREATE INDEX idx_traces_upstream_trace_id
+              ON traces(upstream_trace_id) WHERE upstream_trace_id IS NOT NULL;
+          `);
+        },
       }],
     });
   } catch (error) {
@@ -79,8 +114,8 @@ export function createTraceStore({
   const insertTrace = db.prepare(`
     INSERT INTO traces (
       trace_id, request_id, started_at, completed_at, tenant_slug,
-      database_id, ledger_id, module, event_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+      database_id, ledger_id, module, event_count, actor_id, duty, upstream_trace_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
     ON CONFLICT(trace_id) DO UPDATE SET
       request_id = COALESCE(excluded.request_id, traces.request_id),
       completed_at = COALESCE(excluded.completed_at, traces.completed_at),
@@ -88,6 +123,9 @@ export function createTraceStore({
       database_id = COALESCE(excluded.database_id, traces.database_id),
       ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
       module = COALESCE(excluded.module, traces.module),
+      actor_id = COALESCE(excluded.actor_id, traces.actor_id),
+      duty = COALESCE(excluded.duty, traces.duty),
+      upstream_trace_id = COALESCE(excluded.upstream_trace_id, traces.upstream_trace_id),
       event_count = traces.event_count + 1
   `);
   const insertEvent = db.prepare(`
@@ -242,6 +280,9 @@ export function createTraceStore({
         context.databaseId == null ? null : String(context.databaseId),
         context.ledgerId == null ? null : String(context.ledgerId),
         context.module == null ? null : String(context.module),
+        context.actorId == null ? null : String(context.actorId),
+        context.duty == null ? null : String(context.duty),
+        event.upstreamTraceId == null ? null : String(event.upstreamTraceId),
       );
       insertEvent.run(
         traceId,
@@ -314,7 +355,8 @@ export function createTraceStore({
     const row = db.prepare(`
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
-             database_id AS databaseId, ledger_id AS ledgerId, module
+             database_id AS databaseId, ledger_id AS ledgerId, module,
+             actor_id AS actorId, duty, upstream_trace_id AS upstreamTraceId
       FROM traces WHERE trace_id = ?
     `).get(String(traceId || ''));
     if (!row) return null;
@@ -326,6 +368,7 @@ export function createTraceStore({
     }).filter(Boolean);
     return {
       traceId: row.traceId,
+      upstreamTraceId: row.upstreamTraceId,
       requestId: row.requestId,
       startedAt: row.startedAt,
       completedAt: row.completedAt,
@@ -334,9 +377,29 @@ export function createTraceStore({
         databaseId: row.databaseId,
         ledgerId: row.ledgerId,
         module: row.module,
+        actorId: row.actorId,
+        duty: row.duty,
       },
       events,
     };
+  }
+
+  function findRelatedTraces(upstreamTraceId, { tenantSlug = '', limit = 20 } = {}) {
+    const params = [String(upstreamTraceId || '')];
+    const tenantClause = tenantSlug ? 'AND t.tenant_slug = ?' : '';
+    if (tenantSlug) params.push(String(tenantSlug));
+    params.push(Math.min(100, Math.max(1, Number(limit) || 20)));
+    return db.prepare(`
+      SELECT t.trace_id AS traceId, t.request_id AS requestId,
+             t.started_at AS startedAt, t.completed_at AS completedAt,
+             t.tenant_slug AS tenantSlug, t.ledger_id AS ledgerId,
+             t.module, t.event_count AS eventCount
+      FROM traces t
+      WHERE t.upstream_trace_id = ?
+      ${tenantClause}
+      ORDER BY t.started_at DESC, t.trace_id DESC
+      LIMIT ?
+    `).all(...params).map((row) => ({ ...row, eventCount: Number(row.eventCount) }));
   }
 
   function flush() {
@@ -380,7 +443,7 @@ export function createTraceStore({
   }
 
   return {
-    recordEvent, search, getTrace, prune, flush, close,
+    recordEvent, search, getTrace, findRelatedTraces, prune, flush, close,
     get stats() {
       return {
         queuedEvents: queue.length + inFlightCount,

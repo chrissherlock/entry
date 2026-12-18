@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
-import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent } from '../src/middleware/request-tracing.js';
+import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../src/middleware/request-tracing.js';
 
 function runRequest(tracing, { requestId = 'req_test', traceId = 'a'.repeat(32) } = {}, callback = () => {}) {
   const req = { requestId, headers: { 'x-trace-id': traceId }, method: 'GET', path: '/api/v1/example' };
@@ -25,13 +25,13 @@ test('request tracing correlates async work and records tenant-scoped execution 
     completion = (async () => {
       tracing.setContext({ tenantSlug: 'tenant-one', databaseId: 'tenant:tenant-one', actorId: 'user-7', duty: 'admin' });
       current = tracing.currentContext();
-      const end = tracing.startSpan('accounts.read', { accountId: 42 });
-      await Promise.resolve();
-      assert.equal(tracing.currentContext().traceId, traceId);
-      end('ok', { accountFound: true });
-      tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
-      recordCurrentTraceEvent('database.transaction.committed', { depth: 0 });
-      assert.equal(getCurrentTraceContext().traceId, traceId);
+      await tracing.withSpan('accounts.read', { accountId: 42 }, async () => {
+        await Promise.resolve();
+        assert.equal(tracing.currentContext().traceId, traceId);
+        tracing.record('account.read.completed', { accountId: 42, password: 'must-not-be-recorded', customerPayload: 'must-not-be-recorded' });
+        recordCurrentTraceEvent('database.transaction.committed', { depth: 0 });
+        assert.equal(getCurrentTraceContext().traceId, traceId);
+      });
     })();
   });
   await completion;
@@ -190,4 +190,55 @@ test('worker-backed traces remain immediately searchable before durable writes f
 
   await store.flush();
   assert.equal(store.getTrace(traceId).events.length, liveTrace.events.length);
+});
+
+test('detached background work creates a durable trace when no HTTP context exists', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-detached-trace-'));
+  const store = createTraceStore({ dbPath: path.join(dataDir, 'traces.db') });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const tracing = createRequestTracing({ store });
+  let observedTraceId = null;
+  await runWithTraceContext(tracing, null, async () => {
+    observedTraceId = tracing.currentContext().traceId;
+    assert.match(observedTraceId, /^[a-f0-9]{32}$/);
+    tracing.record('background.job.completed', { outcome: 'ok', processedCount: 2 });
+  });
+  await store.flush();
+  const trace = store.getTrace(observedTraceId);
+  assert.ok(trace);
+  assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
+  assert.ok(trace.events.some((event) => event.event === 'background.job.completed' && event.processedCount === 2));
+});
+
+
+
+test('span context is restored after an asynchronous operation throws', async () => {
+  const tracing = createRequestTracing();
+  let rootSpanId;
+  let completion;
+  const { res, traceId } = runRequest(tracing, { requestId: 'req-span-finally' }, () => {
+    rootSpanId = tracing.currentContext().spanId;
+    completion = (async () => {
+      await assert.rejects(
+        tracing.withSpan('operation.fails', {}, async () => {
+          await Promise.resolve();
+          throw Object.assign(new Error('expected failure'), { code: 'EXPECTED_FAILURE' });
+        }),
+        /expected failure/
+      );
+      assert.equal(tracing.currentContext().spanId, rootSpanId);
+      tracing.record('operation.after_failure');
+    })();
+  });
+  await completion;
+  res.emit('finish');
+  const trace = tracing.getTrace(traceId);
+  const completed = trace.events.find((event) => event.event === 'span.completed' && event.operation === 'operation.fails');
+  const afterFailure = trace.events.find((event) => event.event === 'operation.after_failure');
+  assert.equal(completed.outcome, 'error');
+  assert.equal(completed.code, 'EXPECTED_FAILURE');
+  assert.equal(afterFailure.spanId, rootSpanId);
 });
