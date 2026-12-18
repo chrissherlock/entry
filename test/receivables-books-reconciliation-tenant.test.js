@@ -38,7 +38,10 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     let controlCode = '9900';
     while (existingCodes.has(controlCode)) controlCode = String(Number(controlCode) + 1);
     ledger.createAccount({ code: controlCode, name: 'Accounts Receivable Control', type: 'asset', isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid }, 1);
-    const allowanceCode = String(Number(controlCode) + 1);
+    let allowanceCode = String(Number(controlCode) + 1);
+    while (existingCodes.has(allowanceCode) || allowanceCode === controlCode) {
+      allowanceCode = String(Number(allowanceCode) + 1);
+    }
     ledger.createAccount({
       code: allowanceCode, name: 'Allowance for Doubtful Accounts', type: 'asset',
       isContra: true, isControlAccount: true, ownerModuleKey: 'entry.books.ar',
