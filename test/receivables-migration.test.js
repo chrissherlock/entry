@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openReceivablesDatabase } from '../apps/receivables/db.js';
+import { createReceivablesService } from '../apps/receivables/service.js';
 import { migrateLegacyReceivables } from '../apps/receivables/migrate-legacy.js';
 
 function makeLegacyBooksDb() {
@@ -120,10 +121,12 @@ function makeRepresentativeLegacyBooksDb() {
       (6, 16, 9, 'Partially paid services', 10000, NULL);
     INSERT INTO invoice_payments VALUES
       (22, 1, 8, '2026-11-06', 1, 'cheque', 'PART-REMIT', 1000, 'Partially allocated receipt', NULL, 'legacy.cashier', '2026-11-06T00:00:00Z'),
-      (23, 1, 8, '2026-11-07', 1, 'bank_transfer', 'UNMATCHED-REMIT', 300, 'Allocation points to missing invoice', NULL, 'legacy.cashier', '2026-11-07T00:00:00Z');
+      (23, 1, 8, '2026-11-07', 1, 'bank_transfer', 'UNMATCHED-REMIT', 300, 'Allocation points to missing invoice', NULL, 'legacy.cashier', '2026-11-07T00:00:00Z'),
+      (24, 1, 7, '2026-11-09', 1, 'bank_transfer', 'PAID-INVOICE-SETTLEMENT', 5000, 'Settlement for paid legacy invoice', 62, 'legacy.cashier', '2026-11-10T00:00:00Z');
     INSERT INTO invoice_payment_allocations VALUES
       (2, 22, 16, 500),
-      (3, 23, 999, 300);
+      (3, 23, 999, 300),
+      (4, 24, 12, 5000);
     INSERT INTO credit_memos VALUES
       (32, 1, 8, 16, 1200, 5000, 'CM-OLD-32', '2026-11-08', 'Partial credit', 2500, 61, 'legacy.approver', '2026-11-08T00:00:00Z');
   `);
@@ -163,7 +166,7 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     assert.equal(preview.dryRun, true);
     assert.equal(preview.migratedCustomers, 2);
     assert.equal(preview.migratedInvoices, 6);
-    assert.equal(preview.migratedReceipts, 3);
+    assert.equal(preview.migratedReceipts, 4);
     assert.equal(preview.migratedCreditMemos, 2);
     assert.equal(preview.sourceArBalanceCents, 14000);
     assert.equal(preview.targetArBalanceCents, 14000);
@@ -181,7 +184,7 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     const migrated = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
     assert.equal(migrated.migratedCustomers, 2);
     assert.equal(migrated.migratedInvoices, 6);
-    assert.equal(migrated.migratedReceipts, 3);
+    assert.equal(migrated.migratedReceipts, 4);
     assert.equal(migrated.migratedCreditMemos, 2);
     assert.equal(migrated.sourceArBalanceCents, migrated.targetArBalanceCents);
 
@@ -201,7 +204,7 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     assert.equal(byLegacyId.get(16).legacy_ar_account_id, 1200);
 
     const receipts = targetDb.prepare('SELECT * FROM ar_receipts ORDER BY legacy_source_id').all();
-    assert.equal(receipts.length, 3);
+    assert.equal(receipts.length, 4);
     assert.equal(receipts.find((row) => row.legacy_source_id === 21).journal_entry_id, 56);
     assert.equal(receipts.find((row) => row.legacy_source_id === 22).unapplied_cents, 500);
     assert.equal(receipts.find((row) => row.legacy_source_id === 22).status, 'PARTIAL');
@@ -209,12 +212,19 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     assert.equal(receipts.find((row) => row.legacy_source_id === 23).posting_status, 'FAILED');
 
     const allocations = targetDb.prepare('SELECT * FROM ar_receipt_applications ORDER BY legacy_source_id').all();
-    assert.deepEqual(allocations.map((row) => Number(row.legacy_source_id)), [1, 2]);
+    assert.deepEqual(allocations.map((row) => Number(row.legacy_source_id)), [1, 2, 4]);
     const memos = targetDb.prepare("SELECT * FROM ar_invoices WHERE invoice_type = 'CREDIT_MEMO' ORDER BY legacy_source_id").all();
     assert.equal(memos.length, 2);
     assert.equal(memos[0].related_invoice_id, byLegacyId.get(11).id);
     assert.equal(memos[1].related_invoice_id, byLegacyId.get(16).id);
     assert.equal(memos[1].journal_entry_id, 61);
+    assert.equal(receipts.find((row) => row.legacy_source_id === 24).journal_entry_id, 62);
+    const receivables = createReceivablesService(targetDb);
+    const controlBalances = receivables.getControlBalances({
+      asOfDate: '2026-12-31', ledgerId: 1, controlAccountCode: '1200',
+    });
+    assert.equal(controlBalances.balanceCents, 14000,
+      'Dated invoice, receipt and credit-memo movements must reproduce the migrated AR balance');
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 1);
 
     // Prove an operator can roll back the disposable target to the captured
