@@ -5,13 +5,18 @@ import { createReceivablesApp } from '../apps/receivables/app.js';
 
 test('Receivables HTTP API enforces role gates and queues invoices for Books posting', async () => {
   let role = 'ar_specialist';
+  let erpGrant = null;
+  let activeDuty = null;
   const app = express();
   app.use(express.json());
   const receivables = createReceivablesApp({
     express,
     inMemory: true,
     requireAuth: (req, _res, next) => {
-      req.user = { id: 1, username: 'test.operator', role };
+      req.user = { id: 1, username: 'test.operator', role, ...(activeDuty ? { activeDuty } : {}) };
+      if (erpGrant) {
+        req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      }
       next();
     },
     requireAppAccess: () => (_req, _res, next) => next(),
@@ -40,6 +45,32 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     const health = await fetch(`${base}/health`);
     assert.equal(health.status, 200);
     assert.equal((await health.json()).moduleKey, 'entry.books.ar');
+
+    const reconciliation = await fetch(`${base}/api/v1/reconciliation/control-balances?asOf=2026-12-01&controlAccountCode=AR-CTRL`);
+    assert.equal(reconciliation.status, 200);
+    const reconciliationBody = await reconciliation.json();
+    assert.equal(reconciliationBody.controlAccounts[0].accountCode, 'AR-CTRL');
+
+    // In multi-DB mode the ERP module grant is authoritative; the legacy
+    // books.db ar_specialist role must not widen a billing-only grant.
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const restrictedReceipt = await fetch(`${base}/api/v1/receipts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ totalCents: 1000, method: 'EFT' }),
+    });
+    assert.equal(restrictedReceipt.status, 403);
+    assert.equal((await restrictedReceipt.json()).code, 'RECEIVABLES_DOMAIN_ROLE_REQUIRED');
+
+    erpGrant = null;
+    activeDuty = 'admin';
+    const adminDutyMutation = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerCode: 'ADMIN-DUTY', legalName: 'Admin Duty Must Not Operate' }),
+    });
+    assert.equal(adminDutyMutation.status, 403);
+    activeDuty = null;
 
     role = 'viewer';
     const forbidden = await fetch(`${base}/api/v1/customers`, {
