@@ -805,6 +805,9 @@ export function createReceivablesService(db) {
       if (!memo) throw new ReceivablesError('A posted credit memo against the disputed invoice is required.', 409, 'CREDIT_MEMO_NOT_POSTED');
     }
     if (resolution === 'CASH_APPLIED') {
+      if (!dispute.invoiceId) {
+        throw new ReceivablesError('Cash-application resolution requires an invoice-linked dispute.', 409, 'DISPUTE_INVOICE_REQUIRED');
+      }
       const application = db.prepare(`
         SELECT id FROM ar_receipt_applications
         WHERE id = ? AND posting_status = 'POSTED' AND invoice_id = ?
@@ -896,18 +899,26 @@ export function createReceivablesService(db) {
   }
 
   function approvePaymentPlan(ledgerId, planId, approverId) {
-    const plan = db.prepare(`
-      SELECT id, prepared_by AS preparedBy, status FROM ar_payment_plans
-      WHERE ledger_id = ? AND id = ?
-    `).get(Number(ledgerId || 1), Number(planId));
-    if (!plan) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
-    if (plan.status !== 'PENDING_APPROVAL') throw new ReceivablesError('Payment plan is not awaiting approval.', 409, 'PAYMENT_PLAN_NOT_PENDING');
-    if (String(plan.preparedBy).trim().toLowerCase() === String(approverId).trim().toLowerCase()) {
-      throw new ReceivablesError('Payment plan preparer cannot approve their own plan.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
-    }
-    db.prepare("UPDATE ar_payment_plans SET status = 'ACTIVE', approved_by = ? WHERE id = ? AND ledger_id = ?")
-      .run(String(approverId || '').slice(0, 120), Number(planId), Number(ledgerId || 1));
-    return db.prepare('SELECT * FROM ar_payment_plans WHERE id = ? AND ledger_id = ?').get(Number(planId), Number(ledgerId || 1));
+    return withTransaction(db, () => {
+      const plan = db.prepare(`
+        SELECT id, prepared_by AS preparedBy, status FROM ar_payment_plans
+        WHERE ledger_id = ? AND id = ?
+      `).get(Number(ledgerId || 1), Number(planId));
+      if (!plan) throw new ReceivablesError('Payment plan not found.', 404, 'PAYMENT_PLAN_NOT_FOUND');
+      if (plan.status !== 'PENDING_APPROVAL') throw new ReceivablesError('Payment plan is not awaiting approval.', 409, 'PAYMENT_PLAN_NOT_PENDING');
+      if (String(plan.preparedBy).trim().toLowerCase() === String(approverId).trim().toLowerCase()) {
+        throw new ReceivablesError('Payment plan preparer cannot approve their own plan.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      }
+      const updated = db.prepare(`
+        UPDATE ar_payment_plans SET status = 'ACTIVE', approved_by = ?
+        WHERE id = ? AND ledger_id = ? AND status = 'PENDING_APPROVAL'
+      `).run(String(approverId || '').slice(0, 120), Number(planId), Number(ledgerId || 1));
+      if (Number(updated.changes) !== 1) {
+        throw new ReceivablesError('Payment plan is not awaiting approval.', 409, 'PAYMENT_PLAN_NOT_PENDING');
+      }
+      return db.prepare('SELECT * FROM ar_payment_plans WHERE id = ? AND ledger_id = ?')
+        .get(Number(planId), Number(ledgerId || 1));
+    });
   }
 
   function createWriteOff({
