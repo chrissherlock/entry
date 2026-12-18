@@ -1,6 +1,10 @@
 # Request tracing and execution diagnostics
 
-**Architecture decision:** [ADR-0014 — Correlated Request Tracing & Execution Diagnostics](adr/0014-correlated-request-tracing-and-execution-diagnostics.md).
+**Document role:** Canonical technical reference for Entry's request-tracing implementation and diagnostic contract.
+
+**Related documents:** [Request tracing operations guide](operations/request-tracing-guide.md) explains how to find, interpret and troubleshoot traces. [ADR-0014 — Correlated Request Tracing & Execution Diagnostics](adr/0014-correlated-request-tracing-and-execution-diagnostics.md) records the architectural decisions and invariants.
+
+This reference owns the trace/event schema, API shapes, instrumentation interfaces, persistence and retention details. The operations guide should link here rather than duplicate implementation-level specifications. Update this reference when those contracts change, and update the operations guide when the change affects operational procedures.
 
 Entry's request tracing layer supplements (and does not replace) the HTTP request log, integration observability records, or immutable accounting audit trail.
 
@@ -11,7 +15,8 @@ Entry's request tracing layer supplements (and does not replace) the HTTP reques
 - A valid incoming `X-Trace-Id` or W3C `traceparent` trace ID is retained as `upstreamTraceId`, not reused as a local storage key. This prevents a caller from deliberately merging unrelated local traces or tenants.
 - `AsyncLocalStorage` carries trace context across asynchronous work in the current process.
 - `requestTracing.runWithContext(parent, callback)` creates a background execution context linked to the parent trace/span. Dispatchers use the shared `runWithTraceContext()` wrapper; pass the application tracer as `requestTracing` when invoking a dispatcher outside an active HTTP request so the detached trace is persisted.
-- `requestTracing.startSpan(operation, safeDetails)` returns an idempotent completion callback. Call it with `('ok')` or `('error', { code })` in a `finally`-safe pattern.
+- `requestTracing.withSpan(name, details, callback)` scopes synchronous or asynchronous work and records paired start/completion events. The callback may call `setOutcome('error', details)` when it handles a failure without throwing.
+- `requestTracing.startSpan(name, details, callback)` is a callback-taking alias for `withSpan`; it does **not** return a manual completion callback. Both APIs complete the span automatically when the callback returns, resolves or throws.
 
 ## Canonical trace and event schema
 
@@ -76,7 +81,7 @@ The event envelope itself does not have a separate `operationId`, `status` or `d
 
 ### Upstream and background correlation
 
-- The inbound `http.request.started` event may carry `upstreamTraceId` as a safe detail. It is taken from a valid incoming `X-Trace-Id` or W3C `traceparent`; it is not the local `traceId`.
+- The trace aggregate persists `upstreamTraceId` when a valid incoming `X-Trace-Id` or W3C `traceparent` trace ID is received. The inbound `http.request.started` event also records it as a safe event detail. It is not the local `traceId`.
 - `runWithContext(parent, callback)` creates a new asynchronous execution context linked to the parent's trace and span. It records `background.operation.started`; the parent event link, when supplied, is a `parentEventId` detail. This helper is available, but each background dispatcher must explicitly use it if it needs a detached context.
 - A downstream service receives the originating local trace ID as upstream correlation. It creates its own local trace ID and records the received ID as `upstreamTraceId`; trace IDs are therefore not globally shared storage keys.
 
