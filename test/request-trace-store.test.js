@@ -149,3 +149,26 @@ test('trace persistence uses a bounded worker queue and drops excess diagnostics
   assert.equal(store.stats.failedEvents, 0);
   assert.equal(store.stats.workerAvailable, true);
 });
+
+test('trace store finds downstream traces by upstream trace ID without crossing tenant scope', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-links-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  const store = createTraceStore({ dbPath });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const upstream = 'a'.repeat(32);
+  const add = (traceId, tenantSlug, upstreamTraceId) => store.recordEvent({
+    traceId, requestId: null, sequence: 1,
+    timestamp: new Date().toISOString(), event: 'http.request.started',
+    upstreamTraceId, level: 'info', context: { tenantSlug, module: 'entry.books' },
+  });
+  add('b'.repeat(32), 'tenant-one', upstream);
+  add('c'.repeat(32), 'tenant-two', upstream);
+  await store.flush();
+
+  assert.deepEqual(store.findRelatedTraces(upstream).map((row) => row.traceId).sort(), ['b'.repeat(32), 'c'.repeat(32)]);
+  assert.deepEqual(store.findRelatedTraces(upstream, { tenantSlug: 'tenant-one' }).map((row) => row.traceId), ['b'.repeat(32)]);
+});
