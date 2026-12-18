@@ -376,7 +376,7 @@ export function createPayablesService(db) {
     });
   }
 
-  async function dispatchPayablesOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25 } = {}) {
+  async function dispatchPayablesOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null } = {}) {
     return dispatchSharedOutbox(db, {
       tableName: 'payables_events_outbox',
       sourceSystem: 'entry.books.ap',
@@ -386,6 +386,7 @@ export function createPayablesService(db) {
       moduleGuid,
       fetchImpl,
       limit,
+      requestTracing,
       onPosted: (_evt, payload, body) => {
         if (payload?.invoiceId) {
           db.prepare("UPDATE payables_invoices SET posting_status = 'POSTED', journal_entry_id = ? WHERE id = ?")
