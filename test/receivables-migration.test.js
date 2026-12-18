@@ -44,7 +44,7 @@ function makeLegacyBooksDb() {
     INSERT INTO contacts VALUES (7, 1, 'customer', 'Legacy Customer Pty Ltd', 'ar@example.test', '0400000000', 30, 'ABN-TEST', '1 Main St', '', 1);
     INSERT INTO accounts VALUES (9, '4000');
     INSERT INTO invoices VALUES (11, 1, 7, 1200, 'INV-OLD-11', '2026-10-01', '2026-10-31', 'Legacy services', 10000, 2000, 1000, 'partial', 55, 'legacy.user', '2026-10-01T00:00:00Z');
-    INSERT INTO invoice_lines VALUES (1, 11, 9, 'Legacy services', 10000, NULL);
+    INSERT INTO invoice_lines VALUES (1, 11, 9, 'Legacy services', 10000, 4);
     INSERT INTO invoice_payments VALUES (21, 1, 7, '2026-11-01', 1, 'bank_transfer', 'INV-OLD-11', 2000, '', 56, 'legacy.user', '2026-11-01T00:00:00Z');
     INSERT INTO invoice_payment_allocations VALUES (1, 21, 11, 2000);
     INSERT INTO credit_memos VALUES (31, 1, 7, 11, 1200, 5000, 'CM-OLD-31', '2026-11-05', 'Price correction', 1000, 57, 'legacy.user', '2026-11-05T00:00:00Z');
@@ -77,6 +77,7 @@ test('legacy AR migration is dry-run safe, idempotent and preserves Books journa
     assert.equal(invoice.created_by, 'legacy.user');
     assert.equal(invoice.legacy_source_id, 11);
     assert.equal(invoice.legacy_ar_account_id, 1200);
+    assert.equal(targetDb.prepare('SELECT legacy_department_id FROM ar_invoice_lines WHERE invoice_id = ?').get(invoice.id).legacy_department_id, 4);
     assert.equal(invoice.legacy_ar_account_id, 1200);
     assert.equal(invoice.balance_cents, 7000);
     assert.equal(invoice.posting_status, 'POSTED');
@@ -88,6 +89,7 @@ test('legacy AR migration is dry-run safe, idempotent and preserves Books journa
     assert.equal(receipt.legacy_deposit_account_id, 1);
     assert.equal(receipt.posting_status, 'POSTED');
     assert.equal(allocation.posting_status, 'POSTED');
+    assert.equal(allocation.posted_at.slice(0, 10), '2026-11-01', 'Accounting date must come from payment_date, not created_at');
     assert.equal(allocation.legacy_source_id, 1);
 
     const rerun = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
