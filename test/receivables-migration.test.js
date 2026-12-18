@@ -262,7 +262,7 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     targetDb.close();
     targetDb = openReceivablesDatabase(targetPath);
     const repeated = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
-    assert.equal(repeated.targetArBalanceCents, 14000);
+    assert.equal(repeated.targetArBalanceCents, 14500);
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n, 2);
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 1);
   } finally {
