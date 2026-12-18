@@ -334,6 +334,31 @@ test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled i
   }
 });
 
+test('voided posted invoices are excluded from AR control balances', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  try {
+    const customer = service.createCustomer({ customerCode: 'VOID-AR', legalName: 'Voided AR Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'VOID-AR-INV',
+      issueDate: '2026-12-01',
+      lines: [{ description: 'Voided services', quantityMilli: 1000, unitPriceCents: 3000 }],
+    });
+    await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 980, journalEntryId: 1980 }) }),
+    });
+    db.prepare("UPDATE ar_invoices SET status = 'VOID' WHERE id = ?").run(invoice.invoice.id);
+    const balances = service.getControlBalances({
+      asOfDate: '2026-12-31', ledgerId: 1, controlAccountCode: '1200',
+    });
+    assert.equal(balances.balanceCents, 0);
+    assert.equal(balances.recordCount, 0);
+  } finally {
+    service.close();
+  }
+});
+
 test('historical receivables aging reconstructs balances as of the requested date', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
