@@ -301,6 +301,9 @@ export function createReceivablesService(db) {
         revenueAccountCode: String(line.revenueAccountCode || '').trim().slice(0, 40),
       };
     });
+    if (cleanLines.some((line) => !line.taxCode)) {
+      throw new ReceivablesError('Every invoice line requires an explicit tax code.', 400, 'INVOICE_LINE_TAX_CODE_REQUIRED');
+    }
     const subtotal = cleanLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
     if (!Number.isSafeInteger(subtotal)) throw new ReceivablesError('Invoice subtotal exceeds supported range.', 400, 'AMOUNT_OVERFLOW');
     if (subtotal <= 0) throw new ReceivablesError('Invoice subtotal must be greater than zero.', 400, 'INVALID_INVOICE_SUBTOTAL');
@@ -336,22 +339,16 @@ export function createReceivablesService(db) {
           insertLine.run(invoiceId, line.lineNumber, line.sku, line.description, line.quantityMilli,
             line.unitPriceCents, line.lineTotalCents, line.taxCode, line.revenueAccountCode);
         }
-        const hasTaxCodes = cleanLines.some((line) => line.taxCode);
-        if (hasTaxCodes && cleanLines.some((line) => !line.taxCode)) {
-          throw new ReceivablesError('Either every invoice line must have a tax code or none may have one.', 400, 'INCOMPLETE_INVOICE_TAX_CODES');
-        }
         const payload = {
           amountCents: total,
           subtotalCents: subtotal,
           taxCents: tax,
-          taxTreatment: hasTaxCodes || tax > 0 ? 'TAX_EXCLUSIVE' : 'NONE',
-          ...(hasTaxCodes ? {
-            lines: cleanLines.map((line) => ({
-              lineNumber: line.lineNumber,
-              amountCents: line.lineTotalCents,
-              taxCode: line.taxCode,
-            })),
-          } : {}),
+          taxTreatment: 'TAX_EXCLUSIVE',
+          lines: cleanLines.map((line) => ({
+            lineNumber: line.lineNumber,
+            amountCents: line.lineTotalCents,
+            taxCode: line.taxCode,
+          })),
           invoiceId,
           invoiceType: 'INVOICE',
           invoiceNumber: number,
@@ -402,53 +399,47 @@ export function createReceivablesService(db) {
                  line_total_cents AS lineTotalCents, tax_code AS taxCode
           FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
         `).all(Number(original.id));
-        const hasOriginalTaxCodes = originalLines.some((line) => String(line.taxCode || '').trim());
-        if (hasOriginalTaxCodes && originalLines.some((line) => !String(line.taxCode || '').trim())) {
-          throw new ReceivablesError('The original invoice has an incomplete tax-code breakdown and cannot be credited safely.', 409, 'ORIGINAL_INVOICE_TAX_CODES_INCOMPLETE');
+        if (originalLines.length === 0 || originalLines.some((line) => !String(line.taxCode || '').trim())) {
+          throw new ReceivablesError('The original invoice must have a complete persisted tax-code breakdown before it can be credited.', 409, 'ORIGINAL_INVOICE_TAX_CODES_INCOMPLETE');
         }
-        let memoLines = [];
-        if (hasOriginalTaxCodes) {
-          if (!Array.isArray(creditLines) || creditLines.length === 0) {
-            throw new ReceivablesError('Credit memo lines must identify the original invoice lines being credited.', 400, 'CREDIT_MEMO_LINES_REQUIRED');
+        if (!Array.isArray(creditLines) || creditLines.length === 0 || creditLines.length > 500) {
+          throw new ReceivablesError('Credit memo lines must identify the original invoice lines being credited.', 400, 'CREDIT_MEMO_LINES_REQUIRED');
+        }
+        const memoLines = creditLines.map((line, index) => {
+          const sourceLineId = positiveInteger(line?.originalLineId, `lines[${index}].originalLineId`, { min: 1, max: Number.MAX_SAFE_INTEGER });
+          const source = originalLines.find((item) => Number(item.id) === sourceLineId);
+          if (!source) throw new ReceivablesError(`Credit memo line ${index + 1} does not belong to the original invoice.`, 400, 'INVALID_CREDIT_MEMO_SOURCE_LINE');
+          const amountCents = nonNegativeCents(line.amountCents, `lines[${index}].amountCents`);
+          if (amountCents <= 0) throw new ReceivablesError(`Credit memo line ${index + 1} amount must be greater than zero.`, 400, 'INVALID_CREDIT_MEMO_LINE_AMOUNT');
+          const previouslyCredited = db.prepare(`
+            SELECT COALESCE(SUM(cl.line_total_cents), 0) AS cents
+            FROM ar_invoice_lines cl
+            JOIN ar_invoices cm ON cm.id = cl.invoice_id
+            WHERE cm.ledger_id = ? AND cm.related_invoice_id = ?
+              AND cm.invoice_type = 'CREDIT_MEMO'
+              AND cm.status NOT IN ('REJECTED', 'VOID')
+              AND cl.source_line_id = ?
+          `).get(Number(ledgerId || 1), Number(original.id), sourceLineId);
+          const remaining = Number(source.lineTotalCents) - Number(previouslyCredited.cents || 0);
+          if (amountCents > remaining) {
+            throw new ReceivablesError(`Credit memo line ${index + 1} exceeds the uncredited amount of its original invoice line.`, 400, 'CREDIT_MEMO_LINE_EXCEEDS_REMAINING');
           }
-          memoLines = creditLines.map((line, index) => {
-            const sourceLineId = positiveInteger(line?.originalLineId, `lines[${index}].originalLineId`, { min: 1, max: Number.MAX_SAFE_INTEGER });
-            const source = originalLines.find((item) => Number(item.id) === sourceLineId);
-            if (!source) throw new ReceivablesError(`Credit memo line ${index + 1} does not belong to the original invoice.`, 400, 'INVALID_CREDIT_MEMO_SOURCE_LINE');
-            const amountCents = nonNegativeCents(line.amountCents, `lines[${index}].amountCents`);
-            if (amountCents <= 0) throw new ReceivablesError(`Credit memo line ${index + 1} amount must be greater than zero.`, 400, 'INVALID_CREDIT_MEMO_LINE_AMOUNT');
-            const previouslyCredited = db.prepare(`
-              SELECT COALESCE(SUM(cl.line_total_cents), 0) AS cents
-              FROM ar_invoice_lines cl
-              JOIN ar_invoices cm ON cm.id = cl.invoice_id
-              WHERE cm.ledger_id = ? AND cm.related_invoice_id = ?
-                AND cm.invoice_type = 'CREDIT_MEMO'
-                AND cm.status NOT IN ('REJECTED', 'VOID')
-                AND cl.source_line_id = ?
-            `).get(Number(ledgerId || 1), Number(original.id), sourceLineId);
-            const remaining = Number(source.lineTotalCents) - Number(previouslyCredited.cents || 0);
-            if (amountCents > remaining) {
-              throw new ReceivablesError(`Credit memo line ${index + 1} exceeds the uncredited amount of its original invoice line.`, 400, 'CREDIT_MEMO_LINE_EXCEEDS_REMAINING');
-            }
-            return {
-              sourceLineId,
-              lineNumber: index + 1,
-              description: source.description,
-              amountCents,
-              taxCode: String(source.taxCode).trim(),
-            };
-          });
-          const allocatedSourceIds = memoLines.map((line) => line.sourceLineId);
-          if (new Set(allocatedSourceIds).size !== allocatedSourceIds.length) {
-            throw new ReceivablesError('Each original invoice line may appear only once in a credit memo allocation.', 400, 'DUPLICATE_CREDIT_MEMO_SOURCE_LINE');
-          }
-          const allocatedSubtotal = memoLines.reduce((sum, line) => sum + line.amountCents, 0);
-          if (!Number.isSafeInteger(allocatedSubtotal) ||
-              (subtotalCents !== null && nonNegativeCents(subtotalCents, 'subtotalCents') !== allocatedSubtotal)) {
-            throw new ReceivablesError('Credit memo subtotal must equal the sum of its original-line allocations.', 400, 'CREDIT_MEMO_SUBTOTAL_MISMATCH');
-          }
-        } else if (Array.isArray(creditLines) && creditLines.length > 0) {
-          throw new ReceivablesError('Original-line allocations are only accepted when the original invoice has persisted tax codes.', 400, 'CREDIT_MEMO_LINE_ALLOCATION_NOT_SUPPORTED');
+          return {
+            sourceLineId,
+            lineNumber: index + 1,
+            description: source.description,
+            amountCents,
+            taxCode: String(source.taxCode).trim(),
+          };
+        });
+        const allocatedSourceIds = memoLines.map((line) => line.sourceLineId);
+        if (new Set(allocatedSourceIds).size !== allocatedSourceIds.length) {
+          throw new ReceivablesError('Each original invoice line may appear only once in a credit memo allocation.', 400, 'DUPLICATE_CREDIT_MEMO_SOURCE_LINE');
+        }
+        const allocatedSubtotal = memoLines.reduce((sum, line) => sum + line.amountCents, 0);
+        if (!Number.isSafeInteger(allocatedSubtotal) ||
+            (subtotalCents !== null && nonNegativeCents(subtotalCents, 'subtotalCents') !== allocatedSubtotal)) {
+          throw new ReceivablesError('Credit memo subtotal must equal the sum of its original-line allocations.', 400, 'CREDIT_MEMO_SUBTOTAL_MISMATCH');
         }
         const cleanReason = String(reason || '').trim().slice(0, 500);
         const preparer = String(actor || '').trim();
@@ -463,14 +454,7 @@ export function createReceivablesService(db) {
         const tax = nonNegativeCents(taxCents, 'taxCents');
         const reservedCents = getPendingInvoiceReservations(ledgerId, original.id);
         const availableToCredit = Number(original.balanceCents) - reservedCents;
-        const allocatedSubtotal = memoLines.length
-          ? memoLines.reduce((sum, line) => sum + line.amountCents, 0)
-          : null;
-        const subtotal = allocatedSubtotal !== null
-          ? allocatedSubtotal
-          : (subtotalCents === null
-            ? availableToCredit - tax
-            : nonNegativeCents(subtotalCents, 'subtotalCents'));
+        const subtotal = allocatedSubtotal;
         if (subtotal <= 0) throw new ReceivablesError('Credit memo subtotal must be greater than zero.', 400, 'INVALID_CREDIT_MEMO_SUBTOTAL');
         const total = subtotal + tax;
         if (!Number.isSafeInteger(total) || total <= 0 || total > availableToCredit) {
@@ -500,13 +484,9 @@ export function createReceivablesService(db) {
             unit_price_cents, line_total_cents, tax_code, source_line_id
           ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?)
         `);
-        if (memoLines.length) {
-          for (const line of memoLines) {
-            insertMemoLine.run(memoId, line.lineNumber, line.description,
-              line.amountCents, line.amountCents, line.taxCode, line.sourceLineId);
-          }
-        } else {
-          insertMemoLine.run(memoId, 1, cleanReason, subtotal, subtotal, '', null);
+        for (const line of memoLines) {
+          insertMemoLine.run(memoId, line.lineNumber, line.description,
+            line.amountCents, line.amountCents, line.taxCode, line.sourceLineId);
         }
         return {
           creditMemo: listInvoices(ledgerId, { customerId: original.customerId }).find((row) => row.id === memoId),
@@ -1085,20 +1065,19 @@ export function createReceivablesService(db) {
         SELECT line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode
         FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
       `).all(Number(memo.id));
-      const hasTaxCodes = memoLines.some((line) => String(line.taxCode || '').trim());
-      if (hasTaxCodes && memoLines.some((line) => !String(line.taxCode || '').trim())) {
-        throw new ReceivablesError('Credit memo tax-code breakdown is incomplete.', 409, 'CREDIT_MEMO_TAX_CODES_INCOMPLETE');
+      if (memoLines.length === 0 || memoLines.some((line) => !String(line.taxCode || '').trim())) {
+        throw new ReceivablesError('Credit memo requires a complete persisted line tax-code breakdown.', 409, 'CREDIT_MEMO_TAX_CODES_INCOMPLETE');
       }
       const payload = {
         amountCents: Number(memo.totalCents),
         subtotalCents: Number(memo.subtotalCents),
         taxCents: Number(memo.taxCents),
-        taxTreatment: hasTaxCodes || Number(memo.taxCents) > 0 ? 'TAX_EXCLUSIVE' : 'NONE',
-        ...(hasTaxCodes ? { lines: memoLines.map((line) => ({
+        taxTreatment: 'TAX_EXCLUSIVE',
+        lines: memoLines.map((line) => ({
           lineNumber: Number(line.lineNumber),
           amountCents: Number(line.amountCents),
           taxCode: String(line.taxCode).trim(),
-        })) } : {}),
+        })),
         invoiceId: Number(memo.id),
         originalInvoiceId: Number(memo.originalInvoiceId),
         invoiceType: 'CREDIT_MEMO',
