@@ -19,7 +19,7 @@ import {
   buildAuditorExportBundle,
 } from '../models/ledger/audit-chain.js';
 import { consolidateEntityReports } from '../models/ledger/consolidation.js';
-import { recordCurrentTraceEvent, startCurrentTraceSpan } from '../middleware/request-tracing.js';
+import { recordCurrentTraceEvent, runWithCurrentTraceSpan } from '../middleware/request-tracing.js';
 
 export function createReportsRouter(deps) {
   const {
@@ -221,60 +221,64 @@ export function createReportsRouter(deps) {
     async (req, res, next) => {
       let ledgerId = null;
       let asOfDate = '';
-      let finishSpan = () => {};
       try {
         ledgerId = getLedgerId(req);
         asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-        finishSpan = startCurrentTraceSpan('accounting.control_account_reconciliation', { ledgerId: Number(ledgerId), asOfDate });
-        recordCurrentTraceEvent('accounting.reconciliation.started', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), asOfDate });
-        const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
-        const report = await computeControlAccountTieOut(db, {
-          ledgerId,
-          asOfDate,
-          fetchSubledgerBalances:
-            typeof fetchSubledgerBalances === 'function'
-              ? async (moduleKey, date) => {
-                const finishSubledgerSpan = startCurrentTraceSpan('accounting.subledger_balance.fetch', {
-                  moduleKey: String(moduleKey || '').slice(0, 80),
-                  ledgerId: Number(ledgerId),
-                });
-                recordCurrentTraceEvent('accounting.subledger.fetch.started', {
-                  moduleKey: String(moduleKey || '').slice(0, 80),
-                  ledgerId: Number(ledgerId),
-                  asOfDate: String(date || asOfDate).slice(0, 10),
-                });
-                try {
-                  const result = await fetchSubledgerBalances(req, moduleKey, date, ledgerId);
-                  recordCurrentTraceEvent('accounting.subledger.fetch.completed', {
-                    moduleKey: String(moduleKey || '').slice(0, 80),
-                    ledgerId: Number(ledgerId),
-                    outcome: String(result?.status || 'received').slice(0, 40),
-                  });
-                  finishSubledgerSpan('ok', { outcome: String(result?.status || 'received').slice(0, 40) });
-                  return result;
-                } catch (error) {
-                  recordCurrentTraceEvent('accounting.subledger.fetch.failed', {
-                    moduleKey: String(moduleKey || '').slice(0, 80),
-                    ledgerId: Number(ledgerId),
-                    code: error?.code || 'SUBLEDGER_FETCH_FAILED',
-                  }, 'error');
-                  finishSubledgerSpan('error', { code: error?.code || 'SUBLEDGER_FETCH_FAILED' });
-                  throw error;
-                }
-              }
-              : null,
-        });
-        const statuses = {};
-        for (const item of report.items || []) {
-          const status = String(item.status || 'UNKNOWN');
-          statuses[status] = (statuses[status] || 0) + 1;
-        }
-        recordCurrentTraceEvent('accounting.reconciliation.completed', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), itemCount: (report.items || []).length, statuses });
-        finishSpan('ok', { itemCount: (report.items || []).length });
+        const report = await runWithCurrentTraceSpan(
+          'accounting.control_account_reconciliation',
+          { ledgerId: Number(ledgerId), asOfDate },
+          async () => {
+            recordCurrentTraceEvent('accounting.reconciliation.started', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), asOfDate });
+            const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
+            const result = await computeControlAccountTieOut(db, {
+              ledgerId,
+              asOfDate,
+              fetchSubledgerBalances:
+                typeof fetchSubledgerBalances === 'function'
+                  ? async (moduleKey, date) => runWithCurrentTraceSpan(
+                    'accounting.subledger_balance.fetch',
+                    {
+                      moduleKey: String(moduleKey || '').slice(0, 80),
+                      ledgerId: Number(ledgerId),
+                    },
+                    async () => {
+                      recordCurrentTraceEvent('accounting.subledger.fetch.started', {
+                        moduleKey: String(moduleKey || '').slice(0, 80),
+                        ledgerId: Number(ledgerId),
+                        asOfDate: String(date || asOfDate).slice(0, 10),
+                      });
+                      try {
+                        const subledgerResult = await fetchSubledgerBalances(req, moduleKey, date, ledgerId);
+                        recordCurrentTraceEvent('accounting.subledger.fetch.completed', {
+                          moduleKey: String(moduleKey || '').slice(0, 80),
+                          ledgerId: Number(ledgerId),
+                          outcome: String(subledgerResult?.status || 'received').slice(0, 40),
+                        });
+                        return subledgerResult;
+                      } catch (error) {
+                        recordCurrentTraceEvent('accounting.subledger.fetch.failed', {
+                          moduleKey: String(moduleKey || '').slice(0, 80),
+                          ledgerId: Number(ledgerId),
+                          code: error?.code || 'SUBLEDGER_FETCH_FAILED',
+                        }, 'error');
+                        throw error;
+                      }
+                    }
+                  )
+                  : null,
+            });
+            const statuses = {};
+            for (const item of result.items || []) {
+              const status = String(item.status || 'UNKNOWN');
+              statuses[status] = (statuses[status] || 0) + 1;
+            }
+            recordCurrentTraceEvent('accounting.reconciliation.completed', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), itemCount: (result.items || []).length, statuses });
+            return result;
+          }
+        );
         res.json(report);
       } catch (err) {
         recordCurrentTraceEvent('accounting.reconciliation.failed', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), code: err?.code || 'RECONCILIATION_FAILED' }, 'error');
-        finishSpan('error', { code: err?.code || 'RECONCILIATION_FAILED' });
         next(err);
       }
     }
