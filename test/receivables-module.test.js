@@ -422,6 +422,78 @@ test('dead-lettered cash applications release their invoice and receipt reservat
   }
 });
 
+test('credit holds block invoicing and dispute flags track open disputes', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ eventId: 950, journalEntryId: 1950 }),
+  });
+  try {
+    const heldCustomer = service.createCustomer({ customerCode: 'HOLD-CUST', legalName: 'Held Customer' });
+    service.setCreditHold(1, heldCustomer.id, { held: true, reason: 'Credit review' });
+    assert.throws(() => service.createInvoice({
+      customerId: heldCustomer.id, invoiceNumber: 'HELD-INV',
+      lines: [{ description: 'Blocked work', quantityMilli: 1000, unitPriceCents: 1000 }],
+    }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_ON_CREDIT_HOLD');
+
+    const customer = service.createCustomer({
+      customerCode: 'DISPUTE-CUST', legalName: 'Dispute Customer', creditLimitCents: 50000,
+    });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'DISPUTE-INV',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
+
+    const dispute = service.createDispute({
+      customerId: customer.id, invoiceId: invoice.invoice.id,
+      disputeType: 'DISPUTE', reasonCode: 'PRICE_ERROR', amountCents: 2000,
+    });
+    assert.equal(service.listInvoices(1, { customerId: customer.id })[0].isDisputed, 1);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 0);
+
+    service.resolveDispute(1, dispute.id, { resolutionType: 'NO_ACTION' });
+    assert.equal(service.listInvoices(1, { customerId: customer.id })[0].isDisputed, 0);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
+  } finally {
+    service.close();
+  }
+});
+
+test('credit memos and receipt applications cannot predate their source transactions', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ eventId: 970, journalEntryId: 1970 }),
+  });
+  try {
+    const customer = service.createCustomer({ customerCode: 'DATE-CHECK', legalName: 'Date Check Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'DATE-CHECK-INV', issueDate: '2026-12-10',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.throws(() => service.createCreditMemo({
+      invoiceId: invoice.invoice.id, creditMemoNumber: 'DATE-CHECK-CM',
+      memoDate: '2026-12-09', reason: 'Date test', subtotalCents: 1000, actor: 'preparer',
+    }), (err) => err instanceof ReceivablesError && err.code === 'INVALID_MEMO_DATE');
+
+    const receipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-11', method: 'EFT', totalCents: 10000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.throws(() => service.applyReceipt({
+      receiptId: receipt.receipt.id, applicationDate: '2026-12-09',
+      allocations: [{ invoiceId: invoice.invoice.id, appliedCents: 1000 }],
+    }), (err) => err instanceof ReceivablesError && err.code === 'INVALID_APPLICATION_DATE');
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables reserves invoice balance across pending credit memos, write-offs and cash applications', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
@@ -653,6 +725,10 @@ test('Receivables write-offs and bad-debt provisions update only after Books ack
       period: '2026-12', riskClass: 'HIGH', reserveCents: 15000,
     });
     assert.equal(provision.posted_at, null);
+    assert.equal(db.prepare("SELECT effective_date FROM ar_events_outbox WHERE event_type = 'AR_BAD_DEBT_PROVISION' AND aggregate_id = ?").get(provision.id).effective_date, '2026-12-31');
+    assert.throws(() => service.createBadDebtProvision({
+      period: '2026-12', riskClass: 'HIGH', reserveCents: 15000,
+    }), (err) => err instanceof ReceivablesError && err.status === 409 && err.code === 'DUPLICATE_BAD_DEBT_PROVISION');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const posted = db.prepare('SELECT gl_event_id, journal_entry_id FROM ar_bad_debt_provisions WHERE id = ?').get(provision.id);
     assert.ok(posted.gl_event_id);
