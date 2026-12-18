@@ -129,7 +129,7 @@ async function dispatchLeasingOutboxInContext(
   for (const evt of claimed) {
     const requestId = evt.requestId || `req_lease_${crypto.randomBytes(6).toString('hex')}`;
     const finishSpan = startCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType });
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, requestId });
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId });
     let payload;
     try {
       payload = JSON.parse(evt.payloadJson || '{}');
@@ -137,17 +137,26 @@ async function dispatchLeasingOutboxInContext(
       const code = 'MALFORMED_OUTBOX_PAYLOAD';
       const message = 'Malformed leasing outbox payload.';
       withTransaction(db, () => {
-        db.prepare(`
-          UPDATE outbox_events
-          SET status = 'dead_letter', attempts = attempts + 1, next_retry_at = NULL,
-              last_error = ?, request_id = ?, http_status = 400, rejection_code = ?,
-              rejection_details_json = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
-          WHERE id = ?
-        `).run(message, requestId, code, evt.id);
+        try {
+          db.prepare(`
+            UPDATE outbox_events
+            SET status = 'dead_letter', attempts = attempts + 1, next_retry_at = NULL,
+                last_error = ?, request_id = ?, http_status = 400, rejection_code = ?,
+                rejection_details_json = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
+            WHERE id = ?
+          `).run(message, requestId, code, evt.id);
+        } catch {
+          // Older schemas may lack the extended columns or dead_letter status.
+          db.prepare(`
+            UPDATE outbox_events
+            SET status = 'failed', attempts = attempts + 1, last_error = ?, request_id = ?
+            WHERE id = ?
+          `).run(message, requestId, evt.id);
+        }
       });
       results.push({ outboxEventId: Number(evt.id), eventType: evt.eventType, status: 'dead_letter', code, requestId });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, requestId }, 'error');
-      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, deliveryRequestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, deliveryRequestId }, 'error');
       finishSpan('error', { code, outcome: 'dead_letter' });
       continue;
     }
@@ -223,7 +232,7 @@ async function dispatchLeasingOutboxInContext(
         httpStatus: Number(res.status || 200),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId });
       finishSpan('ok', { outcome: 'posted', journalEntryId: Number(body.journalEntryId || 0) });
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
@@ -273,8 +282,8 @@ async function dispatchLeasingOutboxInContext(
         error: String(err?.message || err),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', requestId }, 'error');
-      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, requestId }, isDeadLetter ? 'error' : 'warn');
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', deliveryRequestId }, 'error');
+      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, deliveryRequestId }, isDeadLetter ? 'error' : 'warn');
       finishSpan('error', { code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', outcome: nextStatus });
     }
   }
