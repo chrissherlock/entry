@@ -437,7 +437,7 @@
                     "type": "boolean",
                     "description": "When true, reject unmapped events with 422 UNMAPPED_EVENT_TYPE instead of using legacy fallbacks."
                   },
-                  "payload": { "type": "object" }
+                  "payload": { "type": "object", "description": "For AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED from entry.books.ar, requires subtotalCents, taxCents, amountCents, taxTreatment and a non-empty lines array. Each line requires a unique positive lineNumber, non-negative integer amountCents and taxCode. Books validates the code against active sales-applicable tax_codes, reconciles line amounts to subtotalCents, derives the taxable subtotal from Books-owned rates, validates tax against the posting rule, and persists tax-code metadata on journal lines. No invoice-wide fallback is supported." }
                 }
               }
             }
@@ -446,10 +446,10 @@
         "responses": {
           "200": { "description": "Idempotent replay of previously posted event" },
           "201": { "description": "Balanced journal entry posted atomically" },
-          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, or invalid payload" },
+          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, invalid payload, or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)" },
           "403": { "description": "Control account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH) or untrusted producer" },
           "409": { "description": "Idempotency-Key reused with a different payload" },
-          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE) or inactive account (ACCOUNT_INACTIVE)" },
+          "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE), invalid AR tax code/rate or tax amount (AR_TAX_CODE_INVALID / AR_TAX_CODE_RATE_MISMATCH / AR_TAX_AMOUNT_MISMATCH), or inactive account (ACCOUNT_INACTIVE)" },
           "423": { "description": "Accounting period locked (PERIOD_LOCKED)" }
         }
       }
