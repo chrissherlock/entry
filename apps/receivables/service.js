@@ -438,6 +438,10 @@ export function createReceivablesService(db) {
               taxCode: String(source.taxCode).trim(),
             };
           });
+          const allocatedSourceIds = memoLines.map((line) => line.sourceLineId);
+          if (new Set(allocatedSourceIds).size !== allocatedSourceIds.length) {
+            throw new ReceivablesError('Each original invoice line may appear only once in a credit memo allocation.', 400, 'DUPLICATE_CREDIT_MEMO_SOURCE_LINE');
+          }
           const allocatedSubtotal = memoLines.reduce((sum, line) => sum + line.amountCents, 0);
           if (!Number.isSafeInteger(allocatedSubtotal) ||
               (subtotalCents !== null && nonNegativeCents(subtotalCents, 'subtotalCents') !== allocatedSubtotal)) {
