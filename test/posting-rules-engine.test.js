@@ -343,6 +343,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       payload: {
         amountCents: 11000, subtotalCents: 10000, taxCents: 1000,
         taxTreatment: 'TAX_EXCLUSIVE',
+        lines: [{ lineNumber: 1, amountCents: 10000, taxCode: 'GST' }],
       },
     };
     const rejectedArPost = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
