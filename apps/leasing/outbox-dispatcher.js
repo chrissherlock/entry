@@ -128,13 +128,14 @@ async function dispatchLeasingOutboxInContext(
 
   for (const evt of claimed) {
     const requestId = evt.requestId || `req_lease_${crypto.randomBytes(6).toString('hex')}`;
-    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async () => {
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async (setSpanOutcome) => {
 
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId: requestId });
     let payload;
     try {
       payload = JSON.parse(evt.payloadJson || '{}');
     } catch {
+      setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
       const code = 'MALFORMED_OUTBOX_PAYLOAD';
       const message = 'Malformed leasing outbox payload.';
       withTransaction(db, () => {
@@ -236,6 +237,7 @@ async function dispatchLeasingOutboxInContext(
       recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
+      setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
