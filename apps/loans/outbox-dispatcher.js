@@ -217,7 +217,7 @@ async function dispatchLoanOutboxInContext(
 
 
 export async function dispatchLoanOutbox(db, options = {}) {
-  const parent = getCurrentTraceContext();
+  const parent = getCurrentTraceContext() || (options.traceContext ? { context: options.traceContext } : null);
   return runWithTraceContext(options.requestTracing || null, parent, () =>
     dispatchLoanOutboxInContext(db, options)
   );
