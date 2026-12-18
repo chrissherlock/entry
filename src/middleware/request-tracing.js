@@ -129,24 +129,49 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     return { ...current.context };
   }
 
-  function startSpan(name, details = {}) {
+  function withSpan(name, details = {}, callback) {
     const current = activeTraceStorage.getStore();
-    if (!current || current.tracer !== tracer) return () => {};
+    if (!current || current.tracer !== tracer) return callback();
     const parentSpanId = current.spanId || null;
     const spanId = crypto.randomBytes(8).toString('hex');
     const started = process.hrtime.bigint();
     const child = { ...current, spanId, parentSpanId };
-    const trace = ensureTrace(current);
-    activeTraceStorage.enterWith(child);
-    record('span.started', { operation: name, spanId, parentSpanId, ...safeDetails(details) });
     let ended = false;
-    return (outcome = 'ok', extra = {}) => {
+    const finish = (outcome, extra = {}) => {
       if (ended) return;
       ended = true;
       const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
-      record('span.completed', { operation: name, spanId, parentSpanId, outcome, durationMs: Number(durationMs.toFixed(2)), ...safeDetails(extra) }, outcome === 'error' ? 'error' : 'info');
-      activeTraceStorage.enterWith(current);
+      record('span.completed', {
+        operation: name, outcome,
+        durationMs: Number(durationMs.toFixed(2)),
+        ...safeDetails(extra),
+      }, outcome === 'error' ? 'error' : 'info');
     };
+    return activeTraceStorage.run(child, () => {
+      record('span.started', { operation: name, ...safeDetails(details) });
+      let result;
+      try {
+        result = callback();
+      } catch (error) {
+        finish('error', { code: error?.code || 'SPAN_FAILED' });
+        throw error;
+      }
+      if (result && typeof result.then === 'function') {
+        return Promise.resolve(result).then(
+          (value) => { finish('ok'); return value; },
+          (error) => { finish('error', { code: error?.code || 'SPAN_FAILED' }); throw error; }
+        );
+      }
+      finish('ok');
+      return result;
+    });
+  }
+
+  function startSpan(name, details = {}, callback) {
+    if (typeof callback !== 'function') {
+      throw new TypeError('startSpan requires a callback; use withSpan(name, details, callback).');
+    }
+    return withSpan(name, details, callback);
   }
 
   function middleware(req, res, next) {
@@ -282,7 +307,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     } : null;
   }
 
-  const tracer = { middleware, record, setContext, startSpan, getTrace, search, findRelatedTraces, runWithContext, currentContext };
+  const tracer = { middleware, record, setContext, startSpan, withSpan, getTrace, search, findRelatedTraces, runWithContext, currentContext };
   return tracer;
 }
 
@@ -310,9 +335,14 @@ export function setCurrentTraceContext(values = {}) {
   return context?.tracer?.setContext?.(values) || null;
 }
 
-export function startCurrentTraceSpan(operation, details = {}) {
+export function startCurrentTraceSpan(operation, details = {}, callback) {
+  return runWithCurrentTraceSpan(operation, details, callback);
+}
+
+export function runWithCurrentTraceSpan(operation, details = {}, callback) {
+  if (typeof callback !== 'function') throw new TypeError('A span callback is required.');
   const context = activeTraceStorage.getStore();
-  return context?.tracer?.startSpan?.(operation, details) || (() => {});
+  return context?.tracer?.withSpan?.(operation, details, callback) ?? callback();
 }
 
 export function getCurrentTraceContext() {
