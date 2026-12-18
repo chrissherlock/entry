@@ -94,6 +94,33 @@ export function createReceivablesService(db) {
     `).get(Number(ledgerId || 1), Number(customerId)) || null;
   }
 
+  function getPendingInvoiceReservations(ledgerId, invoiceId) {
+    const ledger = Number(ledgerId || 1);
+    const invoice = Number(invoiceId);
+    const pendingApplications = db.prepare(`
+      SELECT COALESCE(SUM(a.applied_cents), 0) AS cents
+      FROM ar_receipt_applications a
+      JOIN ar_receipts r ON r.id = a.receipt_id
+      WHERE r.ledger_id = ? AND a.invoice_id = ?
+        AND a.posting_status = 'PENDING' AND a.reversed_at IS NULL
+    `).get(ledger, invoice);
+    const pendingCreditMemos = db.prepare(`
+      SELECT COALESCE(SUM(total_cents), 0) AS cents
+      FROM ar_invoices
+      WHERE ledger_id = ? AND related_invoice_id = ?
+        AND invoice_type = 'CREDIT_MEMO' AND posting_status = 'PENDING'
+        AND approval_status IN ('PENDING_APPROVAL', 'APPROVED', 'NOT_REQUIRED')
+    `).get(ledger, invoice);
+    const pendingWriteOffs = db.prepare(`
+      SELECT COALESCE(SUM(amount_cents), 0) AS cents
+      FROM ar_write_offs
+      WHERE ledger_id = ? AND invoice_id = ? AND status = 'PENDING_POSTING'
+    `).get(ledger, invoice);
+    return Number(pendingApplications.cents || 0) +
+      Number(pendingCreditMemos.cents || 0) +
+      Number(pendingWriteOffs.cents || 0);
+  }
+
   function listCustomers(ledgerId = 1, { status = null, search = '' } = {}) {
     const clauses = ['ledger_id = ?'];
     const params = [Number(ledgerId || 1)];
@@ -338,20 +365,6 @@ export function createReceivablesService(db) {
     reason, subtotalCents = null, taxCents = 0,
     entityId = 'default', requestId = '', actor = '',
   } = {}) {
-    const original = db.prepare(`
-      SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
-             issue_date AS issueDate, balance_cents AS balanceCents,
-             status, posting_status AS postingStatus
-      FROM ar_invoices
-      WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
-    `).get(Number(ledgerId || 1), Number(invoiceId));
-    if (!original) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
-    if (original.postingStatus !== 'POSTED') {
-      throw new ReceivablesError('The original invoice must be posted to Entry.Books before a credit memo can be issued.', 409, 'ORIGINAL_INVOICE_NOT_POSTED');
-    }
-    if (!['OPEN', 'PARTIAL'].includes(original.status) || Number(original.balanceCents) <= 0) {
-      throw new ReceivablesError('Credit memos can only be issued against an open or partially paid invoice.', 409, 'INVOICE_NOT_CREDITABLE');
-    }
     const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
     const cleanReason = String(reason || '').trim().slice(0, 500);
     const preparer = String(actor || '').trim();
@@ -361,16 +374,32 @@ export function createReceivablesService(db) {
     }
     const date = memoDate ? dateOnly(memoDate, 'memoDate') : utcNowIso().slice(0, 10);
     const tax = nonNegativeCents(taxCents, 'taxCents');
-    const subtotal = subtotalCents === null ? Number(original.balanceCents) - tax : nonNegativeCents(subtotalCents, 'subtotalCents');
-    if (subtotal <= 0) throw new ReceivablesError('Credit memo subtotal must be greater than zero.', 400, 'INVALID_CREDIT_MEMO_SUBTOTAL');
-    const total = subtotal + tax;
-    const pendingCredits = db.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS pendingCents FROM ar_invoices WHERE ledger_id = ? AND related_invoice_id = ? AND posting_status = 'PENDING' AND invoice_type = 'CREDIT_MEMO' AND approval_status IN ('PENDING_APPROVAL', 'APPROVED', 'NOT_REQUIRED')`).get(Number(ledgerId || 1), Number(original.id));
-    const availableToCredit = Number(original.balanceCents) - Number(pendingCredits.pendingCents || 0);
-    if (!Number.isSafeInteger(total) || total <= 0 || total > availableToCredit) {
-      throw new ReceivablesError('Credit memo total must be positive and cannot exceed the invoice balance.', 400, 'CREDIT_MEMO_EXCEEDS_BALANCE');
-    }
     try {
       return withTransaction(db, () => {
+        const original = db.prepare(`
+          SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
+                 issue_date AS issueDate, balance_cents AS balanceCents,
+                 status, posting_status AS postingStatus
+          FROM ar_invoices
+          WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+        `).get(Number(ledgerId || 1), Number(invoiceId));
+        if (!original) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
+        if (original.postingStatus !== 'POSTED') {
+          throw new ReceivablesError('The original invoice must be posted to Entry.Books before a credit memo can be issued.', 409, 'ORIGINAL_INVOICE_NOT_POSTED');
+        }
+        if (!['OPEN', 'PARTIAL'].includes(original.status) || Number(original.balanceCents) <= 0) {
+          throw new ReceivablesError('Credit memos can only be issued against an open or partially paid invoice.', 409, 'INVOICE_NOT_CREDITABLE');
+        }
+        const reservedCents = getPendingInvoiceReservations(ledgerId, original.id);
+        const availableToCredit = Number(original.balanceCents) - reservedCents;
+        const subtotal = subtotalCents === null
+          ? availableToCredit - tax
+          : nonNegativeCents(subtotalCents, 'subtotalCents');
+        if (subtotal <= 0) throw new ReceivablesError('Credit memo subtotal must be greater than zero.', 400, 'INVALID_CREDIT_MEMO_SUBTOTAL');
+        const total = subtotal + tax;
+        if (!Number.isSafeInteger(total) || total <= 0 || total > availableToCredit) {
+          throw new ReceivablesError('Credit memo total must be positive and cannot exceed the invoice balance available after pending applications, credit memos and write-offs.', 400, 'CREDIT_MEMO_EXCEEDS_BALANCE');
+        }
         const info = db.prepare(`
           INSERT INTO ar_invoices (
             ledger_id, customer_id, related_invoice_id, invoice_number, invoice_type,
@@ -514,83 +543,87 @@ export function createReceivablesService(db) {
   function applyReceipt({
     ledgerId = 1, receiptId, allocations = [], applicationDate = utcNowIso().slice(0, 10), requestId = '', entityId = 'default',
   } = {}) {
-    const effectiveDate = dateOnly(applicationDate, 'applicationDate');
-    const receipt = db.prepare(`
-      SELECT id, customer_id AS customerId, receipt_date AS receiptDate,
-             reference, total_cents AS totalCents, unapplied_cents AS unappliedCents,
-             status, posting_status AS postingStatus, gl_event_id AS glEventId
-      FROM ar_receipts WHERE ledger_id = ? AND id = ?
-    `).get(Number(ledgerId || 1), Number(receiptId));
-    if (!receipt) throw new ReceivablesError('Receipt not found.', 404, 'RECEIPT_NOT_FOUND');
-    if (receipt.postingStatus !== 'POSTED') {
-      throw new ReceivablesError('Receipt must be accepted by Entry.Books before it can be applied.', 409, 'RECEIPT_NOT_POSTED');
-    }
-    if (!['UNAPPLIED', 'PARTIAL'].includes(receipt.status)) {
-      throw new ReceivablesError('Receipt has no unapplied balance.', 409, 'RECEIPT_NOT_APPLICABLE');
-    }
-    const pendingReceipt = db.prepare(`
-      SELECT COALESCE(SUM(applied_cents), 0) AS pendingCents
-      FROM ar_receipt_applications
-      WHERE receipt_id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
-    `).get(Number(receiptId));
-    const availableCents = Number(receipt.unappliedCents) - Number(pendingReceipt.pendingCents || 0);
-    if (availableCents <= 0) throw new ReceivablesError('Receipt has no unapplied balance available.', 409, 'NO_UNAPPLIED_CASH');
-
-    let requested = allocations;
-    if (!Array.isArray(requested) || requested.length === 0) {
-      const matches = db.prepare(`
-        SELECT id, customer_id AS customerId, balance_cents AS balanceCents
-        FROM ar_invoices
-        WHERE ledger_id = ? AND invoice_type = 'INVOICE'
-          AND invoice_number = ? AND posting_status = 'POSTED'
-          AND status IN ('OPEN', 'PARTIAL') AND balance_cents > 0
-      `).all(Number(ledgerId || 1), String(receipt.reference || '').trim().toUpperCase());
-      if (matches.length !== 1 || Number(matches[0].balanceCents) !== availableCents ||
-          (receipt.customerId && Number(matches[0].customerId) !== Number(receipt.customerId))) {
-        throw new ReceivablesError('No exact invoice-number and amount match was found. Supply explicit remittance allocations; cash is not applied to the oldest invoice automatically.', 409, 'NO_EXACT_CASH_MATCH');
+    // Balance checks and reservation inserts must share one IMMEDIATE
+    // transaction. Otherwise a pending credit memo/write-off can race a cash
+    // application and allow the combined adjustments to exceed invoice AR.
+    return withTransaction(db, () => {
+      const effectiveDate = dateOnly(applicationDate, 'applicationDate');
+      const receipt = db.prepare(`
+        SELECT id, customer_id AS customerId, receipt_date AS receiptDate,
+               reference, total_cents AS totalCents, unapplied_cents AS unappliedCents,
+               status, posting_status AS postingStatus, gl_event_id AS glEventId
+        FROM ar_receipts WHERE ledger_id = ? AND id = ?
+      `).get(Number(ledgerId || 1), Number(receiptId));
+      if (!receipt) throw new ReceivablesError('Receipt not found.', 404, 'RECEIPT_NOT_FOUND');
+      if (receipt.postingStatus !== 'POSTED') {
+        throw new ReceivablesError('Receipt must be accepted by Entry.Books before it can be applied.', 409, 'RECEIPT_NOT_POSTED');
       }
-      requested = [{ invoiceId: matches[0].id, appliedCents: availableCents }];
-    }
-    if (requested.length > 100) throw new ReceivablesError('A receipt can be applied to at most 100 invoices per request.', 400, 'TOO_MANY_ALLOCATIONS');
-
-    const seen = new Set();
-    const resolved = [];
-    let totalApplied = 0;
-    for (const item of requested) {
-      const invoiceId = Number(item?.invoiceId);
-      if (!Number.isSafeInteger(invoiceId) || seen.has(invoiceId)) {
-        throw new ReceivablesError('Each invoice may appear only once in an application request.', 400, 'INVALID_ALLOCATION');
+      if (!['UNAPPLIED', 'PARTIAL'].includes(receipt.status)) {
+        throw new ReceivablesError('Receipt has no unapplied balance.', 409, 'RECEIPT_NOT_APPLICABLE');
       }
-      seen.add(invoiceId);
-      const amount = nonNegativeCents(item.appliedCents, 'appliedCents');
-      if (amount <= 0) throw new ReceivablesError('appliedCents must be greater than zero.', 400, 'INVALID_ALLOCATION');
-      const invoice = db.prepare(`
-        SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
-               balance_cents AS balanceCents, status, posting_status AS postingStatus
-        FROM ar_invoices
-        WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
-      `).get(Number(ledgerId || 1), invoiceId);
-      if (!invoice || invoice.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(invoice.status)) {
-        throw new ReceivablesError(`Invoice #${invoiceId} is not open for cash application.`, 409, 'INVOICE_NOT_APPLICABLE');
-      }
-      if (receipt.customerId && Number(invoice.customerId) !== Number(receipt.customerId)) {
-        throw new ReceivablesError('Receipt and invoice must belong to the same customer.', 400, 'CUSTOMER_MISMATCH');
-      }
-      const pendingInvoice = db.prepare(`
+      const pendingReceipt = db.prepare(`
         SELECT COALESCE(SUM(applied_cents), 0) AS pendingCents
         FROM ar_receipt_applications
-        WHERE invoice_id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
-      `).get(invoiceId);
-      const remaining = Number(invoice.balanceCents) - Number(pendingInvoice.pendingCents || 0);
-      if (amount > remaining) throw new ReceivablesError(`Application exceeds the remaining balance on invoice ${invoice.invoiceNumber}.`, 400, 'APPLICATION_EXCEEDS_INVOICE');
-      totalApplied += amount;
-      resolved.push({ invoice, amount });
-    }
-    if (totalApplied > availableCents) {
-      throw new ReceivablesError('Applications exceed the receipt’s unapplied balance.', 400, 'APPLICATION_EXCEEDS_RECEIPT');
-    }
+        WHERE receipt_id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
+      `).get(Number(receiptId));
+      const availableCents = Number(receipt.unappliedCents) - Number(pendingReceipt.pendingCents || 0);
+      if (availableCents <= 0) throw new ReceivablesError('Receipt has no unapplied balance available.', 409, 'NO_UNAPPLIED_CASH');
 
-    return withTransaction(db, () => {
+      let requested = allocations;
+      if (!Array.isArray(requested) || requested.length === 0) {
+        const matches = db.prepare(`
+          SELECT id, customer_id AS customerId, balance_cents AS balanceCents
+          FROM ar_invoices
+          WHERE ledger_id = ? AND invoice_type = 'INVOICE'
+            AND invoice_number = ? AND posting_status = 'POSTED'
+            AND status IN ('OPEN', 'PARTIAL') AND balance_cents > 0
+        `).all(Number(ledgerId || 1), String(receipt.reference || '').trim().toUpperCase());
+        if (matches.length !== 1 || Number(matches[0].balanceCents) !== availableCents ||
+            (receipt.customerId && Number(matches[0].customerId) !== Number(receipt.customerId))) {
+          throw new ReceivablesError('No exact invoice-number and amount match was found. Supply explicit remittance allocations; cash is not applied to the oldest invoice automatically.', 409, 'NO_EXACT_CASH_MATCH');
+        }
+        requested = [{ invoiceId: matches[0].id, appliedCents: availableCents }];
+      }
+      if (requested.length > 100) throw new ReceivablesError('A receipt can be applied to at most 100 invoices per request.', 400, 'TOO_MANY_ALLOCATIONS');
+
+      const seen = new Set();
+      const resolved = [];
+      let totalApplied = 0;
+      for (const item of requested) {
+        const invoiceId = Number(item?.invoiceId);
+        if (!Number.isSafeInteger(invoiceId) || seen.has(invoiceId)) {
+          throw new ReceivablesError('Each invoice may appear only once in an application request.', 400, 'INVALID_ALLOCATION');
+        }
+        seen.add(invoiceId);
+        const amount = nonNegativeCents(item.appliedCents, 'appliedCents');
+        if (amount <= 0) throw new ReceivablesError('appliedCents must be greater than zero.', 400, 'INVALID_ALLOCATION');
+        const invoice = db.prepare(`
+          SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
+                 balance_cents AS balanceCents, status, posting_status AS postingStatus
+          FROM ar_invoices
+          WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+        `).get(Number(ledgerId || 1), invoiceId);
+        if (!invoice || invoice.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(invoice.status)) {
+          throw new ReceivablesError(`Invoice #${invoiceId} is not open for cash application.`, 409, 'INVOICE_NOT_APPLICABLE');
+        }
+        if (receipt.customerId && Number(invoice.customerId) !== Number(receipt.customerId)) {
+          throw new ReceivablesError('Receipt and invoice must belong to the same customer.', 400, 'CUSTOMER_MISMATCH');
+        }
+        const reservedCents = getPendingInvoiceReservations(ledgerId, invoiceId);
+        const remaining = Number(invoice.balanceCents) - reservedCents;
+        if (amount > remaining) {
+          throw new ReceivablesError(`Application exceeds the invoice balance available after pending applications, credit memos and write-offs for ${invoice.invoiceNumber}.`, 400, 'APPLICATION_EXCEEDS_INVOICE');
+        }
+        totalApplied += amount;
+        if (!Number.isSafeInteger(totalApplied)) {
+          throw new ReceivablesError('Application total exceeds the supported range.', 400, 'AMOUNT_OVERFLOW');
+        }
+        resolved.push({ invoice, amount });
+      }
+      if (totalApplied > availableCents) {
+        throw new ReceivablesError('Applications exceed the receipt’s unapplied balance.', 400, 'APPLICATION_EXCEEDS_RECEIPT');
+      }
+
       const results = [];
       for (const item of resolved) {
         const info = db.prepare(`
@@ -802,24 +835,24 @@ export function createReceivablesService(db) {
     ledgerId = 1, invoiceId, amountCents, reason, actor = '',
     entityId = 'default', requestId = '',
   } = {}) {
-    const invoice = db.prepare(`
-      SELECT id, invoice_number AS invoiceNumber, balance_cents AS balanceCents,
-             status, posting_status AS postingStatus
-      FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
-    `).get(Number(ledgerId || 1), Number(invoiceId));
-    if (!invoice || invoice.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(invoice.status)) {
-      throw new ReceivablesError('Only posted open invoices can be written off.', 409, 'INVOICE_NOT_WRITEOFFABLE');
-    }
     const amount = nonNegativeCents(amountCents, 'amountCents');
     const cleanReason = String(reason || '').trim().slice(0, 500);
     const preparer = String(actor || '').trim();
     if (!preparer) throw new ReceivablesError('An authenticated preparer identity is required.', 400, 'PREPARER_REQUIRED');
-    const pendingWriteOffs = db.prepare(`SELECT COALESCE(SUM(amount_cents), 0) AS pendingCents FROM ar_write_offs WHERE invoice_id = ? AND status = 'PENDING_POSTING'`).get(Number(invoiceId));
-    const availableToWriteOff = Number(invoice.balanceCents) - Number(pendingWriteOffs.pendingCents || 0);
-    if (amount <= 0 || amount > availableToWriteOff || !cleanReason) {
-      throw new ReceivablesError('Write-off amount must be positive, within the invoice balance, and include a reason.', 400, 'INVALID_WRITE_OFF');
-    }
     return withTransaction(db, () => {
+      const invoice = db.prepare(`
+        SELECT id, invoice_number AS invoiceNumber, balance_cents AS balanceCents,
+               status, posting_status AS postingStatus
+        FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+      `).get(Number(ledgerId || 1), Number(invoiceId));
+      if (!invoice || invoice.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(invoice.status)) {
+        throw new ReceivablesError('Only posted open invoices can be written off.', 409, 'INVOICE_NOT_WRITEOFFABLE');
+      }
+      const reservedCents = getPendingInvoiceReservations(ledgerId, invoiceId);
+      const availableToWriteOff = Number(invoice.balanceCents) - reservedCents;
+      if (amount <= 0 || amount > availableToWriteOff || !cleanReason) {
+        throw new ReceivablesError('Write-off amount must be positive, within the invoice balance available after pending applications, credit memos and write-offs, and include a reason.', 400, 'INVALID_WRITE_OFF');
+      }
       const info = db.prepare(`
         INSERT INTO ar_write_offs (
           ledger_id, invoice_id, amount_cents, reason, created_by,
