@@ -33,6 +33,16 @@ button.secondary:hover { background: #f8fafc; }
 .form-grid label { display: flex; flex-direction: column; gap: .4rem; color: #475569; font-size: .82rem; font-weight: 650; }
 input, select { width: 100%; min-height: 40px; padding: .5rem .65rem; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: #172033; font: inherit; }
 .form-actions { display: flex; align-items: end; gap: .6rem; }
+.invoice-lines-section, .invoice-totals { grid-column: 1 / -1; }
+.invoice-lines-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
+.invoice-lines { display: grid; gap: .75rem; }
+.invoice-line-row { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(120px, 1fr)) auto; align-items: end; gap: .75rem; padding: .85rem; border: 1px solid #dfe5ee; border-radius: 9px; background: #fff; }
+.invoice-line-row label { display: flex; flex-direction: column; gap: .35rem; color: #475569; font-size: .8rem; font-weight: 650; }
+.invoice-line-row button { min-height: 40px; }
+.invoice-totals { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 1.5rem; padding: .9rem 1rem; border: 1px solid #e0e6ef; border-radius: 8px; background: #fff; }
+.invoice-totals span { display: flex; gap: .5rem; color: #64748b; font-size: .85rem; }
+.invoice-totals strong { color: #172033; font-variant-numeric: tabular-nums; }
+button:disabled { opacity: .5; cursor: not-allowed; }
 .hint { grid-column: 1 / -1; margin: -.3rem 0 0; color: #64748b; font-size: .8rem; }
 .hidden { display: none; }
 .table-wrap { overflow-x: auto; }
@@ -50,11 +60,14 @@ footer { padding: 1.5rem; border-top: 1px solid #dfe4ec; color: #64748b; text-al
 @media (max-width: 800px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .invoice-line-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
   .topbar { align-items: flex-start; flex-direction: column; }
   .metrics { gap: .6rem; }
   .metrics article { padding: .85rem; }
   .form-grid { grid-template-columns: 1fr; padding: 1rem; }
+  .invoice-line-row { grid-template-columns: 1fr; }
+  .invoice-totals { justify-content: space-between; gap: .7rem; }
   .panel-heading { padding: 1rem; }
 }
