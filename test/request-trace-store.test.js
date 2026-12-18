@@ -24,7 +24,7 @@ test('trace store persists complete traces across store instances and filters by
   first.recordEvent({
     traceId, requestId: 'req-persisted', sequence: 2,
     timestamp: '2026-12-18T01:00:01.000Z', event: 'trace.context.updated',
-    level: 'info', context: { tenantSlug: 'tenant-one', databaseId: 'tenant:tenant-one', ledgerId: '7', module: 'entry.books' },
+    level: 'info', context: { tenantSlug: 'tenant-one', databaseId: 'tenant:tenant-one', ledgerId: '7', module: 'entry.books', actorId: 'user-7', duty: 'admin' },
   });
   first.recordEvent({
     traceId, requestId: 'req-persisted', sequence: 3,
@@ -41,6 +41,8 @@ test('trace store persists complete traces across store instances and filters by
   assert.equal(trace.context.tenantSlug, 'tenant-one');
   assert.equal(trace.context.databaseId, 'tenant:tenant-one');
   assert.equal(trace.context.ledgerId, '7');
+  assert.equal(trace.context.actorId, 'user-7');
+  assert.equal(trace.context.duty, 'admin');
   assert.equal(trace.completedAt, '2026-12-18T01:00:02.000Z');
   assert.equal(trace.events.length, 3);
   assert.deepEqual(reopened.search({ tenantSlug: 'tenant-one' }).map((row) => row.traceId), [traceId]);
