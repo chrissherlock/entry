@@ -60,8 +60,15 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const cr = await postJson(base + '/receivables/api/v1/customers', cookie, { customerCode: 'AR-CUST-' + tenant.suffix, legalName: 'AR Customer ' + tenant.suffix });
       const customer = await cr.json();
       assert.equal(cr.status, 201, JSON.stringify(customer));
+      const taxPresetResponse = await postJson(base + '/api/v1/tax/preset', cookie, {
+        jurisdiction: 'AU', isTaxRegistered: true,
+      });
+      const taxPreset = await taxPresetResponse.json();
+      assert.equal(taxPresetResponse.status, 200, JSON.stringify(taxPreset));
+      assert.ok(taxPreset.taxConfig.codes.some((code) => code.code === 'GST_FREE'));
+
       const invoiceNumber = 'AR-RECON-' + tenant.suffix + '-001';
-      const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, { customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10', lines: [{ description: 'Tenant ' + tenant.suffix + ' receivables', quantityMilli: 1000, unitPriceCents: tenant.amountCents }] });
+      const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, { customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10', lines: [{ description: 'Tenant ' + tenant.suffix + ' receivables', quantityMilli: 1000, unitPriceCents: tenant.amountCents, taxCode: 'GST_FREE' }] });
       const invoice = await ir.json();
       assert.equal(ir.status, 202, JSON.stringify(invoice));
       // Dispatch the real transactional Receivables outbox into Books. Simulate
@@ -85,6 +92,8 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           eventType: 'AR_INVOICE_POSTED',
           debitAccountId: controlAccount.id,
           creditAccountId: revenueAccount.id,
+          taxTreatment: 'TAX_EXCLUSIVE',
+          taxRateBps: 1000,
         });
         const rule = await ruleResponse.json();
         assert.equal(ruleResponse.status, 201, JSON.stringify(rule));
