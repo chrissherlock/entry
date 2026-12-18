@@ -331,7 +331,7 @@ export function createProjectsService(db) {
     };
   }
 
-  async function dispatchProjectsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null } = {}) {
+  async function dispatchProjectsOutbox({ erpBooksBaseUrl, authHeaders = {}, moduleGuid = null, fetchImpl = globalThis.fetch, limit = 25, requestTracing = null, traceContext = null } = {}) {
     return dispatchSharedOutbox(db, {
       tableName: 'project_events_outbox',
       sourceSystem: 'entry.projects',
@@ -342,6 +342,7 @@ export function createProjectsService(db) {
       fetchImpl,
       limit,
       requestTracing,
+      traceContext,
     });
   }
 
