@@ -76,6 +76,15 @@ export function createTraceStore({
             ALTER TABLE traces ADD COLUMN duty TEXT;
           `);
         },
+      }, {
+        version: 3,
+        name: 'index_upstream_trace_correlation',
+        up: (connection) => {
+          connection.exec(`
+            CREATE INDEX idx_trace_events_upstream_trace_id
+              ON trace_events(json_extract(event_json, '$.upstreamTraceId'));
+          `);
+        },
       }],
     });
   } catch (error) {
