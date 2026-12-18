@@ -98,7 +98,7 @@ async function dispatchSharedOutboxInContext(
 
   for (const evt of rows) {
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
-    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async () => {
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async (setSpanOutcome) => {
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId });
 
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
@@ -197,6 +197,7 @@ async function dispatchSharedOutboxInContext(
       recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
+      setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
