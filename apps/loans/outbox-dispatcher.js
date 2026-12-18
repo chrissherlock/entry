@@ -100,7 +100,7 @@ async function dispatchLoanOutboxInContext(
     let payload;
     try {
       payload = JSON.parse(evt.payloadJson || '{}');
-    } catch (parseError) {
+    } catch {
       const error = new Error('Malformed loan outbox payload.');
       error.code = 'MALFORMED_OUTBOX_PAYLOAD';
       error.nonRetryable = true;
