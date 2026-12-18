@@ -293,7 +293,7 @@ test('Receivables reserves invoice balance across pending credit memos, write-of
     // receipt cannot consume the same invoice balance.
     const creditReservedInvoice = await makeInvoice('RESERVE-CM-1');
     service.createCreditMemo({
-      invoiceId: creditReservedInvoice.id, creditMemoNumber: 'RESERVE-CM-1',
+      invoiceId: creditReservedInvoice.id, creditMemoNumber: 'RESERVE-CM-1-CREDIT',
       reason: 'Pending credit adjustment', subtotalCents: 6000, actor: 'billing.preparer',
     });
     const firstReceipt = service.recordReceipt({
