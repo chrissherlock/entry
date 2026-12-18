@@ -447,6 +447,58 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(mixedInvoiceJournal.lines.find((line) => line.accountId === arRevenueAcc.id)?.creditCents, 15000);
     assert.equal(mixedInvoiceJournal.lines.find((line) => line.accountId === gstCollectedAcc.id)?.creditCents, 1000);
 
+    const invalidArCases = [
+      {
+        key: 'ar-mixed-tax-missing-lines',
+        expectedStatus: 400,
+        expectedCode: 'INVALID_AR_TAX_LINES',
+        payload: { amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE' },
+      },
+      {
+        key: 'ar-mixed-tax-unknown-code',
+        expectedStatus: 422,
+        expectedCode: 'AR_TAX_CODE_INVALID',
+        payload: {
+          amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
+          lines: [
+            { lineNumber: 1, amountCents: 10000, taxCode: 'NOT_CONFIGURED' },
+            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+          ],
+        },
+      },
+      {
+        key: 'ar-mixed-tax-wrong-tax',
+        expectedStatus: 422,
+        expectedCode: 'AR_TAX_AMOUNT_MISMATCH',
+        payload: {
+          amountCents: 16500, subtotalCents: 15000, taxCents: 1500, taxTreatment: 'TAX_EXCLUSIVE',
+          lines: [
+            { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+          ],
+        },
+      },
+    ];
+    for (const item of invalidArCases) {
+      const rejected = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+        headers: {
+          ...ownerHeaders,
+          'Idempotency-Key': item.key,
+          'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: item.key }),
+        },
+        body: {
+          eventType: 'AR_INVOICE_POSTED',
+          sourceSystem: 'entry.books.ar',
+          ledgerId: arControlCandidate.ledgerId,
+          effectiveDate: '2026-12-09',
+          externalRef: item.key,
+          payload: item.payload,
+        },
+      });
+      assert.equal(rejected.status, item.expectedStatus, JSON.stringify(rejected.data));
+      assert.equal(rejected.data.code, item.expectedCode);
+    }
+
     // The first request was durably rejected and its idempotency key is
     // intentionally replay-safe. A corrected posting attempt is a new request
     // and must use a fresh key (and matching module-dispatch signature).
