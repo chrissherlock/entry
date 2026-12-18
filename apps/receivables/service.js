@@ -1118,6 +1118,43 @@ export function createReceivablesService(db) {
       ledgerId,
       fetchImpl,
       limit,
+      onDeadLetter: (_evt, payload) => {
+        const aggregateId = Number(_evt.aggregate_id || 0);
+        const sourceId = Number(
+          payload?.applicationId || payload?.writeOffId || payload?.provisionId ||
+          payload?.invoiceId || payload?.receiptId || aggregateId
+        );
+        const eventType = String(_evt.event_type || '');
+        const ledger = Number(_evt.ledger_id || 1);
+        if (eventType === 'AR_CASH_RECEIVED') {
+          db.prepare(`
+            UPDATE ar_receipts SET posting_status = 'FAILED'
+            WHERE id = ? AND ledger_id = ? AND posting_status = 'PENDING'
+          `).run(sourceId, ledger);
+        } else if (eventType === 'AR_CASH_APPLIED') {
+          db.prepare(`
+            UPDATE ar_receipt_applications SET posting_status = 'FAILED'
+            WHERE id = ? AND posting_status = 'PENDING' AND reversed_at IS NULL
+          `).run(sourceId);
+        } else if (eventType === 'AR_WRITE_OFF') {
+          db.prepare(`
+            UPDATE ar_write_offs SET status = 'REJECTED'
+            WHERE id = ? AND ledger_id = ? AND status = 'PENDING_POSTING'
+          `).run(sourceId, ledger);
+        } else if (eventType === 'AR_CREDIT_MEMO_POSTED') {
+          db.prepare(`
+            UPDATE ar_invoices SET posting_status = 'FAILED', status = 'REJECTED'
+            WHERE id = ? AND ledger_id = ? AND invoice_type = 'CREDIT_MEMO'
+              AND posting_status = 'PENDING'
+          `).run(sourceId, ledger);
+        } else if (eventType === 'AR_INVOICE_POSTED') {
+          db.prepare(`
+            UPDATE ar_invoices SET posting_status = 'FAILED', status = 'REJECTED'
+            WHERE id = ? AND ledger_id = ? AND invoice_type = 'INVOICE'
+              AND posting_status = 'PENDING'
+          `).run(sourceId, ledger);
+        }
+      },
       onPosted: (_evt, payload, body) => {
         if (_evt.event_type === 'AR_CASH_RECEIVED' && payload?.receiptId) {
           db.prepare(`
