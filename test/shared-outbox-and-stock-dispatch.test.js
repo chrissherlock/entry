@@ -69,6 +69,7 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
     assert.ok(delivery);
     assert.equal(delivery.requestId, null, 'outbound delivery ID must not replace the trace envelope request ID');
     assert.equal(typeof delivery.deliveryRequestId, 'string');
+    assert.ok(trace.events.some((event) => event.event === 'span.completed' && event.operation === 'outbox.delivery' && event.outcome === 'error'));
     assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
   } finally {
     stockDb.close();
