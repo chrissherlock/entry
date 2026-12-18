@@ -118,8 +118,8 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
       invoiceNumber: 'MIXED-TAX-INV-1',
       issueDate: '2026-12-10',
       lines: [
-        { description: 'Taxable goods', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE'0, taxCode: 'GST' },
-        { description: 'GST-free goods', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE'0, taxCode: 'GST_FREE' },
+        { description: 'Taxable goods', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST' },
+        { description: 'GST-free goods', quantityMilli: 1000, unitPriceCents: 5000, taxCode: 'GST_FREE' },
       ],
       taxCents: 1000,
     });
