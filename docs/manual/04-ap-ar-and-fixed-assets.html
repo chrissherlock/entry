@@ -124,7 +124,7 @@
 
 <ol>
   <li>Add the customer under <strong>Customers</strong> with their payment terms (<code>Net 14</code>, <code>Net 30</code>, etc.).</li>
-  <li>Under <strong>Invoices &amp; Receive Payment → + Issue Customer Invoice</strong>, enter the invoice lines and click <strong>Issue Invoice</strong>.</li>
+  <li>Under <strong>Invoices &amp; Receive Payment → + Issue Customer Invoice</strong>, enter each invoice line, select the appropriate tax code for that line, and click <strong>Issue Invoice</strong>. Every line needs an explicit tax classification; do not assume the whole invoice has one tax treatment.</li>
   <li>Entry auto-provisions <code>1150 Accounts Receivable</code> if needed, numbers the invoice (<code>INV-0001</code>), and posts:</li>
 </ol>
 
@@ -152,7 +152,11 @@
 
 <h3 id="4-2-3-credit-memos">4.2.3 Credit Memos</h3>
 
-<p>If you give a customer a <code>AUD 100</code> discount or refund for a missing tray of fries, issue a <strong>Credit Memo</strong> (<code>CM-0001</code>) under <strong>Credit Memos</strong> (optionally linked directly to their open invoice). Entry posts <code>Dr Sales Returns &amp; Allowances / Cr Accounts Receivable</code> and reduces their balance due.</p>
+<p>If you give a customer a <code>AUD 100</code> discount or refund for a missing tray of fries, issue a <strong>Credit Memo</strong> (<code>CM-0001</code>) under <strong>Credit Memos</strong>, linked to the original invoice. For a partial credit, select the original invoice line(s) and enter the amount being credited. Entry inherits the original line's tax code; you cannot reclassify the credit independently of the source sale. The credit cannot exceed the remaining uncredited amount of each original line.</p>
+
+<p>Books reverses the relevant revenue and GST amounts and credits Accounts Receivable for the gross credit. A credit against a GST-free line does not reverse GST; a credit against a taxable line reverses GST in the same proportion and rounding basis as the original classification. The invoice and credit memo retain their separate line-level tax classifications.</p>
+
+<p><strong>Tax code reminder:</strong> zero percent does not mean all codes are equivalent. GST-free, input-taxed and out-of-scope codes have different reporting meanings. Choose the code that matches the supply and your configured tax policy. See the <a href="../specs/tax-jurisdictions-spec.md">tax classification specification</a> and <a href="../adr/0013-line-level-tax-classification-for-receivables.md">ADR-0013</a>.</p>
 
 <h3 id="4-2-4-ar-aging-bad-debt-allowance-printable-customer-statements">4.2.4 AR Aging, Bad Debt Allowance &amp; Printable Customer Statements</h3>
 
