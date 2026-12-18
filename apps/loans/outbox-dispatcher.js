@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext, startCurrentTraceSpan } from '../../src/middleware/request-tracing.js';
+import { getCurrentTraceContext, recordCurrentTraceEvent, runWithCurrentTraceSpan, runWithTraceContext } from '../../src/middleware/request-tracing.js';
 
 const NON_RETRYABLE_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
@@ -95,8 +95,9 @@ async function dispatchLoanOutboxInContext(
 
   for (const evt of rows) {
     const requestId = `req_ln_${crypto.randomBytes(6).toString('hex')}`;
-    const finishSpan = startCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType });
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId });
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async () => {
+
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId: requestId });
     let payload;
     try {
       payload = JSON.parse(evt.payloadJson || '{}');
@@ -112,8 +113,8 @@ async function dispatchLoanOutboxInContext(
       `).run(error.message, requestId, evt.id));
       results.push({ outboxEventId: Number(evt.id), eventType: evt.eventType, status: 'dead_letter', code: error.code, requestId });
       recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code: error.code }, 'error');
-      finishSpan('error', { code: error.code, outcome: 'dead_letter' });
-      continue;
+      
+      return;
     }
 
     try {
@@ -174,8 +175,8 @@ async function dispatchLoanOutboxInContext(
         journalEntryId: Number(body.journalEntryId || 0),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId });
-      finishSpan('ok', { outcome: 'posted', journalEntryId: Number(body.journalEntryId || 0) });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
+      
     } catch (err) {
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= Math.max(1, Number(maxAttempts) || 5);
@@ -201,8 +202,9 @@ async function dispatchLoanOutboxInContext(
       });
       recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED' }, 'error');
       recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', nextRetryAt }, isDeadLetter ? 'error' : 'warn');
-      finishSpan('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED', outcome: nextStatus });
+      
     }
+    });
   }
 
   recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem: 'entry.loan', tableName: 'loan_events_outbox', processed: results.length, posted: results.filter((r) => r.status === 'posted').length, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
