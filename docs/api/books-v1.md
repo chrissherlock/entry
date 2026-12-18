@@ -126,7 +126,7 @@ Example mixed invoice event payload (illustrative; IDs and other envelope fields
 }
 ```
 
-For this example, Books derives a taxable subtotal of 10,000 cents, validates 1,000 cents of GST at 10%, and posts Dr Accounts Receivable 16,000; Cr Revenue 15,000; Cr GST Payable 1,000. See [ADR-0013](../adr/0013-line-level-tax-classification-for-receivables.md) and the [Receivables module specification](../specs/modules/entry-receivables.md#41-invoice-and-credit-memo-tax-contract).
+For this example, Books derives a taxable subtotal of 10,000 cents and validates 1,000 cents of GST at 10%. It posts Dr Accounts Receivable 16,000; Cr Revenue 10,000 tagged GST; Cr Revenue 5,000 tagged GST_FREE; and Cr GST Payable 1,000 tagged GST. Journal-line tax metadata feeds the BAS/tax-return report. See [ADR-0013](../adr/0013-line-level-tax-classification-for-receivables.md) and the [Receivables module specification](../specs/modules/entry-receivables.md#41-invoice-and-credit-memo-tax-contract).
 
 A credit-memo event uses the same line breakdown, but each line's tax code is inherited from the original persisted invoice line by Receivables. For example, a partial credit of 5,000 cents against the taxable line and 2,500 cents against the GST-free line carries 500 cents of GST:
 
@@ -148,7 +148,7 @@ A credit-memo event uses the same line breakdown, but each line's tax code is in
 }
 ```
 
-Books derives a 5,000-cent taxable subtotal and validates 500 cents of GST. The reversing journal is Dr Revenue 7,500; Dr GST Payable 500; Cr Accounts Receivable 8,000. Receivables must source the line codes from the original invoice; a caller-supplied replacement tax code is ignored/rejected by the producer contract.
+Books derives a 5,000-cent taxable subtotal and validates 500 cents of GST. The reversing journal is Dr Revenue 7,500; Dr GST Payable 500; Cr Accounts Receivable 8,000. Receivables must source the line codes from the original invoice; caller-supplied replacement tax codes are not used. Only the persisted source-line classifications are emitted.
 - `GET /api/v1/posting-rules` — List configured posting rules (`?moduleKey=&eventType=&includeInactive=`).
 - `GET /api/v1/posting-rules/accounts` — List active non-system GL accounts for rule mapping dropdowns.
 - `POST /api/v1/posting-rules` — Create or upsert a posting rule (`accounts.manage` or **Admin Duty**); enforces control-account ownership at configuration time.
