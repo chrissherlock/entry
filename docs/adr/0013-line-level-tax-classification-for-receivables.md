@@ -34,4 +34,5 @@ Entry is alpha software and has no live production users or data to preserve. Ma
 - Existing test fixtures and callers must be updated to supply explicit line tax codes and line breakdowns.
 - Mixed-rate positive-tax scenarios require the posting-rule model to represent the applicable tax rate unambiguously; unsupported combinations must be rejected rather than approximated.
 - Tax reporting must retain tax-code identity, including distinctions between zero-rated, exempt, GST-free, input-taxed and out-of-scope classifications where configured.
+- Because Entry is pre-stable alpha with no production consumers, this AR event contract changes within the current v1/eventVersion 1 envelope without a legacy fallback. Once Entry is declared stable, breaking event-contract changes must follow the documented major-version/deprecation policy.
 - The decision is proposed until implementation, integration tests and documentation are reviewed and accepted.
