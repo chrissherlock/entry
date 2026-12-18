@@ -18,16 +18,17 @@ async function closeServer(server) {
   await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
 }
 
-function addTrace(tracing, tenantSlug, requestId) {
-  const req = { requestId, headers: {}, method: 'GET', path: '/test/trace' };
+function addTrace(tracing, tenantSlug, requestId, upstreamTraceId = null) {
+  const req = { requestId, headers: upstreamTraceId ? { 'x-trace-id': upstreamTraceId } : {}, method: 'GET', path: '/test/trace' };
   const res = new EventEmitter();
-  res.setHeader = () => {};
+  res.headers = {};
+  res.setHeader = (key, value) => { res.headers[key] = value; };
   tracing.middleware(req, res, () => {
     tracing.setContext({ tenantSlug, databaseId: `tenant:${tenantSlug}`, module: 'entry.books' });
     tracing.record('test.trace.created');
   });
   res.emit('finish');
-  return res;
+  return res.headers['X-Trace-Id'];
 }
 
 async function fixture(t) {
@@ -70,8 +71,8 @@ async function fixture(t) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  const traceRes = addTrace(app.locals.requestTracing, tenantA.slug, 'req-cross-tenant');
-  const traceId = traceRes.getHeader?.('X-Trace-Id') || app.locals.requestTracing.search({ tenantSlug: tenantA.slug })[0]?.traceId;
+  const traceId = addTrace(app.locals.requestTracing, tenantA.slug, 'req-cross-tenant');
+  addTrace(app.locals.requestTracing, tenantA.slug, 'req-downstream', traceId);
   assert.ok(traceId, 'fixture should create a trace for tenant A');
 
   const cookie = (token, mode) => `${SESSION_COOKIE_NAME}=${encodeURIComponent(`${mode}.${token}`)}`;
@@ -135,7 +136,8 @@ test('catalog administrator can export a sanitised trace bundle', async (t) => {
   assert.equal(bundle.format, 'entry.request-trace-bundle');
   assert.equal(bundle.formatVersion, 1);
   assert.equal(bundle.trace.traceId, f.traceId);
-  assert.deepEqual(bundle.relatedTraces, []);
+  assert.equal(bundle.relatedTraces.length, 1);
+  assert.equal(bundle.relatedTraces[0].events[0].upstreamTraceId, f.traceId);
 });
 
 test('tenant user cannot export another tenant trace', async (t) => {
