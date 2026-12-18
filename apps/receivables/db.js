@@ -185,6 +185,10 @@ export function ensureReceivablesSchema(db) {
       UNIQUE (ledger_id, period, risk_class, specific_customer_id)
     );
 
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_bad_debt_portfolio_unique
+      ON ar_bad_debt_provisions(ledger_id, period, risk_class)
+      WHERE specific_customer_id IS NULL;
+
     CREATE TABLE IF NOT EXISTS ar_write_offs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL DEFAULT 1,
