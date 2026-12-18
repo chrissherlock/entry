@@ -216,17 +216,51 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
   },
 });
 
+const READ_ONLY_BOOKS_GRANT = Object.freeze({ operationalRole: 'viewer', domainRole: '' });
+const NO_MODULE_GRANTS = Object.freeze({});
+
+// Legacy roles are mapped explicitly. Roles whose capabilities cannot be
+// represented by the current module catalog receive no broader authority.
+const LEGACY_ROLE_MODULE_GRANTS = Object.freeze({
+  admin: JOB_ROLE_TEMPLATES.business_owner.modules,
+  owner: JOB_ROLE_TEMPLATES.business_owner.modules,
+  it_admin: NO_MODULE_GRANTS,
+  security_admin: NO_MODULE_GRANTS,
+  compliance_officer: {
+    books: { operationalRole: 'approver', domainRole: 'journal_approver' },
+    payables: { operationalRole: 'approver', domainRole: 'ap_approver' },
+  },
+  controller: JOB_ROLE_TEMPLATES.controller.modules,
+  accountant: JOB_ROLE_TEMPLATES.accountant.modules,
+  tax_accountant: JOB_ROLE_TEMPLATES.accountant.modules,
+  treasurer: {
+    books: READ_ONLY_BOOKS_GRANT,
+    payables: { operationalRole: 'approver', domainRole: 'ap_approver' },
+    treasury: { operationalRole: 'approver', domainRole: 'bank_reconciler' },
+  },
+  ap_specialist: {
+    books: READ_ONLY_BOOKS_GRANT,
+    payables: { operationalRole: 'operator', domainRole: 'ap_clerk' },
+  },
+  ap_clerk: JOB_ROLE_TEMPLATES.ap_clerk.modules,
+  ar_specialist: JOB_ROLE_TEMPLATES.ar_specialist.modules,
+  payroll_admin: {
+    books: READ_ONLY_BOOKS_GRANT,
+    payroll: { operationalRole: 'operator', domainRole: '' },
+  },
+  payroll_clerk: JOB_ROLE_TEMPLATES.payroll_officer.modules,
+  payroll_manager: JOB_ROLE_TEMPLATES.payroll_officer.modules,
+  bookkeeper: JOB_ROLE_TEMPLATES.bookkeeper.modules,
+  clerk: {
+    books: READ_ONLY_BOOKS_GRANT,
+  },
+  auditor: JOB_ROLE_TEMPLATES.external_auditor.modules,
+  viewer: JOB_ROLE_TEMPLATES.external_auditor.modules,
+});
+
 export function mapLegacyGlobalRoleToModuleGrants(legacyRole = 'viewer') {
   const key = String(legacyRole || 'viewer').trim().toLowerCase();
-  if (key === 'owner' || key === 'admin') return JOB_ROLE_TEMPLATES.business_owner.modules;
-  if (key === 'controller') return JOB_ROLE_TEMPLATES.controller.modules;
-  if (key === 'accountant' || key === 'tax_accountant') return JOB_ROLE_TEMPLATES.accountant.modules;
-  if (key === 'bookkeeper') return JOB_ROLE_TEMPLATES.bookkeeper.modules;
-  if (key === 'ap_clerk') return JOB_ROLE_TEMPLATES.ap_clerk.modules;
-  if (key === 'ar_specialist') return JOB_ROLE_TEMPLATES.ar_specialist.modules;
-  if (key === 'payroll_clerk' || key === 'payroll_manager') return JOB_ROLE_TEMPLATES.payroll_officer.modules;
-  if (key === 'auditor' || key === 'viewer') return JOB_ROLE_TEMPLATES.external_auditor.modules;
-  return { books: { operationalRole: 'operator', domainRole: 'journal_preparer' } };
+  return LEGACY_ROLE_MODULE_GRANTS[key] || {};
 }
 
 export function validateDomainRole(moduleType, domainRole = '') {
@@ -283,16 +317,18 @@ function isReceivablesApprover(g) {
 
 function isTreasuryCashHandler(g) {
   const m = getMod(g, 'treasury');
+  if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
   if (m.domainRole === 'bank_reconciler') return false;
-  return m.domainRole === 'cash_handler' || m.role === 'operator' || m.role === 'owner';
+  return m.domainRole === 'cash_handler' || m.role === 'operator';
 }
 
 function isTreasuryReconciler(g) {
   const m = getMod(g, 'treasury');
+  if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
   if (m.domainRole === 'cash_handler') return false;
-  return m.domainRole === 'bank_reconciler' || m.role === 'approver' || m.role === 'owner';
+  return m.domainRole === 'bank_reconciler' || m.role === 'approver';
 }
 
 function hasTreasuryActiveRole(g) {
@@ -302,9 +338,10 @@ function hasTreasuryActiveRole(g) {
 
 function isBooksControlOverrider(g) {
   const m = getMod(g, 'books');
+  if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
   if (m.domainRole === 'journal_preparer' || m.domainRole === 'journal_approver') return false;
-  return m.domainRole === 'control_overrider' || m.role === 'owner' || (m.role === 'approver' && m.domainRole === '');
+  return m.domainRole === 'control_overrider' || (m.role === 'approver' && m.domainRole === '');
 }
 
 export const SOD_CONFLICT_RULES = Object.freeze([

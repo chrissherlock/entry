@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
+import { PREDEFINED_ROLES } from '../src/models/auth/permissions.js';
 import {
   MODULE_ROLE_CATALOG,
   JOB_ROLE_TEMPLATES,
@@ -52,6 +53,49 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.equal(sameModAdmin.canSave, false);
     assert.equal(sameModAdmin.blockingCode, 'SOD_CRITICAL_CONFLICT_FORBIDDEN');
     assert.ok(sameModAdmin.conflicts.some((c) => c.ruleCode === 'SOD-CRIT-02' && c.status === 'BLOCKED'));
+  });
+
+  it('does not let specialist domain roles suppress owner-tier SoD authority', () => {
+    for (const domainRole of ['cash_handler', 'bank_reconciler']) {
+      const treasuryOwner = evaluateSodConflicts({
+        grants: { modules: { treasury: { operationalRole: 'owner', domainRole } } },
+        governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      });
+      assert.ok(
+        treasuryOwner.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-04'),
+        `Treasury owner with ${domainRole} must retain both cash and reconciliation authority`
+      );
+    }
+
+    for (const domainRole of ['journal_preparer', 'journal_approver']) {
+      const booksOwnerWithStock = evaluateSodConflicts({
+        grants: {
+          modules: {
+            books: { operationalRole: 'owner', domainRole },
+            stock: { operationalRole: 'operator', domainRole: '' },
+          },
+        },
+        governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      });
+      assert.ok(
+        booksOwnerWithStock.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-03'),
+        `Books owner with ${domainRole} must retain control-override authority against subledger operators`
+      );
+
+      const booksOwnerWithTax = evaluateSodConflicts({
+        grants: {
+          modules: {
+            books: { operationalRole: 'owner', domainRole },
+            tax: { operationalRole: 'operator', domainRole: '' },
+          },
+        },
+        governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+      });
+      assert.ok(
+        booksOwnerWithTax.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-06'),
+        `Books owner with ${domainRole} must retain control-override authority against Tax filers`
+      );
+    }
   });
 
   it('detects HIGH cross-module conflicts (Payables+Treasury, Payroll+Treasury, Subledger+Books Control Override) and unblocks when valid waivers are supplied', () => {
@@ -139,6 +183,27 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.equal(res.blockingCode, null);
     assert.ok(res.conflicts.length > 0);
     assert.ok(res.conflicts.every((c) => c.status === 'INFORMATIONAL'));
+  });
+
+  it('maps every predefined legacy role explicitly and fails closed for unmapped roles', () => {
+    for (const { key } of PREDEFINED_ROLES) {
+      const grants = mapLegacyGlobalRoleToModuleGrants(key);
+      assert.ok(grants && typeof grants === 'object', `Expected an explicit mapping for ${key}`);
+      assert.ok(Object.keys(grants).length > 0 || ['it_admin', 'security_admin'].includes(key), `Expected a deliberate module mapping or explicit isolation for ${key}`);
+      if (['it_admin', 'security_admin', 'compliance_officer', 'treasurer', 'ap_specialist', 'ar_specialist', 'payroll_admin', 'clerk'].includes(key)) {
+        assert.notDeepEqual(grants.books, { operationalRole: 'operator', domainRole: 'journal_preparer' }, `${key} must not inherit the unsafe fallback`);
+      }
+    }
+
+    assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('it_admin'), {});
+    assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('security_admin'), {});
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('compliance_officer').books.operationalRole, 'approver');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('treasurer').treasury.domainRole, 'bank_reconciler');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('ap_specialist').payables.domainRole, 'ap_clerk');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('payroll_admin').payroll.operationalRole, 'operator');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('ar_specialist').books.operationalRole, 'viewer');
+    assert.equal(mapLegacyGlobalRoleToModuleGrants('clerk').books.operationalRole, 'viewer');
+    assert.deepEqual(mapLegacyGlobalRoleToModuleGrants('role-that-does-not-exist'), {});
   });
 
   it('validates domain roles, legacy global role mapping, and waiver submission constraints', () => {
