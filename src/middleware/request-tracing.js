@@ -263,6 +263,20 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
   return tracer;
 }
 
+
+export function runWithTraceContext(tracer, parent, callback) {
+  const active = activeTraceStorage.getStore();
+  const selected = tracer || active?.tracer || null;
+  if (selected?.runWithContext) {
+    return selected.runWithContext(parent || selected.currentContext(), callback);
+  }
+  // Standalone callers still receive a valid local trace context. Production
+  // background dispatchers should inject the application's tracer so events
+  // are written to its configured durable store.
+  const fallback = createRequestTracing();
+  return fallback.runWithContext(parent || null, callback);
+}
+
 export function recordCurrentTraceEvent(event, details = {}, level = 'info') {
   const context = activeTraceStorage.getStore();
   return context?.tracer?.record?.(event, details, level) || null;
