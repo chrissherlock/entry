@@ -460,16 +460,61 @@ export function createReceivablesService(db) {
   function getAging(ledgerId = 1, { asOfDate = utcNowIso().slice(0, 10) } = {}) {
     const asOf = dateOnly(asOfDate, 'asOfDate');
     const rows = db.prepare(`
+      WITH movements AS (
+        SELECT i.id AS invoiceId, i.total_cents AS amountCents, i.issue_date AS effectiveDate
+        FROM ar_invoices i
+        WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
+          AND i.posting_status = 'POSTED' AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+        UNION ALL
+        SELECT cm.related_invoice_id AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
+        FROM ar_invoices cm
+        WHERE cm.ledger_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
+          AND cm.related_invoice_id IS NOT NULL AND cm.posting_status = 'POSTED'
+          AND cm.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+        UNION ALL
+        SELECT a.invoice_id AS invoiceId, -a.applied_cents AS amountCents,
+          COALESCE(
+            (SELECT o.effective_date FROM ar_events_outbox o
+             WHERE o.aggregate_id = a.id AND o.event_type = 'AR_CASH_APPLIED' AND o.status = 'posted'
+             ORDER BY o.id DESC LIMIT 1),
+            substr(a.posted_at, 1, 10), substr(a.created_at, 1, 10)
+          ) AS effectiveDate
+        FROM ar_receipt_applications a
+        JOIN ar_receipts r ON r.id = a.receipt_id
+        WHERE r.ledger_id = ? AND a.posting_status = 'POSTED' AND a.reversed_at IS NULL
+        UNION ALL
+        SELECT w.invoice_id AS invoiceId, -w.amount_cents AS amountCents,
+          COALESCE(
+            (SELECT o.effective_date FROM ar_events_outbox o
+             WHERE o.aggregate_id = w.id AND o.event_type = 'AR_WRITE_OFF' AND o.status = 'posted'
+             ORDER BY o.id DESC LIMIT 1),
+            substr(w.posted_at, 1, 10), substr(w.created_at, 1, 10)
+          ) AS effectiveDate
+        FROM ar_write_offs w
+        WHERE w.ledger_id = ? AND w.status = 'POSTED'
+      ),
+      invoice_balances AS (
+        SELECT invoiceId, SUM(amountCents) AS balanceCents
+        FROM movements
+        WHERE effectiveDate IS NOT NULL AND effectiveDate <= ?
+        GROUP BY invoiceId
+        HAVING SUM(amountCents) > 0
+      )
       SELECT i.id, i.customer_id AS customerId, c.legal_name AS customerName,
              i.invoice_number AS invoiceNumber, i.issue_date AS issueDate,
-             i.due_date AS dueDate, i.balance_cents AS balanceCents,
+             i.due_date AS dueDate, b.balanceCents,
              i.is_disputed AS isDisputed
-      FROM ar_invoices i JOIN ar_customers c ON c.id = i.customer_id
+      FROM ar_invoices i
+      JOIN ar_customers c ON c.id = i.customer_id
+      JOIN invoice_balances b ON b.invoiceId = i.id
       WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
-        AND i.posting_status = 'POSTED' AND i.status IN ('OPEN', 'PARTIAL')
-        AND i.issue_date <= ? AND i.balance_cents > 0
+        AND i.posting_status = 'POSTED' AND i.issue_date <= ?
       ORDER BY c.legal_name COLLATE NOCASE, i.due_date, i.id
-    `).all(Number(ledgerId || 1), asOf);
+    `).all(
+      Number(ledgerId || 1), Number(ledgerId || 1),
+      Number(ledgerId || 1), Number(ledgerId || 1),
+      asOf, Number(ledgerId || 1), asOf
+    );
     const buckets = ['current', 'days1to30', 'days31to60', 'days61to90', 'days90Plus'];
     const totals = Object.fromEntries(buckets.map((key) => [`${key}Cents`, 0]));
     totals.totalCents = 0;
