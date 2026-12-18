@@ -70,7 +70,7 @@ Event-specific safe detail fields are stored alongside these canonical fields. T
 A span is represented by two events sharing the same `spanId` and `parentSpanId`:
 
 - `span.started` carries `operation` and any safe operation-specific details.
-- `span.completed` carries `operation`, `outcome` and `durationMs`, plus safe completion details. Use `withSpan(name, details, callback)` to scope asynchronous work; completion is recorded automatically for both success and failure, and AsyncLocalStorage restores the parent context when the callback settles.
+- `span.completed` carries `operation`, `outcome` and `durationMs`, plus safe completion details. Use `withSpan(name, details, callback)` to scope asynchronous work; completion is recorded automatically for both success and failure, and AsyncLocalStorage restores the parent context when the callback settles. A callback may call its optional `setOutcome('error', details)` argument when it handles a failure internally instead of throwing.
 
 The event envelope itself does not have a separate `operationId`, `status` or `duration` field; operation identity and duration are span-event details. Parent/child relationships are expressed by `parentSpanId`. There is no separate span table.
 
