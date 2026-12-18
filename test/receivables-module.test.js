@@ -90,7 +90,7 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
     assert.throws(
       () => service.createInvoice({
         customerId: customer.id, invoiceNumber: 'MISSING-TAX-CODE', issueDate: '2026-12-01',
-        lines: [{ description: 'Unclassified', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+        lines: [{ description: 'Unclassified', quantityMilli: 1000, unitPriceCents: 100 }],
       }),
       (err) => err instanceof ReceivablesError && err.code === 'INVOICE_LINE_TAX_CODE_REQUIRED'
     );
