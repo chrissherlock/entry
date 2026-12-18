@@ -137,6 +137,12 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     const started = process.hrtime.bigint();
     const child = { ...current, spanId, parentSpanId };
     let ended = false;
+    let requestedOutcome = 'ok';
+    let requestedDetails = {};
+    const setOutcome = (outcome = 'ok', extra = {}) => {
+      requestedOutcome = outcome === 'error' ? 'error' : 'ok';
+      requestedDetails = extra || {};
+    };
     const finish = (outcome, extra = {}) => {
       if (ended) return;
       ended = true;
@@ -151,18 +157,18 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
       record('span.started', { operation: name, ...safeDetails(details) });
       let result;
       try {
-        result = callback();
+        result = callback(setOutcome);
       } catch (error) {
         finish('error', { code: error?.code || 'SPAN_FAILED' });
         throw error;
       }
       if (result && typeof result.then === 'function') {
         return Promise.resolve(result).then(
-          (value) => { finish('ok'); return value; },
+          (value) => { finish(requestedOutcome, requestedDetails); return value; },
           (error) => { finish('error', { code: error?.code || 'SPAN_FAILED' }); throw error; }
         );
       }
-      finish('ok');
+      finish(requestedOutcome, requestedDetails);
       return result;
     });
   }
