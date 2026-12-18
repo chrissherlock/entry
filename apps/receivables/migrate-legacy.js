@@ -51,9 +51,9 @@ export function migrateLegacyReceivables({
   if (existing) return { alreadyMigrated: true, migration: existing, dryRun: Boolean(dryRun) };
 
   const targetCounts = {
-    customers: Number(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n),
-    invoices: Number(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_invoices').get().n),
-    receipts: Number(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_receipts').get().n),
+    customers: Number(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers WHERE ledger_id = ?').get(targetLedger).n),
+    invoices: Number(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_invoices WHERE ledger_id = ?').get(targetLedger).n),
+    receipts: Number(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_receipts WHERE ledger_id = ?').get(targetLedger).n),
   };
   if (targetCounts.customers || targetCounts.invoices || targetCounts.receipts) {
     throw new Error('Target Receivables database is not empty and has no matching migration marker; refusing to mix legacy and newly-created records.');
@@ -145,7 +145,7 @@ export function migrateLegacyReceivables({
       );
       const newId = Number(info.lastInsertRowid);
       invoiceMap.set(Number(invoice.id), newId);
-      const lines = sourceDb.prepare('SELECT account_id, description, amount_cents FROM invoice_lines WHERE invoice_id = ? ORDER BY id').all(Number(invoice.id));
+      const lines = sourceDb.prepare('SELECT account_id, department_id, description, amount_cents FROM invoice_lines WHERE invoice_id = ? ORDER BY id').all(Number(invoice.id));
       let lineSum = 0;
       let lineNumber = 0;
       for (const line of lines) {
@@ -153,7 +153,7 @@ export function migrateLegacyReceivables({
         if (!Number.isSafeInteger(amount) || amount <= 0) continue;
         const account = sourceDb.prepare('SELECT code FROM accounts WHERE id = ?').get(Number(line.account_id));
         insertLine.run(newId, ++lineNumber, String(line.description || 'Legacy invoice line'),
-          amount, amount, String(account?.code || ''), Number(line.account_id), line.department_id === null ? null : Number(line.department_id));
+          amount, amount, String(account?.code || ''), Number(line.account_id), line.department_id === null || line.department_id === undefined ? null : Number(line.department_id));
         lineSum += amount;
       }
       if (lineSum < total) {
@@ -203,7 +203,7 @@ export function migrateLegacyReceivables({
             receipt_id, invoice_id, applied_cents, posting_status, journal_entry_id, posted_at, legacy_source_id
           ) VALUES (?, ?, ?, ?, ?, ?, ?)
         `).run(newReceiptId, invoiceId, Number(allocation.amount_cents),
-          postingStatus, payment.journal_entry_id || null, payment.created_at || null, Number(allocation.id));
+          postingStatus, payment.journal_entry_id || null, payment.payment_date || payment.created_at || null, Number(allocation.id));
       }
       result.migratedReceipts += 1;
     }
@@ -223,7 +223,7 @@ export function migrateLegacyReceivables({
       );
       const memoId = Number(info.lastInsertRowid);
       targetDb.prepare('UPDATE ar_invoices SET related_invoice_id = ? WHERE id = ?').run(relatedInvoiceId, memoId);
-      insertLine.run(memoId, 1, String(memo.reason || 'Legacy credit memo'), amount, amount, '', Number(memo.returns_account_id), null);
+      insertLine.run(memoId, 1, String(memo.reason || 'Legacy credit memo'), amount, amount, '', memo.returns_account_id === null || memo.returns_account_id === undefined ? null : Number(memo.returns_account_id), null);
       result.migratedCreditMemos += 1;
     }
 
