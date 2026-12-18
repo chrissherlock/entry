@@ -219,11 +219,14 @@ export function createReportsRouter(deps) {
     requireAuth,
     requirePermission('ledger.view'),
     async (req, res, next) => {
-      const ledgerId = getLedgerId(req);
-      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-      const finishSpan = startCurrentTraceSpan('accounting.control_account_reconciliation', { ledgerId: Number(ledgerId), asOfDate });
-      recordCurrentTraceEvent('accounting.reconciliation.started', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), asOfDate });
+      let ledgerId = null;
+      let asOfDate = '';
+      let finishSpan = () => {};
       try {
+        ledgerId = getLedgerId(req);
+        asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+        finishSpan = startCurrentTraceSpan('accounting.control_account_reconciliation', { ledgerId: Number(ledgerId), asOfDate });
+        recordCurrentTraceEvent('accounting.reconciliation.started', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), asOfDate });
         const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
         const report = await computeControlAccountTieOut(db, {
           ledgerId,
