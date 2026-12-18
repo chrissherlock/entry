@@ -25,6 +25,7 @@ import {
   POSTING_RULE_ERROR_CODES,
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
+import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
@@ -706,6 +707,7 @@ export function createLedgerEventsService(db, ledger) {
     );
 
     const resolvedLedger = ledger.resolveLedger(ledgerId);
+    recordCurrentTraceEvent('ledger_event.received', { eventType: rawType, sourceSystem: String(sourceSystem || 'external').slice(0, 80), ledgerId: Number(resolvedLedger.id), requestId: String(requestId || '').slice(0, 128) });
     const validDate = validateDate(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
     const cleanSource = String(sourceSystem || 'external').trim().slice(0, 80);
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
@@ -754,6 +756,7 @@ export function createLedgerEventsService(db, ledger) {
       roleScope: payload?.role || '*',
       taxTreatment: payload?.taxTreatment || 'NONE',
     });
+    recordCurrentTraceEvent('posting_rule.resolved', { matched: Boolean(matchedRule), postingRuleId: matchedRule ? Number(matchedRule.id) : null, ledgerId: Number(resolvedLedger.id), moduleKey: normalizeRuleModuleKey(cleanSource), eventType: normalizeRuleEventType(rawType) || rawType });
 
     const arControlSideByEvent = {
       AR_INVOICE_POSTED: 'debitAccountId',
@@ -827,9 +830,11 @@ export function createLedgerEventsService(db, ledger) {
             nonRetryable: true,
           }
         );
+        recordCurrentTraceEvent('posting_rule.control_account.rejected', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, code: 'AR_CONTROL_ACCOUNT_REQUIRED' }, 'error');
         recordRejection(err);
         throw err;
       }
+      recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
     }
 
     // AR events must never fall through to the legacy heuristic resolver:
@@ -1015,6 +1020,7 @@ export function createLedgerEventsService(db, ledger) {
           ruleDesc ||
           `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
 
+        recordCurrentTraceEvent('ledger.journal.creation.started', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
         const journalEntry = ledger.createJournalEntry(
           {
             entryDate: validDate,
@@ -1032,6 +1038,7 @@ export function createLedgerEventsService(db, ledger) {
           }
         );
 
+        recordCurrentTraceEvent('ledger.journal.created', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), journalEntryId: Number(journalEntry.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
         const now = utcNowIso();
         const info = db
           .prepare(`
