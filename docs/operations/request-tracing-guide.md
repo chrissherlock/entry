@@ -44,23 +44,14 @@ A trace is an ordered collection of events. Spans are represented by paired `spa
 ## 3. Important fields and relationships
 
 | Field | How to use it |
-
 | `traceId` | Entry-generated local execution identity; use it for detail lookup and export. |
-
 | `requestId` | HTTP request correlation identifier; useful when matching application logs or support reports. |
-
 | `upstreamTraceId` | Safe event detail recording an incoming upstream trace identity. It is correlation metadata, not this trace's local key. |
-
 | `spanId` / `parentSpanId` | Identify an operation and its parent. Matching IDs connect start and completion events. |
-
 | `timestamp` | UTC event time. Compare timestamps across systems only after accounting for clock skew and time-zone display. |
-
 | `event` | Stable event name describing what happened, such as `database.transaction.started` or `outbox.delivery.completed`. |
-
 | `level` | Diagnostic severity, normally `info`, `warn` or `error`. |
-
 | `context` | Server-resolved tenant, logical database, ledger, actor, duty and module context. Values may be null if not yet resolved or not applicable. |
-
 | `durationMs` / `outcome` | Span completion details, not top-level event-envelope fields. |
 
 Event-specific details are stored alongside the canonical event fields, not inside a universal `details` object. The tracer sanitises and bounds details. Consumers should tolerate unknown detail fields and should not assume undocumented details are permanent API contracts.
@@ -80,17 +71,11 @@ Event-specific details are stored alongside the canonical event fields, not insi
 ### Common investigation patterns
 
 | Symptom | Trace evidence to inspect | Next verification |
-
 | Request failed before business work | Authentication, permission, tenant/database resolution and HTTP error events. | Check auth/RBAC policy and server logs; confirm the correct tenant was selected. |
-
 | Ledger event rejected | Ledger-event validation, posting-rule resolution, control-account checks and rejection code. | Inspect the source event, configured posting rules and Books response. Do not bypass validation. |
-
 | Journal not created | Posting spans and whether journal creation was reached or rejected. | Verify the authoritative ledger event and journal in Books; trace events are not the ledger. |
-
 | Outbox item remains pending/failed | Dispatch start, per-event delivery span, retry scheduling, dead-letter or completion event. | Inspect the owning module's outbox row, attempt count, next retry, response code and idempotency key. |
-
 | Cross-service request is hard to follow | Compare the downstream trace's `upstreamTraceId` with the originating local trace ID. | Use the trace export's related traces, then verify tenant boundaries and each service's local logs. |
-
 | Slow request | Compare span durations and locate the longest nested operation. | Measure the underlying database, network or external dependency independently. |
 
 > **Do not blindly replay accounting work.** Before retrying or replaying an outbox item, establish whether the downstream operation committed, whether idempotency is intact, and whether the accounting period or configuration requires authorised correction. Follow the owning module's recovery procedure.
