@@ -90,6 +90,7 @@ In the actual event list, these operations appear as timestamped events rather t
 ## 3. Important fields and relationships
 
 | Field | How to use it |
+|---|---|
 | `traceId` | Entry-generated local execution identity; use it for detail lookup and export. |
 | `requestId` | HTTP request correlation identifier; useful when matching application logs or support reports. |
 | `upstreamTraceId` | Safe event detail recording an incoming upstream trace identity. It is correlation metadata, not this trace's local key. |
