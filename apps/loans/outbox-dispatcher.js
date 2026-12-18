@@ -68,7 +68,6 @@ async function dispatchLoanOutboxInContext(
     fetchImpl = globalThis.fetch,
     limit = 25,
     maxAttempts = 5,
-    requestTracing = null,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
