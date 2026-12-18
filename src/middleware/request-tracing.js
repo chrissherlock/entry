@@ -342,7 +342,10 @@ export function startCurrentTraceSpan(operation, details = {}, callback) {
 export function runWithCurrentTraceSpan(operation, details = {}, callback) {
   if (typeof callback !== 'function') throw new TypeError('A span callback is required.');
   const context = activeTraceStorage.getStore();
-  return context?.tracer?.withSpan?.(operation, details, callback) ?? callback();
+  if (typeof context?.tracer?.withSpan === 'function') {
+    return context.tracer.withSpan(operation, details, callback);
+  }
+  return callback();
 }
 
 export function getCurrentTraceContext() {
