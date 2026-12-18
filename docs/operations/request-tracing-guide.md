@@ -176,6 +176,8 @@ Search supports request ID, trace ID, ledger ID and module filters; the server e
 
 `GET /api/v1/erp/diagnostics/traces/{traceId}`
 
+Trace IDs are 32-character hexadecimal values and are normalised to lowercase before lookup.
+
 ### Export a trace bundle
 
 `GET /api/v1/erp/diagnostics/traces/{traceId}/export`
