@@ -492,6 +492,28 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(allowanceRes.status, 201);
     const allowanceAcc = allowanceRes.data.account;
 
+    const contraArRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${arRule.id}`, {
+      headers: adminHeaders,
+      body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: allowanceAcc.id },
+    });
+    assert.equal(contraArRule.status, 200);
+    const contraKey = 'ar-contra-control-regression-001';
+    const contraRejected = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...ownerHeaders,
+        'Idempotency-Key': contraKey,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: contraKey }),
+      },
+      body: { ...arEventBody, externalRef: 'AR-CONTRA-REGRESSION' },
+    });
+    assert.equal(contraRejected.status, 422);
+    assert.equal(contraRejected.data.code, 'AR_CONTROL_ACCOUNT_REQUIRED');
+    const restoreArRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${arRule.id}`, {
+      headers: adminHeaders,
+      body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: arControlAcc.id },
+    });
+    assert.equal(restoreArRule.status, 200);
+
     const arEventCases = [
       {
         eventType: 'AR_CREDIT_MEMO_POSTED',
