@@ -251,6 +251,27 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     });
   }
 
+  function findRelatedTraces(traceId, { tenantSlug = '', limit = 20 } = {}) {
+    const related = new Map();
+    if (storeAvailable && store?.findRelatedTraces) {
+      try {
+        for (const row of store.findRelatedTraces(traceId, { tenantSlug, limit })) related.set(row.traceId, row);
+      } catch { storeAvailable = false; }
+    }
+    for (const trace of traces.values()) {
+      if (trace.traceId === traceId) continue;
+      if (tenantSlug && trace.context.tenantSlug !== tenantSlug) continue;
+      if (!trace.events.some((event) => event.upstreamTraceId === traceId)) continue;
+      related.set(trace.traceId, {
+        traceId: trace.traceId, requestId: trace.requestId, startedAt: trace.startedAt,
+        completedAt: trace.completedAt, tenantSlug: trace.context.tenantSlug,
+        ledgerId: trace.context.ledgerId, module: trace.context.module,
+        eventCount: trace.events.length,
+      });
+    }
+    return [...related.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, Math.min(100, Math.max(1, Number(limit) || 20)));
+  }
+
   function currentContext() {
     const current = activeTraceStorage.getStore();
     return current && current.tracer === tracer ? {
@@ -259,7 +280,7 @@ export function createRequestTracing({ maxTraces = MAX_TRACES_DEFAULT, maxEvents
     } : null;
   }
 
-  const tracer = { middleware, record, setContext, startSpan, getTrace, search, runWithContext, currentContext };
+  const tracer = { middleware, record, setContext, startSpan, getTrace, search, findRelatedTraces, runWithContext, currentContext };
   return tracer;
 }
 
