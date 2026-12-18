@@ -231,7 +231,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const invoiceJournal = journals.journalEntries.find((entry) => entry.id === acceptedJournalEntryId);
         assert.ok(invoiceJournal, 'Books must retain the invoice journal after outbox acknowledgement retry');
         assert.equal(invoiceJournal.lines.find((line) => line.accountId === controlAccount.id)?.debitCents, tenant.amountCents);
-        assert.equal(invoiceJournal.lines.find((line) => line.accountId === revenueAccount.id)?.creditCents, taxableSubtotalCents + gstFreeSubtotalCents);
+        assert.equal(invoiceJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), taxableSubtotalCents + gstFreeSubtotalCents);
         assert.equal(invoiceJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.creditCents, invoiceTaxCents);
 
         const creditJournal = journals.journalEntries.find((entry) => entry.id === postedMemo.journalEntryId);
@@ -240,7 +240,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const creditCreditTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
         assert.equal(creditDebitTotal, creditGrossCents);
         assert.equal(creditCreditTotal, creditGrossCents);
-        assert.equal(creditJournal.lines.find((line) => line.accountId === revenueAccount.id)?.debitCents, creditSubtotalCents);
+        assert.equal(creditJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), creditSubtotalCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.debitCents, creditTaxCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === controlAccount.id)?.creditCents, creditGrossCents);
         tenant.expectedNetBalanceCents = tenant.amountCents - creditGrossCents;
