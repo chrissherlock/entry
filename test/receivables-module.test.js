@@ -8,6 +8,14 @@ import {
   normalizeCustomerName,
 } from '../apps/receivables/service.js';
 
+function creditAllocations(db, invoiceId, amountCents) {
+  const source = db.prepare(
+    'SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id LIMIT 1'
+  ).get(Number(invoiceId));
+  assert.ok(source, `Expected a persisted source line for invoice ${invoiceId}`);
+  return [{ originalLineId: Number(source.id), amountCents }];
+}
+
 test('Receivables customer master normalizes names, validates credit terms and isolates ledger records', () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
@@ -75,6 +83,17 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
     const payload = JSON.parse(outbox[0].payload_json);
     assert.equal(payload.amountCents, 16500);
     assert.equal(payload.subtotalCents + payload.taxCents, payload.amountCents);
+    assert.deepEqual(payload.lines, [
+      { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+      { lineNumber: 2, amountCents: 5000, taxCode: 'GST' },
+    ]);
+    assert.throws(
+      () => service.createInvoice({
+        customerId: customer.id, invoiceNumber: 'MISSING-TAX-CODE', issueDate: '2026-12-01',
+        lines: [{ description: 'Unclassified', quantityMilli: 1000, unitPriceCents: 100 }],
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'INVOICE_LINE_TAX_CODE_REQUIRED'
+    );
 
     assert.throws(
       () => service.createInvoice({
@@ -190,7 +209,7 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
     const creditMemo = service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'HIST-CM-1',
       memoDate: '2026-11-01', reason: 'Service adjustment', subtotalCents: 2000,
-      actor: 'billing.preparer',
+      lines: creditAllocations(db, invoice.invoice.id, 2000), actor: 'billing.preparer',
     });
     assert.equal(creditMemo.approvalStatus, 'PENDING_APPROVAL');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED'").get().n, 0);
@@ -281,7 +300,7 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     const memo = service.createCreditMemo({
       invoiceId: created.invoice.id, creditMemoNumber: 'CM-1',
       memoDate: '2026-12-10', reason: 'Price adjustment',
-      subtotalCents: 1000, taxCents: 0, actor: 'billing.preparer',
+      subtotalCents: 1000, taxCents: 0, lines: creditAllocations(db, created.invoice.id, 1000), actor: 'billing.preparer',
     });
     assert.equal(memo.creditMemo.invoiceType, 'CREDIT_MEMO');
     assert.equal(memo.creditMemo.postingStatus, 'PENDING');
@@ -578,7 +597,8 @@ test('credit memos and receipt applications cannot predate their source transact
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.throws(() => service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'DATE-CHECK-CM',
-      memoDate: '2026-12-09', reason: 'Date test', subtotalCents: 1000, actor: 'preparer',
+      memoDate: '2026-12-09', reason: 'Date test', subtotalCents: 1000,
+      lines: creditAllocations(db, invoice.invoice.id, 1000), actor: 'preparer',
     }), (err) => err instanceof ReceivablesError && err.code === 'INVALID_MEMO_DATE');
 
     const receipt = service.recordReceipt({
@@ -621,7 +641,8 @@ test('Receivables reserves invoice balance across pending credit memos, write-of
     const creditReservedInvoice = await makeInvoice('RESERVE-CM-1');
     service.createCreditMemo({
       invoiceId: creditReservedInvoice.id, creditMemoNumber: 'RESERVE-CM-1-CREDIT',
-      reason: 'Pending credit adjustment', subtotalCents: 6000, actor: 'billing.preparer',
+      reason: 'Pending credit adjustment', subtotalCents: 6000,
+      lines: creditAllocations(db, creditReservedInvoice.id, 6000), actor: 'billing.preparer',
     });
     const firstReceipt = service.recordReceipt({
       customerId: customer.id, receiptDate: '2026-12-02', method: 'EFT',
@@ -652,7 +673,7 @@ test('Receivables reserves invoice balance across pending credit memos, write-of
       () => service.createCreditMemo({
         invoiceId: writeOffReservedInvoice.id, creditMemoNumber: 'RESERVE-WO-CM-1',
         reason: 'Would exceed remaining invoice balance', subtotalCents: 5000,
-        actor: 'billing.preparer',
+        lines: creditAllocations(db, writeOffReservedInvoice.id, 5000), actor: 'billing.preparer',
       }),
       (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_EXCEEDS_BALANCE'
     );
@@ -754,7 +775,8 @@ test('Receivables dispute resolution requires posted financial correction and pa
     );
     const memo = service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'DSP-CM-1',
-      reason: 'Agreed price correction', subtotalCents: 5000, actor: 'billing.preparer',
+      reason: 'Agreed price correction', subtotalCents: 5000,
+      lines: creditAllocations(db, invoice.invoice.id, 5000), actor: 'billing.preparer',
     });
     service.approveCreditMemo(1, memo.creditMemo.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
@@ -856,7 +878,8 @@ test('Receivables credit adjustment rejection is audited and never reaches the B
 
     const memo = service.createCreditMemo({
       invoiceId: invoice.invoice.id, creditMemoNumber: 'SOD-CM-1',
-      reason: 'Proposed adjustment', subtotalCents: 2000, actor: 'preparer.one',
+      reason: 'Proposed adjustment', subtotalCents: 2000,
+      lines: creditAllocations(db, invoice.invoice.id, 2000), actor: 'preparer.one',
     });
     const rejectedMemo = service.rejectCreditMemo(1, memo.creditMemo.id, 'approver.one', 'Insufficient supporting evidence');
     assert.equal(rejectedMemo.approval_status, 'REJECTED');
