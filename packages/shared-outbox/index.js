@@ -123,6 +123,7 @@ async function dispatchSharedOutboxInContext(
       });
       results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: 'Malformed outbox payload.' });
       recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', requestId }, 'error');
       finishDeliverySpan('error', { code: 'MALFORMED_OUTBOX_PAYLOAD', outcome: 'dead_letter' });
       continue;
     }
