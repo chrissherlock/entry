@@ -1,6 +1,7 @@
 # `erp.books` (Entry.Books) — REST API Reference (`/api/v1/*`, `books-api 1.2`)
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
+> **Alpha Compatibility:** Until Entry is declared stable and has production consumers, event payload contracts may change incompatibly within v1; legacy payload fallbacks are not maintained. The stable-release versioning and deprecation policy applies thereafter.
 > **Schema & Contract Version:** `books.db` v4 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`).
 
 ---
