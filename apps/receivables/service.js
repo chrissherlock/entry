@@ -367,14 +367,6 @@ export function createReceivablesService(db) {
     entityId = 'default', requestId = '', actor = '',
   } = {}) {
     const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
-    const cleanReason = String(reason || '').trim().slice(0, 500);
-    const preparer = String(actor || '').trim();
-    if (!preparer) throw new ReceivablesError('An authenticated preparer identity is required.', 400, 'PREPARER_REQUIRED');
-    if (!number || !cleanReason) {
-      throw new ReceivablesError('creditMemoNumber and reason are required.', 400, 'CREDIT_MEMO_REQUIRED_FIELDS');
-    }
-    const date = memoDate ? dateOnly(memoDate, 'memoDate') : utcNowIso().slice(0, 10);
-    const tax = nonNegativeCents(taxCents, 'taxCents');
     try {
       return withTransaction(db, () => {
         const original = db.prepare(`
@@ -391,6 +383,14 @@ export function createReceivablesService(db) {
         if (!['OPEN', 'PARTIAL'].includes(original.status) || Number(original.balanceCents) <= 0) {
           throw new ReceivablesError('Credit memos can only be issued against an open or partially paid invoice.', 409, 'INVOICE_NOT_CREDITABLE');
         }
+        const cleanReason = String(reason || '').trim().slice(0, 500);
+        const preparer = String(actor || '').trim();
+        if (!preparer) throw new ReceivablesError('An authenticated preparer identity is required.', 400, 'PREPARER_REQUIRED');
+        if (!number || !cleanReason) {
+          throw new ReceivablesError('creditMemoNumber and reason are required.', 400, 'CREDIT_MEMO_REQUIRED_FIELDS');
+        }
+        const date = memoDate ? dateOnly(memoDate, 'memoDate') : utcNowIso().slice(0, 10);
+        const tax = nonNegativeCents(taxCents, 'taxCents');
         const reservedCents = getPendingInvoiceReservations(ledgerId, original.id);
         const availableToCredit = Number(original.balanceCents) - reservedCents;
         const subtotal = subtotalCents === null
