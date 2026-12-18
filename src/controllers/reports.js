@@ -19,6 +19,7 @@ import {
   buildAuditorExportBundle,
 } from '../models/ledger/audit-chain.js';
 import { consolidateEntityReports } from '../models/ledger/consolidation.js';
+import { recordCurrentTraceEvent, startCurrentTraceSpan } from '../middleware/request-tracing.js';
 
 export function createReportsRouter(deps) {
   const {
@@ -218,9 +219,11 @@ export function createReportsRouter(deps) {
     requireAuth,
     requirePermission('ledger.view'),
     async (req, res, next) => {
+      const ledgerId = getLedgerId(req);
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const finishSpan = startCurrentTraceSpan('accounting.control_account_reconciliation', { ledgerId: Number(ledgerId), asOfDate });
+      recordCurrentTraceEvent('accounting.reconciliation.started', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), asOfDate });
       try {
-        const ledgerId = getLedgerId(req);
-        const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
         const db = typeof resolveDb === 'function' ? resolveDb(req) : null;
         const report = await computeControlAccountTieOut(db, {
           ledgerId,
@@ -230,8 +233,17 @@ export function createReportsRouter(deps) {
               ? (moduleKey, date) => fetchSubledgerBalances(req, moduleKey, date, ledgerId)
               : null,
         });
+        const statuses = {};
+        for (const item of report.items || []) {
+          const status = String(item.status || 'UNKNOWN');
+          statuses[status] = (statuses[status] || 0) + 1;
+        }
+        recordCurrentTraceEvent('accounting.reconciliation.completed', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), itemCount: (report.items || []).length, statuses });
+        finishSpan('ok', { itemCount: (report.items || []).length });
         res.json(report);
       } catch (err) {
+        recordCurrentTraceEvent('accounting.reconciliation.failed', { report: 'control_account_tie_out', ledgerId: Number(ledgerId), code: err?.code || 'RECONCILIATION_FAILED' }, 'error');
+        finishSpan('error', { code: err?.code || 'RECONCILIATION_FAILED' });
         next(err);
       }
     }
