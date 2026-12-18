@@ -7,6 +7,7 @@ import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../mode
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
 import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { createLedger } from '../models/ledger/ledger.js';
+import { recordCurrentTraceEvent, setCurrentTraceContext, startCurrentTraceSpan } from '../middleware/request-tracing.js';
 
 export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
   // A request-scoped ledger is safe only when it was resolved from the exact
@@ -85,16 +86,15 @@ export function createLedgerEventsRouter({
     const sourceModuleGuid =
       req.headers['x-module-guid'] || body.sourceModuleGuid || null;
     const sourceSystem = body.sourceSystem || 'external';
-    const tracing = req.app?.locals?.requestTracing;
-    tracing?.record('ledger_event.execution_context.resolved', {
+    recordCurrentTraceEvent('ledger_event.execution_context.resolved', {
       requestDatabaseMatched: !req.ctx?.db || req.ctx.db === db,
       requestLedgerBoundToDatabase: Boolean(req.ctx?.ledger && req.ctx.db === db),
       ledgerResolution: req.ctx?.ledger && req.ctx.db === db ? 'request_context' : 'database_local_fallback',
       ledgerId: Number(targetLedgerId),
       tenantSlug: req.system?.slug || null,
     });
-    tracing?.setContext({ ledgerId: Number(targetLedgerId), module: 'entry.books' });
-    tracing?.record('ledger_event.validation.completed', {
+    setCurrentTraceContext({ ledgerId: Number(targetLedgerId), module: 'entry.books' });
+    recordCurrentTraceEvent('ledger_event.validation.completed', {
       eventType: body.eventType || '',
       sourceSystem,
       ledgerId: Number(targetLedgerId),
@@ -109,7 +109,7 @@ export function createLedgerEventsRouter({
       }
     );
 
-    const finishTrace = tracing?.startSpan('ledger_event.post', {
+    const finishTrace = startCurrentTraceSpan('ledger_event.post', {
       eventType: body.eventType || '',
       sourceSystem,
       ledgerId: Number(targetLedgerId),
@@ -137,7 +137,7 @@ export function createLedgerEventsRouter({
         journalEntryId: result.journalEntryId,
         idempotentReplay: Boolean(result.idempotentReplay),
       });
-      tracing?.record('ledger_event.posted', {
+      recordCurrentTraceEvent('ledger_event.posted', {
         eventId: result.eventId,
         eventType: result.eventType,
         journalEntryId: result.journalEntryId,
