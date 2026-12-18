@@ -124,7 +124,7 @@
 
 <ol>
   <li>Add the customer under <strong>Customers</strong> with their payment terms (<code>Net 14</code>, <code>Net 30</code>, etc.).</li>
-  <li>Under <strong>Invoices &amp; Receive Payment → + Issue Customer Invoice</strong>, enter each invoice line, select the appropriate tax code for that line, and click <strong>Issue Invoice</strong>. Every line needs an explicit tax classification; do not assume the whole invoice has one tax treatment.</li>
+  <li>Under <strong>Entry.Receivables → Invoices → New invoice</strong>, add each invoice line and select its tax code from the active sales codes supplied by Entry.Books. The composer supports mixed classifications on one invoice and calculates GST from taxable lines only. Every line needs an explicit tax classification; do not assume the whole invoice has one tax treatment. The current Books posting-rule model supports one positive tax rate per invoice; zero-rate classifications can be mixed with that rate.</li>
   <li>Entry auto-provisions <code>1150 Accounts Receivable</code> if needed, numbers the invoice (<code>INV-0001</code>), and posts:</li>
 </ol>
 
@@ -152,7 +152,7 @@
 
 <h3 id="4-2-3-credit-memos">4.2.3 Credit Memos</h3>
 
-<p>If you give a customer a <code>AUD 100</code> discount or refund for a missing tray of fries, issue a <strong>Credit Memo</strong> (<code>CM-0001</code>) under <strong>Credit Memos</strong>, linked to the original invoice. For a partial credit, select the original invoice line(s) and enter the amount being credited. Entry inherits the original line's tax code; you cannot reclassify the credit independently of the source sale. The credit cannot exceed the remaining uncredited amount of each original line.</p>
+<p>If you give a customer a <code>AUD 100</code> discount or refund for a missing tray of fries, create a <strong>Credit Memo</strong> (<code>CM-0001</code>) linked to the original invoice through the authorized Receivables credit-memo workflow. The current Entry.Receivables screen does not yet provide a dedicated credit-memo composer. For a partial credit, the workflow identifies the original invoice line(s) and amount being credited. Entry inherits each original line's tax code; a caller cannot reclassify the credit independently of the source sale. The credit cannot exceed the remaining uncredited amount of each original line.</p>
 
 <p>Books reverses the relevant revenue and GST amounts and credits Accounts Receivable for the gross credit. A credit against a GST-free line does not reverse GST; a credit against a taxable line reverses GST in the same proportion and rounding basis as the original classification. The invoice and credit memo retain their separate line-level tax classifications.</p>
 
