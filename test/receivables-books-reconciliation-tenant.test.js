@@ -38,7 +38,13 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     let controlCode = '9900';
     while (existingCodes.has(controlCode)) controlCode = String(Number(controlCode) + 1);
     ledger.createAccount({ code: controlCode, name: 'Accounts Receivable Control', type: 'asset', isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid }, 1);
-    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid, controlCode });
+    const allowanceCode = String(Number(controlCode) + 1);
+    ledger.createAccount({
+      code: allowanceCode, name: 'Allowance for Doubtful Accounts', type: 'asset',
+      isContra: true, isControlAccount: true, ownerModuleKey: 'entry.books.ar',
+      ownerModuleGuid: module.moduleGuid,
+    }, 1);
+    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid, controlCode, allowanceCode });
   }
   assert.notEqual(tenants[0].moduleGuid, tenants[1].moduleGuid);
   const app = createApp(catalog, { erpDataDir: dir });
