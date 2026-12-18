@@ -4,7 +4,7 @@
 - **Date:** 2026-12-17
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0004](0004-entry-erp-shell-and-app-extraction.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md)
 - **Related Specification:** [Request Tracing & Execution Diagnostics](../request-tracing.md)
-- **Tracks:** Issue [#172](https://github.com/chrissherlock/entry/issues/172), implementation PR [#173](https://github.com/chrissherlock/entry/pull/173)
+- **Tracks:** Issue [#172](https://github.com/chrissherlock/entry/issues/172), foundation PR [#173](https://github.com/chrissherlock/entry/pull/173), completion PR [#177](https://github.com/chrissherlock/entry/pull/177)
 
 ## Context
 
