@@ -282,6 +282,11 @@ export function recordCurrentTraceEvent(event, details = {}, level = 'info') {
   return context?.tracer?.record?.(event, details, level) || null;
 }
 
+export function startCurrentTraceSpan(operation, details = {}) {
+  const context = activeTraceStorage.getStore();
+  return context?.tracer?.startSpan?.(operation, details) || (() => {});
+}
+
 export function getCurrentTraceContext() {
   const context = activeTraceStorage.getStore();
   return context?.tracer?.currentContext?.() || null;
