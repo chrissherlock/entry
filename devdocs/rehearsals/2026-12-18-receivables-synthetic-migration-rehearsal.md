@@ -12,7 +12,7 @@
 
 This rehearsal exercised the guarded legacy Books-to-Receivables migration CLI against a file-backed synthetic legacy database. It covered source isolation, dry-run preview, confirmed migration, persisted target inspection, repeat invocation, backup creation and restoration.
 
-This is **not** the operator-run tenant rehearsal required by issue #168. The fixture is synthetic and cannot establish parity against a representative, backed-up non-production tenant database. Issue #168 remains open, and this report is supplemental evidence only.
+This is an alpha-stage validation rehearsal. Entry has no live tenants or tenant databases, so a real-tenant rehearsal is not applicable at this stage. The synthetic fixture, automated migration tests and this file-backed rehearsal provide the appropriate migration evidence for alpha. A rehearsal against a backed-up non-production tenant database belongs to a later deployment-readiness phase, when such tenant data exists.
 
 ## 2. Inputs and locations
 
@@ -190,18 +190,18 @@ This demonstrates restoration of the disposable rehearsal target to its pre-migr
 - Repeat invocation without duplicate rows.
 - Backup creation and restoration of the disposable target.
 
-The rehearsal did not use a representative non-production tenant dataset and did not provide tenant-specific sign-off. It therefore does not satisfy issue #168's operational acceptance criteria, including real tenant record/source-reference parity, account/deposit/journal reference review, and tenant-specific warning disposition.
+Entry is in alpha and has no live tenants or tenant databases. Accordingly, this rehearsal does not claim tenant-specific sign-off; none is possible or required at this stage. The synthetic fixture is the correct representative validation mechanism for the current product stage, and the automated migration tests add repeatable coverage of migration lifecycle, references, balance parity, idempotency and rollback.
 
-### Required follow-up for issue #168
+### Later deployment-readiness follow-up
 
-1. Select a representative, backed-up **non-production** legacy tenant dataset. Do not use production data.
-2. Record a non-sensitive dataset identifier, backup provenance, environment and operator.
-3. Run dry-run and review every warning, skipped reference and unposted historical record.
-4. Run the confirmed migration against a disposable tenant target.
-5. Compare customer, invoice, credit memo, receipt and allocation counts and source references.
-6. Verify account, deposit and journal references; creator/audit timestamps; statuses; and unapplied cash.
-7. Reconcile source and target AR balances to the cent, with lifecycle cases accounted for.
-8. Prove the approved backup/restore procedure and repeat-invocation behaviour.
-9. Record operator review and sign-off. Keep production migration as a separately approved tenant-by-tenant operation.
+When Entry has tenant databases and a deployment/cutover is being prepared:
 
-**Issue #168 remains open. PR #166 remains draft; this report is not a merge approval.**
+1. Select a backed-up, representative **non-production** tenant dataset.
+2. Run the migration in dry-run mode and review every warning and skipped reference.
+3. Compare customer, invoice, credit memo, receipt and allocation counts and source references.
+4. Verify account, deposit and journal references; creator/audit timestamps; statuses; and unapplied cash.
+5. Reconcile source and target AR balances to the cent, with lifecycle cases accounted for.
+6. Prove the approved backup/restore procedure and repeat-invocation behaviour.
+7. Record operator review and sign-off before any separately approved production cutover.
+
+That future deployment-readiness activity is not an alpha acceptance or PR merge gate. Issue #168 was closed against the alpha-stage synthetic validation criteria. PR #166 is open and ready for independent code review; this rehearsal report is evidence, not a code-review approval.
