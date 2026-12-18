@@ -364,6 +364,7 @@ export function replayRejectedOutboxEvent(
     `).run(nextReplayCount, nowIso, String(actorId || 'system'), id);
   });
 
+  recordCurrentTraceEvent('outbox.event.replayed', { outboxEventId: id, actorId: String(actorId || 'system'), replayCount: nextReplayCount, outcome: 'replayed' });
   return {
     outboxEventId: id,
     idempotencyKey: row.idempotencyKey,
@@ -493,6 +494,7 @@ export function createCorrectedOutboxEvent(
     return createdId;
   });
 
+  recordCurrentTraceEvent('outbox.event.corrected', { originalEventId: id, correctedEventId: newEventId, actorId: String(actorId || 'system'), outcome: 'corrected' });
   return {
     originalEventId: id,
     originalStatus: 'corrected',
