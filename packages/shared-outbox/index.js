@@ -111,6 +111,7 @@ async function dispatchSharedOutboxInContext(
     try {
       payload = JSON.parse(evt.payload_json || '{}');
     } catch (parseErr) {
+      setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
       withTransaction(db, () => {
         const setParts = ["status = 'dead_letter'"];
         const params = [];
