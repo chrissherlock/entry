@@ -168,15 +168,22 @@ function escapeHtml(value) {
 async function refresh() {
   showMessage('Refreshing customer and invoice data…');
   try {
-    const [customerResult, invoiceResult, taxResult] = await Promise.all([
+    const [customerResult, invoiceResult] = await Promise.all([
       request('/customers'),
       request('/invoices'),
-      requestBooks('/tax/config'),
     ]);
     renderCustomers(customerResult.customers || []);
     renderInvoices(invoiceResult.invoices || []);
-    renderTaxCodes(taxResult.taxConfig?.codes || []);
-    showMessage('Receivables data refreshed. New invoices remain pending until Books accepts their ledger event.');
+    try {
+      const taxResult = await requestBooks('/tax/config');
+      renderTaxCodes(taxResult.taxConfig?.codes || []);
+      showMessage('Receivables data refreshed. New invoices remain pending until Books accepts their ledger event.');
+    } catch (taxError) {
+      taxCodes = [];
+      $('invoiceTaxWarning').textContent = 'Books tax configuration is unavailable. You can review Receivables data, but cannot issue invoices until active sales tax codes can be loaded.';
+      $('issueInvoiceButton').disabled = true;
+      showMessage(`Receivables data loaded, but Books tax codes could not be retrieved: ${taxError.message}`, true);
+    }
   } catch (error) {
     showMessage(error.message, true);
   }
