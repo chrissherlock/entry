@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
 
 test('trace store persists complete traces across store instances and filters by tenant', async (t) => {
@@ -173,4 +174,76 @@ test('trace store finds downstream traces by upstream trace ID without crossing 
 
   assert.deepEqual(store.findRelatedTraces(upstream).map((row) => row.traceId).sort(), ['b'.repeat(32), 'c'.repeat(32)]);
   assert.deepEqual(store.findRelatedTraces(upstream, { tenantSlug: 'tenant-one' }).map((row) => row.traceId), ['b'.repeat(32)]);
+});
+
+
+test('trace store retains upstream correlation after the originating event is trimmed', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-upstream-cap-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  const store = createTraceStore({ dbPath, maxEventsPerTrace: 1 });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const upstream = 'a'.repeat(32);
+  const downstream = 'b'.repeat(32);
+  const base = {
+    traceId: downstream, requestId: 'req-downstream',
+    level: 'info', context: { tenantSlug: 'tenant-one', module: 'entry.books' },
+  };
+  store.recordEvent({
+    ...base, sequence: 1, timestamp: '2026-12-19T00:00:00.000Z',
+    event: 'http.request.started', upstreamTraceId: upstream,
+  });
+  store.recordEvent({
+    ...base, sequence: 2, timestamp: '2026-12-19T00:00:01.000Z',
+    event: 'http.request.completed',
+  });
+  await store.flush();
+  assert.equal(store.getTrace(downstream).events.length, 1);
+  assert.equal(store.getTrace(downstream).upstreamTraceId, upstream);
+  assert.deepEqual(store.findRelatedTraces(upstream).map((row) => row.traceId), [downstream]);
+});
+
+test('trace store v3 databases migrate and backfill upstream correlation onto trace aggregates', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-v3-upgrade-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  const upstream = 'c'.repeat(32);
+  const downstream = 'd'.repeat(32);
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec(`
+    CREATE TABLE traces (
+      trace_id TEXT PRIMARY KEY, request_id TEXT, started_at TEXT NOT NULL,
+      completed_at TEXT, tenant_slug TEXT, database_id TEXT, ledger_id TEXT,
+      module TEXT, event_count INTEGER NOT NULL DEFAULT 0, actor_id TEXT, duty TEXT
+    );
+    CREATE TABLE trace_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      trace_id TEXT NOT NULL REFERENCES traces(trace_id) ON DELETE CASCADE,
+      sequence INTEGER NOT NULL, occurred_at TEXT NOT NULL, event TEXT NOT NULL,
+      level TEXT NOT NULL, event_json TEXT NOT NULL
+    );
+    PRAGMA user_version = 3;
+  `);
+  legacy.prepare(`
+    INSERT INTO traces (trace_id, request_id, started_at, tenant_slug, event_count)
+    VALUES (?, ?, ?, ?, 1)
+  `).run(downstream, 'req-v3', '2026-12-19T00:00:00.000Z', 'tenant-v3');
+  legacy.prepare(`
+    INSERT INTO trace_events (trace_id, sequence, occurred_at, event, level, event_json)
+    VALUES (?, 1, ?, 'http.request.started', 'info', ?)
+  `).run(downstream, '2026-12-19T00:00:00.000Z', JSON.stringify({
+    traceId: downstream, event: 'http.request.started', upstreamTraceId: upstream,
+    context: { tenantSlug: 'tenant-v3' },
+  }));
+  legacy.close();
+
+  const store = createTraceStore({ dbPath });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  assert.equal(store.database.prepare('PRAGMA user_version').get().user_version, 4);
+  assert.equal(store.getTrace(downstream).upstreamTraceId, upstream);
+  assert.deepEqual(store.findRelatedTraces(upstream, { tenantSlug: 'tenant-v3' }).map((row) => row.traceId), [downstream]);
 });
