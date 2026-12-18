@@ -233,7 +233,35 @@ export function createReportsRouter(deps) {
           asOfDate,
           fetchSubledgerBalances:
             typeof fetchSubledgerBalances === 'function'
-              ? (moduleKey, date) => fetchSubledgerBalances(req, moduleKey, date, ledgerId)
+              ? async (moduleKey, date) => {
+                const finishSubledgerSpan = startCurrentTraceSpan('accounting.subledger_balance.fetch', {
+                  moduleKey: String(moduleKey || '').slice(0, 80),
+                  ledgerId: Number(ledgerId),
+                });
+                recordCurrentTraceEvent('accounting.subledger.fetch.started', {
+                  moduleKey: String(moduleKey || '').slice(0, 80),
+                  ledgerId: Number(ledgerId),
+                  asOfDate: String(date || asOfDate).slice(0, 10),
+                });
+                try {
+                  const result = await fetchSubledgerBalances(req, moduleKey, date, ledgerId);
+                  recordCurrentTraceEvent('accounting.subledger.fetch.completed', {
+                    moduleKey: String(moduleKey || '').slice(0, 80),
+                    ledgerId: Number(ledgerId),
+                    outcome: String(result?.status || 'received').slice(0, 40),
+                  });
+                  finishSubledgerSpan('ok', { outcome: String(result?.status || 'received').slice(0, 40) });
+                  return result;
+                } catch (error) {
+                  recordCurrentTraceEvent('accounting.subledger.fetch.failed', {
+                    moduleKey: String(moduleKey || '').slice(0, 80),
+                    ledgerId: Number(ledgerId),
+                    code: error?.code || 'SUBLEDGER_FETCH_FAILED',
+                  }, 'error');
+                  finishSubledgerSpan('error', { code: error?.code || 'SUBLEDGER_FETCH_FAILED' });
+                  throw error;
+                }
+              }
               : null,
         });
         const statuses = {};
