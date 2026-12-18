@@ -8,6 +8,15 @@ import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.
 import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { createLedger } from '../models/ledger/ledger.js';
 
+export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
+  // A request-scoped ledger is safe only when it was resolved from the exact
+  // same database handle used by this controller. Never pair a tenant's
+  // ledger object with another tenant's database connection.
+  return requestContext?.ledger && requestContext.db === db
+    ? requestContext.ledger
+    : createLedgerFactory(db);
+}
+
 export function createLedgerEventsRouter({
   resolveDb,
   ledger,
@@ -30,7 +39,7 @@ export function createLedgerEventsRouter({
     // request-scoped controller already has the resolved context on req.ctx.
     // Using req.ctx.ledger prevents a context mismatch between the event DB
     // and account lookups performed by the posting service.
-    const requestLedger = req.ctx?.ledger && req.ctx.db === db ? req.ctx.ledger : createLedger(db);
+    const requestLedger = resolveRequestLedger(db, req.ctx);
     const svc = createLedgerEventsService(db, requestLedger);
     const opts = {
       ledgerId: getLedgerId(req),
@@ -77,6 +86,13 @@ export function createLedgerEventsRouter({
       req.headers['x-module-guid'] || body.sourceModuleGuid || null;
     const sourceSystem = body.sourceSystem || 'external';
     const tracing = req.app?.locals?.requestTracing;
+    tracing?.record('ledger_event.execution_context.resolved', {
+      requestDatabaseMatched: !req.ctx?.db || req.ctx.db === db,
+      requestLedgerBoundToDatabase: Boolean(req.ctx?.ledger && req.ctx.db === db),
+      ledgerResolution: req.ctx?.ledger && req.ctx.db === db ? 'request_context' : 'database_local_fallback',
+      ledgerId: Number(targetLedgerId),
+      tenantSlug: req.system?.slug || null,
+    });
     tracing?.setContext({ ledgerId: Number(targetLedgerId), module: 'entry.books' });
     tracing?.record('ledger_event.validation.completed', {
       eventType: body.eventType || '',
