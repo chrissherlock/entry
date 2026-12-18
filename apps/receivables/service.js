@@ -654,7 +654,8 @@ export function createReceivablesService(db) {
         if (amount <= 0) throw new ReceivablesError('appliedCents must be greater than zero.', 400, 'INVALID_ALLOCATION');
         const invoice = db.prepare(`
           SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
-                 balance_cents AS balanceCents, status, posting_status AS postingStatus
+                 issue_date AS issueDate, balance_cents AS balanceCents,
+                 status, posting_status AS postingStatus
           FROM ar_invoices
           WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
         `).get(Number(ledgerId || 1), invoiceId);
@@ -1077,7 +1078,11 @@ export function createReceivablesService(db) {
     if (customerId && !getCustomer(ledgerId, customerId)) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
     const risk = String(riskClass || '').toUpperCase();
     if (risk && !['LOW', 'STANDARD', 'ELEVATED', 'HIGH', 'UNRATED'].includes(risk)) throw new ReceivablesError('riskClass is invalid.', 400, 'INVALID_RISK_CLASS');
-    return withTransaction(db, () => {
+    const effectiveDate = new Date(Date.UTC(
+      Number(cleanPeriod.slice(0, 4)), Number(cleanPeriod.slice(5, 7)), 0
+    )).toISOString().slice(0, 10);
+    try {
+      return withTransaction(db, () => {
       const info = db.prepare(`
         INSERT INTO ar_bad_debt_provisions (ledger_id, period, risk_class, specific_customer_id, reserve_cents)
         VALUES (?, ?, ?, ?, ?)
@@ -1093,10 +1098,16 @@ export function createReceivablesService(db) {
         `ar-bad-debt:${Number(ledgerId || 1)}:${cleanPeriod}:${risk || 'ALL'}:${customerId || 'ALL'}:v1`,
         String(requestId || '').slice(0, 120), provisionId,
         String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
-        `${cleanPeriod}-01`, String(provisionId), `AR bad debt provision ${cleanPeriod}`, JSON.stringify(payload)
+        effectiveDate, String(provisionId), `AR bad debt provision ${cleanPeriod}`, JSON.stringify(payload)
       );
       return db.prepare('SELECT * FROM ar_bad_debt_provisions WHERE id = ?').get(provisionId);
-    });
+      });
+    } catch (err) {
+      if (/UNIQUE constraint failed/i.test(String(err?.message))) {
+        throw new ReceivablesError('A bad-debt provision already exists for this ledger, period, risk class and customer scope.', 409, 'DUPLICATE_BAD_DEBT_PROVISION');
+      }
+      throw err;
+    }
   }
 
   function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), ledgerId = 1, moduleGuid = null, controlAccountCode = null } = {}) {
