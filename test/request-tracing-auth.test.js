@@ -121,3 +121,34 @@ test('unauthenticated requests cannot search or retrieve traces', async (t) => {
   const detail = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}`);
   assert.equal(detail.status, 401);
 });
+
+test('catalog administrator can export a sanitised trace bundle', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
+    headers: { Cookie: f.catalogCookie },
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /application\/json/i);
+  assert.match(response.headers.get('content-disposition') || '', /attachment; filename="entry-trace-/);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const bundle = await response.json();
+  assert.equal(bundle.format, 'entry.request-trace-bundle');
+  assert.equal(bundle.formatVersion, 1);
+  assert.equal(bundle.trace.traceId, f.traceId);
+  assert.deepEqual(bundle.relatedTraces, []);
+});
+
+test('tenant user cannot export another tenant trace', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`, {
+    headers: { Cookie: f.tenantCookie },
+  });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).code, 'TRACE_NOT_FOUND');
+});
+
+test('unauthenticated users cannot export traces', async (t) => {
+  const f = await fixture(t);
+  const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`);
+  assert.equal(response.status, 401);
+});
