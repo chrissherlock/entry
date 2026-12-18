@@ -130,6 +130,28 @@ function makeRepresentativeLegacyBooksDb() {
   return db;
 }
 
+test('legacy AR migration scopes target emptiness to the destination ledger', () => {
+  const sourceDb = makeLegacyBooksDb();
+  sourceDb.exec(`
+    INSERT INTO contacts VALUES (8, 2, 'customer', 'Second Ledger Customer', 'second@example.test', '0411111111', 14, 'ABN-SECOND', '2 Main St', '', 1);
+    INSERT INTO invoices VALUES (12, 2, 8, 1200, 'LEDGER-2-INV', '2026-10-02', '2026-11-01', 'Second ledger services', 5000, 0, 0, 'open', 58, 'legacy.user2', '2026-10-02T00:00:00Z');
+    INSERT INTO invoice_lines VALUES (2, 12, 9, 'Second ledger services', 5000, NULL);
+  `);
+  const targetDb = openReceivablesDatabase(':memory:');
+  try {
+    migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
+    const second = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 2 });
+    assert.equal(second.sourceArBalanceCents, 5000);
+    assert.equal(second.targetArBalanceCents, 5000);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers WHERE ledger_id = 1').get().n, 1);
+    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers WHERE ledger_id = 2').get().n, 1);
+    assert.equal(targetDb.prepare("SELECT invoice_number FROM ar_invoices WHERE ledger_id = 2 AND invoice_type = 'INVOICE'").get().invoice_number, 'LEDGER-2-INV');
+  } finally {
+    sourceDb.close();
+    targetDb.close();
+  }
+});
+
 test('representative legacy AR rehearsal preserves lifecycle states, references, warnings and backup rollback', () => {
   const sourceDb = makeRepresentativeLegacyBooksDb();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ar-migration-rehearsal-'));
