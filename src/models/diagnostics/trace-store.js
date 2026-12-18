@@ -85,6 +85,23 @@ export function createTraceStore({
               ON trace_events(json_extract(event_json, '$.upstreamTraceId'));
           `);
         },
+      }, {
+        version: 4,
+        name: 'persist_upstream_trace_id_on_trace_aggregate',
+        up: (connection) => {
+          connection.exec(`
+            ALTER TABLE traces ADD COLUMN upstream_trace_id TEXT;
+            UPDATE traces SET upstream_trace_id = (
+              SELECT json_extract(event_json, '$.upstreamTraceId')
+              FROM trace_events
+              WHERE trace_events.trace_id = traces.trace_id
+                AND json_extract(event_json, '$.upstreamTraceId') IS NOT NULL
+              ORDER BY id ASC LIMIT 1
+            );
+            CREATE INDEX idx_traces_upstream_trace_id
+              ON traces(upstream_trace_id) WHERE upstream_trace_id IS NOT NULL;
+          `);
+        },
       }],
     });
   } catch (error) {
@@ -97,8 +114,8 @@ export function createTraceStore({
   const insertTrace = db.prepare(`
     INSERT INTO traces (
       trace_id, request_id, started_at, completed_at, tenant_slug,
-      database_id, ledger_id, module, event_count, actor_id, duty
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      database_id, ledger_id, module, event_count, actor_id, duty, upstream_trace_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
     ON CONFLICT(trace_id) DO UPDATE SET
       request_id = COALESCE(excluded.request_id, traces.request_id),
       completed_at = COALESCE(excluded.completed_at, traces.completed_at),
@@ -108,6 +125,7 @@ export function createTraceStore({
       module = COALESCE(excluded.module, traces.module),
       actor_id = COALESCE(excluded.actor_id, traces.actor_id),
       duty = COALESCE(excluded.duty, traces.duty),
+      upstream_trace_id = COALESCE(excluded.upstream_trace_id, traces.upstream_trace_id),
       event_count = traces.event_count + 1
   `);
   const insertEvent = db.prepare(`
@@ -264,6 +282,7 @@ export function createTraceStore({
         context.module == null ? null : String(context.module),
         context.actorId == null ? null : String(context.actorId),
         context.duty == null ? null : String(context.duty),
+        event.upstreamTraceId == null ? null : String(event.upstreamTraceId),
       );
       insertEvent.run(
         traceId,
@@ -337,7 +356,7 @@ export function createTraceStore({
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
              database_id AS databaseId, ledger_id AS ledgerId, module,
-             actor_id AS actorId, duty
+             actor_id AS actorId, duty, upstream_trace_id AS upstreamTraceId
       FROM traces WHERE trace_id = ?
     `).get(String(traceId || ''));
     if (!row) return null;
@@ -349,6 +368,7 @@ export function createTraceStore({
     }).filter(Boolean);
     return {
       traceId: row.traceId,
+      upstreamTraceId: row.upstreamTraceId,
       requestId: row.requestId,
       startedAt: row.startedAt,
       completedAt: row.completedAt,
@@ -370,13 +390,12 @@ export function createTraceStore({
     if (tenantSlug) params.push(String(tenantSlug));
     params.push(Math.min(100, Math.max(1, Number(limit) || 20)));
     return db.prepare(`
-      SELECT DISTINCT t.trace_id AS traceId, t.request_id AS requestId,
+      SELECT t.trace_id AS traceId, t.request_id AS requestId,
              t.started_at AS startedAt, t.completed_at AS completedAt,
              t.tenant_slug AS tenantSlug, t.ledger_id AS ledgerId,
              t.module, t.event_count AS eventCount
-      FROM trace_events e
-      JOIN traces t ON t.trace_id = e.trace_id
-      WHERE json_extract(e.event_json, '$.upstreamTraceId') = ?
+      FROM traces t
+      WHERE t.upstream_trace_id = ?
       ${tenantClause}
       ORDER BY t.started_at DESC, t.trace_id DESC
       LIMIT ?
