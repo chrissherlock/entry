@@ -536,9 +536,9 @@ export function createLedgerEventsService(db, ledger) {
       const unappliedAcc = payload.unappliedCashAccountId
         ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
         : accounts.find((account) => account.type === 'liability' &&
-            /unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`));
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`));
       if (!cashAcc || !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${cashAcc.code} ${cashAcc.name}`) ||
-          !unappliedAcc || !/unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+          !unappliedAcc || !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
         throw new LedgerError('Configure AR-owned cash-clearing and unapplied-customer-cash control accounts before recording receipts. Treasury remains the owner of bank accounts.', 422, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED', { nonRetryable: true });
       }
       return [
@@ -552,9 +552,9 @@ export function createLedgerEventsService(db, ledger) {
         ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
         : ledger.listAccounts(ledgerId).find((account) =>
             !account.isArchived && account.type === 'liability' &&
-            /unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`)
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`)
           );
-      if (!unappliedAcc || !/unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+      if (!unappliedAcc || !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
         throw new LedgerError('Configure an Unapplied Customer Cash liability account before applying receipts.', 422, 'AR_UNAPPLIED_CASH_ACCOUNT_REQUIRED', { nonRetryable: true });
       }
       const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
@@ -780,7 +780,7 @@ export function createLedgerEventsService(db, ledger) {
         !unappliedCash || !unappliedCash.isActive || unappliedCash.type !== 'liability' ||
         unappliedCash.isContra || !unappliedCash.isControlAccount ||
         unappliedCash.ownerModuleKey !== 'entry.books.ar' ||
-        !/unapplied customer cash|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
+        !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(unappliedCashName)
       ) {
         const err = new LedgerError(
           'AR cash receipts must debit an AR-owned cash-clearing asset and credit an AR-owned unapplied-customer-cash liability. Treasury alone owns bank accounts.',
