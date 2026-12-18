@@ -17,6 +17,7 @@
 import crypto from 'node:crypto';
 import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { getCurrentTraceContext, recordCurrentTraceEvent, runWithCurrentTraceSpan, runWithTraceContext } from '../../src/middleware/request-tracing.js';
 
 export const OUTBOX_DELIVERY_STATES = Object.freeze({
   PENDING: 'pending',
@@ -67,7 +68,7 @@ export function isPermanentRejection({ httpStatus = null, code = null, nonRetrya
   return false;
 }
 
-export async function dispatchLeasingOutbox(
+async function dispatchLeasingOutboxInContext(
   db,
   {
     erpBooksBaseUrl,
@@ -121,12 +122,46 @@ export async function dispatchLeasingOutbox(
   });
 
   const results = [];
+  const traceContext = getCurrentTraceContext();
+  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem: 'erp.leasing', tableName: 'outbox_events', eventCount: claimed.length });
   const baseUrl = String(erpBooksBaseUrl).replace(/\/+$/, '');
 
   for (const evt of claimed) {
     const requestId = evt.requestId || `req_lease_${crypto.randomBytes(6).toString('hex')}`;
-    let payload = {};
-    try { payload = JSON.parse(evt.payloadJson || '{}'); } catch { /* ignore */ }
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.eventType }, async (setSpanOutcome) => {
+
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.eventType, deliveryRequestId: requestId });
+    let payload;
+    try {
+      payload = JSON.parse(evt.payloadJson || '{}');
+    } catch {
+      setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
+      const code = 'MALFORMED_OUTBOX_PAYLOAD';
+      const message = 'Malformed leasing outbox payload.';
+      withTransaction(db, () => {
+        try {
+          db.prepare(`
+            UPDATE outbox_events
+            SET status = 'dead_letter', attempts = attempts + 1, next_retry_at = NULL,
+                last_error = ?, request_id = ?, http_status = 400, rejection_code = ?,
+                rejection_details_json = NULL, leased_by = NULL, leased_at = NULL, lease_expires_at = NULL
+            WHERE id = ?
+          `).run(message, requestId, code, evt.id);
+        } catch {
+          // Older schemas may lack the extended columns or dead_letter status.
+          db.prepare(`
+            UPDATE outbox_events
+            SET status = 'failed', attempts = attempts + 1, last_error = ?, request_id = ?
+            WHERE id = ?
+          `).run(message, requestId, evt.id);
+        }
+      });
+      results.push({ outboxEventId: Number(evt.id), eventType: evt.eventType, status: 'dead_letter', code, requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, deliveryRequestId: requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: 'dead_letter', code, deliveryRequestId: requestId }, 'error');
+      
+      return;
+    }
 
     try {
       const res = await fetchImpl(`${baseUrl}/api/v1/ledger-events`, {
@@ -136,6 +171,7 @@ export async function dispatchLeasingOutbox(
           'X-Requested-With': 'fetch',
           'Idempotency-Key': evt.idempotencyKey,
           'X-Request-Id': requestId,
+          ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
           'X-Entity-Id': String(evt.entityId || 'default'),
           'X-Ledger-Id': String(evt.ledgerId || 1),
           'X-Entry-Module-Auth': signModuleDispatchHeader({
@@ -198,7 +234,10 @@ export async function dispatchLeasingOutbox(
         httpStatus: Number(res.status || 200),
         requestId,
       });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.eventType, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
+      
     } catch (err) {
+      setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
@@ -246,9 +285,14 @@ export async function dispatchLeasingOutbox(
         error: String(err?.message || err),
         requestId,
       });
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.eventType, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', deliveryRequestId: requestId }, 'error');
+      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.eventType, attempt: nextAttempts, outcome: nextStatus, code: rejectionCode || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, deliveryRequestId: requestId }, isDeadLetter ? 'error' : 'warn');
+      
     }
+    });
   }
 
+  recordCurrentTraceEvent('outbox.dispatch.completed', { sourceSystem: 'erp.leasing', tableName: 'outbox_events', processed: results.length, posted: results.filter((r) => r.status === 'posted').length, failed: results.filter((r) => r.status === 'failed').length, deadLettered: results.filter((r) => r.status === 'dead_letter').length });
   return {
     workerId,
     processed: results.length,
@@ -257,6 +301,13 @@ export async function dispatchLeasingOutbox(
     deadLettered: results.filter((r) => r.status === 'dead_letter').length,
     results,
   };
+}
+
+export async function dispatchLeasingOutbox(db, options = {}) {
+  const parent = getCurrentTraceContext() || (options.traceContext ? { context: options.traceContext } : null);
+  return runWithTraceContext(options.requestTracing || null, parent, () =>
+    dispatchLeasingOutboxInContext(db, options)
+  );
 }
 
 /**
@@ -325,6 +376,7 @@ export function replayRejectedOutboxEvent(
     `).run(nextReplayCount, nowIso, String(actorId || 'system'), id);
   });
 
+  recordCurrentTraceEvent('outbox.event.replayed', { outboxEventId: id, actorId: String(actorId || 'system'), replayCount: nextReplayCount, outcome: 'replayed' });
   return {
     outboxEventId: id,
     idempotencyKey: row.idempotencyKey,
@@ -454,6 +506,7 @@ export function createCorrectedOutboxEvent(
     return createdId;
   });
 
+  recordCurrentTraceEvent('outbox.event.corrected', { originalEventId: id, correctedEventId: newEventId, actorId: String(actorId || 'system'), outcome: 'corrected' });
   return {
     originalEventId: id,
     originalStatus: 'corrected',

@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { utcNowIso, withTransaction } from '../../src/models/ledger/db.js';
 import { signModuleDispatchHeader } from '../shared-config/index.js';
-import { getCurrentTraceContext, recordCurrentTraceEvent } from '../../src/middleware/request-tracing.js';
+import { getCurrentTraceContext, recordCurrentTraceEvent, runWithCurrentTraceSpan, runWithTraceContext } from '../../src/middleware/request-tracing.js';
 
 const PERMANENT_REJECTION_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
@@ -44,7 +44,7 @@ function getTableColumns(db, tableName) {
  * - Immediate `dead_letter` on permanent 4xx rejections or malformed JSON payloads
  * - `X-Module-Guid` and HMAC `X-Entry-Module-Auth` producer authentication
  */
-export async function dispatchSharedOutbox(
+async function dispatchSharedOutboxInContext(
   db,
   {
     tableName,
@@ -98,7 +98,9 @@ export async function dispatchSharedOutbox(
 
   for (const evt of rows) {
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, requestId });
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async (setSpanOutcome) => {
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId });
+
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
     const ledgerId = hasLedgerId ? Number(evt.ledger_id || 1) : 1;
@@ -109,6 +111,7 @@ export async function dispatchSharedOutbox(
     try {
       payload = JSON.parse(evt.payload_json || '{}');
     } catch (parseErr) {
+      setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
       withTransaction(db, () => {
         const setParts = ["status = 'dead_letter'"];
         const params = [];
@@ -120,8 +123,11 @@ export async function dispatchSharedOutbox(
         db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
         if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
       });
-      results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: `Malformed payload_json: ${parseErr.message}` });
-      continue;
+      results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: 'Malformed outbox payload.' });
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', deliveryRequestId: requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', deliveryRequestId: requestId }, 'error');
+      
+      return;
     }
 
     try {
@@ -189,8 +195,10 @@ export async function dispatchSharedOutbox(
         journalEntryId: Number(body.journalEntryId || 0),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', requestId });
+      recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
+      
     } catch (err) {
+      setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
       const nextAttempts = Number(evt.attempts || 0) + 1;
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
@@ -229,8 +237,11 @@ export async function dispatchSharedOutbox(
         error: String(err?.message || err),
         requestId,
       });
-      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: nextStatus, code: err?.code || null, requestId }, 'error');
+      recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: nextStatus, code: err?.code || null, deliveryRequestId: requestId }, 'error');
+      recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.event_type, attempt: nextAttempts, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, deliveryRequestId: requestId }, isDeadLetter ? 'error' : 'warn');
+      
     }
+    });
   }
 
   const posted = results.filter((r) => r.status === 'posted').length;
@@ -243,4 +254,17 @@ export async function dispatchSharedOutbox(
     deadLettered: results.filter((r) => r.status === 'dead_letter').length,
     results,
   };
+}
+
+
+/**
+ * Run every dispatch inside an explicit trace context. When called from an
+ * HTTP request, the active trace is linked automatically. Scheduled workers
+ * pass their application's requestTracing instance to persist detached runs.
+ */
+export async function dispatchSharedOutbox(db, options = {}) {
+  const parent = getCurrentTraceContext() || (options.traceContext ? { context: options.traceContext } : null);
+  return runWithTraceContext(options.requestTracing || null, parent, () =>
+    dispatchSharedOutboxInContext(db, options)
+  );
 }

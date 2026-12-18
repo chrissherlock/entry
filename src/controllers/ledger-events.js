@@ -7,6 +7,16 @@ import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../mode
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
 import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { createLedger } from '../models/ledger/ledger.js';
+import { recordCurrentTraceEvent, runWithCurrentTraceSpan, setCurrentTraceContext } from '../middleware/request-tracing.js';
+
+export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
+  // A request-scoped ledger is safe only when it was resolved from the exact
+  // same database handle used by this controller. Never pair a tenant's
+  // ledger object with another tenant's database connection.
+  return requestContext?.ledger && requestContext.db === db
+    ? requestContext.ledger
+    : createLedgerFactory(db);
+}
 
 export function createLedgerEventsRouter({
   resolveDb,
@@ -30,7 +40,7 @@ export function createLedgerEventsRouter({
     // request-scoped controller already has the resolved context on req.ctx.
     // Using req.ctx.ledger prevents a context mismatch between the event DB
     // and account lookups performed by the posting service.
-    const requestLedger = req.ctx?.ledger && req.ctx.db === db ? req.ctx.ledger : createLedger(db);
+    const requestLedger = resolveRequestLedger(db, req.ctx);
     const svc = createLedgerEventsService(db, requestLedger);
     const opts = {
       ledgerId: getLedgerId(req),
@@ -53,7 +63,7 @@ export function createLedgerEventsRouter({
     // request-scoped controller already has the resolved context on req.ctx.
     // Using req.ctx.ledger prevents a context mismatch between the event DB
     // and account lookups performed by the posting service.
-    const requestLedger = req.ctx?.ledger && req.ctx.db === db ? req.ctx.ledger : createLedger(db);
+    const requestLedger = resolveRequestLedger(db, req.ctx);
     const svc = createLedgerEventsService(db, requestLedger);
     const body = req.body ?? {};
     const eventVersion = body.eventVersion !== undefined ? Number(body.eventVersion) : 1;
@@ -76,9 +86,15 @@ export function createLedgerEventsRouter({
     const sourceModuleGuid =
       req.headers['x-module-guid'] || body.sourceModuleGuid || null;
     const sourceSystem = body.sourceSystem || 'external';
-    const tracing = req.app?.locals?.requestTracing;
-    tracing?.setContext({ ledgerId: Number(targetLedgerId), module: 'entry.books' });
-    tracing?.record('ledger_event.validation.completed', {
+    recordCurrentTraceEvent('ledger_event.execution_context.resolved', {
+      requestDatabaseMatched: Boolean(req.ctx?.db && req.ctx.db === db),
+      requestLedgerBoundToDatabase: Boolean(req.ctx?.ledger && req.ctx.db === db),
+      ledgerResolution: req.ctx?.ledger && req.ctx.db === db ? 'request_context' : 'database_local_fallback',
+      ledgerId: Number(targetLedgerId),
+      tenantSlug: req.system?.slug || null,
+    });
+    setCurrentTraceContext({ ledgerId: Number(targetLedgerId), module: 'entry.books' });
+    recordCurrentTraceEvent('ledger_event.validation.completed', {
       eventType: body.eventType || '',
       sourceSystem,
       ledgerId: Number(targetLedgerId),
@@ -93,14 +109,12 @@ export function createLedgerEventsRouter({
       }
     );
 
-    const finishTrace = tracing?.startSpan('ledger_event.post', {
+    const result = runWithCurrentTraceSpan('ledger_event.post', {
       eventType: body.eventType || '',
       sourceSystem,
       ledgerId: Number(targetLedgerId),
-    });
-    let result;
-    try {
-      result = svc.processLedgerEvent({
+    }, () => {
+      const posted = svc.processLedgerEvent({
         idempotencyKey,
         eventType: body.eventType,
         sourceSystem,
@@ -116,21 +130,14 @@ export function createLedgerEventsRouter({
         requestId: req.requestId || '',
         actor: req.user,
       });
-      finishTrace?.('ok', {
-        eventId: result.eventId,
-        journalEntryId: result.journalEntryId,
-        idempotentReplay: Boolean(result.idempotentReplay),
+      recordCurrentTraceEvent('ledger_event.posted', {
+        eventId: posted.eventId,
+        eventType: posted.eventType,
+        journalEntryId: posted.journalEntryId,
+        idempotentReplay: Boolean(posted.idempotentReplay),
       });
-      tracing?.record('ledger_event.posted', {
-        eventId: result.eventId,
-        eventType: result.eventType,
-        journalEntryId: result.journalEntryId,
-        idempotentReplay: Boolean(result.idempotentReplay),
-      });
-    } catch (error) {
-      finishTrace?.('error', { code: error?.code || 'LEDGER_EVENT_FAILED' });
-      throw error;
-    }
+      return posted;
+    });
 
     if (!result.idempotentReplay) {
       audit?.record?.({

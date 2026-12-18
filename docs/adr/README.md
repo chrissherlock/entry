@@ -14,14 +14,15 @@ Code shows *what* the system does today, but it rarely explains *why* a particul
 
 Every ADR in this directory follows a lightweight, consistent structure:
 
-1. **Metadata Header:** Status (`Proposed`, `Accepted & Implemented`, `Superseded by ADR-XXXX`), Date, related ADRs, and tracked GitHub issues.
+1. **Metadata Header:** Status (`Proposed`, `Accepted & Implemented`, `Accepted & Implementing`, `Superseded by ADR-XXXX`), Date, related ADRs, and tracked GitHub issues.
 2. **Context:** The problem, constraints, forces, and risks that prompted the decision.
 3. **Decision:** The concrete architectural rule, boundary, schema, or pattern chosen.
 4. **Consequences:** The positive outcomes, trade-offs, operational requirements, and follow-on work resulting from the decision.
 
 ### Lifecycle Rules
-- **Numbered sequentially:** `0001-<slug>.md`, `0002-<slug>.md`, etc.
+- **Numbered sequentially:** `0001-<slug>.md`, `0002-<slug>.md`, etc. ADR-0013 is reserved for the line-level Receivables tax decision currently proposed in [PR #175](https://github.com/chrissherlock/entry/pull/175); ADR-0014 records the independently implemented tracing decision.
 - **Immutable history:** Once accepted, an ADR is never silently rewritten to contradict its original decision. If the architecture evolves, write a new ADR that explicitly marks the older one as `Superseded by ADR-XXXX`.
+- **Status is meaningful:** Proposed ADRs document decisions awaiting acceptance; accepted ADRs are binding architectural records. Mark implementation status accurately.
 
 ---
 
@@ -41,7 +42,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md) | Transactional Outbox & Financial Event Delivery Lifecycle | Accepted & Implemented |
 | [ADR-0011](0011-canonical-lease-module-consolidation.md) | Canonical Lease Module Consolidation | Accepted & Implemented |
 | [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) | Per-Module RBAC & Cross-Module Segregation of Duties (SoD) Conflict Matrix | Accepted & Implementing |
-| [ADR-0013](0013-line-level-tax-classification-for-receivables.md) | Line-Level Tax Classification for Receivables Posting | Proposed |
+| **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0014-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 
 ---
 

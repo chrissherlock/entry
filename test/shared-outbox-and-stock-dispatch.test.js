@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openStockDatabase } from '../apps/stock/db.js';
 import { createConsumablesService } from '../apps/stock/consumables.js';
 import { dispatchSharedOutbox } from '../packages/shared-outbox/index.js';
+import { createRequestTracing } from '../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
 
@@ -32,6 +33,7 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
     `).run();
 
     const capturedHeaders = [];
+    const tracing = createRequestTracing();
     const fakeFetch = async (_url, opts) => {
       capturedHeaders.push(opts.headers);
       return {
@@ -48,12 +50,27 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
       erpBooksBaseUrl: 'http://127.0.0.1:3000',
       moduleGuid: '11111111-1111-4111-8111-111111111111',
       fetchImpl: fakeFetch,
+      requestTracing: tracing,
+      traceContext: { tenantSlug: 'tenant-test', databaseId: 'tenant:tenant-test', ledgerId: '1', actorId: 'worker-1', duty: 'service', module: 'entry.stock' },
     });
     assert.equal(res.processed, 2);
     assert.equal(res.posted, 1);
     assert.equal(res.deadLettered, 1);
     assert.equal(capturedHeaders[0]['X-Module-Guid'], '11111111-1111-4111-8111-111111111111');
     assert.ok(capturedHeaders[0]['X-Entry-Module-Auth'].startsWith('v1.'));
+    assert.match(capturedHeaders[0]['X-Trace-Id'], /^[a-f0-9]{32}$/);
+    const traceId = tracing.search()[0]?.traceId;
+    const trace = tracing.getTrace(traceId);
+    assert.equal(trace.context.tenantSlug, 'tenant-test');
+    assert.equal(trace.context.databaseId, 'tenant:tenant-test');
+    assert.equal(trace.context.module, 'entry.stock');
+    assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
+    const delivery = trace.events.find((event) => event.event === 'outbox.event.dispatch.completed' && event.outcome === 'posted');
+    assert.ok(delivery);
+    assert.equal(delivery.requestId, null, 'outbound delivery ID must not replace the trace envelope request ID');
+    assert.equal(typeof delivery.deliveryRequestId, 'string');
+    assert.ok(trace.events.some((event) => event.event === 'span.completed' && event.operation === 'outbox.delivery' && event.outcome === 'error'));
+    assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
   } finally {
     stockDb.close();
   }
@@ -83,6 +100,33 @@ test('#113: Entry.Lease outbox transitions exhausted retries to dead_letter', as
     const row = db.prepare("SELECT status, next_retry_at FROM outbox_events WHERE idempotency_key = 'lsg_exhaust_1'").get();
     assert.equal(row.status, 'dead_letter');
     assert.equal(row.next_retry_at, null);
+  } finally {
+    db.close();
+  }
+});
+
+test('leasing outbox traces detached dispatch and dead-letters malformed stored payloads', async () => {
+  const db = openLeasingDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO outbox_events (
+        idempotency_key, event_type, entity_id, ledger_id, effective_date, payload_json, status
+      ) VALUES ('lease_bad_json', 'lease.commenced', 'default', 1, '2026-12-18', '{broken', 'pending')
+    `).run();
+    const tracing = createRequestTracing();
+    const result = await dispatchLeasingOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      requestTracing: tracing,
+      traceContext: { tenantSlug: 'lease-tenant', databaseId: 'tenant:lease-tenant', ledgerId: '1', module: 'erp.leasing' },
+      fetchImpl: async () => { throw new Error('Malformed payload must never be sent.'); },
+    });
+    assert.equal(result.deadLettered, 1);
+    const row = db.prepare("SELECT status, rejection_code FROM outbox_events WHERE idempotency_key = 'lease_bad_json'").get();
+    assert.equal(row.status, 'dead_letter');
+    assert.equal(row.rejection_code, 'MALFORMED_OUTBOX_PAYLOAD');
+    const trace = tracing.getTrace(tracing.search()[0].traceId);
+    assert.equal(trace.context.tenantSlug, 'lease-tenant');
+    assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
   } finally {
     db.close();
   }

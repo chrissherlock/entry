@@ -9,8 +9,8 @@ db.exec('PRAGMA journal_mode = WAL;');
 const insertTrace = db.prepare(`
   INSERT INTO traces (
     trace_id, request_id, started_at, completed_at, tenant_slug,
-    database_id, ledger_id, module, event_count
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+    database_id, ledger_id, module, event_count, actor_id, duty, upstream_trace_id
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
   ON CONFLICT(trace_id) DO UPDATE SET
     request_id = COALESCE(excluded.request_id, traces.request_id),
     completed_at = COALESCE(excluded.completed_at, traces.completed_at),
@@ -18,6 +18,9 @@ const insertTrace = db.prepare(`
     database_id = COALESCE(excluded.database_id, traces.database_id),
     ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
     module = COALESCE(excluded.module, traces.module),
+    actor_id = COALESCE(excluded.actor_id, traces.actor_id),
+    duty = COALESCE(excluded.duty, traces.duty),
+    upstream_trace_id = COALESCE(excluded.upstream_trace_id, traces.upstream_trace_id),
     event_count = traces.event_count + 1
 `);
 const insertEvent = db.prepare(`
@@ -67,6 +70,9 @@ parentPort.on('message', (message) => {
             context.databaseId == null ? null : String(context.databaseId),
             context.ledgerId == null ? null : String(context.ledgerId),
             context.module == null ? null : String(context.module),
+            context.actorId == null ? null : String(context.actorId),
+            context.duty == null ? null : String(context.duty),
+            event.upstreamTraceId == null ? null : String(event.upstreamTraceId),
           );
           insertEvent.run(
             traceId,
