@@ -1131,18 +1131,27 @@ export function createReceivablesService(db) {
             WHERE id = ?
           `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.provisionId));
         } else if (payload?.invoiceId && payload.invoiceType === 'CREDIT_MEMO') {
-          db.prepare(`
+          // The outbox row may have been selected by more than one dispatcher
+          // before either request received the Books acknowledgement. Books
+          // deduplicates the journal, but this callback must also be idempotent:
+          // only the dispatcher that transitions the memo to POSTED may reduce
+          // the original invoice balance.
+          const postedMemo = db.prepare(`
             UPDATE ar_invoices SET posting_status = 'POSTED', status = 'PAID',
               balance_cents = 0, gl_event_id = ?, journal_entry_id = ?
-            WHERE id = ?
-          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), Number(payload.invoiceId));
-          db.prepare(`
-            UPDATE ar_invoices
-            SET balance_cents = MAX(0, balance_cents - ?),
-                status = CASE WHEN balance_cents - ? <= 0 THEN 'PAID' ELSE 'PARTIAL' END
-            WHERE id = ? AND ledger_id = ?
-          `).run(Number(payload.amountCents || 0), Number(payload.amountCents || 0),
-            Number(payload.originalInvoiceId), Number(_evt.ledger_id || 1));
+            WHERE id = ? AND ledger_id = ? AND invoice_type = 'CREDIT_MEMO'
+              AND posting_status <> 'POSTED'
+          `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0),
+            Number(payload.invoiceId), Number(_evt.ledger_id || 1));
+          if (Number(postedMemo.changes) === 1) {
+            db.prepare(`
+              UPDATE ar_invoices
+              SET balance_cents = MAX(0, balance_cents - ?),
+                  status = CASE WHEN balance_cents - ? <= 0 THEN 'PAID' ELSE 'PARTIAL' END
+              WHERE id = ? AND ledger_id = ?
+            `).run(Number(payload.amountCents || 0), Number(payload.amountCents || 0),
+              Number(payload.originalInvoiceId), Number(_evt.ledger_id || 1));
+          }
         } else if (payload?.invoiceId) {
           db.prepare(`
             UPDATE ar_invoices SET posting_status = 'POSTED', status = 'OPEN',
