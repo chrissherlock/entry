@@ -339,6 +339,25 @@ export function createTraceStore({
     };
   }
 
+  function findRelatedTraces(upstreamTraceId, { tenantSlug = '', limit = 20 } = {}) {
+    const params = [String(upstreamTraceId || '')];
+    const tenantClause = tenantSlug ? 'AND t.tenant_slug = ?' : '';
+    if (tenantSlug) params.push(String(tenantSlug));
+    params.push(Math.min(100, Math.max(1, Number(limit) || 20)));
+    return db.prepare(`
+      SELECT DISTINCT t.trace_id AS traceId, t.request_id AS requestId,
+             t.started_at AS startedAt, t.completed_at AS completedAt,
+             t.tenant_slug AS tenantSlug, t.ledger_id AS ledgerId,
+             t.module, t.event_count AS eventCount
+      FROM trace_events e
+      JOIN traces t ON t.trace_id = e.trace_id
+      WHERE json_extract(e.event_json, '$.upstreamTraceId') = ?
+      ${tenantClause}
+      ORDER BY t.started_at DESC, t.trace_id DESC
+      LIMIT ?
+    `).all(...params).map((row) => ({ ...row, eventCount: Number(row.eventCount) }));
+  }
+
   function flush() {
     if (!asynchronousWriter || (!queue.length && !inFlight)) return Promise.resolve();
     worker.ref();
@@ -380,7 +399,7 @@ export function createTraceStore({
   }
 
   return {
-    recordEvent, search, getTrace, prune, flush, close,
+    recordEvent, search, getTrace, findRelatedTraces, prune, flush, close,
     get stats() {
       return {
         queuedEvents: queue.length + inFlightCount,
