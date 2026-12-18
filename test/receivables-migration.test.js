@@ -155,19 +155,25 @@ test('legacy AR migration scopes target emptiness to the destination ledger', ()
   }
 });
 
-test('legacy migration refuses cached paid balances without posted settlement movements', () => {
+test('legacy migration derives AR balances from posted movements rather than cached paid amounts', () => {
   const sourceDb = makeRepresentativeLegacyBooksDb();
   sourceDb.prepare('DELETE FROM invoice_payment_allocations WHERE payment_id = 24').run();
   sourceDb.prepare('DELETE FROM invoice_payments WHERE id = 24').run();
   const targetDb = openReceivablesDatabase(':memory:');
   try {
-    assert.throws(
-      () => migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 }),
-      /AR movement parity failed: source 14000 cents vs reconstructed target 19000 cents/
-    );
-    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_customers').get().n, 0,
-      'the transaction must roll back when movement-level parity fails');
-    assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 0);
+    const migrated = migrateLegacyReceivables({ sourceDb, targetDb, ledgerId: 1 });
+    assert.equal(migrated.sourceArBalanceCents, 19500);
+    assert.equal(migrated.targetArBalanceCents, 19500);
+    const paidInvoice = targetDb.prepare("SELECT status, balance_cents FROM ar_invoices WHERE legacy_source_id = 12 AND invoice_type = 'INVOICE'").get();
+    assert.equal(paidInvoice.status, 'OPEN');
+    assert.equal(paidInvoice.balance_cents, 5000);
+    assert.ok(migrated.warnings.some((warning) =>
+      warning.includes('cached paid amount 5000 cents differs from posted receipt allocations 0 cents')
+    ));
+    const movement = createReceivablesService(targetDb).getControlBalances({
+      asOfDate: '2026-12-31', ledgerId: 1, controlAccountCode: '1200',
+    });
+    assert.equal(movement.balanceCents, 19500);
   } finally {
     sourceDb.close();
     targetDb.close();
@@ -187,8 +193,8 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     assert.equal(preview.migratedInvoices, 6);
     assert.equal(preview.migratedReceipts, 4);
     assert.equal(preview.migratedCreditMemos, 2);
-    assert.equal(preview.sourceArBalanceCents, 14000);
-    assert.equal(preview.targetArBalanceCents, 14000);
+    assert.equal(preview.sourceArBalanceCents, 14500);
+    assert.equal(preview.targetArBalanceCents, 14500);
     assert.equal(preview.unpostedHistoricalInvoices, 2);
     assert.equal(preview.unpostedHistoricalReceipts, 2);
     assert.ok(preview.warnings.some((warning) => warning.includes('Receipt 23: skipped allocation to unmigrated invoice 999')));
@@ -219,7 +225,7 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     assert.equal(byLegacyId.get(14).status, 'DRAFT');
     assert.equal(byLegacyId.get(14).posting_status, 'FAILED');
     assert.equal(byLegacyId.get(15).status, 'REJECTED');
-    assert.equal(byLegacyId.get(16).balance_cents, 7000);
+    assert.equal(byLegacyId.get(16).balance_cents, 7500);
     assert.equal(byLegacyId.get(16).legacy_ar_account_id, 1200);
 
     const receipts = targetDb.prepare('SELECT * FROM ar_receipts ORDER BY legacy_source_id').all();
@@ -242,7 +248,7 @@ test('representative legacy AR rehearsal preserves lifecycle states, references,
     const controlBalances = receivables.getControlBalances({
       asOfDate: '2026-12-31', ledgerId: 1, controlAccountCode: '1200',
     });
-    assert.equal(controlBalances.balanceCents, 14000,
+    assert.equal(controlBalances.balanceCents, 14500,
       'Dated invoice, receipt and credit-memo movements must reproduce the migrated AR balance');
     assert.equal(targetDb.prepare('SELECT COUNT(*) AS n FROM ar_migration_log').get().n, 1);
 
