@@ -272,6 +272,9 @@ export function createReceivablesService(db) {
     if (customer.status === 'INACTIVE' || customer.status === 'BLOCKED') {
       throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
     }
+    if (customer.creditHoldFlag || customer.status === 'ON_HOLD') {
+      throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
+    }
     const number = String(invoiceNumber || '').trim().toUpperCase().slice(0, 60);
     if (!number) throw new ReceivablesError('invoiceNumber is required.', 400, 'INVOICE_NUMBER_REQUIRED');
     const issue = issueDate ? dateOnly(issueDate, 'issueDate') : utcNowIso().slice(0, 10);
@@ -390,6 +393,9 @@ export function createReceivablesService(db) {
           throw new ReceivablesError('creditMemoNumber and reason are required.', 400, 'CREDIT_MEMO_REQUIRED_FIELDS');
         }
         const date = memoDate ? dateOnly(memoDate, 'memoDate') : utcNowIso().slice(0, 10);
+        if (date < original.issueDate) {
+          throw new ReceivablesError('Credit memo date cannot be earlier than the original invoice date.', 400, 'INVALID_MEMO_DATE');
+        }
         const tax = nonNegativeCents(taxCents, 'taxCents');
         const reservedCents = getPendingInvoiceReservations(ledgerId, original.id);
         const availableToCredit = Number(original.balanceCents) - reservedCents;
@@ -604,6 +610,9 @@ export function createReceivablesService(db) {
       if (receipt.postingStatus !== 'POSTED') {
         throw new ReceivablesError('Receipt must be accepted by Entry.Books before it can be applied.', 409, 'RECEIPT_NOT_POSTED');
       }
+      if (effectiveDate < receipt.receiptDate) {
+        throw new ReceivablesError('Application date cannot be earlier than the receipt date.', 400, 'INVALID_APPLICATION_DATE');
+      }
       if (!['UNAPPLIED', 'PARTIAL'].includes(receipt.status)) {
         throw new ReceivablesError('Receipt has no unapplied balance.', 409, 'RECEIPT_NOT_APPLICABLE');
       }
@@ -651,6 +660,9 @@ export function createReceivablesService(db) {
         `).get(Number(ledgerId || 1), invoiceId);
         if (!invoice || invoice.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(invoice.status)) {
           throw new ReceivablesError(`Invoice #${invoiceId} is not open for cash application.`, 409, 'INVOICE_NOT_APPLICABLE');
+        }
+        if (effectiveDate < invoice.issueDate) {
+          throw new ReceivablesError('Application date cannot be earlier than the invoice date.', 400, 'INVALID_APPLICATION_DATE');
         }
         if (receipt.customerId && Number(invoice.customerId) !== Number(receipt.customerId)) {
           throw new ReceivablesError('Receipt and invoice must belong to the same customer.', 400, 'CUSTOMER_MISMATCH');
@@ -725,14 +737,21 @@ export function createReceivablesService(db) {
       if (!receipt || (receipt.customerId && Number(receipt.customerId) !== Number(customerId))) throw new ReceivablesError('Dispute receipt must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
     }
     const due = slaDueDate ? dateOnly(slaDueDate, 'slaDueDate') : addDays(utcNowIso().slice(0, 10), 5);
-    const info = db.prepare(`
-      INSERT INTO ar_disputes (
-        ledger_id, customer_id, invoice_id, receipt_id, dispute_type, reason_code,
-        amount_cents, assigned_dept, assigned_to, sla_due_date
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(Number(ledgerId || 1), Number(customerId), invoiceId ? Number(invoiceId) : null,
-      receiptId ? Number(receiptId) : null, type, reason, amount,
-      String(assignedDept || '').slice(0, 80), String(assignedTo || '').slice(0, 120), due);
+    const info = withTransaction(db, () => {
+      const inserted = db.prepare(`
+        INSERT INTO ar_disputes (
+          ledger_id, customer_id, invoice_id, receipt_id, dispute_type, reason_code,
+          amount_cents, assigned_dept, assigned_to, sla_due_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(Number(ledgerId || 1), Number(customerId), invoiceId ? Number(invoiceId) : null,
+        receiptId ? Number(receiptId) : null, type, reason, amount,
+        String(assignedDept || '').slice(0, 80), String(assignedTo || '').slice(0, 120), due);
+      if (invoiceId) {
+        db.prepare('UPDATE ar_invoices SET is_disputed = 1 WHERE ledger_id = ? AND id = ?')
+          .run(Number(ledgerId || 1), Number(invoiceId));
+      }
+      return inserted;
+    });
     return getDispute(ledgerId, Number(info.lastInsertRowid));
   }
 
@@ -798,10 +817,23 @@ export function createReceivablesService(db) {
       `).get(Number(ledgerId || 1), Number(writeOffId), Number(dispute.invoiceId));
       if (!writeOff) throw new ReceivablesError('A posted write-off against the disputed invoice is required.', 409, 'WRITE_OFF_NOT_POSTED');
     }
-    db.prepare(`
-      UPDATE ar_disputes SET status = 'RESOLVED', resolution_type = ?, resolved_at = ?
-      WHERE ledger_id = ? AND id = ?
-    `).run(resolution, utcNowIso(), Number(ledgerId || 1), Number(disputeId));
+    withTransaction(db, () => {
+      const updated = db.prepare(`
+        UPDATE ar_disputes SET status = 'RESOLVED', resolution_type = ?, resolved_at = ?
+        WHERE ledger_id = ? AND id = ? AND status IN ('OPEN', 'IN_REVIEW')
+      `).run(resolution, utcNowIso(), Number(ledgerId || 1), Number(disputeId));
+      if (Number(updated.changes) !== 1) {
+        throw new ReceivablesError('Dispute is already closed.', 409, 'DISPUTE_ALREADY_CLOSED');
+      }
+      if (dispute.invoiceId) {
+        const remaining = db.prepare(`
+          SELECT COUNT(*) AS count FROM ar_disputes
+          WHERE ledger_id = ? AND invoice_id = ? AND status IN ('OPEN', 'IN_REVIEW')
+        `).get(Number(ledgerId || 1), Number(dispute.invoiceId));
+        db.prepare('UPDATE ar_invoices SET is_disputed = ? WHERE ledger_id = ? AND id = ?')
+          .run(Number(remaining.count) > 0 ? 1 : 0, Number(ledgerId || 1), Number(dispute.invoiceId));
+      }
+    });
     return getDispute(ledgerId, disputeId);
   }
 
