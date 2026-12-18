@@ -67,8 +67,18 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       assert.equal(taxPresetResponse.status, 200, JSON.stringify(taxPreset));
       assert.ok(taxPreset.taxConfig.codes.some((code) => code.code === 'GST_FREE'));
 
+      const taxableSubtotalCents = Math.floor(tenant.amountCents * 0.4);
+      const invoiceTaxCents = Math.round(taxableSubtotalCents / 10);
+      const gstFreeSubtotalCents = tenant.amountCents - taxableSubtotalCents - invoiceTaxCents;
       const invoiceNumber = 'AR-RECON-' + tenant.suffix + '-001';
-      const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, { customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10', lines: [{ description: 'Tenant ' + tenant.suffix + ' receivables', quantityMilli: 1000, unitPriceCents: tenant.amountCents, taxCode: 'GST_FREE' }] });
+      const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, {
+        customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10',
+        taxCents: invoiceTaxCents,
+        lines: [
+          { description: 'Taxable goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: taxableSubtotalCents, taxCode: 'GST' },
+          { description: 'GST-free goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: gstFreeSubtotalCents, taxCode: 'GST_FREE' },
+        ],
+      });
       const invoice = await ir.json();
       assert.equal(ir.status, 202, JSON.stringify(invoice));
       // Dispatch the real transactional Receivables outbox into Books. Simulate
@@ -82,8 +92,10 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(accountsResponse.status, 200, JSON.stringify(accounts));
         const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
         const controlAccount = accounts.accounts.find((account) => account.code === tenant.controlCode);
+        const gstCollectedAccount = accounts.accounts.find((account) => account.code === '2200');
         assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
         assert.ok(controlAccount, 'Books chart must expose the configured AR control account');
+        assert.ok(gstCollectedAccount, 'Books chart must include GST Collected (2200)');
 
         const adminCookie = await login(base, tenant.owner, 'admin');
         const ruleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
@@ -92,11 +104,24 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           eventType: 'AR_INVOICE_POSTED',
           debitAccountId: controlAccount.id,
           creditAccountId: revenueAccount.id,
+          taxAccountId: gstCollectedAccount.id,
           taxTreatment: 'TAX_EXCLUSIVE',
           taxRateBps: 1000,
         });
         const rule = await ruleResponse.json();
         assert.equal(ruleResponse.status, 201, JSON.stringify(rule));
+        const creditRuleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
+          ledgerId: 1,
+          moduleKey: 'entry.books.ar',
+          eventType: 'AR_CREDIT_MEMO_POSTED',
+          debitAccountId: revenueAccount.id,
+          creditAccountId: controlAccount.id,
+          taxAccountId: gstCollectedAccount.id,
+          taxTreatment: 'TAX_EXCLUSIVE',
+          taxRateBps: 1000,
+        });
+        const creditRule = await creditRuleResponse.json();
+        assert.equal(creditRuleResponse.status, 201, JSON.stringify(creditRule));
 
         let firstDelivery = true;
         let acceptedJournalEntryId = null;
@@ -162,9 +187,63 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           .find((row) => row.invoiceNumber === invoiceNumber);
         assert.equal(postedInvoice.postingStatus, 'POSTED');
 
+        const originalLines = db.prepare(
+          'SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
+        ).all(invoice.invoice.id);
+        const creditTaxableCents = Math.floor(taxableSubtotalCents / 2);
+        const creditGstFreeCents = Math.floor(gstFreeSubtotalCents / 2);
+        const creditTaxCents = Math.round(creditTaxableCents / 10);
+        const creditSubtotalCents = creditTaxableCents + creditGstFreeCents;
+        const creditGrossCents = creditSubtotalCents + creditTaxCents;
+        const memo = receivables.createCreditMemo({
+          invoiceId: invoice.invoice.id,
+          creditMemoNumber: 'AR-RECON-' + tenant.suffix + '-CM-001',
+          memoDate: '2026-12-11',
+          reason: 'Partial return of taxable and GST-free goods',
+          subtotalCents: creditSubtotalCents,
+          taxCents: creditTaxCents,
+          lines: [
+            { originalLineId: Number(originalLines[0].id), amountCents: creditTaxableCents },
+            { originalLineId: Number(originalLines[1].id), amountCents: creditGstFreeCents },
+          ],
+          actor: 'ar.preparer',
+        });
+        receivables.approveCreditMemo(1, memo.creditMemo.id, 'ar.approver');
+        const creditDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base,
+          moduleGuid: tenant.moduleGuid,
+          ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, {
+            ...options,
+            headers: { ...options.headers, Cookie: cookie },
+          }),
+        });
+        assert.equal(creditDispatch.processed, 1);
+        assert.equal(creditDispatch.posted, 1);
+        const postedMemo = receivables.listInvoices(1, { customerId: customer.customer.id })
+          .find((row) => row.invoiceNumber === memo.creditMemo.invoiceNumber);
+        assert.equal(postedMemo.postingStatus, 'POSTED');
+
         const journalsResponse = await fetch(base + '/api/v1/journal-entries', { headers: { Cookie: cookie } });
         const journals = await journalsResponse.json();
         assert.equal(journalsResponse.status, 200, JSON.stringify(journals));
+        const invoiceJournal = journals.journalEntries.find((entry) => entry.id === acceptedJournalEntryId);
+        assert.ok(invoiceJournal, 'Books must retain the invoice journal after outbox acknowledgement retry');
+        assert.equal(invoiceJournal.lines.find((line) => line.accountId === controlAccount.id)?.debitCents, tenant.amountCents);
+        assert.equal(invoiceJournal.lines.find((line) => line.accountId === revenueAccount.id)?.creditCents, taxableSubtotalCents + gstFreeSubtotalCents);
+        assert.equal(invoiceJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.creditCents, invoiceTaxCents);
+
+        const creditJournal = journals.journalEntries.find((entry) => entry.id === postedMemo.journalEntryId);
+        assert.ok(creditJournal, 'Books must consume the Receivables credit-memo outbox event');
+        const creditDebitTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
+        const creditCreditTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
+        assert.equal(creditDebitTotal, creditGrossCents);
+        assert.equal(creditCreditTotal, creditGrossCents);
+        assert.equal(creditJournal.lines.find((line) => line.accountId === revenueAccount.id)?.debitCents, creditSubtotalCents);
+        assert.equal(creditJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.debitCents, creditTaxCents);
+        assert.equal(creditJournal.lines.find((line) => line.accountId === controlAccount.id)?.creditCents, creditGrossCents);
+        tenant.expectedNetBalanceCents = tenant.amountCents - creditGrossCents;
         assert.equal(
           journals.journalEntries.filter((entry) => entry.id === acceptedJournalEntryId).length,
           1,
@@ -184,8 +263,8 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       assert.equal(ar.ownerModuleKey, 'entry.books.ar');
       assert.equal(ar.subledgerModuleKey, 'entry.books.ar');
       assert.equal(ar.subledgerModuleGuid, tenant.moduleGuid);
-      assert.equal(ar.subledgerBalanceCents, tenant.amountCents);
-      assert.equal(ar.glBalanceCents, tenant.amountCents);
+      assert.equal(ar.subledgerBalanceCents, tenant.expectedNetBalanceCents);
+      assert.equal(ar.glBalanceCents, tenant.expectedNetBalanceCents);
       assert.equal(ar.varianceCents, 0);
       assert.equal(ar.status, 'IN_BALANCE');
     }
