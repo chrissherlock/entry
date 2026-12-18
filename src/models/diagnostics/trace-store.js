@@ -67,6 +67,15 @@ export function createTraceStore({
             CREATE INDEX idx_trace_events_trace_sequence ON trace_events(trace_id, sequence, id);
           `);
         },
+      }, {
+        version: 2,
+        name: 'persist_actor_and_duty_trace_context',
+        up: (connection) => {
+          connection.exec(`
+            ALTER TABLE traces ADD COLUMN actor_id TEXT;
+            ALTER TABLE traces ADD COLUMN duty TEXT;
+          `);
+        },
       }],
     });
   } catch (error) {
@@ -79,8 +88,8 @@ export function createTraceStore({
   const insertTrace = db.prepare(`
     INSERT INTO traces (
       trace_id, request_id, started_at, completed_at, tenant_slug,
-      database_id, ledger_id, module, event_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+      database_id, ledger_id, module, event_count, actor_id, duty
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     ON CONFLICT(trace_id) DO UPDATE SET
       request_id = COALESCE(excluded.request_id, traces.request_id),
       completed_at = COALESCE(excluded.completed_at, traces.completed_at),
@@ -88,6 +97,8 @@ export function createTraceStore({
       database_id = COALESCE(excluded.database_id, traces.database_id),
       ledger_id = COALESCE(excluded.ledger_id, traces.ledger_id),
       module = COALESCE(excluded.module, traces.module),
+      actor_id = COALESCE(excluded.actor_id, traces.actor_id),
+      duty = COALESCE(excluded.duty, traces.duty),
       event_count = traces.event_count + 1
   `);
   const insertEvent = db.prepare(`
@@ -242,6 +253,8 @@ export function createTraceStore({
         context.databaseId == null ? null : String(context.databaseId),
         context.ledgerId == null ? null : String(context.ledgerId),
         context.module == null ? null : String(context.module),
+        context.actorId == null ? null : String(context.actorId),
+        context.duty == null ? null : String(context.duty),
       );
       insertEvent.run(
         traceId,
@@ -314,7 +327,8 @@ export function createTraceStore({
     const row = db.prepare(`
       SELECT trace_id AS traceId, request_id AS requestId, started_at AS startedAt,
              completed_at AS completedAt, tenant_slug AS tenantSlug,
-             database_id AS databaseId, ledger_id AS ledgerId, module
+             database_id AS databaseId, ledger_id AS ledgerId, module,
+             actor_id AS actorId, duty
       FROM traces WHERE trace_id = ?
     `).get(String(traceId || ''));
     if (!row) return null;
@@ -334,6 +348,8 @@ export function createTraceStore({
         databaseId: row.databaseId,
         ledgerId: row.ledgerId,
         module: row.module,
+        actorId: row.actorId,
+        duty: row.duty,
       },
       events,
     };
