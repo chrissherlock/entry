@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
-import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent } from '../src/middleware/request-tracing.js';
+import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../src/middleware/request-tracing.js';
 
 function runRequest(tracing, { requestId = 'req_test', traceId = 'a'.repeat(32) } = {}, callback = () => {}) {
   const req = { requestId, headers: { 'x-trace-id': traceId }, method: 'GET', path: '/api/v1/example' };
@@ -191,3 +191,18 @@ test('worker-backed traces remain immediately searchable before durable writes f
   await store.flush();
   assert.equal(store.getTrace(traceId).events.length, liveTrace.events.length);
 });
+
+test('detached background work creates a persisted trace when no HTTP context exists', async () => {
+  const tracing = createRequestTracing();
+  let observedTraceId = null;
+  await runWithTraceContext(tracing, null, async () => {
+    observedTraceId = tracing.currentContext().traceId;
+    assert.match(observedTraceId, /^[a-f0-9]{32}$/);
+    tracing.record('background.job.completed', { outcome: 'ok', processedCount: 2 });
+  });
+  const trace = tracing.getTrace(observedTraceId);
+  assert.ok(trace);
+  assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
+  assert.ok(trace.events.some((event) => event.event === 'background.job.completed' && event.processedCount === 2));
+});
+
