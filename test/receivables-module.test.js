@@ -89,6 +89,80 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
   }
 });
 
+test('Receivables mixed-tax invoices and credit memos preserve persisted line tax classifications', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  try {
+    const customer = service.createCustomer({ customerCode: 'MIXED-TAX', legalName: 'Mixed Tax Customer' });
+    const created = service.createInvoice({
+      customerId: customer.id,
+      invoiceNumber: 'MIXED-TAX-INV-1',
+      issueDate: '2026-12-10',
+      lines: [
+        { description: 'Taxable goods', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST' },
+        { description: 'GST-free goods', quantityMilli: 1000, unitPriceCents: 5000, taxCode: 'GST_FREE' },
+      ],
+      taxCents: 1000,
+    });
+    const invoiceEvent = JSON.parse(db.prepare(
+      "SELECT payload_json FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED' AND aggregate_id = ?"
+    ).get(created.invoice.id).payload_json);
+    assert.equal(invoiceEvent.subtotalCents, 15000);
+    assert.equal(invoiceEvent.taxCents, 1000);
+    assert.equal(invoiceEvent.amountCents, 16000);
+    assert.equal(invoiceEvent.taxTreatment, 'TAX_EXCLUSIVE');
+    assert.deepEqual(invoiceEvent.lines, [
+      { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+      { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+    ]);
+
+    db.prepare("UPDATE ar_invoices SET status = 'OPEN', posting_status = 'POSTED' WHERE id = ?")
+      .run(created.invoice.id);
+    const originalLines = db.prepare(
+      'SELECT id, tax_code AS taxCode FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
+    ).all(created.invoice.id);
+    const creditMemo = service.createCreditMemo({
+      invoiceId: created.invoice.id,
+      creditMemoNumber: 'MIXED-TAX-CM-1',
+      memoDate: '2026-12-12',
+      reason: 'Partial return of both items',
+      subtotalCents: 7500,
+      taxCents: 500,
+      lines: [
+        { originalLineId: originalLines[0].id, amountCents: 5000 },
+        { originalLineId: originalLines[1].id, amountCents: 2500 },
+      ],
+      actor: 'billing.preparer',
+    });
+    service.approveCreditMemo(1, creditMemo.creditMemo.id, 'finance.approver');
+    const creditEvent = JSON.parse(db.prepare(
+      "SELECT payload_json FROM ar_events_outbox WHERE event_type = 'AR_CREDIT_MEMO_POSTED' AND aggregate_id = ?"
+    ).get(creditMemo.creditMemo.id).payload_json);
+    assert.equal(creditEvent.subtotalCents, 7500);
+    assert.equal(creditEvent.taxCents, 500);
+    assert.equal(creditEvent.amountCents, 8000);
+    assert.equal(creditEvent.taxTreatment, 'TAX_EXCLUSIVE');
+    assert.deepEqual(creditEvent.lines, [
+      { lineNumber: 1, amountCents: 5000, taxCode: 'GST' },
+      { lineNumber: 2, amountCents: 2500, taxCode: 'GST_FREE' },
+    ]);
+    assert.throws(
+      () => service.createCreditMemo({
+        invoiceId: created.invoice.id,
+        creditMemoNumber: 'MIXED-TAX-CM-2',
+        reason: 'Attempt to over-credit taxable line',
+        subtotalCents: 6000,
+        taxCents: 600,
+        lines: [{ originalLineId: originalLines[0].id, amountCents: 6000 }],
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_LINE_EXCEEDS_REMAINING'
+    );
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables control balances reconstruct genuine historical as-of amounts', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
