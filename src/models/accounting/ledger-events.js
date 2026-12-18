@@ -903,9 +903,9 @@ export function createLedgerEventsService(db, ledger) {
           const realizedGainCents = Number(payload?.realizedGainCents || 0);
           if (cleanType === 'AR_INVOICE_POSTED' || cleanType === 'AR_CREDIT_MEMO_POSTED') {
             // Receivables has already calculated and persisted the exact tax
-            // cents. Use the posting rule for account mapping and the source
-            // transaction for the exact split; do not collapse gross AR into
-            // revenue/returns or recalculate tax from a percentage.
+            // cents. Use the posting rule for account mapping, but independently
+            // validate the source line classifications and recompute the expected
+            // tax from Books-owned tax-code rates before accepting the source split.
             const subtotalCents = Number(payload.subtotalCents ?? amountCents);
             const taxCents = Number(payload.taxCents ?? 0);
             if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
