@@ -319,6 +319,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         debitAccountId: arCashAcc.id,
         creditAccountId: arRevenueAcc.id,
         taxAccountId: gstCollectedAcc.id,
+        taxTreatment: 'TAX_EXCLUSIVE',
+        taxRateBps: 1000,
       },
     });
     assert.equal(badArRuleRes.status, 201);
@@ -338,7 +340,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       ledgerId: arControlCandidate.ledgerId,
       effectiveDate: '2026-12-08',
       externalRef: 'AR-1001',
-      payload: { amountCents: 11000, subtotalCents: 10000, taxCents: 1000 },
+      payload: {
+        amountCents: 11000, subtotalCents: 10000, taxCents: 1000,
+        taxTreatment: 'TAX_EXCLUSIVE',
+      },
     };
     const rejectedArPost = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: arEventHeaders,
@@ -493,9 +498,11 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         debitAccountId: arRevenueAcc.id,
         creditAccountId: arControlAcc.id,
         taxAccountId: gstCollectedAcc.id,
-        amountCents: 2101,
+        amountCents: 2090,
         subtotalCents: 1900,
-        taxCents: 201,
+        taxCents: 190,
+        taxTreatment: 'TAX_EXCLUSIVE',
+        taxRateBps: 1000,
       },
       {
         eventType: 'AR_CASH_RECEIVED',
@@ -533,6 +540,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           debitAccountId: item.debitAccountId,
           creditAccountId: item.creditAccountId,
           ...(item.taxAccountId ? { taxAccountId: item.taxAccountId } : {}),
+          ...(item.taxTreatment ? { taxTreatment: item.taxTreatment } : {}),
+          ...(item.taxRateBps ? { taxRateBps: item.taxRateBps } : {}),
         },
       });
       assert.equal(rule.status, 201, `Could not configure ${item.eventType}: ${JSON.stringify(rule.data)}`);
@@ -555,6 +564,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           amountCents: item.amountCents,
           ...(item.subtotalCents !== undefined ? { subtotalCents: item.subtotalCents } : {}),
           ...(item.taxCents !== undefined ? { taxCents: item.taxCents } : {}),
+          ...(item.taxTreatment ? { taxTreatment: item.taxTreatment } : {}),
         },
       };
       const posted = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', { headers, body });
