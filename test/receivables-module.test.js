@@ -267,6 +267,73 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
   }
 });
 
+test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled invoice', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let fetchCalls = 0;
+  let releaseDelayedFetch;
+  let signalDelayedFetch;
+  const delayedFetchStarted = new Promise((resolve) => { signalDelayedFetch = resolve; });
+  const delayedFetch = async () => {
+    fetchCalls += 1;
+    if (fetchCalls === 2) {
+      signalDelayedFetch();
+      await new Promise((resolve) => { releaseDelayedFetch = resolve; });
+    }
+    return {
+      ok: true, status: 200,
+      json: async () => ({ eventId: 400 + fetchCalls, journalEntryId: 900 + fetchCalls }),
+    };
+  };
+  try {
+    const customer = service.createCustomer({ customerCode: 'DUP-ACK', legalName: 'Duplicate Ack Customer' });
+    const created = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'DUP-ACK-INV',
+      issueDate: '2026-12-01',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000 }],
+    });
+
+    // Both dispatchers select the same pending invoice event. The second
+    // Books response is deliberately held until the invoice is fully settled.
+    const firstDispatch = service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local', fetchImpl: delayedFetch,
+    });
+    const delayedDispatch = service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local', fetchImpl: delayedFetch,
+    });
+    await delayedFetchStarted;
+    await firstDispatch;
+
+    const receipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-02',
+      method: 'EFT', totalCents: 10000,
+    });
+    await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 501, journalEntryId: 1001 }) }),
+    });
+    service.applyReceipt({
+      receiptId: receipt.receipt.id, applicationDate: '2026-12-02',
+      allocations: [{ invoiceId: created.invoice.id, appliedCents: 10000 }],
+    });
+    await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 502, journalEntryId: 1002 }) }),
+    });
+    let settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
+    assert.equal(settled.status, 'PAID');
+    assert.equal(settled.balanceCents, 0);
+
+    releaseDelayedFetch();
+    await delayedDispatch;
+    settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
+    assert.equal(settled.status, 'PAID');
+    assert.equal(settled.balanceCents, 0);
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables reserves invoice balance across pending credit memos, write-offs and cash applications', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
