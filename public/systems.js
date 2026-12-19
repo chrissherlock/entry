@@ -242,6 +242,72 @@ async function loadCatalogReadTokens() {
   }
 }
 
+let catalogAuditCursor = null;
+
+function catalogAuditQuery(includeCursor = true) {
+  const params = new URLSearchParams();
+  const actor = document.getElementById('catalog-audit-actor')?.value.trim();
+  const action = document.getElementById('catalog-audit-action')?.value.trim();
+  const outcome = document.getElementById('catalog-audit-outcome')?.value;
+  if (actor) params.set('actor', actor);
+  if (action) params.set('action', action);
+  if (outcome) params.set('outcome', outcome);
+  params.set('limit', '100');
+  if (includeCursor && catalogAuditCursor) params.set('cursor', catalogAuditCursor);
+  return params;
+}
+
+async function loadCatalogAuditEvents(older = false) {
+  const tbody = document.getElementById('catalog-audit-tbody');
+  const status = document.getElementById('catalog-audit-status');
+  if (!tbody) return;
+  if (!older) {
+    catalogAuditCursor = null;
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">Loading audit events…</td></tr>';
+  }
+  try {
+    const params = catalogAuditQuery(older);
+    const data = await api(`/api/v1/catalog/audit-events?${params.toString()}`);
+    const events = data.events || [];
+    const rows = events.map((event) => `<tr>
+      <td>${escapeHtml(formatDateTimeInZone(event.occurredAt, catalogSettings))}</td>
+      <td><strong>${escapeHtml(event.actor)}</strong><div class="muted">${escapeHtml(event.authMethod)}</div></td>
+      <td><code>${escapeHtml(event.action)}</code></td>
+      <td>${escapeHtml([event.targetType, event.targetId].filter(Boolean).join(': ') || '—')}</td>
+      <td><span class="badge ${event.outcome === 'success' ? 'badge-income' : 'badge-liability'}">${escapeHtml(event.outcome)}</span>${event.reasonCode ? `<div class="muted">${escapeHtml(event.reasonCode)}</div>` : ''}</td>
+      <td><code>${escapeHtml(event.requestId || '—')}</code></td>
+    </tr>`).join('');
+    if (older) tbody.insertAdjacentHTML('beforeend', rows);
+    else tbody.innerHTML = rows || '<tr><td colspan="6" class="empty-state">No audit events match these filters.</td></tr>';
+    catalogAuditCursor = data.nextCursor;
+    const more = document.getElementById('catalog-audit-more');
+    if (more) more.disabled = !catalogAuditCursor;
+    if (status) status.textContent = `${older ? 'Loaded older events. ' : ''}${events.length} events returned · newest first`;
+  } catch (err) {
+    if (status) status.textContent = 'Audit events could not be loaded.';
+    if (!older) tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+document.getElementById('catalog-audit-search')?.addEventListener('click', () => loadCatalogAuditEvents());
+document.getElementById('catalog-audit-more')?.addEventListener('click', () => loadCatalogAuditEvents(true));
+document.getElementById('catalog-audit-verify')?.addEventListener('click', async () => {
+  const status = document.getElementById('catalog-audit-status');
+  try {
+    const result = await api('/api/v1/catalog/audit-events/integrity');
+    if (status) status.textContent = result.valid
+      ? `Integrity verified · ${result.eventCount} events · head ${result.headHash}`
+      : `INTEGRITY FAILURE at event ${result.eventId}: ${result.reason}`;
+  } catch (err) {
+    if (status) status.textContent = `Integrity check failed: ${err.message}`;
+  }
+});
+document.getElementById('catalog-audit-export')?.addEventListener('click', () => {
+  const params = catalogAuditQuery(false);
+  params.delete('limit');
+  window.location.assign(`/api/v1/catalog/audit-events/export?${params.toString()}`);
+});
+
 document.getElementById('catalog-inventory-refresh')?.addEventListener('click', loadCatalogDatabaseInventory);
 document.getElementById('catalog-inventory-search')?.addEventListener('input', () => {
   clearTimeout(inventorySearchTimer);
@@ -252,6 +318,9 @@ document.getElementById('catalog-inventory-archived')?.addEventListener('change'
 document.querySelector('[data-cat-tab="inventory"]')?.addEventListener('click', () => {
   loadCatalogDatabaseInventory();
   loadCatalogReadTokens();
+});
+document.querySelector('[data-cat-tab="audit"]')?.addEventListener('click', () => {
+  loadCatalogAuditEvents();
 });
 
 document.getElementById('catalog-read-token-form')?.addEventListener('submit', async (event) => {
