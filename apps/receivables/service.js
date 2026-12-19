@@ -76,7 +76,7 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
   return Number(rounded);
 }
 
-export function createReceivablesService(db) {
+export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD' } = {}) {
   function getCustomer(ledgerId, customerId) {
     return db.prepare(`
       SELECT id, ledger_id AS ledgerId, customer_code AS customerCode,
@@ -385,6 +385,23 @@ export function createReceivablesService(db) {
     if (!Number.isSafeInteger(total) || total <= 0) throw new ReceivablesError('Invoice total must be greater than zero and within the supported range.', 400, 'INVALID_INVOICE_TOTAL');
     const cleanCurrency = String(currency || 'AUD').trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(cleanCurrency)) throw new ReceivablesError('currency must be a three-letter ISO code.', 400, 'INVALID_CURRENCY');
+    let functionalCurrency;
+    try {
+      functionalCurrency = String(getLedgerCurrency(Number(ledgerId || 1)) || '').trim().toUpperCase();
+    } catch (err) {
+      throw new ReceivablesError('The ledger functional currency could not be resolved.', 503, 'LEDGER_CURRENCY_UNAVAILABLE');
+    }
+    if (!/^[A-Z]{3}$/.test(functionalCurrency)) {
+      throw new ReceivablesError('The ledger functional currency could not be resolved.', 503, 'LEDGER_CURRENCY_UNAVAILABLE');
+    }
+    if (cleanCurrency !== functionalCurrency) {
+      throw new ReceivablesError(
+        `Receivables currently supports invoices only in the ledger functional currency (${functionalCurrency}); foreign-currency invoices are not yet supported.`,
+        409,
+        'FOREIGN_CURRENCY_NOT_SUPPORTED',
+        { requestedCurrency: cleanCurrency, functionalCurrency }
+      );
+    }
     const cleanEntity = String(entityId || 'default').trim().slice(0, 80);
     const idemKey = `ar-invoice:${Number(ledgerId || 1)}:${number}:posted:v1`;
 

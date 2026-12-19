@@ -21,6 +21,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     },
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
+    resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
   });
 
   // The Books reconciliation bridge supplies the authoritative account code.
@@ -140,6 +141,22 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     const outbox = await outboxResponse.json();
     assert.equal(outbox.events.length, 1);
     assert.equal(outbox.events[0].eventType, 'AR_INVOICE_POSTED');
+    
+    const foreignCurrencyInvoice = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        customerId: customer.id,
+        invoiceNumber: 'API-INV-USD-BLOCKED',
+        issueDate: '2026-12-01',
+        currency: 'USD',
+        lines: [{ description: 'Foreign currency work', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(foreignCurrencyInvoice.status, 409);
+    assert.equal((await foreignCurrencyInvoice.json()).code, 'FOREIGN_CURRENCY_NOT_SUPPORTED');
+    const outboxAfterRejectedForeignInvoice = await (await fetch(`${base}/api/v1/outbox`)).json();
+    assert.equal(outboxAfterRejectedForeignInvoice.events.length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     receivables.closeAll();

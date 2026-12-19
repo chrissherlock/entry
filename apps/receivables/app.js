@@ -21,6 +21,7 @@ export function createReceivablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId = null,
+  resolveEntryLedger = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -38,7 +39,16 @@ export function createReceivablesApp({
         ? ':memory:'
         : path.join(path.resolve(dataDir || 'data'), 'apps', 'receivables', `${slug}.db`);
       const receivablesDb = openReceivablesDatabase(dbPath);
-      entry = { receivablesDb, service: createReceivablesService(receivablesDb) };
+      entry = {
+        receivablesDb,
+        service: createReceivablesService(receivablesDb, {
+          getLedgerCurrency(ledgerId) {
+            const ledgerModel = typeof resolveEntryLedger === 'function' ? resolveEntryLedger() : null;
+            const resolved = ledgerModel?.resolveLedger?.(Number(ledgerId));
+            return resolved?.currency || null;
+          },
+        }),
+      };
       dbCache.set(slug, entry);
     }
     return entry;
