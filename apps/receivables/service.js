@@ -282,7 +282,14 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         SELECT c.id FROM ar_customers c JOIN customer_group g ON c.parent_customer_id = g.id
         WHERE c.ledger_id = ?
       )
-      SELECT COALESCE(SUM(i.balance_cents), 0) AS exposureCents,
+      SELECT COALESCE(SUM(i.balance_cents + COALESCE((
+               SELECT SUM(a.total_cents) FROM ar_invoices a
+               WHERE a.ledger_id = i.ledger_id AND a.related_invoice_id = i.id
+                 AND a.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+                 AND a.posting_status = 'PENDING'
+                 AND a.approval_status IN ('APPROVED', 'NOT_REQUIRED')
+                 AND a.status = 'PENDING_POSTING'
+             ), 0)), 0) AS exposureCents,
              COUNT(*) AS openInvoiceCount
       FROM ar_invoices i JOIN customer_group g ON g.id = i.customer_id
       WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE' AND i.status IN ('OPEN', 'PARTIAL', 'PENDING_POSTING')
@@ -856,6 +863,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
           AND i.posting_status = 'POSTED' AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
         UNION ALL
+        SELECT adj.related_invoice_id AS invoiceId, adj.total_cents AS amountCents, adj.issue_date AS effectiveDate
+        FROM ar_invoices adj
+        WHERE adj.ledger_id = ? AND adj.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+          AND adj.related_invoice_id IS NOT NULL AND adj.posting_status = 'POSTED'
+          AND adj.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
+        UNION ALL
         SELECT cm.related_invoice_id AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
         FROM ar_invoices cm
         WHERE cm.ledger_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
@@ -901,7 +914,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         AND i.posting_status = 'POSTED' AND i.issue_date <= ?
       ORDER BY c.legal_name COLLATE NOCASE, i.due_date, i.id
     `).all(
-      Number(ledgerId || 1), Number(ledgerId || 1),
+      Number(ledgerId || 1), Number(ledgerId || 1), Number(ledgerId || 1),
       Number(ledgerId || 1), Number(ledgerId || 1),
       asOf, Number(ledgerId || 1), asOf
     );
@@ -1580,9 +1593,15 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       WITH movements AS (
         SELECT i.id AS invoiceId, i.total_cents AS amountCents, i.issue_date AS effectiveDate
         FROM ar_invoices i
-        WHERE i.ledger_id = ? AND i.invoice_type IN ('INVOICE', 'DEBIT_MEMO', 'LATE_FEE')
+        WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
           AND i.posting_status = 'POSTED' AND i.status NOT IN ('VOID', 'REJECTED', 'DRAFT')
           AND i.issue_date <= ?
+        UNION ALL
+        SELECT adj.related_invoice_id AS invoiceId, adj.total_cents AS amountCents, adj.issue_date AS effectiveDate
+        FROM ar_invoices adj
+        WHERE adj.ledger_id = ? AND adj.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+          AND adj.related_invoice_id IS NOT NULL AND adj.posting_status = 'POSTED'
+          AND adj.status NOT IN ('VOID', 'REJECTED', 'DRAFT') AND adj.issue_date <= ?
         UNION ALL
         SELECT COALESCE(cm.related_invoice_id, -cm.id) AS invoiceId, -cm.total_cents AS amountCents, cm.issue_date AS effectiveDate
         FROM ar_invoices cm
@@ -1622,6 +1641,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
              SUM(CASE WHEN balanceCents > 0 THEN 1 ELSE 0 END) AS invoiceCount
       FROM invoice_balances
     `).get(
+      Number(ledgerId || 1), asOf,
       Number(ledgerId || 1), asOf,
       Number(ledgerId || 1), asOf,
       Number(ledgerId || 1),
@@ -1692,6 +1712,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           db.prepare(`
             UPDATE ar_invoices SET posting_status = 'FAILED', status = 'REJECTED'
             WHERE id = ? AND ledger_id = ? AND invoice_type = 'CREDIT_MEMO'
+              AND posting_status = 'PENDING'
+          `).run(sourceId, ledger);
+        } else if (eventType === 'AR_DEBIT_MEMO_POSTED' || eventType === 'AR_LATE_FEE_POSTED') {
+          db.prepare(`
+            UPDATE ar_invoices SET posting_status = 'FAILED', status = 'REJECTED', balance_cents = 0
+            WHERE id = ? AND ledger_id = ? AND invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
               AND posting_status = 'PENDING'
           `).run(sourceId, ledger);
         } else if (eventType === 'AR_INVOICE_POSTED') {
@@ -1770,6 +1796,28 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             UPDATE ar_bad_debt_provisions SET gl_event_id = ?, journal_entry_id = ?, posted_at = ?
             WHERE id = ?
           `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0), utcNowIso(), Number(payload.provisionId));
+        } else if (payload?.invoiceId && ['DEBIT_MEMO', 'LATE_FEE'].includes(payload.invoiceType)) {
+          const adjustment = db.prepare(`
+            SELECT related_invoice_id AS sourceInvoiceId, total_cents AS amountCents
+            FROM ar_invoices WHERE id = ? AND ledger_id = ?
+              AND invoice_type = ? AND posting_status = 'PENDING'
+          `).get(Number(payload.invoiceId), Number(_evt.ledger_id || 1), String(payload.invoiceType));
+          if (adjustment && Number(adjustment.sourceInvoiceId) === Number(payload.relatedInvoiceId)) {
+            const postedAdjustment = db.prepare(`
+              UPDATE ar_invoices SET posting_status = 'POSTED', status = 'PAID', balance_cents = 0,
+                gl_event_id = ?, journal_entry_id = ?
+              WHERE id = ? AND ledger_id = ? AND invoice_type = ? AND posting_status = 'PENDING'
+            `).run(Number(body.eventId || 0), Number(body.journalEntryId || 0),
+              Number(payload.invoiceId), Number(_evt.ledger_id || 1), String(payload.invoiceType));
+            if (Number(postedAdjustment.changes) === 1) {
+              db.prepare(`
+                UPDATE ar_invoices SET balance_cents = balance_cents + ?,
+                  status = CASE WHEN balance_cents + ? >= total_cents THEN 'OPEN' ELSE 'PARTIAL' END
+                WHERE id = ? AND ledger_id = ? AND invoice_type = 'INVOICE'
+              `).run(Number(adjustment.amountCents), Number(adjustment.amountCents),
+                Number(adjustment.sourceInvoiceId), Number(_evt.ledger_id || 1));
+            }
+          }
         } else if (payload?.invoiceId && payload.invoiceType === 'CREDIT_MEMO') {
           // The outbox row may have been selected by more than one dispatcher
           // before either request received the Books acknowledgement. Books
