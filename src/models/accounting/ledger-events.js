@@ -1146,16 +1146,32 @@ export function createLedgerEventsService(db, ledger) {
         requestId: requestId || existing.requestId,
         createdAt: existing.createdAt,
         lineTaxAllocations: (() => { try { return JSON.parse(existing.resultJson || '{}').lineTaxAllocations || []; } catch { return []; } })(),
+        settlementId: (() => { try { return JSON.parse(existing.resultJson || '{}').settlementId || null; } catch { return null; } })(),
       };
     }
 
     try {
       return withTransaction(db, () => {
         let lines;
+        let settlementData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
-        if (matchedRule) {
+        if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AR_SETTLEMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          settlementData = buildTreasuryArReceiptSettlement({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            payload,
+          });
+          lines = settlementData.lines;
+        } else if (matchedRule) {
           const amountCents = parsePositiveCents(
             payload.amountCents !== undefined ? payload.amountCents : payload.amount,
             'Event amount'
@@ -1534,9 +1550,10 @@ export function createLedgerEventsService(db, ledger) {
           resolvedLedger.id,
           actor,
           {
-            channel: verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI',
+            channel: settlementData ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
             moduleKey: cleanSource,
             moduleGuid: sourceModuleGuid || null,
+            settlementContract: settlementData?.settlementContract || null,
             requestId: String(requestId || ''),
           }
         );
@@ -1584,6 +1601,20 @@ export function createLedgerEventsService(db, ledger) {
         });
         
         const now = utcNowIso();
+        let settlementId = null;
+        if (settlementData) {
+          const settlementInfo = db.prepare(
+            'INSERT INTO treasury_ar_receipt_settlements (entity_id, ledger_id, source_ar_receipt_event_id, treasury_module_guid, treasury_transaction_id, treasury_account_id, statement_import_id, statement_file_sha256, statement_line_id, bank_gl_account_id, amount_cents, currency, idempotency_key, journal_entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), settlementData.sourceArReceiptEventId,
+            String(sourceModuleGuid), settlementData.treasuryTransactionId,
+            settlementData.treasuryAccountId, settlementData.statementImportId,
+            settlementData.statementFileSha256, settlementData.statementLineId,
+            settlementData.bankGlAccountId, settlementData.amountCents,
+            settlementData.currency, cleanKey, Number(journalEntry.id), now
+          );
+          settlementId = Number(settlementInfo.lastInsertRowid);
+        }
         const info = db
           .prepare(`
             INSERT INTO ledger_events_inbox (
@@ -1602,7 +1633,7 @@ export function createLedgerEventsService(db, ledger) {
             hash,
             Number(journalEntry.id),
             now,
-            JSON.stringify({ lineTaxAllocations })
+            JSON.stringify({ lineTaxAllocations, ...(settlementId ? { settlementId } : {}) })
           );
 
         return {
@@ -1615,6 +1646,7 @@ export function createLedgerEventsService(db, ledger) {
           requestId: String(requestId || ''),
           createdAt: now,
           lineTaxAllocations,
+          ...(settlementId ? { settlementId } : {}),
         };
       });
     } catch (err) {
