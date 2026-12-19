@@ -48,6 +48,7 @@ The following reflects the current package scripts, CI workflow and documentatio
 | Accounting correctness | `npm run test:accounting`. | Accounting invariants and correctness regression suite. |
 | Compatibility drift | `npm run check:compatibility`. | Detect compatibility-matrix drift. |
 | Per-file isolation diagnostics | `scripts/ci-diagnose-test-files.sh`. | Runs top-level `test/*.test.js` files in separate Node processes (up to four in parallel), with a 90-second per-file timeout, to expose file-level failures and hangs. |
+| Documentation lifecycle governance | `test/docs-lifecycle-governance.test.js`. | Checks planning-document status metadata, ownership/update fields, supersession links and relative Markdown document links; reports violations across all checked files in one failure. |
 | Full CI test job | `.github/workflows/ci.yml`. | Runs focused outbox and Receivables suites, per-file diagnostics, then the full `npm test` suite. |
 | Browser acceptance | Playwright 1.57.0; `npm run test:e2e`. | Browser-level workflow and UI regressions. |
 | Browser failure evidence | Playwright trace, screenshot and video retained on failure; CI uploads `test-results/`, `playwright-report/` and `.artifacts/playwright/`. | Inspect action sequence, DOM state, network activity, screenshots and video. |
