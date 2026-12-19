@@ -72,7 +72,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const gstFreeSubtotalCents = tenant.amountCents - taxableSubtotalCents - invoiceTaxCents;
       const invoiceNumber = 'AR-RECON-' + tenant.suffix + '-001';
       const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, {
-        customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-10',
+        customerId: customer.customer.id, invoiceNumber, issueDate: '2026-12-19',
         taxCents: invoiceTaxCents,
         lines: [
           { description: 'Taxable goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: taxableSubtotalCents, taxCode: 'GST' },
@@ -81,6 +81,18 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       });
       const invoice = await ir.json();
       assert.equal(ir.status, 202, JSON.stringify(invoice));
+      const gstCode = taxPreset.taxConfig.codes.find((code) => code.code === 'GST');
+      assert.ok(gstCode?.id, 'Books must expose the GST tax-code identity');
+      const taxChangeResponse = await fetch(base + '/api/v1/tax/codes/' + gstCode.id, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch' },
+        body: JSON.stringify({ ratePercent: 9, effectiveFrom: '2026-12-20' }),
+      });
+      const taxChange = await taxChangeResponse.json();
+      assert.equal(taxChangeResponse.status, 200, JSON.stringify(taxChange));
+      // The invoice was prepared before the new 9% version takes effect. Its
+      // outbox event must retain the original 10% Books version even when
+      // dispatch and later credit memos occur after the effective date.
       // Dispatch the real transactional Receivables outbox into Books. Simulate
       // the classic lost-ack window: Books commits the journal, but the first
       // response is lost before the satellite can mark its outbox row posted.
@@ -198,7 +210,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const memo = receivables.createCreditMemo({
           invoiceId: invoice.invoice.id,
           creditMemoNumber: 'AR-RECON-' + tenant.suffix + '-CM-001',
-          memoDate: '2026-12-11',
+          memoDate: '2026-12-21',
           reason: 'Partial return of taxable and GST-free goods',
           subtotalCents: creditSubtotalCents,
           taxCents: creditTaxCents,
@@ -233,7 +245,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const secondMemo = receivables.createCreditMemo({
           invoiceId: invoice.invoice.id,
           creditMemoNumber: 'AR-RECON-' + tenant.suffix + '-CM-002',
-          memoDate: '2026-12-12',
+          memoDate: '2026-12-22',
           reason: 'Complete the remaining source-line credit',
           lines: [
             { originalLineId: Number(originalLines[0].id), amountCents: remainingTaxableCents },
@@ -260,7 +272,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const pennyInvoice = receivables.createInvoice({
           customerId: customer.customer.id,
           invoiceNumber: 'AR-PENNY-' + tenant.suffix,
-          issueDate: '2026-12-13',
+          issueDate: '2026-12-19',
           taxCents: 1,
           lines: [{ description: 'Five-cent taxable item', quantityMilli: 1000, unitPriceCents: 5, taxCode: 'GST' }],
         });
@@ -274,7 +286,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(pennySourceLine.taxAmountCents, 1);
         const firstPennyCredit = receivables.createCreditMemo({
           invoiceId: pennyInvoice.invoice.id, creditMemoNumber: 'AR-PENNY-' + tenant.suffix + '-CM-1',
-          memoDate: '2026-12-14', reason: 'First partial penny credit',
+          memoDate: '2026-12-23', reason: 'First partial penny credit',
           lines: [{ originalLineId: Number(pennySourceLine.id), amountCents: 2 }], actor: 'ar.preparer',
         });
         assert.equal(firstPennyCredit.creditMemo.taxCents, 0);
@@ -287,7 +299,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(firstPennyDispatch.posted, 1);
         const secondPennyCredit = receivables.createCreditMemo({
           invoiceId: pennyInvoice.invoice.id, creditMemoNumber: 'AR-PENNY-' + tenant.suffix + '-CM-2',
-          memoDate: '2026-12-15', reason: 'Final partial penny credit',
+          memoDate: '2026-12-24', reason: 'Final partial penny credit',
           lines: [{ originalLineId: Number(pennySourceLine.id), amountCents: 3 }], actor: 'ar.preparer',
         });
         assert.equal(secondPennyCredit.creditMemo.taxCents, 1);
