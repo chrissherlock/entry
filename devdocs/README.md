@@ -22,6 +22,10 @@ To prevent stale or similarly named plans from competing as sources of truth, En
 ---
 
 
+## Developer Quality & Diagnostics
+
+The [Developer Quality & Diagnostics Handbook](developer-quality-and-diagnostics.md) is the cross-cutting engineering playbook for test selection, CI failure investigation, request-trace use, regression analysis and quality-tooling gaps. It complements this planning hierarchy; it does not replace module specifications, ADRs or operational troubleshooting guidance.
+
 ## 3. Documentation as a Development Requirement
 
 Documentation is part of the implementation deliverable, not optional post-implementation polish. For every substantive issue and pull request:
