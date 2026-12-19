@@ -497,6 +497,7 @@ async function openAdjustmentComposer(invoiceId = '') {
       '<p class="credit-unavailable">' + escapeHtml(adjustmentSource.unavailableReason) + '</p>');
     $('debitMemoForm').classList.toggle('hidden', !adjustmentSource.eligible);
     if (adjustmentSource.eligible) {
+      $('debitMemoForm').reset();
       $('debitMemoForm').elements.memoDate.value = new Date().toISOString().slice(0, 10);
       $('adjustmentLines').innerHTML = '';
       addAdjustmentLine();
