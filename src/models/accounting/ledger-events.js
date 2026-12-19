@@ -372,8 +372,8 @@ export function createLedgerEventsService(db, ledger) {
       throw new LedgerError('Referenced AR receipt event does not exist in this entity and ledger or is not a posted AR_CASH_RECEIVED event.', 409, 'AR_RECEIPT_SOURCE_EVENT_INVALID', { sourceArReceiptEventId: sourceEventId, nonRetryable: true });
     }
 
-    const sourceJournal = db.prepare('SELECT source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid FROM journal_entries WHERE id = ? AND ledger_id = ?').get(Number(sourceEvent.journalEntryId), Number(resolvedLedger.id));
-    if (!sourceJournal || sourceJournal.sourceModuleKey !== 'entry.books.ar') {
+    const sourceJournal = db.prepare('SELECT source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ? AND ledger_id = ?').get(Number(sourceEvent.journalEntryId), Number(resolvedLedger.id));
+    if (!sourceJournal || sourceJournal.sourceModuleKey !== 'entry.books.ar' || sourceJournal.voidedByEntryId) {
       throw new LedgerError('Source AR receipt journal is missing its Receivables producer provenance.', 409, 'AR_RECEIPT_SOURCE_JOURNAL_INVALID', { sourceArReceiptEventId: sourceEventId, nonRetryable: true });
     }
 
