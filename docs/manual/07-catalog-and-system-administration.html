@@ -191,6 +191,13 @@
 
 <h2 id="7-4-catalog-administrators">7.4 Catalog Administrators Tab</h2>
 
+<h3 id="catalog-database-inventory">Catalog Database Inventory &amp; API Access</h3>
+<p>The <strong>Database Inventory &amp; API Access</strong> tab lists the registered databases for every ERP system: Entry.Books, ERP Governance, and each operational module database. It shows provisioned state and size without exposing physical storage paths or filenames. Search by system name/slug and filter by environment or archive status.</p>
+<p>Catalog Administrators can create read-only API credentials from this tab. Each credential has exactly one scope, <code>catalog.systems.read</code>, and a bounded expiry (1–365 days). The raw bearer secret is shown once at creation; copy it immediately. Credentials can be revoked at any time, and their last-use time is recorded.</p>
+<p>External inventory clients query <code>GET /api/v1/catalog/database-inventory</code> using <code>Authorization: Bearer catinv_&lt;id&gt;_&lt;secret&gt;</code>. A Catalog Administrator session can also call the endpoint. ERP user sessions, Admin Duty and ordinary tenant integration tokens are not catalog credentials and cannot enumerate other systems. The token is read-only and cannot create, archive, back up, restore or delete databases.</p>
+
+
+
 <p>Manage the accounts allowed to sign in to the Catalog Admin console (<code>/systems</code>):</p>
 <ul>
   <li><strong>Create Catalog Administrator:</strong> Add additional infrastructure admins with their own username, display name, and password.</li>
