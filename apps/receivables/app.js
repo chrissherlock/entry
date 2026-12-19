@@ -81,6 +81,15 @@ export function createReceivablesApp({
     if (err instanceof UntrustedServiceUrlError) {
       return res.status(400).json({ error: err.message, code: 'UNTRUSTED_BOOKS_URL', requestId: req.requestId || null });
     }
+    // Keep internal failures diagnosable without exposing implementation details to API clients.
+    console.error('[Entry.Receivables] Unhandled request error', {
+      requestId: req.requestId || null,
+      method: req.method,
+      path: req.originalUrl || req.url,
+      name: err?.name || 'Error',
+      message: err?.message || String(err),
+      stack: err?.stack || null,
+    });
     return res.status(500).json({
       error: 'Internal receivables error.',
       requestId: req.requestId || null,
