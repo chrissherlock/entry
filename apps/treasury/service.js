@@ -304,7 +304,7 @@ export function createTreasuryService(db) {
       if (!isDateOnly(row.postedDate) || !isDateOnly(row.valueDate)) {
         throw new TreasuryError('CSV row ' + row.lineNumber + ': posted_date and value_date must be valid YYYY-MM-DD dates.', 422, 'STATEMENT_ROW_INVALID', { rowNumber: row.lineNumber });
       }
-      if (!/^-?\\d+$/.test(row.amountCents) || !Number.isSafeInteger(amount) || amount === 0 || !allowedTypes.has(row.txnType)) {
+      if (!/^-?\d+$/.test(row.amountCents) || !Number.isSafeInteger(amount) || amount === 0 || !allowedTypes.has(row.txnType)) {
         throw new TreasuryError('CSV row ' + row.lineNumber + ': amount_cents or txn_type is invalid.', 422, 'STATEMENT_ROW_INVALID', { rowNumber: row.lineNumber, txnType: row.txnType });
       }
       if ((positiveTypes.has(row.txnType) && amount < 0) || (negativeTypes.has(row.txnType) && amount > 0)) {
