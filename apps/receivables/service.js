@@ -275,7 +275,8 @@ export function createReceivablesService(db) {
     if (!invoice) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
 
     const sourceLines = db.prepare(
-      'SELECT id, line_number AS lineNumber, description, line_total_cents AS lineTotalCents, tax_code AS taxCode ' +
+      'SELECT id, line_number AS lineNumber, description, line_total_cents AS lineTotalCents, tax_code AS taxCode, ' +
+      'tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps, tax_amount_cents AS taxAmountCents ' +
       'FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id'
     ).all(Number(invoice.id));
     const lines = sourceLines.map((line) => {
@@ -291,6 +292,10 @@ export function createReceivablesService(db) {
         description: String(line.description || ''),
         lineTotalCents: Number(line.lineTotalCents),
         taxCode: String(line.taxCode || '').trim(),
+        taxCodeId: line.taxCodeId === null ? null : Number(line.taxCodeId),
+        taxRateBps: line.taxRateBps === null ? null : Number(line.taxRateBps),
+        taxAmountCents: Number(line.taxAmountCents || 0),
+        creditedTaxCents: Number(db.prepare(`SELECT COALESCE(SUM(cl.tax_amount_cents), 0) AS cents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO' AND cm.status NOT IN ('REJECTED', 'VOID') AND cl.source_line_id = ?`).get(ledger, Number(invoice.id), Number(line.id)).cents || 0),
         creditedCents,
         remainingCents: Math.max(0, Number(line.lineTotalCents) - creditedCents),
       };
@@ -388,6 +393,7 @@ export function createReceivablesService(db) {
           String(description || '').trim().slice(0, 500), String(actor || '').slice(0, 120)
         );
         const invoiceId = Number(info.lastInsertRowid);
+        const postedLines = [];
         const insertLine = db.prepare(`
           INSERT INTO ar_invoice_lines (
             invoice_id, line_number, sku, description, quantity_milli,
@@ -395,15 +401,17 @@ export function createReceivablesService(db) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const line of cleanLines) {
-          insertLine.run(invoiceId, line.lineNumber, line.sku, line.description, line.quantityMilli,
+          const inserted = insertLine.run(invoiceId, line.lineNumber, line.sku, line.description, line.quantityMilli,
             line.unitPriceCents, line.lineTotalCents, line.taxCode, line.revenueAccountCode);
+          postedLines.push({ ...line, sourceLineId: Number(inserted.lastInsertRowid) });
         }
         const payload = {
           amountCents: total,
           subtotalCents: subtotal,
           taxCents: tax,
           taxTreatment: 'TAX_EXCLUSIVE',
-          lines: cleanLines.map((line) => ({
+          lines: postedLines.map((line) => ({
+            sourceLineId: line.sourceLineId,
             lineNumber: line.lineNumber,
             amountCents: line.lineTotalCents,
             taxCode: line.taxCode,
