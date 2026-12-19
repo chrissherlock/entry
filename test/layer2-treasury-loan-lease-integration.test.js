@@ -102,7 +102,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
       body: { ledgerId: 999999 },
     });
     assert.equal(forgedLedgerSelection.status, 403);
-    assert.equal(forgedLedgerSelection.data.code, 'LEDGER_ERROR');
+    assert.equal(forgedLedgerSelection.data.code, 'TREASURY_LEDGER_CONTEXT_FORBIDDEN');
     const openingTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + openingLineId + '/create-transaction', { cookie, body: {} });
     assert.equal(openingTransaction.status, 201);
 
