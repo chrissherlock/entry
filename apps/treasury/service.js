@@ -9,7 +9,7 @@
 
 import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { parseTreasuryStatementCsv } from './statement-csv.js';
+import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from './statement-csv.js';
 
 export class TreasuryError extends Error {
   constructor(message, status = 400, code = 'TREASURY_ERROR', details = null) {
@@ -282,7 +282,16 @@ export function createTreasuryService(db) {
   function importStatementCsv({ accountId, fileName = 'statement.csv', csvText, importedBy = 'system' } = {}) {
     const acct = getAccount(accountId);
     if (!acct) throw new TreasuryError('Treasury account #' + accountId + ' not found.', 404, 'ACCOUNT_NOT_FOUND');
-    const rows = parseTreasuryStatementCsv(csvText);
+    let rows;
+    try {
+      rows = parseTreasuryStatementCsv(csvText);
+    } catch (err) {
+      if (err instanceof TreasuryStatementCsvError) {
+        const status = err.code === 'STATEMENT_CSV_TOO_LARGE' ? 413 : err.code === 'STATEMENT_CSV_REQUIRED' ? 400 : 422;
+        throw new TreasuryError(err.message, status, err.code, err.details || null);
+      }
+      throw err;
+    }
     const fileSha256 = crypto.createHash('sha256').update(csvText, 'utf8').digest('hex');
     const cleanFileName = String(fileName || 'statement.csv').split(/[\\\\/]/).pop().slice(0, 180) || 'statement.csv';
     const cleanImportedBy = String(importedBy || '').trim().slice(0, 120);
