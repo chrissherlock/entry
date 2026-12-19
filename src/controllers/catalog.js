@@ -27,6 +27,48 @@ export function createCatalogRouter(deps) {
     MAZO_FISCAL_YEAR_END,
   } = deps;
   const router = express.Router();
+
+  router.use((req, res, next) => {
+    const context = {
+      requestId: req.requestId || req.headers['x-request-id'] || '',
+      sourceIp: req.ip || req.socket?.remoteAddress || '',
+      userAgent: req.headers['user-agent'] || '',
+      authMethod: req.sessionMode === 'catalog-token' ? 'catalog-bearer' :
+        req.catalogUser ? 'catalog-session' :
+          req.sessionMode === 'token' ? 'tenant-bearer' : 'unknown',
+    };
+    catalog.withCatalogAuditContext(context, () => {
+      res.once('finish', () => {
+        try {
+          const routePath = String(req.route?.path || req.path || '').slice(0, 240);
+          const action = routePath.includes('database-inventory') ? 'catalog.inventory_read' :
+            routePath.includes('audit-events') ? 'catalog.audit_events_access' :
+              routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
+                req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
+          const outcome = res.statusCode === 401 || res.statusCode === 403 ? 'denied' :
+            res.statusCode >= 500 ? 'failure' : 'success';
+          catalog.recordCatalogAuditEvent({
+            actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
+              req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
+            actor: req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` :
+              req.catalogReadToken?.id ? `catalog-token:${req.catalogReadToken.id}` :
+                req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+            authMethod: context.authMethod,
+            action, targetType: 'catalog-api-route', targetId: routePath,
+            outcome,
+            reasonCode: outcome === 'denied' ? 'AUTHORIZATION_DENIED' :
+              outcome === 'failure' ? 'HTTP_SERVER_ERROR' : '',
+            requestId: context.requestId, sourceIp: context.sourceIp,
+            userAgent: context.userAgent,
+            details: { method: req.method, statusCode: res.statusCode },
+          });
+        } catch {
+          // Audit instrumentation must not destabilise a completed response.
+        }
+      });
+      next();
+    });
+  });
   router.get('/catalog/defaults', requireCatalogAuth, (_req, res) => {
     res.json({
       defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({
@@ -71,6 +113,46 @@ export function createCatalogRouter(deps) {
     res.setHeader('Cache-Control', 'no-store');
     const credential = catalog.revokeCatalogReadToken(req.params.id, req.catalogUser);
     res.json({ credential });
+  });
+
+  router.get('/catalog/audit-events', requireCatalogAuth, (req, res) => {
+    try {
+      const result = catalog.listCatalogAuditEvents({
+        cursor: req.query.cursor, limit: req.query.limit,
+        actor: req.query.actor, action: req.query.action, outcome: req.query.outcome,
+        from: req.query.from, to: req.query.to,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error.message, code: 'CATALOG_AUDIT_FILTER_INVALID' });
+    }
+  });
+
+  router.get('/catalog/audit-events/export', requireCatalogAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Content-Disposition', buildSafeContentDisposition('attachment', 'catalog-audit-events.ndjson'));
+    let cursor = req.query.cursor || null;
+    try {
+      do {
+        const page = catalog.listCatalogAuditEvents({
+          cursor, limit: 500, actor: req.query.actor, action: req.query.action,
+          outcome: req.query.outcome, from: req.query.from, to: req.query.to,
+        });
+        for (const event of page.events) res.write(JSON.stringify(event) + '\\n');
+        cursor = page.nextCursor;
+      } while (cursor && !res.destroyed);
+      res.end();
+    } catch (error) {
+      if (!res.headersSent) res.status(400).json({ error: error.message, code: 'CATALOG_AUDIT_EXPORT_INVALID' });
+      else res.destroy(error);
+    }
+  });
+
+  router.get('/catalog/audit-events/integrity', requireCatalogAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(catalog.verifyCatalogAuditChain());
   });
 
   router.get('/catalog/systems', requireCatalogAuth, (_req, res) => {
