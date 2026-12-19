@@ -427,13 +427,14 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         effectiveDate: '2026-12-09',
         externalRef: 'AR-MIXED-TAX-INVOICE',
         payload: {
+          invoiceId: 3001,
           amountCents: 16000,
           subtotalCents: 15000,
           taxCents: 1000,
           taxTreatment: 'TAX_EXCLUSIVE',
           lines: [
-            { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
-            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+            { sourceLineId: 301, lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+            { sourceLineId: 302, lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
           ],
         },
       },
@@ -452,17 +453,17 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         key: 'ar-mixed-tax-missing-lines',
         expectedStatus: 400,
         expectedCode: 'INVALID_AR_TAX_LINES',
-        payload: { amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE' },
+        payload: { invoiceId: 3002, amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE' },
       },
       {
         key: 'ar-mixed-tax-unknown-code',
         expectedStatus: 422,
         expectedCode: 'AR_TAX_CODE_INVALID',
         payload: {
-          amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
+          invoiceId: 3003, amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
           lines: [
-            { lineNumber: 1, amountCents: 10000, taxCode: 'NOT_CONFIGURED' },
-            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+            { sourceLineId: 303, lineNumber: 1, amountCents: 10000, taxCode: 'NOT_CONFIGURED' },
+            { sourceLineId: 304, lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
           ],
         },
       },
@@ -471,10 +472,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         expectedStatus: 422,
         expectedCode: 'AR_TAX_AMOUNT_MISMATCH',
         payload: {
-          amountCents: 16500, subtotalCents: 15000, taxCents: 1500, taxTreatment: 'TAX_EXCLUSIVE',
+          invoiceId: 3004, amountCents: 16500, subtotalCents: 15000, taxCents: 1500, taxTreatment: 'TAX_EXCLUSIVE',
           lines: [
-            { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
-            { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+            { sourceLineId: 305, lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+            { sourceLineId: 306, lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
           ],
         },
       },
@@ -632,6 +633,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     const arEventCases = [
       {
         eventType: 'AR_CREDIT_MEMO_POSTED',
+        invoiceId: 3002,
+        originalInvoiceId: 3001,
         debitAccountId: arRevenueAcc.id,
         creditAccountId: arControlAcc.id,
         taxAccountId: gstCollectedAcc.id,
@@ -641,8 +644,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         taxTreatment: 'TAX_EXCLUSIVE',
         taxRateBps: 1000,
         lines: [
-          { lineNumber: 1, amountCents: 1000, taxCode: 'GST' },
-          { lineNumber: 2, amountCents: 900, taxCode: 'GST_FREE' },
+          { sourceLineId: 301, lineNumber: 1, amountCents: 1000, taxCode: 'GST' },
+          { sourceLineId: 302, lineNumber: 2, amountCents: 900, taxCode: 'GST_FREE' },
         ],
       },
       {
@@ -734,6 +737,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           ...(item.subtotalCents !== undefined ? { subtotalCents: item.subtotalCents } : {}),
           ...(item.taxCents !== undefined ? { taxCents: item.taxCents } : {}),
           ...(item.taxTreatment ? { taxTreatment: item.taxTreatment } : {}),
+          ...(item.invoiceId ? { invoiceId: item.invoiceId } : {}),
+          ...(item.originalInvoiceId ? { originalInvoiceId: item.originalInvoiceId } : {}),
           ...(item.lines ? { lines: item.lines } : {}),
         },
       };
