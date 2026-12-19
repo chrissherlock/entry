@@ -1279,7 +1279,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       `).run(approver.slice(0, 120), utcNowIso(), ledger, Number(adjustmentId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Adjustment is no longer awaiting approval.', 409, 'ADJUSTMENT_NOT_PENDING');
       const lines = db.prepare(`
-        SELECT id, line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode,
+        SELECT id, line_number AS lineNumber, quantity_milli AS quantityMilli,
+          unit_price_cents AS unitPriceCents, line_total_cents AS amountCents, tax_code AS taxCode,
           tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
           tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
           tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory
@@ -1292,6 +1293,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         taxTreatment: 'TAX_EXCLUSIVE',
         lines: lines.map((line) => ({
           sourceLineId: Number(line.id), lineNumber: Number(line.lineNumber),
+          quantityMilli: Number(line.quantityMilli), unitPriceCents: Number(line.unitPriceCents),
           amountCents: Number(line.amountCents), taxCode: String(line.taxCode),
           taxCodeId: Number(line.taxCodeId), taxCodeVersionId: Number(line.taxCodeVersionId),
           taxRateBps: Number(line.taxRateBps), taxAppliesTo: line.taxAppliesTo || 'sales',
