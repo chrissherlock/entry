@@ -1013,7 +1013,7 @@ export function createTaxEngine(db, ledger) {
         if (Number(l.accountId) === Number(resolvedPrimaryId)) {
           stamp.run(codeRow.id, effectiveTaxVersion.versionId, rateBps, effectiveTaxVersion.appliesTo, effectiveTaxVersion.isRecoverable ? 1 : 0, effectiveTaxVersion.reportCategory, calc.netCents, calc.taxCents, l.id);
         } else if (taxAccId && Number(l.accountId) === Number(taxAccId)) {
-          stamp.run(codeRow.id, rateBps, calc.netCents, calc.taxCents, l.id);
+          stamp.run(codeRow.id, effectiveTaxVersion.versionId, rateBps, effectiveTaxVersion.appliesTo, effectiveTaxVersion.isRecoverable ? 1 : 0, effectiveTaxVersion.reportCategory, calc.netCents, calc.taxCents, l.id);
         }
       }
     }
