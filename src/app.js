@@ -371,14 +371,6 @@ export function createApp(dbOrCatalog, options = {}) {
         }
         req.catalogReadToken = credential;
         req.sessionMode = 'catalog-token';
-        // Commit the successful read event at the point the scoped credential
-        // is authenticated. This is the authorization boundary for this
-        // bearer-only path and runs before any downstream router/handler.
-        catalog.recordCatalogInventoryAccess({
-          allowed: true,
-          credentialId: credential.id,
-          actor: `catalog-token:${credential.id}`,
-        });
         next();
         return;
       }
