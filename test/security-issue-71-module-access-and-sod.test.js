@@ -149,7 +149,7 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
           name: 'Operating Bank',
           profileType: 'BUSINESS',
           accountType: 'OFFSET_MORTGAGE',
-          openingBalanceCents: 1000000,
+          openingBalanceCents: 0,
           openingDate: '2026-07-01',
         }),
       });
