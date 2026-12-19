@@ -195,8 +195,8 @@ export function createTreasuryApp({
         statementLineId: req.params.id,
         transactionId: req.body?.transactionId,
         matchedBy: req.user?.id ? 'user:' + req.user.id : '',
-        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
-        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+        entityId: req.context?.activeEntityId || 'default',
+        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
       });
       res.status(200).json({ match: result });
     } catch (err) {
@@ -210,8 +210,8 @@ export function createTreasuryApp({
       const result = ctx.service.createTransactionFromStatementLine({
         statementLineId: req.params.id,
         createdBy: req.user?.id ? 'user:' + req.user.id : '',
-        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
-        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+        entityId: req.context?.activeEntityId || 'default',
+        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
       });
       res.status(201).json({ transaction: result });
     } catch (err) {
@@ -288,8 +288,8 @@ export function createTreasuryApp({
       const result = ctx.service.settleReceivablesReceipt({
         statementLineId: req.params.id,
         sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
-        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
-        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+        entityId: req.context?.activeEntityId || 'default',
+        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
         settlementRequestedBy: req.user?.id ? 'user:' + req.user.id : '',
       });
       res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
