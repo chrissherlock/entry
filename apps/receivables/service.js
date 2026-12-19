@@ -100,20 +100,21 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null } = {}) {
   function appendOperationalAudit({
     ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
-    customerId = null, requestId = '', traceId = '', reason = '',
+    customerId = null, outboxId = null, requestId = '', traceId = '', reason = '',
     before = null, after,
   }) {
     const principal = normalizeAuditActor(actor);
     db.prepare(`
       INSERT INTO ar_operational_audit (
         ledger_id, entity_id, actor_type, actor_id, actor_label, actor_role, actor_duty,
-        action, subject_type, subject_id, customer_id, request_id, trace_id, reason,
+        action, subject_type, subject_id, outbox_id, customer_id, request_id, trace_id, reason,
         before_json, after_json, occurred_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       Number(ledgerId || 1), String(entityId || 'default').slice(0, 80),
       principal.type, principal.id, principal.label, principal.role, principal.duty,
       String(action).slice(0, 100), String(subjectType).slice(0, 60), Number(subjectId),
+      outboxId === null ? null : Number(outboxId),
       customerId === null ? null : Number(customerId),
       String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 128),
       String(reason || '').slice(0, 500),
@@ -139,7 +140,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
         actor_type AS actorType, actor_id AS actorId, actor_label AS actorLabel,
         actor_role AS actorRole, actor_duty AS actorDuty, action,
-        subject_type AS subjectType, subject_id AS subjectId, customer_id AS customerId,
+        subject_type AS subjectType, subject_id AS subjectId, outbox_id AS outboxId, customer_id AS customerId,
         request_id AS requestId, trace_id AS traceId, reason,
         before_json AS beforeJson, after_json AS afterJson, occurred_at AS occurredAt
       FROM ar_operational_audit
@@ -956,14 +957,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(Number(ledgerId || 1), customer?.id || null, date, cleanMethod, cleanRef, amount, amount);
       const receiptId = Number(info.lastInsertRowid);
-      appendOperationalAudit({
-        ledgerId, entityId, actor, action: 'receipt.created',
-        subjectType: 'receipt', subjectId: receiptId, customerId: customer?.id || null,
-        requestId, traceId, after: {
-          receiptId, receiptDate: date, method: cleanMethod, totalCents: amount,
-          unappliedCents: amount, postingStatus: 'PENDING',
-        },
-      });
       const payload = {
         amountCents: amount, receiptId, customerId: customer?.id || null,
         receiptReference: cleanRef, method: cleanMethod,
@@ -979,6 +972,16 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
         date, cleanRef, `Customer receipt ${cleanRef || receiptId}`, JSON.stringify(payload)
       );
+      const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+      appendOperationalAudit({
+        ledgerId, entityId, actor, action: 'receipt.created',
+        subjectType: 'receipt', subjectId: receiptId, customerId: customer?.id || null,
+        outboxId, requestId, traceId, after: {
+          receiptId, receiptDate: date, method: cleanMethod, totalCents: amount,
+          unappliedCents: amount, postingStatus: 'PENDING',
+        },
+      });
+
       return { receipt: listReceipts(ledgerId).find((row) => row.id === receiptId), outboxStatus: 'pending' };
     });
   }
@@ -1082,23 +1085,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           VALUES (?, ?, ?)
         `).run(Number(receiptId), item.invoice.id, item.amount);
         const applicationId = Number(info.lastInsertRowid);
-        appendOperationalAudit({
-          ledgerId, entityId, actor, action: 'receipt.application.created',
-          subjectType: 'receipt_application', subjectId: applicationId,
-          customerId: Number(item.invoice.customerId), requestId, traceId,
-          before: {
-            invoiceBalanceCents: Number(item.invoice.balanceCents),
-            receiptUnappliedCents: Number(receipt.unappliedCents),
-            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id) - item.amount,
-          },
-          after: {
-            invoiceId: Number(item.invoice.id), receiptId: Number(receiptId),
-            appliedCents: item.amount, invoiceBalanceCents: Number(item.invoice.balanceCents),
-            receiptUnappliedCents: Number(receipt.unappliedCents),
-            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id),
-            postingStatus: 'PENDING',
-          },
-        });
         const payload = {
           amountCents: item.amount, receiptId: Number(receiptId),
           invoiceId: item.invoice.id, applicationId,
@@ -1117,6 +1103,25 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           `Apply receipt ${receipt.reference || receiptId} to ${item.invoice.invoiceNumber}`,
           JSON.stringify(payload)
         );
+        const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+        appendOperationalAudit({
+          ledgerId, entityId, actor, action: 'receipt.application.created',
+          subjectType: 'receipt_application', subjectId: applicationId,
+          customerId: Number(item.invoice.customerId), outboxId, requestId, traceId,
+          before: {
+            invoiceBalanceCents: Number(item.invoice.balanceCents),
+            receiptUnappliedCents: Number(receipt.unappliedCents),
+            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id) - item.amount,
+          },
+          after: {
+            invoiceId: Number(item.invoice.id), receiptId: Number(receiptId),
+            appliedCents: item.amount, invoiceBalanceCents: Number(item.invoice.balanceCents),
+            receiptUnappliedCents: Number(receipt.unappliedCents),
+            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id),
+            postingStatus: 'PENDING',
+          },
+        });
+
         results.push({ applicationId, invoiceId: item.invoice.id, appliedCents: item.amount, outboxStatus: 'pending' });
       }
       return { receiptId: Number(receiptId), applications: results, unappliedCents: availableCents - totalApplied };
