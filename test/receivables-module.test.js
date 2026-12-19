@@ -131,8 +131,8 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
     assert.equal(invoiceEvent.amountCents, 16000);
     assert.equal(invoiceEvent.taxTreatment, 'TAX_EXCLUSIVE');
     assert.deepEqual(invoiceEvent.lines, [
-      { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
-      { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+      { sourceLineId: Number(db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? AND line_number = 1').get(created.invoice.id).id), lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+      { sourceLineId: Number(db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? AND line_number = 2').get(created.invoice.id).id), lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
     ]);
 
     db.prepare("UPDATE ar_invoices SET status = 'OPEN', posting_status = 'POSTED' WHERE id = ?")
@@ -140,6 +140,10 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
     const originalLines = db.prepare(
       'SELECT id, tax_code AS taxCode FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
     ).all(created.invoice.id);
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ? WHERE id = ?')
+      .run(1, 1000, 1000, Number(originalLines[0].id));
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ? WHERE id = ?')
+      .run(2, 0, 0, Number(originalLines[1].id));
     const creditMemo = service.createCreditMemo({
       invoiceId: created.invoice.id,
       creditMemoNumber: 'MIXED-TAX-CM-1',
@@ -162,8 +166,8 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
     assert.equal(creditEvent.amountCents, 8000);
     assert.equal(creditEvent.taxTreatment, 'TAX_EXCLUSIVE');
     assert.deepEqual(creditEvent.lines, [
-      { lineNumber: 1, amountCents: 5000, taxCode: 'GST' },
-      { lineNumber: 2, amountCents: 2500, taxCode: 'GST_FREE' },
+      { sourceLineId: Number(originalLines[0].id), lineNumber: 1, amountCents: 5000, taxCode: 'GST' },
+      { sourceLineId: Number(originalLines[1].id), lineNumber: 2, amountCents: 2500, taxCode: 'GST_FREE' },
     ]);
     assert.throws(
       () => service.createCreditMemo({
