@@ -74,9 +74,11 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     const cashClearingCode = nextAccountCode(9930);
     const unappliedCashCode = nextAccountCode(9940);
     const badDebtExpenseCode = nextAccountCode(5950);
+    // Cash clearing is an ordinary asset account, not a second AR
+    // subledger control account. The AR control-account reconciliation
+    // requires exactly one active AR-owned asset control account.
     const cashClearingAccount = ledger.createAccount({
       code: cashClearingCode, name: 'AR Cash Clearing', type: 'asset',
-      isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid,
     }, 1);
     const unappliedCashAccount = ledger.createAccount({
       code: unappliedCashCode, name: 'Unapplied Customer Cash', type: 'liability',
@@ -215,8 +217,9 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         }
 
         // Cash settlement and bad-debt events must also use Books-owned rules.
-        // These accounts are AR-owned controls; the bank account itself remains
-        // outside Receivables and is not touched by AR_CASH_RECEIVED.
+        // Cash clearing is a normal asset (not a second AR control account);
+        // unapplied cash and the allowance remain AR-owned control accounts.
+        // The bank account itself remains outside Receivables.
         const cashClearingAccount = accounts.accounts.find((account) => account.code === tenant.cashClearingCode);
         const unappliedCashAccount = accounts.accounts.find((account) => account.code === tenant.unappliedCashCode);
         const allowanceAccount = accounts.accounts.find((account) => account.code === tenant.allowanceCode);
