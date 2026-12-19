@@ -1310,6 +1310,8 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.equal(debitMemo.adjustment.invoiceType, 'DEBIT_MEMO');
     assert.equal(debitMemo.adjustment.relatedInvoiceId, sourceInvoiceId);
     assert.equal(debitMemo.adjustment.balanceCents, 0);
+    assert.equal(service.listAdjustments(1, { sourceInvoiceId }).length, 1);
+    assert.equal(service.getAdjustment(1, debitMemo.adjustment.id).sourceInvoiceNumber, 'ADJ-INV-1');
     assert.throws(() => service.createDispute({
       customerId: customer.id, invoiceId: debitMemo.adjustment.id,
       reasonCode: 'PRICE_ERROR', amountCents: 100,
