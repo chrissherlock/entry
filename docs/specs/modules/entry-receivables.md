@@ -11,7 +11,10 @@
 
 Entry.Receivables owns customer master data, customer hierarchies, credit policy state, invoices, credit memos, receipts, receipt allocations, disputes, collections activity, payment plans, bad-debt provision records and write-off workflow state.
 
-Entry.Books remains authoritative for the chart of accounts, posting rules, fiscal periods, immutable journal entries, control-account balances and statutory financial reports. Receivables does not open or mutate Books tables. It emits structured, authenticated, idempotent events through `POST /api/v1/ledger-events`.
+Entry.Books remains authoritative for the chart of accounts, posting rules, fiscal periods, immutable journal entries, control-account balances and statutory financial reports.
+
+**Currency boundary:** Receivables currently accepts invoices only in the ledger's functional currency. Foreign-currency invoices are rejected by the server until transaction-currency amounts, functional-currency carrying values, FX rates and realised/unrealised FX treatment are implemented under [#126](https://github.com/chrissherlock/entry/issues/126). A three-letter ISO currency code alone does not constitute FX support.
+ Receivables does not open or mutate Books tables. It emits structured, authenticated, idempotent events through `POST /api/v1/ledger-events`.
 
 Treasury owns bank accounts, bank statement ingestion and bank reconciliation. Receivables therefore records incoming cash first against an AR-owned cash-clearing asset and unapplied-customer-cash liability. Treasury records the actual bank movement. Receipt allocation then debits unapplied cash and credits the Accounts Receivable control account.
 
