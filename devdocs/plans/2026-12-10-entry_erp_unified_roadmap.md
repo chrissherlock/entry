@@ -8,7 +8,7 @@
 > **Linked Issues:** #69
 
 > **Document Status:** Master Roadmap (`devdocs/plans/entry-erp-roadmap.md`)  
-> **Architectural Scope:** Defines the end-to-end module topology, financial authority boundaries, cross-module integration contracts, and phased Wave 1–5 delivery roadmap for **Entry.ERP**, supporting both **`BUSINESS`** (multi-user SoD & sole trader) and **`PERSONAL`** book profiles on a single deterministic integer-cent engine.
+> **Architectural Scope:** Defines the end-to-end module topology, financial authority boundaries, cross-module integration contracts, and phased Wave 1–5 delivery roadmap for **Entry.ERP**, supporting both **`BUSINESS`** (multi-user SoD & sole trader) and **`PERSONAL`** book profiles on a shared currency-aware fixed-point monetary model (being standardized under #126).
 >
 > **Core Architectural Rule:** **`Entry.Books` (`erp.books`)** is the sole authoritative General Ledger. Every operational and financial subledger owns its domain workflows, schedules, and operational state, and dispatches idempotent journal events (`POST /api/v1/ledger-events`) via a transactional outbox. No subledger mutates GL balances directly.
 
@@ -28,7 +28,7 @@ That companion document records the 20 December 2026 issue inventory, duplicate/
 
 * **Event-Driven Subledger Design:** All financial subledgers (`Entry.Treasury`, `Entry.Loan`, `Entry.Lease`, `Entry.Payables`, `Entry.Receivables`, `Entry.Assets`, `Entry.Payroll`, `Entry.Inventory`, `Entry.Investments`) communicate with `Entry.Books` via structured ledger events with mandatory `Idempotency-Key` and `X-Request-Id` headers.
 * **Control-Account Enforcement:** GL control accounts (e.g., Bank Clearing, Accounts Payable, Accounts Receivable, Loan Principal, ROU Assets, Inventory) are locked to their respective `owner_module_key` in `Entry.Books` to prevent manual out-of-band drift.
-* **Deterministic Integer-Cent Math:** All monetary values are stored as integer cents (`*_cents`), daily interest accruals in micro-cents (`*_microcents`, where $1\\text{ cent} = 10{,}000\\text{ micro-cents}$), and rates in basis points (`*_bps`).
+* **Deterministic Monetary Arithmetic:** Currency minor units, calculation precision, intermediate rates, FX representation and rounding boundaries are governed by the normative currency-aware fixed-point model in #126. Existing integer-cent and micro-cent fields are implementation details to be migrated or explicitly adapted; they are not a universal currency-scale rule.
 * **Dual-Profile UX (`BUSINESS` vs. `PERSONAL`):** Every applicable module runs on a unified relational schema while adapting terminology, workflows, and governance controls across three book modes:
   * `MULTI_USER_SOD` (Front/Middle/Back Segregation of Duties, dual approvals)
   * `SOLE_TRADER` (single-operator workflows with `self_attested = 1` logging and period-end tie-out checklists)
