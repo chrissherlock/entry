@@ -53,7 +53,12 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       isContra: true, isControlAccount: true, ownerModuleKey: 'entry.books.ar',
       ownerModuleGuid: module.moduleGuid,
     }, 1);
-    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid, controlCode, allowanceCode });
+    let returnsCode = String(Number(allowanceCode) + 1);
+    while (existingCodes.has(returnsCode) || returnsCode === controlCode || returnsCode === allowanceCode) {
+      returnsCode = String(Number(returnsCode) + 1);
+    }
+    ledger.createAccount({ code: returnsCode, name: 'Sales Returns and Allowances', type: 'income', isContra: true }, 1);
+    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid, controlCode, allowanceCode, returnsCode });
   }
   assert.notEqual(tenants[0].moduleGuid, tenants[1].moduleGuid);
   const app = createApp(catalog, { erpDataDir: dir });
@@ -111,9 +116,11 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const revenueAccount = accounts.accounts.find((account) => account.code === '4000');
         const controlAccount = accounts.accounts.find((account) => account.code === tenant.controlCode);
         const gstCollectedAccount = accounts.accounts.find((account) => account.code === '2200');
+        const salesReturnsAccount = accounts.accounts.find((account) => account.code === tenant.returnsCode);
         assert.ok(revenueAccount, 'Books chart must include Operating Revenue (4000)');
         assert.ok(controlAccount, 'Books chart must expose the configured AR control account');
         assert.ok(gstCollectedAccount, 'Books chart must include GST Collected (2200)');
+        assert.ok(salesReturnsAccount, 'Books chart must expose the sales-returns contra-income account');
 
         const adminCookie = await login(base, tenant.owner, 'admin');
         const ruleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
@@ -132,7 +139,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           ledgerId: 1,
           moduleKey: 'entry.books.ar',
           eventType: 'AR_CREDIT_MEMO_POSTED',
-          debitAccountId: revenueAccount.id,
+          debitAccountId: salesReturnsAccount.id,
           creditAccountId: controlAccount.id,
           taxAccountId: gstCollectedAccount.id,
           taxTreatment: 'TAX_EXCLUSIVE',
@@ -337,7 +344,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const creditCreditTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
         assert.equal(creditDebitTotal, creditGrossCents);
         assert.equal(creditCreditTotal, creditGrossCents);
-        assert.equal(creditJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), creditSubtotalCents);
+        assert.equal(creditJournal.lines.filter((line) => line.accountId === salesReturnsAccount.id).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), creditSubtotalCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.debitCents, creditTaxCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === controlAccount.id)?.creditCents, creditGrossCents);
 

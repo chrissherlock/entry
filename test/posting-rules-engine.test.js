@@ -611,6 +611,13 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(allowanceRes.status, 201);
     const allowanceAcc = allowanceRes.data.account;
 
+    const salesReturnsRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '4050', name: 'Sales Returns and Allowances', type: 'income', isContra: true },
+    });
+    assert.equal(salesReturnsRes.status, 201);
+    const salesReturnsAcc = salesReturnsRes.data.account;
+
     const contraArRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${arRule.id}`, {
       headers: adminHeaders,
       body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: allowanceAcc.id },
@@ -638,7 +645,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_CREDIT_MEMO_POSTED',
         invoiceId: 3002,
         originalInvoiceId: 3001,
-        debitAccountId: arRevenueAcc.id,
+        debitAccountId: salesReturnsAcc.id,
         creditAccountId: arControlAcc.id,
         taxAccountId: gstCollectedAcc.id,
         amountCents: 2000,
@@ -671,7 +678,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       },
       {
         eventType: 'AR_WRITE_OFF',
-        debitAccountId: badDebtExpenseAcc.id,
+        debitAccountId: allowanceAcc.id,
         creditAccountId: arControlAcc.id,
         amountCents: 303,
       },
@@ -786,6 +793,74 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         1,
         `${item.eventType} replay must not duplicate the journal`
       );
+    }
+
+    // Receivables posting rules reject broadly compatible account types when
+    // the account does not fulfil the event's accounting role.
+    const invalidArRoleCases = [
+      {
+        eventType: 'AR_INVOICE_POSTED',
+        debitAccountId: arControlAcc.id,
+        creditAccountId: arRevenueAcc.id,
+        taxAccountId: arCashAcc.id,
+        // Give this rejected invoice a fresh source identity so the role
+        // assertion cannot be masked by the durable duplicate-invoice guard.
+        payload: {
+          ...arEventBody.payload,
+          invoiceId: 3991,
+          lines: arEventBody.payload.lines.map((line, index) => ({
+            ...line,
+            sourceLineId: 3991 + index,
+          })),
+        },
+      },
+      {
+        eventType: 'AR_CASH_APPLIED',
+        debitAccountId: cashClearingAcc.id,
+        creditAccountId: arControlAcc.id,
+        payload: { amountCents: 250 },
+      },
+      {
+        eventType: 'AR_BAD_DEBT_PROVISION',
+        debitAccountId: badDebtExpenseAcc.id,
+        creditAccountId: arControlAcc.id,
+        payload: { amountCents: 250 },
+      },
+    ];
+    for (const [index, item] of invalidArRoleCases.entries()) {
+      const invalidRule = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
+        headers: adminHeaders,
+        body: {
+          ledgerId: arControlCandidate.ledgerId,
+          moduleKey: 'entry.books.ar',
+          eventType: item.eventType,
+          debitAccountId: item.debitAccountId,
+          creditAccountId: item.creditAccountId,
+          ...(item.taxAccountId ? { taxAccountId: item.taxAccountId } : {}),
+          ...(item.taxAccountId ? { taxTreatment: 'TAX_EXCLUSIVE', taxRateBps: 1000 } : {}),
+          priority: 1,
+        },
+      });
+      assert.equal(invalidRule.status, 201, JSON.stringify(invalidRule.data));
+      const key = `ar-invalid-role-${index + 1}`;
+      const rejected = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+        headers: {
+          ...ownerHeaders,
+          'Idempotency-Key': key,
+          'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: key }),
+        },
+        body: {
+          eventType: item.eventType,
+          sourceSystem: 'entry.books.ar',
+          ledgerId: arControlCandidate.ledgerId,
+          effectiveDate: today,
+          externalRef: `AR-INVALID-ROLE-${index + 1}`,
+          payload: item.payload,
+        },
+      });
+      assert.equal(rejected.status, 422, `${item.eventType} must reject an account with the wrong role`);
+      assert.equal(rejected.data.code, 'AR_POSTING_ACCOUNT_ROLE_INVALID');
+      assert.equal(rejected.data.details.nonRetryable, true);
     }
 
     // 6. TAX_INCLUSIVE 10% GST rule + dry-run preview ($1,100.00 -> $1,000.00 net + $100.00 GST)

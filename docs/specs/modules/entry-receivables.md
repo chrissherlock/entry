@@ -70,7 +70,18 @@ Trusted producer identity is `entry.books.ar`; the `entry.receivables` alias res
 - `AR_BAD_DEBT_PROVISION`: Dr Bad Debt Expense; Cr Allowance for Doubtful Accounts.
 - `AR_WRITE_OFF`: Dr Allowance for Doubtful Accounts; Cr Accounts Receivable.
 
-Posting Rules take precedence where configured. Receivables never supplies arbitrary debit/credit journal lines. Account selection must resolve to the intended control/clearing account and pass Books ownership and fiscal-period enforcement.
+Posting Rules take precedence where configured. Receivables never supplies arbitrary debit/credit journal lines. Books validates the semantic role of **both sides** of each resolved AR posting rule before journal creation; a balanced rule is not sufficient if an account is the wrong kind or belongs to another module.
+
+| Event | Debit account role | Credit account role |
+|---|---|---|
+| `AR_INVOICE_POSTED` | Active, non-contra AR-owned Accounts Receivable control asset | Active, non-contra revenue/income account |
+| `AR_CREDIT_MEMO_POSTED` | Active sales-returns/allowance expense or contra-income account | Active, non-contra AR-owned Accounts Receivable control asset |
+| `AR_CASH_RECEIVED` | Active AR-owned cash-clearing control asset | Active AR-owned unapplied-customer-cash control liability |
+| `AR_CASH_APPLIED` | Active AR-owned unapplied-customer-cash control liability | Active, non-contra AR-owned Accounts Receivable control asset |
+| `AR_BAD_DEBT_PROVISION` | Active, non-contra bad-debt expense account | Active AR-owned contra-asset allowance control account |
+| `AR_WRITE_OFF` | Active AR-owned contra-asset allowance control account | Active, non-contra AR-owned Accounts Receivable control asset |
+
+For invoice and credit-memo rules, a configured tax account must be an active, non-contra output-tax liability. AR-owned control/clearing accounts must be in the target ledger and carry the `entry.books.ar` owner identity. Books rejects invalid mappings with non-retryable `AR_POSTING_ACCOUNT_ROLE_INVALID` diagnostics that identify the event, rule, side and expected role; the existing dedicated AR control-account and cash-clearing errors remain for those control boundaries. Treasury continues to own bank accounts and bank movements. Account selection must pass Books ownership and fiscal-period enforcement.
 
 ### 4.1 Invoice and credit-memo tax contract (ADR-0013)
 
