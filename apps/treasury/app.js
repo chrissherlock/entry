@@ -101,7 +101,26 @@ export function createTreasuryApp({
   router.post('/api/v1/accounts', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      const account = ctx.service.createAccount(req.body ?? {});
+      const openingBalanceCents = Number(req.body?.openingBalanceCents || 0);
+      if (!Number.isSafeInteger(openingBalanceCents) || openingBalanceCents !== 0) {
+        throw new TreasuryError(
+          'Opening balances cannot be asserted through account creation. Use the controlled, statement-backed opening-balance workflow.',
+          422,
+          'TREASURY_OPENING_BALANCE_WORKFLOW_REQUIRED'
+        );
+      }
+      const account = ctx.service.createAccount({
+        bookId: req.context?.activeBookId || req.body?.bookId || 'default',
+        name: req.body?.name,
+        accountNumberMasked: req.body?.accountNumberMasked,
+        profileType: req.body?.profileType,
+        accountType: req.body?.accountType,
+        currency: req.body?.currency,
+        glAccountId: req.body?.glAccountId,
+        overdraftLimitCents: req.body?.overdraftLimitCents,
+        openingBalanceCents: 0,
+        openingDate: req.body?.openingDate,
+      });
       res.status(201).json({ account });
     } catch (err) {
       handleError(res, req, err);
