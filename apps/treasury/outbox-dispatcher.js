@@ -3,7 +3,6 @@
  * Treasury owns only the post-acknowledgement projection updates below.
  */
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
-import { withTransaction } from '../../src/models/ledger/db.js';
 
 const NON_RETRYABLE_CODES = [
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
