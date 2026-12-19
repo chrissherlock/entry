@@ -64,6 +64,10 @@
             <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></span>
             ERP Systems
           </button>
+          <button type="button" class="tab" data-cat-tab="audit" role="tab" aria-selected="false" aria-controls="panel-cat-audit">
+            <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M5 17h14"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="17" r="2"/></svg></span>
+            Security Audit
+          </button>
           <button type="button" class="tab" data-cat-tab="inventory" role="tab" aria-selected="false">
             <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg></span>
             Database Inventory &amp; API Access
@@ -203,6 +207,37 @@
                 </div>
               </div>
             </form>
+          </div>
+        </section>
+
+        <section id="panel-cat-audit" class="panel hidden" role="tabpanel" aria-labelledby="catalog-audit-heading">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="catalog-audit-heading">Catalog Security Audit</h2>
+                <p class="muted">Append-only, hash-chained record of Catalog administration, inventory access, authentication and authorization outcomes. Audit events are retained until explicitly archived under the retention policy.</p>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="catalog-audit-verify">Verify integrity</button>
+                <button type="button" class="btn btn-primary btn-sm" id="catalog-audit-export">Export NDJSON</button>
+              </div>
+            </div>
+            <div class="form-row" style="align-items:flex-end;">
+              <div class="field field-grow"><label for="catalog-audit-actor">Actor</label><input id="catalog-audit-actor" type="search" placeholder="Username or principal" /></div>
+              <div class="field"><label for="catalog-audit-action">Action</label><input id="catalog-audit-action" type="search" placeholder="catalog.*" /></div>
+              <div class="field"><label for="catalog-audit-outcome">Outcome</label><select id="catalog-audit-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="denied">Denied</option><option value="failure">Failure</option></select></div>
+              <div class="field"><button type="button" class="btn btn-ghost" id="catalog-audit-search">Apply filters</button></div>
+            </div>
+            <p id="catalog-audit-status" class="muted" role="status">Load audit events to inspect activity.</p>
+            <div class="table-wrap">
+              <table class="ledger-table">
+                <thead><tr><th>Time</th><th>Actor / Auth</th><th>Action</th><th>Target</th><th>Outcome</th><th>Request</th></tr></thead>
+                <tbody id="catalog-audit-tbody"><tr><td colspan="6" class="empty-state">No audit events loaded.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="actions" style="margin-top:12px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="catalog-audit-more" disabled>Load older events</button>
+            </div>
           </div>
         </section>
 
