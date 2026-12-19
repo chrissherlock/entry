@@ -338,6 +338,24 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use((req, res, next) => {
     const bearer = extractBearerToken(req);
     if (bearer) {
+      const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+      if (isMultiDb && requestPath === '/api/v1/catalog/database-inventory' && bearer.startsWith('catinv_')) {
+        const credential = catalog.authenticateCatalogReadToken(bearer);
+        if (!credential) {
+          catalog.recordCatalogInventoryAccess({ allowed: false });
+          res.status(401).json({ error: 'Invalid, expired, or revoked catalog read token.', code: 'CATALOG_TOKEN_INVALID' });
+          return;
+        }
+        req.catalogReadToken = credential;
+        catalog.recordCatalogInventoryAccess({
+          allowed: true,
+          credentialId: credential.id,
+          actor: `token:${credential.id}`,
+        });
+        req.sessionMode = 'catalog-token';
+        next();
+        return;
+      }
       const match = /^ent_([a-zA-Z0-9-]+)_[A-Za-z0-9_-]{20,}$/.exec(bearer);
       if (!match) {
         res.status(401).json({ error: 'Invalid service token format.' });
@@ -493,6 +511,21 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     if (!req.catalogUser) {
       res.status(401).json({ error: 'Catalog Administrator authentication required.' });
+      return;
+    }
+    next();
+  }
+
+  function requireCatalogInventoryAuth(req, res, next) {
+    if (!isMultiDb) {
+      res.status(404).json({ error: 'Catalog inventory is only available in multi-database mode.' });
+      return;
+    }
+    if (!req.catalogUser && req.catalogReadToken?.scope !== 'catalog.systems.read') {
+      res.status(403).json({
+        error: 'Catalog Administrator authentication or catalog.systems.read bearer scope required.',
+        code: 'CATALOG_INVENTORY_FORBIDDEN',
+      });
       return;
     }
     next();
@@ -720,6 +753,7 @@ export function createApp(dbOrCatalog, options = {}) {
     dimensions,
     requireAuth,
     requireCatalogAuth,
+    requireCatalogInventoryAuth,
     requirePermission,
     getSessionToken,
     setSessionCookie,
