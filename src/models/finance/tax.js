@@ -364,7 +364,8 @@ export function calculateTaxBreakdown({ amountCents, rateBps = 0, priceMode = 'i
 export function createTaxEngine(db, ledger) {
   function insertTaxCodeVersion(taxCodeId, ledgerId, policy, effectiveFrom, provenance = 'configured') {
     const date = String(effectiveFrom || utcNowIso().slice(0, 10)).slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+    const parsedDate = new Date(`${date}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
       throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
     }
     const latest = db.prepare(
@@ -397,7 +398,8 @@ export function createTaxEngine(db, ledger) {
   function getTaxCodeVersion(ledgerId, code, effectiveDate) {
     const active = ledger.resolveLedger(ledgerId);
     const date = String(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+    const parsedDate = new Date(`${date}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
       throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
     }
     const row = db.prepare(`
@@ -794,20 +796,22 @@ export function createTaxEngine(db, ledger) {
 
     try {
       const now = utcNowIso();
-      const inserted = db.prepare(
-        `INSERT INTO tax_codes (
-          ledger_id, code, name, rate_bps, applies_to, is_recoverable,
-          report_category, is_default_sales, is_default_purchases, is_active, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
-      ).run(
-        active.id, cleanCode, cleanName, rateBps, cleanApplies,
-        isRecoverable ? 1 : 0, String(reportCategory || 'standard'),
-        isDefaultSales ? 1 : 0, isDefaultPurchases ? 1 : 0, now
-      );
-      insertTaxCodeVersion(Number(inserted.lastInsertRowid), active.id, {
-        rateBps, appliesTo: cleanApplies, isRecoverable,
-        reportCategory: String(reportCategory || 'standard'), isActive: true,
-      }, now.slice(0, 10));
+      runInTransaction(db, () => {
+        const inserted = db.prepare(
+          `INSERT INTO tax_codes (
+            ledger_id, code, name, rate_bps, applies_to, is_recoverable,
+            report_category, is_default_sales, is_default_purchases, is_active, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+        ).run(
+          active.id, cleanCode, cleanName, rateBps, cleanApplies,
+          isRecoverable ? 1 : 0, String(reportCategory || 'standard'),
+          isDefaultSales ? 1 : 0, isDefaultPurchases ? 1 : 0, now
+        );
+        insertTaxCodeVersion(Number(inserted.lastInsertRowid), active.id, {
+          rateBps, appliesTo: cleanApplies, isRecoverable,
+          reportCategory: String(reportCategory || 'standard'), isActive: true,
+        }, now.slice(0, 10));
+      });
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError(`Tax code "${cleanCode}" already exists.`, 409);
