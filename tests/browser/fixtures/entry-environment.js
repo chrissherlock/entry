@@ -100,8 +100,23 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       throw new Error('unsafe permissions');
     }
     setupToken = fs.readFileSync(setupTokenPath, 'utf8').trim();
-  } catch {
-    throw new Error('Entry did not create a readable, owner-only first-run setup token in the isolated data directory.');
+  } catch (error) {
+    let directoryEntries = [];
+    try {
+      directoryEntries = fs.readdirSync(resolvedDataDir).sort();
+    } catch (readError) {
+      directoryEntries = [`<cannot read data directory: ${readError.code || readError.message}>`];
+    }
+    throw new Error(
+      [
+        'Entry did not create a readable, owner-only first-run setup token.',
+        `Expected token path: ${setupTokenPath}`,
+        `Fixture data directory: ${resolvedDataDir}`,
+        `Server DATA_DIR: ${process.env.DATA_DIR || '<not present in worker>'}`,
+        `Token file error: ${error.code || error.message}`,
+        `Data directory entries: ${directoryEntries.join(', ') || '<empty>'}`,
+      ].join('\\n')
+    );
   }
   if (setupToken.length < 32) {
     throw new Error('Entry created an invalid first-run setup token in the isolated data directory.');
