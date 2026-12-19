@@ -24,7 +24,7 @@
     - **`payables`:** `ap_clerk`, `ap_approver`
     - **`receivables`:** `ar_billing_clerk`, `ar_cash_applier`, `credit_analyst`, `collections_specialist`, `ar_approver`
 
-Specialist roles refine, but never independently create, operational authority. The operational tier is the maximum authority ceiling; a specialist role narrows the duties available within that ceiling. The minimum tier is enforced at the persistence boundary:
+Specialist roles refine, but never independently create, operational authority. The operational tier establishes the general authority ceiling; module-specific domain-role policy may further split or restrict particular duties (for example, an AP Clerk cannot approve payment batches even when the general tier is `approver`). The minimum tier is enforced at the persistence boundary:
 
 | Module | Specialist domain role | Minimum operational tier |
 | :--- | :--- | :--- |
