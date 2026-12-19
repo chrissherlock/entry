@@ -496,8 +496,12 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         // The AR control balance must therefore be zero, not the balance after
         // only the first partial credit.
         assert.equal(creditGrossCents + Number(secondMemo.creditMemo.totalCents), tenant.amountCents);
-        tenant.expectedNetBalanceCents =
-          tenant.amountCents - creditGrossCents - Number(secondMemo.creditMemo.totalCents);
+        tenant.expectedNetBalanceCents = adjustmentTotalCents;
+        assert.equal(
+          receivables.listInvoices(1, { invoiceNumber })[0].balanceCents,
+          adjustmentTotalCents,
+          'Full credits of the original invoice must leave only posted debit memos and late fees outstanding'
+        );
         assert.equal(
           journals.journalEntries.filter((entry) => entry.id === acceptedJournalEntryId).length,
           1,
