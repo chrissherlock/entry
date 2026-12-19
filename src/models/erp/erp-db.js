@@ -23,7 +23,7 @@ import {
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
-  validateDomainRole,
+  validateModuleGrant,
   validateWaiverSubmission,
 } from './sod-conflict-matrix.js';
 
@@ -581,16 +581,15 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         if (!MODULE_OPERATIONAL_ROLES.includes(opRole)) {
           throw new LedgerError(`Invalid operational role "${opRole}" for module "${modType}".`, 400);
         }
-        const domainRole =
-          spec.domainRole !== undefined
-            ? validateDomainRole(modType, spec.domainRole)
-            : prevMod.domainRole || '';
+        const requestedDomainRole =
+          spec.domainRole !== undefined ? spec.domainRole : prevMod.domainRole || '';
+        const domainRole = validateModuleGrant(modType, opRole, requestedDomainRole);
         const isModAdmin =
           spec.isModuleAdmin !== undefined ? Boolean(spec.isModuleAdmin) : prevMod.isModuleAdmin;
         nextModules[modType] = {
           ...prevMod,
           operationalRole: opRole,
-          domainRole: opRole === 'none' || opRole === 'viewer' ? '' : domainRole,
+          domainRole,
           isModuleAdmin: isModAdmin,
         };
       }
