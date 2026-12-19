@@ -235,8 +235,17 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   async function createDebitMemo(session, number) {
     const invoiceRow = page.locator('#invoicesTable tr').filter({ hasText: invoiceNumber });
     await expect(invoiceRow).toBeVisible();
-    await invoiceRow.getByRole('button', { name: 'Debit memo' }).click();
+    const launchButton = invoiceRow.getByRole('button', { name: 'Debit memo' });
+    await launchButton.focus();
+    await page.keyboard.press('Enter');
     await expect(page.locator('#adjustmentComposer')).toBeVisible();
+    await expect(page.locator('#adjustmentComposerHeading')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#closeAdjustmentComposer')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(launchButton).toBeFocused();
+    await launchButton.press('Enter');
+    await expect(page.locator('#adjustmentComposerHeading')).toBeFocused();
     await expect(page.locator('#debitMemoForm')).toBeVisible();
     await expect(page.locator('#reviewDebitMemoButton')).toBeDisabled();
 
@@ -252,7 +261,14 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
     await expect(page.locator('#reviewDebitMemoButton')).toBeEnabled();
     await page.locator('#reviewDebitMemoButton').click();
     await expect(page.locator('#debitMemoReview')).toBeVisible();
+    await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
     await expect(page.locator('#debitMemoReviewBody')).toContainText(number);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#editDebitMemoButton')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#reviewDebitMemoButton')).toBeFocused();
+    await page.locator('#reviewDebitMemoButton').click();
+    await expect(page.locator('#debitMemoReviewHeading')).toBeFocused();
     await page.locator('#confirmDebitMemoButton').click();
     await expect(page.locator('#workbenchMessage')).toContainText('submitted for approval');
     const { body } = await api('get', '/receivables/api/v1/adjustments', session.cookie);
@@ -613,11 +629,21 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await page.getByRole('tab', { name: /Approval queue/ }).click();
   const rejectionRow = page.locator('#adjustmentApprovalsTable tr').filter({ hasText: rejectedMemoNumber });
   await expect(rejectionRow).toBeVisible();
-  await rejectionRow.getByRole('button', { name: 'Reject' }).click();
+  const rejectButton = rejectionRow.getByRole('button', { name: 'Reject' });
+  await rejectButton.click();
   const rejectionForm = page.locator('#adjustmentRejectionForm');
   await expect(page.locator('#adjustmentRejectionPanel')).toBeVisible();
+  const rejectionReason = rejectionForm.locator('[name="reason"]');
+  await expect(rejectionReason).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#cancelAdjustmentRejection')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rejectButton).toBeFocused();
+  await rejectButton.click();
+  await expect(rejectionReason).toBeFocused();
   await expect(rejectionForm.evaluate((form) => form.checkValidity())).resolves.toBe(false);
-  await rejectionForm.locator('[name="reason"]').fill('Browser acceptance rejection: supporting work was not authorised.');
+  await rejectionReason.fill('Browser acceptance rejection: supporting work was not authorised.');
   await rejectionForm.getByRole('button', { name: 'Confirm rejection' }).click();
   await expect(page.locator('#workbenchMessage')).toContainText('Adjustment rejected');
   const rejectedRead = await api('get', '/receivables/api/v1/adjustments', approverAgain.cookie);
