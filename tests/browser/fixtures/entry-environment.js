@@ -197,6 +197,32 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   });
   const tenantServiceToken = tenantServiceTokenResult.payload.token;
 
+  // Receivables outbox delivery is a module-to-Books operation, not a human
+  // preparer's general journal-posting privilege. Give the dispatcher a
+  // short-lived, single-ledger service credential with only journal.create.
+  const receivablesPostingTokenResult = await jsonRequest(baseURL, '/api/v1/tokens', {
+    method: 'POST',
+    cookie: systemAdminCookie,
+    body: {
+      name: 'Playwright Receivables outbox dispatcher',
+      permissions: ['journal.create'],
+      allowedLedgerIds: [1],
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    },
+  });
+  const receivablesPostingToken = {
+    token: receivablesPostingTokenResult.payload.token,
+    permissions: receivablesPostingTokenResult.payload.record.permissions,
+    allowedLedgerIds: receivablesPostingTokenResult.payload.record.allowedLedgerIds,
+  };
+  if (
+    receivablesPostingToken.permissions.length !== 1 ||
+    receivablesPostingToken.permissions[0] !== 'journal.create' ||
+    JSON.stringify(receivablesPostingToken.allowedLedgerIds) !== '[1]'
+  ) {
+    throw new Error('Receivables posting credential was not provisioned with its exact least-privilege scope.');
+  }
+
   const principalSpecs = [
     {
       key: 'preparer',
@@ -215,6 +241,14 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       username: 'playwright.readonly',
       domainRole: '',
       operationalRole: 'viewer',
+    },
+    {
+      // Deliberately combine preparation and approval authority to exercise
+      // the server-side self-approval prohibition through the real browser.
+      key: 'selfApproval',
+      username: 'playwright.selfapproval',
+      domainRole: 'ar_billing_clerk',
+      operationalRole: 'approver',
     },
   ];
 
@@ -259,6 +293,45 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     };
   }
 
+  // Tax configuration is an operational Books permission, not an Admin Duty
+  // permission. Provision a Books-only owner and authenticate in Operator Duty
+  // so the browser scenario configures its own ledger through the real API.
+  const booksSetup = {
+    username: 'playwright.books.setup',
+    password: randomPassword(),
+  };
+  const createdBooksSetup = await jsonRequest(baseURL, '/api/v1/users', {
+    method: 'POST',
+    cookie: systemAdminCookie,
+    body: {
+      username: booksSetup.username,
+      givenName: 'Playwright',
+      familyName: 'Books Setup',
+      password: booksSetup.password,
+      // The legacy Books API permission middleware checks the base RBAC role
+      // for accounts.manage. Use the least-privileged built-in role that has
+      // that permission, and constrain this setup identity to the Books app.
+      role: 'accountant',
+      allSystemsAccess: true,
+      allAppsAccess: false,
+      allowedAppKeys: ['entry'],
+      erpGrants: { modules: { books: { operationalRole: 'owner', domainRole: '' } } },
+    },
+  });
+  if (!createdBooksSetup.payload.user?.id) {
+    throw new Error('Entry did not return the created Books setup principal.');
+  }
+  const booksSetupLogin = await jsonRequest(baseURL, '/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      username: booksSetup.username,
+      password: booksSetup.password,
+      systemSlug: system.slug,
+      duty: 'operator',
+    },
+  });
+  const booksSetupCookie = sessionCookie(booksSetupLogin.response);
+
   const adminUsers = await jsonRequest(baseURL, '/api/v1/users', {
     cookie: systemAdminCookie,
   });
@@ -275,8 +348,10 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     system: { id: system.id, slug: system.slug, name: system.name },
     catalogAdmin: { username: catalogAdmin.username, sessionCookie: catalogCookie },
     systemAdmin: { username: systemAdmin.username, sessionCookie: systemAdminCookie },
+    booksSetup: { username: booksSetup.username, sessionCookie: booksSetupCookie },
     catalogReadToken,
     tenantServiceToken,
+    receivablesPostingToken,
     principals,
   };
 }

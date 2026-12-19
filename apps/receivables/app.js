@@ -81,6 +81,15 @@ export function createReceivablesApp({
     if (err instanceof UntrustedServiceUrlError) {
       return res.status(400).json({ error: err.message, code: 'UNTRUSTED_BOOKS_URL', requestId: req.requestId || null });
     }
+    // Keep internal failures diagnosable without exposing implementation details to API clients.
+    console.error('[Entry.Receivables] Unhandled request error', {
+      requestId: req.requestId || null,
+      method: req.method,
+      path: req.originalUrl || req.url,
+      name: err?.name || 'Error',
+      message: err?.message || String(err),
+      stack: err?.stack || null,
+    });
     return res.status(500).json({
       error: 'Internal receivables error.',
       requestId: req.requestId || null,
@@ -604,9 +613,25 @@ export function createReceivablesApp({
       const modules = req.system?.modules || req.ctx?.system?.modules || [];
       const moduleRow = modules.find((m) => m.moduleType === 'receivables' || m.moduleKey === 'entry.books.ar');
       const moduleGuid = moduleRow?.moduleGuid || req.headers['x-module-guid'] || null;
-      const authHeaders = { 'X-Requested-With': 'fetch' };
-      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
-      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      // Authenticate the Receivables request as its human/module principal,
+      // but allow Books posting to use a distinct least-privilege service token.
+      // The custom header is never used to authorize this Receivables request;
+      // Books validates it independently at the financial posting boundary.
+      const authHeaders = {};
+      const booksAuthorization = String(req.headers['x-books-authorization'] || '').trim();
+      if (booksAuthorization) {
+        if (!/^Bearer\s+ent_[A-Za-z0-9_-]+$/i.test(booksAuthorization)) {
+          return res.status(400).json({
+            error: 'X-Books-Authorization must contain a valid Bearer service-token credential.',
+            code: 'INVALID_BOOKS_DISPATCH_CREDENTIAL',
+            requestId: req.requestId || null,
+          });
+        }
+        authHeaders.Authorization = booksAuthorization;
+      } else {
+        if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+        if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      }
       const result = await getContext(req).service.dispatchReceivablesOutbox({
         erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId: ledgerIdFor(req),
       });
