@@ -2404,10 +2404,6 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       BEFORE UPDATE ON tax_code_versions BEGIN
         SELECT RAISE(ABORT, 'Tax-code versions are immutable; append a new effective-dated version.');
       END;
-    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_delete
-      BEFORE DELETE ON tax_code_versions BEGIN
-        SELECT RAISE(ABORT, 'Tax-code versions are immutable and cannot be deleted.');
-      END;
   `);
   const jlTaxCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
   if (!jlTaxCols.has('tax_code_id')) {
