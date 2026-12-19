@@ -44,6 +44,83 @@ test('catalog read credentials are scoped, hashed, expiring and revocable', asyn
   assert.equal(catalog.listCatalogReadTokens()[0].revokedAt, revoked.revokedAt);
 });
 
+test('catalog read-token create and revoke operations roll back if their audit record fails', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const admin = catalog.createCatalogAdmin({
+    username: 'catalog-admin',
+    displayName: 'Catalog Admin',
+    password: 'A-strong-test-password-123',
+  }, 'test');
+
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_catalog_token_create_audit
+    BEFORE INSERT ON catalog_audit_logs
+    WHEN NEW.action = 'catalog.read_token_create'
+    BEGIN SELECT RAISE(ABORT, 'simulated audit write failure'); END;
+  `);
+  assert.throws(
+    () => catalog.createCatalogReadToken({ name: 'Must roll back' }, admin),
+    /simulated audit write failure/
+  );
+  assert.equal(catalog.listCatalogReadTokens().length, 0);
+  catalog.catalogDb.exec('DROP TRIGGER reject_catalog_token_create_audit');
+
+  const issued = catalog.createCatalogReadToken({ name: 'Revoke rollback' }, admin);
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_catalog_token_revoke_audit
+    BEFORE INSERT ON catalog_audit_logs
+    WHEN NEW.action = 'catalog.read_token_revoke'
+    BEGIN SELECT RAISE(ABORT, 'simulated audit write failure'); END;
+  `);
+  assert.throws(
+    () => catalog.revokeCatalogReadToken(issued.credential.id, admin),
+    /simulated audit write failure/
+  );
+  assert.equal(catalog.authenticateCatalogReadToken(issued.token)?.scope, 'catalog.systems.read');
+});
+
+test('catalog inventory exposes enabled state separately from database provisioning state', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const admin = catalog.createCatalogAdmin({
+    username: 'catalog-admin',
+    displayName: 'Catalog Admin',
+    password: 'A-strong-test-password-123',
+  }, 'test');
+
+  catalog.createSystem({
+    name: 'Inventory Module State',
+    currency: 'AUD',
+    environment: 'test',
+    enabledModules: ['receivables'],
+    provisionModulesNow: false,
+  }, admin.username);
+
+  const inventory = catalog.listCatalogDatabaseInventory({ environment: 'test' });
+  const system = inventory.systems[0];
+  const receivables = system.databases.find((database) => database.module === 'receivables');
+  const stock = system.databases.find((database) => database.module === 'stock');
+
+  assert.deepEqual(system.enabledModules, ['receivables']);
+  assert.equal(receivables.enabled, true);
+  assert.equal(receivables.status, 'not-provisioned');
+  assert.equal(stock.enabled, false);
+  assert.equal(stock.status, 'not-provisioned');
+  assert.equal(system.databases.find((database) => database.kind === 'books').enabled, true);
+  assert.equal(system.databases.find((database) => database.kind === 'erp-governance').enabled, true);
+});
+
 test('catalog read credentials enforce bounded expiry and inventory filters', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
   const catalog = createCatalog(dataDir, { skipAutoSeed: true });
