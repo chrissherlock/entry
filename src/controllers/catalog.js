@@ -31,13 +31,50 @@ export function createCatalogRouter(deps) {
   // Bind request metadata to every catalog audit event, including calls made by
   // existing catalog model methods. AsyncLocalStorage keeps concurrent requests
   // isolated without mutable process-wide actor state.
-  router.use((req, _res, next) => catalog.withCatalogAuditContext({
-    requestId: req.requestId || req.headers['x-request-id'] || '',
-    sourceIp: req.ip || req.socket?.remoteAddress || '',
-    userAgent: req.headers['user-agent'] || '',
-    authMethod: req.sessionMode === 'catalog-token' ? 'catalog-bearer' :
-      req.catalogUser ? 'catalog-session' : 'unknown',
-  }, next));
+  router.use((req, res, next) => {
+    const context = {
+      requestId: req.requestId || req.headers['x-request-id'] || '',
+      sourceIp: req.ip || req.socket?.remoteAddress || '',
+      userAgent: req.headers['user-agent'] || '',
+      authMethod: req.sessionMode === 'catalog-token' ? 'catalog-bearer' :
+        req.catalogUser ? 'catalog-session' :
+          req.sessionMode === 'token' ? 'tenant-bearer' : 'unknown',
+    };
+    catalog.withCatalogAuditContext(context, () => {
+      res.once('finish', () => {
+        try {
+          const routePath = String(req.route?.path || req.path || '').slice(0, 240);
+          const action = routePath.includes('database-inventory') ? 'catalog.inventory_read' :
+            routePath.includes('audit-events') ? 'catalog.audit_events_access' :
+              routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
+                req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
+          const outcome = res.statusCode === 401 || res.statusCode === 403 ? 'denied' :
+            res.statusCode >= 500 ? 'failure' : 'success';
+          catalog.recordCatalogAuditEvent({
+            actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
+              req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
+            actor: req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` :
+              req.catalogReadToken?.id ? `catalog-token:${req.catalogReadToken.id}` :
+                req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+            authMethod: context.authMethod,
+            action,
+            targetType: 'catalog-api-route',
+            targetId: routePath,
+            outcome,
+            reasonCode: outcome === 'denied' ? 'AUTHORIZATION_DENIED' :
+              outcome === 'failure' ? 'HTTP_SERVER_ERROR' : '',
+            requestId: context.requestId,
+            sourceIp: context.sourceIp,
+            userAgent: context.userAgent,
+            details: { method: req.method, statusCode: res.statusCode },
+          });
+        } catch {
+          // Response completion must not be destabilised by audit instrumentation.
+        }
+      });
+      next();
+    });
+  });
 
   router.get('/catalog/defaults', requireCatalogAuth, (_req, res) => {
     res.json({
