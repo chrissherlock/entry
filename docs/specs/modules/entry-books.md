@@ -48,6 +48,10 @@ For credit memos, Books loads the original source-line allocation and validates 
 
 See [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [Receivables module contract](entry-receivables.md#41-invoice-and-credit-memo-tax-contract), and [Books API event contract](../../api/books-v1.md#receivables-tax-posting-contract).
 
-## 6. UI Surface & Companion Specs
+## 6. Cross-module posting rules
+
+See the [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md) for the source-verified posting contracts and producer status across all modules.
+
+## 7. UI Surface & Companion Specs
 - **Routes:** `/` (Entry.Books SPA), `/erp` (Entry.ERP Portal), `/erp/settings` (Entry.ERP Administration), `/onboarding` (Discovery & Baseline Calibration Wizard), `/systems` (Catalog Admin), `/tutorials`, `/manual/`.
 - **Deep-Dive Specs:** [canonical-accounting-commands.md](../canonical-accounting-commands.md), [accounting-reporting-spec.md](../accounting-reporting-spec.md), [commands-vs-trusted-events-boundary.md](../commands-vs-trusted-events-boundary.md), [system-ui-and-entity-conversion.md](../system-ui-and-entity-conversion.md), [discovery-onboarding-wizard-ui.md](../discovery-onboarding-wizard-ui.md).
