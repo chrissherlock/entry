@@ -91,7 +91,7 @@ Catalog Admin inventory screen and makes direct HTTP requests to prove that:
 
 - a Catalog Administrator session can read the inventory;
 - the scoped bearer can read only the inventory endpoint;
-- anonymous and ordinary ERP administrator sessions are denied;
+- anonymous requests, ordinary ERP administrator sessions and valid tenant-scoped integration bearers are denied;
 - the scoped bearer cannot list or manage credentials or mutate ERP systems;
 - token creation reveals the secret once, list responses omit it, and revocation
   immediately prevents further inventory access;
