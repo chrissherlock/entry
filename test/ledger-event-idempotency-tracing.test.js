@@ -149,4 +149,6 @@ test('unsigned first-party ledger events are rejected even when the human has jo
   assert.equal(response.status, 403);
   assert.equal((await response.json()).code, 'UNTRUSTED_EVENT_PRODUCER');
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+  const rejection = db.prepare('SELECT error_code AS code FROM ledger_events_rejections WHERE idempotency_key = ?').get('unsigned-module-event-1');
+  assert.equal(rejection.code, 'UNTRUSTED_EVENT_PRODUCER');
 });
