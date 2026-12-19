@@ -3,7 +3,7 @@
 <!-- lifecycle-metadata -->
 > **Status:** `Approved`
 > **Owner:** entry.erp (Master Roadmap)
-> **Updated:** 2026-12-14
+> **Updated:** 2026-12-20
 > **Roadmap Stage:** Authoritative Master ERP Roadmap (Level 3)
 > **Linked Issues:** #69
 
@@ -14,11 +14,21 @@
 
 ---
 
+## Issue triage and delivery sequencing
+
+The master roadmap defines Entry's target architecture and module delivery intent. The current open GitHub backlog is triaged separately in the [Entry GitHub Issue Triage and Dependency-Ordered Remediation Roadmap](2026-12-20-entry-issue-triage-and-remediation-roadmap.md).
+
+That companion document records the 20 December 2026 issue inventory, duplicate/stale issue dispositions, implementation dependencies, parallel workstreams and evidence required for completion. It is the authoritative ordering guide for the currently open remediation backlog.
+
+> **Precision-policy reconciliation required:** This master roadmap's historical integer-cent wording is not the final normative monetary model. Issue #126 and its approved specification must define currency minor units, intermediate precision, FX representation and deterministic rounding. Update this document's remaining numeric-policy statements when #126 is implemented; do not treat the legacy cents-only description below as a constraint on that work.
+
+---
+
 ## 1. Architectural Principles
 
 * **Event-Driven Subledger Design:** All financial subledgers (`Entry.Treasury`, `Entry.Loan`, `Entry.Lease`, `Entry.Payables`, `Entry.Receivables`, `Entry.Assets`, `Entry.Payroll`, `Entry.Inventory`, `Entry.Investments`) communicate with `Entry.Books` via structured ledger events with mandatory `Idempotency-Key` and `X-Request-Id` headers.
 * **Control-Account Enforcement:** GL control accounts (e.g., Bank Clearing, Accounts Payable, Accounts Receivable, Loan Principal, ROU Assets, Inventory) are locked to their respective `owner_module_key` in `Entry.Books` to prevent manual out-of-band drift.
-* **Deterministic Integer-Cent Math:** All monetary values are stored as integer cents (`*_cents`), daily interest accruals in micro-cents (`*_microcents`, where $1\text{ cent} = 10{,}000\text{ micro-cents}$), and rates in basis points (`*_bps`).
+* **Deterministic Integer-Cent Math:** All monetary values are stored as integer cents (`*_cents`), daily interest accruals in micro-cents (`*_microcents`, where $1\\text{ cent} = 10{,}000\\text{ micro-cents}$), and rates in basis points (`*_bps`).
 * **Dual-Profile UX (`BUSINESS` vs. `PERSONAL`):** Every applicable module runs on a unified relational schema while adapting terminology, workflows, and governance controls across three book modes:
   * `MULTI_USER_SOD` (Front/Middle/Back Segregation of Duties, dual approvals)
   * `SOLE_TRADER` (single-operator workflows with `self_attested = 1` logging and period-end tie-out checklists)
@@ -36,7 +46,7 @@
 | **Treasury & Cash** | `entry.treasury` | Both | Bank/cash account masters, CSV/OFX/MT940/`camt.053` feed ingestion, value-dated balances (Ledger vs. Cleared vs. Float), bank-to-book reconciliation, payment queues, ZBA sweeps/pooling/netting, multi-horizon cash forecasting (Receipts & Payments + Sources & Uses), short-term deposits, counterparty limits, and personal sinking funds / cash runway. |
 | **Loans & Debt** | `entry.loan` | Both | Term loans, residential/commercial mortgages, revolving credit, credit cards, and intercompany debt; micro-cent daily interest accruals, 100% offset & redraw buffers, bank interest statement audits, EIR fee amortization (IFRS 9 / ASC 310), covenants, collateral/PPSR/UCC-1 registers, maturity walls, workouts, and Avalanche/Snowball payoff planners. |
 | **Leases & ROU** | `entry.lease` | Both | Operating and finance leases, AASB 16 / IFRS 16 / ASC 842 Right-of-Use (ROU) assets and lease liabilities, modification/remeasurement engines, residual guarantees, PPSR/UCC-1 compliance, and Australian salary-packaged novated leases (`NOVATED_PACKAGING`). |
-| **Payables & Procurement** | `entry.payables` | Both | Supplier/vendor master, purchase orders, bills/invoices, OCR receipt capture, 3-way matching (PO $\rightarrow$ Receipt $\rightarrow$ Bill), approval workflows, credit notes, recurring household/business bills, and ABA/batch payment file generation handed off to `entry.treasury`. |
+| **Payables & Procurement** | `entry.payables` | Both | Supplier/vendor master, purchase orders, bills/invoices, OCR receipt capture, 3-way matching (PO $\\rightarrow$ Receipt $\\rightarrow$ Bill), approval workflows, credit notes, recurring household/business bills, and ABA/batch payment file generation handed off to `entry.treasury`. |
 | **Receivables & Billing** | `entry.receivables` | Business | Customer master, quotes/estimates, sales orders, recurring & milestone invoicing, credit limits, aging schedules (30/60/90+ days), automated dunning/collections reminders, customer statements, and payment allocation. |
 | **Fixed Assets** | `entry.assets` | Both | Tangible and intangible asset register, depreciation/amortization schedules (straight-line, diminishing value, instant asset write-off), disposals/revaluations, maintenance logs, insurance tracking, and collateral links to `entry.loan` and `entry.lease`. |
 | **Tax & Compliance** | `entry.tax` | Both | Tax code engine (GST, VAT, Sales Tax), BAS/IAS preparation and lodgment workpapers (Australia), deductible vs. non-deductible expense/interest splits, FBT tracking (linking novated leases), capital gains tax (CGT) lot tracking, and period-end accountant review packs. |
@@ -52,7 +62,7 @@
 
 | Source Module | Target Module | Integration Mechanism & Data Flow |
 | :--- | :--- | :--- |
-| **All Financial Subledgers** | `erp.books` | Outbox $\rightarrow$ `POST /api/v1/ledger-events` (idempotent journal postings & linked reversals). |
+| **All Financial Subledgers** | `erp.books` | Outbox $\\rightarrow$ `POST /api/v1/ledger-events` (idempotent journal postings & linked reversals). |
 | `entry.treasury` | `entry.loan` | Publishes daily EOD cleared balances (`treasury_daily_balances`) for 100% mortgage offset calculations and bank-charged interest transactions for statement audits. |
 | `entry.loan` & `entry.lease` | `entry.treasury` | Supplies scheduled repayment outflows and undrawn credit/overdraft headroom for cash forecasting and liquidity dashboards. |
 | `entry.payables` & `entry.payroll` | `entry.treasury` | Submits approved supplier payment batches and summary-debit payroll files into the `entry.treasury` payment execution queue. |
@@ -107,6 +117,6 @@
 
 Every module shipped under this roadmap must satisfy four mandatory acceptance gates before promotion:
 1. **Ledger Integrity Gate:** 100% of financial state transitions emit balanced, idempotent outbox events to `erp.books`, respect fiscal period locks, and support one-click linked reversals.
-2. **Numeric Precision Gate:** Zero floating-point currency math; all calculations use integer cents, micro-cents, and basis points with deterministic rounding tests.
+2. **Numeric Precision Gate:** No floating-point currency arithmetic; all calculations use the approved currency-aware fixed-point model, with explicitly defined intermediate precision and deterministic rounding tests.
 3. **Governance & SoD Gate:** Automated RBAC tests verify `MULTI_USER_SOD` separation, `SOLE_TRADER` self-attestation logging, and `PERSONAL_BOOK` plain-English UX isolation.
 4. **Reconciliation Gate:** Subledger control totals (open AP, open AR, loan principal, cleared bank balances, fixed asset NBV) reconcile to zero variance against their corresponding `erp.books` control accounts.
