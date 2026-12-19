@@ -12,7 +12,7 @@ test('adjustment workbench provides source-linked debit memo composition and pol
   assert.doesNotThrow(() => new Script(appSource), 'Receivables browser script must parse');
   for (const id of [
     'adjustmentsWorkbench', 'adjustmentSourceInvoice', 'adjustmentComposer',
-    'debitMemoForm', 'adjustmentLines', 'adjustmentsTable',
+    'debitMemoForm', 'debitMemoReview', 'reviewDebitMemoButton', 'confirmDebitMemoButton', 'adjustmentLines', 'adjustmentsTable',
     'lateFeePolicyForm', 'lateFeePoliciesTable', 'lateFeeAssessmentForm',
     'lateFeeSourceInvoice', 'lateFeePolicySelect', 'adjustmentApprovalsTable',
     'adjustmentDetailDrawer', 'adjustmentRejectionPanel', 'adjustmentRejectionForm',
@@ -20,6 +20,8 @@ test('adjustment workbench provides source-linked debit memo composition and pol
   assert.match(appSource, /\/invoices\/['"] \+ encodeURIComponent\(invoiceId\) \+ ['"]\/adjustment-source/);
   assert.match(pageSource, /data-adjustment-quantity/);
   assert.match(pageSource, /data-adjustment-unit-price/);
+  assert.match(appSource, /reviewDebitMemo/);
+  assert.match(appSource, /confirmDebitMemoButton/);
   assert.match(appSource, /quantityMilli/);
   assert.match(appSource, /unitPriceCents/);
   assert.match(appSource, /submitAdjustmentRejection/);
