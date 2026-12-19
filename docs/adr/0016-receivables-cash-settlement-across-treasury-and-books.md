@@ -74,11 +74,23 @@ Books records a settlement register entry and its journal in the same transactio
 
 The Treasury outbox row and transaction are marked posted only after Books acknowledges the journal. A timeout after Books commits is safe to retry through the same idempotency key.
 
-### 6. Keep settlement distinct from bank reconciliation
+### 6. Model statement evidence, match decisions and reconciliation separately
+
+Treasury persists three distinct layers:
+
+1. **Statement import evidence** (treasury_statement_imports): original UTF-8 source content, SHA-256, filename, source format, parser version, importing actor/time and row count. Import evidence is immutable.
+2. **Statement line evidence** (treasury_statement_lines): source import and line number, bank reference, signed amount, dates, currency, counterparty/narration, parsed-record digest and raw parsed field values. Evidence columns are immutable. Mutable transaction/settlement columns are projections for current operational state, not replacements for the source record.
+3. **Match decisions** (treasury_statement_matches): append-only MATCH, UNMATCH and EXCLUDE decisions with actor, method, timestamp and reason. Corrections append a new decision; they do not rewrite prior decisions. Unmatching is blocked after an accounting event/journal has been emitted.
+
+Each import creates a **Treasury reconciliation session** (treasury_reconciliations) and one item per statement line (treasury_reconciliation_items). The session records the statement date range and operator lifecycle. A session can be completed only when every line has been matched or explicitly excluded with a reason. Completion means all imported lines have an accounted-for Treasury disposition; it is **not** the Books GL bank reconciliation or a statement-balance tie-out. Books continues to own GL matching and locked financial reconciliation snapshots under ADR-0008.
+
+CSV parsing stores the original file and raw field values alongside normalized values. source_format and parser_version make the ingestion mechanism/version explicit so future OFX, QFX, MT940, camt.053 and bank-feed adapters can write to the same provenance model without pretending their source formats are CSV.
+
+### 7. Keep settlement distinct from bank reconciliation
 
 This event records the bank-side settlement of an AR receipt. It does not itself finalise a bank statement reconciliation. Treasury continues to own statement import, transaction identity and bank evidence; Books continues to own GL bank reconciliation matches and locked reconciliation snapshots as specified in ADR-0008.
 
-### 7. Initial scope and explicit exclusions
+### 8. Initial scope and explicit exclusions
 
 The first vertical slice supports one imported and matched Treasury bank statement line settling one posted AR receipt for the exact full amount in the ledger's functional currency. It must persist the statement/import identity and match decision before settlement. It does not net multiple receipts into one deposit, split one receipt across multiple bank transactions, infer merchant fees, accept a manually asserted cleared flag as bank evidence, or perform FX conversion. Those cases require explicit allocation/fee/FX contracts and must fail closed rather than being approximated.
 
