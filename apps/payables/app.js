@@ -189,7 +189,7 @@ export function createPayablesApp({
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
