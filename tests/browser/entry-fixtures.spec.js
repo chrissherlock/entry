@@ -325,7 +325,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(arRule.response.status(), JSON.stringify(arRule.body)).toBe(201);
   expect(arRule.body.rule).toMatchObject({
     moduleKey: 'entry.books.ar',
-    eventType: 'ar_invoice_posted',
+    eventType: 'AR_INVOICE_POSTED',
     ledgerId: arControlCandidate.ledgerId,
   });
 
