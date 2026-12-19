@@ -613,7 +613,8 @@ export function createReceivablesApp({
       const modules = req.system?.modules || req.ctx?.system?.modules || [];
       const moduleRow = modules.find((m) => m.moduleType === 'receivables' || m.moduleKey === 'entry.books.ar');
       const moduleGuid = moduleRow?.moduleGuid || req.headers['x-module-guid'] || null;
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      // The shared outbox dispatcher owns X-Requested-With and adds it itself.
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const result = await getContext(req).service.dispatchReceivablesOutbox({
