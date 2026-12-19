@@ -980,7 +980,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     });
     const statementLine = treasuryService.listStatementLines({ importId: importedStatement.importId })[0];
     assert.equal(statementLine.status, 'UNMATCHED');
-    treasuryService.createTransactionFromStatementLine({ statementLineId: statementLine.statementLineId, createdBy: 'user:posting-rules-test' });
+    const createdStatementTransaction = treasuryService.createTransactionFromStatementLine({ statementLineId: statementLine.statementLineId, createdBy: 'user:posting-rules-test' });
     treasuryService.settleReceivablesReceipt({
       statementLineId: statementLine.statementLineId,
       sourceArReceiptEventId: sourceReceipt2.data.eventId,
@@ -998,9 +998,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(settledStatementLine.status, 'SETTLED');
     assert.equal(settledStatementLine.settlementRequestedBy, 'user:posting-rules-test');
     assert.ok(settledStatementLine.journalEntryId > 0);
-    const treasuryTransaction = treasuryDb.prepare('SELECT reconciliation_status AS reconciliationStatus, journal_entry_id AS journalEntryId FROM treasury_transactions WHERE id = ?').get(statementLine.transactionId);
+    const treasuryTransaction = treasuryDb.prepare('SELECT reconciliation_status AS reconciliationStatus, journal_entry_id AS journalEntryId FROM treasury_transactions WHERE id = ?').get(createdStatementTransaction.transactionId);
     assert.equal(treasuryTransaction.reconciliationStatus, 'POSTED');
     assert.equal(Number(treasuryTransaction.journalEntryId), settledStatementLine.journalEntryId);
+    assert.equal(settledStatementLine.transactionId, createdStatementTransaction.transactionId);
 
     // Receivables posting rules reject broadly compatible account types when
     // the account does not fulfil the event's accounting role.
