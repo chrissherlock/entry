@@ -174,6 +174,8 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.ok(stateCode && stateCode.rateBps === 825);
     assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(-1)), null,
       'A newly configured tax code must not be treated as historically effective before its first version');
+    assert.equal(us.tax.getTaxConfig(1, dateAfter(-1)).codes.find((code) => code.code === 'TX825').isActive, false,
+      'Tax configuration must not fall back to the mutable current policy before the first effective version');
     assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(0)).rateBps, 825);
 
     const usQ1 = us.tax.createTaxedTransaction(
