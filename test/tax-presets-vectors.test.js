@@ -198,6 +198,14 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.equal(taxHistory[0].rateBps, 1000);
     assert.equal(taxHistory[1].effectiveFrom, dateAfter(0));
     assert.equal(taxHistory[1].rateBps, 825);
+    assert.throws(
+      () => dbUs.prepare('DELETE FROM tax_code_versions WHERE id = ?').run(taxHistory[1].versionId),
+      /immutable/i
+    );
+    assert.throws(
+      () => dbUs.prepare('UPDATE tax_code_versions SET rate_bps = 1 WHERE id = ?').run(taxHistory[1].versionId),
+      /immutable/i
+    );
 
     const usQ2 = us.tax.createTaxedTransaction(
       1,
