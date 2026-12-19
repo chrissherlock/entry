@@ -157,6 +157,33 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/statements/lines/:id/match', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.matchStatementLine({
+        statementLineId: req.params.id,
+        transactionId: req.body?.transactionId,
+        matchedBy: req.user?.id ? 'user:' + req.user.id : '',
+      });
+      res.status(200).json({ match: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/create-transaction', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.createTransactionFromStatementLine({
+        statementLineId: req.params.id,
+        createdBy: req.user?.id ? 'user:' + req.user.id : '',
+      });
+      res.status(201).json({ transaction: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/statements/lines/:id/settle-ar-receipt', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
