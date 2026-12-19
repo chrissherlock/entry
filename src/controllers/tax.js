@@ -111,9 +111,11 @@ export function createTaxRouter(deps) {
   router.patch('/tax/codes/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const active = ledger.resolveLedger(ledgerId);
+    const priorVersions = tax.listTaxCodeVersions(active.id, req.params.id);
     const taxConfig = tax.updateTaxCode(active.id, req.params.id, req.body ?? {});
     const updatedCode = taxConfig.codes.find((c) => Number(c.id) === Number(req.params.id));
-    const latestVersion = tax.listTaxCodeVersions(active.id, req.params.id)[0] || null;
+    const versions = tax.listTaxCodeVersions(active.id, req.params.id);
+    const newVersion = versions.length > priorVersions.length ? versions[0] : null;
     audit.record({
       actor: req.user,
       action: 'tax.code_update',
@@ -122,14 +124,14 @@ export function createTaxRouter(deps) {
       targetLabel: `${active.name} · ${updatedCode?.code || req.params.id}`,
       details: {
         codeId: Number(req.params.id),
-        versionId: latestVersion?.versionId || null,
-        rateBps: latestVersion?.rateBps ?? updatedCode?.rateBps,
-        appliesTo: latestVersion?.appliesTo ?? updatedCode?.appliesTo,
-        isRecoverable: latestVersion?.isRecoverable ?? updatedCode?.isRecoverable,
-        reportCategory: latestVersion?.reportCategory ?? updatedCode?.reportCategory,
-        isActive: latestVersion?.isActive ?? updatedCode?.isActive,
-        effectiveFrom: latestVersion?.effectiveFrom || null,
-        versioned: req.body?.ratePercent !== undefined || req.body?.isActive !== undefined || req.body?.isRecoverable !== undefined || req.body?.appliesTo !== undefined || req.body?.reportCategory !== undefined,
+        versionId: newVersion?.versionId || null,
+        rateBps: newVersion?.rateBps ?? updatedCode?.rateBps,
+        appliesTo: newVersion?.appliesTo ?? updatedCode?.appliesTo,
+        isRecoverable: newVersion?.isRecoverable ?? updatedCode?.isRecoverable,
+        reportCategory: newVersion?.reportCategory ?? updatedCode?.reportCategory,
+        isActive: newVersion?.isActive ?? updatedCode?.isActive,
+        effectiveFrom: newVersion?.effectiveFrom || null,
+        versioned: Boolean(newVersion),
       },
     });
     res.json({
