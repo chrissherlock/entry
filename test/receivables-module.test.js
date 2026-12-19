@@ -1310,6 +1310,12 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.equal(debitMemo.adjustment.invoiceType, 'DEBIT_MEMO');
     assert.equal(debitMemo.adjustment.relatedInvoiceId, sourceInvoiceId);
     assert.equal(debitMemo.adjustment.balanceCents, 0);
+    assert.throws(() => service.createDebitMemo({
+      invoiceId: debitMemo.adjustment.id, debitMemoNumber: 'DM-CHAIN-INVALID',
+      reason: 'Adjustment chain must be rejected',
+      lines: [{ description: 'Invalid chain', amountCents: 100, taxCode: 'GST_FREE' }],
+      actor: 'billing.preparer',
+    }), (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_FOUND');
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0].balanceCents, 10000);
     assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
 
@@ -1339,6 +1345,17 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
       assessmentDate: '2026-12-20', actor: 'billing.preparer',
     });
     assert.equal(repeatedFee.adjustment.id, fee.adjustment.id);
+    const revisedPolicy = service.createLateFeePolicy(1, {
+      policyCode: 'STANDARD-OVERDUE', recurrence: 'MONTHLY', overdueDays: 10,
+      calculationType: 'FIXED', fixedFeeCents: 700, taxCode: 'GST_FREE',
+    }, 'finance.approver');
+    assert.equal(revisedPolicy.version, 2);
+    const afterPolicyRevision = service.createLateFee({
+      invoiceId: sourceInvoiceId, policyCode: 'STANDARD-OVERDUE',
+      assessmentDate: '2026-12-22', actor: 'billing.preparer',
+    });
+    assert.equal(afterPolicyRevision.adjustment.id, fee.adjustment.id);
+    assert.equal(afterPolicyRevision.adjustment.totalCents, 500);
     service.approveAdjustment(1, fee.adjustment.id, 'finance.approver');
     assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12500);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
