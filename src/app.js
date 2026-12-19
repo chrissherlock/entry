@@ -392,8 +392,9 @@ export function createApp(dbOrCatalog, options = {}) {
       if (isMultiDb) {
         const sys = catalog.getSystemBySlug(tokenSlug);
         if (!sys || sys.isArchived) {
-          if (requestPath === '/api/v1/catalog/database-inventory') {
-            catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
+          if (requestPath.startsWith('/api/v1/catalog/')) {
+            catalog.recordCatalogAuditEvent({ actor: `tenant-token:${tokenSlug}`, authMethod: 'tenant-bearer', action: 'catalog.authentication_denied', targetType: 'catalog-route', targetId: requestPath, outcome: 'denied', reasonCode: 'TENANT_TOKEN_INVALID', requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress, userAgent: req.headers['user-agent'] });
+            if (requestPath === '/api/v1/catalog/database-inventory') catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
           }
           res.status(401).json({ error: 'Service token system is unavailable or archived.' });
           return;
@@ -418,8 +419,9 @@ export function createApp(dbOrCatalog, options = {}) {
           ctxStore.run(ctx, () => next());
           return;
         } catch {
-          if (requestPath === '/api/v1/catalog/database-inventory') {
-            catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
+          if (requestPath.startsWith('/api/v1/catalog/')) {
+            catalog.recordCatalogAuditEvent({ actor: `tenant-token:${tokenSlug}`, authMethod: 'tenant-bearer', action: 'catalog.authentication_denied', targetType: 'catalog-route', targetId: requestPath, outcome: 'denied', reasonCode: 'TENANT_TOKEN_INVALID', requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress, userAgent: req.headers['user-agent'] });
+            if (requestPath === '/api/v1/catalog/database-inventory') catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
           }
           res.status(401).json({ error: 'Unable to authenticate service token.' });
           return;
