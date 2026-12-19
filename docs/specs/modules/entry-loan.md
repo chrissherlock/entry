@@ -38,3 +38,6 @@
 - **Control Account:** `2400` Loan Principal Payable (`owner_module_key = 'entry.loan'`).
 - **RBAC / SoD (`ADR-0012`):** Standardized 5-tier ladder; `SOD-CRIT-02` (Module Admin + Approver), `SOD-HIGH-03` (Loan Operator + Books Control Override).
 - **UI & Onboarding:** Mounted at `/loans`; Discovery blocking anchor `home_loan_mortgage` (`personal_au_household_v1`).
+
+
+> **Posting-rule register:** The current source-verified cross-module event catalogue, account-role mappings, producer status and known gaps are maintained in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).

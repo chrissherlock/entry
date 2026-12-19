@@ -177,3 +177,6 @@ The current alpha policy is hard-stop only. Warning-only behaviour, approval ove
 Receipt capture, each cash-application allocation, and credit-hold placement/release append an operational audit record in the same tenant-database transaction as the corresponding mutation and outbox write. Records capture the authenticated principal type (human, scoped service token, integration, or explicit internal system actor), stable principal identifier, role/duty, entity, ledger, request and trace correlation, action, affected subject/customer, reason, and bounded before/after state. The HTTP layer derives actor identity from the authenticated server context; request-body actor fields are ignored.
 
 The `ar_operational_audit` store is append-only: database triggers reject ordinary UPDATE and DELETE attempts. Failed mutations do not create success records. The authorised `GET /api/v1/audit` endpoint is restricted to Credit Analyst, AR Approver, or AR Cash Applier module roles and supports ledger-scoped customer/subject filters. Audit history remains tenant-isolated with the Receivables database. See [Issue #185](https://github.com/chrissherlock/entry/issues/185).
+
+
+See also the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for the full cross-module event inventory and implementation-status distinctions.

@@ -10,6 +10,8 @@
 
 ## 1. Guiding Principle
 
+The source-verified accounting event catalogue and current implementation status for all modules is maintained in the [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md). This matrix describes domain ownership; it is not itself proof that each listed event has a live producer.
+
 In **Entry.ERP**, **Entry.Books (`entry.books`)** is the **single accounting system of record** across every domain. Operational capabilities follow a pragmatic hybrid model — not every Books-native accounting feature needs to be extracted into a separate application:
 
 - **Books-Native (`books_native`):** Entry.Books owns the general ledger, posting rules, periods, control accounts and authoritative financial reporting. Core accounting policy remains in Books; operational AP/AR workflows may be extracted where their lifecycle requires a dedicated subledger.

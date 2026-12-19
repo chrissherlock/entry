@@ -1,8 +1,8 @@
 # Entry.ERP Canonical Module Specifications (`docs/specs/modules/`)
 
-This directory holds the **12 canonical, code-verified Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
+This directory holds the **12 canonical Level 4 Module Specifications** for every module in the **Entry.ERP** suite (aligned with [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), and the [11-Domain ERP Ownership Matrix](../erp-module-ownership-matrix.md)).
 
-Each specification documents the module's live domain boundaries, isolated SQLite tables, REST API surface, transactional outbox events & recommended default Posting Rules, Control Accounts, and RBAC / SoD rules.
+Each specification documents module boundaries, storage, APIs, accounting responsibilities, and RBAC / SoD. Posting behaviour and its implementation status are centrally audited in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). That register distinguishes active producers, direct Books journals, Books-only handlers and planned recommendations; its source-backed status takes precedence over older recommended-rule tables in individual specs.
 
 | # | Module | Canonical Key | Layer | Specification |
 | :---: | :--- | :--- | :---: | :--- |
@@ -19,3 +19,8 @@ Each specification documents the module's live domain boundaries, isolated SQLit
 | 11 | **Entry.Investments** | `entry.investments` (`investments`) | Layer 4 | [entry-investments.md](entry-investments.md) |
 
 | 12 | **Entry.Receivables** | `entry.books.ar` (`entry.receivables` alias) | Layer 3 | [entry-receivables.md](entry-receivables.md) |
+
+
+## Accounting posting rules
+
+Start with the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for the current event catalogue, debit/credit account roles, producer status, known implementation gaps and the required documentation contract. The per-module tables below are not proof that a producer or posting path exists.

@@ -1,0 +1,133 @@
+# Entry.ERP Accounting Posting Rules — Cross-Module Register
+
+- **Status:** Canonical implementation audit and posting-contract index
+- **Last audited:** 2026-12-20
+- **Financial authority:** Entry.Books (`entry.books`)
+- **Scope:** Every canonical module in `docs/specs/modules/`
+- **Primary implementation:** `src/models/accounting/ledger-events.js`
+- **Producer inventory:** [Trusted Module Posting Authority](trusted-module-posting-authority.md)
+- **Outbox lifecycle:** [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md)
+
+This register records the accounting behaviour that can be verified in the current source. It deliberately separates (1) an event type accepted by Books, (2) an event actually emitted by a module, (3) a direct Books journal workflow, and (4) a recommended or planned design. These are not interchangeable.
+
+**Entry.Books is the only financial system of record.** A specialist module may own operational facts and subledger records, but a financial effect is authoritative only when it has been created in Books under Books' authentication, account, tax, period, idempotency, control-account and balancing rules.
+
+## 1. Reading this register
+
+| Status | Meaning |
+|---|---|
+| **Implemented — outbox** | A current production code path writes the named event to a module outbox and dispatches it to Books. |
+| **Implemented — direct Books journal** | The module workflow calls the Books ledger/journal service directly; it does not use the trusted module-event outbox for that workflow. |
+| **Books handler only** | Books contains a handler for the event, but this audit did not verify a current production module emitter. Do not describe it as an active module workflow. |
+| **Operational only / no GL posting** | The module owns operational or reporting data and does not currently create a GL journal through a module event. |
+| **Planned / unverified** | A module specification or ownership document describes a future/recommended rule, but the current source audit did not verify an implementation. |
+
+The account descriptions below are **account roles**, not universal account numbers. Account IDs and names are ledger-specific configuration. Where Books has a fixed validation requirement (for example AR clearing/unapplied cash accounts), that requirement is called out. Do not copy sample/default account codes into a ledger without validating its chart of accounts and control-account ownership.
+
+## 2. Module-by-module implementation status
+
+| Module | Operational owner | Current financial path verified in source | Current posting events / journals | Audit conclusion |
+|---|---|---|---|---|
+| **Books** (`entry.books`) | General ledger, CoA, posting rules, periods, tax and financial reports | Native Books commands and journal service; authoritative ledger-event inbox for trusted module events | All supported module events listed in §3 are resolved by Books handlers and/or configured posting rules. | Books owns the journal and final posting decision; its own journals are not satellite-module outbox events. |
+| **Lease** (`entry.lease`) | Lease contracts, schedules, novations and lifecycle | `outbox_events` → standalone `dispatchLeasingOutbox` | Explicit legacy handlers include `lease.accepted`, `lease.commenced`, `lease.schedule_posted`, `lease.modified`, `lease.rate_adjusted`, `lease.casualty_settled`, `lease.terminated_early`, `lease.expired`, `lease.asset_disposed`; uppercase `LEASE_*` event family is also accepted by Books. | Outbox path exists. The exact producer event catalogue and payload for each uppercase lifecycle event must be maintained alongside the lease engine; a generic Books fallback is not a substitute for an event-specific accounting specification. |
+| **Loan** (`entry.loan`) | Facilities, balances, interest and offset audit | `loan_events_outbox` → standalone `dispatchLoanOutbox` | Current Books handlers: `LOAN_INTEREST_ACCRUED`, `LOAN_REPAYMENT_POSTED`, `LOAN_OPENING_RECORDED`, `LOAN_INTEREST_ADJUSTED`. | Outbox path exists. Books also lists `LOAN_LIABILITY_RECLASSIFIED` and `LOAN_MODIFIED_OR_EXTINGUISHED` as supported types; confirm a producer and event-specific handler before calling those implemented. |
+| **Treasury** (`entry.treasury`) | Bank feeds, cash accounts, payments, virtual buckets and reconciliation | `treasury_events_outbox` → shared outbox dispatcher | Producers verified: `TREASURY_OPENING_RECORDED`, `TREASURY_BANK_FEE_POSTED`, `TREASURY_INTEREST_EARNED`, `TREASURY_TRANSFER_SETTLED`, and `TREASURY_AR_RECEIPT_SETTLED`. Books also supports `TREASURY_DEPOSIT_PLACED` and `TREASURY_DEPOSIT_MATURED`; a current producer was not verified in this audit. | Bank fee and interest statement events are distinct from bank-side receipt settlement. `TREASURY_AR_RECEIPT_SETTLED` has a fixed Books-owned contract and cannot be overridden by a configurable posting rule. |
+| **Payables** (`entry.payables`) | Supplier bills, matching and approvals | `payables_events_outbox` → shared outbox dispatcher | `PAYABLES_INVOICE_POSTED` is emitted for a matched supplier invoice. Books supports `PAYABLES_PAYMENT_DISPATCHED`; a current producer was not verified in the inspected service path. | The current verified producer is invoice posting after match. Do not infer a complete payment lifecycle from the Books handler alone. |
+| **Pay** (`entry.pay`) | Payroll runs and gross-to-net calculations | `createPayrollRun` calls `ledger.createJournalEntry` and stores the returned `journal_entry_id`; no production payroll outbox dispatcher was found. | Direct Books journal: Dr wages expense (gross); Dr employer payroll tax/benefits expense (employer tax plus super); Cr cash/bank (net pay); Cr payroll tax payable (withheld plus employer tax); Cr super/benefits payable (super). Optional lines are omitted when zero. | **Implemented — direct Books journal**, not trusted outbox. The module spec's claims that it emits `payroll.run_posted`, `payroll.super_accrued` and `payroll.net_disbursed` are not supported by current source. `PAYROLL_RUN_POSTED` exists as a Books event handler but is not the path used by the current payroll run workflow. |
+| **Stock** (`entry.stock`) | Inventory, costing, warehouse and consumables | Current `stock_outbox` producer is in `apps/stock/consumables.js`; shared dispatcher is exposed by `apps/stock/app.js`. | Verified producer events: `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, `STOCK_CONSUMABLE_ADJUSTED`. Books handlers: purchase Dr inventory/consumables asset (or expense) / Cr cash, bank or payable; consumption/adjustment Dr COGS/consumables/shrinkage expense / Cr inventory asset. | The canonical module spec's `stock.received`, `stock.dispatched` and `stock.shrinkage` names are not the event names found in the current Books handler or consumables outbox. Core perpetual-inventory purchase/sale/count endpoints must not be described as using this outbox without verifying their actual journal path. |
+| **Tax** (`entry.tax`) | Tax periods, workpapers, CGT/FBT records and review packs | Reads Books balances and tax summaries from other modules; no tax outbox producer or dispatcher found. | No current tax-module GL event verified. Books owns GST/BAS accounting and historical journals. | **Operational/reporting module** in the inspected implementation. The `tax.bas_settlement` row in the module spec is a recommendation, not a verified producer or Books event contract. |
+| **Assets** (`entry.assets`) | Fixed-asset register, depreciation and disposal calculations | `asset_events_outbox` → shared outbox dispatcher | `ASSET_CAPITALIZED`: Dr fixed-asset cost / Cr cash, bank, WIP or payable. `ASSET_DEPRECIATION_POSTED`: Dr depreciation expense / Cr accumulated depreciation (contra-asset). `ASSET_DISPOSED`: current generic Books handler takes one debit and one credit for the supplied amount; it does **not** itself construct a complete multi-line derecognition of cost, accumulated depreciation, proceeds and gain/loss. | Acquisition and depreciation are supported event paths. Disposal payload contains proceeds, NBV and gain/loss, but the current generic Books handler is not a complete disposal accounting implementation; document this as a gap, not a complete posting rule. |
+| **Projects** (`entry.projects`) | Projects, WBS and job-cost entries | `project_events_outbox` → shared outbox dispatcher | `PROJECT_COST_ALLOCATED` is emitted. Books handler Dr project WIP/cost (asset or expense) / Cr cash, bank, payable or clearing. `PROJECT_WIP_RECOGNIZED` and `PROJECT_ASSET_CAPITALIZED` are supported by Books but were not verified as emitted by the inspected service path. | Only cost allocation is a verified current producer in the inspected service. WIP recognition and asset commissioning need event-specific producer/contract verification. |
+| **Investments** (`entry.investments`) | Trades, tax lots and portfolio calculations | `investment_events_outbox` → shared outbox dispatcher | `investment.trade_buy`: Dr investment holdings / Cr cash. `investment.trade_sell`: Dr cash / Cr investment holdings, with gain/loss branches when cost basis and realised result reconcile; negative net settlement has a separate loss path. Books also handles `investment.dividend_received`, `investment.realized_gain`, `INVESTMENT_TRADE_SETTLED`; current service emitters for dividends and corporate actions were not verified. | Buy/sell outbox paths exist. The sell handler's multi-line treatment depends on cost basis, realised gain/loss and net settlement fields; do not reduce it to a simple two-account rule. |
+| **Receivables** (`entry.books.ar`, alias `entry.receivables`) | Customer invoices, receipts, applications, adjustments and collections | `ar_events_outbox` → shared outbox dispatcher | `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED`, `AR_CASH_RECEIVED`, `AR_CASH_APPLIED`, `AR_BAD_DEBT_PROVISION`, `AR_WRITE_OFF`. | Detailed contract is in [Receivables–Books Posting Rules](receivables-books-posting-rules.md). Books validates source-line tax provenance and requires dedicated AR cash-clearing and unapplied-customer-cash accounts. Treasury separately posts bank settlement. |
+
+## 3. Books event posting catalogue
+
+This section describes the built-in accounting handlers in `src/models/accounting/ledger-events.js`. A configured Books Posting Rule is resolved first; the built-in handler is the fallback implementation for supported event types. The existence of a handler does **not** prove that a module currently emits that event. See §2 for producer status.
+
+| Event type / family | Debit role | Credit role | Important accounting conditions |
+|---|---|---|---|
+| `lease.accepted`, `lease.commenced` | Lessee: ROU asset; lessor: lease receivable | Lessee: lease liability; lessor: leased asset/clearing | Role-sensitive; handler uses role and configured/resolved account roles. |
+| `lease.schedule_posted` | Lessee: lease expense/liability; lessor: cash/receivable | Lessee: cash/payable; lessor: lease revenue | Role-sensitive. This legacy handler is not a substitute for the more granular uppercase lease event contracts. |
+| `lease.modified`, `lease.rate_adjusted`, `lease.casualty_settled`, `lease.terminated_early`, `lease.expired`, `lease.asset_disposed`; `LEASE_*` family | Lease/settlement debit role | Lease/cash/asset/income credit role | The current generic fallback is two-line and payload-account driven. Event-specific recognition, remeasurement and derecognition must be specified and tested before relying on it for complex lease accounting. |
+| `TREASURY_BANK_FEE_POSTED` | Bank fees expense | Cash/bank asset | Statement-backed fee event. |
+| `TREASURY_INTEREST_EARNED` | Cash/bank asset | Interest income | Statement-backed interest-credit event. |
+| `TREASURY_OPENING_RECORDED`, `TREASURY_TRANSFER_SETTLED`, `TREASURY_DEPOSIT_PLACED`, `TREASURY_DEPOSIT_MATURED`, `operational.transfer` | Destination cash/deposit asset | Source cash/bank asset or opening equity | Generic transfer/opening shape; verify the specific business semantics and account roles. |
+| `TREASURY_AR_RECEIPT_SETTLED` | Fixed Books-owned bank-side settlement contract | Fixed Books-owned bank-side settlement contract | Special fixed handler; no configurable posting-rule override. See [Receivables–Books Posting Rules](receivables-books-posting-rules.md) and ADR-0016. |
+| `LOAN_INTEREST_ACCRUED` | Interest/finance expense | Loan/interest payable liability | Accrual. |
+| `LOAN_REPAYMENT_POSTED` | Loan liability | Cash/bank asset | The handler is a two-line repayment; principal/interest split must be represented correctly by the producer/rule rather than assumed. |
+| `LOAN_OPENING_RECORDED`, `LOAN_INTEREST_ADJUSTED` | Cash/bank/interest/expense debit role | Loan liability | Generic handler; verify event semantics and account roles. |
+| `investment.trade_buy` | Investment holdings asset | Cash/bank asset | Buy cost/settlement amount. |
+| `investment.trade_sell` | Cash, realised loss where applicable | Investment holdings; realised gain or loss | Cost basis, net proceeds/settlement, fee and realised result must reconcile; handler may create three lines. |
+| `investment.dividend_received`, `investment.realized_gain` | Cash/bank asset | Dividend/capital-gain income | Books handler exists; active producer was not verified. |
+| `INVESTMENT_TRADE_SETTLED` | Investment/cash asset | Cash/investment asset | Generic two-asset handler; active producer was not verified. |
+| `ASSET_CAPITALIZED`, `PROJECT_ASSET_CAPITALIZED` | Fixed-asset cost | WIP, cash, bank or payable | Capitalisation. The project event is supported by Books but no current producer was verified. |
+| `ASSET_DEPRECIATION_POSTED` | Depreciation/amortisation expense | Accumulated depreciation contra-asset | Periodic depreciation. |
+| `ASSET_DISPOSED` | Disposal proceeds/loss role | Fixed asset/gain role | Current handler is a generic two-line shape. Full cost and accumulated-depreciation derecognition is not built by this branch. |
+| `PAYABLES_INVOICE_POSTED` | Expense/purchases or asset | Accounts payable liability | Current verified Payables producer emits matched invoice total; no GST line is built by this handler. |
+| `PAYABLES_PAYMENT_DISPATCHED` | Accounts payable liability | Cash/bank asset | Books handler exists; producer was not verified in inspected Payables service. |
+| `AR_INVOICE_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED` | Trade AR control (gross) | Revenue (net) and tax payable (tax) | Subtotal + tax must equal gross amount. Taxable AR requires line-level tax classification and a TAX_EXCLUSIVE Books posting rule; see ADR-0013. |
+| `AR_CREDIT_MEMO_POSTED` | Sales returns/allowances and tax payable | Trade AR control (gross) | Reverses revenue/tax; cumulative tax reversal is derived from original invoice line provenance. |
+| `AR_CASH_RECEIVED` | AR cash-clearing asset | Unapplied customer-cash liability | Does not debit bank. Treasury owns bank-side settlement. Dedicated AR-owned accounts are required. |
+| `AR_CASH_APPLIED` | Unapplied customer-cash liability | Trade AR control | Applies an earlier receipt to an invoice. |
+| `AR_BAD_DEBT_PROVISION` | Bad-debt expense | Allowance for doubtful accounts (contra-asset) | Provision only; does not remove the customer balance. |
+| `AR_WRITE_OFF` | Allowance for doubtful accounts | Trade AR control | Write-off against allowance. |
+| `STOCK_CONSUMABLE_PURCHASED` | Inventory/consumables asset (or expense) | Cash/bank/payable | This is the consumables outbox path, not proof of a complete perpetual-stock purchase workflow. |
+| `STOCK_CONSUMABLE_CONSUMED`, `STOCK_CONSUMABLE_ADJUSTED` | COGS/consumables/shrinkage expense | Inventory asset | Consumables consumption/waste/adjustment. |
+| `PAYROLL_RUN_POSTED` | Wages expense | Payroll clearing/bank | Books event handler exists, but current Entry.Pay uses direct Books journal creation with a richer multi-line wages/tax/super/net-pay allocation. |
+| `PROJECT_COST_ALLOCATED`, `PROJECT_WIP_RECOGNIZED` | Project WIP/cost (asset or expense) | Cash/bank/payable/clearing | Current producer verified only for cost allocation. |
+| `operational.revenue` | Cash/bank/receivable asset | Revenue income | Generic operational event; do not use in place of a domain-specific contract. |
+| `operational.expense` | Lease/expense/asset debit role | Cash/bank/lease/payable credit role | Generic operational event; use only with explicit account roles and a defined source workflow. |
+
+### Tax and account-selection rules
+
+- The table is not a substitute for the Books posting-rule engine. Books resolves configured posting rules before fallback handlers and validates module namespace, event payload, account types, control-account ownership, fiscal periods, idempotency and balanced journals.
+- Receivables has additional mandatory line-level tax validation, source-line allocation provenance and exact cent arithmetic. Tax is not safely represented by adding an arbitrary GST percentage to a generic event.
+- The current Payables invoice handler posts the event total to expense/asset and AP. The inspected event payload contains invoice ID, supplier ID and total amount; it does not contain a validated source-line tax breakdown. Do not claim tax-inclusive invoice accounting is complete based solely on the module's recommended GST row.
+- Treasury bank fees and interest use dedicated event handlers. A bank receipt is not generic operating revenue: its correct counterpart depends on the source transaction (AR receipt settlement, transfer, loan, deposit, etc.).
+- Account codes shown in older module-spec tables are examples/defaults, not portable identifiers. Use ledger-configured accounts and enforce module-owned control-account roles where required.
+
+## 4. Module gaps and documentation corrections
+
+The following are documentation or implementation mismatches found during this audit:
+
+1. **Payroll:** `entry-pay.md` describes three payroll outbox events. Current code creates a Books journal directly in `src/models/operations/payroll.js`, then stores the journal ID in the payroll run. The documentation must describe that direct workflow and its complete multi-line journal, not imply a trusted outbox dispatcher.
+2. **Tax:** `entry-tax.md` lists `tax.bas_settlement` as an outbox posting. No tax outbox producer/dispatcher was found. Entry.Tax currently reads Books balances and prepares workpapers/review packs; Books remains the owner of GST/BAS accounting.
+3. **Stock:** `entry-stock.md` lists `stock.received`, `stock.dispatched` and `stock.shrinkage`. The verified `stock_outbox` events are consumables events with `STOCK_CONSUMABLE_*` names. Do not conflate those with perpetual inventory purchase/sale/count routes.
+4. **Assets:** `asset.acquired` and `asset.depreciation_run` in the module spec do not match current producer names (`ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`). Disposal is emitted, but Books' current `ASSET_DISPOSED` fallback is not a complete multi-line disposal journal.
+5. **Treasury:** the module spec's `treasury.bank_receipt` and `treasury.bank_disbursement` do not match current producer names. The real events are typed by transaction semantics, and AR bank settlement is a separate fixed contract.
+6. **Projects:** the current service emits `PROJECT_COST_ALLOCATED`; do not label `PROJECT_WIP_RECOGNIZED` or `PROJECT_ASSET_CAPITALIZED` as active producer events without identifying a current call site.
+7. **Investments:** the current trade service emits `investment.trade_buy` and `investment.trade_sell`; dividend/corporate-action event handlers are not proof of active producer workflows.
+8. **Payables:** invoice posting is emitted after matching. A Books payment handler exists, but the inspected Payables service did not establish a corresponding producer workflow.
+9. **Lease and Loan:** Books supports broader event families than the minimal legacy handlers; the exact producer event catalogue, payload schema, account roles and reversal semantics must remain aligned with their engines and tests.
+10. **Ownership matrix:** it is an 11-domain matrix, while the canonical module-spec directory contains 12 specs because Books is the financial core alongside the 11 operational domains. Keep that distinction explicit.
+
+## 5. Required contract for every financial event
+
+A module may not mark a financial event complete until its documentation and tests specify:
+
+1. **Business trigger:** the exact state transition that makes the event financially effective, including approval and effective-date rules.
+2. **Producer contract:** canonical producer key, event type/version, immutable idempotency key, payload schema, actor/entity/ledger context, and the production outbox or direct-journal call site.
+3. **Journal derivation:** debit and credit account roles, normal balances, control-account ownership, contra-account treatment, dimensions, and any multi-line calculation.
+4. **Tax:** tax code identity/version, applicability, recoverability, inclusive/exclusive treatment, rounding and source-line provenance. If not applicable, say why.
+5. **Subledger reconciliation:** exact subledger balance to Books control-account tie-out, cadence, tolerances (if any), and pending/rejected/dead-letter treatment.
+6. **Corrections:** whether to reverse, compensate, adjust prospectively, or replay; never mutate an already-posted source event or silently change its effective date.
+7. **Failure and idempotency:** duplicate delivery, payload-hash conflict, permanent rejection, retry, dead-letter and safe replay behaviour.
+8. **Evidence:** source paths, event-contract tests, posting-rule tests, reconciliation tests, and implementation status (implemented, partial, planned, or not applicable).
+
+A module spec's “recommended posting rules” table is not an implementation guarantee. It must identify whether each row is a current producer, Books-only handler, direct Books journal, or planned rule.
+
+## 6. Source of truth and maintenance
+
+When code and prose disagree, the current enforced Books service and the producer call site determine actual behaviour; this register records the mismatch and should be corrected in the same change that alters the contract.
+
+Key implementation references:
+
+- Books supported event types, namespace checks and posting handlers: `src/models/accounting/ledger-events.js`.
+- Trusted producer identity and dispatcher inventory: [trusted-module-posting-authority.md](trusted-module-posting-authority.md).
+- Shared outbox delivery: `packages/shared-outbox/index.js`.
+- Producer implementations: `apps/assets/service.js`, `apps/investments/service.js`, `apps/leasing/outbox-dispatcher.js`, `apps/loans/outbox-dispatcher.js`, `apps/payables/service.js`, `apps/projects/service.js`, `apps/receivables/service.js`, `apps/stock/consumables.js`, `apps/treasury/service.js`.
+- Payroll direct journal workflow: `src/models/operations/payroll.js`.
+- Module boundaries: [ERP module ownership matrix](erp-module-ownership-matrix.md).
+
+Any change to a producer, Books event handler, posting-rule account role, tax treatment, control-account rule, reversal/replay behaviour or reconciliation calculation must update this register, the affected module spec, and the corresponding tests in the same PR.
