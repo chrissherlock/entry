@@ -197,6 +197,16 @@
       <div id="approvalsPanel" class="workbench-panel hidden" role="tabpanel">
         <p class="hint">Approvers cannot approve or reject their own adjustments. Rejection requires a recorded reason. Approval queues the trusted Books posting event; it does not directly change the source invoice balance.</p>
         <div class="table-wrap"><table><thead><tr><th>Adjustment</th><th>Source invoice</th><th>Customer</th><th>Prepared by</th><th>Amount</th><th>Prepared</th><th>Actions</th></tr></thead><tbody id="adjustmentApprovalsTable"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+        <section id="adjustmentRejectionPanel" class="detail-drawer hidden" aria-labelledby="adjustmentRejectionHeading">
+          <div class="drawer-body">
+            <h3 id="adjustmentRejectionHeading">Reject adjustment</h3>
+            <p class="hint">A rejection is a recorded business decision. Enter a clear reason; the source invoice balance will remain unchanged.</p>
+            <form id="adjustmentRejectionForm" class="form-grid">
+              <label class="wide-field">Rejection reason<textarea name="reason" required maxlength="500" rows="3"></textarea></label>
+              <div class="form-actions wide-field"><button type="submit">Confirm rejection</button><button type="button" class="secondary" id="cancelAdjustmentRejection">Cancel</button></div>
+            </form>
+          </div>
+        </section>
       </div>
       <section id="adjustmentDetailDrawer" class="detail-drawer hidden" aria-labelledby="adjustmentDetailHeading">
         <div class="panel-heading"><div><p class="eyebrow">DOCUMENT DETAIL</p><h3 id="adjustmentDetailHeading">Adjustment</h3></div><button id="closeAdjustmentDetail" type="button" class="secondary">Close</button></div>
