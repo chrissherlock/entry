@@ -4,7 +4,7 @@
 > **Owner:** entry.receivables
 > **Updated:** `2026-12-19`
 > **Roadmap Stage:** [Wave 4 / Layer 4 — Receivables Satellite Module](2026-12-10-entry_erp_unified_roadmap.md)
-> **Linked Issues:** [#165](https://github.com/chrissherlock/entry/issues/165), [#174](https://github.com/chrissherlock/entry/issues/174)
+> **Linked Issues:** [#165](https://github.com/chrissherlock/entry/issues/165), [#174](https://github.com/chrissherlock/entry/issues/174), [#184](https://github.com/chrissherlock/entry/issues/184)
 > **Related ADR:** [ADR-0013 — Line-Level Tax Classification for Receivables Posting](../../docs/adr/0013-line-level-tax-classification-for-receivables.md)
 
 ## 1. Executive Summary & Architectural Fit
@@ -21,7 +21,7 @@ Promote Accounts Receivable into a first-class, isolated satellite application�
 
 The status below reflects merged work on main as of 2026-12-19. PR merge and CI evidence do not constitute production deployment or production-tenant migration sign-off.
 
-The initial satellite implementation is tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165) and merged [PR #166](https://github.com/chrissherlock/entry/pull/166). The line-level mixed-tax contract is tracked by [Issue #174](https://github.com/chrissherlock/entry/issues/174) and was implemented in [PR #175](https://github.com/chrissherlock/entry/pull/175), merged on 2026-12-19. GitHub Actions passed on the PR head before merge; the merged implementation includes end-to-end tests consuming Receivables invoice and credit-memo outbox events in Books, checking balanced journals and BAS tax-code buckets. The merge is implementation evidence, not production migration or deployment sign-off.
+Credit-limit enforcement is under implementation in PR #193 against [#184](https://github.com/chrissherlock/entry/issues/184): invoice commitment checks the configured customer and ancestor-group limits inside the tenant's `BEGIN IMMEDIATE` transaction. Exposure includes pending and disputed invoice balances; unapplied cash and unposted credits/applications/write-offs do not reduce it. The alpha policy is hard-stop only; warning/override workflows remain explicitly deferred pending permission and audit design.\n\nThe initial satellite implementation is tracked by [Issue #165](https://github.com/chrissherlock/entry/issues/165) and merged [PR #166](https://github.com/chrissherlock/entry/pull/166). The line-level mixed-tax contract is tracked by [Issue #174](https://github.com/chrissherlock/entry/issues/174) and was implemented in [PR #175](https://github.com/chrissherlock/entry/pull/175), merged on 2026-12-19. GitHub Actions passed on the PR head before merge; the merged implementation includes end-to-end tests consuming Receivables invoice and credit-memo outbox events in Books, checking balanced journals and BAS tax-code buckets. The merge is implementation evidence, not production migration or deployment sign-off.
 
 | Plan phase | Implementation status |
 |---|---|
@@ -39,7 +39,7 @@ The initial satellite implementation is tracked by [Issue #165](https://github.c
 - [#170](https://github.com/chrissherlock/entry/issues/170) — **Closed.** Maker-checker approval for credit memos and write-offs is implemented and covered by regression tests.
 - [#171](https://github.com/chrissherlock/entry/issues/171) — **Closed.** Tenant isolation, provisioning/deletion lifecycle, backup/restore, concurrent writes and tenant-specific reconciliation callback selection are covered by integration tests.
 
-Issue [#165](https://github.com/chrissherlock/entry/issues/165) remains open because the full phased Order-to-Cash scope is not complete. The current UI is intentionally narrower than the service/API foundation; in particular, the dedicated credit-memo composer remains tracked by [#176](https://github.com/chrissherlock/entry/issues/176). Alpha test evidence must not be described as production readiness.
+Issue [#165](https://github.com/chrissherlock/entry/issues/165) remains open because the full phased Order-to-Cash scope is not complete. The dedicated credit-memo composer was delivered in [PR #179](https://github.com/chrissherlock/entry/pull/179); the current UI remains intentionally narrower than the service/API foundation. Alpha test evidence must not be described as production readiness.
 
 **Canonical identity note:** The existing module registry already reserves `entry.books.ar` as the immutable canonical ID and maps `entry.receivables` / `Entry.Receivables` to it. The satellite is therefore mounted at `/receivables` and uses `entry.books.ar` for trusted producer identity, while `entry.receivables` remains a supported alias. This avoids creating a second identity for the same control-account owner.
 
