@@ -318,7 +318,7 @@ export function createReceivablesApp({
       const result = getContext(req).service.createDebitMemo({
         ...(req.body || {}), ledgerId: ledgerIdFor(req), invoiceId: req.params.id,
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
-        requestId: req.requestId || '', actor: auditActorFor(req),
+        requestId: req.requestId || '', actor: auditActorFor(req), traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
@@ -344,7 +344,7 @@ export function createReceivablesApp({
       const result = getContext(req).service.createLateFee({
         ...(req.body || {}), ledgerId: ledgerIdFor(req), invoiceId: req.params.id,
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
-        requestId: req.requestId || '', actor: auditActorFor(req),
+        requestId: req.requestId || '', actor: auditActorFor(req), traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
