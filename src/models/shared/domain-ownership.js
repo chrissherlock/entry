@@ -137,7 +137,7 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
   payables_procurement: Object.freeze({
     domain: 'payables_procurement',
     displayName: 'Payables & Procurement',
-    deploymentModel: 'books_native',
+    deploymentModel: 'hybrid_module',
     operationalOwner: 'entry.books.ap',
     accountingOwner: 'entry.books',
     controlAccountRelation: 'Accounts Payable (2000) control account reconciled to open supplier bills',
