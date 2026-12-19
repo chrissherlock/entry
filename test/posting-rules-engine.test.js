@@ -795,6 +795,145 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       );
     }
 
+    // Treasury may settle only a bank-evidenced receipt against the source
+    // AR receipt journal through the narrowly scoped Books bridge.
+    const usedCodesForTreasury = new Set(arAccountsRes.data.accounts.map((account) => String(account.code)));
+    let treasuryBankCode = '1098';
+    while (usedCodesForTreasury.has(treasuryBankCode)) treasuryBankCode = String(Number(treasuryBankCode) + 1);
+    const treasuryBankCreated = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: adminHeaders,
+      body: { code: treasuryBankCode, name: 'Treasury Bank Control - Settlement Test', type: 'asset' },
+    });
+    assert.equal(treasuryBankCreated.status, 201, JSON.stringify(treasuryBankCreated.data));
+    const treasuryBankControl = await reqJson(srv.baseUrl, 'PATCH', '/api/v1/accounts/' + treasuryBankCreated.data.account.id, {
+      headers: adminHeaders,
+      body: {
+        ledgerId: arControlCandidate.ledgerId,
+        isControlAccount: true,
+        ownerModuleKey: 'entry.treasury',
+        ownerModuleGuid: 'treasury-settlement-instance-01',
+      },
+    });
+    assert.equal(treasuryBankControl.status, 200, JSON.stringify(treasuryBankControl.data));
+    const treasuryBankAccount = treasuryBankControl.data.account;
+
+    const sourceReceiptKey = 'treasury-ar-settlement-source-001';
+    const sourceReceiptHeaders = {
+      ...ownerHeaders,
+      'Idempotency-Key': sourceReceiptKey,
+      'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: sourceReceiptKey }),
+    };
+    const sourceReceipt = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: sourceReceiptHeaders,
+      body: {
+        eventType: 'AR_CASH_RECEIVED',
+        sourceSystem: 'entry.books.ar',
+        ledgerId: arControlCandidate.ledgerId,
+        effectiveDate: today,
+        externalRef: 'AR-SETTLEMENT-SOURCE-001',
+        payload: { amountCents: 5000 },
+      },
+    });
+    assert.equal(sourceReceipt.status, 201, JSON.stringify(sourceReceipt.data));
+    assert.ok(sourceReceipt.data.eventId > 0);
+
+    const treasurySettlementKey = 'treasury-ar-settlement-001';
+    const treasuryModuleGuid = 'treasury-settlement-instance-01';
+    const treasurySettlementHeaders = {
+      ...ownerHeaders,
+      'Idempotency-Key': treasurySettlementKey,
+      'X-Module-Guid': treasuryModuleGuid,
+      'X-Entry-Module-Auth': signModuleDispatchHeader({
+        moduleKey: 'entry.treasury',
+        moduleGuid: treasuryModuleGuid,
+        idempotencyKey: treasurySettlementKey,
+      }),
+    };
+    const settlementBody = {
+      eventType: 'TREASURY_AR_RECEIPT_SETTLED',
+      sourceSystem: 'entry.treasury',
+      sourceModuleGuid: treasuryModuleGuid,
+      entityId: sys.slug,
+      ledgerId: arControlCandidate.ledgerId,
+      effectiveDate: today,
+      externalRef: 'BANK-SETTLEMENT-001',
+      description: 'Imported bank receipt settlement',
+      payload: {
+        sourceArReceiptEventId: sourceReceipt.data.eventId,
+        treasuryTransactionId: 71,
+        treasuryAccountId: 9,
+        statementImportId: 5,
+        statementFileSha256: 'a'.repeat(64),
+        statementLineId: 11,
+        bankGlAccountId: treasuryBankAccount.id,
+        amountCents: 5000,
+        currency: 'AUD',
+      },
+    };
+    const settled = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: treasurySettlementHeaders,
+      body: settlementBody,
+    });
+    assert.equal(settled.status, 201, JSON.stringify(settled.data));
+    assert.ok(settled.data.settlementId > 0);
+    const settlementJournal = await reqJson(srv.baseUrl, 'GET', '/api/v1/journal-entries', { headers: ownerHeaders });
+    const settlementEntry = settlementJournal.data.journalEntries.find((entry) => entry.id === settled.data.journalEntryId);
+    assert.ok(settlementEntry);
+    assert.equal(settlementEntry.lines.find((line) => line.accountId === treasuryBankAccount.id).debitCents, 5000);
+    assert.equal(settlementEntry.lines.find((line) => line.accountId === cashClearingAcc.id).creditCents, 5000);
+    assert.equal(settlementEntry.lines.length, 2);
+
+    const settlementReplay = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: treasurySettlementHeaders,
+      body: settlementBody,
+    });
+    assert.equal(settlementReplay.status, 201);
+    assert.equal(settlementReplay.data.journalEntryId, settled.data.journalEntryId);
+    assert.equal(settlementReplay.data.settlementId, settled.data.settlementId);
+
+    const duplicateSettlementKey = 'treasury-ar-settlement-duplicate-001';
+    const duplicateSettlement = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...ownerHeaders,
+        'Idempotency-Key': duplicateSettlementKey,
+        'X-Module-Guid': treasuryModuleGuid,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({
+          moduleKey: 'entry.treasury',
+          moduleGuid: treasuryModuleGuid,
+          idempotencyKey: duplicateSettlementKey,
+        }),
+      },
+      body: {
+        ...settlementBody,
+        payload: { ...settlementBody.payload, treasuryTransactionId: 72, statementLineId: 12 },
+      },
+    });
+    assert.equal(duplicateSettlement.status, 409);
+    assert.equal(duplicateSettlement.data.code, 'TREASURY_AR_SETTLEMENT_ALREADY_EXISTS');
+
+    const genericCrossOwnerKey = 'treasury-generic-cross-owner-001';
+    const genericCrossOwner = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...ownerHeaders,
+        'Idempotency-Key': genericCrossOwnerKey,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.treasury', idempotencyKey: genericCrossOwnerKey }),
+      },
+      body: {
+        eventType: 'TREASURY_TRANSFER_SETTLED',
+        sourceSystem: 'entry.treasury',
+        ledgerId: arControlCandidate.ledgerId,
+        effectiveDate: today,
+        externalRef: 'GENERIC-MUST-NOT-CROSS-OWNER',
+        payload: {
+          amountCents: 5000,
+          debitAccountId: treasuryBankAccount.id,
+          creditAccountId: cashClearingAcc.id,
+        },
+      },
+    });
+    assert.equal(genericCrossOwner.status, 403);
+    assert.equal(genericCrossOwner.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
+
     // Receivables posting rules reject broadly compatible account types when
     // the account does not fulfil the event's accounting role.
     const invalidArRoleCases = [
