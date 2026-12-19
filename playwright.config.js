@@ -3,7 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const runId = `${process.pid}`;
+const runId = process.env.ENTRY_E2E_RUN_ID || `${process.pid}`;
+// Playwright evaluates configuration in more than one process. Pin the run ID
+// once so server, workers and teardown refer to the same disposable directory.
+process.env.ENTRY_E2E_RUN_ID = runId;
 const dataDir = path.join(rootDir, '.tmp', `playwright-data-${runId}`);
 const artifactDir = path.join(rootDir, '.artifacts', 'playwright', runId);
 const port = Number(process.env.ENTRY_E2E_PORT || 4173);
@@ -30,6 +33,7 @@ export default defineConfig({
   ],
   use: {
     baseURL,
+    entryDataDir: dataDir,
     browserName: 'chromium',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
