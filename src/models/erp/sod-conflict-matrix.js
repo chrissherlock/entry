@@ -381,8 +381,7 @@ function isReceivablesApprover(g) {
   const m = getMod(g, 'receivables');
   if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
-  if (m.domainRole) return m.domainRole === 'ar_approver';
-  return m.role === 'approver' ||
+  return m.role === 'approver' || m.domainRole === 'ar_approver' ||
     (Array.isArray(g?.modules?.receivables?.domainRoles) && g.modules.receivables.domainRoles.includes('ar_approver'));
 }
 
