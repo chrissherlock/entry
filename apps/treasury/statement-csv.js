@@ -108,6 +108,7 @@ export function parseTreasuryStatementCsv(input) {
       txnType: String(item.txn_type || '').trim().toUpperCase(),
       counterpartyName: String(item.counterparty_name || '').trim(),
       description: String(item.description || '').trim(),
+      rawRecord: Object.fromEntries(headers.map((header, col) => [header, rows[index][col]])),
     });
   }
   return data;
