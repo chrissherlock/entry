@@ -61,6 +61,7 @@ test('Issue #110: investments sell with fee > gross (negative net settlement) po
       idempotencyKey: evRow.idempotency_key,
       eventType: evRow.event_type,
       sourceSystem: 'entry.investments',
+      verifiedModuleProducer: true,
       effectiveDate: '2026-02-10',
       payload: JSON.parse(evRow.payload_json),
     });
