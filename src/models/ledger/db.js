@@ -2525,7 +2525,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
           d.prepare(`INSERT OR IGNORE INTO tax_code_versions (
             ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
             is_recoverable, report_category, is_active, provenance
-          ) SELECT ledger_id, id, '0001-01-01', rate_bps, applies_to,
+          ) SELECT ledger_id, id, date('now'), rate_bps, applies_to,
                    is_recoverable, report_category, is_active, 'legacy_baseline_unknown'
             FROM tax_codes`).run();
         },
