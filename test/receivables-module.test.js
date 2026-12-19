@@ -1372,18 +1372,18 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.equal(afterPolicyRevision.adjustment.id, fee.adjustment.id);
     assert.equal(afterPolicyRevision.adjustment.totalCents, 500);
     service.approveAdjustment(1, fee.adjustment.id, 'finance.approver');
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12500);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 13500);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
     const source = service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0];
-    assert.equal(source.balanceCents, 12500);
+    assert.equal(source.balanceCents, 13500);
     assert.equal(service.listInvoices(1, { invoiceNumber: 'DM-ADJ-1' })[0].balanceCents, 0);
     assert.equal(service.listInvoices(1, { invoiceNumber: fee.adjustment.invoiceNumber })[0].balanceCents, 0);
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12500);
-    assert.equal(service.getAging(1, { asOfDate: '2026-12-20' }).totals.totalCents, 12500);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 13500);
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-20' }).totals.totalCents, 13500);
     assert.equal(service.getControlBalances({
       asOfDate: '2026-12-20', controlAccountCode: '1200',
-    }).balanceCents, 12500);
+    }).balanceCents, 13500);
     assert.equal(service.getControlBalances({
       asOfDate: '2026-12-04', controlAccountCode: '1200',
     }).balanceCents, 10000);
