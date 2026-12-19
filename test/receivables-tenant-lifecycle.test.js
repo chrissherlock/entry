@@ -87,6 +87,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
       assert.ok(gstFree?.versionId, 'Books must expose an effective GST-free tax-code version');
       assert.equal(gstFree.appliesTo, 'both');
       assert.equal(gstFree.isActive, true);
+      assert.equal(gstFree.provenance, 'jurisdiction_preset', 'The preset must append authoritative policy rather than leave the migration baseline in force');
     }
 
     for (const [cookie, suffix] of [[cookieA, 'A'], [cookieB, 'B']]) {
