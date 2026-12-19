@@ -12,6 +12,16 @@
 >
 > **Core Architectural Rule:** **`Entry.Books` (`erp.books`)** is the sole authoritative General Ledger. Every operational and financial subledger owns its domain workflows, schedules, and operational state, and dispatches idempotent journal events (`POST /api/v1/ledger-events`) via a transactional outbox. No subledger mutates GL balances directly.
 
+
+## Issue triage and delivery sequencing
+
+The master roadmap defines Entry's target architecture, domain ownership and module delivery intent. The current GitHub backlog is triaged separately in the [Entry GitHub Issue Triage and Dependency-Ordered Remediation Roadmap](2026-12-20-entry-issue-triage-and-remediation-roadmap.md).
+
+That companion records the issue inventory captured at its stated baseline, subsequent disposition updates, implementation dependencies, parallel workstreams and evidence required for completion. Use it to sequence the active remediation backlog; use this master roadmap and the linked ADRs/specifications for normative architecture and ownership.
+
+---
+
+
 ---
 
 ## 1. Architectural Principles
