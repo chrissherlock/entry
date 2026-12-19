@@ -103,16 +103,16 @@ The namespace ownership map is defined in `TRUSTED_EVENT_PRODUCER_NAMESPACES` in
 
 | Canonical producer | Privileged event prefixes | Production dispatcher / outbox | Dispatch implementation |
 |---|---|---|---|
-| `entry.books.ar` | `receivables.`, `RECEIVABLES_`, `AR_` | `apps/receivables/service.js`, `ar_events_outbox`, `dispatchReceivablesOutbox` | Shared `dispatchSharedOutbox` |
-| `entry.books.ap` | `payables.`, `PAYABLES_` | `apps/payables/service.js`, `payables_events_outbox`, `dispatchPayablesOutbox` | Shared `dispatchSharedOutbox` |
-| `entry.lease` | `lease.`, `LEASE_` | `apps/leasing/outbox-dispatcher.js`, `outbox_events`, `dispatchLeasingOutbox` | Standalone dispatcher |
-| `entry.loan` | `loan.`, `LOAN_` | `apps/loans/outbox-dispatcher.js`, `loan_events_outbox`, loan outbox dispatcher | Standalone dispatcher |
-| `entry.treasury` | `treasury.`, `TREASURY_` | `apps/treasury/outbox-dispatcher.js`, `treasury_events_outbox`, `dispatchTreasuryOutbox` | Shared `dispatchSharedOutbox` |
-| `entry.stock` | `stock.`, `STOCK_` | `apps/stock/app.js`, `stock_outbox`, dispatch route | Shared `dispatchSharedOutbox` |
+| `entry.books.ar` | `receivables.`, `RECEIVABLES_`, `AR_` | `apps/receivables/service.js`, `ar_events_outbox`, `dispatchReceivablesOutbox`; invoked by `apps/receivables/app.js` | Shared `dispatchSharedOutbox` |
+| `entry.books.ap` | `payables.`, `PAYABLES_` | `apps/payables/service.js`, `payables_events_outbox`, `dispatchPayablesOutbox`; invoked by `apps/payables/app.js` | Shared `dispatchSharedOutbox` |
+| `entry.lease` | `lease.`, `LEASE_` | `apps/leasing/outbox-dispatcher.js`, `outbox_events`, `dispatchLeasingOutbox`; invoked by `apps/leasing/app.js` | Standalone dispatcher |
+| `entry.loan` | `loan.`, `LOAN_` | `apps/loans/outbox-dispatcher.js`, `loan_events_outbox`, `dispatchLoanOutbox`; invoked by `apps/loans/app.js` | Standalone dispatcher |
+| `entry.treasury` | `treasury.`, `TREASURY_` | `apps/treasury/outbox-dispatcher.js`, `treasury_events_outbox`, `dispatchTreasuryOutbox`; invoked by `apps/treasury/app.js` | Shared `dispatchSharedOutbox` |
+| `entry.stock` | `stock.`, `STOCK_` | `apps/stock/app.js`, `stock_outbox`, `POST /api/v1/outbox/dispatch` route | Shared `dispatchSharedOutbox` |
 | `entry.pay` | `payroll.`, `PAYROLL_` | No production outbox dispatcher found in the current source inventory | Namespace reserved; payroll module currently has no matching producer dispatcher |
-| `entry.projects` | `project.`, `PROJECT_` | `apps/projects/service.js`, `project_events_outbox`, `dispatchProjectsOutbox` | Shared `dispatchSharedOutbox` |
-| `entry.investments` | `investment.`, `INVESTMENT_` | `apps/investments/service.js`, `investment_events_outbox`, `dispatchInvestmentsOutbox` | Shared `dispatchSharedOutbox` |
-| `entry.assets` | `asset.`, `ASSET_` | `apps/assets/service.js`, `asset_events_outbox`, `dispatchAssetsOutbox` | Shared `dispatchSharedOutbox` |
+| `entry.projects` | `project.`, `PROJECT_` | `apps/projects/service.js`, `project_events_outbox`, `dispatchProjectsOutbox`; invoked by `apps/projects/app.js` | Shared `dispatchSharedOutbox` |
+| `entry.investments` | `investment.`, `INVESTMENT_` | `apps/investments/service.js`, `investment_events_outbox`, `dispatchInvestmentsOutbox`; invoked by `apps/investments/app.js` | Shared `dispatchSharedOutbox` |
+| `entry.assets` | `asset.`, `ASSET_` | `apps/assets/service.js`, `asset_events_outbox`, `dispatchAssetsOutbox`; invoked by `apps/assets/app.js` | Shared `dispatchSharedOutbox` |
 
 The namespace map also contains `entry.books` prefixes (`operational.`, `books.`, `BOOKS_`), but `resolveEventNamespaceOwner` deliberately skips `entry.books`; these are not privileged first-party module producer namespaces under this HMAC exception. Ordinary Books/manual events continue through their normal permission path.
 
@@ -145,6 +145,8 @@ Aliases are resolved case-insensitively by the module registry. Unknown, ambiguo
 | Narrow journal permission gate | `src/models/ledger/ledger.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
 | Control-account owner/GUID enforcement and cross-module settlement | `src/models/ledger/control-accounts.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
 | Canonical module IDs and alias resolution | `src/models/shared/module-registry.js`; `test/module-registry.test.js` |
+| Module GUID ownership enforcement | `src/models/ledger/control-accounts.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
+| Dispatch API callers and initiating-header forwarding | `apps/stock/app.js`, `apps/loans/app.js`, `apps/leasing/app.js`, `apps/treasury/app.js`, `apps/assets/app.js`, `apps/projects/app.js`, `apps/payables/app.js`, `apps/investments/app.js`, `apps/receivables/app.js` |
 
 The test suite exercises signed module events, missing/invalid proof, cross-namespace producer attempts, idempotency binding, GUID-bound producer events, control-account owner mismatch, shared dispatcher header generation, reserved-header override rejection, and the ordinary `journal.create` permission path. When changing this mechanism, verify that the tests continue to cover both the trusted path and the negative cases. In particular, retain explicit regression coverage that an authenticated actor with no `journal.create` can post only through a verified, namespace-matched module event—not through direct journal or manual event submission.
 
