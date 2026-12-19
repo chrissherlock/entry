@@ -662,6 +662,29 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const journalsResponse = await fetch(base + '/api/v1/journal-entries', { headers: { Cookie: cookie } });
         const journals = await journalsResponse.json();
         assert.equal(journalsResponse.status, 200, JSON.stringify(journals));
+        const assertJournalMovement = (journalEntryId, debitAccountId, creditAccountId, amountCents, label) => {
+          const journal = journals.journalEntries.find((entry) => Number(entry.id) === Number(journalEntryId));
+          assert.ok(journal, 'Books must retain the ' + label + ' journal');
+          const debits = journal.lines.filter((line) => Number(line.accountId) === Number(debitAccountId))
+            .reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
+          const credits = journal.lines.filter((line) => Number(line.accountId) === Number(creditAccountId))
+            .reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
+          const totalDebits = journal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
+          const totalCredits = journal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
+          assert.equal(debits, amountCents, label + ' debit account movement');
+          assert.equal(credits, amountCents, label + ' credit account movement');
+          assert.equal(totalDebits, amountCents, label + ' total debits');
+          assert.equal(totalCredits, amountCents, label + ' total credits');
+        };
+        assertJournalMovement(cashReceiptRow.journalEntryId, cashClearingAccount.id, unappliedCashAccount.id, 1000, 'AR cash receipt');
+        assertJournalMovement(firstApplicationRow.journalEntryId, unappliedCashAccount.id, controlAccount.id, 400, 'partial cash application');
+        assertJournalMovement(finalApplicationRow.journalEntryId, unappliedCashAccount.id, controlAccount.id, 600, 'final cash application');
+        assertJournalMovement(provisionRow.journalEntryId, badDebtExpenseAccount.id, allowanceAccount.id, remainingAfterCash, 'bad-debt provision');
+        assertJournalMovement(partialWriteOffRow.journalEntryId, allowanceAccount.id, controlAccount.id, partialWriteOffAmount, 'partial write-off');
+        assertJournalMovement(finalWriteOffRow.journalEntryId, allowanceAccount.id, controlAccount.id, finalWriteOffAmount, 'final write-off');
+        assertJournalMovement(fullCashReceiptRow.journalEntryId, cashClearingAccount.id, unappliedCashAccount.id, 7777, 'fully allocated cash receipt');
+        assertJournalMovement(fullCashApplicationRow.journalEntryId, unappliedCashAccount.id, controlAccount.id, 7777, 'full invoice cash application');
+
         const invoiceJournal = journals.journalEntries.find((entry) => entry.id === acceptedJournalEntryId);
         assert.ok(invoiceJournal, 'Books must retain the invoice journal after outbox acknowledgement retry');
         assert.equal(invoiceJournal.lines.find((line) => line.accountId === controlAccount.id)?.debitCents, tenant.amountCents);
