@@ -38,5 +38,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run shared outbox tests in isolation
+        run: node --test test/shared-outbox-and-stock-dispatch.test.js
+
       - name: Run complete test suite
         run: npm test
