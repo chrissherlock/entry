@@ -188,6 +188,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
       admin
     );
     assert.equal(usQ1.breakdown.taxCents, 825);
+    assert.equal(usQ1.taxCode.rateBps, 825, 'Transaction result must report the effective historical rate it actually applied');
 
     // Update rate for Q2 to 10.00%
     us.tax.updateTaxCode(1, stateCode.id, { ratePercent: 10 }, admin);
