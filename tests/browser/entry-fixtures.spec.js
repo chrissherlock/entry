@@ -197,7 +197,8 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 }) => {
   test.setTimeout(120_000);
   const { baseURL, principals } = entryEnvironment;
-  const today = '2026-12-20';
+  const today = new Date().toISOString().slice(0, 10);
+  const assessmentDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const invoiceNumber = 'PW-AR-187-SOURCE';
   const debitMemoNumber = 'PW-AR-187-DM-APPROVE';
   const rejectedMemoNumber = 'PW-AR-187-DM-REJECT';
@@ -271,7 +272,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   // Use Books' effective tax configuration instead of assuming a tax-code ID.
   const preparerSession = await loginPrincipal(baseURL, principals.preparer);
-  const taxResult = await api('get', '/api/v1/tax/config?effectiveDate=2026-11-01', preparerSession.cookie);
+  const taxResult = await api('get', '/api/v1/tax/config?effectiveDate=' + today, preparerSession.cookie);
   const zeroRate = (taxResult.body.taxConfig?.codes || []).find((code) =>
     code.isActive && ['both', 'sales'].includes(String(code.appliesTo || '').toLowerCase()) &&
     Number(code.rateBps) === 0);
@@ -289,8 +290,8 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   const invoiceResult = await api('post', '/receivables/api/v1/invoices', preparerSession.cookie, {
     customerId,
     invoiceNumber,
-    issueDate: '2026-11-01',
-    dueDate: '2026-12-01',
+    issueDate: today,
+    dueDate: today,
     description: 'Source invoice for debit memo and late-fee browser acceptance',
     lines: [{
       description: 'Original services',
@@ -366,7 +367,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await expect(assessmentForm).toBeVisible();
   await assessmentForm.locator('[name="invoiceId"]').selectOption(String(sourceInvoiceId));
   await assessmentForm.locator('[name="policyCode"]').selectOption('PW_AR_187_ONCE');
-  await assessmentForm.locator('[name="assessmentDate"]').fill(today);
+  await assessmentForm.locator('[name="assessmentDate"]').fill(assessmentDate);
   await assessmentForm.locator('[name="documentNumber"]').fill(lateFeeNumber);
   await assessmentForm.getByRole('button', { name: 'Assess and submit for approval' }).click();
   await expect(page.locator('#lateFeeAssessmentStatus')).toContainText('assessed and submitted for approval');
