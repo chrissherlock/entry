@@ -5,6 +5,7 @@
  */
 
 import crypto from 'node:crypto';
+import { createCatalogAuditEvents } from './audit-events.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -550,6 +551,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     );
   `);
 
+  const auditEvents = createCatalogAuditEvents(catalogDb);
+
   // Additive migrations for existing catalog databases
   const sysCols = new Set(
     catalogDb.prepare('PRAGMA table_info(systems)').all().map((c) => c.name)
@@ -860,19 +863,50 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function recordCatalogAudit(actorUsername, action, targetSlug = '', targetLabel = '', details = {}) {
-    catalogDb
-      .prepare(
-        `INSERT INTO catalog_audit_logs (actor_username, action, target_slug, target_label, details_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        String(actorUsername || 'catalog'),
-        String(action),
-        String(targetSlug || ''),
-        String(targetLabel || ''),
-        JSON.stringify(details || {}),
-        utcNowIso()
-      );
+    const actor = String(actorUsername || 'catalog');
+    const eventAction = String(action || 'catalog.unknown');
+    const outcome = /denied|reject|fail|invalid/i.test(eventAction) ? 'denied' : 'success';
+    const writeLegacy = () => catalogDb.prepare(
+      `INSERT INTO catalog_audit_logs (actor_username, action, target_slug, target_label, details_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(actor, eventAction, String(targetSlug || ''), String(targetLabel || ''),
+      JSON.stringify(details || {}), utcNowIso());
+    const writeEvent = () => auditEvents.record({
+      actor, action: eventAction, targetType: targetLabel ? 'catalog-resource' : 'catalog',
+      targetId: targetSlug, outcome, details,
+    });
+    // Preserve atomicity when called inside a caller-owned transaction; otherwise
+    // make the legacy compatibility row and immutable event one transaction.
+    if (catalogDb.isTransaction) {
+      writeLegacy();
+      writeEvent();
+    } else {
+      catalogDb.exec('BEGIN IMMEDIATE');
+      try {
+        writeLegacy();
+        writeEvent();
+        catalogDb.exec('COMMIT');
+      } catch (error) {
+        catalogDb.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  }
+
+  function recordCatalogAuditEvent(event) {
+    return auditEvents.record(event);
+  }
+
+  function listCatalogAuditEvents(filters = {}) {
+    return auditEvents.list(filters);
+  }
+
+  function verifyCatalogAuditChain() {
+    return auditEvents.verify();
+  }
+
+  function withCatalogAuditContext(context, callback) {
+    return auditEvents.withContext(context, callback);
   }
 
   function listCatalogAuditLogs(limit = 50) {
@@ -4243,6 +4277,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     revokeCatalogReadToken,
     authenticateCatalogReadToken,
     recordCatalogInventoryAccess,
+    recordCatalogAuditEvent,
+    listCatalogAuditEvents,
+    verifyCatalogAuditChain,
+    withCatalogAuditContext,
     listCatalogDatabaseInventory,
     updateCatalogAdmin,
     setCatalogAdminDisabled,
