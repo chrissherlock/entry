@@ -375,7 +375,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(invoiceResult.response.status()).toBe(202);
   const sourceInvoiceId = invoiceResult.body.invoice.id;
 
-  const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {}, { Authorization: `Bearer ${receivablesPostingToken.token}` });
+  const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {}, { 'X-Books-Authorization': `Bearer ${receivablesPostingToken.token}` });
   expect(dispatchResult.response.ok(), JSON.stringify(dispatchResult.body)).toBe(true);
   expect(dispatchResult.body.results, JSON.stringify(dispatchResult.body)).toEqual(expect.arrayContaining([
     expect.objectContaining({ eventType: 'ar_invoice_posted', status: 'posted' }),
