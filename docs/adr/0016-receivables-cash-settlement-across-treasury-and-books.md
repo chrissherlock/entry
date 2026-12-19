@@ -86,11 +86,122 @@ Each import creates a **Treasury reconciliation session** (treasury_reconciliati
 
 CSV parsing stores the original file and raw field values alongside normalized values. source_format and parser_version make the ingestion mechanism/version explicit so future OFX, QFX, MT940, camt.053 and bank-feed adapters can write to the same provenance model without pretending their source formats are CSV.
 
-### 7. Keep settlement distinct from bank reconciliation
+### 7. Relationship model and end-to-end flow
+
+The following model distinguishes immutable source evidence, the current operational match projection, the append-only decision history and the reconciliation work session. Foreign-key relationships are within the Treasury tenant database unless explicitly shown as a cross-module event boundary.
+
+#### Treasury evidence and reconciliation relationships
+
+```mermaid
+erDiagram
+    TREASURY_ACCOUNT ||--o{ STATEMENT_IMPORT : receives
+    STATEMENT_IMPORT ||--|{ STATEMENT_LINE : contains
+    STATEMENT_IMPORT ||--|| RECONCILIATION : opens
+    RECONCILIATION ||--|{ RECONCILIATION_ITEM : tracks
+    STATEMENT_LINE ||--|| RECONCILIATION_ITEM : disposition
+    STATEMENT_LINE ||--o{ MATCH_DECISION : records
+    TREASURY_ACCOUNT ||--o{ TREASURY_TRANSACTION : owns
+    TREASURY_TRANSACTION o|--o| STATEMENT_LINE : current_match
+
+    TREASURY_ACCOUNT {
+        int id PK
+    }
+    STATEMENT_IMPORT {
+        int id PK
+        int account_id FK
+        string file_sha256
+        string source_format
+        string parser_version
+        string imported_by
+    }
+    STATEMENT_LINE {
+        int id PK
+        int import_id FK
+        int account_id FK
+        int transaction_id FK
+        string raw_record_json
+        string parsed_record_sha256
+        string status
+    }
+    MATCH_DECISION {
+        int id PK
+        int statement_line_id FK
+        int transaction_id FK
+        string decision
+        string match_method
+        string actor
+        string reason
+    }
+    RECONCILIATION {
+        int id PK
+        int account_id FK
+        int import_id FK
+        string status
+        string period_start
+        string period_end
+    }
+    RECONCILIATION_ITEM {
+        int id PK
+        int reconciliation_id FK
+        int statement_line_id FK
+        int transaction_id FK
+        int latest_match_id FK
+        string status
+    }
+    TREASURY_TRANSACTION {
+        int id PK
+        int account_id FK
+        string clearing_status
+        string reconciliation_status
+        int journal_entry_id
+    }
+```
+
+Important cardinalities and semantics:
+
+- One Treasury account has many imports and many operational transactions.
+- One import contains one or more statement lines and opens exactly one reconciliation session. Each statement line has exactly one reconciliation item in that session.
+- A statement line may accumulate many match decisions over time. Its transaction_id, status and the reconciliation item's latest_match_id are current-state projections; the decision table is the durable history.
+- A line can be unmatched, matched to one Treasury transaction, or explicitly excluded. Exclusion does not delete or alter the bank evidence.
+- The current line-to-transaction association is optional and one-to-one in the supported workflow. Decision history can refer to a transaction that was later safely unmatched.
+- journal_entry_id on the Treasury transaction/statement line is a reference to the Books outcome, not ownership of that journal. Books remains authoritative for the journal and settlement register.
+
+#### Settlement and accounting sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Bank as Bank / statement file
+    participant T as Treasury
+    participant R as Receivables
+    participant B as Books
+
+    Bank->>T: CSV statement source
+    T->>T: Store immutable import and line evidence
+    T->>T: Open reconciliation and create line items
+    T->>T: Append MATCH decision and link transaction
+    Note over T: Unmatched lines have no cleared-balance or posting effect
+
+    R->>B: AR_CASH_RECEIVED (original receipt)
+    B->>B: Validate and post receipt journal
+    B-->>R: Receipt posting acknowledged
+
+    T->>B: TREASURY_AR_RECEIPT_SETTLED (signed outbox event)
+    B->>B: Validate source receipt, tenant/ledger, amount, currency and account ownership
+    B->>B: Atomically post Dr Treasury Bank / Cr AR Cash Clearing plus settlement register
+    B-->>T: Settlement journal acknowledgement
+    T->>T: Mark transaction and statement line settled
+
+    Note over T,B: Treasury reconciliation completion is separate from Books GL bank reconciliation.
+```
+
+The first diagram describes the persisted Treasury relationships, not a claim that Treasury owns the AR receipt or Books journal. The second diagram shows the authority boundary and the order in which evidence, receipt recognition and bank settlement become effective.
+
+### 8. Keep settlement distinct from bank reconciliation
 
 This event records the bank-side settlement of an AR receipt. It does not itself finalise a bank statement reconciliation. Treasury continues to own statement import, transaction identity and bank evidence; Books continues to own GL bank reconciliation matches and locked reconciliation snapshots as specified in ADR-0008.
 
-### 8. Initial scope and explicit exclusions
+### 9. Initial scope and explicit exclusions
 
 The first vertical slice supports one imported and matched Treasury bank statement line settling one posted AR receipt for the exact full amount in the ledger's functional currency. It must persist the statement/import identity and match decision before settlement. It does not net multiple receipts into one deposit, split one receipt across multiple bank transactions, infer merchant fees, accept a manually asserted cleared flag as bank evidence, or perform FX conversion. Those cases require explicit allocation/fee/FX contracts and must fail closed rather than being approximated.
 
