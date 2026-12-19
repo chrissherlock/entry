@@ -1,6 +1,6 @@
 # ADR-0013: Line-Level Tax Classification for Receivables Posting
 
-- **Status:** Accepted & Implemented
+- **Status:** Accepted (initial line-classification implementation complete; cumulative source-line reversal is under review in PR #189)
 - **Date:** 2026-12-18
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md)
 - **Tracks:** Issues [#174](https://github.com/chrissherlock/entry/issues/174) and [#181](https://github.com/chrissherlock/entry/issues/181), PRs [#175](https://github.com/chrissherlock/entry/pull/175) and [#189](https://github.com/chrissherlock/entry/pull/189)
@@ -37,4 +37,4 @@ Entry is alpha software and has no live production users or data to preserve. Ma
 - Mixed-rate positive-tax scenarios require the posting-rule model to represent the applicable tax rate unambiguously; unsupported combinations must be rejected rather than approximated.
 - Tax reporting must retain tax-code identity, including distinctions between zero-rated, exempt, GST-free, input-taxed and out-of-scope classifications where configured.
 - Because Entry is pre-stable alpha with no production consumers, this AR event contract changes within the current v1/eventVersion 1 envelope without a legacy fallback. Once Entry is declared stable, breaking event-contract changes must follow the documented major-version/deprecation policy.
-- The initial line-classification contract was implemented in PR #175. Source-line tax allocation and cumulative partial-credit reversal were added in PR #189. Both are implemented contracts; future changes must preserve the stated accounting, replay and tax-reporting invariants.
+- The initial line-classification contract was implemented in PR #175. Source-line tax allocation and cumulative partial-credit reversal are proposed in PR #189 and remain under review until merged. Future changes must preserve the stated accounting, replay and tax-reporting invariants.
