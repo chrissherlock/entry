@@ -1076,7 +1076,7 @@ export function createLedgerEventsService(db, ledger) {
             if (taxTreatment === 'TAX_EXCLUSIVE') {
               postingTaxRateBps = Number(matchedRule.taxRateBps || 0);
               if (!Number.isSafeInteger(postingTaxRateBps) || postingTaxRateBps <= 0) throw new LedgerError('Taxable AR posting rules require a positive integer tax rate.', 422, 'AR_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
-              for (const group of taxCodeGroupsById.values()) {
+              for (const group of (isCreditMemo ? [] : taxCodeGroupsById.values())) {
                 if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
               }
             } else if (taxCents > 0 || taxableSubtotalCents > 0) {
