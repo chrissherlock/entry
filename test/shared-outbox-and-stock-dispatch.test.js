@@ -8,6 +8,20 @@ import { createRequestTracing } from '../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
 
+function waitForOutboxSignal(signal, { label, timeoutMs = 5000, diagnostics }) {
+  let timeout;
+  return Promise.race([
+    signal,
+    new Promise((_, reject) => {
+      timeout = setTimeout(() => {
+        let detail = 'diagnostics unavailable';
+        try { detail = JSON.stringify(diagnostics()); } catch (error) { detail = `diagnostics failed: ${error.message}`; }
+        reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${label}. State: ${detail}`));
+      }, timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+}
+
 test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malformed JSON & 4xx, and enforces maxAttempts', async () => {
   const stockDb = openStockDatabase(':memory:');
   try {
@@ -153,7 +167,10 @@ test('shared outbox claims are exclusive while a worker is delivering', async ()
       erpBooksBaseUrl: 'http://books.local',
       fetchImpl: async () => { calls += 1; signalFetch(); return heldResponse; },
     });
-    await fetchStarted;
+    await waitForOutboxSignal(fetchStarted, {
+      label: 'Stock worker to enter fetchImpl',
+      diagnostics: () => ({ calls, row: db.prepare("SELECT status, lease_token, lease_expires_at FROM stock_outbox WHERE idempotency_key = 'stock_claim_once'").get() }),
+    });
 
     const second = await dispatchSharedOutbox(db, {
       tableName: 'stock_outbox',
@@ -197,7 +214,10 @@ test('stale shared-outbox failure cannot overwrite a newer Receivables acknowled
       nowProvider: () => initialTime,
       fetchImpl: async () => { signalOldFetch(); return oldResponse; },
     });
-    await oldFetchStarted;
+    await waitForOutboxSignal(oldFetchStarted, {
+      label: 'Receivables worker to enter fetchImpl',
+      diagnostics: () => ({ row: db.prepare("SELECT status, lease_token, lease_expires_at FROM ar_events_outbox WHERE idempotency_key = 'ar_stale_worker'").get() }),
+    });
 
     const second = await dispatchSharedOutbox(db, {
       tableName: 'ar_events_outbox',
