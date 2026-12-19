@@ -1,6 +1,6 @@
 # ADR-0019: Receivables Debit Memos and Late Fees Are Source-Invoice Adjustments
 
-- **Status:** Accepted & Implemented (API, service and Books posting; workbench UI remains follow-up)
+- **Status:** Accepted & Implemented (API, service, Books posting and initial workbench screens; end-to-end UI verification remains open)
 - **Date:** 2026-12-20
 - **Tracks:** [Issue #187](https://github.com/chrissherlock/entry/issues/187)
 - **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0013](0013-line-level-tax-classification-for-receivables.md), [ADR-0015](0015-effective-dated-tax-code-provenance.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
@@ -66,7 +66,7 @@ Database constraints and service validation both enforce source-invoice linkage 
 
 ## Operational workflows
 
-The workflows below describe the implemented API/service contract. The user interface must preserve the same sequencing and must not offer a path that bypasses validation, idempotency, approval, Books posting or source-invoice aggregation.
+The workflows below describe the implemented API/service and workbench contract. The user interface must preserve the same sequencing and must not offer a path that bypasses validation, idempotency, approval, Books posting or source-invoice aggregation.
 
 ### Debit memo: prepare, approve, post
 
