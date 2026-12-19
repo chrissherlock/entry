@@ -538,7 +538,8 @@ function addAdjustmentLine() {
   row.className = 'invoice-line-row';
   row.dataset.adjustmentLine = 'true';
   row.innerHTML = '<label>Description<input data-adjustment-description required maxlength="500"></label>' +
-    '<label>Amount (cents)<input data-adjustment-amount type="number" min="1" step="1" required></label>' +
+    '<label>Quantity<input data-adjustment-quantity type="text" inputmode="decimal" placeholder="1.000" pattern="[0-9]+(\\\\.[0-9]{1,3})?" required></label>' +
+    '<label>Unit price (cents)<input data-adjustment-unit-price type="number" min="1" step="1" required></label>' +
     '<label>Books tax code<select data-adjustment-tax required><option value="">Select tax code</option></select></label>' +
     '<button type="button" class="secondary" data-remove-adjustment-line>Remove</button>';
   $('adjustmentLines').append(row);
@@ -553,13 +554,24 @@ function readAdjustmentDraft() {
   const rows = [...$('adjustmentLines').querySelectorAll('[data-adjustment-line]')];
   if (!adjustmentSource?.eligible) return { error: 'Select an eligible posted source invoice.' };
   const lines = rows.map((row) => {
-    const amountCents = Number(row.querySelector('[data-adjustment-amount]').value);
+    const quantityText = row.querySelector('[data-adjustment-quantity]').value.trim();
+    const quantityMatch = quantityText.match(/^(\\d+)(?:\\.(\\d{1,3}))?$/);
+    const quantityMilli = quantityMatch
+      ? Number(quantityMatch[1]) * 1000 + Number((quantityMatch[2] || '').padEnd(3, '0') || 0)
+      : NaN;
+    const unitPriceCents = Number(row.querySelector('[data-adjustment-unit-price]').value);
+    const amountCents = Number.isSafeInteger(quantityMilli) && Number.isSafeInteger(unitPriceCents) && unitPriceCents > 0
+      ? Number((BigInt(quantityMilli) * BigInt(unitPriceCents) + 500n) / 1000n) : NaN;
     const description = row.querySelector('[data-adjustment-description]').value.trim();
     const code = workbenchTaxCodes.find((item) => item.code === row.querySelector('[data-adjustment-tax]').value);
-    return { description, amountCents, taxCode: code?.code || '', rateBps: Number(code?.rateBps || 0) };
+    return { description, quantityMilli, unitPriceCents, amountCents,
+      taxCode: code?.code || '', rateBps: Number(code?.rateBps || 0) };
   });
-  if (!lines.length || lines.some((line) => !line.description || !Number.isSafeInteger(line.amountCents) ||
-      line.amountCents <= 0 || !line.taxCode)) return { error: 'Complete every adjustment line and choose its Books tax code.' };
+  if (!lines.length || lines.some((line) => !line.description || !Number.isSafeInteger(line.quantityMilli) ||
+      line.quantityMilli <= 0 || !Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents <= 0 ||
+      !Number.isSafeInteger(line.amountCents) || line.amountCents <= 0 || !line.taxCode)) {
+    return { error: 'Complete every adjustment line with a positive quantity, unit price and Books tax code.' };
+  }
   const subtotalCents = lines.reduce((sum, line) => sum + line.amountCents, 0);
   const taxCents = lines.reduce((sum, line) =>
     sum + Number((BigInt(line.amountCents) * BigInt(line.rateBps) + 5000n) / 10000n), 0);
@@ -571,7 +583,7 @@ function readAdjustmentDraft() {
   const reason = form.elements.reason.value.trim();
   if (!debitMemoNumber || !memoDate || !reason) return { error: 'Enter a document number, date and reason.' };
   if (memoDate < adjustmentSource.invoice.issueDate) return { error: 'Memo date cannot precede the source invoice date.' };
-  return { lines: lines.map(({ description, amountCents, taxCode }) => ({ description, amountCents, taxCode })),
+  return { lines: lines.map(({ description, quantityMilli, unitPriceCents, amountCents, taxCode }) => ({ description, quantityMilli, unitPriceCents, amountCents, taxCode })),
     subtotalCents, taxCents, totalCents: subtotalCents + taxCents, debitMemoNumber, memoDate, reason };
 }
 
