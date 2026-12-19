@@ -44,6 +44,8 @@ All operational routes are under `/receivables/api/v1` and require authenticated
 - `GET/POST /invoices`
 - `POST /invoices/:id/credit-memos`
 - `POST /invoices/:id/debit-memos`
+- `GET /workbench/capabilities` (server-derived preparation, policy and approval capabilities)
+- `GET /invoices/:id/adjustment-source` (ledger-scoped source invoice and persisted tax-classified lines)
 - `GET /adjustments` (filterable by source invoice, document type and status)
 - `GET /adjustments/:id` (document, source invoice and tax-classified lines)
 - `GET/POST /late-fee-policies` (policy creation appends a new version; prior versions remain available)
@@ -117,7 +119,7 @@ Debit memos use `POST /invoices/:id/debit-memos` and require line descriptions, 
 
 Late-fee policy definitions are versioned by `POST /late-fee-policies`. A policy specifies `ONCE` or `MONTHLY` recurrence, overdue-day threshold, `FIXED` or `RATE` calculation, optional cap and tax code. Creating a new version deactivates the prior version without rewriting it. `POST /invoices/:id/late-fees/assess` calculates the fee server-side from the source invoice's current posted balance and overdue days, applies the effective tax-code version, and persists policy version, basis, overdue days and assessment period. The same invoice/policy/period cannot be assessed twice. A stale balance or changed policy causes the assessment to fail and require a fresh calculation. The fee then follows the same approval and Books posting lifecycle using `AR_LATE_FEE_POSTED`.
 
-The current implementation exposes these workflows through the API; the customer/invoice UI does not yet provide debit-memo creation, late-fee policy administration or assessment screens.
+The dedicated Receivables workbench provides source-invoice selection and debit-memo composition, versioned late-fee policy administration, policy-based assessment, adjustment detail and maker/checker approval/rejection. The main Entry Receivables module links to this workbench. `GET /workbench/capabilities` supplies role-derived UI affordances; API middleware remains authoritative for every operation. Billing clerks may prepare debit memos and assess fees; AR Approvers manage policy versions and approve/reject adjustments. Rejection requires a reason and preparers cannot approve or reject their own adjustments.
 
 ## 5. RBAC and SoD
 
@@ -133,7 +135,7 @@ Credit holds require Credit Analyst or AR Approver authority. Credit memos, debi
 
 ## 6. Migration and delivery status
 
-The service/API foundation includes tenant provisioning, customer/credit master, invoices, credit memos, aging, receipts, exact-reference cash application, disputes, collection activities, payment plans, write-offs, reserve records, a transactional outbox and Books event handlers. The current user interface exposes customer and invoice workbenches plus a dedicated credit-memo composer: users select a posted open/partial source invoice, allocate amounts against persisted original lines, review inherited tax classifications and submit through the existing maker-checker workflow. Receipt capture/application, aging, reconciliation, disputes/collections, payment plans and write-offs remain outside the current UI and are tracked as follow-on work under [Issue #169](https://github.com/chrissherlock/entry/issues/169).
+The service/API foundation includes tenant provisioning, customer/credit master, invoices, credit memos, aging, receipts, exact-reference cash application, disputes, collection activities, payment plans, write-offs, reserve records, a transactional outbox and Books event handlers. The current user interface exposes customer and invoice workbenches, a dedicated credit-memo composer, and a source-linked adjustment workbench for debit memos and late fees: users select a posted open/partial source invoice, allocate amounts against persisted original lines, review inherited tax classifications and submit through the existing maker-checker workflow. Receipt capture/application, aging, reconciliation, disputes/collections, payment plans and write-offs remain outside the current UI and are tracked as follow-on work under [Issue #169](https://github.com/chrissherlock/entry/issues/169).
 
 A guarded, idempotent migration utility is provided at `apps/receivables/migrate-legacy.js` with CLI `scripts/migrate-legacy-receivables.mjs`. It preserves historical Books journal references, source IDs and receipt allocations, performs a dry-run preview by default, and refuses to commit unless the source and target AR balance totals match. Issue [#168](https://github.com/chrissherlock/entry/issues/168) records successful synthetic, file-backed alpha rehearsal, including dry-run, parity, idempotency and backup/restore checks. Entry has no live production tenants, so this is alpha verification—not production migration evidence, production readiness, or approval to cut over. A real-tenant rehearsal and deployment-specific sign-off are required when representative non-production tenant data exists. Legacy routes must not be removed until tenant-by-tenant parity and migration verification are complete.
 
