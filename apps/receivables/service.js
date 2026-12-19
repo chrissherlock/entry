@@ -976,8 +976,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         const existingAssessment = db.prepare(`
           SELECT id, invoice_number AS invoiceNumber FROM ar_invoices
           WHERE ledger_id = ? AND related_invoice_id = ? AND invoice_type = 'LATE_FEE'
-            AND adjustment_policy_id = ? AND assessment_period = ?
-        `).get(ledger, Number(source.id), Number(policy.id), expectedPeriod);
+            AND adjustment_policy_code = ? AND assessment_period = ?
+        `).get(ledger, Number(source.id), String(policy.policyCode), expectedPeriod);
         if (existingAssessment) {
           return {
             adjustment: listInvoices(ledger, { invoiceNumber: existingAssessment.invoiceNumber })[0],
@@ -991,7 +991,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           issue_date, due_date, subtotal_cents, tax_cents, total_cents, balance_cents,
           currency, status, posting_status, description, created_by,
           approval_status, prepared_by, approval_entity_id, approval_request_id,
-          adjustment_policy_id, adjustment_policy_version, assessment_period,
+          adjustment_policy_id, adjustment_policy_code, adjustment_policy_version, assessment_period,
           assessment_balance_cents, assessment_overdue_days
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'PENDING_POSTING', 'PENDING',
           ?, ?, 'PENDING_APPROVAL', ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1000,7 +1000,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         date, source.dueDate, subtotal, tax, total, source.currency,
         `${type === 'LATE_FEE' ? 'Late fee' : 'Debit memo'}: ${cleanReason}`,
         preparer, preparer, String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120),
-        policy?.id ?? null, policy?.version ?? null, assessment?.period ?? null,
+        policy?.id ?? null, policy?.policyCode ?? null, policy?.version ?? null, assessment?.period ?? null,
         assessment?.balanceCents ?? null, assessment?.overdueDays ?? null
       );
       const adjustmentId = Number(info.lastInsertRowid);
@@ -1069,8 +1069,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const alreadyAssessed = db.prepare(`
       SELECT id, invoice_number AS invoiceNumber FROM ar_invoices
       WHERE ledger_id = ? AND related_invoice_id = ? AND invoice_type = 'LATE_FEE'
-        AND adjustment_policy_id = ? AND assessment_period = ?
-    `).get(ledger, Number(invoiceId), Number(policy.id), period);
+        AND adjustment_policy_code = ? AND assessment_period = ?
+    `).get(ledger, Number(invoiceId), String(policy.policyCode), period);
     if (alreadyAssessed) return { adjustment: listInvoices(ledger, { invoiceNumber: alreadyAssessed.invoiceNumber })[0], approvalStatus: 'PENDING_OR_COMPLETE', outboxStatus: 'existing_assessment' };
     const basis = Number(source.balanceCents);
     let fee = policy.calculationType === 'FIXED'
