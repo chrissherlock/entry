@@ -66,6 +66,7 @@ export function createCatalogRouter(deps) {
   });
 
   router.delete('/catalog/read-tokens/:id', requireCatalogAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const credential = catalog.revokeCatalogReadToken(req.params.id, req.catalogUser);
     res.json({ credential });
   });
