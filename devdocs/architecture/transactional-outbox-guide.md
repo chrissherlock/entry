@@ -223,6 +223,8 @@ HTTP requests have bounded timeouts. Retry delays use bounded exponential backof
 
 ### 9.5 Header and accounting-context rules
 
+The authoritative HMAC proof format, secret configuration requirements, Books verification/capability path and complete first-party producer inventory are documented in [Trusted First-Party Module-Posting Authority](../../docs/specs/trusted-module-posting-authority.md). Keep that inventory in sync whenever a module adds or changes a financial event dispatcher.
+
 Supplemental `authHeaders` may not override reserved delivery headers (case-insensitive): `Content-Type`, `Idempotency-Key`, `X-Request-Id`, `X-Trace-Id`, `X-Entity-Id`, `X-Ledger-Id`, `X-Entry-Module-Auth`, and `X-Module-Guid`. The shared engine creates trusted headers after supplemental headers. Entity and positive ledger context must be explicitly supplied by the event or trusted worker context; the shared engine does not invent ledger 1.
 
 ### 9.6 Operator diagnostics and recovery
