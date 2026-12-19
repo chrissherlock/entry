@@ -353,7 +353,7 @@ export function createReceivablesApp({
   router.post('/api/v1/adjustments/:id/approve', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const adjustment = getContext(req).service.approveAdjustment(
-        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
+        ledgerIdFor(req), req.params.id, auditActorFor(req)
       );
       res.json({ adjustment });
     } catch (err) { handleError(res, req, err); }
@@ -362,7 +362,7 @@ export function createReceivablesApp({
   router.post('/api/v1/adjustments/:id/reject', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const adjustment = getContext(req).service.rejectAdjustment(
-        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || '', req.body?.reason
+        ledgerIdFor(req), req.params.id, auditActorFor(req), req.body?.reason
       );
       res.json({ adjustment });
     } catch (err) { handleError(res, req, err); }
