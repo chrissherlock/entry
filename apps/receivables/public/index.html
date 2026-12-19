@@ -168,6 +168,7 @@
       </div>
       <div id="policiesPanel" class="workbench-panel hidden" role="tabpanel">
         <div class="workbench-toolbar"><p class="hint">Policies are versioned. Changes create a new version and do not rewrite previously assessed fees.</p></div>
+        <p class="hint" style="padding: 0 1.4rem;">Creating a policy version requires the AR Approver role. Billing clerks can view active policies and assess eligible fees.</p>
         <form id="lateFeePolicyForm" class="form-grid">
           <label>Policy code<input name="policyCode" required maxlength="40" placeholder="STANDARD_LATE_FEE"></label>
           <label>Calculation<select name="calculationType"><option value="FIXED">Fixed amount</option><option value="RATE">Percentage of outstanding balance</option></select></label>
