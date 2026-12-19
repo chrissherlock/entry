@@ -1304,12 +1304,17 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     const debitMemo = service.createDebitMemo({
       invoiceId: sourceInvoiceId, debitMemoNumber: 'DM-ADJ-1',
       memoDate: '2026-12-05', reason: 'Additional agreed services',
-      lines: [{ description: 'Additional consulting', amountCents: 2000, taxCode: 'GST_FREE' }],
+      lines: [{ description: 'Additional consulting', quantityMilli: 1500, unitPriceCents: 2000, taxCode: 'GST_FREE' }],
       taxCents: 0, actor: 'billing.preparer',
     });
     assert.equal(debitMemo.adjustment.invoiceType, 'DEBIT_MEMO');
     assert.equal(debitMemo.adjustment.relatedInvoiceId, sourceInvoiceId);
     assert.equal(debitMemo.adjustment.balanceCents, 0);
+    const persistedAdjustmentLine = db.prepare(
+      'SELECT quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents, line_total_cents AS lineTotalCents FROM ar_invoice_lines WHERE invoice_id = ?'
+    ).get(debitMemo.adjustment.id);
+    assert.deepEqual(persistedAdjustmentLine, { quantityMilli: 1500, unitPriceCents: 2000, lineTotalCents: 3000 });
+    assert.equal(debitMemo.adjustment.totalCents, 3000);
     assert.equal(service.listAdjustments(1, { sourceInvoiceId }).length, 1);
     assert.equal(service.getAdjustment(1, debitMemo.adjustment.id).sourceInvoiceNumber, 'ADJ-INV-1');
     assert.throws(() => service.createDispute({
@@ -1332,9 +1337,9 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.throws(() => service.approveAdjustment(1, debitMemo.adjustment.id, 'billing.preparer'),
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
     service.approveAdjustment(1, debitMemo.adjustment.id, 'finance.approver');
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 13000);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
-    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0].balanceCents, 12000);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0].balanceCents, 13000);
     assert.equal(service.listInvoices(1, { invoiceNumber: 'DM-ADJ-1' })[0].balanceCents, 0);
 
     const policy = service.createLateFeePolicy(1, {
