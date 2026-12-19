@@ -131,11 +131,22 @@
 
 <p>An invoice awaiting Books acknowledgement is not yet a posted financial transaction. Check the invoice's <strong>Books</strong> status in the list. The operational open-AR figure on this workbench is a Receivables summary, not a substitute for the Books general ledger or a formal control-account reconciliation.</p>
 
-<h3 id="4-2-2-current-workbench-boundary">4.2.2 What the Current Workbench Does Not Yet Provide</h3>
+<h3 id="4-2-2-current-workbench-boundary">4.2.2 Current Workbench Boundary</h3>
 
-<p>The current satellite screen is an initial customer-and-invoice workbench. It does not yet expose receipt capture or cash application, an aging report, customer statements, a reconciliation screen, a collections workbench, or a credit-memo composer. Some of these workflows have service/API foundations, but an API capability should not be mistaken for a user-facing workflow.</p>
+<p>The current satellite workbench exposes customer and invoice management, including the dedicated credit-memo composer described below. It does not yet expose receipt capture or cash application, an aging report, customer statements, a reconciliation screen, or a full collections workbench. Some of these workflows have service/API foundations, but an API capability should not be mistaken for a user-facing workflow.</p>
 
-<p><strong>Credit memos:</strong> The service supports credit memos against posted invoices, including source-line allocations and inherited tax classifications, and the backend enforces the approval and Books-posting workflow. The current screen does not provide a dedicated credit-memo composer. That UI workflow is tracked separately under <a href="https://github.com/chrissherlock/entry/issues/176">Issue #176</a>.</p>
+<h3 id="4-2-3-creating-a-credit-memo">4.2.3 Creating a Credit Memo</h3>
+
+<ol>
+  <li>In the invoice list, choose <strong>Create credit memo</strong> beside the original invoice. The composer loads the invoice, customer, issue date, currency, posting state, current balance and amount available to credit.</li>
+  <li>The original invoice must be posted by Entry.Books and remain open or partially paid. If it is not eligible, the composer explains why and does not allow submission.</li>
+  <li>Review the original invoice lines. For each line to credit, enter a positive amount in integer cents no greater than that line's remaining creditable amount. The screen shows previous credits and remaining amounts.</li>
+  <li>Tax codes are inherited from the persisted original invoice lines and cannot be changed. The displayed tax and total are previews; Entry.Books remains authoritative and validates the final posting.</li>
+  <li>Enter a unique credit-memo number, a memo date no earlier than the original invoice date, and a reason. Review the source invoice, allocations, inherited tax codes and totals, then choose <strong>Submit for approval</strong>.</li>
+  <li>The memo enters the existing maker-checker workflow. The preparer cannot approve their own memo. Approval creates the Books outbox event; the invoice list shows approval and Books posting states. A memo awaiting approval is not yet a posted financial transaction.</li>
+</ol>
+
+<p>The composer prevents allocations above the remaining source-line amount and previews the invoice balance available after pending applications, credit memos and write-offs. The server repeats these checks when the request is submitted. If a request times out, refresh the invoice list before retrying; the screen checks for an already-created memo to avoid creating a duplicate.</p>
 
 <p><strong>Receipts and bank reconciliation:</strong> Receivables records receipt and allocation activity through its operational service. Receipt recognition uses Receivables-owned cash-clearing and unapplied-customer-cash accounts; Treasury owns bank statement ingestion and bank reconciliation. Do not interpret receipt capture as a direct posting to a bank account.</p>
 
