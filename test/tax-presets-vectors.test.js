@@ -49,7 +49,7 @@ test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, rev
     assert.equal(sale1.breakdown.grossCents, 11000);
     const saleTaxLine = db.prepare(
       'SELECT tax_code_version_id AS versionId, tax_rate_bps AS rateBps, tax_applies_to AS appliesTo, tax_is_recoverable AS isRecoverable, tax_report_category AS reportCategory FROM journal_lines WHERE entry_id = ? AND account_id = ?'
-    ).get(sale1.entry.id, tax.getTaxConfig(1).collectedAccountId);
+    ).get(sale1.entry.id, tax.getTaxConfig(1).settings.collectedAccountId);
     assert.ok(Number(saleTaxLine?.versionId) > 0, 'Tax control-account journal line must retain the effective tax-code version');
     assert.equal(Number(saleTaxLine.rateBps), 1000);
     assert.equal(saleTaxLine.appliesTo, 'both');
