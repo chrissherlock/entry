@@ -92,7 +92,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         csvText: [
           statementHeaders,
           'BANK-OPENING-001,2026-11-01,2026-11-01,10000000,AUD,TRANSFER_IN,"Example Bank","Opening bank balance"',
-        ].join('\\n'),
+        ].join('\n'),
       },
     });
     assert.equal(openingImport.status, 201);
@@ -108,7 +108,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         csvText: [
           statementHeaders,
           'BANK-FEE-001,2026-11-15,2026-11-15,-1500,AUD,FEE,"Example Bank","Monthly package fee"',
-        ].join('\\n'),
+        ].join('\n'),
       },
     });
     assert.equal(feeImport.status, 201);
