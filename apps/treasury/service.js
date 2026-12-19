@@ -337,9 +337,14 @@ export function createTreasuryService(db) {
       const duplicate = db.prepare('SELECT id FROM treasury_statement_imports WHERE account_id = ? AND file_sha256 = ?').get(Number(accountId), fileSha256);
       if (duplicate) throw new TreasuryError('This statement file was already imported as batch #' + duplicate.id + '.', 409, 'DUPLICATE_STATEMENT_IMPORT', { importId: Number(duplicate.id) });
 
-      const importInfo = db.prepare('INSERT INTO treasury_statement_imports (account_id, file_name, file_sha256, file_content, imported_by, row_count) VALUES (?, ?, ?, ?, ?, ?)').run(Number(accountId), cleanFileName, fileSha256, csvText, cleanImportedBy, rows.length);
+      const importInfo = db.prepare('INSERT INTO treasury_statement_imports (account_id, file_name, file_sha256, file_content, source_format, parser_version, imported_by, row_count) VALUES (?, ?, ?, ?, 'CSV', '1', ?, ?)').run(Number(accountId), cleanFileName, fileSha256, csvText, cleanImportedBy, rows.length);
       const importId = Number(importInfo.lastInsertRowid);
-      const insertLine = db.prepare('INSERT INTO treasury_statement_lines (import_id, account_id, line_number, external_ref, txn_type, amount_cents, posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256, transaction_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const periodDates = rows.map((row) => row.valueDate).sort();
+      const reconciliationInfo = db.prepare(
+        "INSERT INTO treasury_reconciliations (account_id, import_id, period_start, period_end, created_by) VALUES (?, ?, ?, ?, ?)"
+      ).run(Number(accountId), importId, periodDates[0], periodDates[periodDates.length - 1], cleanImportedBy);
+      const reconciliationId = Number(reconciliationInfo.lastInsertRowid);
+      const insertLine = db.prepare('INSERT INTO treasury_statement_lines (import_id, account_id, line_number, external_ref, txn_type, amount_cents, posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256, raw_record_json, transaction_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       const matchedTransactionIds = [];
       const unmatchedStatementLineIds = [];
       const statementLineIds = [];
@@ -363,13 +368,24 @@ export function createTreasuryService(db) {
           db.prepare("UPDATE treasury_transactions SET clearing_status = 'CLEARED', reconciliation_status = CASE WHEN reconciliation_status = 'POSTED' THEN 'POSTED' ELSE 'MATCHED' END WHERE id = ?").run(transactionId);
         }
         const parsedRecordHash = crypto.createHash('sha256').update(JSON.stringify([row.externalRef, row.postedDate, row.valueDate, amount, row.currency, row.txnType, row.counterpartyName, row.description])).digest('hex');
-        const lineInfo = insertLine.run(importId, Number(accountId), row.lineNumber, row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.currency, row.counterpartyName, row.description, parsedRecordHash, transactionId, lineStatus);
-        statementLineIds.push(Number(lineInfo.lastInsertRowid));
-        if (lineStatus === 'UNMATCHED') unmatchedStatementLineIds.push(Number(lineInfo.lastInsertRowid));
+        const lineInfo = insertLine.run(importId, Number(accountId), row.lineNumber, row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.currency, row.counterpartyName, row.description, parsedRecordHash, JSON.stringify(row.rawRecord || {}), transactionId, lineStatus);
+        const statementLineId = Number(lineInfo.lastInsertRowid);
+        let matchDecisionId = null;
+        if (transactionId) {
+          const decision = db.prepare(
+            "INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'AUTO_REFERENCE', ?)"
+          ).run(statementLineId, transactionId, cleanImportedBy);
+          matchDecisionId = Number(decision.lastInsertRowid);
+        }
+        db.prepare(
+          "INSERT INTO treasury_reconciliation_items (reconciliation_id, statement_line_id, transaction_id, latest_match_id, status) VALUES (?, ?, ?, ?, ?)"
+        ).run(reconciliationId, statementLineId, transactionId, matchDecisionId, lineStatus === 'MATCHED' ? 'MATCHED' : 'UNMATCHED');
+        statementLineIds.push(statementLineId);
+        if (lineStatus === 'UNMATCHED') unmatchedStatementLineIds.push(statementLineId);
       }
 
       if (matchedTransactionIds.length) recomputeAccountBalances(accountId);
-      return { importId, accountId: Number(accountId), accountName: acct.name, fileName: cleanFileName, fileSha256, rowCount: rows.length, matchedTransactionIds, unmatchedStatementLineIds, statementLineIds };
+      return { importId, reconciliationId, accountId: Number(accountId), accountName: acct.name, fileName: cleanFileName, fileSha256, rowCount: rows.length, matchedTransactionIds, unmatchedStatementLineIds, statementLineIds };
     });
   }
 
@@ -378,7 +394,7 @@ export function createTreasuryService(db) {
     const params = [];
     if (accountId) { clauses.push('account_id = ?'); params.push(Number(accountId)); }
     params.push(Math.min(200, Math.max(1, Number(limit || 50))));
-    return db.prepare('SELECT id AS importId, account_id AS accountId, file_name AS fileName, file_sha256 AS fileSha256, imported_by AS importedBy, row_count AS rowCount, imported_at AS importedAt FROM treasury_statement_imports WHERE ' + clauses.join(' AND ') + ' ORDER BY imported_at DESC, id DESC LIMIT ?').all(...params);
+    return db.prepare('SELECT i.id AS importId, i.account_id AS accountId, i.file_name AS fileName, i.file_sha256 AS fileSha256, i.source_format AS sourceFormat, i.parser_version AS parserVersion, i.imported_by AS importedBy, i.row_count AS rowCount, i.imported_at AS importedAt, r.id AS reconciliationId, r.status AS reconciliationStatus FROM treasury_statement_imports i LEFT JOIN treasury_reconciliations r ON r.import_id = i.id WHERE ' + clauses.map((c) => c.replaceAll('account_id', 'i.account_id')).join(' AND ') + ' ORDER BY i.imported_at DESC, i.id DESC LIMIT ?').all(...params);
   }
 
   function listStatementLines({ importId, accountId = null } = {}) {
@@ -386,7 +402,7 @@ export function createTreasuryService(db) {
     const clauses = ['import_id = ?'];
     const params = [Number(importId)];
     if (accountId) { clauses.push('account_id = ?'); params.push(Number(accountId)); }
-    return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status, matched_by AS matchedBy, matched_at AS matchedAt, settlement_requested_by AS settlementRequestedBy, settlement_requested_at AS settlementRequestedAt, journal_entry_id AS journalEntryId FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
+    return db.prepare('SELECT l.id AS statementLineId, l.import_id AS importId, l.account_id AS accountId, l.line_number AS lineNumber, l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents, l.posted_date AS postedDate, l.value_date AS valueDate, l.currency, l.counterparty_name AS counterpartyName, l.description, l.transaction_id AS transactionId, l.status, l.matched_by AS matchedBy, l.matched_at AS matchedAt, l.settlement_requested_by AS settlementRequestedBy, l.settlement_requested_at AS settlementRequestedAt, l.journal_entry_id AS journalEntryId, ri.reconciliation_id AS reconciliationId, ri.id AS reconciliationItemId, ri.status AS reconciliationItemStatus, ri.latest_match_id AS latestMatchDecisionId FROM treasury_statement_lines l LEFT JOIN treasury_reconciliation_items ri ON ri.statement_line_id = l.id WHERE ' + clauses.map((c) => c.replaceAll('import_id', 'l.import_id').replaceAll('account_id', 'l.account_id')).join(' AND ') + ' ORDER BY l.line_number ASC').all(...params);
   }
 
 
@@ -442,7 +458,13 @@ export function createTreasuryService(db) {
       const alreadyMatched = db.prepare('SELECT id FROM treasury_statement_lines WHERE transaction_id = ?').get(txId);
       if (alreadyMatched) throw new TreasuryError('Treasury transaction is already linked to another statement line.', 409, 'TREASURY_TRANSACTION_ALREADY_MATCHED', { statementLineId: Number(alreadyMatched.id) });
       db.prepare("UPDATE treasury_transactions SET external_ref = CASE WHEN external_ref IS NULL OR external_ref = '' THEN ? ELSE external_ref END, clearing_status = 'CLEARED', reconciliation_status = CASE WHEN reconciliation_status = 'POSTED' THEN 'POSTED' ELSE 'MATCHED' END WHERE id = ?").run(line.externalRef, txId);
+      const decision = db.prepare("INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'MANUAL', ?)").run(lineId, txId, actor);
+      const decisionId = Number(decision.lastInsertRowid);
+      const decision = db.prepare("INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'CREATE_FROM_LINE', ?)").run(lineId, txId, actor);
+      const decisionId = Number(decision.lastInsertRowid);
       const updated = db.prepare("UPDATE treasury_statement_lines SET transaction_id = ?, status = 'MATCHED', matched_by = ?, matched_at = ? WHERE id = ? AND status = 'UNMATCHED' AND transaction_id IS NULL").run(txId, actor, utcNowIso(), lineId);
+      db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
+      db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
       if (Number(updated.changes || 0) !== 1) throw new TreasuryError('Statement line changed while it was being matched; retry after refreshing it.', 409, 'STATEMENT_LINE_MATCH_CONFLICT');
       recomputeAccountBalances(line.accountId);
       const outboxEvent = tx.reconciliationStatus === 'POSTED' ? null : enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
@@ -475,6 +497,65 @@ export function createTreasuryService(db) {
       recomputeAccountBalances(line.accountId);
       const outboxEvent = enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
       return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', createdBy: actor, outboxEvent };
+    });
+  }
+
+  function listReconciliations({ accountId = null, status = null, limit = 50 } = {}) {
+    const clauses = ['1 = 1'];
+    const params = [];
+    if (accountId) { clauses.push('r.account_id = ?'); params.push(Number(accountId)); }
+    if (status) { clauses.push('r.status = ?'); params.push(String(status).toUpperCase()); }
+    params.push(Math.min(200, Math.max(1, Number(limit || 50))));
+    return db.prepare(
+      "SELECT r.id AS reconciliationId, r.account_id AS accountId, r.import_id AS importId, r.period_start AS periodStart, r.period_end AS periodEnd, r.status, r.created_by AS createdBy, r.created_at AS createdAt, r.completed_by AS completedBy, r.completed_at AS completedAt, COUNT(ri.id) AS lineCount, SUM(CASE WHEN ri.status = 'MATCHED' THEN 1 ELSE 0 END) AS matchedCount, SUM(CASE WHEN ri.status = 'EXCLUDED' THEN 1 ELSE 0 END) AS excludedCount, SUM(CASE WHEN ri.status = 'UNMATCHED' THEN 1 ELSE 0 END) AS unmatchedCount FROM treasury_reconciliations r LEFT JOIN treasury_reconciliation_items ri ON ri.reconciliation_id = r.id WHERE " +
+      clauses.join(' AND ') + " GROUP BY r.id ORDER BY r.period_end DESC, r.id DESC LIMIT ?"
+    ).all(...params);
+  }
+
+  function getReconciliation({ reconciliationId } = {}) {
+    const id = Number(reconciliationId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new TreasuryError('A valid reconciliation ID is required.', 400, 'RECONCILIATION_ID_REQUIRED');
+    const reconciliation = db.prepare(
+      "SELECT id AS reconciliationId, account_id AS accountId, import_id AS importId, period_start AS periodStart, period_end AS periodEnd, status, created_by AS createdBy, created_at AS createdAt, completed_by AS completedBy, completed_at AS completedAt FROM treasury_reconciliations WHERE id = ?"
+    ).get(id);
+    if (!reconciliation) throw new TreasuryError('Treasury reconciliation not found.', 404, 'RECONCILIATION_NOT_FOUND');
+    const items = db.prepare(
+      "SELECT ri.id AS reconciliationItemId, ri.statement_line_id AS statementLineId, ri.transaction_id AS transactionId, ri.latest_match_id AS latestMatchDecisionId, ri.status, l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents, l.currency, l.posted_date AS postedDate, l.value_date AS valueDate, l.description FROM treasury_reconciliation_items ri JOIN treasury_statement_lines l ON l.id = ri.statement_line_id WHERE ri.reconciliation_id = ? ORDER BY l.line_number"
+    ).all(id);
+    return { ...reconciliation, items };
+  }
+
+  function excludeStatementLine({ statementLineId, excludedBy, reason } = {}) {
+    const lineId = Number(statementLineId);
+    const actor = String(excludedBy || '').trim().slice(0, 120);
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (!Number.isSafeInteger(lineId) || lineId <= 0) throw new TreasuryError('A valid statement line ID is required.', 400, 'STATEMENT_LINE_ID_REQUIRED');
+    if (!actor || !cleanReason) throw new TreasuryError('An exclusion actor and reason are required.', 400, 'STATEMENT_EXCLUSION_REASON_REQUIRED');
+    return withTransaction(db, () => {
+      const line = db.prepare("SELECT id, status, transaction_id AS transactionId FROM treasury_statement_lines WHERE id = ?").get(lineId);
+      if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
+      if (line.status !== 'UNMATCHED' || line.transactionId) throw new TreasuryError('Only an unmatched statement line can be excluded.', 409, 'STATEMENT_LINE_NOT_UNMATCHED');
+      const decision = db.prepare("INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, reason, actor) VALUES (?, 'EXCLUDE', NULL, 'OPERATOR_EXCLUSION', ?, ?)").run(lineId, cleanReason, actor);
+      const decisionId = Number(decision.lastInsertRowid);
+      db.prepare("UPDATE treasury_statement_lines SET status = 'REVERSED', matched_by = ?, matched_at = ? WHERE id = ? AND status = 'UNMATCHED'").run(actor, utcNowIso(), lineId);
+      db.prepare("UPDATE treasury_reconciliation_items SET latest_match_id = ?, status = 'EXCLUDED', updated_at = ? WHERE statement_line_id = ?").run(decisionId, utcNowIso(), lineId);
+      return { statementLineId: lineId, decisionId, status: 'EXCLUDED', reason: cleanReason, actor };
+    });
+  }
+
+  function completeReconciliation({ reconciliationId, completedBy } = {}) {
+    const id = Number(reconciliationId);
+    const actor = String(completedBy || '').trim().slice(0, 120);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new TreasuryError('A valid reconciliation ID is required.', 400, 'RECONCILIATION_ID_REQUIRED');
+    if (!actor) throw new TreasuryError('A reconciliation completion actor is required.', 400, 'RECONCILIATION_ACTOR_REQUIRED');
+    return withTransaction(db, () => {
+      const row = db.prepare("SELECT id, status FROM treasury_reconciliations WHERE id = ?").get(id);
+      if (!row) throw new TreasuryError('Treasury reconciliation not found.', 404, 'RECONCILIATION_NOT_FOUND');
+      if (row.status === 'COMPLETED') return getReconciliation({ reconciliationId: id });
+      const pending = Number(db.prepare("SELECT COUNT(*) AS n FROM treasury_reconciliation_items WHERE reconciliation_id = ? AND status = 'UNMATCHED'").get(id).n);
+      if (pending) throw new TreasuryError('Every statement line must be matched or explicitly excluded before completing this reconciliation.', 409, 'RECONCILIATION_ITEMS_UNRESOLVED', { unmatchedCount: pending });
+      db.prepare("UPDATE treasury_reconciliations SET status = 'COMPLETED', completed_by = ?, completed_at = ? WHERE id = ? AND status = 'OPEN'").run(actor, utcNowIso(), id);
+      return getReconciliation({ reconciliationId: id });
     });
   }
 
@@ -869,6 +950,10 @@ export function createTreasuryService(db) {
     importStatementCsv,
     listStatementImports,
     listStatementLines,
+    listReconciliations,
+    getReconciliation,
+    excludeStatementLine,
+    completeReconciliation,
     matchStatementLine,
     createTransactionFromStatementLine,
     settleReceivablesReceipt,
