@@ -8,6 +8,16 @@ import {
   normalizeCustomerName,
 } from '../apps/receivables/service.js';
 
+function waitForTestSignal(signal, label, timeoutMs = 5000) {
+  let timeout;
+  return Promise.race([
+    signal,
+    new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${label}.`)), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+}
+
 function creditAllocations(db, invoiceId, amountCents) {
   const source = db.prepare(
     'SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id LIMIT 1'
