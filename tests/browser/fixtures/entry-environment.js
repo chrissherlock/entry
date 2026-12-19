@@ -288,7 +288,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       role: 'accountant',
       allSystemsAccess: true,
       allAppsAccess: false,
-      allowedAppKeys: ['books'],
+      allowedAppKeys: ['entry'],
       erpGrants: { modules: { books: { operationalRole: 'owner', domainRole: '' } } },
     },
   });
