@@ -383,7 +383,7 @@ export function createTreasuryService(db) {
     }
 
     return withTransaction(db, () => {
-      const line = db.prepare('SELECT sl.id, sl.import_id AS statementImportId, i.file_sha256 AS statementFileSha256, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents, sl.currency, sl.transaction_id AS transactionId, sl.status, sl.source_ar_receipt_event_id AS sourceArReceiptEventId, sl.settlement_outbox_id AS settlementOutboxId, t.txn_type AS txnType, t.clearing_status AS clearingStatus, t.reconciliation_status AS reconciliationStatus, t.amount_cents AS transactionAmountCents, t.external_ref AS transactionExternalRef, t.value_date AS valueDate FROM treasury_statement_lines sl JOIN treasury_transactions t ON t.id = sl.transaction_id JOIN treasury_statement_imports i ON i.id = sl.import_id WHERE sl.id = ?').get(lineId);
+      const line = db.prepare('SELECT sl.id, sl.import_id AS statementImportId, i.file_sha256 AS statementFileSha256, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents, sl.posted_date AS statementPostedDate, sl.value_date AS statementValueDate, sl.currency, sl.transaction_id AS transactionId, sl.status, sl.source_ar_receipt_event_id AS sourceArReceiptEventId, sl.settlement_outbox_id AS settlementOutboxId, t.txn_type AS txnType, t.clearing_status AS clearingStatus, t.reconciliation_status AS reconciliationStatus, t.amount_cents AS transactionAmountCents, t.external_ref AS transactionExternalRef, t.posted_date AS transactionPostedDate, t.value_date AS valueDate FROM treasury_statement_lines sl JOIN treasury_transactions t ON t.id = sl.transaction_id JOIN treasury_statement_imports i ON i.id = sl.import_id WHERE sl.id = ?').get(lineId);
       if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
       const acct = getAccount(line.accountId);
       if (!acct) throw new TreasuryError('Treasury account for statement line no longer exists.', 409, 'ACCOUNT_NOT_FOUND');
@@ -397,6 +397,9 @@ export function createTreasuryService(db) {
       }
       if (line.status !== 'MATCHED' || line.txnType !== 'RECEIPT' || Number(line.amountCents) <= 0 ||
           Number(line.transactionAmountCents) !== Number(line.amountCents) ||
+          line.transactionExternalRef !== line.externalRef ||
+          line.transactionPostedDate !== line.statementPostedDate ||
+          line.valueDate !== line.statementValueDate ||
           line.clearingStatus !== 'CLEARED' || line.reconciliationStatus !== 'MATCHED') {
         throw new TreasuryError('Only a positive receipt transaction matched to imported bank statement evidence can settle an AR receipt.', 409, 'AR_SETTLEMENT_BANK_EVIDENCE_REQUIRED');
       }
