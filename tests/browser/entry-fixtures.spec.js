@@ -187,5 +187,5 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   });
   expect(auditExport.status()).toBe(200);
   expect(auditExport.headers()['content-type']).toContain('application/x-ndjson');
-  expect((await auditExport.text()).split('\\n').filter(Boolean).length).toBeGreaterThan(0);
+  expect((await auditExport.text()).split('\n').filter(Boolean).length).toBeGreaterThan(0);
 });
