@@ -113,8 +113,9 @@ async function dispatchSharedOutboxInContext(
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
   const retryClause = hasNextRetry ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)" : "status IN ('pending', 'failed')";
   const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+  const aggregateEligibility = hasAggregateId ? ` AND (aggregate_id IS NULL OR NOT EXISTS (SELECT 1 FROM ${tableName} AS prior WHERE prior.aggregate_id = ${tableName}.aggregate_id AND prior.id < ${tableName}.id AND prior.status NOT IN ('posted', 'corrected')))` : '';
   // Snapshot candidate IDs only; acquire each lease immediately before sending.
-  const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
+  const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry}${aggregateEligibility} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
     ...(hasNextRetry ? [new Date(nowProvider()).toISOString()] : []),
     ...(filterLedger ? [requestedLedgerId] : []),
     new Date(nowProvider()).toISOString(), maxRows
