@@ -6,8 +6,8 @@ import path from 'node:path';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 
-async function reqJson(base, method, urlPath, { cookie = '', body = null } = {}) {
-  const headers = { 'X-Requested-With': 'fetch' };
+async function reqJson(base, method, urlPath, { cookie = '', body = null, headers: extraHeaders = {} } = {}) {
+  const headers = { 'X-Requested-With': 'fetch', ...extraHeaders };
   if (cookie) headers.Cookie = cookie;
   if (body !== null) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${base}${urlPath}`, {
@@ -120,7 +120,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     });
     assert.equal(feeImport.status, 201);
     const feeLineId = feeImport.data.import.statementLineIds[0];
-    const feeTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + feeLineId + '/create-transaction', { cookie, body: {} });
+    const feeTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + feeLineId + '/create-transaction', { cookie, body: {}, headers: { 'X-Entity-Id': sys.erpGuid } });
     assert.equal(feeTransaction.status, 201);
     assert.ok(feeTransaction.data.transaction.outboxEvent?.outboxEventId > 0);
     const treasuryDb = app.erpApps.treasuryApp.getTreasuryContextForSlug(sys.slug).treasuryDb;
