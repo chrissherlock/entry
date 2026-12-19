@@ -81,10 +81,13 @@ flowchart TD
 
 ### Target Receivables browser-to-Books acceptance path
 
-This is the target vertical slice, not current smoke-test coverage. It uses
-distinct server-recognised principals and the actual Books service. The
-accounting assertions are made against authoritative persisted outcomes, not
-only browser notifications or an outbox delivery status.
+This vertical slice is now exercised across the Playwright browser journey
+and the tenant-isolated Books integration test. The browser journey uses
+distinct server-recognised principals and the actual Books service for invoice,
+debit-memo and late-fee posting. The integration test inspects persisted Books
+journals and reconciles the source-invoice AR balance against the actual GL
+control account; it does not infer accounting success from a browser message
+or outbox delivery status alone.
 
 ```mermaid
 sequenceDiagram
@@ -135,19 +138,36 @@ The initial harness currently provides:
 | Data | Disposable catalog and system databases under a runner-specific `.tmp/` directory |
 | Startup condition | HTTP `/readyz`, bounded to 120 seconds |
 | Liveness assertion | `/livez` |
-| Browser assertion | Root application page, document title, accessible skip link, isolated ERP provisioning, role-specific principals, Catalog Admin inventory UI, and catalog-versus-tenant authorization boundaries |
+| Browser assertion | Root application page, document title, accessible skip link, isolated ERP provisioning, role-specific principals, Catalog Admin inventory authorization, and Receivables debit-memo/late-fee browser workflows with actual Books acknowledgement |
 | Server log | `.artifacts/playwright/<runner-id>/entry-server.log` |
 | Browser diagnostics | Failure trace, screenshot and video; HTML report |
 | CI | Separate `browser-e2e` job with uploaded diagnostics |
 
-The suite now includes an infrastructure smoke test, deterministic ERP identity
-provisioning, and a Catalog Admin inventory authorization journey. The Catalog
-Admin journey drives the actual `/systems` screen, verifies Catalog Admin session
-and scoped bearer access, rejects anonymous and tenant-session access, proves the
-bearer cannot access token-management or system-mutation routes, and exercises
-token creation and revocation through the UI. It does not yet create Receivables
-customers, invoices or adjustments, and it does not prove Books posting or
-accounting reconciliation.
+The suite includes an infrastructure smoke test, deterministic ERP identity
+provisioning, a Catalog Admin inventory authorization journey, and a Receivables
+debit-memo/late-fee workbench journey.
+
+The Catalog Admin journey drives the actual `/systems` screen, verifies
+Catalog Admin session and scoped bearer access, rejects anonymous and
+tenant-session access, proves the bearer cannot access token-management or
+system-mutation routes, and exercises token creation and revocation through
+the UI.
+
+The Receivables journey creates and posts a source invoice through the running
+Books service, composes and submits a debit memo in the browser, verifies
+self-approval denial and independent approval, and waits for the Books
+acknowledgement before asserting the source-invoice balance change. It also
+creates a versioned late-fee policy, assesses a server-calculated fee, prevents
+duplicate assessment, approves and dispatches the fee through Books, and
+exercises rejection-with-reason and read-only UI/API denial.
+
+The separate `test/receivables-books-reconciliation-tenant.test.js` integration
+test inspects actual Books invoice, debit-memo, late-fee and credit-memo
+journals and asserts the source-invoice balance agrees with the GL AR control
+account. The Receivables service regression scenario separately covers the
+combined partial/full credit, cash-application and write-off movements; the
+Books posting-rule contract test exercises each AR event type against the
+authoritative ledger-event endpoint.
 
 ## 3. Prerequisites and installation
 
