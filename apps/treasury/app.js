@@ -157,6 +157,21 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/statements/lines/:id/settle-ar-receipt', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.settleReceivablesReceipt({
+        statementLineId: req.params.id,
+        sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
+        entityId: req.system?.slug || req.ctx?.system?.slug || 'default',
+        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+      });
+      res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.get('/api/v1/accounts/:id/daily-balances', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
