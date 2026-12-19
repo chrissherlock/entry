@@ -30,6 +30,7 @@ test('adjustment workbench provides source-linked debit memo composition and pol
   assert.match(appSource, /\/late-fee-policies/);
   assert.match(appSource, /\/late-fees\/assess/);
   assert.match(appSource, /\/approvals\/pending/);
+  assert.match(appSource, /workbenchCapabilities\.canViewAdjustments/);
   assert.match(appSource, /workbenchCapabilities\.canManageLateFeePolicies/);
   assert.match(appSource, /workbenchCapabilities\.canAssessLateFees/);
   assert.match(appSource, /workbenchCapabilities\.canApproveAdjustments/);
