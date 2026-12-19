@@ -971,7 +971,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     const statementCsv = [
       'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
       'BANK-E2E-002,' + today + ',' + today + ',7800,AUD,RECEIPT,"Example Customer","Imported AR receipt"',
-    ].join('\\n');
+    ].join('\n');
     const importedStatement = treasuryService.importStatementCsv({
       accountId: treasuryAccount.id,
       fileName: 'e2e-statement.csv',
