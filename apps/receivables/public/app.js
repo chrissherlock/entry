@@ -538,7 +538,7 @@ function addAdjustmentLine() {
   row.className = 'invoice-line-row';
   row.dataset.adjustmentLine = 'true';
   row.innerHTML = '<label>Description<input data-adjustment-description required maxlength="500"></label>' +
-    '<label>Quantity<input data-adjustment-quantity type="text" inputmode="decimal" placeholder="1.000" pattern="[0-9]+(\\\\.[0-9]{1,3})?" required></label>' +
+    '<label>Quantity<input data-adjustment-quantity type="text" inputmode="decimal" placeholder="1.000" pattern="[0-9]+(\\.[0-9]{1,3})?" required></label>' +
     '<label>Unit price (cents)<input data-adjustment-unit-price type="number" min="1" step="1" required></label>' +
     '<label>Books tax code<select data-adjustment-tax required><option value="">Select tax code</option></select></label>' +
     '<button type="button" class="secondary" data-remove-adjustment-line>Remove</button>';
