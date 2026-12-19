@@ -201,6 +201,8 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.equal(taxHistory[0].rateBps, 1000);
     assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(0)).rateBps, 825);
     assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(1)).rateBps, 1000);
+    assert.equal(us.tax.getTaxConfig(1, dateAfter(0)).codes.find((code) => code.code === 'TX825').rateBps, 825);
+    assert.equal(us.tax.getTaxConfig(1, dateAfter(1)).codes.find((code) => code.code === 'TX825').rateBps, 1000);
     assert.equal(taxHistory[1].effectiveFrom, dateAfter(0));
     assert.equal(taxHistory[1].rateBps, 825);
     assert.throws(
