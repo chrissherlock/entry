@@ -604,12 +604,15 @@ export function createApp(dbOrCatalog, options = {}) {
     // Record the authorized inventory access before the handler can send its
     // response. A post-response "finish" hook alone leaves a race where an
     // immediate audit query can miss the event.
-    catalog.recordCatalogInventoryAccess({
-      allowed: true,
-      credentialId: req.catalogReadToken?.id ?? null,
-      actor: req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` :
-        req.catalogReadToken?.id ? `catalog-token:${req.catalogReadToken.id}` : 'unknown',
-    });
+    // Catalog bearer reads are recorded immediately after token validation
+    // in the global authentication boundary. Catalog-session reads are
+    // recorded here.
+    if (!req.catalogReadToken) {
+      catalog.recordCatalogInventoryAccess({
+        allowed: true,
+        actor: req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` : 'unknown',
+      });
+    }
     next();
   }
 
