@@ -84,7 +84,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
 
       const invoiceResponse = await postJson(`${base}/receivables/api/v1/invoices`, cookie, {
         customerId: customer.id, invoiceNumber: `AR-${suffix}-001`,
-        issueDate: '2026-12-01',
+        issueDate: new Date().toISOString().slice(0, 10),
         lines: [{ description: `Tenant ${suffix} services`, quantityMilli: 1000, unitPriceCents: 12500, taxCode: 'GST_FREE' }],
       });
       const invoicePayload = await invoiceResponse.json();
