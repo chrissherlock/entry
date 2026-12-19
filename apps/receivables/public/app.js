@@ -673,6 +673,7 @@ async function loadAdjustments() {
 }
 
 async function loadLateFeePolicies() {
+  const selectedPolicyCode = $('lateFeePolicySelect').value;
   const result = await request('/late-fee-policies');
   const policies = result.policies || [];
   $('lateFeePoliciesTable').innerHTML = policies.length ? policies.map((policy) =>
@@ -688,6 +689,9 @@ async function loadLateFeePolicies() {
   $('lateFeePolicySelect').innerHTML = '<option value="">Select active policy</option>' + active.map((policy) =>
     '<option value="' + escapeHtml(policy.policyCode) + '">' + escapeHtml(policy.policyCode) +
     ' · v' + Number(policy.version) + '</option>').join('');
+  if (active.some((policy) => policy.policyCode === selectedPolicyCode)) {
+    $('lateFeePolicySelect').value = selectedPolicyCode;
+  }
 }
 
 async function loadAdjustmentApprovals() {
