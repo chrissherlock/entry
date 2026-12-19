@@ -29,7 +29,7 @@ export async function dispatchTreasuryOutbox(
     throw new Error('erpBooksBaseUrl is required to dispatch Entry.Treasury outbox events.');
   }
 
-  return dispatchSharedOutbox(db, {
+  const result = await dispatchSharedOutbox(db, {
     tableName: 'treasury_events_outbox',
     sourceSystem: 'entry.treasury',
     requestPrefix: 'req_trs',
@@ -67,4 +67,9 @@ export async function dispatchTreasuryOutbox(
       }
     },
   });
+  return {
+    ...result,
+    failedCount: result.failedCount ?? result.failed ?? 0,
+    deadLetterCount: result.deadLetterCount ?? result.deadLettered ?? 0,
+  };
 }
