@@ -889,6 +889,93 @@ export function createLedgerEventsService(db, ledger) {
       recordCurrentTraceEvent('posting_rule.control_account.validated', { postingRuleId: Number(matchedRule.id), ledgerId: Number(resolvedLedger.id), accountId: configuredArAccountId, ownerModuleKey: arControlAccount.ownerModuleKey });
     }
 
+    if (matchedRule && rawType.startsWith('AR_')) {
+      const accounts = ledger.listAccounts(resolvedLedger.id).filter((account) => !account.isArchived);
+      const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+      const roleFailure = (side, account, expectedRole) => {
+        const err = new LedgerError(
+          `Posting rule #${matchedRule.id} has an invalid Receivables ${side} account; expected ${expectedRole}.`,
+          422,
+          'AR_POSTING_ACCOUNT_ROLE_INVALID',
+          {
+            postingRuleId: Number(matchedRule.id),
+            eventType: rawType,
+            side,
+            accountId: account ? Number(account.id) : Number(matchedRule[`${side}AccountId`]),
+            expectedRole,
+            actualAccount: account ? {
+              type: account.type,
+              subtype: account.subtype || null,
+              isContra: Boolean(account.isContra),
+              isControlAccount: Boolean(account.isControlAccount),
+              ownerModuleKey: account.ownerModuleKey || null,
+              isActive: Boolean(account.isActive),
+            } : null,
+            nonRetryable: true,
+          }
+        );
+        recordCurrentTraceEvent('posting_rule.account_role.rejected', {
+          postingRuleId: Number(matchedRule.id), eventType: rawType, side,
+          accountId: account ? Number(account.id) : null, code: err.code,
+        }, 'error');
+        recordRejection(err);
+        throw err;
+      };
+      const requireRole = (side, predicate, expectedRole) => {
+        const account = byId(matchedRule[`${side}AccountId`]);
+        if (!account || !account.isActive || !predicate(account)) roleFailure(side, account, expectedRole);
+        return account;
+      };
+      const isArControl = (account) =>
+        account.type === 'asset' && !account.isContra && account.isControlAccount &&
+        account.ownerModuleKey === 'entry.books.ar';
+      const isUnappliedCash = (account) =>
+        account.type === 'liability' && !account.isContra && account.isControlAccount &&
+        account.ownerModuleKey === 'entry.books.ar' &&
+        /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i
+          .test(`${account.code} ${account.name}`);
+      const isAllowance = (account) =>
+        account.type === 'asset' && account.isContra &&
+        /allowance for doubtful|bad debt allowance/i.test(`${account.code} ${account.name}`);
+
+      switch (rawType) {
+        case 'AR_INVOICE_POSTED':
+          requireRole('credit', (account) => account.type === 'income' && !account.isContra,
+            'an active, non-contra income/revenue account');
+          break;
+        case 'AR_CREDIT_MEMO_POSTED':
+          requireRole('debit', (account) =>
+            account.type === 'expense' || (account.type === 'income' && account.isContra),
+          'an active sales-returns/allowance expense or contra-income account');
+          break;
+        case 'AR_CASH_RECEIVED':
+          // Both sides have the stricter ownership and control-account checks above.
+          break;
+        case 'AR_CASH_APPLIED':
+          requireRole('debit', isUnappliedCash,
+            'an active Entry.Books AR-owned unapplied-customer-cash liability control account');
+          break;
+        case 'AR_BAD_DEBT_PROVISION':
+          requireRole('debit', (account) => account.type === 'expense' && !account.isContra,
+            'an active, non-contra bad-debt expense account');
+          requireRole('credit', isAllowance,
+            'an active contra-asset allowance for doubtful accounts');
+          break;
+        case 'AR_WRITE_OFF':
+          requireRole('debit', isAllowance,
+            'an active contra-asset allowance for doubtful accounts');
+          break;
+        default:
+          break;
+      }
+
+      if ((rawType === 'AR_INVOICE_POSTED' || rawType === 'AR_CREDIT_MEMO_POSTED') &&
+          matchedRule.taxAccountId) {
+        requireRole('tax', (account) => account.type === 'liability' && !account.isContra,
+          'an active, non-contra output-tax liability account');
+      }
+    }
+
     // AR events must never fall through to the legacy heuristic resolver:
     // that resolver can otherwise choose the first asset account when no
     // Receivables control account is configured.
