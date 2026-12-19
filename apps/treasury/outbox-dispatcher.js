@@ -116,6 +116,14 @@ export async function dispatchTreasuryOutbox(
             WHERE id = ?
           `).run(Number(body.journalEntryId || 0), Number(payload.transactionId));
         }
+
+        if (evt.eventType === 'TREASURY_AR_RECEIPT_SETTLED' && payload.statementLineId) {
+          db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED', journal_entry_id = ? WHERE id = ? AND source_ar_receipt_event_id = ? AND status = 'SETTLEMENT_PENDING'").run(
+            Number(body.journalEntryId || 0),
+            Number(payload.statementLineId),
+            Number(payload.sourceArReceiptEventId)
+          );
+        }
       });
 
       results.push({
