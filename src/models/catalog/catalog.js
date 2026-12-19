@@ -973,7 +973,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               revoked_at AS revokedAt
        FROM catalog_read_tokens WHERE id = ?`
     ).get(id);
-    const suppliedHash = hashToken(rawToken);
+    const suppliedHash = hashToken(match[2]);
     const stored = Buffer.from(String(row?.tokenHash || '0'.repeat(64)), 'hex');
     const supplied = Buffer.from(suppliedHash, 'hex');
     const validHash = stored.length === supplied.length && crypto.timingSafeEqual(stored, supplied);
@@ -983,6 +983,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     catalogDb.prepare('UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), id);
     return { id: Number(row.id), name: row.name, scope: row.scope };
+  }
+
+  function recordCatalogInventoryAccess({ allowed, credentialId = null, actor = '' } = {}) {
+    recordCatalogAudit(
+      String(actor || 'catalog-api').slice(0, 100),
+      allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
+      credentialId === null ? '' : String(credentialId),
+      'Catalog database inventory',
+      { scope: 'catalog.systems.read', allowed: Boolean(allowed) }
+    );
   }
 
   function listCatalogDatabaseInventory({ search = '', environment = '', archived = 'all' } = {}) {
@@ -4224,6 +4234,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     listCatalogReadTokens,
     revokeCatalogReadToken,
     authenticateCatalogReadToken,
+    recordCatalogInventoryAccess,
     listCatalogDatabaseInventory,
     updateCatalogAdmin,
     setCatalogAdminDisabled,
