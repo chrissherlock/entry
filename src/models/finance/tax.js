@@ -362,6 +362,53 @@ export function calculateTaxBreakdown({ amountCents, rateBps = 0, priceMode = 'i
 }
 
 export function createTaxEngine(db, ledger) {
+  function insertTaxCodeVersion(taxCodeId, ledgerId, policy, effectiveFrom, provenance = 'configured') {
+    const date = String(effectiveFrom || utcNowIso().slice(0, 10)).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+      throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
+    }
+    const latest = db.prepare(
+      'SELECT effective_from AS effectiveFrom FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC LIMIT 1'
+    ).get(Number(taxCodeId));
+    if (latest && date <= String(latest.effectiveFrom)) {
+      throw new LedgerError('A tax-code version must have an effective date later than the latest recorded version.', 409, 'TAX_CODE_VERSION_DATE_CONFLICT', { latestEffectiveFrom: latest.effectiveFrom, requestedEffectiveFrom: date });
+    }
+    db.prepare(`
+      INSERT INTO tax_code_versions (
+        ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
+        is_recoverable, report_category, is_active, provenance
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(Number(ledgerId), Number(taxCodeId), date, Number(policy.rateBps),
+      String(policy.appliesTo || 'both'), policy.isRecoverable ? 1 : 0,
+      String(policy.reportCategory || 'standard'), policy.isActive ? 1 : 0, provenance);
+  }
+
+  function getTaxCodeVersion(ledgerId, code, effectiveDate) {
+    const active = ledger.resolveLedger(ledgerId);
+    const date = String(effectiveDate || utcNowIso().slice(0, 10)).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+      throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
+    }
+    const row = db.prepare(`
+      SELECT tc.id AS taxCodeId, tc.code, tc.name, v.id AS versionId,
+             v.effective_from AS effectiveFrom, v.rate_bps AS rateBps,
+             v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
+             v.report_category AS reportCategory, v.is_active AS isActive,
+             v.provenance
+      FROM tax_codes tc
+      JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
+      WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE AND v.effective_from <= ?
+      ORDER BY v.effective_from DESC, v.id DESC LIMIT 1
+    `).get(active.id, String(code || '').trim(), date);
+    if (!row) return null;
+    return {
+      taxCodeId: Number(row.taxCodeId), versionId: Number(row.versionId),
+      code: row.code, name: row.name, effectiveFrom: row.effectiveFrom,
+      rateBps: Number(row.rateBps), appliesTo: row.appliesTo,
+      isRecoverable: Boolean(row.isRecoverable), reportCategory: row.reportCategory,
+      isActive: Boolean(row.isActive), provenance: row.provenance,
+    };
+  }
   function mapSettingsRow(row, ledgerId) {
     const jur = row?.jurisdiction && TAX_JURISDICTION_PRESETS[row.jurisdiction]
       ? row.jurisdiction
@@ -596,6 +643,15 @@ export function createTaxEngine(db, ledger) {
             c.isDefaultPurchases ? 1 : 0,
             now
           );
+          const taxCodeRow = db.prepare('SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE').get(active.id, c.code);
+          const latestVersion = db.prepare('SELECT rate_bps AS rateBps, applies_to AS appliesTo, is_recoverable AS isRecoverable, report_category AS reportCategory, is_active AS isActive FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC LIMIT 1').get(Number(taxCodeRow.id));
+          if (!latestVersion || Number(latestVersion.rateBps) !== Number(c.rateBps) ||
+              latestVersion.appliesTo !== c.appliesTo ||
+              Number(latestVersion.isRecoverable) !== (c.isRecoverable ? 1 : 0) ||
+              latestVersion.reportCategory !== c.reportCategory ||
+              Number(latestVersion.isActive) !== 1) {
+            insertTaxCodeVersion(taxCodeRow.id, active.id, { rateBps: c.rateBps, appliesTo: c.appliesTo, isRecoverable: c.isRecoverable, reportCategory: c.reportCategory, isActive: true }, now.slice(0, 10), 'jurisdiction_preset');
+          }
         }
       }
     });
@@ -713,23 +769,21 @@ export function createTaxEngine(db, ledger) {
     const cleanApplies = ['both', 'sales', 'purchases'].includes(appliesTo) ? appliesTo : 'both';
 
     try {
-      db.prepare(
+      const now = utcNowIso();
+      const inserted = db.prepare(
         `INSERT INTO tax_codes (
           ledger_id, code, name, rate_bps, applies_to, is_recoverable,
           report_category, is_default_sales, is_default_purchases, is_active, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
       ).run(
-        active.id,
-        cleanCode,
-        cleanName,
-        rateBps,
-        cleanApplies,
-        isRecoverable ? 1 : 0,
-        String(reportCategory || 'standard'),
-        isDefaultSales ? 1 : 0,
-        isDefaultPurchases ? 1 : 0,
-        utcNowIso()
+        active.id, cleanCode, cleanName, rateBps, cleanApplies,
+        isRecoverable ? 1 : 0, String(reportCategory || 'standard'),
+        isDefaultSales ? 1 : 0, isDefaultPurchases ? 1 : 0, now
       );
+      insertTaxCodeVersion(Number(inserted.lastInsertRowid), active.id, {
+        rateBps, appliesTo: cleanApplies, isRecoverable,
+        reportCategory: String(reportCategory || 'standard'), isActive: true,
+      }, now.slice(0, 10));
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError(`Tax code "${cleanCode}" already exists.`, 409);
@@ -763,9 +817,23 @@ export function createTaxEngine(db, ledger) {
     const nextRec =
       updates.isRecoverable !== undefined ? (updates.isRecoverable ? 1 : 0) : existing.is_recoverable;
 
-    db.prepare(
-      'UPDATE tax_codes SET name = ?, rate_bps = ?, is_recoverable = ?, is_active = ? WHERE id = ?'
-    ).run(nextName, nextRateBps, nextRec, nextActive, existing.id);
+    const nextApplies = updates.appliesTo !== undefined && ['both', 'sales', 'purchases'].includes(updates.appliesTo) ? updates.appliesTo : existing.applies_to;
+    const nextCategory = updates.reportCategory !== undefined ? String(updates.reportCategory || 'standard') : existing.report_category;
+    const policyChanged = nextRateBps !== Number(existing.rate_bps) ||
+      nextApplies !== existing.applies_to || nextRec !== Number(existing.is_recoverable) ||
+      nextCategory !== existing.report_category || nextActive !== Number(existing.is_active);
+    runInTransaction(db, () => {
+      if (policyChanged) {
+        insertTaxCodeVersion(existing.id, active.id, {
+          rateBps: nextRateBps, appliesTo: nextApplies,
+          isRecoverable: Boolean(nextRec), reportCategory: nextCategory,
+          isActive: Boolean(nextActive),
+        }, updates.effectiveFrom || utcNowIso().slice(0, 10));
+      }
+      db.prepare(
+        'UPDATE tax_codes SET name = ?, rate_bps = ?, applies_to = ?, report_category = ?, is_recoverable = ?, is_active = ? WHERE id = ?'
+      ).run(nextName, nextRateBps, nextApplies, nextCategory, nextRec, nextActive, existing.id);
+    });
 
     return getTaxConfig(active.id);
   }
@@ -1206,6 +1274,7 @@ export function createTaxEngine(db, ledger) {
     getTaxConfig,
     getSettings,
     listTaxCodes,
+    getTaxCodeVersion,
     listJurisdictionPresets,
     applyJurisdictionPreset,
     updateTaxSettings,
