@@ -348,7 +348,7 @@ async function submitCreditMemo() {
     await refresh();
   } catch (error) {
     try {
-      const latest = await request('/invoices?limit=200');
+      const latest = await request('/invoices?invoiceNumber=' + encodeURIComponent(draft.memoNumber) + '&limit=5');
       const existing = (latest.invoices || []).find((memo) =>
         memo.invoiceType === 'CREDIT_MEMO' &&
         Number(memo.relatedInvoiceId) === Number(creditMemoSource.invoice.id) &&
