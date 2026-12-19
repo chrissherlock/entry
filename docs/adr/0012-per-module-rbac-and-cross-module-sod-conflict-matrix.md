@@ -32,7 +32,7 @@ Specialist roles refine, but never independently create, operational authority. 
 | `books` | `journal_approver` | `approver` |
 | `books` | `control_overrider` | `approver` |
 | `treasury` | `cash_handler` | `operator` |
-| `treasury` | `bank_reconciler` | `approver` |
+| `treasury` | `bank_reconciler` | `operator` |
 | `payables` | `ap_clerk` | `operator` |
 | `payables` | `ap_approver` | `approver` |
 | `receivables` | `ar_billing_clerk` | `operator` |
