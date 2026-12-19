@@ -263,6 +263,27 @@ export function ensureLedgerEventsSchema(db) {
       PRIMARY KEY (ledger_id, source_module_guid, credit_memo_id),
       UNIQUE (ledger_id, source_module_guid, idempotency_key)
     );
+
+    CREATE TABLE IF NOT EXISTS treasury_ar_receipt_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      source_ar_receipt_event_id INTEGER NOT NULL,
+      treasury_module_guid TEXT NOT NULL,
+      treasury_transaction_id INTEGER NOT NULL,
+      treasury_account_id INTEGER NOT NULL,
+      statement_import_id INTEGER NOT NULL,
+      statement_line_id INTEGER NOT NULL,
+      bank_gl_account_id INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, source_ar_receipt_event_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
+    );
   `);
 
   const allocationColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_tax_allocations)').all().map((column) => column.name));
