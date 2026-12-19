@@ -53,6 +53,7 @@ For manual installation, LAN configuration, custom data directories, service man
 * **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute to the project.
 * **[AGENTS.md](AGENTS.md)** — Persistent engineering, accounting-invariant, and security rules for contributors and coding agents.
 * **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** — Diagnosing errors with `X-Request-Id`, in-app System Diagnostics, `/livez` & `/readyz`, and macOS `launchd` logs.
+* **[Developer Quality & Diagnostics Handbook](devdocs/developer-quality-and-diagnostics.md)** — Regression root-cause workflow, existing test/CI/tracing tools, verification practices and evidence-based tooling gaps.
 * **[OpenAPI 3.1 Contract (`docs/openapi/v1.json`)](docs/openapi/v1.json)** — Machine-readable `/api/v1/*` specification (also served live at `/api/v1/openapi.json`).
 * **[Entry as Financial Authority (`devdocs/architecture/entry-financial-authority.md`)](devdocs/architecture/entry-financial-authority.md)** — Core ecosystem doctrine, operational vs. financial ownership boundaries, and non-negotiable integration rules.
 * **[Master ERP Roadmap (`devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md`)](devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md)** — Single authoritative dependency-ordered ERP delivery roadmap (governed by [devdocs/README.md](devdocs/README.md), `#69`).
