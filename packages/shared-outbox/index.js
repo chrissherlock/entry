@@ -104,7 +104,8 @@ async function dispatchSharedOutboxInContext(
   if (!authHeaders || typeof authHeaders !== 'object' || Array.isArray(authHeaders)) throw new Error('authHeaders must be a plain header object.');
   const reservedHeaders = new Set(['content-type', 'x-requested-with', 'idempotency-key', 'x-request-id', 'x-trace-id', 'x-entity-id', 'x-ledger-id', 'x-entry-module-auth', 'x-module-guid']);
   for (const name of Object.keys(authHeaders)) if (reservedHeaders.has(String(name).toLowerCase())) throw new Error(`authHeaders cannot override reserved header: ${name}`);
-  const timeoutMs = Math.min(120000, Math.max(1000, Number(requestTimeoutMs) || 30000));
+  const leaseMs = Math.max(5000, Number(leaseTtlSeconds || 120) * 1000);
+  const timeoutMs = Math.min(120000, Math.max(250, Math.min(Number(requestTimeoutMs) || 30000, leaseMs - 1000)));
 
   const traceContext = getCurrentTraceContext();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
