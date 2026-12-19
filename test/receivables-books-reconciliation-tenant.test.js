@@ -351,9 +351,11 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const gstFreeBucket = taxReportPayload.report.byCode.find((bucket) => bucket.code === 'GST_FREE');
         assert.ok(gstBucket, 'BAS report must preserve the GST tax-code identity');
         assert.ok(gstFreeBucket, 'BAS report must preserve the GST-free tax-code identity');
-        assert.equal(gstBucket.netSalesCents, taxableSubtotalCents - creditTaxableCents);
-        assert.equal(gstBucket.taxCollectedCents, invoiceTaxCents - creditTaxCents);
-        assert.equal(gstFreeBucket.netSalesCents, gstFreeSubtotalCents - creditGstFreeCents);
+        // The BAS report includes both the first partial credit and the
+        // subsequent credit for every remaining source-line amount.
+        assert.equal(gstBucket.netSalesCents, taxableSubtotalCents - creditTaxableCents - remainingTaxableCents);
+        assert.equal(gstBucket.taxCollectedCents, invoiceTaxCents - creditTaxCents - remainingTaxCents);
+        assert.equal(gstFreeBucket.netSalesCents, gstFreeSubtotalCents - creditGstFreeCents - remainingGstFreeCents);
         assert.equal(gstFreeBucket.taxCollectedCents, 0);
 
         // Both approved credit memos have now been posted: the first credits
