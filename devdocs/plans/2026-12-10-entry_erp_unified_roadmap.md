@@ -33,19 +33,19 @@ Entry has **11 operational domains** in the accepted [ADR-0008 ownership matrix]
 
 | Domain | Canonical ownership / package key | Current application or authority | Notes |
 | :--- | :--- | :--- | :--- |
-| Payables & Procurement | \`entry.books.ap\` | Books-native workflows; \`apps/payables/\` operational app | Books remains accounting authority; supplier bills and payment lifecycle are split across current workflows. |
-| Receivables & Collections | \`entry.books.ar\` | \`apps/receivables/\` | \`entry.receivables\` is a compatibility alias, not a separate ownership key. |
-| Inventory / Stock | \`entry.stock\` | \`apps/stock/\` | Stock is the canonical domain name; there is no \`entry.inventory\` package key. |
-| Fixed Assets | \`entry.assets\` | \`apps/assets/\` | Asset register and lifecycle; Books owns authoritative journals. |
-| Payroll | \`entry.pay\` | \`apps/payroll/\` | Canonical module identity is \`entry.pay\`. |
-| Tax (GST / BAS / FBT) | \`entry.tax\` | \`apps/tax/\` | Books retains core GST/BAS accounting authority. |
-| Treasury & Bank Feeds | \`entry.treasury\` | \`apps/treasury/\` | Bank-feed identity and operational reconciliation belong to Treasury; Books owns GL reconciliation. |
-| Loans & Offset Audit | \`entry.loan\` | \`apps/loans/\` | Loan schedules and interest audit post to Books. |
-| Leasing (Commercial & Novated) | \`entry.lease\` | \`apps/leasing/\` | Canonical implementation is \`apps/leasing/\` under ADR-0011; \`apps/leases/\` is not a second domain. |
-| Projects & Job Costing | \`entry.projects\` | \`apps/projects/\` | Project operations use shared Books dimensions and controlled posting boundaries. |
-| Investments & Tax Lots | \`entry.investments\` | \`apps/investments/\` | Investment operational records post to Books. |
+| Payables & Procurement | `entry.books.ap` | Books-native workflows; `apps/payables/` operational app | Books remains accounting authority; supplier bills and payment lifecycle are split across current workflows. |
+| Receivables & Collections | `entry.books.ar` | `apps/receivables/` | `entry.receivables` is a compatibility alias, not a separate ownership key. |
+| Inventory / Stock | `entry.stock` | `apps/stock/` | Stock is the canonical domain name; there is no `entry.inventory` package key. |
+| Fixed Assets | `entry.assets` | `apps/assets/` | Asset register and lifecycle; Books owns authoritative journals. |
+| Payroll | `entry.pay` | `apps/payroll/` | Canonical module identity is `entry.pay`. |
+| Tax (GST / BAS / FBT) | `entry.tax` | `apps/tax/` | Books retains core GST/BAS accounting authority. |
+| Treasury & Bank Feeds | `entry.treasury` | `apps/treasury/` | Bank-feed identity and operational reconciliation belong to Treasury; Books owns GL reconciliation. |
+| Loans & Offset Audit | `entry.loan` | `apps/loans/` | Loan schedules and interest audit post to Books. |
+| Leasing (Commercial & Novated) | `entry.lease` | `apps/leasing/` | Canonical implementation is `apps/leasing/` under ADR-0011; `apps/leases/` is not a second domain. |
+| Projects & Job Costing | `entry.projects` | `apps/projects/` | Project operations use shared Books dimensions and controlled posting boundaries. |
+| Investments & Tax Lots | `entry.investments` | `apps/investments/` | Investment operational records post to Books. |
 
-**Foundational authorities:** \`entry.core\` provides tenancy, identity, permissions and governance; \`erp.books\` is the authoritative General Ledger, posting-rules engine and accounting/reporting authority. Budgeting and financial reporting remain Books capabilities; there is no separate \`erp.books (budgeting/reporting)\` app or package in the current ownership model.
+**Foundational authorities:** `entry.core` provides tenancy, identity, permissions and governance; `erp.books` is the authoritative General Ledger, posting-rules engine and accounting/reporting authority. Budgeting and financial reporting remain Books capabilities; there is no separate `entry.planning` app or package in the current ownership model.
 
 See [ADR-0008](../../docs/adr/0008-cross-module-domain-ownership-matrix.md), the [operational ownership matrix](../../docs/specs/erp-module-ownership-matrix.md), and [the module posting-rules register](../../docs/specs/accounting-posting-rules-register.md) for authoritative boundaries and implementation status.
 
