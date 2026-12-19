@@ -50,6 +50,19 @@ test('Treasury statement import retains unmatched evidence without changing bala
     const resolvedLines = service.listStatementLines({ importId: imported.importId, accountId: account.id });
     assert.ok(resolvedLines.every((line) => line.status === 'MATCHED' && line.transactionId > 0));
     assert.ok(resolvedLines.every((line) => line.matchedBy === 'user:operator' && line.matchedAt));
+    for (const line of resolvedLines) {
+      const decisions = db.prepare(
+        'SELECT decision, transaction_id AS transactionId, match_method AS matchMethod FROM treasury_statement_matches WHERE statement_line_id = ? ORDER BY id'
+      ).all(line.statementLineId);
+      assert.equal(decisions.length, 1);
+      assert.deepEqual(decisions[0], {
+        decision: 'MATCH',
+        transactionId: line.transactionId,
+        matchMethod: 'CREATE_FROM_LINE',
+      });
+      assert.equal(line.reconciliationItemStatus, 'MATCHED');
+      assert.ok(line.latestMatchDecisionId > 0);
+    }
     const updated = service.getAccount(account.id);
     assert.equal(updated.ledgerBalanceCents, 11000);
     assert.equal(updated.clearedBalanceCents, 11000);
