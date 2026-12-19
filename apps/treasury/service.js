@@ -390,7 +390,32 @@ export function createTreasuryService(db) {
   }
 
 
-  function matchStatementLine({ statementLineId, transactionId, matchedBy } = {}) {
+  function enqueueStatementBackedEvent({ account, transactionId, txnType, amountCents, valueDate, externalRef, description, entityId = 'default', ledgerId = 1 } = {}) {
+    const eventTypeMap = {
+      FEE: 'TREASURY_BANK_FEE_POSTED',
+      INTEREST_CREDIT: 'TREASURY_INTEREST_EARNED',
+    };
+    const eventType = eventTypeMap[String(txnType || '').toUpperCase()];
+    if (!eventType) return null;
+    const existing = db.prepare('SELECT id FROM treasury_events_outbox WHERE aggregate_id = ? AND event_type = ? ORDER BY id DESC LIMIT 1').get(Number(transactionId), eventType);
+    if (existing) return { outboxEventId: Number(existing.id), idempotentReplay: true };
+    return enqueueOutboxEvent({
+      eventType,
+      aggregateId: Number(transactionId),
+      entityId,
+      ledgerId,
+      effectiveDate: valueDate,
+      externalRef: externalRef || `TRTX-${transactionId}`,
+      description: description || `${txnType} on ${account.name}`,
+      payload: {
+        accountId: Number(account.id),
+        transactionId: Number(transactionId),
+        amountCents: Math.abs(Number(amountCents)),
+      },
+    });
+  }
+
+  function matchStatementLine({ statementLineId, transactionId, matchedBy, entityId = 'default', ledgerId = 1 } = {}) {
     const lineId = Number(statementLineId);
     const txId = Number(transactionId);
     const actor = String(matchedBy || '').trim().slice(0, 120);
@@ -420,11 +445,12 @@ export function createTreasuryService(db) {
       const updated = db.prepare("UPDATE treasury_statement_lines SET transaction_id = ?, status = 'MATCHED', matched_by = ?, matched_at = ? WHERE id = ? AND status = 'UNMATCHED' AND transaction_id IS NULL").run(txId, actor, utcNowIso(), lineId);
       if (Number(updated.changes || 0) !== 1) throw new TreasuryError('Statement line changed while it was being matched; retry after refreshing it.', 409, 'STATEMENT_LINE_MATCH_CONFLICT');
       recomputeAccountBalances(line.accountId);
-      return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', matchedBy: actor };
+      const outboxEvent = tx.reconciliationStatus === 'POSTED' ? null : enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
+      return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', matchedBy: actor, outboxEvent };
     });
   }
 
-  function createTransactionFromStatementLine({ statementLineId, createdBy } = {}) {
+  function createTransactionFromStatementLine({ statementLineId, createdBy, entityId = 'default', ledgerId = 1 } = {}) {
     const lineId = Number(statementLineId);
     const actor = String(createdBy || '').trim().slice(0, 120);
     if (!Number.isSafeInteger(lineId) || lineId <= 0) throw new TreasuryError('A valid statementLineId is required.', 400, 'STATEMENT_LINE_ID_REQUIRED');
@@ -447,7 +473,8 @@ export function createTreasuryService(db) {
       const updated = db.prepare("UPDATE treasury_statement_lines SET transaction_id = ?, status = 'MATCHED', matched_by = ?, matched_at = ? WHERE id = ? AND status = 'UNMATCHED' AND transaction_id IS NULL").run(txId, actor, utcNowIso(), lineId);
       if (Number(updated.changes || 0) !== 1) throw new TreasuryError('Statement line changed while its Treasury transaction was being created.', 409, 'STATEMENT_LINE_MATCH_CONFLICT');
       recomputeAccountBalances(line.accountId);
-      return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', createdBy: actor };
+      const outboxEvent = enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
+      return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', createdBy: actor, outboxEvent };
     });
   }
 
