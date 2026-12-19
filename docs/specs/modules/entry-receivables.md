@@ -143,3 +143,9 @@ Exposure is the sum of the current outstanding balances of all invoice documents
 The authoritative check runs inside the same `BEGIN IMMEDIATE` tenant-database transaction as invoice and outbox creation. It re-reads customer status and hold state, walks the full parent chain, calculates each applicable subtree exposure and rejects a projected breach with HTTP 409 `CREDIT_LIMIT_EXCEEDED`. The response identifies each breached customer/group limit and its current, proposed and projected amounts. The UI's displayed exposure is informational; it is never trusted for enforcement.
 
 The current alpha policy is hard-stop only. Warning-only behaviour, approval overrides and their required permission/audit workflow are not silently implied; they require a separately specified policy and durable audit contract before being enabled.
+
+## Durable operational audit attribution (#185)
+
+Receipt capture, each cash-application allocation, and credit-hold placement/release append an operational audit record in the same tenant-database transaction as the corresponding mutation and outbox write. Records capture the authenticated principal type (human, scoped service token, integration, or explicit internal system actor), stable principal identifier, role/duty, entity, ledger, request and trace correlation, action, affected subject/customer, reason, and bounded before/after state. The HTTP layer derives actor identity from the authenticated server context; request-body actor fields are ignored.
+
+The `ar_operational_audit` store is append-only: database triggers reject ordinary UPDATE and DELETE attempts. Failed mutations do not create success records. The authorised `GET /api/v1/audit` endpoint is restricted to Credit Analyst, AR Approver, or AR Cash Applier module roles and supports ledger-scoped customer/subject filters. Audit history remains tenant-isolated with the Receivables database. See [Issue #185](https://github.com/chrissherlock/entry/issues/185).
