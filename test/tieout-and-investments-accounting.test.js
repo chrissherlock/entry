@@ -108,6 +108,7 @@ test('#78 & #79: Investments reconstructs historical asOfDate cost basis and pos
       idempotencyKey: outboxRows[0].idempotency_key,
       eventType: outboxRows[0].event_type,
       sourceSystem: 'entry.investments',
+      verifiedModuleProducer: true,
       ledgerId: l.id,
       effectiveDate: outboxRows[0].effective_date,
       payload: JSON.parse(outboxRows[0].payload_json),
