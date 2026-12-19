@@ -367,3 +367,36 @@ test('Treasury requires matching rather than creating a duplicate when a referen
     db.close();
   }
 });
+
+
+test('Treasury operational transaction API service cannot assert clearance or emit bank events without evidence', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Operating Bank', currency: 'AUD' });
+    assert.throws(
+      () => service.recordTransaction({
+        accountId: account.id,
+        txnType: 'RECEIPT',
+        amountCents: 1000,
+        postedDate: '2026-12-09',
+        clearingStatus: 'CLEARED',
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'BANK_EVIDENCE_REQUIRED'
+    );
+    assert.throws(
+      () => service.recordTransaction({
+        accountId: account.id,
+        txnType: 'FEE',
+        amountCents: -100,
+        postedDate: '2026-12-09',
+        emitOutboxEvent: true,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'BANK_EVIDENCE_REQUIRED'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_transactions').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
+  } finally {
+    db.close();
+  }
+});
