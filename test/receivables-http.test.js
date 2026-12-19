@@ -297,21 +297,23 @@ test('Receivables audit API exposes authorised human and service-principal attri
     user = {
       id: null, username: 'svc:ar-integration', displayName: 'Receivables Integration',
       role: 'service_token', principalType: 'service_token', isServiceToken: true,
-      tokenId: 77, activeDuty: 'operator',
+      tokenId: 77, activeDuty: 'operator', permissions: ['cash.receive', 'audit.view'],
     };
-    const releaseResponse = await fetch(`${base}/api/v1/customers/${customer.id}/credit-hold`, {
+    const receiptResponse = await fetch(`${base}/api/v1/receipts`, {
       method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': 'audit-http-release-1' },
-      body: JSON.stringify({ held: false, reason: 'Settlement confirmed' }),
+      headers: { ...headers, 'Idempotency-Key': 'audit-http-receipt-1' },
+      body: JSON.stringify({ customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT', totalCents: 1000 }),
     });
-    assert.equal(releaseResponse.status, 200);
+    assert.equal(receiptResponse.status, 202);
     const allAudit = (await (await fetch(`${base}/api/v1/audit?customerId=${customer.id}`)).json()).audit;
     assert.equal(allAudit.length, 2);
     assert.equal(allAudit[0].actorType, 'service_token');
     assert.equal(allAudit[0].actorId, 'token:77');
     assert.equal(allAudit[0].actorDuty, 'operator');
+    assert.equal(allAudit[0].action, 'receipt.created');
 
     erpGrant = { operationalRole: 'viewer', domainRole: 'receivables_viewer' };
+    user = { id: 42, username: 'credit.operator', role: 'ar_specialist', activeDuty: 'operator' };
     const forbiddenAudit = await fetch(`${base}/api/v1/audit?customerId=${customer.id}`);
     assert.equal(forbiddenAudit.status, 403);
     assert.equal((await forbiddenAudit.json()).code, 'RECEIVABLES_DOMAIN_ROLE_REQUIRED');
