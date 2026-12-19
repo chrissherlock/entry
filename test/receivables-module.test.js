@@ -1310,6 +1310,14 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.equal(debitMemo.adjustment.invoiceType, 'DEBIT_MEMO');
     assert.equal(debitMemo.adjustment.relatedInvoiceId, sourceInvoiceId);
     assert.equal(debitMemo.adjustment.balanceCents, 0);
+    assert.throws(() => service.createDispute({
+      customerId: customer.id, invoiceId: debitMemo.adjustment.id,
+      reasonCode: 'PRICE_ERROR', amountCents: 100,
+    }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_MISMATCH');
+    assert.throws(() => service.recordCollectionActivity({
+      customerId: customer.id, invoiceId: debitMemo.adjustment.id,
+      activityType: 'NOTE', notes: 'Adjustment documents are not collection accounts',
+    }), (err) => err instanceof ReceivablesError && err.code === 'CUSTOMER_MISMATCH');
     assert.throws(() => service.createDebitMemo({
       invoiceId: debitMemo.adjustment.id, debitMemoNumber: 'DM-CHAIN-INVALID',
       reason: 'Adjustment chain must be rejected',
