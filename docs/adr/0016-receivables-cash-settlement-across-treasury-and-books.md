@@ -100,6 +100,7 @@ erDiagram
     RECONCILIATION ||--|{ RECONCILIATION_ITEM : tracks
     STATEMENT_LINE ||--|| RECONCILIATION_ITEM : disposition
     STATEMENT_LINE ||--o{ MATCH_DECISION : records
+    TREASURY_TRANSACTION o|--o{ MATCH_DECISION : referenced_by
     TREASURY_ACCOUNT ||--o{ TREASURY_TRANSACTION : owns
     TREASURY_TRANSACTION o|--o| STATEMENT_LINE : current_match
 
@@ -162,6 +163,7 @@ Important cardinalities and semantics:
 - One Treasury account has many imports and many operational transactions.
 - One import contains one or more statement lines and opens exactly one reconciliation session. Each statement line has exactly one reconciliation item in that session.
 - A statement line may accumulate many match decisions over time. Its transaction_id, status and the reconciliation item's latest_match_id are current-state projections; the decision table is the durable history.
+- A MATCH decision references the Treasury transaction it selected. Later UNMATCH or EXCLUDE decisions have no transaction_id, while earlier MATCH decisions remain intact.
 - A line can be unmatched, matched to one Treasury transaction, or explicitly excluded. Exclusion does not delete or alter the bank evidence.
 - The current line-to-transaction association is optional and one-to-one in the supported workflow. Decision history can refer to a transaction that was later safely unmatched.
 - journal_entry_id on the Treasury transaction/statement line is a reference to the Books outcome, not ownership of that journal. Books remains authoritative for the journal and settlement register.
