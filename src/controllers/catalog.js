@@ -38,6 +38,38 @@ export function createCatalogRouter(deps) {
     });
   });
 
+  router.get('/catalog/database-inventory', requireCatalogInventoryAuth, (req, res) => {
+    if (req.catalogUser) {
+      catalog.recordCatalogInventoryAccess({
+        allowed: true,
+        actor: `catalog-admin:${req.catalogUser.username}`,
+      });
+    }
+    const inventory = catalog.listCatalogDatabaseInventory({
+      search: req.query.search,
+      environment: req.query.environment,
+      archived: req.query.archived,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(inventory);
+  });
+
+  router.get('/catalog/read-tokens', requireCatalogAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ credentials: catalog.listCatalogReadTokens() });
+  });
+
+  router.post('/catalog/read-tokens', requireCatalogAuth, (req, res) => {
+    const created = catalog.createCatalogReadToken(req.body ?? {}, req.catalogUser);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json(created);
+  });
+
+  router.delete('/catalog/read-tokens/:id', requireCatalogAuth, (req, res) => {
+    const credential = catalog.revokeCatalogReadToken(req.params.id, req.catalogUser);
+    res.json({ credential });
+  });
+
   router.get('/catalog/systems', requireCatalogAuth, (_req, res) => {
     res.json({
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
