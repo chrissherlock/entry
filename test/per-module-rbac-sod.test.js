@@ -64,6 +64,9 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     // narrows effective authority (for example, AP Clerk + approver tier).
     assert.equal(validateModuleGrant('payables', 'approver', 'ap_clerk'), 'ap_clerk');
     assert.equal(validateModuleGrant('receivables', 'approver', 'ar_billing_clerk'), 'ar_billing_clerk');
+    // Treasury reconciliation is an operator-level duty; the specialist role
+    // blocks cash/payment actions independently of the general tier.
+    assert.equal(validateModuleGrant('treasury', 'operator', 'bank_reconciler'), 'bank_reconciler');
     assert.throws(
       () => validateModuleGrant('payables', 'operator', 'ap_approver'),
       (error) => error.code === 'INCOMPATIBLE_DOMAIN_ROLE_TIER'
