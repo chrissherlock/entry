@@ -1492,8 +1492,15 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
     );
     service.approveCreditMemo(1, creditMemo.creditMemo.id, 'finance.approver');
+    const secondCreditMemo = service.createCreditMemo({
+      invoiceId: sourceId, creditMemoNumber: 'ADJ-RECON-CM-2',
+      memoDate: '2026-12-17', reason: 'Second partial service credit',
+      subtotalCents: 1000, taxCents: 0,
+      lines: creditAllocations(db, sourceId, 1000), actor: 'billing.preparer',
+    });
+    service.approveCreditMemo(1, secondCreditMemo.creditMemo.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
-    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 11134);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10134);
 
     const receipt = service.recordReceipt({
       customerId: customer.id, receiptDate: '2026-12-17', method: 'EFT',
@@ -1506,7 +1513,18 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     });
     assert.equal(application.applications[0].appliedCents, 3000);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
-    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 8134);
+    const secondReceipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT',
+      reference: 'ADJ-RECON-RECEIPT-2', totalCents: 2000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const secondApplication = service.applyReceipt({
+      receiptId: secondReceipt.receipt.id, applicationDate: '2026-12-19',
+      allocations: [{ invoiceId: sourceId, appliedCents: 1000 }], actor: 'cash.applier',
+    });
+    assert.equal(secondApplication.applications[0].appliedCents, 1000);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 6134);
 
     const writeOff = service.createWriteOff({
       invoiceId: sourceId, amountCents: 1000,
@@ -1517,19 +1535,25 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
     );
     service.approveWriteOff(1, writeOff.id, 'finance.approver');
+    const secondWriteOff = service.createWriteOff({
+      invoiceId: sourceId, amountCents: 500,
+      reason: 'Second approved residual adjustment', actor: 'billing.preparer',
+    });
+    service.approveWriteOff(1, secondWriteOff.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
     const source = service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0];
-    assert.equal(source.balanceCents, 7134);
+    assert.equal(source.balanceCents, 4634);
     assert.equal(source.status, 'PARTIAL');
     for (const number of ['ADJ-RECON-DM-1', 'ADJ-RECON-DM-2', 'ADJ-RECON-LF-1', 'ADJ-RECON-LF-2', 'ADJ-RECON-DM-REJECT']) {
       assert.equal(service.listInvoices(1, { invoiceNumber: number })[0].balanceCents, 0);
     }
     // The unallocated $10 receipt remainder is a separate unapplied-cash liability.
     assert.equal(service.listReceipts(1).find((row) => row.id === receipt.receipt.id).unappliedCents, 1000);
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 7134);
-    assert.equal(service.getAging(1, { asOfDate: '2026-12-20' }).totals.totalCents, 7134);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 7134);
+    assert.equal(service.listReceipts(1).find((row) => row.id === secondReceipt.receipt.id).unappliedCents, 1000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 4634);
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-20' }).totals.totalCents, 4634);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 4634);
     assert.equal(service.getControlBalances({ asOfDate: '2026-12-14', controlAccountCode: '1200' }).balanceCents, 12634);
     assert.equal(service.getAging(1, { asOfDate: '2026-12-14' }).totals.totalCents, 12634);
     assert.equal(service.listPendingApprovals(1).adjustments.length, 0);
