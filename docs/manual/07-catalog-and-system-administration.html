@@ -189,7 +189,16 @@
 
 <hr />
 
-<h2 id="7-4-catalog-administrators">7.4 Catalog Administrators Tab</h2>
+<h2 id="7-4-database-inventory">7.4 Database Inventory &amp; API Access</h2>
+
+<h3 id="catalog-database-inventory">Catalog Database Inventory &amp; API Access</h3>
+<p>The <strong>Database Inventory &amp; API Access</strong> tab lists the registered databases for every ERP system: Entry.Books, ERP Governance, and each operational module database. It shows provisioned state and size without exposing physical storage paths or filenames. Search by system name/slug and filter by environment or archive status.</p>
+<p>Catalog Administrators can create read-only API credentials from this tab. Each credential has exactly one scope, <code>catalog.systems.read</code>, and a bounded expiry (1–365 days). The raw bearer secret is shown once at creation; copy it immediately. Credentials can be revoked at any time, and their last-use time is recorded.</p>
+<p>External inventory clients query <code>GET /api/v1/catalog/database-inventory</code> using <code>Authorization: Bearer catinv_&lt;id&gt;_&lt;secret&gt;</code>. A Catalog Administrator session can also call the endpoint. ERP user sessions, Admin Duty and ordinary tenant integration tokens are not catalog credentials and cannot enumerate other systems. The token is read-only and cannot create, archive, back up, restore or delete databases.</p>
+
+<h2 id="7-5-catalog-administrators">7.5 Catalog Administrators Tab</h2>
+
+
 
 <p>Manage the accounts allowed to sign in to the Catalog Admin console (<code>/systems</code>):</p>
 <ul>
@@ -200,13 +209,13 @@
 
 <hr />
 
-<h2 id="7-5-global-defaults">7.5 Global Defaults Tab</h2>
+<h2 id="7-6-global-defaults">7.6 Global Defaults Tab</h2>
 
 <p>Configure the default regional settings &mdash; <strong>Country / Region</strong>, <strong>Timezone</strong>, <strong>Locale</strong>, <strong>Date Format</strong>, <strong>Time Format</strong>, and <strong>Default Currency</strong> &mdash; that pre-populate whenever you create a new bookkeeping system. Changing Global Defaults affects future systems only and does not override settings already configured inside existing bookkeeping systems.</p>
 
 <hr />
 
-<h2 id="7-6-diagnostics-and-api-platform">7.6 Debugging &amp; Diagnostics Tab &amp; API-First Integration Platform</h2>
+<h2 id="7-7-diagnostics-and-api-platform">7.7 Debugging &amp; Diagnostics Tab &amp; API-First Integration Platform</h2>
 
 <ul>
   <li><strong>Debugging &amp; Diagnostics Tab (<code>/systems</code> &rarr; Debugging &amp; Diagnostics):</strong> Toggle verbose <strong>Debug Logging</strong> globally (persisted in <code>catalog.db</code>), monitor live <code>/health</code> status across <strong>Entry.Books</strong>, <strong>Entry.Lease</strong>, <strong>Entry.Loan</strong>, <strong>Entry.Stock</strong>, and <strong>Entry.Pay</strong>, inspect and copy resolved server log paths (<code>~/Library/Logs/entry.err.log</code> and <code>entry.out.log</code>), search recent errors by <code>X-Request-Id</code>, and export a sanitized JSON diagnostic bundle.</li>

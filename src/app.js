@@ -334,10 +334,45 @@ export function createApp(dbOrCatalog, options = {}) {
   };
   app.use('/api/v1', enforceCsrfProtection);
 
+  // Catalog-scoped bearer calls are rate-limited before credential lookup,
+  // so invalid tokens cannot force unbounded catalog database queries.
+  const catalogInventoryBearerAuthRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 60 * 1000,
+    max: 300,
+    keyGenerator: (req) => `catalog-inventory-auth:${req.ip || req.socket?.remoteAddress || 'unknown'}`,
+    message: 'Too many catalog inventory requests. Please try again later.',
+    skip: (req) => {
+      const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+      const bearer = extractBearerToken(req);
+      return !isMultiDb || requestPath !== '/api/v1/catalog/database-inventory' ||
+        !bearer.startsWith('catinv_');
+    },
+  });
+  app.use('/api/v1/catalog/database-inventory', catalogInventoryBearerAuthRateLimiter);
+
   // Attach multi-DB session context (Bearer Service Token, Catalog Admin, OR System DB)
   app.use((req, res, next) => {
     const bearer = extractBearerToken(req);
     if (bearer) {
+      const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+      if (isMultiDb && requestPath === '/api/v1/catalog/database-inventory' && bearer.startsWith('catinv_')) {
+        res.setHeader('Cache-Control', 'no-store');
+        const credential = catalog.authenticateCatalogReadToken(bearer);
+        if (!credential) {
+          catalog.recordCatalogInventoryAccess({ allowed: false });
+          res.status(401).json({ error: 'Invalid, expired, or revoked catalog read token.', code: 'CATALOG_TOKEN_INVALID' });
+          return;
+        }
+        req.catalogReadToken = credential;
+        catalog.recordCatalogInventoryAccess({
+          allowed: true,
+          credentialId: credential.id,
+          actor: `token:${credential.id}`,
+        });
+        req.sessionMode = 'catalog-token';
+        next();
+        return;
+      }
       const match = /^ent_([a-zA-Z0-9-]+)_[A-Za-z0-9_-]{20,}$/.exec(bearer);
       if (!match) {
         res.status(401).json({ error: 'Invalid service token format.' });
@@ -493,6 +528,26 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     if (!req.catalogUser) {
       res.status(401).json({ error: 'Catalog Administrator authentication required.' });
+      return;
+    }
+    next();
+  }
+
+  function requireCatalogInventoryAuth(req, res, next) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isMultiDb) {
+      res.status(404).json({ error: 'Catalog inventory is only available in multi-database mode.' });
+      return;
+    }
+    if (!req.catalogUser && req.catalogReadToken?.scope !== 'catalog.systems.read') {
+      catalog.recordCatalogInventoryAccess({
+        allowed: false,
+        actor: req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+      });
+      res.status(403).json({
+        error: 'Catalog Administrator authentication or catalog.systems.read bearer scope required.',
+        code: 'CATALOG_INVENTORY_FORBIDDEN',
+      });
       return;
     }
     next();
@@ -720,6 +775,7 @@ export function createApp(dbOrCatalog, options = {}) {
     dimensions,
     requireAuth,
     requireCatalogAuth,
+    requireCatalogInventoryAuth,
     requirePermission,
     getSessionToken,
     setSessionCookie,

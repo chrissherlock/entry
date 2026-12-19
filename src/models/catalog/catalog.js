@@ -492,6 +492,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS catalog_read_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      scope TEXT NOT NULL CHECK (scope = 'catalog.systems.read'),
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      last_used_at TEXT,
+      created_by_user_id INTEGER REFERENCES catalog_users(id) ON DELETE SET NULL,
+      created_by_username TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS system_pipelines (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -882,6 +895,167 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           }
         })(),
       }));
+  }
+
+  /* ---------------- Catalog-scoped read-only API credentials ---------------- */
+
+  function createCatalogReadToken({ name, expiresInDays = 90 } = {}, actor) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length > 100) {
+      throw new LedgerError('Token name is required and must be at most 100 characters.', 400);
+    }
+    const days = Number(expiresInDays);
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      throw new LedgerError('Token expiry must be between 1 and 365 days.', 400);
+    }
+    if (!actor?.id || !actor?.username) {
+      throw new LedgerError('Catalog Administrator authentication required.', 401);
+    }
+    const secret = crypto.randomBytes(32).toString('base64url');
+    const now = utcNowIso();
+    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    const info = catalogDb.prepare(
+      `INSERT INTO catalog_read_tokens
+        (name, token_hash, scope, expires_at, created_by_user_id, created_by_username, created_at)
+       VALUES (?, ?, 'catalog.systems.read', ?, ?, ?, ?)`
+    ).run(cleanName, hashToken(secret), expiresAt, Number(actor.id), String(actor.username), now);
+    const id = Number(info.lastInsertRowid);
+    recordCatalogAudit(actor.username, 'catalog.read_token_create', String(id), cleanName, {
+      scope: 'catalog.systems.read', expiresAt,
+    });
+    return {
+      token: `catinv_${id}_${secret}`,
+      credential: {
+        id, name: cleanName, scope: 'catalog.systems.read', expiresAt,
+        revokedAt: null, lastUsedAt: null, createdBy: String(actor.username), createdAt: now,
+      },
+    };
+  }
+
+  function listCatalogReadTokens() {
+    return catalogDb.prepare(
+      `SELECT id, name, scope, expires_at AS expiresAt, revoked_at AS revokedAt,
+              last_used_at AS lastUsedAt, created_by_username AS createdBy, created_at AS createdAt
+       FROM catalog_read_tokens ORDER BY id DESC`
+    ).all().map((row) => ({ ...row, id: Number(row.id) }));
+  }
+
+  function revokeCatalogReadToken(id, actor) {
+    const tokenId = Number(id);
+    if (!Number.isInteger(tokenId) || tokenId <= 0) {
+      throw new LedgerError('Invalid catalog token ID.', 400);
+    }
+    const row = catalogDb.prepare(
+      'SELECT id, name, revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
+    ).get(tokenId);
+    if (!row) throw new LedgerError('Catalog read token not found.', 404);
+    if (!row.revokedAt) {
+      const now = utcNowIso();
+      catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+        .run(now, tokenId);
+      recordCatalogAudit(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
+        scope: 'catalog.systems.read',
+      });
+    }
+    return { id: Number(row.id), name: row.name, revokedAt: catalogDb.prepare(
+      'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
+    ).get(tokenId).revokedAt };
+  }
+
+  function authenticateCatalogReadToken(rawToken) {
+    if (typeof rawToken !== 'string' || rawToken.length > 256) return null;
+    const match = /^catinv_(\d+)_([A-Za-z0-9_-]{40,})$/.exec(rawToken);
+    if (!match) return null;
+    const id = Number(match[1]);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    const row = catalogDb.prepare(
+      `SELECT id, name, token_hash AS tokenHash, scope, expires_at AS expiresAt,
+              revoked_at AS revokedAt
+       FROM catalog_read_tokens WHERE id = ?`
+    ).get(id);
+    const suppliedHash = hashToken(match[2]);
+    const stored = Buffer.from(String(row?.tokenHash || '0'.repeat(64)), 'hex');
+    const supplied = Buffer.from(suppliedHash, 'hex');
+    const validHash = stored.length === supplied.length && crypto.timingSafeEqual(stored, supplied);
+    if (!row || !validHash || row.scope !== 'catalog.systems.read' || row.revokedAt ||
+        !Number.isFinite(Date.parse(row.expiresAt)) || Date.parse(row.expiresAt) <= Date.now()) {
+      return null;
+    }
+    catalogDb.prepare('UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), id);
+    return { id: Number(row.id), name: row.name, scope: row.scope };
+  }
+
+  function recordCatalogInventoryAccess({ allowed, credentialId = null, actor = '' } = {}) {
+    recordCatalogAudit(
+      String(actor || 'catalog-api').slice(0, 100),
+      allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
+      credentialId === null ? '' : String(credentialId),
+      'Catalog database inventory',
+      { scope: 'catalog.systems.read', allowed: Boolean(allowed) }
+    );
+  }
+
+  function listCatalogDatabaseInventory({ search = '', environment = '', archived = 'all' } = {}) {
+    const query = String(search || '').trim().toLowerCase().slice(0, 120);
+    const env = String(environment || '').trim().toLowerCase();
+    const archiveFilter = String(archived || 'all').toLowerCase();
+    if (env && !['prod', 'test', 'dev'].includes(env)) {
+      throw new LedgerError('environment must be prod, test or dev.', 400);
+    }
+    if (!['all', 'true', 'false'].includes(archiveFilter)) {
+      throw new LedgerError('archived must be all, true or false.', 400);
+    }
+    const systems = listSystems({ includeArchived: true, includeStats: false })
+      .filter((system) => !env || system.environment === env)
+      .filter((system) => archiveFilter === 'all' ||
+        system.isArchived === (archiveFilter === 'true'))
+      .filter((system) => !query ||
+        `${system.name} ${system.slug}`.toLowerCase().includes(query))
+      .map((system) => {
+        const inspection = inspectErpModuleDatabases(system.id);
+        const databases = [{
+          kind: 'books',
+          name: 'Entry.Books',
+          status: inspection.modules.find((m) => m.moduleType === 'books')?.provisioned ? 'provisioned' : 'missing',
+          sizeBytes: inspection.modules.find((m) => m.moduleType === 'books')?.sizeBytes || 0,
+          authoritative: true,
+        }, {
+          kind: 'erp-governance',
+          name: 'ERP Governance',
+          status: inspection.erpDb.provisioned ? 'provisioned' : 'missing',
+          sizeBytes: inspection.erpDb.sizeBytes,
+          authoritative: false,
+        }];
+        for (const module of inspection.modules.filter((m) => m.moduleType !== 'books')) {
+          databases.push({
+            kind: 'module',
+            module: module.moduleType,
+            name: module.displayName,
+            status: module.provisioned ? 'provisioned' : 'not-provisioned',
+            sizeBytes: module.sizeBytes,
+            authoritative: false,
+          });
+        }
+        return {
+          id: system.id,
+          slug: system.slug,
+          name: system.name,
+          environment: system.environment,
+          isArchived: system.isArchived,
+          isTutorial: system.isTutorial,
+          isDefault: system.isDefault,
+          currency: system.currency,
+          accountingMethod: system.accountingMethod,
+          createdAt: system.createdAt,
+          databases,
+        };
+      });
+    return {
+      systems,
+      totalSystems: systems.length,
+      totalDatabases: systems.reduce((total, system) => total + system.databases.length, 0),
+      generatedAt: utcNowIso(),
+    };
   }
 
   /* ---------------- Catalog Admin Authentication ---------------- */
@@ -4064,6 +4238,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     logoutCatalogAdmin,
     listCatalogAdmins,
     createCatalogAdmin,
+    createCatalogReadToken,
+    listCatalogReadTokens,
+    revokeCatalogReadToken,
+    authenticateCatalogReadToken,
+    recordCatalogInventoryAccess,
+    listCatalogDatabaseInventory,
     updateCatalogAdmin,
     setCatalogAdminDisabled,
     changeCatalogAdminPassword,
