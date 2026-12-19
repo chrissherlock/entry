@@ -187,6 +187,16 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   });
   const systemAdminCookie = sessionCookie(adminLogin.response);
 
+  const tenantServiceTokenResult = await jsonRequest(baseURL, '/api/v1/tokens', {
+    method: 'POST',
+    cookie: systemAdminCookie,
+    body: {
+      name: 'Playwright tenant-scoped integration',
+      permissions: ['ledger.view'],
+    },
+  });
+  const tenantServiceToken = tenantServiceTokenResult.payload.token;
+
   const principalSpecs = [
     {
       key: 'preparer',
@@ -266,6 +276,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     catalogAdmin: { username: catalogAdmin.username, sessionCookie: catalogCookie },
     systemAdmin: { username: systemAdmin.username, sessionCookie: systemAdminCookie },
     catalogReadToken,
+    tenantServiceToken,
     principals,
   };
 }
