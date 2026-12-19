@@ -163,7 +163,7 @@ export function createTreasuryApp({
       const result = ctx.service.settleReceivablesReceipt({
         statementLineId: req.params.id,
         sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
-        entityId: req.system?.slug || req.ctx?.system?.slug || 'default',
+        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
         ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
       });
       res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
