@@ -115,6 +115,7 @@ Example mixed invoice event payload (illustrative; IDs and other envelope fields
 {
   "eventType": "AR_INVOICE_POSTED",
   "payload": {
+    "invoiceId": 123,
     "subtotalCents": 15000,
     "taxCents": 1000,
     "amountCents": 16000,
