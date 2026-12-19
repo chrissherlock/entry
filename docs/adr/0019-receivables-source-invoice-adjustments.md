@@ -189,6 +189,23 @@ A retryable delivery failure leaves the adjustment pending posting and eligible 
 - A source invoice has one authoritative operational balance regardless of how many debit memos, late fees, credits, payments or write-offs affect it.
 - Adjustment documents remain independently identifiable and auditable without becoming independently collectible balances.
 - Aging, exposure and Books control reconciliation share a common source-invoice identity and can be tested for cent-level agreement.
-- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. The workbench UI for creating debit memos and administering/assessing late fees remains follow-up work; the manual must continue to identify this as API-only until those screens exist.
+- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. PR #207 adds the debit-memo composer, late-fee policy/assessment workspace, adjustment detail and approval/rejection queue. Browser-driven acceptance remains a separate release gate: source-level and HTTP tests do not prove the interactive journeys, focus behaviour or rendered permission states.
 - Late-fee policy configuration is an explicit domain dependency; no ad hoc fee calculation is permitted.
 - The source invoice remains the sole balance-bearing aggregate. The adjustment document's zero balance is a database-enforced invariant, not a UI convention.
+
+
+## Verification and acceptance status
+
+The workbench implementation is tracked in [PR #207](https://github.com/chrissherlock/entry/pull/207); issue [#187](https://github.com/chrissherlock/entry/issues/187) remains open until the complete acceptance contract is evidenced.
+
+Automated service and API regression coverage includes:
+
+- Multiple debit memos and monthly late fees against one source invoice, with a rejected adjustment that does not change the source balance.
+- Mixed taxable and GST-free debit-memo lines, persisted quantity/unit-price detail and integer-cent quantity extension rounding.
+- Maker/checker rejection of self-approval and self-rejection for adjustments, credit memos and write-offs.
+- Partial credit memo posting, receipt posting and partial cash application, and write-off posting.
+- Pending adjustment commitments versus acknowledged source-invoice balance, and exclusion of unapplied receipt cash from AR exposure.
+- As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent.
+- API capability and role-gate checks: billing clerks cannot create policy versions or approve adjustments; approvers cannot prepare debit memos or assess fees.
+
+These tests establish the service/API and accounting projection behaviour. They are not browser-driven acceptance evidence. The interactive browser journeys still require verification for source-invoice selection, validation feedback, policy version creation, fee assessment/review, approval detail, rejection reason handling, keyboard/focus behaviour and visibility under each role. Do not close #187 or describe the UI as fully accepted until that evidence is recorded.
