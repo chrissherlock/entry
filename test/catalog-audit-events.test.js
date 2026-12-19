@@ -33,14 +33,14 @@ test('catalog audit events are append-only, hash chained and verifiable', () => 
   } finally { db.close(); }
 });
 
-test('catalog audit events capture request context and redact secrets recursively', () => {
+test('catalog audit events capture request context, preserve safe actor identifiers and redact secrets recursively', () => {
   const { db, audit } = fixture();
   try {
     audit.withContext({
       requestId: 'req-123', sourceIp: '192.0.2.4',
       userAgent: 'test-agent', authMethod: 'catalog-session',
     }, () => audit.record({
-      actor: 'catalog-admin:alice', action: 'catalog.read_token_create',
+      actor: 'catalog-token:123', action: 'catalog.inventory_read',
       details: { scope: 'catalog.systems.read', token: 'catinv_1_supersecret',
         message: 'Authorization: Bearer catinv_1_supersecret',
         nested: { password: 'do-not-store' } },
@@ -49,6 +49,7 @@ test('catalog audit events capture request context and redact secrets recursivel
     assert.equal(event.requestId, 'req-123');
     assert.equal(event.sourceIp, '192.0.2.4');
     assert.equal(event.authMethod, 'catalog-session');
+    assert.equal(event.actor, 'catalog-token:123');
     assert.equal(event.details.token, '[REDACTED]');
     assert.equal(event.details.nested.password, '[REDACTED]');
     assert.doesNotMatch(JSON.stringify(event), /supersecret|do-not-store/);
