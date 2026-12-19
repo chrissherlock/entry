@@ -58,6 +58,8 @@ test('Layer 2 Slice 2: Treasury outbox dispatches posted events and dead-letters
       txnType: 'FEE',
       amountCents: -1500,
       postedDate: '2026-11-02',
+      clearingStatus: 'CLEARED',
+      allowCleared: true,
       emitOutboxEvent: true,
       description: 'Monthly bank fee',
     });
@@ -66,6 +68,8 @@ test('Layer 2 Slice 2: Treasury outbox dispatches posted events and dead-letters
       txnType: 'INTEREST_CREDIT',
       amountCents: 4200,
       postedDate: '2026-11-03',
+      clearingStatus: 'CLEARED',
+      allowCleared: true,
       emitOutboxEvent: true,
       description: 'Savings interest',
     });
