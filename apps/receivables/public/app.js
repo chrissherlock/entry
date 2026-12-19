@@ -842,6 +842,19 @@ function toggleForm(formId) {
 
 document.querySelectorAll('[data-workbench-tab]').forEach((button) => {
   button.addEventListener('click', () => selectWorkbenchTab(button.dataset.workbenchTab));
+  button.addEventListener('keydown', (event) => {
+    const tabs = [...document.querySelectorAll('[data-workbench-tab]')].filter((tab) => !tab.classList.contains('hidden'));
+    const index = tabs.indexOf(button);
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    tabs[nextIndex].focus();
+    selectWorkbenchTab(tabs[nextIndex].dataset.workbenchTab);
+  });
 });
 $('refreshAdjustmentsButton').addEventListener('click', refreshWorkbench);
 $('adjustmentTypeFilter').addEventListener('change', () => { void loadAdjustments().catch((error) => workbenchMessage(error.message, true)); });
