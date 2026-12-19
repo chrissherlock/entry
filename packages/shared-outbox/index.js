@@ -49,6 +49,11 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
       if (!columns.has(name)) throw new Error(`Unable to add ${name} to ${tableName}.`);
     }
   }
+  if (!columns.has('attempts')) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`);
+    columns = getTableColumns(db, tableName);
+    if (!columns.has('attempts')) throw new Error(`Unable to add attempts to ${tableName}.`);
+  }
   return columns;
 }
 
