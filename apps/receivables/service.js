@@ -306,6 +306,8 @@ export function createReceivablesService(db) {
       unavailableReason = 'The original invoice has no persisted invoice lines to credit.';
     } else if (lines.some((line) => !line.taxCode)) {
       unavailableReason = 'The original invoice is missing a complete persisted tax-code breakdown.';
+    } else if (lines.every((line) => line.remainingCents <= 0)) {
+      unavailableReason = 'All original invoice line amounts have already been credited.';
     } else if (availableToCreditCents <= 0) {
       unavailableReason = 'No invoice balance remains available after pending applications, credit memos and write-offs.';
     }
