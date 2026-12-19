@@ -119,7 +119,7 @@ export function createReceivablesApp({
     return store.getUserGrants(req.user.id)?.modules?.receivables || null;
   }
 
-  function hasDomainRole(req, allowedRoles, legacyRoles = []) {
+  function hasDomainRole(req, allowedRoles, { legacyRoles = [] } = {}) {
     const globalRole = String(req.user?.role || '').toLowerCase();
     const erpStore = req.ctx?.erpStore || null;
     if (req.user?.activeDuty === 'admin') return false;
