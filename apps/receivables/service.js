@@ -865,7 +865,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       clauses.push('i.status = ?');
       params.push(String(status).trim().toUpperCase());
     }
-    const pageSize = Math.min(250, Math.max(1, Number(limit || 100)));
+    const requestedLimit = Number(limit || 100);
+    const pageSize = Number.isSafeInteger(requestedLimit) ? Math.min(250, Math.max(1, requestedLimit)) : 100;
     return db.prepare(`
       SELECT i.id, i.invoice_type AS documentType, i.invoice_number AS documentNumber,
         i.related_invoice_id AS sourceInvoiceId, source.invoice_number AS sourceInvoiceNumber,
