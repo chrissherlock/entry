@@ -959,8 +959,10 @@ $('cancelAdjustmentRejection').addEventListener('click', () => {
 });
 $('adjustmentRejectionForm').elements.reason.addEventListener('input', (event) => event.currentTarget.setCustomValidity(''));
 $('adjustmentApprovalsTable').addEventListener('click', (event) => {
+  const detail = event.target.closest('[data-adjustment-detail]');
   const approve = event.target.closest('[data-approve-adjustment]');
   const reject = event.target.closest('[data-reject-adjustment]');
+  if (detail) void openAdjustmentDetail(detail.dataset.adjustmentDetail);
   if (approve) void decideAdjustment(approve.dataset.approveAdjustment, true);
   if (reject) void decideAdjustment(reject.dataset.rejectAdjustment, false);
 });
