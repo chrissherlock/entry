@@ -174,11 +174,12 @@
       }
       // A caller may deliberately propagate an existing valid upstream ID.
       // Entry validates it and always creates/returns its own local trace ID.
-      if (!headers.has('X-Trace-Id')) {
+      const suppliedTraceId = headers.get('X-Trace-Id') || '';
+      if (/^[a-f0-9]{32}$/i.test(suppliedTraceId)) {
+        clientTraceId = suppliedTraceId.toLowerCase();
+      } else {
         clientTraceId = generateTraceId();
         headers.set('X-Trace-Id', clientTraceId);
-      } else {
-        clientTraceId = headers.get('X-Trace-Id') || '';
       }
       if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
         if (!headers.has('X-Requested-With')) {
