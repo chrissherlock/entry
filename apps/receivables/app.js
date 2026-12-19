@@ -130,6 +130,24 @@ export function createReceivablesApp({
           code: 'RECEIVABLES_DOMAIN_ROLE_REQUIRED',
         });
       }
+      // Scoped service tokens have no human ERP user ID or module grant.
+      // Map their explicit permission scopes to the narrowest supported AR
+      // operation instead of treating them as a human domain role.
+      if (req.user?.isServiceToken) {
+        const scopes = new Set(Array.isArray(req.user.permissions) ? req.user.permissions : []);
+        const canInvoice = allowedRoles.includes('ar_billing_clerk') && scopes.has('ar.post');
+        const canReceiveCash = allowedRoles.includes('ar_cash_applier') && scopes.has('cash.receive');
+        const canApprove = allowedRoles.includes('ar_approver') &&
+          scopes.has('ar.post') && scopes.has('journal.approve');
+        const canViewAudit = allowedRoles.includes('credit_analyst') &&
+          allowedRoles.includes('ar_cash_applier') && allowedRoles.includes('ar_approver') &&
+          scopes.has('audit.view');
+        if (canInvoice || canReceiveCash || canApprove || canViewAudit) return next();
+        return res.status(403).json({
+          error: 'The service principal lacks a permission scope for this Receivables operation.',
+          code: 'RECEIVABLES_SERVICE_SCOPE_REQUIRED',
+        });
+      }
       // Legacy global roles are a single-database compatibility path only.
       // Once an ERP grant store is present, its module grant is authoritative.
       if (!erpStore && ['admin', 'owner'].includes(globalRole)) return next();
