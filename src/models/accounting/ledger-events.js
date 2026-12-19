@@ -1237,8 +1237,8 @@ export function createLedgerEventsService(db, ledger) {
           .prepare(`
             INSERT INTO ledger_events_inbox (
               idempotency_key, event_type, source_system, entity_id, ledger_id,
-              external_ref, request_id, payload_hash, journal_entry_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              external_ref, request_id, payload_hash, journal_entry_id, created_at, result_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             cleanKey,
@@ -1250,7 +1250,8 @@ export function createLedgerEventsService(db, ledger) {
             String(requestId || ''),
             hash,
             Number(journalEntry.id),
-            now
+            now,
+            JSON.stringify({ lineTaxAllocations })
           );
 
         return {
@@ -1262,6 +1263,7 @@ export function createLedgerEventsService(db, ledger) {
           idempotentReplay: false,
           requestId: String(requestId || ''),
           createdAt: now,
+          lineTaxAllocations,
         };
       });
     } catch (err) {
