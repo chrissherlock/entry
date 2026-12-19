@@ -41,5 +41,8 @@ jobs:
       - name: Run shared outbox tests in isolation
         run: node --test test/shared-outbox-and-stock-dispatch.test.js
 
+      - name: Diagnose test files independently
+        run: bash scripts/ci-diagnose-test-files.sh
+
       - name: Run complete test suite
         run: npm test
