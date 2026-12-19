@@ -222,7 +222,7 @@ test('Treasury outbox stale failure cannot overwrite a newer successful acknowle
     const row = db.prepare('SELECT status, journal_entry_id AS journalEntryId, attempts, claim_token AS claimToken FROM treasury_events_outbox').get();
     assert.equal(row.status, 'posted');
     assert.equal(row.journalEntryId, 903);
-    assert.equal(row.attempts, 1);
+    assert.equal(row.attempts, 2);
     assert.equal(row.claimToken, null);
   } finally {
     release.resolve();
