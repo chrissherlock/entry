@@ -130,6 +130,7 @@ let activeDiffPkgId = null;
 let statusFilter = 'all';
 let searchQuery = '';
 let feedbackTimer = null;
+let inventorySearchTimer = null;
 
 function escapeHtml(text) {
   return String(text ?? '')
@@ -208,7 +209,7 @@ async function loadCatalogDatabaseInventory() {
       <td><strong>${escapeHtml(system.name)}</strong><div class="muted code">${escapeHtml(system.slug)}</div>${system.isArchived ? '<span class="badge badge-liability">Archived</span>' : ''}${system.isTutorial ? '<span class="badge badge-system">Tutorial</span>' : ''}</td>
       <td>${escapeHtml(String(system.environment || 'prod').toUpperCase())}${system.isDefault ? ' · Default' : ''}</td>
       <td><strong>${escapeHtml(database.name)}</strong><div class="muted code">${escapeHtml(database.kind === 'module' ? database.module : database.kind)}</div></td>
-      <td><span class="badge ${database.status === 'provisioned' ? 'badge-income' : 'badge-liability'}">${escapeHtml(database.status)}</span>${database.authoritative ? '<span class="muted"> · Accounting authority</span>' : ''}</td>
+      <td><span class="badge ${database.enabled ? 'badge-income' : 'badge-liability'}">${database.enabled ? 'Enabled' : 'Disabled'}</span><div class="muted">${escapeHtml(database.status)}</div>${database.authoritative ? '<span class="muted"> · Accounting authority</span>' : ''}</td>
       <td class="num">${formatBytes(database.sizeBytes)}</td>
     </tr>`).join('') : '<tr><td colspan="5" class="empty-state">No databases match these filters.</td></tr>';
   } catch (err) {
@@ -242,7 +243,10 @@ async function loadCatalogReadTokens() {
 }
 
 document.getElementById('catalog-inventory-refresh')?.addEventListener('click', loadCatalogDatabaseInventory);
-document.getElementById('catalog-inventory-search')?.addEventListener('input', loadCatalogDatabaseInventory);
+document.getElementById('catalog-inventory-search')?.addEventListener('input', () => {
+  clearTimeout(inventorySearchTimer);
+  inventorySearchTimer = setTimeout(loadCatalogDatabaseInventory, 250);
+});
 document.getElementById('catalog-inventory-environment')?.addEventListener('change', loadCatalogDatabaseInventory);
 document.getElementById('catalog-inventory-archived')?.addEventListener('change', loadCatalogDatabaseInventory);
 document.querySelector('[data-cat-tab="inventory"]')?.addEventListener('click', () => {
