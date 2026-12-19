@@ -1418,6 +1418,30 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const sourceId = invoice.invoice.id;
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10000);
+    assert.throws(
+      () => service.createDebitMemo({
+        ledgerId: 2, invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-WRONG-LEDGER',
+        memoDate: '2026-11-05', reason: 'Wrong ledger must be rejected',
+        lines: [{ description: 'Invalid', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_FOUND'
+    );
+    const otherCustomer = service.createCustomer({ customerCode: 'ADJ-RECON-OTHER', legalName: 'Other Customer' });
+    const unpostedInvoice = service.createInvoice({
+      customerId: otherCustomer.id, invoiceNumber: 'ADJ-RECON-UNPOSTED',
+      issueDate: '2026-11-01', dueDate: '2026-12-01',
+      lines: [{ description: 'Unposted service', quantityMilli: 1000, unitPriceCents: 500, taxCode: 'GST_FREE' }],
+    });
+    assert.throws(
+      () => service.createDebitMemo({
+        invoiceId: unpostedInvoice.invoice.id, debitMemoNumber: 'ADJ-RECON-UNPOSTED-DM',
+        memoDate: '2026-11-05', reason: 'Unposted source must be rejected',
+        lines: [{ description: 'Invalid', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_POSTED'
+    );
 
     const debitMemoOne = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-1',
@@ -1562,6 +1586,24 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     service.approveCreditMemo(1, fullCreditMemo.creditMemo.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-FULL-CREDIT' })[0].balanceCents, 0);
+    assert.throws(
+      () => service.createDebitMemo({
+        invoiceId: fullCreditInvoice.invoice.id, debitMemoNumber: 'ADJ-RECON-PAID-DM',
+        memoDate: '2026-12-20', reason: 'Paid source must be rejected',
+        lines: [{ description: 'Invalid', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_ADJUSTABLE'
+    );
+    assert.throws(
+      () => service.createDebitMemo({
+        invoiceId: fullCreditMemo.creditMemo.id, debitMemoNumber: 'ADJ-RECON-CM-DM',
+        memoDate: '2026-12-20', reason: 'Credit memo cannot be an adjustment source',
+        lines: [{ description: 'Invalid', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+        actor: 'billing.preparer',
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_FOUND'
+    );
 
     const fullCashInvoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'ADJ-RECON-FULL-CASH',
