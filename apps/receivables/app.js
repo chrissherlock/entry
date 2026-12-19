@@ -313,6 +313,13 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.get('/api/v1/invoices/:id/adjustment-source', requireDomainRole(['ar_billing_clerk', 'ar_approver']), (req, res) => {
+    try {
+      const source = getContext(req).service.getAdjustmentSource(ledgerIdFor(req), req.params.id);
+      res.json({ source });
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.post('/api/v1/invoices/:id/debit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const result = getContext(req).service.createDebitMemo({
