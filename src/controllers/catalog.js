@@ -46,7 +46,7 @@ export function createCatalogRouter(deps) {
               routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
                 req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
           const outcome = res.statusCode === 401 || res.statusCode === 403 ? 'denied' :
-            res.statusCode >= 500 ? 'failure' : 'success';
+            res.statusCode >= 400 ? 'failure' : 'success';
           catalog.recordCatalogAuditEvent({
             actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
               req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
