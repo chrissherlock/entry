@@ -375,6 +375,9 @@ export function createApp(dbOrCatalog, options = {}) {
       }
       const match = /^ent_([a-zA-Z0-9-]+)_[A-Za-z0-9_-]{20,}$/.exec(bearer);
       if (!match) {
+        if (isMultiDb && requestPath === '/api/v1/catalog/database-inventory') {
+          catalog.recordCatalogInventoryAccess({ allowed: false, actor: 'unverified-bearer' });
+        }
         res.status(401).json({ error: 'Invalid service token format.' });
         return;
       }
@@ -382,6 +385,9 @@ export function createApp(dbOrCatalog, options = {}) {
       if (isMultiDb) {
         const sys = catalog.getSystemBySlug(tokenSlug);
         if (!sys || sys.isArchived) {
+          if (requestPath === '/api/v1/catalog/database-inventory') {
+            catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
+          }
           res.status(401).json({ error: 'Service token system is unavailable or archived.' });
           return;
         }
@@ -389,6 +395,9 @@ export function createApp(dbOrCatalog, options = {}) {
           const ctx = catalog.getSystemContext(sys.slug);
           const tokenUser = ctx.auth.authenticateServiceToken(bearer);
           if (!tokenUser) {
+            if (requestPath === '/api/v1/catalog/database-inventory') {
+              catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
+            }
             res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
             return;
           }
@@ -402,6 +411,9 @@ export function createApp(dbOrCatalog, options = {}) {
           ctxStore.run(ctx, () => next());
           return;
         } catch {
+          if (requestPath === '/api/v1/catalog/database-inventory') {
+            catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
+          }
           res.status(401).json({ error: 'Unable to authenticate service token.' });
           return;
         }
