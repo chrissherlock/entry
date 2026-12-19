@@ -60,6 +60,14 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     }
     assert.equal(validateModuleGrant('payables', 'viewer', ''), '');
     assert.equal(validateModuleGrant('books', 'none', ''), '');
+    // Higher operational tiers are valid ceilings; the specialist role still
+    // narrows effective authority (for example, AP Clerk + approver tier).
+    assert.equal(validateModuleGrant('payables', 'approver', 'ap_clerk'), 'ap_clerk');
+    assert.equal(validateModuleGrant('receivables', 'approver', 'ar_billing_clerk'), 'ar_billing_clerk');
+    assert.throws(
+      () => validateModuleGrant('payables', 'operator', 'ap_approver'),
+      (error) => error.code === 'INCOMPATIBLE_DOMAIN_ROLE_TIER'
+    );
     assert.throws(
       () => validateModuleGrant('payables', 'operator', 'not_a_role'),
       (error) => error.code === 'INVALID_DOMAIN_ROLE'
@@ -92,6 +100,28 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     });
     assert.ok(!separatedClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
     assert.ok(!separatedApprover.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
+  });
+
+  it('lets specialist domain roles narrow higher tiers without inheriting other specialist duties', () => {
+    const apClerk = evaluateSodConflicts({
+      grants: {
+        modules: {
+          payables: { operationalRole: 'approver', domainRole: 'ap_clerk' },
+        },
+      },
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    });
+    assert.ok(!apClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
+
+    const arBillingClerk = evaluateSodConflicts({
+      grants: {
+        modules: {
+          receivables: { operationalRole: 'approver', domainRole: 'ar_billing_clerk' },
+        },
+      },
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    });
+    assert.ok(!arBillingClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-07'));
   });
 
   it('hard-blocks CRITICAL conflicts (SOD-CRIT-01 self-escalation, SOD-CRIT-02 same-module admin + approver) in DUAL_DUTY_MAKER_CHECKER', () => {
