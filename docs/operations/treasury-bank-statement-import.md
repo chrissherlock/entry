@@ -81,7 +81,7 @@ JSON body:
 }
 ```
 
-The command requires a positive `RECEIPT` line, a matched imported statement record, a mapped Treasury bank GL control account and an existing posted AR receipt event in the same entity and ledger. It creates the dedicated `TREASURY_AR_RECEIPT_SETTLED` outbox event. Books independently validates the source AR receipt journal, both control-account owners, amount and functional currency before posting the settlement journal.
+The command requires a positive `RECEIPT` line, a matched imported statement record, a mapped Treasury bank GL control account and an existing posted AR receipt event in the same entity and ledger. The requesting actor and timestamp are persisted from the authenticated session; the client cannot supply the actor. It creates the dedicated `TREASURY_AR_RECEIPT_SETTLED` outbox event. Books independently validates the source AR receipt journal, both control-account owners, amount and functional currency before posting the settlement journal.
 
 Treasury marks the statement line `SETTLED` and the transaction `POSTED` only after Books acknowledges the journal. Transient delivery failures remain retryable through the outbox. A non-retryable Books rejection is visible in the outbox and does not change the statement line to settled.
 
