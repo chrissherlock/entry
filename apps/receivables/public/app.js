@@ -444,6 +444,7 @@ let adjustmentSource = null;
 let adjustmentSubmitting = false;
 let workbenchTaxCodes = [];
 let workbenchCapabilities = {};
+let pendingAdjustmentRejectionId = null;
 
 function workbenchMessage(message, isError = false) {
   const node = $('workbenchMessage');
@@ -689,16 +690,37 @@ async function openAdjustmentDetail(id) {
 }
 
 async function decideAdjustment(id, approve) {
-  let reason = '';
   if (!approve) {
-    reason = window.prompt('Enter the reason for rejecting this adjustment:') || '';
-    if (!reason.trim()) return;
+    pendingAdjustmentRejectionId = Number(id);
+    $('adjustmentRejectionForm').reset();
+    $('adjustmentRejectionPanel').classList.remove('hidden');
+    $('adjustmentRejectionPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('adjustmentRejectionForm').elements.reason.focus();
+    return;
   }
   try {
-    await request('/adjustments/' + encodeURIComponent(id) + (approve ? '/approve' : '/reject'), {
-      method: 'POST', body: approve ? undefined : JSON.stringify({ reason }),
+    await request('/adjustments/' + encodeURIComponent(id) + '/approve', { method: 'POST' });
+    workbenchMessage('Adjustment approved and queued for Books posting. The source invoice balance changes only after Books acknowledgement.');
+    await refreshWorkbench();
+  } catch (error) { workbenchMessage(error.message, true); }
+}
+
+async function submitAdjustmentRejection(event) {
+  event.preventDefault();
+  if (!pendingAdjustmentRejectionId) return;
+  const reason = $('adjustmentRejectionForm').elements.reason.value.trim();
+  if (!reason) {
+    $('adjustmentRejectionForm').elements.reason.setCustomValidity('Enter a rejection reason.');
+    $('adjustmentRejectionForm').reportValidity();
+    return;
+  }
+  try {
+    await request('/adjustments/' + encodeURIComponent(pendingAdjustmentRejectionId) + '/reject', {
+      method: 'POST', body: JSON.stringify({ reason }),
     });
-    workbenchMessage(approve ? 'Adjustment approved and queued for Books posting.' : 'Adjustment rejected. The source invoice balance is unchanged.');
+    workbenchMessage('Adjustment rejected. The rejection reason is recorded and the source invoice balance is unchanged.');
+    pendingAdjustmentRejectionId = null;
+    $('adjustmentRejectionPanel').classList.add('hidden');
     await refreshWorkbench();
   } catch (error) { workbenchMessage(error.message, true); }
 }
@@ -858,6 +880,12 @@ $('adjustmentsTable').addEventListener('click', (event) => {
   if (button) void openAdjustmentDetail(button.dataset.adjustmentDetail);
 });
 $('closeAdjustmentDetail').addEventListener('click', () => $('adjustmentDetailDrawer').classList.add('hidden'));
+$('adjustmentRejectionForm').addEventListener('submit', submitAdjustmentRejection);
+$('cancelAdjustmentRejection').addEventListener('click', () => {
+  pendingAdjustmentRejectionId = null;
+  $('adjustmentRejectionPanel').classList.add('hidden');
+});
+$('adjustmentRejectionForm').elements.reason.addEventListener('input', (event) => event.currentTarget.setCustomValidity(''));
 $('adjustmentApprovalsTable').addEventListener('click', (event) => {
   const approve = event.target.closest('[data-approve-adjustment]');
   const reject = event.target.closest('[data-reject-adjustment]');
