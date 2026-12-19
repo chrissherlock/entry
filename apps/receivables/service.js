@@ -233,12 +233,13 @@ export function createReceivablesService(db) {
     return { customer: getCustomer(ledgerId, customerId), changedBy: String(actor || '') };
   }
 
-  function listInvoices(ledgerId = 1, { customerId = null, status = null, limit = 100 } = {}) {
+  function listInvoices(ledgerId = 1, { customerId = null, invoiceNumber = null, status = null, limit = 100 } = {}) {
     const clauses = ['i.ledger_id = ?'];
     const params = [Number(ledgerId || 1)];
     if (customerId !== null && customerId !== undefined && customerId !== '') {
       clauses.push('i.customer_id = ?'); params.push(Number(customerId));
     }
+    if (invoiceNumber) { clauses.push('i.invoice_number = ?'); params.push(String(invoiceNumber).trim().toUpperCase().slice(0, 60)); }
     if (status) { clauses.push('i.status = ?'); params.push(String(status).toUpperCase()); }
     params.push(Math.min(200, Math.max(1, Number(limit || 100))));
     return db.prepare(`
