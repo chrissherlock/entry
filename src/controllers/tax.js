@@ -112,7 +112,7 @@ export function createTaxRouter(deps) {
       targetType: 'system',
       targetId: active.id,
       targetLabel: `${active.name} · ${updatedCode?.code || req.params.id}`,
-      details: { codeId: Number(req.params.id), rateBps: updatedCode?.rateBps, isActive: updatedCode?.isActive },
+      details: { codeId: Number(req.params.id), rateBps: Number(req.body?.ratePercent) * 100, isActive: req.body?.isActive, effectiveFrom: req.body?.effectiveFrom || 'today', versioned: req.body?.ratePercent !== undefined || req.body?.isActive !== undefined || req.body?.isRecoverable !== undefined || req.body?.appliesTo !== undefined || req.body?.reportCategory !== undefined },
     });
     res.json({
       taxCode: updatedCode || null,
