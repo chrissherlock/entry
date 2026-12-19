@@ -222,7 +222,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       key: 'selfApproval',
       username: 'playwright.selfapproval',
       domainRole: 'ar_billing_clerk',
-      operationalRole: 'owner',
+      operationalRole: 'approver',
     },
   ];
 
