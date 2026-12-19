@@ -241,6 +241,20 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/statements/lines/:id/unmatch', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.unmatchStatementLine({
+        statementLineId: req.params.id,
+        unmatchedBy: req.user?.id ? 'user:' + req.user.id : '',
+        reason: req.body?.reason,
+      });
+      res.status(200).json({ decision: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/statements/lines/:id/exclude', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
