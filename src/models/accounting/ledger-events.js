@@ -1191,10 +1191,10 @@ export function createLedgerEventsService(db, ledger) {
             const taxCents = Number(payload.taxCents ?? 0);
             if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
                 !Number.isSafeInteger(taxCents) || taxCents < 0 || subtotalCents + taxCents !== amountCents) {
-              throw new LedgerError('AR invoice and credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
+              throw new LedgerError('AR document subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
             }
             if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
-              throw new LedgerError('AR invoice and credit memo events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              throw new LedgerError('AR invoice, credit memo and adjustment events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
             }
             let lineSubtotalCents = 0;
             let taxableSubtotalCents = 0;
@@ -1347,7 +1347,7 @@ export function createLedgerEventsService(db, ledger) {
                 if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
               }
             } else if (taxCents > 0 || taxableSubtotalCents > 0) {
-              throw new LedgerError('Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
+              throw new LedgerError('Taxable AR invoices, credit memos and source-invoice adjustments require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
             }
 
             if (isCreditMemo) {
