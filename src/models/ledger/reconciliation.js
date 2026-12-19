@@ -165,14 +165,14 @@ function parseCsvStatement(text, { dateFormat = 'DMY', invertSign = false } = {}
     throw new LedgerError('CSV statement must contain a header row and at least one transaction row.', 400);
   }
 
-  const headers = records[0].fields.map((h) => String(h).toLowerCase().replace(/[^a-z0-9\\s]/g, '').trim());
+  const headers = records[0].fields.map((h) => String(h).toLowerCase().replace(/[^a-z0-9\s]/g, '').trim());
   const findCol = (patterns) => headers.findIndex((h) => patterns.some((p) => p.test(h)));
 
-  const dateCol = findCol([/^date$/, /trans.*date/, /post.*date/, /value.*date/, /\\bdate\\b/]);
+  const dateCol = findCol([/^date$/, /trans.*date/, /post.*date/, /value.*date/, /\bdate\b/]);
   const descCol = findCol([/^description$/, /^narrative$/, /^details?$/, /^payee$/, /^memo$/, /^merchant$/, /desc|memo|payee|narrat/]);
-  const amountCol = findCol([/^amount$/, /net\\s*amount/, /value/, /^amt$/]);
-  const debitCol = findCol([/^debit$/, /^withdrawal/, /^outflow/, /^money\\s*out/, /^dr$/]);
-  const creditCol = findCol([/^credit$/, /^deposit/, /^inflow/, /^money\\s*in/, /^cr$/]);
+  const amountCol = findCol([/^amount$/, /net\s*amount/, /value/, /^amt$/]);
+  const debitCol = findCol([/^debit$/, /^withdrawal/, /^outflow/, /^money\s*out/, /^dr$/]);
+  const creditCol = findCol([/^credit$/, /^deposit/, /^inflow/, /^money\s*in/, /^cr$/]);
 
   if (dateCol === -1) throw new LedgerError('Could not find a Date column in the CSV header.', 400);
   if (amountCol === -1 && debitCol === -1 && creditCol === -1) {
