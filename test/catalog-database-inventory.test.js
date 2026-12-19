@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../src/models/catalog/catalog.js';
+import { createApp } from '../src/app.js';
 
 test('catalog read credentials are scoped, hashed, expiring and revocable', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
@@ -159,4 +160,116 @@ test('catalog read credentials enforce bounded expiry and inventory filters', as
   assert.equal(catalog.listCatalogDatabaseInventory({ environment: 'prod' }).totalSystems, 0);
   assert.throws(() => catalog.listCatalogDatabaseInventory({ environment: 'invalid' }), /environment/);
   assert.throws(() => catalog.listCatalogDatabaseInventory({ archived: 'yes' }), /archived/);
+});
+
+
+test('catalog inventory HTTP boundary allows only catalog administrators and read-scoped tokens', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-http-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const adminPassword = 'A-strong-test-password-123';
+  catalog.createCatalogAdmin({
+    username: 'catalog-admin',
+    displayName: 'Catalog Admin',
+    password: adminPassword,
+  }, 'test');
+  const catalogSession = catalog.loginCatalogAdmin({
+    username: 'catalog-admin',
+    password: adminPassword,
+  }).token;
+  const issued = catalog.createCatalogReadToken({ name: 'HTTP inventory monitor' }, {
+    id: catalog.listCatalogAdmins()[0].id,
+    username: 'catalog-admin',
+  });
+
+  const systemPassword = 'A-strong-system-password-123';
+  const system = catalog.createSystem({
+    name: 'Tenant Boundary Acceptance',
+    currency: 'AUD',
+    enabledModules: [],
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'tenant-admin',
+      password: systemPassword,
+      adminRole: 'admin',
+      givenName: 'Tenant',
+      familyName: 'Administrator',
+    },
+  }, 'catalog-admin');
+  const tenantContext = catalog.getSystemContext(system.slug);
+  const tenantSession = tenantContext.auth.login({
+    username: 'tenant-admin',
+    password: systemPassword,
+    duty: 'admin',
+  }).token;
+
+  const app = createApp(catalog);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const baseURL = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
+  const catalogCookie = `entry_session=${encodeURIComponent(`catalog.${catalogSession}`)}`;
+  const tenantCookie = `entry_session=${encodeURIComponent(`sys.${system.slug}.${tenantSession}`)}`;
+
+  const tokenResponse = await request('/api/v1/catalog/database-inventory', {
+    headers: { Authorization: `Bearer ${issued.token}` },
+  });
+  assert.equal(tokenResponse.status, 200);
+  assert.match(tokenResponse.headers.get('cache-control') || '', /no-store/i);
+  const tokenInventory = await tokenResponse.json();
+  assert.ok(Array.isArray(tokenInventory.systems));
+  assert.doesNotMatch(JSON.stringify(tokenInventory), /dbFilename|attachmentsDirname|erpDbFilename|systemsDir|dataDir/);
+
+  const adminResponse = await request('/api/v1/catalog/database-inventory', {
+    headers: { Cookie: catalogCookie },
+  });
+  assert.equal(adminResponse.status, 200);
+
+  const tenantResponse = await request('/api/v1/catalog/database-inventory', {
+    headers: { Cookie: tenantCookie },
+  });
+  assert.equal(tenantResponse.status, 403);
+
+  const anonymousResponse = await request('/api/v1/catalog/database-inventory');
+  assert.equal(anonymousResponse.status, 403);
+
+  const invalidCatalogTokenResponse = await request('/api/v1/catalog/database-inventory', {
+    headers: { Authorization: 'Bearer catinv_999_not-a-valid-secret-which-is-long-enough' },
+  });
+  assert.equal(invalidCatalogTokenResponse.status, 401);
+
+  const malformedBearerResponse = await request('/api/v1/catalog/database-inventory', {
+    headers: { Authorization: 'Bearer not-a-catalog-or-tenant-token' },
+  });
+  assert.equal(malformedBearerResponse.status, 401);
+
+  const tokenCannotListCredentials = await request('/api/v1/catalog/read-tokens', {
+    headers: { Authorization: `Bearer ${issued.token}` },
+  });
+  assert.equal(tokenCannotListCredentials.status, 401);
+
+  const tokenCannotMutateCatalog = await request('/api/v1/catalog/systems', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${issued.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Must Not Be Created' }),
+  });
+  assert.equal(tokenCannotMutateCatalog.status, 401);
+
+  const audit = catalog.listCatalogAuditLogs(200);
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'erp-user:tenant-admin'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'anonymous'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'unverified-bearer'));
+  assert.doesNotMatch(JSON.stringify(audit), new RegExp(issued.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
