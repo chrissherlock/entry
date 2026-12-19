@@ -261,6 +261,14 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
     return adjustment;
   }
 
+  // Configure the disposable ledger through Books' normal Admin Duty API;
+  // a fresh ERP intentionally has no jurisdictional tax setup by default.
+  const taxSetup = await api('post', '/api/v1/tax/preset', entryEnvironment.systemAdmin.sessionCookie, {
+    jurisdiction: 'AU',
+    isTaxRegistered: true,
+  });
+  expect(taxSetup.response.ok(), JSON.stringify(taxSetup.body)).toBe(true);
+
   // Use Books' effective tax configuration instead of assuming a tax-code ID.
   const preparerSession = await loginPrincipal(baseURL, principals.preparer);
   const taxResult = await api('get', '/api/v1/tax/config?effectiveDate=2026-11-01', preparerSession.cookie);
