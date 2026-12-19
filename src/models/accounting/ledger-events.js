@@ -1026,6 +1026,16 @@ export function createLedgerEventsService(db, ledger) {
               throw new LedgerError('Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
             }
 
+            if (isCreditMemo) {
+              const existingCreditMemo = db.prepare(`SELECT id FROM ar_credit_memo_tax_events WHERE ledger_id = ? AND source_module_guid = ? AND credit_memo_id = ?`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
+              if (existingCreditMemo) throw new LedgerError('This Receivables credit memo has already been posted with a different event identity.', 409, 'AR_CREDIT_MEMO_ALREADY_POSTED', { creditMemoId: sourceInvoiceId, nonRetryable: true });
+              db.prepare(`INSERT INTO ar_credit_memo_tax_events (ledger_id, source_module_guid, credit_memo_id, original_invoice_id, idempotency_key) VALUES (?, ?, ?, ?, ?)`)
+                .run(resolvedLedger.id, sourceGuid, sourceInvoiceId, originalInvoiceId, cleanKey);
+            } else {
+              const existingInvoice = db.prepare(`SELECT source_line_id FROM ar_invoice_tax_allocations WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? LIMIT 1`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
+              if (existingInvoice) throw new LedgerError('This Receivables invoice has already been posted with a different event identity.', 409, 'AR_INVOICE_ALREADY_POSTED', { invoiceId: sourceInvoiceId, nonRetryable: true });
+            }
+
             let expectedTaxCents = 0;
             if (isCreditMemo) {
               for (const group of taxCodeGroupsById.values()) {
