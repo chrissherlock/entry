@@ -333,16 +333,39 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     return breaches;
   }
 
-  function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '') {
+  function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '', {
+    entityId = 'default', requestId = '', traceId = '',
+  } = {}) {
     if (typeof held !== 'boolean') throw new ReceivablesError('held must be a boolean.', 400, 'INVALID_HOLD_STATE');
-    const customer = getCustomer(ledgerId, customerId);
-    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
-    db.prepare(`
-      UPDATE ar_customers SET credit_hold_flag = ?, hold_reason = ?,
-        status = CASE WHEN ? = 1 THEN 'ON_HOLD' WHEN status = 'ON_HOLD' THEN 'ACTIVE' ELSE status END,
-        updated_at = ? WHERE ledger_id = ? AND id = ?
-    `).run(held ? 1 : 0, String(reason || '').trim().slice(0, 500), held ? 1 : 0, utcNowIso(), Number(ledgerId || 1), Number(customerId));
-    return { customer: getCustomer(ledgerId, customerId), changedBy: String(actor || '') };
+    return withTransaction(db, () => {
+      const customer = getCustomer(ledgerId, customerId);
+      if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+      const cleanReason = String(reason || '').trim().slice(0, 500);
+      const before = {
+        creditHoldFlag: Number(customer.creditHoldFlag),
+        holdReason: customer.holdReason || '',
+        status: customer.status,
+      };
+      const nextStatus = held ? 'ON_HOLD' : (customer.status === 'ON_HOLD' ? 'ACTIVE' : customer.status);
+      const after = {
+        creditHoldFlag: held ? 1 : 0,
+        holdReason: cleanReason,
+        status: nextStatus,
+      };
+      db.prepare(`
+        UPDATE ar_customers SET credit_hold_flag = ?, hold_reason = ?,
+          status = ?, updated_at = ? WHERE ledger_id = ? AND id = ?
+      `).run(after.creditHoldFlag, cleanReason, nextStatus, utcNowIso(), Number(ledgerId || 1), Number(customerId));
+      if (before.creditHoldFlag !== after.creditHoldFlag ||
+          before.holdReason !== after.holdReason || before.status !== after.status) {
+        appendOperationalAudit({
+          ledgerId, entityId, actor, action: held ? 'customer.credit_hold.placed' : 'customer.credit_hold.released',
+          subjectType: 'customer', subjectId: customer.id, customerId: customer.id,
+          requestId, traceId, reason: cleanReason, before, after,
+        });
+      }
+      return { customer: getCustomer(ledgerId, customerId), changedBy: normalizeAuditActor(actor).id };
+    });
   }
 
   function listInvoices(ledgerId = 1, { customerId = null, invoiceNumber = null, status = null, limit = 100 } = {}) {
@@ -912,7 +935,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
   function recordReceipt({
     ledgerId = 1, customerId = null, receiptDate = null, method = 'EFT',
-    reference = '', totalCents, entityId = 'default', requestId = '', actor = '',
+    reference = '', totalCents, entityId = 'default', requestId = '', actor = { type: 'system', id: 'receivables.internal' }, traceId = '',
   } = {}) {
     const date = receiptDate ? dateOnly(receiptDate, 'receiptDate') : utcNowIso().slice(0, 10);
     const amount = nonNegativeCents(totalCents, 'totalCents');
@@ -933,6 +956,14 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(Number(ledgerId || 1), customer?.id || null, date, cleanMethod, cleanRef, amount, amount);
       const receiptId = Number(info.lastInsertRowid);
+      appendOperationalAudit({
+        ledgerId, entityId, actor, action: 'receipt.created',
+        subjectType: 'receipt', subjectId: receiptId, customerId: customer?.id || null,
+        requestId, traceId, after: {
+          receiptId, receiptDate: date, method: cleanMethod, totalCents: amount,
+          unappliedCents: amount, postingStatus: 'PENDING',
+        },
+      });
       const payload = {
         amountCents: amount, receiptId, customerId: customer?.id || null,
         receiptReference: cleanRef, method: cleanMethod,
@@ -954,6 +985,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
   function applyReceipt({
     ledgerId = 1, receiptId, allocations = [], applicationDate = utcNowIso().slice(0, 10), requestId = '', entityId = 'default',
+    actor = { type: 'system', id: 'receivables.internal' }, traceId = '',
   } = {}) {
     // Balance checks and reservation inserts must share one IMMEDIATE
     // transaction. Otherwise a pending credit memo/write-off can race a cash
@@ -1050,6 +1082,23 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           VALUES (?, ?, ?)
         `).run(Number(receiptId), item.invoice.id, item.amount);
         const applicationId = Number(info.lastInsertRowid);
+        appendOperationalAudit({
+          ledgerId, entityId, actor, action: 'receipt.application.created',
+          subjectType: 'receipt_application', subjectId: applicationId,
+          customerId: Number(item.invoice.customerId), requestId, traceId,
+          before: {
+            invoiceBalanceCents: Number(item.invoice.balanceCents),
+            receiptUnappliedCents: Number(receipt.unappliedCents),
+            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id) - item.amount,
+          },
+          after: {
+            invoiceId: Number(item.invoice.id), receiptId: Number(receiptId),
+            appliedCents: item.amount, invoiceBalanceCents: Number(item.invoice.balanceCents),
+            receiptUnappliedCents: Number(receipt.unappliedCents),
+            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id),
+            postingStatus: 'PENDING',
+          },
+        });
         const payload = {
           amountCents: item.amount, receiptId: Number(receiptId),
           invoiceId: item.invoice.id, applicationId,
