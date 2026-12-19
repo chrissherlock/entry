@@ -7,8 +7,8 @@
 > **Roadmap Stage:** Authoritative Master ERP Roadmap (Level 3)
 > **Linked Issues:** #69
 
-> **Document Status:** Master Roadmap (`devdocs/plans/entry-erp-roadmap.md`)  
-> **Architectural Scope:** Defines the end-to-end module topology, financial authority boundaries, cross-module integration contracts, and phased Wave 1–5 delivery roadmap for **Entry.ERP**, supporting both **`BUSINESS`** (multi-user SoD & sole trader) and **`PERSONAL`** book profiles on a single deterministic integer-cent engine.
+> **Document Status:** Master Roadmap (`devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md`)  
+> **Architectural Scope:** Defines the end-to-end module topology, financial authority boundaries, cross-module integration contracts, and phased Wave 1–5 delivery roadmap for **Entry.ERP**, supporting both **`BUSINESS`** (multi-user SoD & sole trader) and **`PERSONAL`** book profiles on a currency-aware fixed-point monetary model governed by [issue #126](https://github.com/chrissherlock/entry/issues/126).
 >
 > **Core Architectural Rule:** **`Entry.Books` (`erp.books`)** is the sole authoritative General Ledger. Every operational and financial subledger owns its domain workflows, schedules, and operational state, and dispatches idempotent journal events (`POST /api/v1/ledger-events`) via a transactional outbox. No subledger mutates GL balances directly.
 
@@ -37,14 +37,14 @@
 | **Loans & Debt** | `entry.loan` | Both | Term loans, residential/commercial mortgages, revolving credit, credit cards, and intercompany debt; micro-cent daily interest accruals, 100% offset & redraw buffers, bank interest statement audits, EIR fee amortization (IFRS 9 / ASC 310), covenants, collateral/PPSR/UCC-1 registers, maturity walls, workouts, and Avalanche/Snowball payoff planners. |
 | **Leases & ROU** | `entry.lease` | Both | Operating and finance leases, AASB 16 / IFRS 16 / ASC 842 Right-of-Use (ROU) assets and lease liabilities, modification/remeasurement engines, residual guarantees, PPSR/UCC-1 compliance, and Australian salary-packaged novated leases (`NOVATED_PACKAGING`). |
 | **Payables & Procurement** | `entry.payables` | Both | Supplier/vendor master, purchase orders, bills/invoices, OCR receipt capture, 3-way matching (PO $\rightarrow$ Receipt $\rightarrow$ Bill), approval workflows, credit notes, recurring household/business bills, and ABA/batch payment file generation handed off to `entry.treasury`. |
-| **Receivables & Billing** | `entry.receivables` | Business | Customer master, quotes/estimates, sales orders, recurring & milestone invoicing, credit limits, aging schedules (30/60/90+ days), automated dunning/collections reminders, customer statements, and payment allocation. |
+| **Receivables & Billing** | `entry.books.ar` (`entry.receivables` alias) | Business | Customer master, quotes/estimates, sales orders, recurring & milestone invoicing, credit limits, aging schedules (30/60/90+ days), automated dunning/collections reminders, customer statements, and payment allocation. |
 | **Fixed Assets** | `entry.assets` | Both | Tangible and intangible asset register, depreciation/amortization schedules (straight-line, diminishing value, instant asset write-off), disposals/revaluations, maintenance logs, insurance tracking, and collateral links to `entry.loan` and `entry.lease`. |
 | **Tax & Compliance** | `entry.tax` | Both | Tax code engine (GST, VAT, Sales Tax), BAS/IAS preparation and lodgment workpapers (Australia), deductible vs. non-deductible expense/interest splits, FBT tracking (linking novated leases), capital gains tax (CGT) lot tracking, and period-end accountant review packs. |
 | **Payroll & People** | `entry.payroll` | Business | Employee master, pay runs, timesheets, leave accruals, superannuation/pension, PAYG/withholding tax, Single Touch Payroll (STP) reporting, salary-packaging deductions (linking `entry.lease`), and summary-debit payroll files for `entry.treasury`. |
-| **Inventory & Supply Chain** | `entry.inventory` | Business | SKU/item master, multi-warehouse stock tracking, FIFO/weighted-average COGS valuation, purchase receiving, stocktakes/adjustments, reorder points, and landed-cost allocation. |
+| **Inventory & Supply Chain** | `entry.stock` | Business | SKU/item master, multi-warehouse stock tracking, FIFO/weighted-average COGS valuation, purchase receiving, stocktakes/adjustments, reorder points, and landed-cost allocation. |
 | **Projects & Job Costing** | `entry.projects` | Business | Project/job budgets, time and expense capture, WIP tracking, milestone billing (feeding `entry.receivables`), and project profitability/margin reporting. |
 | **Investments & Net Worth** | `entry.investments` | Both | Shares, ETFs, managed funds, superannuation/retirement accounts, and property valuations; cost-base/CGT parcel tracking, dividend/distribution income, and consolidated household or holding-company net worth. |
-| **Planning, Budgets & BI** | `entry.planning` | Both | Multi-year P&L and balance-sheet budgeting, budget-vs-actual variance dashboards, household envelope/category budgeting, executive KPI packs (DSCR, runway, cash conversion cycle), and custom report builder. |
+| **Planning, Budgets & BI** | `erp.books` (budgeting/reporting) | Both | Multi-year P&L and balance-sheet budgeting, budget-vs-actual variance dashboards, household envelope/category budgeting, executive KPI packs (DSCR, runway, cash conversion cycle), and custom report builder. |
 
 ---
 
@@ -76,7 +76,7 @@
 * **Objectives:**
   * Ship bank feed ingestion (CSV/OFX/MT940/`camt.053`), value-dated cleared balances, bank-to-book reconciliation, and Receipts & Payments cash forecasting.
   * Deliver micro-cent daily loan interest accruals, 100% offset account integration, bank interest statement audits, amortization/ROU schedules, and personal debt/runway tools.
-* **Status:** Architecture & implementation plans drafted for `entry.treasury`, `entry.loan`, and `entry.lease`.
+* **Status:** The Treasury, Loan and Lease implementation plans are archived under `devdocs/plans/completed/`, and corresponding application directories exist. This does not mean every lifecycle or accounting acceptance criterion is complete; remaining work is tracked by the relevant GitHub issues and module posting-rules register.
 * **Exit Criteria:** End-to-end daily offset balance feed from `entry.treasury` to `entry.loan`, automated bank interest audit checks, and full GL reconciliation against `erp.books`.
 
 ### Wave 3: Commercial Operations & Tax Compliance
@@ -107,6 +107,6 @@
 
 Every module shipped under this roadmap must satisfy four mandatory acceptance gates before promotion:
 1. **Ledger Integrity Gate:** 100% of financial state transitions emit balanced, idempotent outbox events to `erp.books`, respect fiscal period locks, and support one-click linked reversals.
-2. **Numeric Precision Gate:** Zero floating-point currency math; all calculations use integer cents, micro-cents, and basis points with deterministic rounding tests.
+2. **Numeric Precision Gate:** No ad hoc monetary scales or lossy conversions; calculations follow the currency-aware fixed-point model, explicit rounding boundaries and regression tests defined by #126.
 3. **Governance & SoD Gate:** Automated RBAC tests verify `MULTI_USER_SOD` separation, `SOLE_TRADER` self-attestation logging, and `PERSONAL_BOOK` plain-English UX isolation.
 4. **Reconciliation Gate:** Subledger control totals (open AP, open AR, loan principal, cleared bank balances, fixed asset NBV) reconcile to zero variance against their corresponding `erp.books` control accounts.
