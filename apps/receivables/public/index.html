@@ -127,11 +127,11 @@
         <button id="refreshAdjustmentsButton" type="button" class="secondary">Refresh work queue</button>
       </div>
       <div class="workbench-tabs" role="tablist" aria-label="Receivables workbench">
-        <button type="button" class="workbench-tab active" role="tab" aria-selected="true" data-workbench-tab="adjustments">Adjustments</button>
-        <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-workbench-tab="policies">Late-fee policies</button>
-        <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-workbench-tab="approvals">Approval queue <span id="adjustmentApprovalCount" class="tab-count">—</span></button>
+        <button type="button" class="workbench-tab active" role="tab" aria-selected="true" data-workbench-tab="adjustments" id="adjustmentsTab" aria-controls="adjustmentsPanel">Adjustments</button>
+        <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-workbench-tab="policies" id="policiesTab" aria-controls="policiesPanel">Late-fee policies</button>
+        <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-workbench-tab="approvals" id="approvalsTab" aria-controls="approvalsPanel">Approval queue <span id="adjustmentApprovalCount" class="tab-count">—</span></button>
       </div>
-      <div id="adjustmentsPanel" class="workbench-panel" role="tabpanel">
+      <div id="adjustmentsPanel" class="workbench-panel" role="tabpanel" aria-labelledby="adjustmentsTab">
         <div class="workbench-toolbar">
           <p class="hint">Adjustments remain linked to their source invoice. They do not create a second collectible balance.</p>
           <label class="compact-field">Document type
@@ -173,7 +173,7 @@
           </div>
         </section>
       </div>
-      <div id="policiesPanel" class="workbench-panel hidden" role="tabpanel">
+      <div id="policiesPanel" class="workbench-panel hidden" role="tabpanel" aria-labelledby="policiesTab">
         <div class="workbench-toolbar"><p class="hint">Policies are versioned. Changes create a new version and do not rewrite previously assessed fees.</p></div>
         <p class="hint" style="padding: 0 1.4rem;">Creating a policy version requires the AR Approver role. Billing clerks can view active policies and assess eligible fees.</p>
         <form id="lateFeePolicyForm" class="form-grid">
@@ -201,7 +201,7 @@
           </form>
         </section>
       </div>
-      <div id="approvalsPanel" class="workbench-panel hidden" role="tabpanel">
+      <div id="approvalsPanel" class="workbench-panel hidden" role="tabpanel" aria-labelledby="approvalsTab">
         <p class="hint">Approvers cannot approve or reject their own adjustments. Rejection requires a recorded reason. Approval queues the trusted Books posting event; it does not directly change the source invoice balance.</p>
         <div class="table-wrap"><table><thead><tr><th>Adjustment</th><th>Source invoice</th><th>Customer</th><th>Prepared by</th><th>Amount</th><th>Prepared</th><th>Actions</th></tr></thead><tbody id="adjustmentApprovalsTable"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
         <section id="adjustmentRejectionPanel" class="detail-drawer hidden" aria-labelledby="adjustmentRejectionHeading">
