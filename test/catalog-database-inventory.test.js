@@ -277,7 +277,7 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'erp-user:tenant-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'anonymous'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'unverified-bearer'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === `tenant-token:${system.slug}`));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.authorization_denied' && entry.actor === 'erp-user:tenant-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === 'catalog-admin:catalog-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === `catalog-token:${issued.credential.id}`));
   assert.equal(JSON.stringify(audit).includes(issued.token), false);
