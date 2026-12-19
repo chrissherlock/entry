@@ -4257,7 +4257,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureDefaultSystemExists();
   }
 
-  return {
+  const catalogApi = {
     isCatalog: true,
     dataDir: resolvedDataDir,
     systemsDir,
@@ -4331,4 +4331,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     onSystemDeleted,
     closeAll,
   };
+
+  // These operations mutate only Catalog-owned SQLite state. Wrap the complete
+  // mutation, including its structured audit append, in one write transaction.
+  // Cross-database/filesystem workflows are excluded until they have a durable
+  // multi-resource intent/recovery protocol.
+  const atomicCatalogMutations = [
+    'updateCatalogSettings',
+    'createCatalogAdmin',
+    'setCatalogAdminDisabled',
+    'updateCatalogAdmin',
+    'changeCatalogAdminPassword',
+    'setDefaultSystem',
+    'setSystemModules',
+    'setSystemArchived',
+    'setSystemTutorial',
+    'setSystemEnvironment',
+    'setSystemPipeline',
+    'createPipeline',
+    'deletePipeline',
+    'verifyChangePackageInTest',
+  ];
+  for (const methodName of atomicCatalogMutations) {
+    const operation = catalogApi[methodName];
+    if (typeof operation !== 'function') throw new Error(`Missing Catalog mutation: ${methodName}`);
+    catalogApi[methodName] = (...args) => withCatalogTransaction(() => operation(...args));
+  }
+
+  return catalogApi;
 }
