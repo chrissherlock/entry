@@ -474,3 +474,61 @@ test('alpha Catalog audit rows migrate into the structured stream and the legacy
   assert.equal(migrated[1].details.migratedFromLegacyAuditId, 2);
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
+
+
+test('Catalog admin mutations roll back when their structured audit append fails', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-atomic-audit-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_catalog_admin_create_audit
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.admin_create'
+    BEGIN SELECT RAISE(ABORT, 'simulated audit storage failure'); END;
+  `);
+  assert.throws(() => catalog.createCatalogAdmin({
+    username: 'must-rollback', displayName: 'Must Roll Back',
+    password: 'A-strong-test-password-123',
+  }, 'bootstrap'), /simulated audit storage failure/);
+  assert.equal(catalog.catalogDb.prepare(
+    'SELECT COUNT(*) AS count FROM catalog_users WHERE username = ?'
+  ).get('must-rollback').count, 0);
+  assert.equal(catalog.listCatalogAuditEvents({ limit: 20 }).events.length, 0);
+});
+
+test('Catalog Admin login failures, successful sessions and logout emit structured events', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-auth-audit-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog.createCatalogAdmin({
+    username: 'audit-admin', displayName: 'Audit Admin',
+    password: 'A-strong-test-password-123',
+  }, 'bootstrap');
+
+  assert.throws(() => catalog.loginCatalogAdmin({
+    username: 'audit-admin', password: 'incorrect-password',
+  }), /Invalid Catalog Administrator/);
+  const login = catalog.loginCatalogAdmin({
+    username: 'audit-admin', password: 'A-strong-test-password-123',
+  });
+  assert.ok(catalog.getCatalogSessionUser(login.token));
+  catalog.logoutCatalogAdmin(login.token);
+  assert.equal(catalog.getCatalogSessionUser(login.token), null);
+
+  const events = catalog.listCatalogAuditEvents({ limit: 100 }).events;
+  assert.ok(events.some((event) => event.action === 'catalog.authentication_denied' &&
+    event.reasonCode === 'INVALID_CATALOG_CREDENTIALS'));
+  assert.ok(events.some((event) => event.action === 'catalog.authentication_succeeded' &&
+    event.actor === 'catalog-admin:audit-admin'));
+  assert.ok(events.some((event) => event.action === 'catalog.logout' &&
+    event.actor === 'catalog-admin:audit-admin'));
+  assert.equal(catalog.verifyCatalogAuditChain().valid, true);
+});
