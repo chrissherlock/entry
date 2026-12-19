@@ -463,7 +463,9 @@ export function createReceivablesService(db) {
         }
         const originalLines = db.prepare(`
           SELECT id, line_number AS lineNumber, description,
-                 line_total_cents AS lineTotalCents, tax_code AS taxCode
+                 line_total_cents AS lineTotalCents, tax_code AS taxCode,
+                 tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps,
+                 tax_amount_cents AS taxAmountCents
           FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
         `).all(Number(original.id));
         if (originalLines.length === 0 || originalLines.some((line) => !String(line.taxCode || '').trim())) {
@@ -1145,7 +1147,8 @@ export function createReceivablesService(db) {
         WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), utcNowIso(), ledger, Number(memoId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Credit memo is no longer awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       const memoLines = db.prepare(`
-        SELECT line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode
+        SELECT line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode,
+               source_line_id AS sourceLineId
         FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
       `).all(Number(memo.id));
       if (memoLines.length === 0 || memoLines.some((line) => !String(line.taxCode || '').trim())) {
@@ -1157,6 +1160,7 @@ export function createReceivablesService(db) {
         taxCents: Number(memo.taxCents),
         taxTreatment: 'TAX_EXCLUSIVE',
         lines: memoLines.map((line) => ({
+          sourceLineId: Number(line.sourceLineId),
           lineNumber: Number(line.lineNumber),
           amountCents: Number(line.amountCents),
           taxCode: String(line.taxCode).trim(),
@@ -1416,6 +1420,19 @@ export function createReceivablesService(db) {
         }
       },
       onPosted: (_evt, payload, body) => {
+        if (Array.isArray(body?.lineTaxAllocations) && payload?.invoiceId) {
+          const updateLineTax = db.prepare(`
+            UPDATE ar_invoice_lines
+            SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+            WHERE invoice_id = ? AND id = ?
+          `);
+          for (const allocation of body.lineTaxAllocations) {
+            const sourceLineId = Number(allocation.sourceLineId);
+            if (!Number.isSafeInteger(sourceLineId) || sourceLineId <= 0) continue;
+            updateLineTax.run(Number(allocation.taxCodeId), Number(allocation.taxRateBps),
+              Number(allocation.taxAmountCents), Number(payload.invoiceId), sourceLineId);
+          }
+        }
         if (_evt.event_type === 'AR_CASH_RECEIVED' && payload?.receiptId) {
           db.prepare(`
             UPDATE ar_receipts SET posting_status = 'POSTED', gl_event_id = ?, journal_entry_id = ?
