@@ -34,50 +34,52 @@ export async function dispatchTreasuryOutbox(
   if (!erpBooksBaseUrl) {
     throw new Error('erpBooksBaseUrl is required to dispatch Entry.Treasury outbox events.');
   }
+  const requestedLeaseMs = Number(claimLeaseMs);
+  const leaseMs = Number.isFinite(requestedLeaseMs)
+    ? Math.max(1000, Math.min(15 * 60 * 1000, requestedLeaseMs))
+    : 5 * 60 * 1000;
   const nowIso = utcNowIso();
-  const leaseMs = Math.max(1000, Number(claimLeaseMs) || 5 * 60 * 1000);
-  const claimExpiresAt = new Date(Date.parse(nowIso) + leaseMs).toISOString();
-  const rows = withTransaction(db, () => {
-    const candidates = db.prepare(`
-      SELECT id
-      FROM treasury_events_outbox
-      WHERE status IN ('pending', 'failed')
-        AND (next_retry_at IS NULL OR next_retry_at <= ?)
-        AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
-      ORDER BY id ASC
-      LIMIT ?
-    `).all(nowIso, nowIso, Math.min(100, Math.max(1, Number(limit || 25))));
-    const claim = db.prepare(`
-      UPDATE treasury_events_outbox
-      SET claim_token = ?, claim_expires_at = ?
-      WHERE id = ?
-        AND status IN ('pending', 'failed')
-        AND (next_retry_at IS NULL OR next_retry_at <= ?)
-        AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
-    `);
-    const selectClaimed = db.prepare(`
-      SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType,
-             aggregate_id AS aggregateId, entity_id AS entityId, ledger_id AS ledgerId,
-             effective_date AS effectiveDate, external_ref AS externalRef,
-             description, payload_json AS payloadJson, attempts
-      FROM treasury_events_outbox
-      WHERE id = ? AND claim_token = ?
-    `);
-    const claimed = [];
-    for (const candidate of candidates) {
-      const claimToken = crypto.randomBytes(16).toString('hex');
-      const result = claim.run(claimToken, claimExpiresAt, Number(candidate.id), nowIso, nowIso);
-      if (Number(result.changes || 0) !== 1) continue;
-      const row = selectClaimed.get(Number(candidate.id), claimToken);
-      if (row) claimed.push({ ...row, claimToken });
-    }
-    return claimed;
-  });
+  const candidates = db.prepare(`
+    SELECT id
+    FROM treasury_events_outbox
+    WHERE status IN ('pending', 'failed')
+      AND (next_retry_at IS NULL OR next_retry_at <= ?)
+      AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
+    ORDER BY id ASC
+    LIMIT ?
+  `).all(nowIso, nowIso, Math.min(100, Math.max(1, Number(limit || 25))));
+  const claim = db.prepare(`
+    UPDATE treasury_events_outbox
+    SET claim_token = ?, claim_expires_at = ?
+    WHERE id = ?
+      AND status IN ('pending', 'failed')
+      AND (next_retry_at IS NULL OR next_retry_at <= ?)
+      AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
+  `);
+  const selectClaimed = db.prepare(`
+    SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType,
+           aggregate_id AS aggregateId, entity_id AS entityId, ledger_id AS ledgerId,
+           effective_date AS effectiveDate, external_ref AS externalRef,
+           description, payload_json AS payloadJson, attempts
+    FROM treasury_events_outbox
+    WHERE id = ? AND claim_token = ?
+  `);
 
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
 
-  for (const evt of rows) {
+  for (const candidate of candidates) {
+    const claimNow = utcNowIso();
+    const claimToken = crypto.randomBytes(16).toString('hex');
+    const claimExpiresAt = new Date(Date.parse(claimNow) + leaseMs).toISOString();
+    const evt = withTransaction(db, () => {
+      const result = claim.run(claimToken, claimExpiresAt, Number(candidate.id), claimNow, claimNow);
+      if (Number(result.changes || 0) !== 1) return null;
+      const row = selectClaimed.get(Number(candidate.id), claimToken);
+      return row ? { ...row, claimToken } : null;
+    });
+    if (!evt) continue;
+
     const requestId = `req_trs_${crypto.randomBytes(6).toString('hex')}`;
     let payload = {};
     try {
