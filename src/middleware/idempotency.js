@@ -105,7 +105,7 @@ export function createIdempotencyMiddleware({
   resolveActor,
   ttlMs = DEFAULT_TTL_MS,
 } = {}) {
-  return function enforceIdempotency(req, res, next) {
+  return async function enforceIdempotency(req, res, next) {
     if (req.method.toUpperCase() !== 'POST') {
       next();
       return;
