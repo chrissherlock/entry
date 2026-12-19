@@ -270,6 +270,77 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   });
   expect(taxSetup.response.ok(), JSON.stringify(taxSetup.body)).toBe(true);
 
+  // A fresh ERP has no Receivables posting rule. Configure the Books-owned
+  // control-account mapping and the invoice rule through the same APIs used
+  // by an administrator/operator, rather than relying on starter-chart
+  // defaults that are not guaranteed to be AR-configured.
+  const accountsResult = await api('get', '/api/v1/accounts', entryEnvironment.booksSetup.sessionCookie);
+  expect(accountsResult.response.ok(), JSON.stringify(accountsResult.body)).toBe(true);
+  const accounts = accountsResult.body.accounts || [];
+  const arControlCandidate = accounts.find((account) => String(account.code) === '1200');
+  const revenueAccount = accounts.find((account) => String(account.code) === '4000');
+  expect(arControlCandidate, 'Books starter chart must include Accounts Receivable (1200)').toBeTruthy();
+  expect(revenueAccount, 'Books starter chart must include Operating Revenue (4000)').toBeTruthy();
+
+  let taxAccount = accounts.find((account) => String(account.code) === '2100' && account.type === 'liability');
+  if (!taxAccount) {
+    const usedCodes = new Set(accounts.map((account) => String(account.code)));
+    let taxAccountCode = 2190;
+    while (usedCodes.has(String(taxAccountCode))) taxAccountCode += 1;
+    const createdTaxAccount = await api('post', '/api/v1/accounts', entryEnvironment.booksSetup.sessionCookie, {
+      code: String(taxAccountCode),
+      name: 'GST Collected - Playwright Receivables',
+      type: 'liability',
+    });
+    expect(createdTaxAccount.response.status(), JSON.stringify(createdTaxAccount.body)).toBe(201);
+    taxAccount = createdTaxAccount.body.account;
+  }
+
+  const configuredArControl = await api('patch', '/api/v1/accounts/' + arControlCandidate.id,
+    entryEnvironment.systemAdmin.sessionCookie, {
+      ledgerId: arControlCandidate.ledgerId,
+      isControlAccount: true,
+      ownerModuleKey: 'entry.books.ar',
+    });
+  expect(configuredArControl.response.ok(), JSON.stringify(configuredArControl.body)).toBe(true);
+  expect(configuredArControl.body.account).toMatchObject({
+    isActive: true,
+    isControlAccount: true,
+    type: 'asset',
+    ownerModuleKey: 'entry.books.ar',
+  });
+
+  const arRule = await api('post', '/api/v1/posting-rules', entryEnvironment.booksSetup.sessionCookie, {
+    ledgerId: arControlCandidate.ledgerId,
+    moduleKey: 'entry.books.ar',
+    eventType: 'AR_INVOICE_POSTED',
+    roleScope: '*',
+    taxTreatment: 'TAX_EXCLUSIVE',
+    taxRateBps: 1000,
+    debitAccountId: arControlCandidate.id,
+    creditAccountId: revenueAccount.id,
+    taxAccountId: taxAccount.id,
+    descriptionTemplate: 'Receivables invoice {{externalRef}}',
+  });
+  expect(arRule.response.status(), JSON.stringify(arRule.body)).toBe(201);
+  expect(arRule.body.rule).toMatchObject({
+    moduleKey: 'entry.books.ar',
+    eventType: 'AR_INVOICE_POSTED',
+    ledgerId: arControlCandidate.ledgerId,
+  });
+
+  // Verify that the operational Books identity can resolve the persisted rule.
+  const arRuleReadback = await api('get',
+    '/api/v1/posting-rules?moduleKey=entry.books.ar&eventType=AR_INVOICE_POSTED',
+    entryEnvironment.booksSetup.sessionCookie);
+  expect(arRuleReadback.response.ok(), JSON.stringify(arRuleReadback.body)).toBe(true);
+  expect(arRuleReadback.body.rules.some((rule) =>
+    Number(rule.id) === Number(arRule.body.rule.id) &&
+    Number(rule.debitAccountId) === Number(arControlCandidate.id) &&
+    Number(rule.creditAccountId) === Number(revenueAccount.id) &&
+    Number(rule.taxAccountId) === Number(taxAccount.id)
+  )).toBe(true);
+
   // Use Books' effective tax configuration instead of assuming a tax-code ID.
   const preparerSession = await loginPrincipal(baseURL, principals.preparer);
   const taxResult = await api('get', '/api/v1/tax/config?effectiveDate=' + today, preparerSession.cookie);
@@ -306,6 +377,9 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {});
   expect(dispatchResult.response.ok(), JSON.stringify(dispatchResult.body)).toBe(true);
+  expect(dispatchResult.body.results, JSON.stringify(dispatchResult.body)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ eventType: 'AR_INVOICE_POSTED', status: 'posted' }),
+  ]));
   await expect.poll(async () => {
     const result = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, preparerSession.cookie);
     return result.body.invoices?.[0]?.postingStatus;
