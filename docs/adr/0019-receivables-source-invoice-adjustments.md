@@ -56,7 +56,7 @@ Debit memos are created only against posted, open or partially paid source invoi
 
 Late fees are assessed only by a deterministic server-side policy against an eligible posted source invoice. The immutable fee record stores the policy version and calculation inputs/results, including basis, rate or fixed amount, cap, effective date and tax treatment. A stable assessment identity prevents duplicate fees for the same invoice and policy period/event. A caller cannot supply an arbitrary amount or override the calculation.
 
-The implementation must explicitly define one-off versus recurring assessment, overdue eligibility, due-date treatment, tax treatment and approval rules. A fee follows the same Books acknowledgement and source-invoice balance projection contract as a debit memo.
+The current policy contract supports `ONCE` and `MONTHLY` recurrence; `FIXED` and `RATE` calculations; an overdue-day threshold; an optional maximum fee; and a tax code resolved through Books' effective-dated tax history. A fee assessment stores the immutable policy ID/version, source balance basis, overdue-day count and assessment period. The stable policy code plus invoice and period form the uniqueness boundary, so publishing a new policy version cannot create a second fee for the same invoice and period. A changed source balance or inactive/replaced policy detected before commit causes assessment to fail and be recalculated. Assessment is always maker/checker approved and follows the same Books acknowledgement and source-invoice balance projection contract as a debit memo.
 
 ### 6. Schema and API enforcement
 
@@ -67,5 +67,5 @@ Database constraints and service validation both enforce source-invoice linkage 
 - A source invoice has one authoritative operational balance regardless of how many debit memos, late fees, credits, payments or write-offs affect it.
 - Adjustment documents remain independently identifiable and auditable without becoming independently collectible balances.
 - Aging, exposure and Books control reconciliation share a common source-invoice identity and can be tested for cent-level agreement.
-- Debit memo and late-fee workflows require coordinated changes across Receivables schema/service/API, Books event validation and posting rules, permissions, UI, tests and documentation.
+- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented on the tracked branch. The workbench UI for creating debit memos and administering/assessing late fees remains follow-up work; the manual must continue to identify this as API-only until those screens exist.
 - Late-fee policy configuration is an explicit domain dependency; no ad hoc fee calculation is permitted.
