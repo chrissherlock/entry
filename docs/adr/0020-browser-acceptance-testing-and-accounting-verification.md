@@ -33,7 +33,7 @@ A test is evidence only for assertions it actually executes. A browser smoke tes
 
 ### 2. The browser runtime is disposable and isolated
 
-The harness must start its own application process on loopback and use a unique disposable data directory for each runner. It must not silently reuse an existing server or connect to a developer, staging or production database.
+The harness must start its own application process on loopback and use a unique disposable data directory for each runner. The run identifier and absolute data-directory path must be established by the Playwright runner and passed unchanged to the server, worker fixtures and teardown; worker processes must never derive a replacement path from their own process ID. It must not silently reuse an existing server or connect to a developer, staging or production database.
 
 Startup and shutdown are bounded and observable. Readiness is established through the application's readiness endpoint, not an arbitrary sleep. The harness retains server logs and browser diagnostics on failure. Cleanup is restricted to the exact runner-owned directory and must fail closed if its path cannot be validated.
 
@@ -41,11 +41,68 @@ The initial implementation uses one worker and no retries. Parallel execution ma
 
 ### 3. Authentication and authorization remain server-authoritative
 
-Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning, if required, must be explicitly test-only, restricted to isolated test runtime and impossible to enable in production.
+Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning must use the normal first-run setup, Catalog administration, system user and authentication APIs against the runner-owned disposable data directory. It must not add a test-only authentication route, write identity tables directly, mint synthetic sessions or disable authorization. Per-run passwords are cryptographically random and held in process memory. Entry generates the first-run setup token during catalog initialization, stores only its hash in the catalog, and writes the one-time raw token to `.first-run-setup-token` in the isolated data directory with owner-only permissions. The fixture reads that file, verifies its permissions, submits the token through normal first-run setup, and never logs or copies it into artifacts. The fixture receives the runner-owned absolute data-directory path through Playwright project configuration rather than reconstructing it inside the worker.
 
 Tests must not introduce a production authentication bypass, trust caller-supplied actor identity, disable permission checks, or use UI visibility as proof of authorization. Separation-of-duties tests must attempt the forbidden operation at the HTTP boundary as well as inspect the UI.
 
 Secrets and real customer or financial data must not be committed or leaked into logs, traces, screenshots, video or CI artifacts.
+
+### 3.1 Deterministic fixture provisioning
+
+The initial fixture uses the production first-run setup contract and authenticated
+administration APIs rather than test-only identity shortcuts:
+
+1. Start Entry with the runner-owned disposable data directory. Entry generates
+   its first-run setup token, stores only the token hash in the catalog, and
+   writes the raw one-time token to `.first-run-setup-token` with owner-only
+   permissions.
+2. Confirm that the fresh catalog requires first-run setup, read the token from
+   that exact runner-owned file, verify its permissions, and submit it to
+   `POST /api/v1/auth/setup`.
+3. Use the resulting Catalog Administrator session to create a disposable ERP
+   with Receivables enabled and a system administrator.
+4. Sign in to the ERP using Admin Duty and create distinct preparer, approver
+   and read-only users through `POST /api/v1/users`, assigning their module
+   grants through the normal ERP grant model.
+5. Authenticate each principal through the ordinary operator login endpoint
+   and verify its identity and denied administrative access.
+
+Passwords and the setup token are generated from cryptographically secure
+random bytes for each runner. They remain in process memory and are never
+written to logs or diagnostic artifacts. The setup token is delivered to the
+server only through its supported runtime configuration and consumed by the
+normal setup endpoint. The fixture is worker-scoped while the runner uses one
+worker and one isolated catalog. The same runner-owned data-directory path is
+passed explicitly to the worker fixture. Parallel workers require separate data
+directories and independent fixture instances.
+
+This deliberately tests the real authentication and permission path without
+creating a production bypass. The fixture currently establishes identity and
+tenant state only; it does not yet create Receivables documents or prove Books
+posting.
+
+### 3.2 Catalog inventory authorization acceptance
+
+The browser suite also verifies the separate Catalog Admin security boundary
+introduced for the catalog-wide database inventory. The fixture provisions a
+Catalog Administrator session and a catalog-owned bearer credential with the
+single `catalog.systems.read` scope. The browser test exercises the actual
+Catalog Admin inventory screen and makes direct HTTP requests to prove that:
+
+- a Catalog Administrator session can read the inventory;
+- the scoped bearer can read only the inventory endpoint;
+- anonymous requests, ordinary ERP administrator sessions and valid tenant-scoped integration bearers are denied;
+- the scoped bearer cannot list or manage credentials or mutate ERP systems;
+- token creation reveals the secret once, list responses omit it, and revocation
+  immediately prevents further inventory access;
+- the inventory response omits filesystem paths, filenames and credential data.
+- browser trace, screenshot and video capture are disabled for this test because
+  its one-time bearer secret and authenticated cookies must not enter CI artifacts.
+
+This is distinct from tenant RBAC. Catalog-wide authority is not inferred from
+ERP System Administrator, Admin Duty or module permissions. The test uses
+server-issued sessions and the catalog credential store; it does not add a
+test-only authentication route or seed identity rows directly.
 
 ### 4. Financial acceptance requires the real Books boundary
 
