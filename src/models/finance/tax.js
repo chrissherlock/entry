@@ -443,6 +443,9 @@ export function createTaxEngine(db, ledger) {
       appliesTo: row.appliesTo || 'both',
       isRecoverable: Boolean(row.isRecoverable),
       reportCategory: row.reportCategory || 'standard',
+      versionId: row.versionId === null || row.versionId === undefined ? null : Number(row.versionId),
+      effectiveFrom: row.effectiveFrom || null,
+      provenance: row.provenance || null,
       isDefaultSales: Boolean(row.isDefaultSales),
       isDefaultPurchases: Boolean(row.isDefaultPurchases),
       isActive: Boolean(row.isActive),
@@ -468,13 +471,23 @@ export function createTaxEngine(db, ledger) {
     const active = ledger.resolveLedger(ledgerId);
     const rows = db
       .prepare(
-        `SELECT id, ledger_id AS ledgerId, code, name, rate_bps AS rateBps, applies_to AS appliesTo,
-                is_recoverable AS isRecoverable, report_category AS reportCategory,
-                is_default_sales AS isDefaultSales, is_default_purchases AS isDefaultPurchases,
-                is_active AS isActive
-         FROM tax_codes
-         WHERE ledger_id = ?
-         ORDER BY is_active DESC, rate_bps DESC, code ASC`
+        `SELECT tc.id, tc.ledger_id AS ledgerId, tc.code, tc.name,
+                COALESCE(v.rate_bps, tc.rate_bps) AS rateBps,
+                COALESCE(v.applies_to, tc.applies_to) AS appliesTo,
+                COALESCE(v.is_recoverable, tc.is_recoverable) AS isRecoverable,
+                COALESCE(v.report_category, tc.report_category) AS reportCategory,
+                v.id AS versionId, v.effective_from AS effectiveFrom, v.provenance,
+                tc.is_default_sales AS isDefaultSales, tc.is_default_purchases AS isDefaultPurchases,
+                COALESCE(v.is_active, tc.is_active) AS isActive
+         FROM tax_codes tc
+         LEFT JOIN tax_code_versions v ON v.id = (
+           SELECT version.id FROM tax_code_versions version
+           WHERE version.tax_code_id = tc.id AND version.ledger_id = tc.ledger_id
+             AND version.effective_from <= date('now')
+           ORDER BY version.effective_from DESC, version.id DESC LIMIT 1
+         )
+         WHERE tc.ledger_id = ?
+         ORDER BY isActive DESC, rateBps DESC, tc.code ASC`
       )
       .all(active.id)
       .map(mapTaxCodeRow);
