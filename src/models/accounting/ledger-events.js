@@ -926,9 +926,6 @@ export function createLedgerEventsService(db, ledger) {
         if (!account || !account.isActive || !predicate(account)) roleFailure(side, account, expectedRole);
         return account;
       };
-      const isArControl = (account) =>
-        account.type === 'asset' && !account.isContra && account.isControlAccount &&
-        account.ownerModuleKey === 'entry.books.ar';
       const isUnappliedCash = (account) =>
         account.type === 'liability' && !account.isContra && account.isControlAccount &&
         account.ownerModuleKey === 'entry.books.ar' &&
