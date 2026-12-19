@@ -1,0 +1,94 @@
+# Treasury bank statement CSV import
+
+**Status:** Alpha interchange format, first supported bank-evidence path  
+**Related:** [ADR-0016](../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [Issue #197](https://github.com/chrissherlock/entry/issues/197), [Issue #132](https://github.com/chrissherlock/entry/issues/132)
+
+## Purpose and evidence boundary
+
+This import records bank-sourced statement lines in Treasury with immutable file and row provenance. A caller-created Treasury transaction or a caller-supplied `clearingStatus: "CLEARED"` is not bank evidence. An imported statement line is the evidence record; the line is linked to a Treasury transaction only after the account, bank reference, amount, type and dates agree.
+
+The importer supports one Treasury account per CSV file. It does not connect to a bank, retrieve credentials, or prove that the CSV itself was downloaded directly from a bank. The operator is responsible for obtaining the statement from the institution and selecting the correct Treasury account.
+
+## CSV format
+
+UTF-8 CSV, optional UTF-8 BOM, maximum 5 MiB. Quoted commas, escaped quotes (`""`) and embedded newlines are supported. Header names are case-insensitive; no unknown or duplicate columns are allowed.
+
+Required columns:
+
+| Column | Meaning |
+| --- | --- |
+| `external_ref` | Stable bank transaction reference, unique per Treasury account |
+| `posted_date` | Bank posting date, `YYYY-MM-DD` |
+| `value_date` | Bank value date, `YYYY-MM-DD` |
+| `amount_cents` | Non-zero signed integer cents; never decimal dollars |
+| `currency` | ISO-style three-letter currency; must equal the Treasury account currency |
+| `txn_type` | `RECEIPT`, `PAYMENT`, `TRANSFER_IN`, `TRANSFER_OUT`, `SWEEP`, `FEE`, `INTEREST_CREDIT`, `INTEREST_DEBIT`, or `FX_SETTLEMENT` |
+
+Optional columns: `counterparty_name`, `description`.
+
+Sign rules: receipts, transfer-ins and interest credits are positive; payments, transfer-outs, fees and interest debits are negative. Sweep and FX settlement rows may be either sign. Zero amounts are rejected.
+
+Example:
+
+```csv
+external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description
+BANK-2026-001,2026-12-01,2026-12-01,12500,AUD,RECEIPT,"Example Customer","Invoice payment"
+BANK-2026-002,2026-12-02,2026-12-02,-1500,AUD,FEE,"Example Bank","Monthly account fee"
+```
+
+## API
+
+All routes require the authenticated Treasury session and tenant context.
+
+### Import a statement
+
+`POST /api/v1/statements/import-csv`
+
+JSON body:
+
+```json
+{
+  "accountId": 12,
+  "fileName": "december-2026.csv",
+  "csvText": "external_ref,posted_date,value_date,amount_cents,currency,txn_type\n..."
+}
+```
+
+The actor is taken from the authenticated session, not the request body. The import stores the file SHA-256, filename, actor, import time, row count and each row's digest/line number.
+
+For each row, Treasury:
+- links to one existing operational transaction with the same account/reference only when type, signed amount and both dates agree; or
+- creates the Treasury transaction from the imported bank line when no operational transaction exists.
+
+Ambiguous references, conflicting operational transactions, duplicate references within a file, overlapping previously imported references, unsupported types, invalid dates, currency mismatch and malformed CSV reject the entire batch. Re-importing the same file for the same account returns `DUPLICATE_STATEMENT_IMPORT`; importing an overlapping line returns `DUPLICATE_STATEMENT_LINE`. No partial batch is committed.
+
+### Inspect imports and lines
+
+- `GET /api/v1/statements/imports?accountId=12`
+- `GET /api/v1/statements/imports/{importId}/lines?accountId=12`
+
+Each imported line is linked to exactly one Treasury transaction. The transaction is bank-evidenced and marked cleared only through this import/match path.
+
+### Settle an AR receipt
+
+`POST /api/v1/statements/lines/{statementLineId}/settle-ar-receipt`
+
+JSON body:
+
+```json
+{
+  "sourceArReceiptEventId": 45
+}
+```
+
+The command requires a positive `RECEIPT` line, a matched imported statement record, a mapped Treasury bank GL control account and an existing posted AR receipt event in the same entity and ledger. It creates the dedicated `TREASURY_AR_RECEIPT_SETTLED` outbox event. Books independently validates the source AR receipt journal, both control-account owners, amount and functional currency before posting the settlement journal.
+
+Treasury marks the statement line `SETTLED` and the transaction `POSTED` only after Books acknowledges the journal. Transient delivery failures remain retryable through the outbox. A non-retryable Books rejection is visible in the outbox and does not change the statement line to settled.
+
+## Initial limitations
+
+- One statement file covers one Treasury account.
+- One statement line maps to one Treasury transaction.
+- The first AR settlement path is one statement line to one posted AR receipt for the exact full amount in the ledger functional currency.
+- Multi-receipt deposits, partial settlements, merchant fees netted from receipts, returns, FX, bank API feeds and automated credential management are not implemented by this CSV path.
+- This is not the Books GL bank reconciliation workflow. Treasury owns bank statement evidence; Books owns GL reconciliation and final reconciliation snapshots.
