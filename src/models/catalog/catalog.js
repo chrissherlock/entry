@@ -1016,18 +1016,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         !Number.isFinite(Date.parse(row.expiresAt)) || Date.parse(row.expiresAt) <= Date.now()) {
       return null;
     }
-    catalogDb.prepare('UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), id);
+    // The route-level authorization boundary records successful use and
+    // updates last-used metadata together, after the request is authorized.
     return { id: Number(row.id), name: row.name, scope: row.scope };
   }
 
   function recordCatalogInventoryAccess({ allowed, credentialId = null, actor = '' } = {}) {
-    recordCatalogEvent(
-      String(actor || 'catalog-api').slice(0, 100),
-      allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
-      credentialId === null ? '' : String(credentialId),
-      'Catalog database inventory',
-      { scope: 'catalog.systems.read', allowed: Boolean(allowed) }
-    );
+    return withCatalogTransaction(() => {
+      if (allowed && credentialId !== null) {
+        catalogDb.prepare(
+          'UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?'
+        ).run(utcNowIso(), Number(credentialId));
+      }
+      return recordCatalogEvent(
+        String(actor || 'catalog-api').slice(0, 100),
+        allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
+        credentialId === null ? '' : String(credentialId),
+        'Catalog database inventory',
+        { scope: 'catalog.systems.read', allowed: Boolean(allowed) }
+      );
+    });
   }
 
   function listCatalogDatabaseInventory({ search = '', environment = '', archived = 'all' } = {}) {
@@ -1295,6 +1303,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function loginCatalogAdmin({ username, password } = {}) {
     const clean = typeof username === 'string' ? username.trim() : '';
     if (!clean || typeof password !== 'string' || !password) {
+      recordCatalogAuditEvent({
+        actor: clean ? `catalog-admin-username:${clean.slice(0, 80)}` : 'anonymous',
+        authMethod: 'password',
+        action: 'catalog.authentication_denied',
+        targetType: 'catalog-admin-session',
+        outcome: 'denied',
+        reasonCode: 'CATALOG_CREDENTIALS_REQUIRED',
+      });
       throw new LedgerError('Enter both username and password.', 400);
     }
     const row = catalogDb
@@ -1305,13 +1321,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       )
       .get(clean);
     if (!row || !verifyPassword(password, row.passwordHash)) {
+      recordCatalogAuditEvent({
+        actor: clean ? `catalog-admin-username:${clean.slice(0, 80)}` : 'anonymous',
+        authMethod: 'password',
+        action: 'catalog.authentication_denied',
+        targetType: 'catalog-admin-session',
+        outcome: 'denied',
+        reasonCode: 'INVALID_CATALOG_CREDENTIALS',
+      });
       throw new LedgerError('Invalid Catalog Administrator username or password.', 401);
     }
     if (row.isDisabled) {
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${row.username}`,
+        actorId: String(row.id),
+        authMethod: 'password',
+        action: 'catalog.authentication_denied',
+        targetType: 'catalog-admin-session',
+        outcome: 'denied',
+        reasonCode: 'CATALOG_ADMIN_DISABLED',
+      });
       throw new LedgerError('This Catalog Administrator account is disabled.', 403);
     }
-    const session = createCatalogSession(row.id);
-    return { user: mapCatalogUser(row), ...session };
+    return withCatalogTransaction(() => {
+      const session = createCatalogSession(row.id);
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${row.username}`,
+        actorId: String(row.id),
+        authMethod: 'password',
+        action: 'catalog.authentication_succeeded',
+        targetType: 'catalog-admin-session',
+        outcome: 'success',
+      });
+      return { user: mapCatalogUser(row), ...session };
+    });
   }
 
   function getCatalogSessionUser(rawToken) {
@@ -1328,7 +1371,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .get(tokenHash);
     if (!row) return null;
     if (row.isDisabled || Date.parse(row.expiresAt) <= Date.now()) {
-      catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+      withCatalogTransaction(() => {
+        catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+        recordCatalogAuditEvent({
+          actor: `catalog-admin:${row.username}`,
+          actorId: String(row.id),
+          authMethod: 'catalog-session',
+          action: 'catalog.session_expired_or_revoked',
+          targetType: 'catalog-admin-session',
+          outcome: 'failure',
+          reasonCode: row.isDisabled ? 'CATALOG_ADMIN_DISABLED' : 'SESSION_EXPIRED',
+        });
+      });
       return null;
     }
     return mapCatalogUser(row);
@@ -1336,7 +1390,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function logoutCatalogAdmin(rawToken) {
     if (typeof rawToken !== 'string' || !rawToken) return;
-    catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(hashToken(rawToken));
+    const tokenHash = hashToken(rawToken);
+    return withCatalogTransaction(() => {
+      const session = catalogDb.prepare(
+        `SELECT u.id, u.username FROM catalog_sessions s
+         JOIN catalog_users u ON u.id = s.user_id WHERE s.token_hash = ?`
+      ).get(tokenHash);
+      if (!session) return;
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${session.username}`,
+        actorId: String(session.id),
+        authMethod: 'catalog-session',
+        action: 'catalog.logout',
+        targetType: 'catalog-admin-session',
+        outcome: 'success',
+      });
+    });
   }
 
   function listCatalogAdmins() {
@@ -1528,6 +1598,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .get(Number(userId));
     if (!row) throw new LedgerError('Catalog Administrator not found.', 404);
     if (!verifyPassword(currentPassword, row.passwordHash)) {
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${row.username}`,
+        actorId: String(row.id),
+        authMethod: 'catalog-session',
+        action: 'catalog.password_change_denied',
+        targetType: 'catalog-admin',
+        targetId: String(row.id),
+        outcome: 'denied',
+        reasonCode: 'CURRENT_PASSWORD_INVALID',
+      });
       throw new LedgerError('Current password is incorrect.', 401);
     }
     catalogDb
@@ -4257,7 +4337,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ensureDefaultSystemExists();
   }
 
-  return {
+  const catalogApi = {
     isCatalog: true,
     dataDir: resolvedDataDir,
     systemsDir,
@@ -4331,4 +4411,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     onSystemDeleted,
     closeAll,
   };
+
+  // These operations mutate only Catalog-owned SQLite state. Wrap the complete
+  // mutation, including its structured audit append, in one write transaction.
+  // Cross-database/filesystem workflows are excluded until they have a durable
+  // multi-resource intent/recovery protocol.
+  const atomicCatalogMutations = [
+    'updateCatalogSettings',
+    'createCatalogAdmin',
+    'setCatalogAdminDisabled',
+    'updateCatalogAdmin',
+    'changeCatalogAdminPassword',
+    'setDefaultSystem',
+    'setSystemModules',
+    'setSystemArchived',
+    'setSystemTutorial',
+    'setSystemEnvironment',
+    'setSystemPipeline',
+    'createPipeline',
+    'deletePipeline',
+    'createChangePackage',
+    'importChangePackage',
+    'verifyChangePackageInTest',
+  ];
+  for (const methodName of atomicCatalogMutations) {
+    const operation = catalogApi[methodName];
+    if (typeof operation !== 'function') throw new Error(`Missing Catalog mutation: ${methodName}`);
+    catalogApi[methodName] = (...args) => withCatalogTransaction(() => operation(...args));
+  }
+
+  return catalogApi;
 }

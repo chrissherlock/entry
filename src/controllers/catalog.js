@@ -45,7 +45,7 @@ export function createCatalogRouter(deps) {
       res.once('finish', () => {
         try {
           const routePath = String(req.route?.path || req.path || '').slice(0, 240);
-          const action = routePath.includes('database-inventory') ? 'catalog.inventory_read' :
+          const action = routePath.includes('database-inventory') ? 'catalog.inventory_request_completed' :
             routePath.includes('audit-events') ? 'catalog.audit_events_access' :
               routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
                 req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
@@ -97,17 +97,20 @@ export function createCatalogRouter(deps) {
   });
 
   router.get('/catalog/database-inventory', requireCatalogInventoryAuth, (req, res) => {
+    // This is the successful read boundary: commit the audit event before
+    // constructing or returning the inventory projection. Bearer last-used
+    // metadata is committed in the same Catalog transaction as the event.
+    catalog.recordCatalogInventoryAccess({
+      allowed: true,
+      credentialId: req.catalogReadToken?.id ?? null,
+      actor: req.catalogReadToken?.id
+        ? `catalog-token:${req.catalogReadToken.id}`
+        : req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` : 'unknown',
+    });
     const inventory = catalog.listCatalogDatabaseInventory({
       search: req.query.search,
       environment: req.query.environment,
       archived: req.query.archived,
-    });
-    catalog.recordCatalogInventoryAccess({
-      allowed: true,
-      credentialId: req.catalogReadToken?.id ?? null,
-      actor: req.catalogUser
-        ? `catalog-admin:${req.catalogUser.username}`
-        : `token:${req.catalogReadToken.id}`,
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json(inventory);

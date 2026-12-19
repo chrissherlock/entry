@@ -30,6 +30,28 @@ test('catalog read credentials are scoped, hashed, expiring and revocable', asyn
   assert.equal(catalog.authenticateCatalogReadToken(issued.token)?.scope, 'catalog.systems.read');
   assert.equal(catalog.authenticateCatalogReadToken(`${issued.token}x`), null);
 
+  const lastUsedBeforeAuditFailure = catalog.catalogDb.prepare(
+    'SELECT last_used_at FROM catalog_read_tokens WHERE id = ?'
+  ).get(issued.credential.id).last_used_at;
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_catalog_inventory_read_audit
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.inventory_read'
+    BEGIN SELECT RAISE(ABORT, 'simulated inventory audit failure'); END;
+  `);
+  assert.throws(
+    () => catalog.recordCatalogInventoryAccess({
+      allowed: true,
+      credentialId: issued.credential.id,
+      actor: `catalog-token:${issued.credential.id}`,
+    }),
+    /simulated inventory audit failure/
+  );
+  assert.equal(catalog.catalogDb.prepare(
+    'SELECT last_used_at FROM catalog_read_tokens WHERE id = ?'
+  ).get(issued.credential.id).last_used_at, lastUsedBeforeAuditFailure);
+  catalog.catalogDb.exec('DROP TRIGGER reject_catalog_inventory_read_audit');
+
   const stored = catalog.catalogDb.prepare(
     'SELECT token_hash, scope FROM catalog_read_tokens WHERE id = ?'
   ).get(issued.credential.id);
@@ -277,9 +299,15 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'erp-user:tenant-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'anonymous'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'unverified-bearer'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === `tenant-token:${system.slug}`));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.authorization_denied' && entry.actor === 'erp-user:tenant-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === 'catalog-admin:catalog-admin'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === `catalog-token:${issued.credential.id}`));
+  const inventoryTokenAfterRead = catalog.listCatalogReadTokens().find((token) => token.id === issued.credential.id);
+  assert.ok(inventoryTokenAfterRead?.lastUsedAt, 'successful bearer inventory read must update last_used_at');
+  assert.ok(
+    audit.some((entry) => entry.action === 'catalog.inventory_read' &&
+      entry.actor === `catalog-token:${issued.credential.id}`),
+    `expected bearer inventory audit event; lastUsedAt=${inventoryTokenAfterRead?.lastUsedAt || 'null'}; events=${JSON.stringify(audit.map(({ action, actor }) => ({ action, actor })))}`
+  );
   assert.equal(JSON.stringify(audit).includes(issued.token), false);
 });
 
@@ -372,8 +400,11 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
   const firstRead = await request('/api/v1/catalog/audit-events?limit=100', { headers: { Cookie: cookie } });
   assert.equal(firstRead.status, 200);
   const firstPayload = await firstRead.json();
-  assert.ok(firstPayload.events.some((event) => event.action === 'catalog.inventory_read' &&
-    event.actor === `catalog-token:${issued.credential.id}`));
+  assert.ok(
+    firstPayload.events.some((event) => event.action === 'catalog.inventory_read' &&
+      event.actor === `catalog-token:${issued.credential.id}`),
+    `expected bearer inventory event in audit API; events=${JSON.stringify(firstPayload.events.map(({ action, actor }) => ({ action, actor })))}`
+  );
   assert.ok(firstPayload.events.some((event) => event.action === 'catalog.authorization_denied' &&
     event.reasonCode === 'CATALOG_ADMIN_REQUIRED'));
 
@@ -473,4 +504,82 @@ test('alpha Catalog audit rows migrate into the structured stream and the legacy
   assert.equal(migrated[1].outcome, 'denied');
   assert.equal(migrated[1].details.migratedFromLegacyAuditId, 2);
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
+});
+
+
+test('Catalog admin mutations roll back when their structured audit append fails', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-atomic-audit-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_catalog_admin_create_audit
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.admin_create'
+    BEGIN SELECT RAISE(ABORT, 'simulated audit storage failure'); END;
+  `);
+  assert.throws(() => catalog.createCatalogAdmin({
+    username: 'must-rollback', displayName: 'Must Roll Back',
+    password: 'A-strong-test-password-123',
+  }, 'bootstrap'), /simulated audit storage failure/);
+  assert.equal(catalog.catalogDb.prepare(
+    'SELECT COUNT(*) AS count FROM catalog_users WHERE username = ?'
+  ).get('must-rollback').count, 0);
+  assert.equal(catalog.listCatalogAuditEvents({ limit: 20 }).events.length, 0);
+});
+
+test('Catalog Admin login failures, successful sessions and logout emit structured events', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-auth-audit-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog.createCatalogAdmin({
+    username: 'audit-admin', displayName: 'Audit Admin',
+    password: 'A-strong-test-password-123',
+  }, 'bootstrap');
+
+  assert.throws(() => catalog.loginCatalogAdmin({
+    username: 'audit-admin', password: 'incorrect-password',
+  }), /Invalid Catalog Administrator/);
+  const login = catalog.loginCatalogAdmin({
+    username: 'audit-admin', password: 'A-strong-test-password-123',
+  });
+  assert.ok(catalog.getCatalogSessionUser(login.token));
+  catalog.logoutCatalogAdmin(login.token);
+  assert.equal(catalog.getCatalogSessionUser(login.token), null);
+
+  const events = catalog.listCatalogAuditEvents({ limit: 100 }).events;
+  assert.ok(events.some((event) => event.action === 'catalog.authentication_denied' &&
+    event.reasonCode === 'INVALID_CATALOG_CREDENTIALS'));
+  assert.ok(events.some((event) => event.action === 'catalog.authentication_succeeded' &&
+    event.actor === 'catalog-admin:audit-admin'));
+  assert.ok(events.some((event) => event.action === 'catalog.logout' &&
+    event.actor === 'catalog-admin:audit-admin'));
+  assert.equal(catalog.verifyCatalogAuditChain().valid, true);
+});
+
+
+test('Catalog settings changes roll back when their structured audit append fails', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-settings-audit-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const before = catalog.getCatalogSettings();
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_catalog_settings_audit
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.settings_update'
+    BEGIN SELECT RAISE(ABORT, 'simulated audit storage failure'); END;
+  `);
+  assert.throws(() => catalog.updateCatalogSettings({ country: 'NZ' }, 'operator'),
+    /simulated audit storage failure/);
+  assert.equal(catalog.getCatalogSettings().country, before.country);
 });

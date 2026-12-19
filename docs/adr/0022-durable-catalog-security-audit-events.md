@@ -1,6 +1,6 @@
 # ADR-0022: Durable Catalog Security Audit Events
 
-- **Status:** Accepted & Implementing
+- **Status:** Accepted; coverage hardening tracked by #216
 - **Date:** 2026-12-20
 - **Extends:** [ADR-0021](0021-catalog-database-inventory-and-read-api.md)
 - **Related:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md)
@@ -31,8 +31,11 @@ Catalog administrators need to establish who accessed or changed Catalog resourc
 
 ### Coverage and access
 
-- Catalog authentication failures and authorization denials are recorded at the boundary that rejects the request, including failures before controller execution where the request is identifiable.
+- Catalog authentication failures and authorization denials are recorded at the boundary that rejects the request, including Catalog Admin password failures, disabled-account attempts, invalid Catalog inventory bearer credentials and authorization failures before controller execution.
+- Successful Catalog Admin login and logout, and observed session expiry/disablement, emit session lifecycle events. Session credentials are never recorded.
 - Catalog API requests record their outcome and request metadata. Inventory reads, Catalog mutations, read-token lifecycle actions, and audit search/export/integrity access are included.
+- Catalog-owned metadata mutations listed in the implementation's `atomicCatalogMutations` contract commit their state change and structured event in one `BEGIN IMMEDIATE` transaction. Read-token create/revoke retain their own transaction boundary.
+- Cross-resource workflows that modify Books/module databases or filesystem artifacts are not covered by a single SQLite transaction. Their event and recovery semantics must be evaluated individually; the local Catalog transaction must not be described as making those external side effects atomic.
 - Audit query, export and integrity endpoints require a Catalog Administrator session. The inventory-only catalog.systems.read bearer credential must never read or export audit records.
 - Search is bounded and cursor-paginated. Export streams all matching records as NDJSON in bounded pages.
 - Responses containing audit data use Cache-Control: no-store.
@@ -43,6 +46,10 @@ Catalog administrators need to establish who accessed or changed Catalog resourc
 - The live Catalog audit stream is retained indefinitely by default; there is no API purge operation.
 - Operators export the complete event stream to independently controlled immutable storage and apply documented retention, access, encryption, backup and restore controls there.
 - Configurable in-database retention is deferred until jurisdictional and contractual requirements are known. Any future policy must preserve verifiable chain continuity and be introduced through a new ADR.
+
+## Explicit atomicity boundary
+
+The Catalog SQLite transaction can guarantee atomicity only for state stored in the Catalog database. It cannot atomically commit filesystem changes or writes to Books, ERP Governance, or satellite databases. Workflows such as system provisioning, cloning, backup/restore, package application/promotion, and tutorial reset require a durable cross-resource intent/outbox and restart reconciliation before claiming all-or-nothing audit semantics. Until that protocol exists, their operational events are emitted by the workflow and API boundary, but a crash between external side effect and event append remains a recovery gap.
 
 ## Consequences
 
