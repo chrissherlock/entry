@@ -330,7 +330,7 @@ export function createTreasuryService(db) {
 
       const importInfo = db.prepare('INSERT INTO treasury_statement_imports (account_id, file_name, file_sha256, file_content, imported_by, row_count) VALUES (?, ?, ?, ?, ?, ?)').run(Number(accountId), cleanFileName, fileSha256, csvText, cleanImportedBy, rows.length);
       const importId = Number(importInfo.lastInsertRowid);
-      const insertLine = db.prepare('INSERT INTO treasury_statement_lines (import_id, account_id, line_number, external_ref, txn_type, amount_cents, posted_date, value_date, currency, counterparty_name, description, raw_line_sha256, transaction_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const insertLine = db.prepare('INSERT INTO treasury_statement_lines (import_id, account_id, line_number, external_ref, txn_type, amount_cents, posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256, transaction_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       const createdTransactionIds = [];
       const statementLineIds = [];
 
