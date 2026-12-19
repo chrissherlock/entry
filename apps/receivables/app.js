@@ -313,6 +313,61 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.post('/api/v1/invoices/:id/debit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const result = getContext(req).service.createDebitMemo({
+        ...(req.body || {}), ledgerId: ledgerIdFor(req), invoiceId: req.params.id,
+        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        requestId: req.requestId || '', actor: auditActorFor(req),
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/late-fee-policies', requireDomainRole(['ar_approver']), (req, res) => {
+    try {
+      res.json({ policies: getContext(req).service.listLateFeePolicies(ledgerIdFor(req)) });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/late-fee-policies', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const policy = getContext(req).service.createLateFeePolicy(
+        ledgerIdFor(req), req.body || {}, req.user?.username || req.user?.id || ''
+      );
+      res.status(201).json({ policy });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/invoices/:id/late-fees/assess', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const result = getContext(req).service.createLateFee({
+        ...(req.body || {}), ledgerId: ledgerIdFor(req), invoiceId: req.params.id,
+        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        requestId: req.requestId || '', actor: auditActorFor(req),
+      });
+      res.status(202).json({ ...result, requestId: req.requestId || null });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/adjustments/:id/approve', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const adjustment = getContext(req).service.approveAdjustment(
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
+      );
+      res.json({ adjustment });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.post('/api/v1/adjustments/:id/reject', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
+    try {
+      const adjustment = getContext(req).service.rejectAdjustment(
+        ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || '', req.body?.reason
+      );
+      res.json({ adjustment });
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.get('/api/v1/approvals/pending', requireDomainRole(['ar_approver']), (req, res) => {
     try {
       const approvals = getContext(req).service.listPendingApprovals(ledgerIdFor(req));
