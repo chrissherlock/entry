@@ -75,6 +75,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
     const billingCapabilities = await fetch(`${base}/api/v1/workbench/capabilities`);
     assert.deepEqual(await billingCapabilities.json(), {
+      canViewAdjustments: true,
       canPrepareAdjustments: true,
       canAssessLateFees: true,
       canManageLateFeePolicies: false,
