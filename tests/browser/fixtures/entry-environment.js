@@ -219,10 +219,12 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   const adminUsers = await jsonRequest(baseURL, '/api/v1/users', {
     cookie: systemAdminCookie,
   });
-  const provisionedIds = Object.values(principals).map((principal) => principal.id);
-  const listedIds = (adminUsers.payload.users || []).map((user) => user.id);
-  if (!provisionedIds.every((id) => listedIds.includes(id))) {
-    throw new Error('System administrator could not verify all provisioned Playwright principals.');
+  for (const [key, principal] of Object.entries(principals)) {
+    const listed = (adminUsers.payload.users || []).find((user) => Number(user.id) === Number(principal.id));
+    const grant = listed?.erpGrants?.modules?.receivables;
+    if (!listed || grant?.operationalRole !== principal.operationalRole || grant?.domainRole !== principal.domainRole) {
+      throw new Error(`System administrator could not verify the expected Receivables grant for the ${key} principal.`);
+    }
   }
 
   return {
