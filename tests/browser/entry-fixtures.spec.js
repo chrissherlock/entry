@@ -8,7 +8,7 @@ import {
 const test = base.extend({
   entryEnvironment: [async ({}, use, workerInfo) => {
     const baseURL = workerInfo.project.use.baseURL;
-    const dataDir = process.env.ENTRY_E2E_DATA_DIR;
+    const dataDir = workerInfo.project.use.entryDataDir;
     const environment = await provisionEntryEnvironment({ baseURL, dataDir });
     await use(environment);
   }, { scope: 'worker' }],
