@@ -142,7 +142,7 @@ export function createReceivablesApp({
 
   function requireDomainRole(allowedRoles, { legacyRoles = [] } = {}) {
     return (req, res, next) => {
-      if (hasDomainRole(req, allowedRoles, legacyRoles)) return next();
+      if (hasDomainRole(req, allowedRoles, { legacyRoles })) return next();
       if (req.user?.isServiceToken) {
         return res.status(403).json({
           error: 'The service principal lacks a permission scope for this Receivables operation.',
