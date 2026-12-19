@@ -69,6 +69,8 @@ All operational routes are under `/receivables/api/v1` and require authenticated
 
 A newly issued invoice is `PENDING_POSTING` until Books acknowledges its event. Credit memos, receipt allocations and write-offs only change the operational AR balance after their corresponding Books event is acknowledged.
 
+> **Accounting rationale:** See the [Receivables–Books Posting Rules specification](../receivables-books-posting-rules.md) for the accounting purpose of each event, why cash receipt and application are separate, the distinct AR control/clearing/allowance accounts, worked journals, outbox acknowledgement lifecycle and GL reconciliation rules.
+
 ## 4. Books event contract
 
 Trusted producer identity is `entry.books.ar`; the `entry.receivables` alias resolves to that same immutable identity. Supported event types:
