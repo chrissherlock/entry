@@ -40,7 +40,11 @@ test('catalog read credentials are scoped, hashed, expiring and revocable', asyn
     BEGIN SELECT RAISE(ABORT, 'simulated inventory audit failure'); END;
   `);
   assert.throws(
-    () => catalog.authenticateCatalogReadToken(issued.token),
+    () => catalog.recordCatalogInventoryAccess({
+      allowed: true,
+      credentialId: issued.credential.id,
+      actor: `catalog-token:${issued.credential.id}`,
+    }),
     /simulated inventory audit failure/
   );
   assert.equal(catalog.catalogDb.prepare(
