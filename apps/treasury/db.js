@@ -225,26 +225,6 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_reconciliation_items_status
       ON treasury_reconciliation_items(reconciliation_id, status);
 
-    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_imports_no_update
-      BEFORE UPDATE ON treasury_statement_imports
-      BEGIN SELECT RAISE(ABORT, 'statement import evidence is immutable'); END;
-    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_imports_no_delete
-      BEFORE DELETE ON treasury_statement_imports
-      BEGIN SELECT RAISE(ABORT, 'statement import evidence is immutable'); END;
-    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_lines_evidence_immutable
-      BEFORE UPDATE OF import_id, account_id, line_number, external_ref, txn_type, amount_cents,
-        posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256,
-        raw_record_json, created_at ON treasury_statement_lines
-      BEGIN SELECT RAISE(ABORT, 'statement line evidence is immutable'); END;
-    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_lines_no_delete
-      BEFORE DELETE ON treasury_statement_lines
-      BEGIN SELECT RAISE(ABORT, 'statement line evidence is immutable'); END;
-    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_matches_no_update
-      BEFORE UPDATE ON treasury_statement_matches
-      BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
-    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_matches_no_delete
-      BEFORE DELETE ON treasury_statement_matches
-      BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
 
     CREATE INDEX IF NOT EXISTS idx_treasury_tx_acct_val ON treasury_transactions(account_id, value_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
@@ -281,6 +261,31 @@ export function ensureTreasurySchema(db) {
     "FROM treasury_statement_lines l JOIN treasury_statement_imports i ON i.id=l.import_id WHERE l.transaction_id IS NOT NULL " +
     "AND NOT EXISTS (SELECT 1 FROM treasury_statement_matches m WHERE m.statement_line_id=l.id);"
   );
+
+  // Install evidence guards only after additive migrations have ensured every
+  // guarded column exists on both fresh and previously-created tenant databases.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_imports_no_update
+      BEFORE UPDATE ON treasury_statement_imports
+      BEGIN SELECT RAISE(ABORT, 'statement import evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_imports_no_delete
+      BEFORE DELETE ON treasury_statement_imports
+      BEGIN SELECT RAISE(ABORT, 'statement import evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_lines_evidence_immutable
+      BEFORE UPDATE OF import_id, account_id, line_number, external_ref, txn_type, amount_cents,
+        posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256,
+        raw_record_json, created_at ON treasury_statement_lines
+      BEGIN SELECT RAISE(ABORT, 'statement line evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_lines_no_delete
+      BEFORE DELETE ON treasury_statement_lines
+      BEGIN SELECT RAISE(ABORT, 'statement line evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_matches_no_update
+      BEFORE UPDATE ON treasury_statement_matches
+      BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_matches_no_delete
+      BEFORE DELETE ON treasury_statement_matches
+      BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
+  `);
 }
 
 export function openTreasuryDatabase(dbPath = ':memory:') {
