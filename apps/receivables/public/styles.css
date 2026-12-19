@@ -99,3 +99,35 @@ footer { padding: 1.5rem; border-top: 1px solid #dfe4ec; color: #64748b; text-al
   .credit-memo-body { padding: 1rem; }
   .credit-source-grid { grid-template-columns: 1fr; }
 }
+
+/* Receivables adjustment workbench */
+.workbench-tabs { display:flex; gap:.35rem; padding:.65rem 1.2rem 0; border-bottom:1px solid #e8edf3; overflow-x:auto; }
+.workbench-tab { color:#475569; background:transparent; border:0; border-bottom:3px solid transparent; border-radius:0; padding:.8rem .9rem; white-space:nowrap; }
+.workbench-tab:hover { color:#1e40af; background:#f8fafc; }
+.workbench-tab.active { color:#1e40af; border-bottom-color:#1e40af; background:#fff; }
+.tab-count { display:inline-block; min-width:1.4rem; margin-left:.25rem; padding:.08rem .35rem; border-radius:99px; background:#e2e8f0; font-size:.72rem; text-align:center; }
+.workbench-panel { min-width:0; }
+.workbench-toolbar { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1rem 1.4rem; }
+.workbench-toolbar .hint { margin:0; }
+.compact-field { display:flex; align-items:center; gap:.6rem; color:#475569; font-size:.8rem; }
+.compact-field select { min-width:170px; }
+.detail-drawer { margin:1rem; border:1px solid #cbd5e1; border-radius:10px; background:#fff; overflow:hidden; }
+.drawer-body { padding:1.2rem 1.4rem; }
+.drawer-body > label { display:flex; flex-direction:column; gap:.4rem; max-width:620px; margin-bottom:1rem; color:#475569; font-size:.82rem; font-weight:650; }
+.drawer-body .form-grid { padding:1rem 0; border:0; background:transparent; }
+.wide-field { grid-column:1 / -1; }
+.source-summary { margin:.5rem 0 1rem; color:#475569; }
+.assessment-panel { margin:1.2rem 1.4rem; padding:1rem; border:1px solid #e0e6ef; border-radius:9px; }
+.assessment-panel h3 { margin:0 0 .5rem; }
+.assessment-panel .form-grid { padding:1rem 0 0; border:0; background:transparent; }
+.link-button { padding:0; border:0; color:#1d4ed8; background:transparent; text-decoration:underline; font-weight:650; }
+.link-button:hover { background:transparent; color:#1e3a8a; }
+.muted { color:#64748b; font-size:.78rem; }
+textarea { width:100%; padding:.5rem .65rem; border:1px solid #cbd5e1; border-radius:7px; font:inherit; resize:vertical; }
+@media (max-width:800px) {
+ .workbench-toolbar { align-items:stretch; flex-direction:column; }
+ .compact-field { align-items:flex-start; flex-direction:column; }
+ .compact-field select { width:100%; }
+ .workbench-tabs { padding-left:.5rem; }
+ .drawer-body { padding:1rem; }
+}
