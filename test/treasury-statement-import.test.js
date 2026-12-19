@@ -266,3 +266,48 @@ test('Treasury cannot emit an AR settlement without a mapped bank GL control acc
     db.close();
   }
 });
+
+
+test('Treasury explicitly matches an unmatched statement line to an existing transaction', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Operating Bank', currency: 'AUD' });
+    const pending = service.recordTransaction({
+      accountId: account.id,
+      txnType: 'RECEIPT',
+      amountCents: 3300,
+      postedDate: '2026-12-07',
+      valueDate: '2026-12-07',
+      clearingStatus: 'PENDING',
+      description: 'Manually entered expected receipt',
+    });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'user:operator',
+      csvText: csv([
+        'bank-match-manual-01,2026-12-07,2026-12-07,3300,AUD,RECEIPT,"Customer","Statement receipt"',
+      ]),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(line.status, 'UNMATCHED');
+    assert.equal(service.getAccount(account.id).clearedBalanceCents, 0);
+    const matched = service.matchStatementLine({
+      statementLineId: line.statementLineId,
+      transactionId: pending.transactionId,
+      matchedBy: 'user:operator',
+    });
+    assert.equal(matched.status, 'MATCHED');
+    assert.equal(matched.transactionId, pending.transactionId);
+    const resolved = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(resolved.status, 'MATCHED');
+    assert.equal(resolved.matchedBy, 'user:operator');
+    assert.ok(resolved.matchedAt);
+    assert.equal(service.getAccount(account.id).clearedBalanceCents, 3300);
+    const transaction = db.prepare('SELECT external_ref AS externalRef, clearing_status AS clearingStatus FROM treasury_transactions WHERE id = ?').get(pending.transactionId);
+    assert.equal(transaction.externalRef, 'bank-match-manual-01');
+    assert.equal(transaction.clearingStatus, 'CLEARED');
+  } finally {
+    db.close();
+  }
+});
