@@ -8,7 +8,6 @@ const PLANS_ROOT = path.join(ROOT, 'devdocs', 'plans');
 const ALLOWED_STATUSES = new Set(['Proposed', 'Approved', 'In Progress', 'Implemented', 'Superseded']);
 const LEGACY_COMPLETED_WITHOUT_METADATA = new Set([
   '2026-11-08-control_account_enforcement_implementation_plan.md',
-  '2026-11-20-entry_tax_mini_spec.md',
   '2026-11-30-phase-1-account-taxonomy-contra-accounts-archiving-and-cost-centers.md',
   '2026-11-30-phase-10-enterprise-controls-inventory-and-payroll.md',
   '2026-11-30-phase-2-financial-statements-and-as-of-trial-balance.md',
@@ -28,7 +27,6 @@ const LEGACY_COMPLETED_WITHOUT_METADATA = new Set([
   '2026-12-06-application_logging_and_error_surfacing_plan.md',
   '2026-12-06-multi-currency-foreign-exchange-plan.md',
   '2026-12-07-unified_erp_module_architecture_plan.md',
-  '2026-12-08-entry_books_gap_analysis_priority_roadmap.md',
   '2026-12-08-entry_leasing_module_implementation_plan.md',
   '2026-12-08-versioning-and-compatibility-matrix-plan.md',
   '2026-12-08-erp-rearchitecture-plan.md',
