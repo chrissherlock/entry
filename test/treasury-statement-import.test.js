@@ -198,6 +198,10 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
     });
     const line = service.listStatementLines({ importId: imported.importId })[0];
     assert.equal(line.status, 'UNMATCHED');
+    assert.throws(
+      () => service.settleReceivablesReceipt({ statementLineId: line.statementLineId, sourceArReceiptEventId: 45, entityId: 'default', ledgerId: 1 }),
+      (err) => err instanceof TreasuryError && err.code === 'AR_SETTLEMENT_BANK_EVIDENCE_REQUIRED'
+    );
     const created = service.createTransactionFromStatementLine({ statementLineId: line.statementLineId, createdBy: 'user:treasury.operator' });
     const first = service.settleReceivablesReceipt({
       statementLineId: line.statementLineId,
