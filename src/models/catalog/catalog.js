@@ -1305,13 +1305,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       )
       .get(clean);
     if (!row || !verifyPassword(password, row.passwordHash)) {
+      recordCatalogAuditEvent({
+        actor: clean ? `catalog-admin-username:${clean.slice(0, 80)}` : 'anonymous',
+        authMethod: 'password',
+        action: 'catalog.authentication_denied',
+        targetType: 'catalog-admin-session',
+        outcome: 'denied',
+        reasonCode: 'INVALID_CATALOG_CREDENTIALS',
+      });
       throw new LedgerError('Invalid Catalog Administrator username or password.', 401);
     }
     if (row.isDisabled) {
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${row.username}`,
+        actorId: String(row.id),
+        authMethod: 'password',
+        action: 'catalog.authentication_denied',
+        targetType: 'catalog-admin-session',
+        outcome: 'denied',
+        reasonCode: 'CATALOG_ADMIN_DISABLED',
+      });
       throw new LedgerError('This Catalog Administrator account is disabled.', 403);
     }
-    const session = createCatalogSession(row.id);
-    return { user: mapCatalogUser(row), ...session };
+    return withCatalogTransaction(() => {
+      const session = createCatalogSession(row.id);
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${row.username}`,
+        actorId: String(row.id),
+        authMethod: 'password',
+        action: 'catalog.authentication_succeeded',
+        targetType: 'catalog-admin-session',
+        outcome: 'success',
+      });
+      return { user: mapCatalogUser(row), ...session };
+    });
   }
 
   function getCatalogSessionUser(rawToken) {
@@ -1328,7 +1355,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .get(tokenHash);
     if (!row) return null;
     if (row.isDisabled || Date.parse(row.expiresAt) <= Date.now()) {
-      catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+      withCatalogTransaction(() => {
+        catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+        recordCatalogAuditEvent({
+          actor: `catalog-admin:${row.username}`,
+          actorId: String(row.id),
+          authMethod: 'catalog-session',
+          action: 'catalog.session_expired_or_revoked',
+          targetType: 'catalog-admin-session',
+          outcome: 'failure',
+          reasonCode: row.isDisabled ? 'CATALOG_ADMIN_DISABLED' : 'SESSION_EXPIRED',
+        });
+      });
       return null;
     }
     return mapCatalogUser(row);
@@ -1336,7 +1374,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function logoutCatalogAdmin(rawToken) {
     if (typeof rawToken !== 'string' || !rawToken) return;
-    catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(hashToken(rawToken));
+    const tokenHash = hashToken(rawToken);
+    return withCatalogTransaction(() => {
+      const session = catalogDb.prepare(
+        `SELECT u.id, u.username FROM catalog_sessions s
+         JOIN catalog_users u ON u.id = s.user_id WHERE s.token_hash = ?`
+      ).get(tokenHash);
+      if (!session) return;
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE token_hash = ?').run(tokenHash);
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${session.username}`,
+        actorId: String(session.id),
+        authMethod: 'catalog-session',
+        action: 'catalog.logout',
+        targetType: 'catalog-admin-session',
+        outcome: 'success',
+      });
+    });
   }
 
   function listCatalogAdmins() {
