@@ -219,6 +219,55 @@ export function createTreasuryApp({
     }
   });
 
+  router.get('/api/v1/reconciliations', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ reconciliations: ctx.service.listReconciliations({
+        accountId: req.query.accountId || null,
+        status: req.query.status || null,
+        limit: req.query.limit || 50,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliations/:id', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ reconciliation: ctx.service.getReconciliation({ reconciliationId: req.params.id }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/exclude', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.excludeStatementLine({
+        statementLineId: req.params.id,
+        excludedBy: req.user?.id ? 'user:' + req.user.id : '',
+        reason: req.body?.reason,
+      });
+      res.status(200).json({ decision: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/reconciliations/:id/complete', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.completeReconciliation({
+        reconciliationId: req.params.id,
+        completedBy: req.user?.id ? 'user:' + req.user.id : '',
+      });
+      res.status(200).json({ reconciliation: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.post('/api/v1/statements/lines/:id/settle-ar-receipt', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
