@@ -151,19 +151,31 @@ export function createCatalogRouter(deps) {
       action: 'catalog.audit_events_export',
       targetType: 'catalog-audit',
       outcome: 'success',
-      details: { format: 'ndjson', filters: {
-        actor: req.query.actor || '', action: req.query.action || '',
-        outcome: req.query.outcome || '', from: req.query.from || '', to: req.query.to || '',
-      } },
-    });
-    const result = catalog.listCatalogAuditEvents({
-      limit: 500, actor: req.query.actor, action: req.query.action,
-      outcome: req.query.outcome, from: req.query.from, to: req.query.to,
+      details: { format: 'ndjson' },
     });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Content-Disposition', buildSafeContentDisposition('attachment', 'catalog-audit-events.ndjson'));
-    res.send(result.events.map((event) => JSON.stringify(event)).join('\\n') + (result.events.length ? '\\n' : ''));
+    let cursor = req.query.cursor || null;
+    let exported = 0;
+    try {
+      do {
+        const page = catalog.listCatalogAuditEvents({
+          cursor, limit: 500, actor: req.query.actor, action: req.query.action,
+          outcome: req.query.outcome, from: req.query.from, to: req.query.to,
+        });
+        for (const event of page.events) {
+          res.write(JSON.stringify(event) + '\\n');
+          exported += 1;
+        }
+        cursor = page.nextCursor;
+      } while (cursor && !res.destroyed);
+      res.setHeader('X-Exported-Event-Count', String(exported));
+      res.end();
+    } catch (error) {
+      if (!res.headersSent) res.status(400).json({ error: error.message, code: 'CATALOG_AUDIT_EXPORT_INVALID' });
+      else res.destroy(error);
+    }
   });
 
   router.get('/catalog/audit-events/integrity', requireCatalogAuth, (req, res) => {
