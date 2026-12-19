@@ -2561,7 +2561,7 @@ export function createLedger(db, options = {}) {
     actor = null,
     callerOptions = {}
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.create')) {
+    if (actor && !actorHasPermission(actor, 'journal.create') && callerOptions.trustedModuleProducer !== true) {
       throw new LedgerError('Permission "journal.create" is required to post journal entries.', 403);
     }
     const cleanEntryType = entryType === 'adjusting' ? 'adjusting' : 'standard';
