@@ -1027,7 +1027,7 @@ export function createLedgerEventsService(db, ledger) {
             }
 
             if (isCreditMemo) {
-              const existingCreditMemo = db.prepare(`SELECT id FROM ar_credit_memo_tax_events WHERE ledger_id = ? AND source_module_guid = ? AND credit_memo_id = ?`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
+              const existingCreditMemo = db.prepare(`SELECT credit_memo_id FROM ar_credit_memo_tax_events WHERE ledger_id = ? AND source_module_guid = ? AND credit_memo_id = ?`).get(resolvedLedger.id, sourceGuid, sourceInvoiceId);
               if (existingCreditMemo) throw new LedgerError('This Receivables credit memo has already been posted with a different event identity.', 409, 'AR_CREDIT_MEMO_ALREADY_POSTED', { creditMemoId: sourceInvoiceId, nonRetryable: true });
               db.prepare(`INSERT INTO ar_credit_memo_tax_events (ledger_id, source_module_guid, credit_memo_id, original_invoice_id, idempotency_key) VALUES (?, ?, ?, ?, ?)`)
                 .run(resolvedLedger.id, sourceGuid, sourceInvoiceId, originalInvoiceId, cleanKey);
