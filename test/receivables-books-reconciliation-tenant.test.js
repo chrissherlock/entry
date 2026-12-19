@@ -64,7 +64,35 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       returnsCode = String(Number(returnsCode) + 1);
     }
     ledger.createAccount({ code: returnsCode, name: 'Sales Returns and Allowances', type: 'income', isContra: true }, 1);
-    tenants.push({ suffix, amountCents, system: current, owner, moduleGuid: module.moduleGuid, controlCode, allowanceCode, returnsCode });
+    const allocatedCodes = new Set([...existingCodes, controlCode, allowanceCode, returnsCode]);
+    const nextAccountCode = (start) => {
+      let code = String(start);
+      while (allocatedCodes.has(code)) code = String(Number(code) + 1);
+      allocatedCodes.add(code);
+      return code;
+    };
+    const cashClearingCode = nextAccountCode(9930);
+    const unappliedCashCode = nextAccountCode(9940);
+    const badDebtExpenseCode = nextAccountCode(5950);
+    const cashClearingAccount = ledger.createAccount({
+      code: cashClearingCode, name: 'AR Cash Clearing', type: 'asset',
+      isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid,
+    }, 1);
+    const unappliedCashAccount = ledger.createAccount({
+      code: unappliedCashCode, name: 'Unapplied Customer Cash', type: 'liability',
+      isControlAccount: true, ownerModuleKey: 'entry.books.ar', ownerModuleGuid: module.moduleGuid,
+    }, 1);
+    const badDebtExpenseAccount = ledger.createAccount({
+      code: badDebtExpenseCode, name: 'Bad Debt Expense - AR', type: 'expense',
+    }, 1);
+    tenants.push({
+      suffix, amountCents, system, owner, moduleGuid: module.moduleGuid,
+      controlCode, allowanceCode, returnsCode,
+      cashClearingCode, unappliedCashCode, badDebtExpenseCode,
+      cashClearingAccountId: cashClearingAccount.id,
+      unappliedCashAccountId: unappliedCashAccount.id,
+      badDebtExpenseAccountId: badDebtExpenseAccount.id,
+    });
   }
   assert.notEqual(tenants[0].moduleGuid, tenants[1].moduleGuid);
   const app = createApp(catalog, { erpDataDir: dir });
@@ -184,6 +212,28 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           });
           const adjustmentRule = await adjustmentRuleResponse.json();
           assert.equal(adjustmentRuleResponse.status, 201, JSON.stringify(adjustmentRule));
+        }
+
+        // Cash settlement and bad-debt events must also use Books-owned rules.
+        // These accounts are AR-owned controls; the bank account itself remains
+        // outside Receivables and is not touched by AR_CASH_RECEIVED.
+        const cashClearingAccount = accounts.accounts.find((account) => account.code === tenant.cashClearingCode);
+        const unappliedCashAccount = accounts.accounts.find((account) => account.code === tenant.unappliedCashCode);
+        const allowanceAccount = accounts.accounts.find((account) => account.code === tenant.allowanceCode);
+        const badDebtExpenseAccount = accounts.accounts.find((account) => account.code === tenant.badDebtExpenseCode);
+        assert.ok(cashClearingAccount && unappliedCashAccount && allowanceAccount && badDebtExpenseAccount);
+        const arSettlementRules = [
+          { eventType: 'AR_CASH_RECEIVED', debitAccountId: cashClearingAccount.id, creditAccountId: unappliedCashAccount.id },
+          { eventType: 'AR_CASH_APPLIED', debitAccountId: unappliedCashAccount.id, creditAccountId: controlAccount.id },
+          { eventType: 'AR_BAD_DEBT_PROVISION', debitAccountId: badDebtExpenseAccount.id, creditAccountId: allowanceAccount.id },
+          { eventType: 'AR_WRITE_OFF', debitAccountId: allowanceAccount.id, creditAccountId: controlAccount.id },
+        ];
+        for (const item of arSettlementRules) {
+          const response = await postJson(base + '/api/v1/posting-rules', adminCookie, {
+            ledgerId: 1, moduleKey: 'entry.books.ar', ...item,
+          });
+          const body = await response.json();
+          assert.equal(response.status, 201, JSON.stringify(body));
         }
 
         let firstDelivery = true;
@@ -416,6 +466,153 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(postedSecondMemo.postingStatus, 'POSTED');
         assert.equal(creditTaxCents + postedSecondMemo.taxCents, invoiceTaxCents);
 
+        // Continue the same multi-document source invoice through actual Books
+        // cash settlement and bad-debt posting. The first receipt is allocated
+        // in two stages (partial, then fully consumed); a provision funds two
+        // write-offs (partial, then the final remaining balance).
+        const sourceAfterCredits = receivables.listInvoices(1, { invoiceNumber })[0];
+        assert.equal(sourceAfterCredits.balanceCents, adjustmentTotalCents);
+        const cashReceipt = receivables.recordReceipt({
+          customerId: customer.customer.id, receiptDate: dateAfter(4),
+          method: 'EFT', reference: 'AR-RECON-' + tenant.suffix + '-RECEIPT-001',
+          totalCents: 1000, actor: { type: 'human', id: 'cash.operator' },
+        });
+        const receiptDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(receiptDispatch.posted, 1);
+        assert.equal(db.prepare('SELECT posting_status FROM ar_receipts WHERE id = ?').get(cashReceipt.receipt.id).posting_status, 'POSTED');
+
+        const firstApplication = receivables.applyReceipt({
+          receiptId: cashReceipt.receipt.id, applicationDate: dateAfter(4),
+          allocations: [{ invoiceId: invoice.invoice.id, appliedCents: 400 }],
+          actor: { type: 'human', id: 'cash.operator' },
+        });
+        assert.equal(firstApplication.applications.length, 1);
+        assert.equal(firstApplication.applications[0].appliedCents, 400);
+        const partialApplicationDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(partialApplicationDispatch.posted, 1);
+        assert.equal(receivables.listInvoices(1, { invoiceNumber })[0].balanceCents, adjustmentTotalCents - 400);
+
+        const finalApplication = receivables.applyReceipt({
+          receiptId: cashReceipt.receipt.id, applicationDate: dateAfter(5),
+          allocations: [{ invoiceId: invoice.invoice.id, appliedCents: 600 }],
+          actor: { type: 'human', id: 'cash.operator' },
+        });
+        assert.equal(finalApplication.applications.length, 1);
+        const fullReceiptApplicationDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(fullReceiptApplicationDispatch.posted, 1);
+        const receiptAfterApplications = db.prepare(
+          'SELECT unapplied_cents AS unappliedCents, status FROM ar_receipts WHERE id = ?'
+        ).get(cashReceipt.receipt.id);
+        assert.equal(receiptAfterApplications.unappliedCents, 0);
+        assert.equal(receiptAfterApplications.status, 'APPLIED');
+
+        const remainingAfterCash = adjustmentTotalCents - 1000;
+        const provisionPeriod = issueDate.slice(0, 7);
+        const provision = receivables.createBadDebtProvision({
+          ledgerId: 1, period: provisionPeriod, riskClass: 'STANDARD',
+          customerId: customer.customer.id, reserveCents: remainingAfterCash,
+        });
+        assert.equal(provision.reserve_cents, remainingAfterCash);
+        const provisionDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(provisionDispatch.posted, 1);
+
+        const partialWriteOffAmount = 500;
+        const partialWriteOff = receivables.createWriteOff({
+          ledgerId: 1, invoiceId: invoice.invoice.id, amountCents: partialWriteOffAmount,
+          reason: 'Partial bad-debt charge-off', actor: 'ar.preparer',
+        });
+        receivables.approveWriteOff(1, partialWriteOff.id, 'ar.approver');
+        const partialWriteOffDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(partialWriteOffDispatch.posted, 1);
+        assert.equal(receivables.listInvoices(1, { invoiceNumber })[0].balanceCents,
+          remainingAfterCash - partialWriteOffAmount);
+
+        const finalWriteOffAmount = remainingAfterCash - partialWriteOffAmount;
+        const finalWriteOff = receivables.createWriteOff({
+          ledgerId: 1, invoiceId: invoice.invoice.id, amountCents: finalWriteOffAmount,
+          reason: 'Write off remaining source-invoice balance', actor: 'ar.preparer',
+        });
+        receivables.approveWriteOff(1, finalWriteOff.id, 'ar.approver');
+        const finalWriteOffDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(finalWriteOffDispatch.posted, 1);
+        assert.equal(receivables.listInvoices(1, { invoiceNumber })[0].balanceCents, 0,
+          'The final acknowledged write-off must settle the same source invoice');
+
+        // A separate invoice demonstrates a full cash application (the receipt
+        // and invoice settle together), not merely exhaustion of an unapplied
+        // receipt against a still-open source invoice.
+        const cashSettledInvoice = receivables.createInvoice({
+          customerId: customer.customer.id,
+          invoiceNumber: 'AR-RECON-' + tenant.suffix + '-CASH-FULL',
+          issueDate: dateAfter(6),
+          lines: [{ description: 'Fully cash-settled service', quantityMilli: 1000, unitPriceCents: 7777, taxCode: 'GST_FREE' }],
+        });
+        const cashSettledInvoiceDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(cashSettledInvoiceDispatch.posted, 1);
+        const fullCashReceipt = receivables.recordReceipt({
+          customerId: customer.customer.id, receiptDate: dateAfter(7),
+          method: 'EFT', reference: 'AR-RECON-' + tenant.suffix + '-CASH-FULL',
+          totalCents: 7777,
+        });
+        const fullCashReceiptDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(fullCashReceiptDispatch.posted, 1);
+        const fullCashApplication = receivables.applyReceipt({
+          receiptId: fullCashReceipt.receipt.id, applicationDate: dateAfter(7),
+          allocations: [{ invoiceId: cashSettledInvoice.invoice.id, appliedCents: 7777 }],
+        });
+        assert.equal(fullCashApplication.applications[0].appliedCents, 7777);
+        const fullCashApplicationDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(fullCashApplicationDispatch.posted, 1);
+        assert.equal(receivables.listInvoices(1, { invoiceNumber: cashSettledInvoice.invoice.invoiceNumber })[0].balanceCents, 0);
+
+        const cashReceiptRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_receipts WHERE id = ?').get(cashReceipt.receipt.id);
+        const firstApplicationRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_receipt_applications WHERE id = ?').get(firstApplication.applications[0].applicationId);
+        const finalApplicationRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_receipt_applications WHERE id = ?').get(finalApplication.applications[0].applicationId);
+        const partialWriteOffRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_write_offs WHERE id = ?').get(partialWriteOff.id);
+        const finalWriteOffRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_write_offs WHERE id = ?').get(finalWriteOff.id);
+        const provisionRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_bad_debt_provisions WHERE id = ?').get(provision.id);
+        const fullCashReceiptRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_receipts WHERE id = ?').get(fullCashReceipt.receipt.id);
+        const fullCashApplicationRow = db.prepare('SELECT journal_entry_id AS journalEntryId FROM ar_receipt_applications WHERE id = ?').get(fullCashApplication.applications[0].applicationId);
+        for (const row of [cashReceiptRow, firstApplicationRow, finalApplicationRow, partialWriteOffRow, finalWriteOffRow, provisionRow, fullCashReceiptRow, fullCashApplicationRow]) {
+          assert.ok(Number(row?.journalEntryId) > 0, 'Every cash/provision/write-off event must retain its Books journal reference');
+        }
+
         // Penny-level regression: 5 cents at 10% produces 1 cent of original tax.
         // A 2-cent partial credit rounds to 0; the remaining 3-cent credit must
         // reverse the final cent. Independent per-credit rounding loses it.
@@ -547,7 +744,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         // in full. The only remaining AR is the four posted source-linked
         // debit-memo and late-fee adjustments.
         assert.equal(creditGrossCents + Number(secondMemo.creditMemo.totalCents), tenant.amountCents);
-        tenant.expectedNetBalanceCents = adjustmentTotalCents;
+        tenant.expectedNetBalanceCents = 0;
         assert.equal(
           receivables.listInvoices(1, { invoiceNumber })[0].balanceCents,
           adjustmentTotalCents,
