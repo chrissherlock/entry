@@ -160,4 +160,32 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   });
   expect(revokedTokenInventory.status()).toBe(401);
   expect(uiTokenId).toMatch(/^\d+$/);
+
+  await page.getByRole('tab', { name: /Security Audit/ }).click();
+  await expect(page.locator('#catalog-audit-tbody')).toContainText('catalog.inventory_read');
+  await expect(page.locator('#catalog-audit-tbody')).toContainText('catalog.read_token_create');
+  await page.locator('#catalog-audit-verify').click();
+  await expect(page.locator('#catalog-audit-status')).toContainText('Integrity verified');
+
+  const auditEvents = await request.get(new URL('/api/v1/catalog/audit-events', baseURL).toString(), {
+    headers: { Cookie: catalogAdmin.sessionCookie },
+  });
+  expect(auditEvents.status()).toBe(200);
+  const auditBody = JSON.stringify(await auditEvents.json());
+  expect(auditBody).toContain('catalog.inventory_read');
+  expect(auditBody).toContain('catalog.authorization_denied');
+  expect(auditBody).not.toContain(catalogReadToken.token);
+  expect(auditBody).not.toContain(uiToken);
+
+  const readTokenAuditAttempt = await request.get(new URL('/api/v1/catalog/audit-events', baseURL).toString(), {
+    headers: { Authorization: `Bearer ${catalogReadToken.token}` },
+  });
+  expect(readTokenAuditAttempt.status()).toBe(401);
+
+  const auditExport = await request.get(new URL('/api/v1/catalog/audit-events/export', baseURL).toString(), {
+    headers: { Cookie: catalogAdmin.sessionCookie },
+  });
+  expect(auditExport.status()).toBe(200);
+  expect(auditExport.headers()['content-type']).toContain('application/x-ndjson');
+  expect((await auditExport.text()).split('\\n').filter(Boolean).length).toBeGreaterThan(0);
 });
