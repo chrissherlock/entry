@@ -555,7 +555,7 @@ function readAdjustmentDraft() {
   if (!adjustmentSource?.eligible) return { error: 'Select an eligible posted source invoice.' };
   const lines = rows.map((row) => {
     const quantityText = row.querySelector('[data-adjustment-quantity]').value.trim();
-    const quantityMatch = quantityText.match(/^(\\d+)(?:\\.(\\d{1,3}))?$/);
+    const quantityMatch = quantityText.match(/^(\d+)(?:\.(\d{1,3}))?$/);
     const quantityMilli = quantityMatch
       ? Number(quantityMatch[1]) * 1000 + Number((quantityMatch[2] || '').padEnd(3, '0') || 0)
       : NaN;
