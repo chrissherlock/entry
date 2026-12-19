@@ -42,7 +42,7 @@ This is tamper-evidence, not protection against a database owner who can replace
 ## Transaction and failure semantics
 
 - Event append operations acquire a SQLite write transaction before reading the current chain head, serialising concurrent appends.
-- Existing Catalog mutations that already use withCatalogTransaction append the legacy compatibility audit row and the new event in the same transaction.
+- Existing Catalog mutations append only a structured event. On startup, any rows in the former alpha `catalog_audit_logs` table are converted in ID order, preserving their timestamps and metadata, then that table is dropped.
 - Read-token creation and revocation remain atomic with their audit records.
 - Authentication and authorization denials rejected before controller execution are recorded by the authentication/authorization boundary where possible.
 - Audit write failures must be surfaced for security-sensitive mutations; do not silently treat a mutation as audited when its audit append failed. Post-response request instrumentation is best-effort and must not corrupt an already completed HTTP response.
