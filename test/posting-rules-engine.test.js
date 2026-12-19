@@ -801,7 +801,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       {
         eventType: 'AR_INVOICE_POSTED',
         debitAccountId: arControlAcc.id,
-        creditAccountId: arCashAcc.id,
+        creditAccountId: arRevenueAcc.id,
+        taxAccountId: arCashAcc.id,
         payload: arEventBody.payload,
       },
       {
@@ -826,6 +827,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           eventType: item.eventType,
           debitAccountId: item.debitAccountId,
           creditAccountId: item.creditAccountId,
+          ...(item.taxAccountId ? { taxAccountId: item.taxAccountId } : {}),
         },
       });
       assert.equal(invalidRule.status, 201, JSON.stringify(invalidRule.data));
