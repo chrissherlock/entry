@@ -69,7 +69,27 @@ export function ensureReceivablesSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_ar_invoices_due ON ar_invoices(ledger_id, due_date, status);
     CREATE INDEX IF NOT EXISTS idx_ar_invoices_customer ON ar_invoices(ledger_id, customer_id, issue_date);
 
-    CREATE TABLE IF NOT EXISTS ar_invoice_lines (
+    CREATE TABLE IF NOT EXISTS ar_late_fee_policies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      policy_code TEXT NOT NULL,
+      version INTEGER NOT NULL CHECK (version > 0),
+      recurrence TEXT NOT NULL CHECK (recurrence IN ('ONCE', 'MONTHLY')),
+      overdue_days INTEGER NOT NULL CHECK (overdue_days >= 0),
+      calculation_type TEXT NOT NULL CHECK (calculation_type IN ('FIXED', 'RATE')),
+      fixed_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fixed_fee_cents >= 0),
+      rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (rate_bps BETWEEN 0 AND 10000),
+      max_fee_cents INTEGER CHECK (max_fee_cents IS NULL OR max_fee_cents > 0),
+      tax_code TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, policy_code, version)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_late_fee_policy_active
+      ON ar_late_fee_policies(ledger_id, policy_code) WHERE is_active = 1;
+
+        CREATE TABLE IF NOT EXISTS ar_invoice_lines (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       invoice_id INTEGER NOT NULL REFERENCES ar_invoices(id) ON DELETE RESTRICT,
       line_number INTEGER NOT NULL,
@@ -323,7 +343,22 @@ export function ensureReceivablesSchema(db) {
   if (!invoiceColumns.has('related_invoice_id')) {
     db.exec('ALTER TABLE ar_invoices ADD COLUMN related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT;');
   }
-  const approvalInvoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  const adjustmentColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  for (const [column, declaration] of [
+    ['adjustment_policy_id', 'INTEGER'],
+    ['adjustment_policy_version', 'INTEGER'],
+    ['assessment_period', 'TEXT'],
+    ['assessment_balance_cents', 'INTEGER'],
+    ['assessment_overdue_days', 'INTEGER'],
+  ]) {
+    if (!adjustmentColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_adjustment_assessment_unique
+      ON ar_invoices(ledger_id, related_invoice_id, adjustment_policy_id, assessment_period)
+      WHERE invoice_type = 'LATE_FEE';
+  `);
+    const approvalInvoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [
     ['approval_status', "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
     ['prepared_by', "TEXT NOT NULL DEFAULT ''"],
