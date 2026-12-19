@@ -608,7 +608,6 @@ async function submitDebitMemo(event) {
     workbenchMessage('Debit memo ' + (result.adjustment?.invoiceNumber || draft.debitMemoNumber) +
       ' submitted for approval. The source invoice balance is unchanged until Books acknowledges posting.');
     await refreshWorkbench();
-    await refresh();
   } catch (error) {
     workbenchMessage('Debit memo was not confirmed: ' + error.message + '. Review the adjustment queue before retrying.', true);
   } finally {
@@ -737,6 +736,7 @@ async function refreshWorkbench() {
   document.querySelector('[data-workbench-tab="approvals"]').classList.toggle('hidden', !workbenchCapabilities.canApproveAdjustments);
   document.querySelector('[data-workbench-tab="policies"]').classList.toggle('hidden',
     !workbenchCapabilities.canManageLateFeePolicies && !workbenchCapabilities.canAssessLateFees);
+  await refresh();
   const tasks = [loadAdjustments(), loadAdjustmentTaxCodes(new Date().toISOString().slice(0, 10))];
   if (workbenchCapabilities.canManageLateFeePolicies || workbenchCapabilities.canAssessLateFees) tasks.push(loadLateFeePolicies());
   if (workbenchCapabilities.canApproveAdjustments) tasks.push(loadAdjustmentApprovals());
@@ -970,5 +970,4 @@ $('invoiceForm').addEventListener('submit', async (event) => {
 
 $('invoiceForm').elements.issueDate.value = new Date().toISOString().slice(0, 10);
 addInvoiceLine();
-refresh();
 void refreshWorkbench();
