@@ -144,12 +144,13 @@ function createPendingFeeOutbox(db, svc) {
 test('Treasury outbox atomically claims an event so concurrent dispatchers cannot both deliver it', async () => {
   const db = openTreasuryDatabase(':memory:');
   const svc = createTreasuryService(db);
+  let release;
+  let firstPromise;
   try {
     createPendingFeeOutbox(db, svc);
     const entered = deferred();
-    const release = deferred();
+    release = deferred();
     let calls = 0;
-    let firstPromise;
     const slowFetch = async () => {
       calls += 1;
       entered.resolve();
@@ -182,7 +183,7 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
     assert.equal(row.journalEntryId, 901);
     assert.equal(row.claimToken, null);
   } finally {
-    release.resolve();
+    release?.resolve();
     if (firstPromise) await firstPromise.catch(() => {});
     db.close();
   }
@@ -191,11 +192,12 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
 test('Treasury outbox stale failure cannot overwrite a newer successful acknowledgement', async () => {
   const db = openTreasuryDatabase(':memory:');
   const svc = createTreasuryService(db);
+  let release;
+  let firstPromise;
   try {
     createPendingFeeOutbox(db, svc);
     const entered = deferred();
-    const release = deferred();
-    let firstPromise;
+    release = deferred();
     firstPromise = dispatchTreasuryOutbox(db, {
       erpBooksBaseUrl: 'http://books.local',
       claimLeaseMs: 60000,
