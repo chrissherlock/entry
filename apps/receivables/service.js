@@ -890,7 +890,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
   function createAdjustmentDocument({
     ledgerId = 1, invoiceId, documentType, documentNumber, issueDate = null,
     reason = '', lines = [], taxCents = 0, entityId = 'default', requestId = '',
-    actor = '', policy = null, assessment = null,
+    actor = '', traceId = '', policy = null, assessment = null,
   } = {}) {
     const ledger = Number(ledgerId || 1);
     const type = String(documentType || '').toUpperCase();
@@ -980,7 +980,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       appendOperationalAudit({
         ledgerId, entityId, actor, action: type === 'LATE_FEE' ? 'invoice.late_fee.assessed' : 'invoice.debit_memo.created',
         subjectType: type.toLowerCase(), subjectId: adjustmentId, customerId: source.customerId,
-        requestId, reason: cleanReason, after: {
+        requestId, traceId, reason: cleanReason, after: {
           adjustmentId, documentType: type, sourceInvoiceId: Number(source.id),
           totalCents: total, postingStatus: 'PENDING', approvalStatus: 'PENDING_APPROVAL',
           policyId: policy?.id ?? null, policyVersion: policy?.version ?? null,
@@ -994,14 +994,14 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     });
   }
 
-  function createDebitMemo({ ledgerId = 1, invoiceId, debitMemoNumber, memoDate, reason, lines = [], taxCents = 0, entityId = 'default', requestId = '', actor = '' } = {}) {
+  function createDebitMemo({ ledgerId = 1, invoiceId, debitMemoNumber, memoDate, reason, lines = [], taxCents = 0, entityId = 'default', requestId = '', actor = '', traceId = '' } = {}) {
     return createAdjustmentDocument({
       ledgerId, invoiceId, documentType: 'DEBIT_MEMO', documentNumber: debitMemoNumber,
-      issueDate: memoDate, reason, lines, taxCents, entityId, requestId, actor,
+      issueDate: memoDate, reason, lines, taxCents, entityId, requestId, actor, traceId,
     });
   }
 
-  function createLateFee({ ledgerId = 1, invoiceId, policyCode, assessmentDate = null, documentNumber, entityId = 'default', requestId = '', actor = '' } = {}) {
+  function createLateFee({ ledgerId = 1, invoiceId, policyCode, assessmentDate = null, documentNumber, entityId = 'default', requestId = '', actor = '', traceId = '' } = {}) {
     const ledger = Number(ledgerId || 1);
     const date = assessmentDate ? dateOnly(assessmentDate, 'assessmentDate') : utcNowIso().slice(0, 10);
     const source = db.prepare(`
@@ -1050,7 +1050,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       ledgerId, invoiceId, documentType: 'LATE_FEE', documentNumber: number,
       issueDate: date, reason: `Policy ${policy.policyCode} v${policy.version} late fee assessment`,
       lines: [{ description: `Late fee under policy ${policy.policyCode} v${policy.version}`, amountCents: fee, taxCode: policy.taxCode }],
-      taxCents: tax, entityId, requestId, actor, policy,
+      taxCents: tax, entityId, requestId, actor, traceId, policy,
       assessment: { period, balanceCents: basis, overdueDays },
     });
   }
@@ -1105,7 +1105,16 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         invoiceType: adjustment.invoiceType, invoiceNumber: adjustment.invoiceNumber,
         customerId: Number(adjustment.customerId),
       };
-      const eventType = adjustment.invoiceType === 'DEBIT_MEMO' ? 'AR_DEBIT_MEMO_POSTED' : 'AR_LATE_FEE_POSTED';
+      const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+      appendOperationalAudit({
+        ledgerId, entityId: adjustment.entityId, actor: { type: 'human', id: approver },
+        action: adjustment.invoiceType === 'DEBIT_MEMO' ? 'invoice.debit_memo.approved' : 'invoice.late_fee.approved',
+        subjectType: adjustment.invoiceType.toLowerCase(), subjectId: Number(adjustment.id),
+        customerId: Number(adjustment.customerId), outboxId, requestId: adjustment.requestId,
+        reason: 'Approved for Books posting',
+        after: { adjustmentId: Number(adjustment.id), sourceInvoiceId: Number(adjustment.sourceInvoiceId), approvalStatus: 'APPROVED' },
+      });
+            const eventType = adjustment.invoiceType === 'DEBIT_MEMO' ? 'AR_DEBIT_MEMO_POSTED' : 'AR_LATE_FEE_POSTED';
       db.prepare(`
         INSERT INTO ar_events_outbox (
           idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
@@ -1139,6 +1148,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           rejection_reason = ?, status = 'REJECTED', posting_status = 'FAILED', balance_cents = 0
         WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'
       `).run(approver.slice(0, 120), utcNowIso(), cleanReason, ledger, Number(adjustmentId));
+      appendOperationalAudit({
+        ledgerId, actor: { type: 'human', id: approver },
+        action: 'invoice.adjustment.rejected', subjectType: 'adjustment',
+        subjectId: Number(adjustmentId), reason: cleanReason,
+        after: { adjustmentId: Number(adjustmentId), approvalStatus: 'REJECTED' },
+      });
       return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(adjustmentId));
     });
   }
