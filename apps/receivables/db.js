@@ -383,6 +383,7 @@ export function ensureReceivablesSchema(db) {
   const adjustmentColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [
     ['adjustment_policy_id', 'INTEGER REFERENCES ar_late_fee_policies(id)'],
+    ['adjustment_policy_code', 'TEXT'],
     ['adjustment_policy_version', 'INTEGER'],
     ['assessment_period', 'TEXT'],
     ['assessment_balance_cents', 'INTEGER'],
@@ -391,8 +392,9 @@ export function ensureReceivablesSchema(db) {
     if (!adjustmentColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
   }
   db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_adjustment_assessment_unique
-      ON ar_invoices(ledger_id, related_invoice_id, adjustment_policy_id, assessment_period)
+    DROP INDEX IF EXISTS idx_ar_adjustment_assessment_unique;
+    CREATE UNIQUE INDEX idx_ar_adjustment_assessment_unique
+      ON ar_invoices(ledger_id, related_invoice_id, adjustment_policy_code, assessment_period)
       WHERE invoice_type = 'LATE_FEE';
   `);
     const approvalInvoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
