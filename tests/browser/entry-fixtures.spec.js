@@ -580,11 +580,33 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await expect(page.locator('#lateFeeAssessmentStatus')).toContainText('already exists');
   const afterDuplicate = await api('get', '/receivables/api/v1/adjustments?documentType=LATE_FEE', preparerAgain.cookie);
   expect(afterDuplicate.body.adjustments.filter((item) => item.sourceInvoiceNumber === invoiceNumber)).toHaveLength(1);
+  invoiceRead = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, preparerAgain.cookie);
+  expect(invoiceRead.body.invoices[0].balanceCents).toBe(12500,
+    'Assessment and duplicate prevention must not change the source balance before Books acknowledgement');
 
-  // Rejection requires a reason and leaves the source invoice unchanged.
+  // Complete the late-fee maker/checker path in the browser and dispatch it
+  // through the actual Books API. Approval alone is not a posted receivable.
+  const lateFeeApprover = await usePrincipal(principals.approver);
+  await page.getByRole('tab', { name: /Approval queue/ }).click();
+  const lateFeeApprovalRow = page.locator('#adjustmentApprovalsTable tr').filter({ hasText: lateFeeNumber });
+  await expect(lateFeeApprovalRow).toBeVisible();
+  await lateFeeApprovalRow.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.locator('#workbenchMessage')).toContainText('approved and queued for Books posting');
+  const lateFeeDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', lateFeeApprover.cookie, {});
+  expect(lateFeeDispatch.response.ok(), JSON.stringify(lateFeeDispatch.body)).toBe(true);
+  expect(lateFeeDispatch.body.results, JSON.stringify(lateFeeDispatch.body)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ eventType: 'AR_LATE_FEE_POSTED', status: 'posted' }),
+  ]));
+  await expect.poll(async () => {
+    const result = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, lateFeeApprover.cookie);
+    return result.body.invoices?.[0]?.balanceCents;
+  }, { timeout: 30_000 }).toBe(12800);
+
+  // Rejection requires a reason and leaves the posted source balance unchanged.
+  const preparerForRejection = await usePrincipal(principals.preparer);
   await page.getByRole('tab', { name: 'Adjustments' }).click();
-  await createDebitMemo(preparerAgain, rejectedMemoNumber);
-  const rejectedMemo = (await api('get', '/receivables/api/v1/adjustments', preparerAgain.cookie))
+  await createDebitMemo(preparerForRejection, rejectedMemoNumber);
+  const rejectedMemo = (await api('get', '/receivables/api/v1/adjustments', preparerForRejection.cookie))
     .body.adjustments.find((item) => item.documentNumber === rejectedMemoNumber);
   expect(rejectedMemo).toBeTruthy();
   const approverAgain = await usePrincipal(principals.approver);
@@ -601,7 +623,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   const rejectedRead = await api('get', '/receivables/api/v1/adjustments', approverAgain.cookie);
   expect(rejectedRead.body.adjustments.find((item) => item.documentNumber === rejectedMemoNumber).approvalStatus).toBe('REJECTED');
   invoiceRead = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, approverAgain.cookie);
-  expect(invoiceRead.body.invoices[0].balanceCents).toBe(12500);
+  expect(invoiceRead.body.invoices[0].balanceCents).toBe(12800);
 
   // A read-only principal sees no preparation, policy-management or approval
   // affordances, and server-side write authorization independently denies it.

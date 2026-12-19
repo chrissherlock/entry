@@ -19,6 +19,12 @@ async function postJson(url, cookie, body, idempotencyKey = null) {
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) }, body: JSON.stringify(body) });
 }
 
+function adjustmentsLateFeePeriods(db, firstId, secondId) {
+  return [firstId, secondId].map((id) => db.prepare(
+    'SELECT assessment_period AS period FROM ar_invoices WHERE id = ? AND invoice_type = \'LATE_FEE\''
+  ).get(Number(id))?.period || null);
+}
+
 test('Books AR tie-out resolves each tenant Receivables database and module GUID', async () => {
   const issueDate = new Date().toISOString().slice(0, 10);
   const dateAfter = (days) => {
@@ -83,7 +89,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const gstFreeSubtotalCents = tenant.amountCents - taxableSubtotalCents - invoiceTaxCents;
       const invoiceNumber = 'AR-RECON-' + tenant.suffix + '-001';
       const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, {
-        customerId: customer.customer.id, invoiceNumber, issueDate,
+        customerId: customer.customer.id, invoiceNumber, issueDate, dueDate: dateAfter(1),
         taxCents: invoiceTaxCents,
         lines: [
           { description: 'Taxable goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: taxableSubtotalCents, taxCode: 'GST' },
@@ -108,7 +114,22 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       // the classic lost-ack window: Books commits the journal, but the first
       // response is lost before the satellite can mark its outbox row posted.
       const db = openReceivablesDatabase(path.join(dir, 'apps', 'receivables', tenant.system.slug + '.db'));
-      const receivables = createReceivablesService(db);
+      const taxVersions = new Map(taxPreset.taxConfig.codes.map((code) => [code.code, code]));
+      const receivables = createReceivablesService(db, {
+        getTaxCodeVersion: (_ledgerId, code) => {
+          const taxCode = taxVersions.get(code);
+          if (!taxCode) return null;
+          return {
+            taxCodeId: taxCode.id,
+            versionId: taxCode.versionId,
+            rateBps: taxCode.rateBps,
+            appliesTo: taxCode.appliesTo,
+            isActive: taxCode.isActive,
+            isRecoverable: taxCode.isRecoverable,
+            reportCategory: taxCode.reportCategory,
+          };
+        },
+      });
       try {
         const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: cookie } });
         const accounts = await accountsResponse.json();
@@ -147,6 +168,23 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         });
         const creditRule = await creditRuleResponse.json();
         assert.equal(creditRuleResponse.status, 201, JSON.stringify(creditRule));
+
+        // Debit memos and late fees must use the authoritative Books posting
+        // path, with an explicit rule for each event type.
+        for (const eventType of ['AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED']) {
+          const adjustmentRuleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
+            ledgerId: 1,
+            moduleKey: 'entry.books.ar',
+            eventType,
+            debitAccountId: controlAccount.id,
+            creditAccountId: revenueAccount.id,
+            taxAccountId: gstCollectedAccount.id,
+            taxTreatment: 'TAX_EXCLUSIVE',
+            taxRateBps: 1000,
+          });
+          const adjustmentRule = await adjustmentRuleResponse.json();
+          assert.equal(adjustmentRuleResponse.status, 201, JSON.stringify(adjustmentRule));
+        }
 
         let firstDelivery = true;
         let acceptedJournalEntryId = null;
@@ -219,6 +257,101 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         ).all(invoice.invoice.id);
         assert.equal(Number(originalLines[0].taxRateBps), 1000, 'Delayed posting must preserve the invoice-date 10% rate');
         assert.ok(Number(originalLines[0].taxCodeVersionId) > 0, 'Receivables must retain the authoritative Books tax-code version ID');
+
+        // Exercise multiple debit memos and monthly late fees through the real
+        // Books API. Preparation and approval do not change the invoice balance;
+        // only Books acknowledgement may apply each adjustment.
+        const debitMemoOne = receivables.createDebitMemo({
+          invoiceId: invoice.invoice.id,
+          debitMemoNumber: 'AR-RECON-' + tenant.suffix + '-DM-001',
+          memoDate: issueDate,
+          reason: 'Additional taxable and GST-free work',
+          lines: [
+            { description: 'Additional taxable work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST' },
+            { description: 'Additional GST-free work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' },
+          ],
+          taxCents: 100,
+          actor: 'ar.preparer',
+        });
+        const debitMemoTwo = receivables.createDebitMemo({
+          invoiceId: invoice.invoice.id,
+          debitMemoNumber: 'AR-RECON-' + tenant.suffix + '-DM-002',
+          memoDate: issueDate,
+          reason: 'Additional fractional-quantity work',
+          lines: [{ description: 'Fractional additional work', quantityMilli: 333, unitPriceCents: 101, taxCode: 'GST_FREE' }],
+          taxCents: 0,
+          actor: 'ar.preparer',
+        });
+        assert.equal(debitMemoTwo.adjustment.subtotalCents, 34,
+          'Adjustment lines must use integer-cent half-up quantity rounding');
+
+        const lateFeePolicy = receivables.createLateFeePolicy(1, {
+          policyCode: 'AR-RECON-MONTHLY',
+          recurrence: 'MONTHLY',
+          overdueDays: 10,
+          calculationType: 'FIXED',
+          fixedFeeCents: 500,
+          taxCode: 'GST_FREE',
+        }, 'ar.approver');
+        assert.equal(lateFeePolicy.version, 1);
+        const lateFeeOne = receivables.createLateFee({
+          invoiceId: invoice.invoice.id,
+          policyCode: 'AR-RECON-MONTHLY',
+          assessmentDate: dateAfter(12),
+          documentNumber: 'AR-RECON-' + tenant.suffix + '-LF-001',
+          actor: 'ar.preparer',
+        });
+        const lateFeeTwo = receivables.createLateFee({
+          invoiceId: invoice.invoice.id,
+          policyCode: 'AR-RECON-MONTHLY',
+          assessmentDate: dateAfter(45),
+          documentNumber: 'AR-RECON-' + tenant.suffix + '-LF-002',
+          actor: 'ar.preparer',
+        });
+        const lateFeePeriods = adjustmentsLateFeePeriods(db, lateFeeOne.adjustment.id, lateFeeTwo.adjustment.id);
+        assert.notEqual(lateFeePeriods[0], lateFeePeriods[1],
+          'Monthly recurrence must persist separate assessment periods for distinct months');
+        assert.equal(lateFeeOne.adjustment.totalCents, 500);
+        assert.equal(lateFeeTwo.adjustment.totalCents, 500);
+
+        const adjustments = [debitMemoOne, debitMemoTwo, lateFeeOne, lateFeeTwo];
+        for (const adjustment of adjustments) {
+          assert.equal(adjustment.adjustment.balanceCents, 0,
+            'Adjustment documents must never own a collectible balance');
+          receivables.approveAdjustment(1, adjustment.adjustment.id, 'ar.approver');
+        }
+        const adjustmentTotalCents = adjustments.reduce(
+          (sum, item) => sum + Number(item.adjustment.totalCents), 0
+        );
+        assert.equal(receivables.listInvoices(1, { invoiceNumber })[0].balanceCents, tenant.amountCents,
+          'Approval alone must not change the source invoice balance');
+        assert.equal(receivables.getCreditExposure(1, customer.customer.id).exposureCents,
+          tenant.amountCents + adjustmentTotalCents,
+          'Approved pending adjustments are commitments in credit exposure');
+
+        const adjustmentDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base,
+          moduleGuid: tenant.moduleGuid,
+          ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, {
+            ...options,
+            headers: { ...options.headers, Cookie: cookie },
+          }),
+        });
+        assert.equal(adjustmentDispatch.processed, 4);
+        assert.equal(adjustmentDispatch.posted, 4);
+        assert.equal(adjustmentDispatch.failed, 0);
+        const sourceAfterAdjustments = receivables.listInvoices(1, { invoiceNumber })[0];
+        assert.equal(sourceAfterAdjustments.balanceCents, tenant.amountCents + adjustmentTotalCents,
+          'Books acknowledgement must apply each adjustment to the source invoice exactly once');
+        for (const item of adjustments) {
+          const posted = receivables.listInvoices(1, { invoiceNumber: item.adjustment.invoiceNumber })[0];
+          assert.equal(posted.postingStatus, 'POSTED');
+          assert.equal(posted.balanceCents, 0);
+          assert.ok(posted.journalEntryId > 0, 'Each adjustment must retain its Books journal reference');
+        }
+
         const creditTaxableCents = Math.floor(taxableSubtotalCents / 2);
         const creditGstFreeCents = Math.floor(gstFreeSubtotalCents / 2);
         const creditTaxCents = Math.round(Number(originalLines[0].taxAmountCents) * creditTaxableCents / Number(originalLines[0].lineTotalCents));
@@ -338,6 +471,39 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(invoiceJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), taxableSubtotalCents + gstFreeSubtotalCents);
         assert.equal(invoiceJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.creditCents, invoiceTaxCents);
 
+        const adjustmentJournalCases = [
+          { adjustment: debitMemoOne.adjustment, subtotalCents: 2000, taxCents: 100, totalCents: 2100 },
+          { adjustment: debitMemoTwo.adjustment, subtotalCents: 34, taxCents: 0, totalCents: 34 },
+          { adjustment: lateFeeOne.adjustment, subtotalCents: 500, taxCents: 0, totalCents: 500 },
+          { adjustment: lateFeeTwo.adjustment, subtotalCents: 500, taxCents: 0, totalCents: 500 },
+        ];
+        for (const item of adjustmentJournalCases) {
+          const postedAdjustment = receivables.listInvoices(1, { invoiceNumber: item.adjustment.invoiceNumber })[0];
+          const journal = journals.journalEntries.find((entry) => entry.id === postedAdjustment.journalEntryId);
+          assert.ok(journal, 'Books must retain the journal for ' + item.adjustment.invoiceNumber);
+          const debitTotal = journal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
+          const creditTotal = journal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
+          assert.equal(debitTotal, item.totalCents);
+          assert.equal(creditTotal, item.totalCents);
+          assert.equal(
+            journal.lines.filter((line) => line.accountId === controlAccount.id)
+              .reduce((sum, line) => sum + Number(line.debitCents || 0), 0),
+            item.totalCents
+          );
+          assert.equal(
+            journal.lines.filter((line) => line.accountId === revenueAccount.id)
+              .reduce((sum, line) => sum + Number(line.creditCents || 0), 0),
+            item.subtotalCents
+          );
+          if (item.taxCents > 0) {
+            assert.equal(
+              journal.lines.filter((line) => line.accountId === gstCollectedAccount.id)
+                .reduce((sum, line) => sum + Number(line.creditCents || 0), 0),
+              item.taxCents
+            );
+          }
+        }
+
         const creditJournal = journals.journalEntries.find((entry) => entry.id === postedMemo.journalEntryId);
         assert.ok(creditJournal, 'Books must consume the Receivables credit-memo outbox event');
         const creditDebitTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
@@ -360,18 +526,33 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.ok(gstFreeBucket, 'BAS report must preserve the GST-free tax-code identity');
         // The BAS report includes both the first partial credit and the
         // subsequent credit for every remaining source-line amount.
-        assert.equal(gstBucket.netSalesCents, taxableSubtotalCents - creditTaxableCents - remainingTaxableCents);
-        assert.equal(gstBucket.taxCollectedCents, invoiceTaxCents - creditTaxCents - remainingTaxCents);
-        assert.equal(gstFreeBucket.netSalesCents, gstFreeSubtotalCents - creditGstFreeCents - remainingGstFreeCents);
+        assert.equal(
+          gstBucket.netSalesCents,
+          taxableSubtotalCents + 1000 - creditTaxableCents - remainingTaxableCents,
+          'BAS must include the taxable debit-memo movement as well as the invoice and credits'
+        );
+        assert.equal(
+          gstBucket.taxCollectedCents,
+          invoiceTaxCents + 100 - creditTaxCents - remainingTaxCents,
+          'BAS must include the debit-memo tax amount'
+        );
+        assert.equal(
+          gstFreeBucket.netSalesCents,
+          gstFreeSubtotalCents + 1000 + 34 - creditGstFreeCents - remainingGstFreeCents,
+          'BAS must include both GST-free debit-memo lines'
+        );
         assert.equal(gstFreeBucket.taxCollectedCents, 0);
 
-        // Both approved credit memos have now been posted: the first credits
-        // half the source lines and the second credits every remaining cent.
-        // The AR control balance must therefore be zero, not the balance after
-        // only the first partial credit.
+        // Both approved credit memos have now reversed the original invoice
+        // in full. The only remaining AR is the four posted source-linked
+        // debit-memo and late-fee adjustments.
         assert.equal(creditGrossCents + Number(secondMemo.creditMemo.totalCents), tenant.amountCents);
-        tenant.expectedNetBalanceCents =
-          tenant.amountCents - creditGrossCents - Number(secondMemo.creditMemo.totalCents);
+        tenant.expectedNetBalanceCents = adjustmentTotalCents;
+        assert.equal(
+          receivables.listInvoices(1, { invoiceNumber })[0].balanceCents,
+          adjustmentTotalCents,
+          'Full credits of the original invoice must leave only posted debit memos and late fees outstanding'
+        );
         assert.equal(
           journals.journalEntries.filter((entry) => entry.id === acceptedJournalEntryId).length,
           1,
@@ -383,7 +564,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     }
     for (const tenant of tenants) {
       const cookie = await login(base, tenant.owner);
-      const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=' + encodeURIComponent(dateAfter(6)), { headers: { Cookie: cookie } });
+      const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=' + encodeURIComponent(dateAfter(50)), { headers: { Cookie: cookie } });
       const report = await response.json();
       assert.equal(response.status, 200, JSON.stringify(report));
       const ar = report.items.find((item) => item.accountCode === tenant.controlCode);
