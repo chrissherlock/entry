@@ -39,3 +39,97 @@ Adopt the **Transactional Outbox + Idempotent Inbox** pattern in both integratio
 - **Zero dual-write drift:** Every committed operational mutation is guaranteed to have a durable outbox record; every timeout-after-commit retries safely with zero duplicate journals.
 - **Full operational observability:** `GET /api/v1/outbox/recovery` reconciles source-module events to `Entry.Books` `journal_entry_id` and surfaces permanently rejected items and correction chains.
 - **Strict accounting controls preserved:** Transient transport errors heal automatically, while accounting/control rejections halt cleanly for authorized human resolution.
+
+
+## Delivery correctness clarifications (Issues #198–#204)
+
+This section is normative and supersedes any earlier wording in this ADR that implies that HTTP 2xx alone proves successful accounting delivery or that a persisted `leased` status is required.
+
+### Delivery guarantee
+
+The module-to-Books path provides **at-least-once request delivery**. It does not promise exactly-once network delivery. A request may reach Books and commit while the response is lost, and a retry is therefore expected.
+
+The business-effect guarantee is **effectively once**: Books atomically commits the journal and its inbox/idempotency result; retries with the same immutable idempotency key and identical payload return the original result. The source module only records `posted` after validating the Books acknowledgement and committing its own projection callback in the same local transaction.
+
+### Canonical source-side state model
+
+The persisted status remains `pending`, `failed`, `posted`, `dead_letter`, `replayed` (where the producer's replay workflow uses it), and `corrected`. Active ownership is represented by a non-null claim token and lease expiry, not by a mandatory `leased` status.
+
+| Persisted status | Lease metadata | Meaning |
+|---|---|---|
+| `pending` | absent | Ready for first delivery |
+| `pending` or `failed` | valid token + future expiry | Currently owned by one worker |
+| `failed` | absent | Retryable failure; eligible after `next_retry_at` |
+| `posted` | absent | Valid Books journal acknowledgement and local projection committed |
+| `dead_letter` | absent | Permanent rejection or exhausted attempts; operator action required |
+| `corrected` | absent | Superseded by a separately linked immutable correction |
+
+A lease is an ownership overlay, not a business lifecycle state. A worker may reclaim an expired lease, but every acknowledgement/failure update must be fenced by the exact claim token it acquired.
+
+### Aggregate ordering
+
+Delivery order is guaranteed **per aggregate**, not globally. A candidate event may be delivered only when no earlier event for the same aggregate remains unresolved. Earlier `pending`, `failed`, leased, or `dead_letter` events block later events for that aggregate. `posted` and explicitly superseded `corrected` events are terminal for ordering purposes. Independent aggregates may progress concurrently across worker invocations.
+
+The ordering key is the producer's stable aggregate identity and monotonically increasing local outbox identity/sequence. Producers must write related events in the same database transaction and must not reuse aggregate identity for unrelated lifecycles. Where a producer cannot supply a stable aggregate key, its events must be serialized at producer scope until an explicit sequence contract exists.
+
+### Acknowledgement contract
+
+A successful HTTP status is necessary but not sufficient. For journal-producing ledger events, a successful response must contain a positive safe-integer `journalEntryId`. Invalid JSON, an empty response, a missing identifier or an invalid identifier is an invalid acknowledgement and must not transition the source event to `posted` or invoke its domain callback.
+
+The source acknowledgement transaction atomically records the journal identity, clears the claim and invokes the module-owned projection callback. A callback failure rolls back the local acknowledgement; a later retry uses the original idempotency key and obtains the same Books result.
+
+### Attempts, leases and retry timing
+
+An attempt is counted durably when a worker acquires an event for actual delivery. A claim that never reaches the delivery phase must not consume an attempt. If the worker disappears after dispatch may have begun, the attempt remains consumed; the outcome is unknown and the retry must use the original idempotency key.
+
+Claims are acquired immediately before each event is sent. A batch may be scanned for candidate IDs, but it must not lease a whole sequential batch in advance. This prevents queue wait time from consuming the lease of an event that has not yet been sent. The HTTP request deadline must be bounded and shorter than the lease lifetime, with enough margin for local acknowledgement.
+
+Retry delay uses bounded exponential backoff with jitter. Clock and random sources are injectable for deterministic tests. Exhaustion is based on durably recorded delivery attempts, not the number of claim scans.
+
+### Trusted delivery context
+
+Caller-provided transport headers may not override reserved delivery headers, including idempotency, request/trace identity, entity, ledger, producer authentication, module GUID or content type. Entity and positive ledger context must be explicit in the event or trusted dispatcher context; the shared dispatcher must not silently substitute ledger 1. Authentication values must never be written to logs or trace attributes.
+
+### End-to-end sequence
+
+```mermaid
+sequenceDiagram
+    participant M as Module service
+    participant D as Module DB
+    participant W as Shared worker
+    participant B as Books API
+    participant G as Books DB
+
+    M->>D: BEGIN; mutate domain; INSERT immutable outbox event; COMMIT
+    W->>D: Scan eligible IDs (no leases yet)
+    W->>D: BEGIN IMMEDIATE; check aggregate predecessor; claim one row; increment attempt; COMMIT
+    W->>B: POST with stable Idempotency-Key + trusted entity/ledger
+    B->>G: BEGIN; validate inbox/payload; post journal + persist inbox result; COMMIT
+    B-->>W: 2xx + positive journalEntryId
+    W->>D: BEGIN; validate response; fenced posted update + onPosted projection; COMMIT
+    Note over W,B: Lost response means retry; Books returns the original journal result.
+```
+
+### Failure and recovery model
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> pending: Claim token + lease acquired; attempt incremented
+    failed --> failed: Retry time reached; claim token + lease acquired
+    pending --> posted: Valid Books acknowledgement + local callback commit
+    failed --> posted: Valid Books acknowledgement + local callback commit
+    pending --> failed: Transient/unknown delivery outcome
+    failed --> failed: Transient outcome; bounded jittered retry scheduled
+    pending --> dead_letter: Permanent rejection or attempt exhaustion
+    failed --> dead_letter: Permanent rejection or attempt exhaustion
+    pending --> pending: Lease expires; eligible for fenced reclaim
+    failed --> failed: Lease expires; eligible for fenced reclaim
+    dead_letter --> replayed: Authorized replay after remediation
+    dead_letter --> corrected: Authorized linked correction
+    replayed --> pending: Replay queued with original immutable payload/key
+    posted --> [*]
+    corrected --> [*]
+```
+
+A worker crash after request transmission is an **unknown outcome**, not proof of failure at Books. Recovery is automatic through lease expiry and same-key retry. Operators must investigate dead letters and must never edit the original payload or substitute a new idempotency key to bypass an accounting rejection.
