@@ -484,8 +484,9 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(lateFee.sourceInvoiceNumber).toBe(invoiceNumber);
   expect(lateFee.policyCode).toBe('PW_AR_187_ONCE');
   expect(lateFee.assessmentPeriod).toBe('ONCE');
-  // Refreshing the workbench after a successful assessment must retain the
-  // active policy selection so a second assessment uses the same policy.
+  // Refreshing the workbench after a successful assessment must retain both
+  // the source invoice and policy so a duplicate assessment can be submitted.
+  await expect(assessmentForm.locator('[name="invoiceId"]')).toHaveValue(String(invoice.id));
   await expect(assessmentForm.locator('[name="policyCode"]')).toHaveValue('PW_AR_187_ONCE');
 
   // Re-assessing the same invoice/policy period must not compound the fee.
