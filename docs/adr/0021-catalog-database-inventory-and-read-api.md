@@ -48,7 +48,7 @@ The Catalog Administration workspace includes a database inventory view showing 
 
 - Authentication and authorization are enforced server-side; hiding UI controls is not a security boundary.
 - Missing or invalid credentials are denied. A tenant bearer token cannot cross the catalog boundary.
-- The inventory endpoint is rate-limited by the existing versioned API read limiter and sends `Cache-Control: no-store`.
+- Catalog bearer requests are rate-limited before credential lookup, in addition to the existing versioned API read limiter; the endpoint sends `Cache-Control: no-store`.
 - The API response is deliberately smaller than the Catalog Administrator systems-management response and omits physical storage identifiers.
 - Token verification compares hashes using a timing-safe comparison and does not disclose whether an ID, secret, expiry or revocation check failed.
 
