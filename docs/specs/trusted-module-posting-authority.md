@@ -1,0 +1,163 @@
+# Trusted First-Party Module-Posting Authority
+
+- **Status:** Implemented; security boundary
+- **Scope:** First-party subledger events accepted by Entry.Books at `POST /api/v1/ledger-events`
+- **Related:** [Commands vs. Trusted Events Boundary](commands-vs-trusted-events-boundary.md), [ADR-0010: Transactional Outbox](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0007: Canonical Module Registry](../adr/0007-canonical-module-registry-and-identity.md), [Books API](../api/books-v1.md), [Developer Outbox Guide](../../devdocs/architecture/transactional-outbox-guide.md), [Security Architecture](../../SECURITY.md)
+
+This is the canonical implementation and usage reference for the trusted module-posting mechanism. Update the inventory and contract tests whenever a producer, namespace, dispatcher, proof input, or enforcement point changes.
+
+## 1. Purpose and security boundary
+
+Entry.Books is the financial system of record. Operational modules own their subledger state and write immutable financial events to their own transactional outboxes. A module's server-side dispatcher publishes those events to Books, where Books derives the journal from its own posting rules.
+
+The mechanism separates three things:
+
+1. **Initiating principal:** the authenticated human or service identity that initiated the business operation. Books still uses this identity for entity/ledger authorization, actor attribution and audit.
+2. **Module producer identity:** the first-party module whose server-side outbox dispatcher is publishing an event. A valid `X-Entry-Module-Auth` HMAC proves possession of the internal dispatch secret for the canonical module key, module GUID and idempotency key.
+3. **Books posting authority:** the narrow internal capability that permits the validated event pipeline to create the journal without requiring the initiating principal to hold general `journal.create`.
+
+The HMAC is not a user login, a general Books permission, or a grant to submit arbitrary journals. It is not sufficient on its own to post: the event must belong to the producer's namespace, the initiating principal must be authenticated and in scope, and all Books accounting controls still apply.
+
+Only trusted server-side first-party dispatch code is intended to generate the proof. A browser, external integration, or arbitrary API caller cannot make an event trusted merely by supplying `sourceSystem`, `X-Module-Guid`, or a string that looks like an HMAC. External integrations submit business intent through `POST /api/v1/accounting/commands`; the authorised module workflow then emits its own outbox event.
+
+## 2. Proof construction and transport
+
+### HMAC format
+
+Implementation: [`packages/shared-config/trusted-url.js`](../../packages/shared-config/trusted-url.js), re-exported by [`packages/shared-config/index.js`](../../packages/shared-config/index.js).
+
+`signModuleDispatchHeader({ moduleKey, moduleGuid, idempotencyKey, secret })`:
+
+1. Trims the module key and lowercases it.
+2. Trims the module GUID and idempotency key.
+3. Computes HMAC-SHA256 over the UTF-8 message `v1|<canonical-lowercase-module-key>|<module-guid>|<idempotency-key>`.
+4. Returns `v1.<lowercase-hex-digest>`.
+
+`verifyModuleDispatchHeader(header, inputs)` rejects a value without the `v1.` prefix, recomputes the expected proof from the independently resolved request inputs, checks equal byte lengths, and compares with `crypto.timingSafeEqual`.
+
+The proof binds the producer key, GUID (including the empty string when no GUID is used), and immutable idempotency key. It does **not** bind the event payload, actor, entity, ledger, event type, or request ID. Those values are independently validated by the Books request and domain pipeline. The event namespace check binds the event type to the canonical producer after HMAC verification; idempotency and payload-hash checks protect replay consistency.
+
+### Secret configuration and process boundaries
+
+The signer/verifier selects its key in this order:
+
+1. Explicit `secret` argument (used for controlled tests/injection).
+2. `ENTRY_INTERNAL_DISPATCH_SECRET`.
+3. `ENTRY_IDENTITY_SECRET`.
+4. A process-local random 32-byte secret generated when that process starts.
+
+**Deployment requirement:** every independently running module dispatcher and Books verifier that must interoperate must be configured with the same high-entropy `ENTRY_INTERNAL_DISPATCH_SECRET` (preferred), or the same `ENTRY_IDENTITY_SECRET`. Do not rely on the process-local fallback across process boundaries: independently started processes generate different fallback secrets and their proofs will not verify. Configure secrets through the deployment secret manager/environment, never source control, URLs, client-writable module settings, logs, or trace attributes. Rotate a shared secret as a coordinated deployment because this implementation currently has one active key and no key-id/overlap protocol.
+
+The current implementation uses a shared internal secret across first-party dispatchers, not a unique HMAC key per module. The canonical module key and namespace checks constrain the asserted producer identity, but this is not cryptographic isolation between mutually untrusted first-party processes: code that can access the shared secret can calculate a proof for another module key. Treat first-party server processes and secret distribution as part of the trusted computing base.
+
+### Request fields: distinct responsibilities
+
+| Field | Origin / validation | What it establishes |
+|---|---|---|
+| `Authorization` or session `Cookie` | Normal Books authentication middleware | Identity of the initiating user/service principal. Required independently of the module proof. |
+| `X-Entry-Module-Auth` | Generated by the server-side dispatcher; verified by Books | HMAC possession proof for the canonical module key, module GUID and idempotency key. |
+| `X-Module-Guid` | Dispatcher transport metadata; Books uses it as the GUID input to HMAC verification | Module-instance identity value bound into the proof; not a secret or proof by itself. |
+| `Idempotency-Key` | Immutable outbox event key; sent as request header | Deduplication identity and one of the HMAC inputs. |
+| `X-Entity-Id`, `X-Ledger-Id` | Explicit event/dispatcher context | Target scope, independently resolved and authorised for the initiating principal by Books. |
+| `X-Request-Id`, `X-Trace-Id` | Request/trace correlation | Diagnostics only; neither grants authority nor changes accounting decisions. |
+| `sourceSystem`, `eventType` | Event body | Claims that Books checks against canonical module identity and the event namespace. They are not trusted merely because they are present. |
+
+The Books controller resolves the GUID from `X-Module-Guid` first, then `body.sourceModuleGuid`. The shared dispatcher sends the same configured `moduleGuid` in both places when one is present and signs that value. GUID ownership is subsequently enforced through the control-account ownership rules where applicable. A missing GUID is represented by the empty string in the HMAC inputs; single-database deployments may legitimately have no module GUID.
+
+### Reserved headers
+
+`dispatchSharedOutbox` rejects supplemental `authHeaders` that attempt to set or override reserved delivery headers (case-insensitive), including `Idempotency-Key`, `X-Request-Id`, `X-Trace-Id`, `X-Entity-Id`, `X-Ledger-Id`, `X-Entry-Module-Auth`, `X-Module-Guid`, `Content-Type`, and `X-Requested-With`. The shared dispatcher constructs these values itself. The two standalone dispatchers construct their own request headers and likewise generate the proof in dispatcher code.
+
+## 3. Books verification and capability propagation
+
+The enforcement path is deliberately narrow and layered:
+
+1. **HTTP boundary — [`src/controllers/ledger-events.js`](../../src/controllers/ledger-events.js).** Normal authentication and request context establish the initiating principal and tenant/ledger scope. The controller obtains the source key, event type, idempotency key and source module GUID; verifies `X-Entry-Module-Auth`; resolves the event namespace owner; and canonicalises the source with `resolveCanonicalModuleId(sourceSystem, { allowExternal: false })`. The request is considered a trusted module event only when the HMAC is valid, the event has a privileged namespace owner, and the canonical source equals that owner. The controller passes the boolean verification result and resolved event context to the domain service; it never accepts a caller-provided `callerOptions.trustedModuleProducer`.
+2. **Namespace and payload enforcement — [`src/models/accounting/ledger-events.js`](../../src/models/accounting/ledger-events.js).** `assertTrustedEventProducer` requires verified producer context for privileged namespaces and independently checks that the canonical source owns the event prefix. `assertNoArbitraryEventLines` rejects caller-supplied `journalLines`, `postingLines`, `glLines`, `debits` and `credits`. The service resolves Books posting rules and validates the event and accounting data before journal creation.
+3. **Capability creation — same ledger-events service.** Immediately before calling `ledger.createJournalEntry`, the service sets `callerOptions.trustedModuleProducer` to true only if the HMAC was verified, the event has a namespace owner, and the canonical source equals that owner. This is a server-created in-process boolean, not an HTTP field or user permission.
+4. **Narrow consumption — [`src/models/ledger/ledger.js`](../../src/models/ledger/ledger.js).** `createJournalEntry` permits the actor to lack `journal.create` only when this internal option is exactly `true`. Otherwise the ordinary permission check remains. This option bypasses only that one permission check for this controlled call; it does not confer a reusable capability to the actor or allow general journal operations.
+
+The capability must remain private to the Books domain call chain. Do not add it to request bodies, public service APIs, general-purpose actor objects, module context tokens, or caller-controlled options. Any new caller that can set this option would expand the trusted computing base and must be treated as a security-sensitive design change.
+
+### Controls that remain mandatory
+
+Trusted producer status does not bypass:
+
+- Books authentication of the initiating principal.
+- Entity and ledger scope resolution/authorisation for that principal.
+- Canonical module identity resolution and event namespace ownership.
+- Rejection of arbitrary debit/credit journal lines.
+- Posting-rule lookup and supported event/version validation.
+- Payload validation, tax treatment/tax metadata rules and exact integer-cent accounting.
+- Control-account ownership and module GUID ownership checks.
+- Fiscal-period locks and other posting constraints.
+- Idempotency, payload-hash conflict detection and atomic inbox/journal persistence.
+- Balanced double-entry journal invariants.
+- Actor, module, request and audit attribution.
+
+Unsigned, invalid, or cross-namespace privileged events fail closed with `403 UNTRUSTED_EVENT_PRODUCER`. A trusted producer with a missing posting rule or a control-account/period violation is still rejected; the shared outbox classifies permanent contract/accounting rejections for dead-letter handling.
+
+## 4. Canonical namespace and producer inventory
+
+The namespace ownership map is defined in `TRUSTED_EVENT_PRODUCER_NAMESPACES` in [`src/models/accounting/ledger-events.js`](../../src/models/accounting/ledger-events.js). Canonical IDs and aliases are defined in [`src/models/shared/module-registry.js`](../../src/models/shared/module-registry.js). The table below records the production dispatcher call sites found in the repository and distinguishes namespace reservations from active dispatch implementations.
+
+| Canonical producer | Privileged event prefixes | Production dispatcher / outbox | Dispatch implementation |
+|---|---|---|---|
+| `entry.books.ar` | `receivables.`, `RECEIVABLES_`, `AR_` | `apps/receivables/service.js`, `ar_events_outbox`, `dispatchReceivablesOutbox` | Shared `dispatchSharedOutbox` |
+| `entry.books.ap` | `payables.`, `PAYABLES_` | `apps/payables/service.js`, `payables_events_outbox`, `dispatchPayablesOutbox` | Shared `dispatchSharedOutbox` |
+| `entry.lease` | `lease.`, `LEASE_` | `apps/leasing/outbox-dispatcher.js`, `outbox_events`, `dispatchLeasingOutbox` | Standalone dispatcher |
+| `entry.loan` | `loan.`, `LOAN_` | `apps/loans/outbox-dispatcher.js`, `loan_events_outbox`, loan outbox dispatcher | Standalone dispatcher |
+| `entry.treasury` | `treasury.`, `TREASURY_` | `apps/treasury/outbox-dispatcher.js`, `treasury_events_outbox`, `dispatchTreasuryOutbox` | Shared `dispatchSharedOutbox` |
+| `entry.stock` | `stock.`, `STOCK_` | `apps/stock/app.js`, `stock_outbox`, dispatch route | Shared `dispatchSharedOutbox` |
+| `entry.pay` | `payroll.`, `PAYROLL_` | No production outbox dispatcher found in the current source inventory | Namespace reserved; payroll module currently has no matching producer dispatcher |
+| `entry.projects` | `project.`, `PROJECT_` | `apps/projects/service.js`, `project_events_outbox`, `dispatchProjectsOutbox` | Shared `dispatchSharedOutbox` |
+| `entry.investments` | `investment.`, `INVESTMENT_` | `apps/investments/service.js`, `investment_events_outbox`, `dispatchInvestmentsOutbox` | Shared `dispatchSharedOutbox` |
+| `entry.assets` | `asset.`, `ASSET_` | `apps/assets/service.js`, `asset_events_outbox`, `dispatchAssetsOutbox` | Shared `dispatchSharedOutbox` |
+
+The namespace map also contains `entry.books` prefixes (`operational.`, `books.`, `BOOKS_`), but `resolveEventNamespaceOwner` deliberately skips `entry.books`; these are not privileged first-party module producer namespaces under this HMAC exception. Ordinary Books/manual events continue through their normal permission path.
+
+### Canonical IDs and aliases
+
+The source string used by a dispatcher should be its canonical ID from the table above. Books resolves known aliases through the module registry before comparing the source with the namespace owner. Relevant legacy aliases include:
+
+- `entry.books.ar`: `entry.receivables`, `Entry.Receivables`, `ar`, `receivables`.
+- `entry.books.ap`: `entry.payables`, `Entry.Payables`, `ap`, `payables`.
+- `entry.lease`: `entry.leasing`, `erp.lease`, `erp.leasing`, `Entry.Lease`, `leases`, `leasing`, `lease`.
+- `entry.loan`: `entry.loans`, `erp.loan`, `erp.loans`, `Entry.Loan`, `loans`, `loan`.
+- `entry.treasury`: `erp.treasury`, `Entry.Treasury`, `treasury`, `banking`.
+- `entry.stock`: `entry.inventory`, `erp.stock`, `erp.inventory`, `Entry.Stock`, `Entry.Inventory`, `stock`, `inventory`.
+- `entry.pay`: `entry.payroll`, `erp.pay`, `erp.payroll`, `Entry.Pay`, `Entry.Payroll`, `payroll`, `pay`.
+- `entry.projects`: `erp.projects`, `Entry.Projects`, `projects`.
+- `entry.investments`: `erp.investments`, `Entry.Investments`, `investments`.
+- `entry.assets`: `erp.assets`, `Entry.Assets`, `assets`, `fixed_assets`.
+
+Aliases are resolved case-insensitively by the module registry. Unknown, ambiguous and external identifiers do not resolve as first-party module IDs when `allowExternal: false`.
+
+## 5. Code and test reference map
+
+| Concern | Implementation / tests |
+|---|---|
+| HMAC signer and verifier | `packages/shared-config/trusted-url.js`; re-exported from `packages/shared-config/index.js` |
+| Shared signing and reserved-header protection | `packages/shared-outbox/index.js`; `test/shared-outbox-and-stock-dispatch.test.js` |
+| Direct Loans and Leasing signing | `apps/loans/outbox-dispatcher.js`; `apps/leasing/outbox-dispatcher.js`; `test/shared-outbox-and-stock-dispatch.test.js` |
+| HTTP verification, actor authentication and scope | `src/controllers/ledger-events.js`; `test/ledger-event-idempotency-tracing.test.js`; `test/command-vs-event-boundary.test.js` |
+| Namespace ownership, arbitrary-line rejection and internal capability propagation | `src/models/accounting/ledger-events.js`; `test/command-vs-event-boundary.test.js`; `test/receivables-ledger-events.test.js` |
+| Narrow journal permission gate | `src/models/ledger/ledger.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
+| Control-account owner/GUID enforcement and cross-module settlement | `src/models/ledger/control-accounts.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
+| Canonical module IDs and alias resolution | `src/models/shared/module-registry.js`; `test/module-registry.test.js` |
+
+The test suite exercises signed module events, missing/invalid proof, cross-namespace producer attempts, idempotency binding, GUID-bound producer events, control-account owner mismatch, shared dispatcher header generation, reserved-header override rejection, and the ordinary `journal.create` permission path. When changing this mechanism, verify that the tests continue to cover both the trusted path and the negative cases. In particular, retain explicit regression coverage that an authenticated actor with no `journal.create` can post only through a verified, namespace-matched module event—not through direct journal or manual event submission.
+
+## 6. Change and review checklist
+
+Any PR that adds a first-party module producer, changes a namespace prefix or alias, adds or replaces a dispatcher, changes the HMAC format/key source, or changes the internal capability must:
+
+- Update the namespace/dispatcher inventory in this document.
+- Update `TRUSTED_EVENT_PRODUCER_NAMESPACES` and/or the canonical module registry as appropriate; do not create a second alias map.
+- Use the shared outbox where practical. If a standalone dispatcher is necessary, document why and ensure it generates the same proof inputs and reserves its own transport headers.
+- Preserve the initiating actor's authentication, entity/ledger scope and attribution.
+- Preserve all Books posting, tax, control-account, period, idempotency and balancing controls.
+- Add positive and negative contract tests, including proof failure and cross-namespace rejection.
+- Cross-check [the boundary specification](commands-vs-trusted-events-boundary.md), [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [the API reference](../api/books-v1.md), [the outbox guide](../../devdocs/architecture/transactional-outbox-guide.md), and [SECURITY.md](../../SECURITY.md) for consistency.
+
+Do not describe this mechanism as a general permission bypass. The only intended exception is the in-process `trustedModuleProducer` flag set by the verified Books ledger-event service and consumed by `createJournalEntry`.
