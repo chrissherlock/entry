@@ -57,6 +57,27 @@ function nonNegativeCents(value, label) {
   return cents;
 }
 
+function normalizeAuditActor(actor) {
+  if (typeof actor === 'string') {
+    const id = actor.trim().slice(0, 160);
+    return id
+      ? { type: 'human', id, label: id, role: '', duty: '' }
+      : { type: 'system', id: 'receivables.internal', label: 'Receivables internal operation', role: '', duty: 'system' };
+  }
+  const type = String(actor?.type || 'system').toLowerCase();
+  if (!['human', 'service_token', 'integration', 'system'].includes(type)) {
+    throw new ReceivablesError('Audit actor type is invalid.', 400, 'INVALID_AUDIT_ACTOR');
+  }
+  const id = String(actor?.id || '').trim().slice(0, 160);
+  if (!id) throw new ReceivablesError('A stable audit actor identity is required.', 400, 'AUDIT_ACTOR_REQUIRED');
+  return {
+    type, id,
+    label: String(actor?.label || id).trim().slice(0, 200),
+    role: String(actor?.role || '').trim().slice(0, 80),
+    duty: String(actor?.duty || '').trim().slice(0, 40),
+  };
+}
+
 function positiveInteger(value, label, { min = 1, max = 3650 } = {}) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < min || n > max) {
@@ -77,6 +98,62 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
 }
 
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null } = {}) {
+  function appendOperationalAudit({
+    ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
+    customerId = null, requestId = '', traceId = '', reason = '',
+    before = null, after,
+  }) {
+    const principal = normalizeAuditActor(actor);
+    db.prepare(`
+      INSERT INTO ar_operational_audit (
+        ledger_id, entity_id, actor_type, actor_id, actor_label, actor_role, actor_duty,
+        action, subject_type, subject_id, customer_id, request_id, trace_id, reason,
+        before_json, after_json, occurred_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      Number(ledgerId || 1), String(entityId || 'default').slice(0, 80),
+      principal.type, principal.id, principal.label, principal.role, principal.duty,
+      String(action).slice(0, 100), String(subjectType).slice(0, 60), Number(subjectId),
+      customerId === null ? null : Number(customerId),
+      String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 128),
+      String(reason || '').slice(0, 500),
+      before === null ? null : JSON.stringify(before), JSON.stringify(after),
+      utcNowIso()
+    );
+  }
+
+  function listOperationalAudit(ledgerId = 1, {
+    customerId = null, subjectType = null, subjectId = null, limit = 100,
+  } = {}) {
+    const clauses = ['ledger_id = ?'];
+    const params = [Number(ledgerId || 1)];
+    if (customerId !== null && customerId !== '') {
+      clauses.push('customer_id = ?'); params.push(Number(customerId));
+    }
+    if (subjectType) { clauses.push('subject_type = ?'); params.push(String(subjectType).slice(0, 60)); }
+    if (subjectId !== null && subjectId !== '') {
+      clauses.push('subject_id = ?'); params.push(Number(subjectId));
+    }
+    params.push(Math.min(200, Math.max(1, Number(limit || 100))));
+    return db.prepare(`
+      SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
+        actor_type AS actorType, actor_id AS actorId, actor_label AS actorLabel,
+        actor_role AS actorRole, actor_duty AS actorDuty, action,
+        subject_type AS subjectType, subject_id AS subjectId, customer_id AS customerId,
+        request_id AS requestId, trace_id AS traceId, reason,
+        before_json AS beforeJson, after_json AS afterJson, occurred_at AS occurredAt
+      FROM ar_operational_audit
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY occurred_at DESC, id DESC LIMIT ?
+    `).all(...params).map((row) => ({
+      ...row,
+      before: row.beforeJson ? JSON.parse(row.beforeJson) : null,
+      after: JSON.parse(row.afterJson),
+      beforeJson: undefined,
+      afterJson: undefined,
+    }));
+  }
+
   function getCustomer(ledgerId, customerId) {
     return db.prepare(`
       SELECT id, ledger_id AS ledgerId, customer_code AS customerCode,
