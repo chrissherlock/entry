@@ -210,6 +210,7 @@ export function createReceivablesApp({
 
   router.get('/api/v1/workbench/capabilities', (req, res) => {
     res.json({
+      canViewAdjustments: hasDomainRole(req, ['ar_billing_clerk', 'ar_approver', 'credit_analyst'], { legacyRoles: ['ar_specialist'] }),
       canPrepareAdjustments: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
       canAssessLateFees: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
       canManageLateFeePolicies: hasDomainRole(req, ['ar_approver']),
@@ -338,7 +339,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.get('/api/v1/adjustments', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_analyst']), (req, res) => {
+  router.get('/api/v1/adjustments', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_analyst'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const adjustments = getContext(req).service.listAdjustments(ledgerIdFor(req), {
         sourceInvoiceId: req.query.sourceInvoiceId || null,
@@ -350,7 +351,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.get('/api/v1/adjustments/:id', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_analyst']), (req, res) => {
+  router.get('/api/v1/adjustments/:id', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_analyst'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const adjustment = getContext(req).service.getAdjustment(ledgerIdFor(req), req.params.id);
       res.json({ adjustment });
