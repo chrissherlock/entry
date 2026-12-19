@@ -208,7 +208,6 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
              COUNT(*) AS openInvoiceCount
       FROM ar_invoices i JOIN customer_group g ON g.id = i.customer_id
       WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE' AND i.status IN ('OPEN', 'PARTIAL', 'PENDING_POSTING')
-        AND i.is_disputed = 0
     `).get(Number(ledgerId || 1), Number(customerId), Number(ledgerId || 1), Number(ledgerId || 1));
     return {
       customerId: customer.id,
@@ -218,7 +217,44 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       openInvoiceCount: Number(rows.openInvoiceCount || 0),
       creditHold: Boolean(customer.creditHoldFlag) || customer.status === 'ON_HOLD' || customer.status === 'BLOCKED',
       reviewOverdue: Boolean(customer.creditReviewDueDate && customer.creditReviewDueDate < utcNowIso().slice(0, 10)),
+      creditLimitConfigured: Number(customer.creditLimitCents) > 0,
+      // A zero limit means no configured ceiling, not zero available credit.
+      availableCreditCents: Number(customer.creditLimitCents) > 0
+        ? Math.max(0, Number(customer.creditLimitCents) - Number(rows.exposureCents || 0))
+        : null,
     };
+  }
+
+  function getApplicableCreditLimitBreaches(ledgerId, customerId, proposedAmountCents) {
+    const ledger = Number(ledgerId || 1);
+    let current = getCustomer(ledger, customerId);
+    if (!current) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+    const breaches = [];
+    // Every configured limit in the ancestry constrains the whole subtree.
+    // This makes parent/group limits apply to invoices raised for descendants.
+    while (current) {
+      const limit = Number(current.creditLimitCents || 0);
+      if (limit > 0) {
+        const exposure = getCreditExposure(ledger, current.id);
+        const projectedExposureCents = Number(exposure.exposureCents) + Number(proposedAmountCents);
+        if (projectedExposureCents > limit) {
+          breaches.push({
+            customerId: current.id,
+            customerCode: current.customerCode,
+            customerName: current.legalName,
+            creditLimitCents: limit,
+            currentExposureCents: Number(exposure.exposureCents),
+            proposedAmountCents: Number(proposedAmountCents),
+            projectedExposureCents,
+            excessCents: projectedExposureCents - limit,
+          });
+        }
+      }
+      current = current.parentCustomerId === null
+        ? null
+        : getCustomer(ledger, current.parentCustomerId);
+    }
+    return breaches;
   }
 
   function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '') {
@@ -436,6 +472,27 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
     try {
       return withTransaction(db, () => {
+        // Re-read all credit controls after BEGIN IMMEDIATE. The initial
+        // validation above is only a fast failure path; this is the
+        // authoritative check protected by the tenant database write lock.
+        const currentCustomer = getCustomer(ledgerId, customerId);
+        if (!currentCustomer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+        if (currentCustomer.status === 'INACTIVE' || currentCustomer.status === 'BLOCKED') {
+          throw new ReceivablesError('Invoices cannot be issued to an inactive or blocked customer.', 409, 'CUSTOMER_NOT_BILLABLE');
+        }
+        if (currentCustomer.creditHoldFlag || currentCustomer.status === 'ON_HOLD') {
+          throw new ReceivablesError('Invoices cannot be issued while the customer is on credit hold.', 409, 'CUSTOMER_ON_CREDIT_HOLD');
+        }
+        const creditLimitBreaches = getApplicableCreditLimitBreaches(ledgerId, customerId, total);
+        if (creditLimitBreaches.length) {
+          throw new ReceivablesError(
+            'Invoice would exceed a configured customer or customer-group credit limit.',
+            409,
+            'CREDIT_LIMIT_EXCEEDED',
+            { ledgerId: Number(ledgerId || 1), customerId: Number(customerId), creditLimitBreaches }
+          );
+        }
+
         const info = db.prepare(`
           INSERT INTO ar_invoices (
             ledger_id, customer_id, invoice_number, issue_date, due_date, discount_due_date,
