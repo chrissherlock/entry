@@ -279,6 +279,67 @@ export function validateDomainRole(moduleType, domainRole = '') {
   return clean;
 }
 
+// Specialist domain roles refine an active operational tier; they never create
+// access independently. Keep this matrix aligned with the authority each role
+// represents so contradictory grants are rejected at the persistence boundary.
+export const DOMAIN_ROLE_TIER_COMPATIBILITY = Object.freeze({
+  books: Object.freeze({
+    journal_preparer: Object.freeze(['operator']),
+    journal_approver: Object.freeze(['approver']),
+    control_overrider: Object.freeze(['approver', 'owner']),
+  }),
+  treasury: Object.freeze({
+    cash_handler: Object.freeze(['operator']),
+    bank_reconciler: Object.freeze(['approver']),
+  }),
+  payables: Object.freeze({
+    ap_clerk: Object.freeze(['operator']),
+    ap_approver: Object.freeze(['approver']),
+  }),
+  receivables: Object.freeze({
+    ar_billing_clerk: Object.freeze(['operator']),
+    ar_cash_applier: Object.freeze(['operator']),
+    credit_analyst: Object.freeze(['operator', 'approver']),
+    collections_specialist: Object.freeze(['operator']),
+    ar_approver: Object.freeze(['approver']),
+  }),
+});
+
+export function validateModuleGrant(moduleType, operationalRole, domainRole = '') {
+  const mod = String(moduleType || '').trim().toLowerCase();
+  const tier = String(operationalRole || '').trim().toLowerCase();
+  if (!MODULE_ROLE_CATALOG[mod]) {
+    const err = new Error(`Unknown module type "${moduleType}".`);
+    err.status = 400;
+    err.code = 'INVALID_MODULE_TYPE';
+    throw err;
+  }
+  if (!STANDARD_MODULE_TIERS.includes(tier)) {
+    const err = new Error(`Invalid operational role "${operationalRole}" for module "${mod}".`);
+    err.status = 400;
+    err.code = 'INVALID_OPERATIONAL_ROLE';
+    throw err;
+  }
+
+  const cleanDomainRole = validateDomainRole(mod, domainRole);
+  if (!cleanDomainRole) return '';
+  if (tier === 'none' || tier === 'viewer') {
+    const err = new Error(`Domain role "${cleanDomainRole}" for module "${mod}" requires an active operational tier; "${tier}" cannot carry specialist authority.`);
+    err.status = 400;
+    err.code = 'INACTIVE_TIER_DOMAIN_ROLE';
+    throw err;
+  }
+
+  const compatibleTiers = DOMAIN_ROLE_TIER_COMPATIBILITY[mod]?.[cleanDomainRole] || [];
+  if (!compatibleTiers.includes(tier)) {
+    const err = new Error(`Domain role "${cleanDomainRole}" for module "${mod}" is incompatible with operational tier "${tier}". Allowed tier(s): ${compatibleTiers.join(', ') || '(none)'}.`);
+    err.status = 400;
+    err.code = 'INCOMPATIBLE_DOMAIN_ROLE_TIER';
+    throw err;
+  }
+  return cleanDomainRole;
+}
+
 const SUBLEDGER_MODULES = ['leases', 'loans', 'stock', 'payroll', 'payables', 'receivables', 'assets', 'investments', 'projects'];
 
 function getMod(grants, mod) {
@@ -292,11 +353,13 @@ function getMod(grants, mod) {
 
 function isPayablesCreator(g) {
   const m = getMod(g, 'payables');
+  if (m.role === 'none' || m.role === 'viewer') return false;
   return m.role === 'operator' || m.role === 'owner' || m.domainRole === 'ap_clerk';
 }
 
 function isPayablesApprover(g) {
   const m = getMod(g, 'payables');
+  if (m.role === 'none' || m.role === 'viewer') return false;
   return m.role === 'approver' || m.role === 'owner' || m.domainRole === 'ap_approver';
 }
 
