@@ -3,10 +3,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dataDir = path.resolve(rootDir, '.tmp', `playwright-data-${process.pid}`);
 const expectedParent = path.resolve(rootDir, '.tmp');
+const configuredPath = process.env.ENTRY_E2E_DATA_DIR;
 
-if (path.dirname(dataDir) !== expectedParent || !path.basename(dataDir).startsWith('playwright-data-')) {
+if (!configuredPath) {
+  throw new Error('ENTRY_E2E_DATA_DIR is missing; refusing to guess which test data to remove.');
+}
+
+const dataDir = path.resolve(configuredPath);
+const relative = path.relative(expectedParent, dataDir);
+if (
+  !relative ||
+  relative.startsWith('..') ||
+  path.isAbsolute(relative) ||
+  !path.basename(dataDir).startsWith('playwright-data-')
+) {
   throw new Error(`Refusing to remove unexpected Playwright data path: ${dataDir}`);
 }
 
