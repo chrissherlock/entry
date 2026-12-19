@@ -3,7 +3,7 @@
 - **Status:** Accepted & Implemented
 - **Date:** 2026-12-18
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md)
-- **Tracks:** Issue [#174](https://github.com/chrissherlock/entry/issues/174), PR [#175](https://github.com/chrissherlock/entry/pull/175)
+- **Tracks:** Issues [#174](https://github.com/chrissherlock/entry/issues/174) and [#181](https://github.com/chrissherlock/entry/issues/181), PRs [#175](https://github.com/chrissherlock/entry/pull/175) and [#189](https://github.com/chrissherlock/entry/pull/189)
 
 ## Context
 
@@ -25,6 +25,8 @@ Entry is alpha software and has no live production users or data to preserve. Ma
 8. **Credit memos inherit original line classifications.** A credit memo allocation identifies an original persisted invoice line and amount. Receivables loads the original line's tax code; callers cannot override it. Cumulative credits cannot exceed the original line amount.
 9. **The same validation applies to invoices and credit memos.** Books independently validates the complete line breakdown and tax amount for both event types.
 10. **No legacy compatibility path is supported.** Missing line breakdowns and unclassified historical source lines are rejected. Any future migration requirement must be handled as an explicit, separately designed migration rather than an implicit posting fallback.
+11. **Books allocates and persists tax at source-invoice-line granularity.** Every invoice event identifies the invoice and each stable source line. Books stores the source line, tax-code ID, rate snapshot, net cents and allocated tax cents, using deterministic largest-remainder allocation within each tax-code group. The allocation result is returned to Receivables and retained with the event inbox result for idempotent replay.
+12. **Partial credit tax is a cumulative source-line reversal.** A credit event identifies the original invoice and source-line IDs. Books derives the tax reversal as the difference between the rounded tax on cumulative credited net before and after the new credit. It updates cumulative credited net and tax atomically with the credit journal. A series of partial credits must therefore reverse exactly the original source-line tax, independent of how the credit is split. Missing source allocations, over-crediting, duplicate credit-memo identities and mismatched source classifications are rejected. A changed current tax rate is rejected pending the separate effective-dated tax provenance work in issue #182.
 
 ## Consequences
 
@@ -35,4 +37,4 @@ Entry is alpha software and has no live production users or data to preserve. Ma
 - Mixed-rate positive-tax scenarios require the posting-rule model to represent the applicable tax rate unambiguously; unsupported combinations must be rejected rather than approximated.
 - Tax reporting must retain tax-code identity, including distinctions between zero-rated, exempt, GST-free, input-taxed and out-of-scope classifications where configured.
 - Because Entry is pre-stable alpha with no production consumers, this AR event contract changes within the current v1/eventVersion 1 envelope without a legacy fallback. Once Entry is declared stable, breaking event-contract changes must follow the documented major-version/deprecation policy.
-- The decision was accepted after the implementation, integration tests and documentation were reviewed and merged in PR #175. The contract is now implemented; future changes must preserve the stated accounting and tax-reporting invariants.
+- The initial line-classification contract was implemented in PR #175. Source-line tax allocation and cumulative partial-credit reversal were added in PR #189. Both are implemented contracts; future changes must preserve the stated accounting, replay and tax-reporting invariants.
