@@ -328,3 +328,42 @@ test('Treasury explicitly matches an unmatched statement line to an existing tra
     db.close();
   }
 });
+
+
+test('Treasury requires matching rather than creating a duplicate when a reference appears after import', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Operating Bank', currency: 'AUD' });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'user:operator',
+      csvText: csv([
+        'late-reference-01,2026-12-08,2026-12-08,4400,AUD,RECEIPT,"Customer","Receipt"',
+      ]),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    const transaction = service.recordTransaction({
+      accountId: account.id,
+      txnType: 'RECEIPT',
+      amountCents: 4400,
+      postedDate: '2026-12-08',
+      valueDate: '2026-12-08',
+      clearingStatus: 'PENDING',
+      externalRef: 'late-reference-01',
+    });
+    assert.throws(
+      () => service.createTransactionFromStatementLine({ statementLineId: line.statementLineId, createdBy: 'user:operator' }),
+      (err) => err instanceof TreasuryError && err.code === 'STATEMENT_TRANSACTION_MATCH_AVAILABLE'
+    );
+    const matched = service.matchStatementLine({
+      statementLineId: line.statementLineId,
+      transactionId: transaction.transactionId,
+      matchedBy: 'user:operator',
+    });
+    assert.equal(matched.status, 'MATCHED');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_transactions WHERE account_id = ? AND external_ref = ?').get(account.id, 'late-reference-01').n, 1);
+  } finally {
+    db.close();
+  }
+});
