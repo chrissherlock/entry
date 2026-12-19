@@ -41,7 +41,7 @@ test('Treasury statement routes attribute service-token actions to the token pri
     const csvText = [
       'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
       'service-token-fee-001,2026-12-18,2026-12-18,-100,AUD,FEE,"Bank","Service fee"',
-    ].join('\\n');
+    ].join('\n');
     const importResponse = await fetch(`${base}/api/v1/statements/import-csv`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
