@@ -141,7 +141,7 @@ sequenceDiagram
     B-->>O: Valid journal acknowledgement + journalEntryId
     O->>DB: Begin acknowledgement transaction
     O->>DB: Fence and acknowledge outbox event
-    O->>DB: Mark adjustment posted; increment source invoice once
+    O->>DB: Mark adjustment posted and increment source invoice once
     O->>DB: Commit
     Note over DB: Adjustment balance remains zero
 ```
