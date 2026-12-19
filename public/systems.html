@@ -64,7 +64,7 @@
             <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></span>
             ERP Systems
           </button>
-          <button type="button" class="tab" data-cat-tab="inventory" role="tab" aria-selected="false">
+          <button type="button" class="tab" data-cat-tab="inventory" role="tab" aria-selected="false" aria-controls="panel-cat-inventory">
             <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg></span>
             Database Inventory &amp; API Access
           </button>
@@ -212,7 +212,7 @@
             <div class="card-header">
               <div>
                 <h2 id="catalog-inventory-heading">Catalog Database Inventory</h2>
-                <p class="muted">Every database registered to each ERP system, including Books, ERP Governance and provisioned module databases. Storage paths and filenames are deliberately omitted from this inventory API.</p>
+                <p class="muted">Every registered database for each ERP system, including module enablement and provisioning state. Storage paths and filenames are deliberately omitted from this inventory API.</p>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" id="catalog-inventory-refresh">Refresh</button>
             </div>

@@ -258,7 +258,58 @@
           { "name": "archived", "in": "query", "required": false, "schema": { "type": "string", "enum": ["all", "true", "false"], "default": "all" } }
         ],
         "responses": {
-          "200": { "description": "Catalog database inventory, with one database record per registered Books, ERP Governance and module database." },
+          "200": {
+            "description": "Catalog database inventory, with one database record per registered Books, ERP Governance and module database.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["systems", "totalSystems", "totalDatabases", "generatedAt"],
+                  "properties": {
+                    "systems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "slug", "name", "environment", "isArchived", "isTutorial", "isDefault", "enabledModules", "currency", "accountingMethod", "createdAt", "databases"],
+                        "properties": {
+                          "id": { "type": "integer" },
+                          "slug": { "type": "string" },
+                          "name": { "type": "string" },
+                          "environment": { "type": "string", "enum": ["prod", "test", "dev"] },
+                          "isArchived": { "type": "boolean" },
+                          "isTutorial": { "type": "boolean" },
+                          "isDefault": { "type": "boolean" },
+                          "enabledModules": { "type": "array", "items": { "type": "string" } },
+                          "currency": { "type": "string" },
+                          "accountingMethod": { "type": "string", "enum": ["cash", "accrual"] },
+                          "createdAt": { "type": "string", "format": "date-time" },
+                          "databases": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": ["kind", "name", "enabled", "status", "sizeBytes", "authoritative"],
+                              "properties": {
+                                "kind": { "type": "string", "enum": ["books", "erp-governance", "module"] },
+                                "module": { "type": "string" },
+                                "name": { "type": "string" },
+                                "enabled": { "type": "boolean" },
+                                "status": { "type": "string", "enum": ["provisioned", "not-provisioned"] },
+                                "sizeBytes": { "type": "integer", "minimum": 0 },
+                                "authoritative": { "type": "boolean" }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "totalSystems": { "type": "integer", "minimum": 0 },
+                    "totalDatabases": { "type": "integer", "minimum": 0 },
+                    "generatedAt": { "type": "string", "format": "date-time" }
+                  }
+                }
+              }
+            }
+          },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }

@@ -899,6 +899,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /* ---------------- Catalog-scoped read-only API credentials ---------------- */
 
+  function withCatalogTransaction(callback) {
+    catalogDb.exec('BEGIN IMMEDIATE;');
+    try {
+      const result = callback();
+      catalogDb.exec('COMMIT;');
+      return result;
+    } catch (error) {
+      try { catalogDb.exec('ROLLBACK;'); } catch { /* preserve the original failure */ }
+      throw error;
+    }
+  }
+
   function createCatalogReadToken({ name, expiresInDays = 90 } = {}, actor) {
     const cleanName = String(name || '').trim();
     if (!cleanName || cleanName.length > 100) {
@@ -914,14 +926,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const secret = crypto.randomBytes(32).toString('base64url');
     const now = utcNowIso();
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-    const info = catalogDb.prepare(
-      `INSERT INTO catalog_read_tokens
-        (name, token_hash, scope, expires_at, created_by_user_id, created_by_username, created_at)
-       VALUES (?, ?, 'catalog.systems.read', ?, ?, ?, ?)`
-    ).run(cleanName, hashToken(secret), expiresAt, Number(actor.id), String(actor.username), now);
-    const id = Number(info.lastInsertRowid);
-    recordCatalogAudit(actor.username, 'catalog.read_token_create', String(id), cleanName, {
-      scope: 'catalog.systems.read', expiresAt,
+    const id = withCatalogTransaction(() => {
+      const info = catalogDb.prepare(
+        `INSERT INTO catalog_read_tokens
+          (name, token_hash, scope, expires_at, created_by_user_id, created_by_username, created_at)
+         VALUES (?, ?, 'catalog.systems.read', ?, ?, ?, ?)`
+      ).run(cleanName, hashToken(secret), expiresAt, Number(actor.id), String(actor.username), now);
+      const createdId = Number(info.lastInsertRowid);
+      recordCatalogAudit(actor.username, 'catalog.read_token_create', String(createdId), cleanName, {
+        scope: 'catalog.systems.read', expiresAt,
+      });
+      return createdId;
     });
     return {
       token: `catinv_${id}_${secret}`,
@@ -945,21 +960,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!Number.isInteger(tokenId) || tokenId <= 0) {
       throw new LedgerError('Invalid catalog token ID.', 400);
     }
-    const row = catalogDb.prepare(
-      'SELECT id, name, revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
-    ).get(tokenId);
-    if (!row) throw new LedgerError('Catalog read token not found.', 404);
-    if (!row.revokedAt) {
-      const now = utcNowIso();
-      catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
-        .run(now, tokenId);
-      recordCatalogAudit(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
-        scope: 'catalog.systems.read',
-      });
-    }
-    return { id: Number(row.id), name: row.name, revokedAt: catalogDb.prepare(
-      'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
-    ).get(tokenId).revokedAt };
+    return withCatalogTransaction(() => {
+      const row = catalogDb.prepare(
+        'SELECT id, name, revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
+      ).get(tokenId);
+      if (!row) throw new LedgerError('Catalog read token not found.', 404);
+      if (!row.revokedAt) {
+        const now = utcNowIso();
+        catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+          .run(now, tokenId);
+        recordCatalogAudit(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
+          scope: 'catalog.systems.read',
+        });
+      }
+      const revokedAt = catalogDb.prepare(
+        'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
+      ).get(tokenId).revokedAt;
+      return { id: Number(row.id), name: row.name, revokedAt };
+    });
   }
 
   function authenticateCatalogReadToken(rawToken) {
@@ -1013,16 +1031,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         `${system.name} ${system.slug}`.toLowerCase().includes(query))
       .map((system) => {
         const inspection = inspectErpModuleDatabases(system.id);
+        const enabledModules = new Set(system.enabledModules || []);
+        const booksModule = inspection.modules.find((m) => m.moduleType === 'books');
         const databases = [{
           kind: 'books',
           name: 'Entry.Books',
-          status: inspection.modules.find((m) => m.moduleType === 'books')?.provisioned ? 'provisioned' : 'missing',
-          sizeBytes: inspection.modules.find((m) => m.moduleType === 'books')?.sizeBytes || 0,
+          enabled: true,
+          status: booksModule?.provisioned ? 'provisioned' : 'not-provisioned',
+          sizeBytes: booksModule?.sizeBytes || 0,
           authoritative: true,
         }, {
           kind: 'erp-governance',
           name: 'ERP Governance',
-          status: inspection.erpDb.provisioned ? 'provisioned' : 'missing',
+          enabled: true,
+          status: inspection.erpDb.provisioned ? 'provisioned' : 'not-provisioned',
           sizeBytes: inspection.erpDb.sizeBytes,
           authoritative: false,
         }];
@@ -1031,6 +1053,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             kind: 'module',
             module: module.moduleType,
             name: module.displayName,
+            enabled: enabledModules.has(module.moduleType),
             status: module.provisioned ? 'provisioned' : 'not-provisioned',
             sizeBytes: module.sizeBytes,
             authoritative: false,
@@ -1044,6 +1067,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           isArchived: system.isArchived,
           isTutorial: system.isTutorial,
           isDefault: system.isDefault,
+          enabledModules: [...enabledModules].sort(),
           currency: system.currency,
           accountingMethod: system.accountingMethod,
           createdAt: system.createdAt,
