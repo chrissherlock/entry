@@ -7,6 +7,23 @@
 import crypto from 'node:crypto';
 import { utcNowIso } from '../models/ledger/db.js';
 
+const databaseTransactionQueues = new WeakMap();
+
+async function acquireDatabaseTransactionQueue(db) {
+  const previous = databaseTransactionQueues.get(db) || Promise.resolve();
+  let release;
+  const hold = new Promise((resolve) => { release = resolve; });
+  const queued = previous.then(() => hold);
+  databaseTransactionQueues.set(db, queued);
+  await previous;
+  return () => {
+    release();
+    if (databaseTransactionQueues.get(db) === queued) {
+      databaseTransactionQueues.delete(db);
+    }
+  };
+}
+
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const EXCLUDED_PATHS = new Set([
   '/auth/login',
@@ -130,38 +147,58 @@ export function createIdempotencyMiddleware({
       : `user:${actor.id}`;
     const method = 'POST';
     const routePath = req.path;
-    const nowIso = utcNowIso();
     const requestHash = computeRequestHash(req.body);
+    const releaseQueue = await acquireDatabaseTransactionQueue(db);
+    let tx = null;
+    let queueReleased = false;
+    const releaseOnce = () => {
+      if (queueReleased) return;
+      queueReleased = true;
+      releaseQueue();
+    };
 
-    db.prepare('DELETE FROM idempotency_keys WHERE expires_at <= ?').run(nowIso);
+    try {
+      // Serialize requests sharing this SQLite connection and acquire the
+      // write transaction before checking the key. The lookup must be inside
+      // the transaction; otherwise concurrent retries can both miss it.
+      tx = beginManagedTx(db);
+      const nowIso = utcNowIso();
+      db.prepare('DELETE FROM idempotency_keys WHERE expires_at <= ?').run(nowIso);
 
-    const existing = db
-      .prepare(
-        `SELECT request_hash AS requestHash, status_code AS statusCode, response_json AS responseJson
-         FROM idempotency_keys
-         WHERE scope_actor = ? AND method = ? AND path = ? AND idempotency_key = ?`
-      )
-      .get(scopeActor, method, routePath, key);
+      const existing = db
+        .prepare(
+          `SELECT request_hash AS requestHash, status_code AS statusCode, response_json AS responseJson
+           FROM idempotency_keys
+           WHERE scope_actor = ? AND method = ? AND path = ? AND idempotency_key = ?`
+        )
+        .get(scopeActor, method, routePath, key);
 
-    if (existing) {
-      if (existing.requestHash !== requestHash) {
-        res.status(422).json({
-          error: 'Idempotency-Key was already used with a different request payload.',
-        });
+      if (existing) {
+        commitManagedTx(db, tx);
+        releaseOnce();
+        if (existing.requestHash !== requestHash) {
+          res.status(422).json({
+            error: 'Idempotency-Key was already used with a different request payload.',
+          });
+          return;
+        }
+        res.setHeader('Idempotent-Replayed', 'true');
+        let parsedBody;
+        try {
+          parsedBody = JSON.parse(existing.responseJson);
+        } catch {
+          parsedBody = {};
+        }
+        res.status(Number(existing.statusCode)).json(parsedBody);
         return;
       }
-      res.setHeader('Idempotent-Replayed', 'true');
-      let parsedBody;
-      try {
-        parsedBody = JSON.parse(existing.responseJson);
-      } catch {
-        parsedBody = {};
-      }
-      res.status(Number(existing.statusCode)).json(parsedBody);
+    } catch (err) {
+      if (tx) rollbackManagedTx(db, tx);
+      releaseOnce();
+      next(err);
       return;
     }
 
-    const tx = beginManagedTx(db);
     const origJson = res.json.bind(res);
 
     function persistKeyRecord(statusCode, payload) {
@@ -189,6 +226,7 @@ export function createIdempotencyMiddleware({
       const statusCode = Number(res.statusCode || 200);
       if (statusCode >= 500) {
         rollbackManagedTx(db, tx);
+        releaseOnce();
         return origJson(payload);
       }
       if (statusCode >= 400) {
@@ -198,23 +236,27 @@ export function createIdempotencyMiddleware({
         } catch {
           // Do not mask client error response
         }
+        releaseOnce();
         return origJson(payload);
       }
       try {
         persistKeyRecord(statusCode, payload);
         commitManagedTx(db, tx);
+        releaseOnce();
       } catch (err) {
         rollbackManagedTx(db, tx);
+        releaseOnce();
         throw err;
       }
       return origJson(payload);
     };
 
-    res.on('close', () => {
-      if (!tx.settled) {
-        rollbackManagedTx(db, tx);
-      }
-    });
+    const rollbackIfUnsettled = () => {
+      if (!tx.settled) rollbackManagedTx(db, tx);
+      releaseOnce();
+    };
+    res.on('finish', rollbackIfUnsettled);
+    res.on('close', rollbackIfUnsettled);
 
     next();
   };
