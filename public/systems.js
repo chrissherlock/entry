@@ -264,7 +264,7 @@ async function loadCatalogAuditEvents(older = false) {
   if (!tbody) return;
   if (!older) {
     catalogAuditCursor = null;
-    tbody.innerHTML = '<tr><td colspan="6" class="muted">Loading audit events…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="muted">Loading audit events…</td></tr>';
   }
   try {
     const params = catalogAuditQuery(older);
@@ -277,16 +277,17 @@ async function loadCatalogAuditEvents(older = false) {
       <td>${escapeHtml([event.targetType, event.targetId].filter(Boolean).join(': ') || '—')}</td>
       <td><span class="badge ${event.outcome === 'success' ? 'badge-income' : 'badge-liability'}">${escapeHtml(event.outcome)}</span>${event.reasonCode ? `<div class="muted">${escapeHtml(event.reasonCode)}</div>` : ''}</td>
       <td><code>${escapeHtml(event.requestId || '—')}</code></td>
+      <td><details><summary>View</summary><pre>${escapeHtml(JSON.stringify({ sourceIp: event.sourceIp, userAgent: event.userAgent, reasonCode: event.reasonCode, details: event.details }, null, 2))}</pre></details></td>
     </tr>`).join('');
     if (older) tbody.insertAdjacentHTML('beforeend', rows);
-    else tbody.innerHTML = rows || '<tr><td colspan="6" class="empty-state">No audit events match these filters.</td></tr>';
+    else tbody.innerHTML = rows || '<tr><td colspan="7" class="empty-state">No audit events match these filters.</td></tr>';
     catalogAuditCursor = data.nextCursor;
     const more = document.getElementById('catalog-audit-more');
     if (more) more.disabled = !catalogAuditCursor;
     if (status) status.textContent = `${older ? 'Loaded older events. ' : ''}${events.length} events returned · newest first`;
   } catch (err) {
     if (status) status.textContent = 'Audit events could not be loaded.';
-    if (!older) tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${escapeHtml(err.message)}</td></tr>`;
+    if (!older) tbody.innerHTML = `<tr><td colspan="7" class="empty-state">${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
