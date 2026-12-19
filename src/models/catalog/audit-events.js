@@ -61,48 +61,64 @@ export function createCatalogAuditEvents(db) {
   function record(event = {}) {
     const context = contextStore.getStore() || {};
     const details = sanitise(event.details || {});
-    const previousHash = String(db.prepare(
-      'SELECT event_hash AS hash FROM catalog_audit_events ORDER BY id DESC LIMIT 1'
-    ).get()?.hash || '0'.repeat(64));
-    const occurredAt = String(event.occurredAt || new Date().toISOString());
-    const payload = {
-      eventVersion: 1,
-      actorId: String(event.actorId || ''),
-      actor: String(event.actor || 'unknown').slice(0, 160),
-      authMethod: String(event.authMethod || context.authMethod || 'unknown').slice(0, 40),
-      action: String(event.action || 'catalog.unknown').slice(0, 160),
-      targetType: String(event.targetType || '').slice(0, 80),
-      targetId: String(event.targetId || '').slice(0, 160),
-      outcome: ['success', 'denied', 'failure'].includes(event.outcome) ? event.outcome : 'success',
-      reasonCode: String(event.reasonCode || '').slice(0, 120),
-      requestId: String(event.requestId || context.requestId || '').slice(0, 160),
-      sourceIp: String(event.sourceIp || context.sourceIp || '').slice(0, 80),
-      userAgent: String(event.userAgent || context.userAgent || '').slice(0, 500),
-      details,
-      occurredAt,
-      previousHash,
+    const write = () => {
+      const previousHash = String(db.prepare(
+        'SELECT event_hash AS hash FROM catalog_audit_events ORDER BY id DESC LIMIT 1'
+      ).get()?.hash || '0'.repeat(64));
+      const occurredAt = String(event.occurredAt || new Date().toISOString());
+      const payload = {
+        eventVersion: 1,
+        actorId: String(event.actorId || ''),
+        actor: String(event.actor || 'unknown').slice(0, 160),
+        authMethod: String(event.authMethod || context.authMethod || 'unknown').slice(0, 40),
+        action: String(event.action || 'catalog.unknown').slice(0, 160),
+        targetType: String(event.targetType || '').slice(0, 80),
+        targetId: String(event.targetId || '').slice(0, 160),
+        outcome: ['success', 'denied', 'failure'].includes(event.outcome) ? event.outcome : 'success',
+        reasonCode: String(event.reasonCode || '').slice(0, 120),
+        requestId: String(event.requestId || context.requestId || '').slice(0, 160),
+        sourceIp: String(event.sourceIp || context.sourceIp || '').slice(0, 80),
+        userAgent: String(event.userAgent || context.userAgent || '').slice(0, 500),
+        details,
+        occurredAt,
+        previousHash,
+      };
+      const eventHash = crypto.createHash('sha256').update(previousHash + stableJson(payload)).digest('hex');
+      const result = db.prepare(`
+        INSERT INTO catalog_audit_events
+          (event_version, actor_id, actor, auth_method, action, target_type, target_id,
+           outcome, reason_code, request_id, source_ip, user_agent, details_json,
+           occurred_at, previous_hash, event_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        payload.eventVersion, payload.actorId, payload.actor, payload.authMethod,
+        payload.action, payload.targetType, payload.targetId, payload.outcome,
+        payload.reasonCode, payload.requestId, payload.sourceIp, payload.userAgent,
+        JSON.stringify(details), occurredAt, previousHash, eventHash
+      );
+      return { id: Number(result.lastInsertRowid), eventHash };
     };
-    const eventHash = crypto.createHash('sha256').update(previousHash + stableJson(payload)).digest('hex');
-    db.prepare(`
-      INSERT INTO catalog_audit_events
-        (event_version, actor_id, actor, auth_method, action, target_type, target_id,
-         outcome, reason_code, request_id, source_ip, user_agent, details_json,
-         occurred_at, previous_hash, event_hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      payload.eventVersion, payload.actorId, payload.actor, payload.authMethod,
-      payload.action, payload.targetType, payload.targetId, payload.outcome,
-      payload.reasonCode, payload.requestId, payload.sourceIp, payload.userAgent,
-      JSON.stringify(details), occurredAt, previousHash, eventHash
-    );
-    return { id: Number(db.prepare('SELECT last_insert_rowid() AS id').get().id), eventHash };
+    if (db.isTransaction) return write();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = write();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   function list({ cursor = null, limit = 100, actor = '', action = '', outcome = '', from = '', to = '' } = {}) {
     const size = Math.max(1, Math.min(500, Number(limit) || 100));
     const clauses = [];
     const params = [];
-    if (cursor !== null && cursor !== '') { clauses.push('id < ?'); params.push(Number(cursor)); }
+    if (cursor !== null && cursor !== '') {
+      const numericCursor = Number(cursor);
+      if (!Number.isSafeInteger(numericCursor) || numericCursor <= 0) throw new Error('Invalid audit cursor.');
+      clauses.push('id < ?'); params.push(numericCursor);
+    }
     if (actor) { clauses.push('actor LIKE ?'); params.push('%' + String(actor).slice(0, 100) + '%'); }
     if (action) { clauses.push('action = ?'); params.push(String(action).slice(0, 160)); }
     if (outcome) {
