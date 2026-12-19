@@ -865,7 +865,12 @@ export function createApp(dbOrCatalog, options = {}) {
           account.isControlAccount &&
           account.type === 'asset' &&
           !account.isContra &&
-          account.ownerModuleKey === 'entry.books.ar'
+          account.ownerModuleKey === 'entry.books.ar' &&
+          // Cash clearing is an AR-owned control asset, but it is not the
+          // trade-receivables control balance reconciled to the AR subledger.
+          !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(
+            `${account.code} ${account.name}`
+          )
         );
         if (arControlAccounts.length !== 1) {
           throw new LedgerError(
