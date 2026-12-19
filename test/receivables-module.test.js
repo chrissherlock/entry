@@ -83,9 +83,10 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
     const payload = JSON.parse(outbox[0].payload_json);
     assert.equal(payload.amountCents, 16500);
     assert.equal(payload.subtotalCents + payload.taxCents, payload.amountCents);
+    const sourceLineIds = db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number').all(created.invoice.id).map((line) => Number(line.id));
     assert.deepEqual(payload.lines, [
-      { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
-      { lineNumber: 2, amountCents: 5000, taxCode: 'GST' },
+      { sourceLineId: sourceLineIds[0], lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+      { sourceLineId: sourceLineIds[1], lineNumber: 2, amountCents: 5000, taxCode: 'GST' },
     ]);
     assert.throws(
       () => service.createInvoice({
