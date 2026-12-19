@@ -147,7 +147,7 @@ async function dispatchSharedOutboxInContext(
 
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
-    const ledgerId = hasLedgerId ? Number(evt.ledger_id) : (requestedLedgerId || Number(traceContext?.context?.ledgerId));
+    const ledgerId = hasLedgerId ? Number(evt.ledger_id) : (requestedLedgerId || Number(traceContext?.ledgerId || traceContext?.context?.ledgerId));
     const externalRef = hasExternalRef ? String(evt.external_ref || '') : String(evt.aggregate_id || '');
     const description = hasDescription ? String(evt.description || '') : `[${sourceSystem}] ${evt.event_type}`;
 
