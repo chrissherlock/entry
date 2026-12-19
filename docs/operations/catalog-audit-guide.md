@@ -39,13 +39,30 @@ SQLite triggers reject ordinary UPDATE and DELETE operations against catalog_aud
 
 This is tamper-evidence, not protection against a database owner who can replace the database, drop triggers, or rewrite the entire chain. For stronger assurance, export NDJSON regularly to independently controlled, access-restricted, immutable/WORM storage and retain the export's integrity result and head hash separately from the Catalog host.
 
+## Security-sensitive event coverage
+
+The current Catalog model emits structured events for:
+
+- authentication: Catalog Admin password failure, disabled-account attempt, successful login, logout, and session expiry/disablement;
+- authorization: Catalog Admin and inventory-scope denials, including invalid/expired/revoked Catalog inventory bearer credentials;
+- credentials and administrators: read-token creation/revocation, administrator creation/update/enable/disable, and password changes;
+- Catalog configuration and registry: global settings, default system, module enablement, archive/tutorial/environment/pipeline state, pipeline creation/deletion, and TEST verification;
+- operational API access: inventory, audit search/export/integrity, and Catalog API request outcomes;
+- lifecycle workflows: system create/clone/delete/restore, package import/promotion, backup and tutorial reset events where their workflow reaches the event append.
+
+Low-risk read-only Catalog lookups that do not expose privileged cross-system inventory or audit data are not individually model-audited; route-level request instrumentation remains the coarse access record.
+
 ## Transaction and failure semantics
 
 - Event append operations acquire a SQLite write transaction before reading the current chain head, serialising concurrent appends.
 - Existing Catalog mutations append only a structured event. On startup, any rows in the former alpha `catalog_audit_logs` table are converted in ID order, preserving their timestamps and metadata, then that table is dropped.
 - Read-token creation and revocation remain atomic with their audit records.
+- Catalog-owned metadata mutations wrapped by the model's `atomicCatalogMutations` contract commit their Catalog database changes and structured event in one transaction. If the event insert fails, the mutation rolls back.
+- Catalog Admin login creates the session and success event in one transaction. Logout and observed session expiry/disablement delete the session and append the corresponding event in one transaction. Failed password attempts append a denial event before returning the authentication error.
 - Authentication and authorization denials rejected before controller execution are recorded by the authentication/authorization boundary where possible.
-- Audit write failures must be surfaced for security-sensitive mutations; do not silently treat a mutation as audited when its audit append failed. Post-response request instrumentation is best-effort and must not corrupt an already completed HTTP response.
+- Audit write failures must be surfaced for covered security-sensitive mutations; the transaction must roll back the Catalog state change.
+- **Cross-resource limitation:** system provisioning, cloning, package promotion/application, backup/restore, and tutorial reset can modify filesystem or non-Catalog databases. SQLite cannot atomically commit those effects with the Catalog event. These workflows currently emit structured events, but crash consistency across all resources is not guaranteed. A durable intent/outbox plus restart reconciliation is required before claiming atomicity for them.
+- Post-response request instrumentation is best-effort and must not corrupt an already completed HTTP response.
 
 ## Retention and archival policy
 
