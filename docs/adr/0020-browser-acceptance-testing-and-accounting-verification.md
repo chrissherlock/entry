@@ -33,7 +33,7 @@ A test is evidence only for assertions it actually executes. A browser smoke tes
 
 ### 2. The browser runtime is disposable and isolated
 
-The harness must start its own application process on loopback and use a unique disposable data directory for each runner. It must not silently reuse an existing server or connect to a developer, staging or production database.
+The harness must start its own application process on loopback and use a unique disposable data directory for each runner. The run identifier and absolute data-directory path must be established by the Playwright runner and passed unchanged to the server, worker fixtures and teardown; worker processes must never derive a replacement path from their own process ID. It must not silently reuse an existing server or connect to a developer, staging or production database.
 
 Startup and shutdown are bounded and observable. Readiness is established through the application's readiness endpoint, not an arbitrary sleep. The harness retains server logs and browser diagnostics on failure. Cleanup is restricted to the exact runner-owned directory and must fail closed if its path cannot be validated.
 
@@ -41,7 +41,7 @@ The initial implementation uses one worker and no retries. Parallel execution ma
 
 ### 3. Authentication and authorization remain server-authoritative
 
-Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning must use the normal first-run setup, Catalog administration, system user and authentication APIs against the runner-owned disposable data directory. It must not add a test-only authentication route, write identity tables directly, mint synthetic sessions or disable authorization. Per-run passwords are cryptographically random and held in process memory. Entry generates the first-run setup token during catalog initialization, stores only its hash in the catalog, and writes the one-time raw token to `.first-run-setup-token` in the isolated data directory with owner-only permissions. The fixture reads that file, verifies its permissions, submits the token through normal first-run setup, and never logs or copies it into artifacts. This avoids relying on environment propagation between the Playwright runner and the separately spawned server.
+Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning must use the normal first-run setup, Catalog administration, system user and authentication APIs against the runner-owned disposable data directory. It must not add a test-only authentication route, write identity tables directly, mint synthetic sessions or disable authorization. Per-run passwords are cryptographically random and held in process memory. Entry generates the first-run setup token during catalog initialization, stores only its hash in the catalog, and writes the one-time raw token to `.first-run-setup-token` in the isolated data directory with owner-only permissions. The fixture reads that file, verifies its permissions, submits the token through normal first-run setup, and never logs or copies it into artifacts. The fixture receives the runner-owned absolute data-directory path through Playwright project configuration rather than reconstructing it inside the worker.
 
 Tests must not introduce a production authentication bypass, trust caller-supplied actor identity, disable permission checks, or use UI visibility as proof of authorization. Separation-of-duties tests must attempt the forbidden operation at the HTTP boundary as well as inspect the UI.
 
@@ -72,7 +72,8 @@ random bytes for each runner. They remain in process memory and are never
 written to logs or diagnostic artifacts. The setup token is delivered to the
 server only through its supported runtime configuration and consumed by the
 normal setup endpoint. The fixture is worker-scoped while the runner uses one
-worker and one isolated catalog. Parallel workers require separate data
+worker and one isolated catalog. The same runner-owned data-directory path is
+passed explicitly to the worker fixture. Parallel workers require separate data
 directories and independent fixture instances.
 
 This deliberately tests the real authentication and permission path without
