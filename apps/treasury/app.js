@@ -142,7 +142,7 @@ export function createTreasuryApp({
         );
       }
       const account = ctx.service.createAccount({
-        bookId: req.context?.activeBookId || 'default',
+        bookId: req.system?.slug || resolveSystemSlug?.(req) || 'default',
         name: req.body?.name,
         accountNumberMasked: req.body?.accountNumberMasked,
         profileType: req.body?.profileType,
