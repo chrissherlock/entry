@@ -241,3 +241,81 @@ test('stale shared-outbox failure cannot overwrite a newer Receivables acknowled
     db.close();
   }
 });
+
+
+test('shared outbox rejects malformed successful Books acknowledgements without running domain callbacks', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ack_invalid_1', 'STOCK_TEST', 91, '2026-12-19', '{}')`).run();
+    let callbacks = 0;
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ accepted: true }) }),
+      onPosted: () => { callbacks += 1; },
+      nowProvider: () => new Date('2026-12-19T00:00:00.000Z'),
+      randomProvider: () => 0,
+    });
+    assert.equal(result.failed, 1);
+    assert.equal(callbacks, 0);
+    const row = db.prepare("SELECT status, attempts, journal_entry_id FROM stock_outbox WHERE idempotency_key = 'ack_invalid_1'").get();
+    assert.equal(row.status, 'failed');
+    assert.equal(row.attempts, 1, 'attempt is counted when delivery starts');
+    assert.equal(row.journal_entry_id, null);
+  } finally { db.close(); }
+});
+
+test('shared outbox refuses reserved header overrides before dispatch', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('reserved_header_1', 'STOCK_TEST', 92, '2026-12-19', '{}')`).run();
+    let calls = 0;
+    await assert.rejects(() => dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
+      authHeaders: { 'iDeMpOtEnCy-Key': 'attacker-value' },
+      fetchImpl: async () => { calls += 1; return { ok: true, status: 201, json: async () => ({ journalEntryId: 1 }) }; },
+    }), /cannot override reserved header/i);
+    assert.equal(calls, 0);
+  } finally { db.close(); }
+});
+
+test('shared outbox preserves aggregate order and does not pre-lease later batch rows', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ordered_1', 'STOCK_TEST', 93, '2026-12-19', '{}'),
+             ('ordered_2', 'STOCK_TEST', 93, '2026-12-19', '{}'),
+             ('independent_1', 'STOCK_TEST', 94, '2026-12-19', '{}')`).run();
+    let releaseFirst;
+    let signalFirst;
+    const started = new Promise(resolve => { signalFirst = resolve; });
+    const held = new Promise(resolve => { releaseFirst = resolve; });
+    const first = dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' }, limit: 3,
+      fetchImpl: async (_url, options) => {
+        signalFirst(options.headers['Idempotency-Key']);
+        return held;
+      },
+    });
+    assert.equal(await waitForOutboxSignal(started, {
+      label: 'first aggregate event delivery',
+      diagnostics: () => db.prepare("SELECT idempotency_key, status, lease_token, lease_expires_at FROM stock_outbox ORDER BY id").all(),
+    }), 'ordered_1');
+    const rowsWhileFirstHeld = db.prepare("SELECT idempotency_key, lease_token FROM stock_outbox ORDER BY id").all();
+    assert.equal(rowsWhileFirstHeld[1].lease_token, null, 'later row must not be leased while waiting');
+    const secondWorker = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox', sourceSystem: 'entry.stock', erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' }, limit: 3,
+      fetchImpl: async (_url, options) => ({ ok: true, status: 201, json: async () => ({ journalEntryId: options.headers['Idempotency-Key'] === 'independent_1' ? 94 : 95 }) }),
+    });
+    assert.equal(secondWorker.results.some(x => x.status === 'posted'), true, 'independent aggregate may progress');
+    assert.equal(db.prepare("SELECT lease_token FROM stock_outbox WHERE idempotency_key = 'ordered_2'").get().lease_token, null);
+    releaseFirst({ ok: true, status: 201, json: async () => ({ journalEntryId: 93 }) });
+    const firstResult = await first;
+    assert.equal(firstResult.posted, 1);
+    assert.equal(db.prepare("SELECT status, attempts FROM stock_outbox WHERE idempotency_key = 'ordered_1'").get().status, 'posted');
+  } finally { db.close(); }
+});
