@@ -54,7 +54,7 @@ JSON body:
 }
 ```
 
-The actor is taken from the authenticated session, not the request body. The import stores the file SHA-256, filename, actor, import time, row count and each row's digest/line number.
+The actor is taken from the authenticated session, not the request body. The import retains the original CSV content and stores its SHA-256, filename, actor, import time, row count and each row's digest/line number.
 
 For each row, Treasury:
 - links to one existing operational transaction with the same account/reference only when type, signed amount and both dates agree; or
