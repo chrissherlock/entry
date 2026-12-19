@@ -525,6 +525,36 @@ export function createTreasuryService(db) {
     return { ...reconciliation, items };
   }
 
+  function unmatchStatementLine({ statementLineId, unmatchedBy, reason } = {}) {
+    const lineId = Number(statementLineId);
+    const actor = String(unmatchedBy || '').trim().slice(0, 120);
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (!Number.isSafeInteger(lineId) || lineId <= 0) throw new TreasuryError('A valid statement line ID is required.', 400, 'STATEMENT_LINE_ID_REQUIRED');
+    if (!actor || !cleanReason) throw new TreasuryError('An unmatch actor and reason are required.', 400, 'STATEMENT_UNMATCH_REASON_REQUIRED');
+    return withTransaction(db, () => {
+      const line = db.prepare(
+        "SELECT l.id, l.account_id AS accountId, l.status, l.transaction_id AS transactionId, r.status AS reconciliationStatus FROM treasury_statement_lines l JOIN treasury_reconciliation_items ri ON ri.statement_line_id = l.id JOIN treasury_reconciliations r ON r.id = ri.reconciliation_id WHERE l.id = ?"
+      ).get(lineId);
+      if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
+      if (line.reconciliationStatus !== 'OPEN') throw new TreasuryError('A completed reconciliation cannot be changed; create a correcting reconciliation instead.', 409, 'RECONCILIATION_ALREADY_COMPLETED');
+      if (line.status !== 'MATCHED' || !line.transactionId) throw new TreasuryError('Only a matched statement line can be unmatched.', 409, 'STATEMENT_LINE_NOT_MATCHED');
+      const tx = db.prepare("SELECT clearing_status AS clearingStatus, reconciliation_status AS reconciliationStatus, journal_entry_id AS journalEntryId FROM treasury_transactions WHERE id = ?").get(Number(line.transactionId));
+      const emitted = db.prepare("SELECT id FROM treasury_events_outbox WHERE aggregate_id = ? LIMIT 1").get(Number(line.transactionId));
+      if (!tx || tx.reconciliationStatus === 'POSTED' || tx.journalEntryId || emitted) {
+        throw new TreasuryError('A matched transaction with a posted journal or emitted accounting event cannot be unmatched.', 409, 'STATEMENT_MATCH_HAS_ACCOUNTING_EFFECT');
+      }
+      const decision = db.prepare(
+        "INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, reason, actor) VALUES (?, 'UNMATCH', NULL, 'MANUAL', ?, ?)"
+      ).run(lineId, cleanReason, actor);
+      const decisionId = Number(decision.lastInsertRowid);
+      db.prepare("UPDATE treasury_statement_lines SET transaction_id = NULL, status = 'UNMATCHED', matched_by = ?, matched_at = ? WHERE id = ?").run(actor, utcNowIso(), lineId);
+      db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = NULL, latest_match_id = ?, status = 'UNMATCHED', updated_at = ? WHERE statement_line_id = ?").run(decisionId, utcNowIso(), lineId);
+      db.prepare("UPDATE treasury_transactions SET clearing_status = 'PENDING', reconciliation_status = 'UNMATCHED' WHERE id = ?").run(Number(line.transactionId));
+      recomputeAccountBalances(line.accountId);
+      return { statementLineId: lineId, transactionId: Number(line.transactionId), decisionId, status: 'UNMATCHED', reason: cleanReason, actor };
+    });
+  }
+
   function excludeStatementLine({ statementLineId, excludedBy, reason } = {}) {
     const lineId = Number(statementLineId);
     const actor = String(excludedBy || '').trim().slice(0, 120);
@@ -952,6 +982,7 @@ export function createTreasuryService(db) {
     listStatementLines,
     listReconciliations,
     getReconciliation,
+    unmatchStatementLine,
     excludeStatementLine,
     completeReconciliation,
     matchStatementLine,
