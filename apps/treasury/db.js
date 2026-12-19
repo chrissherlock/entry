@@ -158,7 +158,7 @@ export function ensureTreasurySchema(db) {
       currency            TEXT NOT NULL,
       counterparty_name   TEXT NOT NULL DEFAULT '',
       description         TEXT NOT NULL DEFAULT '',
-      raw_line_sha256     TEXT NOT NULL,
+      parsed_record_sha256     TEXT NOT NULL,
       transaction_id      INTEGER REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
       status              TEXT NOT NULL DEFAULT 'MATCHED' CHECK (status IN ('UNMATCHED', 'MATCHED', 'SETTLEMENT_PENDING', 'SETTLED', 'REVERSED')),
       source_ar_receipt_event_id INTEGER UNIQUE,
