@@ -3,7 +3,7 @@
 - **Status:** Accepted & Implementing
 - **Date:** 2026-12-19
 - **Tracks:** Issue [#132](https://github.com/chrissherlock/entry/issues/132)
-- **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0017](0017-shared-csv-and-outbox-infrastructure.md)
+- **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0017](0017-shared-csv-parsing.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
 
 ## Context
 
@@ -84,7 +84,7 @@ Treasury persists three distinct layers:
 
 Each import creates a **Treasury reconciliation session** (treasury_reconciliations) and one item per statement line (treasury_reconciliation_items). The session records the statement date range and operator lifecycle. A session can be completed only when every line has been matched or explicitly excluded with a reason. Completion means all imported lines have an accounted-for Treasury disposition; it is **not** the Books GL bank reconciliation or a statement-balance tie-out. Books continues to own GL matching and locked financial reconciliation snapshots under ADR-0008.
 
-CSV parsing stores the original file and raw field values alongside normalized values. source_format and parser_version make the ingestion mechanism/version explicit so future OFX, QFX, MT940, camt.053 and bank-feed adapters can write to the same provenance model without pretending their source formats are CSV. The CSV grammar is provided by the shared tokenizer in ADR-0017; Treasury owns the statement schema and financial validation.
+CSV parsing stores the original file and raw field values alongside normalized values. source_format and parser_version make the ingestion mechanism/version explicit so future OFX, QFX, MT940, camt.053 and bank-feed adapters can write to the same provenance model without pretending their source formats are CSV. The CSV grammar is provided by the shared tokenizer in ADR-0017; Treasury owns the statement schema and financial validation. Outbox delivery uses the shared engine specified by ADR-0018; Treasury retains only its domain-specific settlement callback.
 
 ### 7. Relationship model and end-to-end flow
 
