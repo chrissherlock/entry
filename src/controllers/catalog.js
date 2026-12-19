@@ -27,6 +27,18 @@ export function createCatalogRouter(deps) {
     MAZO_FISCAL_YEAR_END,
   } = deps;
   const router = express.Router();
+
+  // Bind request metadata to every catalog audit event, including calls made by
+  // existing catalog model methods. AsyncLocalStorage keeps concurrent requests
+  // isolated without mutable process-wide actor state.
+  router.use((req, _res, next) => catalog.withCatalogAuditContext({
+    requestId: req.requestId || req.headers['x-request-id'] || '',
+    sourceIp: req.ip || req.socket?.remoteAddress || '',
+    userAgent: req.headers['user-agent'] || '',
+    authMethod: req.sessionMode === 'catalog-token' ? 'catalog-bearer' :
+      req.catalogUser ? 'catalog-session' : 'unknown',
+  }, next));
+
   router.get('/catalog/defaults', requireCatalogAuth, (_req, res) => {
     res.json({
       defaultAccounts: DEFAULT_ACCOUNTS.map((a) => ({
@@ -40,16 +52,16 @@ export function createCatalogRouter(deps) {
   });
 
   router.get('/catalog/database-inventory', requireCatalogInventoryAuth, (req, res) => {
-    if (req.catalogUser) {
-      catalog.recordCatalogInventoryAccess({
-        allowed: true,
-        actor: `catalog-admin:${req.catalogUser.username}`,
-      });
-    }
     const inventory = catalog.listCatalogDatabaseInventory({
       search: req.query.search,
       environment: req.query.environment,
       archived: req.query.archived,
+    });
+    catalog.recordCatalogInventoryAccess({
+      allowed: true,
+      credentialId: req.catalogReadToken?.id ?? null,
+      actor: req.catalogReadToken ? `token:${req.catalogReadToken.id}` :
+        `catalog-admin:${req.catalogUser?.username || 'unknown'}`,
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json(inventory);
@@ -70,6 +82,62 @@ export function createCatalogRouter(deps) {
     res.setHeader('Cache-Control', 'no-store');
     const credential = catalog.revokeCatalogReadToken(req.params.id, req.catalogUser);
     res.json({ credential });
+  });
+
+  router.get('/catalog/audit-events', requireCatalogAuth, (req, res) => {
+    catalog.recordCatalogAuditEvent({
+      actor: `catalog-admin:${req.catalogUser?.username || 'unknown'}`,
+      action: 'catalog.audit_events_read',
+      targetType: 'catalog-audit',
+      outcome: 'success',
+      details: { filters: {
+        actor: req.query.actor || '', action: req.query.action || '',
+        outcome: req.query.outcome || '', from: req.query.from || '', to: req.query.to || '',
+      } },
+    });
+    try {
+      const result = catalog.listCatalogAuditEvents({
+        cursor: req.query.cursor, limit: req.query.limit,
+        actor: req.query.actor, action: req.query.action, outcome: req.query.outcome,
+        from: req.query.from, to: req.query.to,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error.message, code: 'CATALOG_AUDIT_FILTER_INVALID' });
+    }
+  });
+
+  router.get('/catalog/audit-events/export', requireCatalogAuth, (req, res) => {
+    catalog.recordCatalogAuditEvent({
+      actor: `catalog-admin:${req.catalogUser?.username || 'unknown'}`,
+      action: 'catalog.audit_events_export',
+      targetType: 'catalog-audit',
+      outcome: 'success',
+      details: { format: 'ndjson', filters: {
+        actor: req.query.actor || '', action: req.query.action || '',
+        outcome: req.query.outcome || '', from: req.query.from || '', to: req.query.to || '',
+      } },
+    });
+    const result = catalog.listCatalogAuditEvents({
+      limit: 500, actor: req.query.actor, action: req.query.action,
+      outcome: req.query.outcome, from: req.query.from, to: req.query.to,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Content-Disposition', buildSafeContentDisposition('attachment', 'catalog-audit-events.ndjson'));
+    res.send(result.events.map((event) => JSON.stringify(event)).join('\\n') + (result.events.length ? '\\n' : ''));
+  });
+
+  router.get('/catalog/audit-events/integrity', requireCatalogAuth, (req, res) => {
+    catalog.recordCatalogAuditEvent({
+      actor: `catalog-admin:${req.catalogUser?.username || 'unknown'}`,
+      action: 'catalog.audit_integrity_check',
+      targetType: 'catalog-audit',
+      outcome: 'success',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(catalog.verifyCatalogAuditChain());
   });
 
   router.get('/catalog/systems', requireCatalogAuth, (_req, res) => {
