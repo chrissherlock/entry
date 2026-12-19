@@ -120,12 +120,9 @@ export function createLedgerEventsRouter({
     // not by the initiating user's general-purpose journal.create permission.
     // All other ledger-event requests remain subject to ordinary Books posting
     // permission. The model repeats the producer checks before posting.
-    if (eventProducer && !authenticatedModuleEvent) {
-      return res.status(403).json({
-        error: 'A valid signed identity from the registered first-party event producer is required.',
-        code: 'UNTRUSTED_EVENT_PRODUCER',
-      });
-    }
+    // Let the domain service record unsigned/cross-namespace producer attempts
+    // in ledger_events_rejections. Only non-module event submissions need the
+    // initiating actor's ordinary journal.create permission.
     if (!eventProducer && !actorHasPermission(req.user, 'journal.create')) {
       return res.status(403).json({
         error: 'Permission "journal.create" is required for this ledger event.',
@@ -174,7 +171,8 @@ export function createLedgerEventsRouter({
           eventId: result.eventId,
           eventType: result.eventType,
           sourceSystem: body.sourceSystem || 'external',
-          producerAuthenticated: Boolean(verifiedModuleProducer),
+          producerAuthenticated: authenticatedModuleEvent,
+          producerModuleKey: eventProducer || null,
           producerModuleGuid: sourceModuleGuid || null,
           entityId,
           externalRef: body.externalRef || '',
