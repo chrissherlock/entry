@@ -418,7 +418,6 @@ export function createTreasuryApp({
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      authHeaders['X-Requested-With'] = 'fetch';
 
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
