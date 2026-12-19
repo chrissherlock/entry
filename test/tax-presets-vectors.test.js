@@ -191,6 +191,12 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
 
     // Update rate for Q2 to 10.00%
     us.tax.updateTaxCode(1, stateCode.id, { ratePercent: 10 }, admin);
+    const taxHistory = us.tax.listTaxCodeVersions(1, stateCode.id);
+    assert.equal(taxHistory.length, 2);
+    assert.equal(taxHistory[0].effectiveFrom, dateAfter(1));
+    assert.equal(taxHistory[0].rateBps, 1000);
+    assert.equal(taxHistory[1].effectiveFrom, dateAfter(0));
+    assert.equal(taxHistory[1].rateBps, 825);
 
     const usQ2 = us.tax.createTaxedTransaction(
       1,
