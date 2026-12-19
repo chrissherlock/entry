@@ -41,6 +41,9 @@ jobs:
       - name: Run shared outbox tests in isolation
         run: node --test test/shared-outbox-and-stock-dispatch.test.js
 
+      - name: Run Receivables module regression tests in isolation
+        run: node --test test/receivables-module.test.js
+
       - name: Diagnose test files independently
         run: bash scripts/ci-diagnose-test-files.sh
 
