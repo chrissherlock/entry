@@ -111,7 +111,7 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for outbox dispatch.', code: 'OUTBOX_LEDGER_CONTEXT_REQUIRED' });
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       res.json(await getContext(req).service.dispatchInvestmentsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId }));
