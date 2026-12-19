@@ -1392,3 +1392,142 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     service.close();
   }
 });
+
+test('multiple source-invoice adjustments reconcile with partial credits, cash applications, write-offs, aging and Books control', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db, {
+    getTaxCodeVersion: (_ledgerId, code, effectiveDate) => ({
+      taxCodeId: code === 'GST' ? 3 : 4, versionId: 7, code, effectiveFrom: effectiveDate,
+      rateBps: 0, appliesTo: 'sales', isActive: true, isRecoverable: true, reportCategory: 'standard',
+    }),
+  });
+  let eventId = 5000;
+  const fetchImpl = async (_url, options) => {
+    const event = JSON.parse(options.body);
+    assert.equal(event.sourceSystem, 'entry.books.ar');
+    return { ok: true, status: 200, json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }) };
+  };
+  try {
+    const customer = service.createCustomer({ customerCode: 'ADJ-RECON-1', legalName: 'Adjustment Reconciliation Customer' });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'ADJ-RECON-INV-1',
+      issueDate: '2026-11-01', dueDate: '2026-12-01',
+      lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
+      taxCents: 0,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const sourceId = invoice.invoice.id;
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10000);
+
+    const debitMemoOne = service.createDebitMemo({
+      invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-1',
+      memoDate: '2026-12-05', reason: 'Additional work, first adjustment',
+      lines: [{ description: 'Additional work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
+      actor: 'billing.preparer',
+    });
+    const debitMemoTwo = service.createDebitMemo({
+      invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-2',
+      memoDate: '2027-01-05', reason: 'Additional work, second adjustment',
+      lines: [{ description: 'Further work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
+      actor: 'billing.preparer',
+    });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
+
+    const policy = service.createLateFeePolicy(1, {
+      policyCode: 'ADJ-RECON-MONTHLY', recurrence: 'MONTHLY', overdueDays: 10,
+      calculationType: 'FIXED', fixedFeeCents: 500, taxCode: 'GST_FREE',
+    }, 'finance.approver');
+    assert.equal(policy.version, 1);
+    const lateFeeOne = service.createLateFee({
+      invoiceId: sourceId, policyCode: 'ADJ-RECON-MONTHLY',
+      assessmentDate: '2026-12-15', documentNumber: 'ADJ-RECON-LF-1', actor: 'billing.preparer',
+    });
+    const lateFeeTwo = service.createLateFee({
+      invoiceId: sourceId, policyCode: 'ADJ-RECON-MONTHLY',
+      assessmentDate: '2027-01-15', documentNumber: 'ADJ-RECON-LF-2', actor: 'billing.preparer',
+    });
+    assert.equal(lateFeeOne.adjustment.totalCents, 500);
+    assert.equal(lateFeeTwo.adjustment.totalCents, 500);
+
+    const rejectedAdjustment = service.createDebitMemo({
+      invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-REJECT',
+      memoDate: '2027-01-06', reason: 'Rejected additional work',
+      lines: [{ description: 'Rejected work', quantityMilli: 1000, unitPriceCents: 300, taxCode: 'GST_FREE' }],
+      actor: 'billing.preparer',
+    });
+    assert.throws(
+      () => service.rejectAdjustment(1, rejectedAdjustment.adjustment.id, 'billing.preparer', 'Self rejection is forbidden'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+    );
+    const rejected = service.rejectAdjustment(1, rejectedAdjustment.adjustment.id, 'finance.approver', 'Work was not authorised');
+    assert.equal(rejected.approval_status, 'REJECTED');
+
+    for (const adjustment of [debitMemoOne, debitMemoTwo, lateFeeOne, lateFeeTwo]) {
+      assert.throws(
+        () => service.approveAdjustment(1, adjustment.adjustment.id, 'billing.preparer'),
+        (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+      );
+      service.approveAdjustment(1, adjustment.adjustment.id, 'finance.approver');
+    }
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 13000);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 13000);
+
+    const creditMemo = service.createCreditMemo({
+      invoiceId: sourceId, creditMemoNumber: 'ADJ-RECON-CM-1',
+      memoDate: '2027-01-16', reason: 'Partial service credit',
+      subtotalCents: 2000, taxCents: 0,
+      lines: creditAllocations(db, sourceId, 2000), actor: 'billing.preparer',
+    });
+    assert.throws(
+      () => service.approveCreditMemo(1, creditMemo.creditMemo.id, 'billing.preparer'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+    );
+    service.approveCreditMemo(1, creditMemo.creditMemo.id, 'finance.approver');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 11000);
+
+    const receipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2027-01-17', method: 'EFT',
+      reference: 'ADJ-RECON-RECEIPT-1', totalCents: 4000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const application = service.applyReceipt({
+      receiptId: receipt.receipt.id, applicationDate: '2027-01-18',
+      allocations: [{ invoiceId: sourceId, appliedCents: 3000 }], actor: 'cash.applier',
+    });
+    assert.equal(application.applications[0].appliedCents, 3000);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 8000);
+
+    const writeOff = service.createWriteOff({
+      invoiceId: sourceId, amountCents: 1000,
+      reason: 'Approved residual balance adjustment', actor: 'billing.preparer',
+    });
+    assert.throws(
+      () => service.approveWriteOff(1, writeOff.id, 'billing.preparer'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
+    );
+    service.approveWriteOff(1, writeOff.id, 'finance.approver');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    const source = service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0];
+    assert.equal(source.balanceCents, 7000);
+    assert.equal(source.status, 'PARTIAL');
+    for (const number of ['ADJ-RECON-DM-1', 'ADJ-RECON-DM-2', 'ADJ-RECON-LF-1', 'ADJ-RECON-LF-2', 'ADJ-RECON-DM-REJECT']) {
+      assert.equal(service.listInvoices(1, { invoiceNumber: number })[0].balanceCents, 0);
+    }
+    // The unallocated $10 receipt remainder is a separate unapplied-cash liability.
+    assert.equal(service.listReceipts(1).find((row) => row.id === receipt.receipt.id).unappliedCents, 1000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 7000);
+    assert.equal(service.getAging(1, { asOfDate: '2027-01-20' }).totals.totalCents, 7000);
+    assert.equal(service.getControlBalances({ asOfDate: '2027-01-20', controlAccountCode: '1200' }).balanceCents, 7000);
+    assert.equal(service.getControlBalances({ asOfDate: '2027-01-10', controlAccountCode: '1200' }).balanceCents, 11000);
+    assert.equal(service.getAging(1, { asOfDate: '2027-01-10' }).totals.totalCents, 11000);
+    assert.equal(service.listPendingApprovals(1).adjustments.length, 0);
+  } finally {
+    service.close();
+  }
+});
