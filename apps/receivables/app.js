@@ -620,7 +620,7 @@ export function createReceivablesApp({
       const authHeaders = {};
       const booksAuthorization = String(req.headers['x-books-authorization'] || '').trim();
       if (booksAuthorization) {
-        if (!/^Bearer\\s+ent_[A-Za-z0-9_-]+$/i.test(booksAuthorization)) {
+        if (!/^Bearer\s+ent_[A-Za-z0-9_-]+$/i.test(booksAuthorization)) {
           return res.status(400).json({
             error: 'X-Books-Authorization must contain a valid Bearer service-token credential.',
             code: 'INVALID_BOOKS_DISPATCH_CREDENTIAL',
