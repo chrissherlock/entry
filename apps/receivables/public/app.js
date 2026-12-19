@@ -496,7 +496,7 @@ function populateAdjustmentInvoicePickers(invoices) {
 }
 
 async function openAdjustmentComposer(invoiceId = '') {
-  if (!$('adjustmentComposerReturnFocus')) adjustmentComposerReturnFocus = activeElementForRestore();
+  if (!adjustmentComposerReturnFocus) adjustmentComposerReturnFocus = activeElementForRestore();
   adjustmentSource = null;
   $('adjustmentComposer').classList.remove('hidden');
   $('adjustmentComposerHeading').focus();
