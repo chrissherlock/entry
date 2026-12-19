@@ -69,6 +69,7 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
     catalogAdmin,
     systemAdmin,
     catalogReadToken,
+    tenantServiceToken,
   } = entryEnvironment;
 
   const catalogCookieValue = decodeURIComponent(catalogAdmin.sessionCookie.split('=', 2)[1]);
@@ -105,6 +106,11 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
     headers: { Cookie: systemAdmin.sessionCookie },
   });
   expect(tenantInventory.status()).toBe(403);
+
+  const tenantBearerInventory = await request.get(new URL('/api/v1/catalog/database-inventory', baseURL).toString(), {
+    headers: { Authorization: `Bearer ${tenantServiceToken}` },
+  });
+  expect(tenantBearerInventory.status()).toBe(403);
 
   const tokenCredentialList = await request.get(new URL('/api/v1/catalog/read-tokens', baseURL).toString(), {
     headers: { Authorization: `Bearer ${catalogReadToken.token}` },
