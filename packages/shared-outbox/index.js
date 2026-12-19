@@ -197,8 +197,8 @@ async function dispatchSharedOutboxInContext(
         const errMsg = (typeof body.error === 'string' ? body.error : body.error?.message) || `HTTP ${res.status}`;
         const err = new Error(errMsg);
         err.httpStatus = res.status;
-        err.code = body.code || body.error?.code || null;
-        err.details = body.details || body.error?.details || null;
+        err.code = body.code || body.error?.code || body.errorDetails?.code || null;
+        err.details = body.details || body.error?.details || body.errorDetails || null;
         err.nonRetryable = isPermanentRejection(res.status, err.code, err.details, permanentRejectionCodes);
         throw err;
       }
