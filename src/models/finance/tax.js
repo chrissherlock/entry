@@ -1045,7 +1045,7 @@ export function createTaxEngine(db, ledger) {
       }
     }
 
-    return { entry, breakdown: calc, taxCode: codeRow ? mapTaxCodeRow(codeRow) : null };
+    return { entry, breakdown: calc, taxCode: codeRow ? { ...mapTaxCodeRow(codeRow), ...effectiveTaxVersion, id: Number(codeRow.id), rateBps, ratePercent: rateBps / 100 } : null };
   }
 
   function generateTaxReturnReport(ledgerId, { startDate = '', endDate = '' } = {}) {
