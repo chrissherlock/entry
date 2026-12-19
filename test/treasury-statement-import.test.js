@@ -400,3 +400,98 @@ test('Treasury operational transaction API service cannot assert clearance or em
     db.close();
   }
 });
+
+
+test('Treasury statement evidence is immutable and reconciliation decisions are append-only', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Provenance Bank', currency: 'AUD' });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'user:importer',
+      csvText: csv([
+        'prov-001,2026-12-10,2026-12-10,5000,AUD,RECEIPT," Customer Ltd ","  original bank narration  "',
+      ]),
+    });
+    assert.ok(imported.reconciliationId > 0);
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(line.reconciliationId, imported.reconciliationId);
+    assert.equal(line.reconciliationItemStatus, 'UNMATCHED');
+    const raw = JSON.parse(db.prepare('SELECT raw_record_json AS raw FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).raw);
+    assert.equal(raw.external_ref, 'prov-001');
+    assert.equal(raw.counterparty_name, ' Customer Ltd ');
+    assert.equal(raw.description, '  original bank narration  ');
+
+    assert.throws(
+      () => db.prepare('UPDATE treasury_statement_lines SET description = ? WHERE id = ?').run('rewritten evidence', line.statementLineId),
+      /statement line evidence is immutable/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE treasury_statement_imports SET file_name = ? WHERE id = ?').run('replacement.csv', imported.importId),
+      /statement import evidence is immutable/
+    );
+
+    assert.throws(
+      () => service.completeReconciliation({ reconciliationId: imported.reconciliationId, completedBy: 'user:reviewer' }),
+      (err) => err instanceof TreasuryError && err.code === 'RECONCILIATION_ITEMS_UNRESOLVED'
+    );
+    const excluded = service.excludeStatementLine({
+      statementLineId: line.statementLineId,
+      excludedBy: 'user:reviewer',
+      reason: 'Confirmed duplicate bank notification; retained as evidence.',
+    });
+    assert.equal(excluded.status, 'EXCLUDED');
+    assert.equal(service.getReconciliation({ reconciliationId: imported.reconciliationId }).items[0].status, 'EXCLUDED');
+    const completed = service.completeReconciliation({ reconciliationId: imported.reconciliationId, completedBy: 'user:reviewer' });
+    assert.equal(completed.status, 'COMPLETED');
+    assert.equal(service.listReconciliations({ accountId: account.id })[0].excludedCount, 1);
+    assert.throws(
+      () => service.unmatchStatementLine({ statementLineId: line.statementLineId, unmatchedBy: 'user:reviewer', reason: 'Correction' }),
+      (err) => err instanceof TreasuryError && err.code === 'STATEMENT_LINE_NOT_MATCHED'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_statement_matches WHERE statement_line_id = ?').get(line.statementLineId).n, 1);
+    assert.throws(
+      () => db.prepare('DELETE FROM treasury_statement_matches WHERE statement_line_id = ?').run(line.statementLineId),
+      /statement match decisions are append-only/
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('Treasury manual match and unmatch append decisions without rewriting statement evidence', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Decision History Bank', currency: 'AUD' });
+    const pending = service.recordTransaction({
+      accountId: account.id, txnType: 'RECEIPT', amountCents: 7600,
+      postedDate: '2026-12-11', valueDate: '2026-12-11', clearingStatus: 'PENDING',
+    });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'user:importer',
+      csvText: csv(['decision-001,2026-12-11,2026-12-11,7600,AUD,RECEIPT,"Customer","Receipt"']),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    service.matchStatementLine({ statementLineId: line.statementLineId, transactionId: pending.transactionId, matchedBy: 'user:reviewer' });
+    assert.equal(service.getAccount(account.id).clearedBalanceCents, 7600);
+    const unmatched = service.unmatchStatementLine({
+      statementLineId: line.statementLineId,
+      unmatchedBy: 'user:reviewer',
+      reason: 'The operational transaction was entered against the wrong receipt.',
+    });
+    assert.equal(unmatched.status, 'UNMATCHED');
+    assert.equal(service.getAccount(account.id).clearedBalanceCents, 0);
+    const history = db.prepare('SELECT decision, transaction_id AS transactionId, actor, reason FROM treasury_statement_matches WHERE statement_line_id = ? ORDER BY id').all(line.statementLineId);
+    assert.deepEqual(history.map((entry) => entry.decision), ['MATCH', 'UNMATCH']);
+    assert.equal(history[0].transactionId, pending.transactionId);
+    assert.equal(history[1].transactionId, null);
+    assert.equal(history[1].reason, 'The operational transaction was entered against the wrong receipt.');
+    assert.equal(db.prepare('SELECT external_ref AS ref, description FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).ref, 'decision-001');
+    assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'UNMATCHED');
+  } finally {
+    db.close();
+  }
+});
