@@ -41,7 +41,7 @@ The initial implementation uses one worker and no retries. Parallel execution ma
 
 ### 3. Authentication and authorization remain server-authoritative
 
-Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning must use the normal first-run setup, Catalog administration, system user and authentication APIs against the runner-owned disposable data directory. It must not add a test-only authentication route, write identity tables directly, mint synthetic sessions or disable authorization. Per-run passwords and the first-run setup token are cryptographically random, held in process memory and excluded from logs and artifacts. The setup token is passed to the isolated server through Entry's supported `ENTRY_SETUP_TOKEN` runtime setting and consumed by normal first-run setup.
+Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning must use the normal first-run setup, Catalog administration, system user and authentication APIs against the runner-owned disposable data directory. It must not add a test-only authentication route, write identity tables directly, mint synthetic sessions or disable authorization. Per-run passwords are cryptographically random and held in process memory. Entry generates the first-run setup token during catalog initialization, stores only its hash in the catalog, and writes the one-time raw token to `.first-run-setup-token` in the isolated data directory with owner-only permissions. The fixture reads that file, verifies its permissions, submits the token through normal first-run setup, and never logs or copies it into artifacts. This avoids relying on environment propagation between the Playwright runner and the separately spawned server.
 
 Tests must not introduce a production authentication bypass, trust caller-supplied actor identity, disable permission checks, or use UI visibility as proof of authorization. Separation-of-duties tests must attempt the forbidden operation at the HTTP boundary as well as inspect the UI.
 
@@ -52,11 +52,13 @@ Secrets and real customer or financial data must not be committed or leaked into
 The initial fixture uses the production first-run setup contract and authenticated
 administration APIs rather than test-only identity shortcuts:
 
-1. Generate a cryptographically random setup token in Playwright configuration
-   and pass it to the isolated server through Entry's supported
-   `ENTRY_SETUP_TOKEN` runtime setting.
-2. Confirm that the runner's fresh catalog requires first-run setup and submit
-   the in-memory token to `POST /api/v1/auth/setup`.
+1. Start Entry with the runner-owned disposable data directory. Entry generates
+   its first-run setup token, stores only the token hash in the catalog, and
+   writes the raw one-time token to `.first-run-setup-token` with owner-only
+   permissions.
+2. Confirm that the fresh catalog requires first-run setup, read the token from
+   that exact runner-owned file, verify its permissions, and submit it to
+   `POST /api/v1/auth/setup`.
 3. Use the resulting Catalog Administrator session to create a disposable ERP
    with Receivables enabled and a system administrator.
 4. Sign in to the ERP using Admin Duty and create distinct preparer, approver
