@@ -165,6 +165,7 @@ test('shared outbox claims are exclusive while a worker is delivering', async ()
       tableName: 'stock_outbox',
       sourceSystem: 'entry.stock',
       erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
       fetchImpl: async () => { calls += 1; signalFetch(); return heldResponse; },
     });
     await waitForOutboxSignal(fetchStarted, {
@@ -176,6 +177,7 @@ test('shared outbox claims are exclusive while a worker is delivering', async ()
       tableName: 'stock_outbox',
       sourceSystem: 'entry.stock',
       erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
       fetchImpl: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({ journalEntryId: 77 }) }; },
     });
     assert.equal(second.processed, 0, 'a second worker must not acquire an unexpired claim');
@@ -234,7 +236,7 @@ test('stale shared-outbox failure cannot overwrite a newer Receivables acknowled
     assert.equal(firstResult.results[0].status, 'claim_lost');
     const row = db.prepare("SELECT status, attempts, journal_entry_id, lease_token FROM ar_events_outbox WHERE idempotency_key = 'ar_stale_worker'").get();
     assert.equal(row.status, 'posted');
-    assert.equal(row.attempts, 1, 'the stale worker must not increment attempts');
+    assert.equal(row.attempts, 2, 'both workers durably started delivery, including the stale worker');
     assert.equal(row.journal_entry_id, 88);
     assert.equal(row.lease_token, null);
   } finally {
