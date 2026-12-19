@@ -44,8 +44,11 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) | Per-Module RBAC & Cross-Module Segregation of Duties (SoD) Conflict Matrix | Accepted & Implementing |
 | [ADR-0013](0013-line-level-tax-classification-for-receivables.md) | Line-Level Tax Classification for Receivables Posting | Accepted & Implemented |
 | [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md) | Correlated Request Tracing & Execution Diagnostics | Accepted & Implemented |
-| [ADR-0015](0015-effective-dated-tax-code-provenance.md) | Effective-Dated Tax-Code Provenance | Proposed (PR #190) |
-| **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0015-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
+| [ADR-0015](0015-effective-dated-tax-code-provenance.md) | Effective-Dated Tax-Code Provenance | Accepted & Implemented |
+| [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md) | Receivables Cash Settlement Across Treasury and Books | Accepted & Implementing |
+| [ADR-0017](0017-shared-csv-parsing.md) | Shared CSV Parsing | Accepted & Implementing |
+| [ADR-0018](0018-shared-outbox-delivery-infrastructure.md) | Shared Outbox Delivery Infrastructure | Accepted & Implementing |
+| **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0018-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 
 ---
 

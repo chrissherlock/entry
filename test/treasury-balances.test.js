@@ -33,15 +33,19 @@ test('Layer 2 Slice 1: Three-tier balances (Ledger, Cleared, Float) and value-da
     assert.equal(pendingRes.account.clearedBalanceCents, 5000000);
     assert.equal(pendingRes.account.floatCents, 500000);
 
-    // Cleared transfer posted Nov 5 with value_date Nov 4 -> daily feed reflects +$10,000 starting Nov 4!
-    svc.recordTransaction({
+    // Imported bank evidence is the only path that moves a transaction into cleared funds.
+    const statement = svc.importStatementCsv({
       accountId: offsetAcct.id,
-      txnType: 'TRANSFER_IN',
-      amountCents: 1000000, // +$10,000
-      postedDate: '2026-11-05',
-      valueDate: '2026-11-04',
-      clearingStatus: 'CLEARED',
-      description: 'Paycheck sweep',
+      importedBy: 'user:treasury-test',
+      csvText: [
+        'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
+        'BANK-SWEEP-001,2026-11-05,2026-11-04,1000000,AUD,TRANSFER_IN,"Employer","Paycheck sweep"',
+      ].join('\n'),
+    });
+    const statementLine = svc.listStatementLines({ importId: statement.importId })[0];
+    svc.createTransactionFromStatementLine({
+      statementLineId: statementLine.statementLineId,
+      createdBy: 'user:treasury-test',
     });
 
     const feed = svc.getDailyClearedBalanceFeed(offsetAcct.id, {

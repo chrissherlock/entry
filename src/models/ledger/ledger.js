@@ -2768,6 +2768,7 @@ export function createLedger(db, options = {}) {
           channel: callerOptions.channel || 'MANUAL_UI',
           moduleKey: callerOptions.moduleKey || null,
           moduleGuid: callerOptions.moduleGuid || null,
+          settlementContract: callerOptions.settlementContract || null,
           actor,
           erpStore: callerOptions.erpStore || null,
         },

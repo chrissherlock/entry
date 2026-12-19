@@ -149,12 +149,43 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
           name: 'Operating Bank',
           profileType: 'BUSINESS',
           accountType: 'OFFSET_MORTGAGE',
-          openingBalanceCents: 1000000,
+          openingBalanceCents: 0,
           openingDate: '2026-07-01',
         }),
       });
       assert.equal(acctRes.status, 201);
       const acct = (await acctRes.json()).account;
+
+      const forgedOpening = await fetch(`${base}/treasury/api/v1/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: makerCookie },
+        body: JSON.stringify({
+          bookId: sys.slug,
+          name: 'Forged Opening Balance',
+          profileType: 'BUSINESS',
+          accountType: 'OFFSET_MORTGAGE',
+          openingBalanceCents: 1000000,
+          openingDate: '2026-07-01',
+        }),
+      });
+      assert.equal(forgedOpening.status, 422);
+      assert.equal((await forgedOpening.json()).code, 'TREASURY_OPENING_BALANCE_WORKFLOW_REQUIRED');
+
+      const forgedCleared = await fetch(`${base}/treasury/api/v1/transactions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: makerCookie },
+        body: JSON.stringify({
+          accountId: acct.id,
+          txnType: 'RECEIPT',
+          amountCents: 50000,
+          postedDate: '2026-07-02',
+          clearingStatus: 'CLEARED',
+          allowCleared: true,
+          emitOutboxEvent: true,
+        }),
+      });
+      assert.equal(forgedCleared.status, 403);
+      assert.equal((await forgedCleared.json()).code, 'BANK_EVIDENCE_REQUIRED');
 
       const payRes = await fetch(`${base}/treasury/api/v1/payments`, {
         method: 'POST',

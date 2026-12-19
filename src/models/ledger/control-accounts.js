@@ -31,6 +31,7 @@ export const CONTROL_ACCOUNT_ERROR_CODES = Object.freeze({
 export const ALLOWED_SOURCE_CHANNELS = Object.freeze([
   'MANUAL_UI',
   'SUBLEDGER_API',
+  'CROSS_MODULE_SETTLEMENT',
   'SYSTEM_CLOSE',
   'MIGRATION',
 ]);
@@ -614,9 +615,9 @@ export function validateControlAccountLines(
     ? callerContext.channel
     : 'MANUAL_UI';
   const moduleKey =
-    channel === 'SUBLEDGER_API' ? normalizeOwnerModuleKey(callerContext.moduleKey) : null;
+    (channel === 'SUBLEDGER_API' || channel === 'CROSS_MODULE_SETTLEMENT') ? normalizeOwnerModuleKey(callerContext.moduleKey) : null;
   const moduleGuid =
-    channel === 'SUBLEDGER_API' && callerContext.moduleGuid
+    (channel === 'SUBLEDGER_API' || channel === 'CROSS_MODULE_SETTLEMENT') && callerContext.moduleGuid
       ? String(callerContext.moduleGuid).trim()
       : null;
 
@@ -646,7 +647,8 @@ export function validateControlAccountLines(
   const placeholders = accountIds.map(() => '?').join(', ');
   const rows = db
     .prepare(
-      `SELECT id, code, name, type, is_control_account AS isControlAccount,
+      `SELECT id, code, name, type, is_active AS isActive, is_contra AS isContra,
+              is_control_account AS isControlAccount,
               owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid,
               allow_manual_override AS allowManualOverride
        FROM accounts
@@ -666,6 +668,49 @@ export function validateControlAccountLines(
     ownerModuleKey: a.ownerModuleKey,
     ownerModuleGuid: a.ownerModuleGuid || null,
   }));
+
+  if (channel === 'CROSS_MODULE_SETTLEMENT') {
+    const contract = callerContext.settlementContract || null;
+    const lines = Array.isArray(journalDraft.lines) ? journalDraft.lines : [];
+    const bank = controlAccounts.find((a) => Number(a.id) === Number(contract?.bankAccountId));
+    const clearing = controlAccounts.find((a) => Number(a.id) === Number(contract?.arCashClearingAccountId));
+    const bankLine = lines.find((line) => Number(line.accountId) === Number(contract?.bankAccountId));
+    const clearingLine = lines.find((line) => Number(line.accountId) === Number(contract?.arCashClearingAccountId));
+    const valid =
+      contract?.kind === 'AR_RECEIPT_BANK_SETTLEMENT' &&
+      moduleKey === 'entry.treasury' &&
+      Boolean(moduleGuid) &&
+      accountIds.length === 2 &&
+      rows.length === 2 &&
+      controlAccounts.length === 2 &&
+      lines.length === 2 &&
+      bank && clearing && bankLine && clearingLine &&
+      bank.type === 'asset' && Boolean(bank.isActive) && !Boolean(bank.isContra) &&
+      bank.ownerModuleKey === 'entry.treasury' &&
+      /cash|bank|treasury|offset/i.test(bank.code + ' ' + bank.name) &&
+      clearing.type === 'asset' && Boolean(clearing.isActive) && !Boolean(clearing.isContra) &&
+      clearing.ownerModuleKey === 'entry.books.ar' &&
+      /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(clearing.code + ' ' + clearing.name) &&
+      (!bank.ownerModuleGuid || String(bank.ownerModuleGuid) === String(moduleGuid)) &&
+      (!clearing.ownerModuleGuid || String(clearing.ownerModuleGuid) === String(contract.arModuleGuid || '')) &&
+      Number(bankLine.debitCents || 0) > 0 &&
+      Number(bankLine.creditCents || 0) === 0 &&
+      Number(clearingLine.debitCents || 0) === 0 &&
+      Number(clearingLine.creditCents || 0) > 0 &&
+      Number(bankLine.debitCents) === Number(clearingLine.creditCents);
+    if (!valid) {
+      throw makeControlError(
+        ErrorClass,
+        'Cross-module settlement is restricted to a validated Treasury bank debit and its source AR Cash Clearing credit.',
+        403,
+        'CROSS_MODULE_SETTLEMENT_FORBIDDEN',
+        { nonRetryable: true, channel, moduleKey, bankAccountId: contract?.bankAccountId || null, arCashClearingAccountId: contract?.arCashClearingAccountId || null }
+      );
+    }
+    provenance.sourceModuleKey = moduleKey;
+    provenance.sourceModuleGuid = moduleGuid;
+    return provenance;
+  }
 
   // SYSTEM_CLOSE and MIGRATION are internal authoritative system channels
   if (channel === 'SYSTEM_CLOSE' || channel === 'MIGRATION') {

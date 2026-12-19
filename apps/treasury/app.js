@@ -28,6 +28,7 @@ export function createTreasuryApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  getLedgerId,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -45,6 +46,49 @@ export function createTreasuryApp({
       dbCache.set(slug, entry);
     }
     return entry;
+  }
+
+  function getTreasuryActor(req) {
+    const user = req?.user || {};
+    if (user.isIntegration && Number.isSafeInteger(Number(user.integrationId)) && Number(user.integrationId) > 0) {
+      return 'integration:' + Number(user.integrationId);
+    }
+    if (user.isServiceToken && Number.isSafeInteger(Number(user.tokenId)) && Number(user.tokenId) > 0) {
+      return 'token:' + Number(user.tokenId);
+    }
+    if (user.id !== undefined && user.id !== null && String(user.id).trim()) {
+      return 'user:' + String(user.id).trim().slice(0, 100);
+    }
+    return '';
+  }
+
+  function getTreasuryEventContext(req) {
+    // Receivables uses X-Entity-Id as the active entity context for its
+    // AR_CASH_RECEIVED event. Mirror that context so Books can validate the
+    // exact source event; never accept entityId from the request body.
+    const entityId = String(req?.headers?.['x-entity-id'] || 'default').trim().slice(0, 80) || 'default';
+    // getLedgerId resolves the request's selected ledger against the
+    // authenticated user's ledger grants. Never trust a raw body ledgerId
+    // or silently fall back to ledger 1 for accounting events.
+    let ledgerId;
+    try {
+      ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    } catch (err) {
+      throw new TreasuryError(
+        err?.message || 'The requested ledger is not available to this user.',
+        Number.isInteger(err?.status) ? err.status : 403,
+        err?.code || 'TREASURY_LEDGER_CONTEXT_FORBIDDEN',
+        err?.details || null
+      );
+    }
+    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new TreasuryError(
+        'An authorized ledger context is required for Treasury accounting events.',
+        403,
+        'TREASURY_LEDGER_CONTEXT_REQUIRED'
+      );
+    }
+    return { entityId, ledgerId };
   }
 
   function handleError(res, req, err) {
@@ -101,7 +145,26 @@ export function createTreasuryApp({
   router.post('/api/v1/accounts', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      const account = ctx.service.createAccount(req.body ?? {});
+      const openingBalanceCents = Number(req.body?.openingBalanceCents || 0);
+      if (!Number.isSafeInteger(openingBalanceCents) || openingBalanceCents !== 0) {
+        throw new TreasuryError(
+          'Opening balances cannot be asserted through account creation. Use the controlled, statement-backed opening-balance workflow.',
+          422,
+          'TREASURY_OPENING_BALANCE_WORKFLOW_REQUIRED'
+        );
+      }
+      const account = ctx.service.createAccount({
+        bookId: req.system?.slug || resolveSystemSlug?.(req) || 'default',
+        name: req.body?.name,
+        accountNumberMasked: req.body?.accountNumberMasked,
+        profileType: req.body?.profileType,
+        accountType: req.body?.accountType,
+        currency: req.body?.currency,
+        glAccountId: req.body?.glAccountId,
+        overdraftLimitCents: req.body?.overdraftLimitCents,
+        openingBalanceCents: 0,
+        openingDate: req.body?.openingDate,
+      });
       res.status(201).json({ account });
     } catch (err) {
       handleError(res, req, err);
@@ -111,8 +174,167 @@ export function createTreasuryApp({
   router.post('/api/v1/transactions', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      const result = ctx.service.recordTransaction(req.body ?? {});
+      const result = ctx.service.recordTransaction({
+        accountId: req.body?.accountId,
+        txnType: req.body?.txnType,
+        amountCents: req.body?.amountCents,
+        postedDate: req.body?.postedDate,
+        valueDate: req.body?.valueDate,
+        clearingStatus: req.body?.clearingStatus || 'PENDING',
+        externalRef: req.body?.externalRef,
+        counterpartyName: req.body?.counterpartyName,
+        description: req.body?.description,
+      });
       res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/import-csv', express.json({ limit: '7mb' }), authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.importStatementCsv({
+        accountId: req.body?.accountId,
+        fileName: req.body?.fileName,
+        csvText: req.body?.csvText,
+        importedBy: getTreasuryActor(req),
+      });
+      res.status(201).json({ import: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/statements/imports', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ imports: ctx.service.listStatementImports({
+        accountId: req.query.accountId || null,
+        limit: req.query.limit || 50,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/statements/imports/:id/lines', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ lines: ctx.service.listStatementLines({
+        importId: req.params.id,
+        accountId: req.query.accountId || null,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/match', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const result = ctx.service.matchStatementLine({
+        statementLineId: req.params.id,
+        transactionId: req.body?.transactionId,
+        matchedBy: getTreasuryActor(req),
+        ...eventContext,
+      });
+      res.status(200).json({ match: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/create-transaction', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const result = ctx.service.createTransactionFromStatementLine({
+        statementLineId: req.params.id,
+        createdBy: getTreasuryActor(req),
+        ...eventContext,
+      });
+      res.status(201).json({ transaction: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliations', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ reconciliations: ctx.service.listReconciliations({
+        accountId: req.query.accountId || null,
+        status: req.query.status || null,
+        limit: req.query.limit || 50,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reconciliations/:id', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ reconciliation: ctx.service.getReconciliation({ reconciliationId: req.params.id }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/unmatch', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.unmatchStatementLine({
+        statementLineId: req.params.id,
+        unmatchedBy: getTreasuryActor(req),
+        reason: req.body?.reason,
+      });
+      res.status(200).json({ decision: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/exclude', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.excludeStatementLine({
+        statementLineId: req.params.id,
+        excludedBy: getTreasuryActor(req),
+        reason: req.body?.reason,
+      });
+      res.status(200).json({ decision: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/reconciliations/:id/complete', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.completeReconciliation({
+        reconciliationId: req.params.id,
+        completedBy: getTreasuryActor(req),
+      });
+      res.status(200).json({ reconciliation: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/statements/lines/:id/settle-ar-receipt', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
+      const result = ctx.service.settleReceivablesReceipt({
+        statementLineId: req.params.id,
+        sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
+        ...eventContext,
+        settlementRequestedBy: getTreasuryActor(req),
+      });
+      res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
     } catch (err) {
       handleError(res, req, err);
     }

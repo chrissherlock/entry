@@ -154,6 +154,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'LEASE_NOVATION_REVERTED',
   'TREASURY_OPENING_RECORDED',
   'TREASURY_TRANSFER_SETTLED',
+  'TREASURY_AR_RECEIPT_SETTLED',
   'TREASURY_BANK_FEE_POSTED',
   'TREASURY_INTEREST_EARNED',
   'TREASURY_DEPOSIT_PLACED',
@@ -263,8 +264,34 @@ export function ensureLedgerEventsSchema(db) {
       PRIMARY KEY (ledger_id, source_module_guid, credit_memo_id),
       UNIQUE (ledger_id, source_module_guid, idempotency_key)
     );
+
+    CREATE TABLE IF NOT EXISTS treasury_ar_receipt_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      source_ar_receipt_event_id INTEGER NOT NULL,
+      treasury_module_guid TEXT NOT NULL,
+      treasury_transaction_id INTEGER NOT NULL,
+      treasury_account_id INTEGER NOT NULL,
+      statement_import_id INTEGER NOT NULL,
+      statement_file_sha256 TEXT NOT NULL,
+      statement_line_id INTEGER NOT NULL,
+      bank_gl_account_id INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, source_ar_receipt_event_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
+    );
   `);
 
+  const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
+  if (!settlementColumns.has('statement_file_sha256')) {
+    db.exec("ALTER TABLE treasury_ar_receipt_settlements ADD COLUMN statement_file_sha256 TEXT NOT NULL DEFAULT '';");
+  }
   const allocationColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_tax_allocations)').all().map((column) => column.name));
   for (const [column, declaration] of [
     ['tax_code_version_id', 'INTEGER'],
@@ -317,6 +344,92 @@ export function createLedgerEventsService(db, ledger) {
     }
     recordCurrentTraceEvent('ledger.account.resolved', { ledgerId: Number(ledgerId), accountId: Number(matched.id), accountType: matched.type, resolution: 'fallback' });
     return matched;
+  }
+
+
+  function buildTreasuryArReceiptSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    const sourceEventId = Number(payload.sourceArReceiptEventId);
+    const treasuryTransactionId = Number(payload.treasuryTransactionId || payload.transactionId);
+    const treasuryAccountId = Number(payload.treasuryAccountId);
+    const statementImportId = Number(payload.statementImportId);
+    const statementFileSha256 = String(payload.statementFileSha256 || '').trim().toLowerCase();
+    const statementLineId = Number(payload.statementLineId);
+    const bankGlAccountId = Number(payload.bankGlAccountId);
+    const amountCents = Number(payload.amountCents);
+    const currency = String(payload.currency || '').trim().toUpperCase();
+    const requiredIds = [sourceEventId, treasuryTransactionId, treasuryAccountId, statementImportId, statementLineId, bankGlAccountId];
+    if (!sourceModuleGuid || requiredIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+        !/^[a-f0-9]{64}$/.test(statementFileSha256) || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+      throw new LedgerError('Treasury AR settlement requires a verified module instance, source receipt event, statement provenance, bank account and positive integer-cent amount.', 400, 'TREASURY_AR_SETTLEMENT_PAYLOAD_INVALID', { nonRetryable: true });
+    }
+    if (!currency || currency !== String(resolvedLedger.currency || '').toUpperCase()) {
+      throw new LedgerError('Treasury AR settlement currency must equal the Books ledger functional currency.', 422, 'TREASURY_AR_SETTLEMENT_CURRENCY_MISMATCH', { expectedCurrency: resolvedLedger.currency, actualCurrency: currency, nonRetryable: true });
+    }
+
+    const sourceEvent = db.prepare("SELECT id, event_type AS eventType, source_system AS sourceSystem, entity_id AS entityId, ledger_id AS ledgerId, journal_entry_id AS journalEntryId FROM ledger_events_inbox WHERE id = ?").get(sourceEventId);
+    if (!sourceEvent || sourceEvent.eventType !== 'AR_CASH_RECEIVED' || sourceEvent.sourceSystem !== 'entry.books.ar' ||
+        sourceEvent.entityId !== String(entityId) || Number(sourceEvent.ledgerId) !== Number(resolvedLedger.id)) {
+      throw new LedgerError('Referenced AR receipt event does not exist in this entity and ledger or is not a posted AR_CASH_RECEIVED event.', 409, 'AR_RECEIPT_SOURCE_EVENT_INVALID', { sourceArReceiptEventId: sourceEventId, nonRetryable: true });
+    }
+
+    const sourceJournal = db.prepare('SELECT source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ? AND ledger_id = ?').get(Number(sourceEvent.journalEntryId), Number(resolvedLedger.id));
+    if (!sourceJournal || sourceJournal.sourceModuleKey !== 'entry.books.ar' || sourceJournal.voidedByEntryId) {
+      throw new LedgerError('Source AR receipt journal is missing its Receivables producer provenance.', 409, 'AR_RECEIPT_SOURCE_JOURNAL_INVALID', { sourceArReceiptEventId: sourceEventId, nonRetryable: true });
+    }
+
+    const receiptLines = db.prepare('SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents, a.code, a.name, a.type, a.is_active AS isActive, a.is_contra AS isContra, a.is_control_account AS isControlAccount, a.owner_module_key AS ownerModuleKey, a.owner_module_guid AS ownerModuleGuid FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ? ORDER BY jl.id ASC').all(Number(sourceEvent.journalEntryId));
+    const clearingLine = receiptLines.find((line) => Number(line.debitCents) > 0 && Number(line.creditCents) === 0 &&
+      line.type === 'asset' && Boolean(line.isActive) && !Boolean(line.isContra) && Boolean(line.isControlAccount) &&
+      line.ownerModuleKey === 'entry.books.ar' && /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(line.code + ' ' + line.name));
+    const unappliedLine = receiptLines.find((line) => Number(line.creditCents) > 0 && Number(line.debitCents) === 0 &&
+      line.type === 'liability' && Boolean(line.isActive) && !Boolean(line.isContra) && Boolean(line.isControlAccount) &&
+      line.ownerModuleKey === 'entry.books.ar' && /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(line.code + ' ' + line.name));
+    if (receiptLines.length !== 2 || !clearingLine || !unappliedLine ||
+        Number(clearingLine.debitCents) !== Number(unappliedLine.creditCents) ||
+        Number(clearingLine.debitCents) !== amountCents ||
+        (clearingLine.ownerModuleGuid && String(clearingLine.ownerModuleGuid) !== String(sourceJournal.sourceModuleGuid || '')) ||
+        (unappliedLine.ownerModuleGuid && String(unappliedLine.ownerModuleGuid) !== String(sourceJournal.sourceModuleGuid || ''))) {
+      throw new LedgerError('Source AR receipt journal does not contain the exact AR-owned cash-clearing debit and unapplied-cash credit required for settlement.', 409, 'AR_RECEIPT_SOURCE_JOURNAL_INVALID', { sourceArReceiptEventId: sourceEventId, nonRetryable: true });
+    }
+
+    const bankAccount = ledger.listAccounts(resolvedLedger.id).find((account) => Number(account.id) === bankGlAccountId);
+    if (!bankAccount || !bankAccount.isActive || !bankAccount.isControlAccount || bankAccount.type !== 'asset' ||
+        bankAccount.isContra || bankAccount.ownerModuleKey !== 'entry.treasury' ||
+        !/cash|bank|treasury|offset/i.test(bankAccount.code + ' ' + bankAccount.name) ||
+        (bankAccount.ownerModuleGuid && String(bankAccount.ownerModuleGuid) !== String(sourceModuleGuid))) {
+      throw new LedgerError('Treasury bank GL account must be an active Treasury-owned cash/bank asset control account for the signed Treasury module instance.', 403, 'TREASURY_BANK_CONTROL_ACCOUNT_INVALID', { bankGlAccountId, nonRetryable: true });
+    }
+
+    const prior = db.prepare('SELECT id FROM treasury_ar_receipt_settlements WHERE entity_id = ? AND ledger_id = ? AND (source_ar_receipt_event_id = ? OR (treasury_module_guid = ? AND treasury_transaction_id = ?) OR (treasury_module_guid = ? AND statement_line_id = ?))').get(
+      String(entityId), Number(resolvedLedger.id), sourceEventId, String(sourceModuleGuid), treasuryTransactionId, String(sourceModuleGuid), statementLineId
+    );
+    if (prior) {
+      throw new LedgerError('AR receipt, Treasury transaction or statement line has already been used by a settlement.', 409, 'TREASURY_AR_SETTLEMENT_ALREADY_EXISTS', { settlementId: Number(prior.id), nonRetryable: true });
+    }
+
+    return {
+      amountCents,
+      sourceArReceiptEventId: sourceEventId,
+      treasuryTransactionId,
+      treasuryAccountId,
+      statementImportId,
+      statementFileSha256,
+      statementLineId,
+      bankGlAccountId,
+      currency,
+      arCashClearingAccountId: Number(clearingLine.accountId),
+      arModuleGuid: sourceJournal.sourceModuleGuid || null,
+      lines: [
+        { accountId: bankGlAccountId, debit: formatCentsToDecimal(amountCents), credit: '0' },
+        { accountId: Number(clearingLine.accountId), debit: '0', credit: formatCentsToDecimal(amountCents) },
+      ],
+      settlementContract: {
+        kind: 'AR_RECEIPT_BANK_SETTLEMENT',
+        bankAccountId: bankGlAccountId,
+        arCashClearingAccountId: Number(clearingLine.accountId),
+        arModuleGuid: sourceJournal.sourceModuleGuid || null,
+      },
+    };
   }
 
   function buildPostingLinesForEvent(ledgerId, eventType, payload = {}) {
@@ -1033,16 +1146,32 @@ export function createLedgerEventsService(db, ledger) {
         requestId: requestId || existing.requestId,
         createdAt: existing.createdAt,
         lineTaxAllocations: (() => { try { return JSON.parse(existing.resultJson || '{}').lineTaxAllocations || []; } catch { return []; } })(),
+        settlementId: (() => { try { return JSON.parse(existing.resultJson || '{}').settlementId || null; } catch { return null; } })(),
       };
     }
 
     try {
       return withTransaction(db, () => {
         let lines;
+        let settlementData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
-        if (matchedRule) {
+        if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AR_SETTLEMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          settlementData = buildTreasuryArReceiptSettlement({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            payload,
+          });
+          lines = settlementData.lines;
+        } else if (matchedRule) {
           const amountCents = parsePositiveCents(
             payload.amountCents !== undefined ? payload.amountCents : payload.amount,
             'Event amount'
@@ -1421,9 +1550,10 @@ export function createLedgerEventsService(db, ledger) {
           resolvedLedger.id,
           actor,
           {
-            channel: verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI',
+            channel: settlementData ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
             moduleKey: cleanSource,
             moduleGuid: sourceModuleGuid || null,
+            settlementContract: settlementData?.settlementContract || null,
             requestId: String(requestId || ''),
           }
         );
@@ -1471,6 +1601,20 @@ export function createLedgerEventsService(db, ledger) {
         });
         
         const now = utcNowIso();
+        let settlementId = null;
+        if (settlementData) {
+          const settlementInfo = db.prepare(
+            'INSERT INTO treasury_ar_receipt_settlements (entity_id, ledger_id, source_ar_receipt_event_id, treasury_module_guid, treasury_transaction_id, treasury_account_id, statement_import_id, statement_file_sha256, statement_line_id, bank_gl_account_id, amount_cents, currency, idempotency_key, journal_entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), settlementData.sourceArReceiptEventId,
+            String(sourceModuleGuid), settlementData.treasuryTransactionId,
+            settlementData.treasuryAccountId, settlementData.statementImportId,
+            settlementData.statementFileSha256, settlementData.statementLineId,
+            settlementData.bankGlAccountId, settlementData.amountCents,
+            settlementData.currency, cleanKey, Number(journalEntry.id), now
+          );
+          settlementId = Number(settlementInfo.lastInsertRowid);
+        }
         const info = db
           .prepare(`
             INSERT INTO ledger_events_inbox (
@@ -1489,7 +1633,7 @@ export function createLedgerEventsService(db, ledger) {
             hash,
             Number(journalEntry.id),
             now,
-            JSON.stringify({ lineTaxAllocations })
+            JSON.stringify({ lineTaxAllocations, ...(settlementId ? { settlementId } : {}) })
           );
 
         return {
@@ -1502,6 +1646,7 @@ export function createLedgerEventsService(db, ledger) {
           requestId: String(requestId || ''),
           createdAt: now,
           lineTaxAllocations,
+          ...(settlementId ? { settlementId } : {}),
         };
       });
     } catch (err) {
