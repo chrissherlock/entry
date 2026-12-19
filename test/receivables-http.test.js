@@ -305,6 +305,13 @@ test('Receivables audit API exposes authorised human and service-principal attri
       body: JSON.stringify({ customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT', totalCents: 1000 }),
     });
     assert.equal(receiptResponse.status, 202);
+    const receiptRetry = await fetch(`${base}/api/v1/receipts`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': 'audit-http-receipt-1' },
+      body: JSON.stringify({ customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT', totalCents: 1000 }),
+    });
+    assert.equal(receiptRetry.status, 202);
+    assert.equal(receiptRetry.headers.get('idempotent-replayed'), 'true');
     const allAudit = (await (await fetch(`${base}/api/v1/audit?customerId=${customer.id}`)).json()).audit;
     assert.equal(allAudit.length, 2);
     assert.equal(allAudit[0].actorType, 'service_token');
