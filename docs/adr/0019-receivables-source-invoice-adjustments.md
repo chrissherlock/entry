@@ -1,6 +1,6 @@
 # ADR-0019: Receivables Debit Memos and Late Fees Are Source-Invoice Adjustments
 
-- **Status:** Accepted & Implementing
+- **Status:** Accepted & Implemented (API, service and Books posting; workbench UI remains follow-up)
 - **Date:** 2026-12-20
 - **Tracks:** [Issue #187](https://github.com/chrissherlock/entry/issues/187)
 - **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0013](0013-line-level-tax-classification-for-receivables.md), [ADR-0015](0015-effective-dated-tax-code-provenance.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
@@ -52,6 +52,8 @@ Under the initial contract, debit memos and late fees inherit the source invoice
 
 Debit memos are created only against posted, open or partially paid source invoices. They carry line-level amounts and effective-dated tax-code provenance, use financial idempotency, maker/checker approval, the shared outbox, a dedicated Books event and post-acknowledgement source-balance projection. They cannot be created by setting a caller-controlled `invoice_type` on the ordinary invoice endpoint.
 
+The preparer supplies the source invoice, a unique document number, reason and line descriptions/amounts/tax codes. The service resolves the source invoice in the authenticated ledger and customer context, validates eligibility and tax classification, persists the adjustment with zero document balance, and records the authenticated actor. The adjustment is then independently reviewable. A different authorised approver may approve or reject it; approval queues the trusted Books event, while rejection is terminal and leaves the source invoice balance unchanged.
+
 ### 5. Late-fee workflow
 
 Late fees are assessed only by a deterministic server-side policy against an eligible posted source invoice. The immutable fee record stores the policy version and calculation inputs/results, including basis, rate or fixed amount, cap, effective date and tax treatment. A stable assessment identity prevents duplicate fees for the same invoice and policy period/event. A caller cannot supply an arbitrary amount or override the calculation.
@@ -62,10 +64,131 @@ The current policy contract supports `ONCE` and `MONTHLY` recurrence; `FIXED` an
 
 Database constraints and service validation both enforce source-invoice linkage and prevent adjustment chains. Ordinary invoice creation always creates `INVOICE`; document type is selected only through explicit domain operations. Books event allowlists and Posting Rules recognise the new adjustment events. Migration tooling rejects orphaned or invalid adjustment records with actionable diagnostics; it never silently deletes or reinterprets financial data.
 
+## Operational workflows
+
+The workflows below describe the implemented API/service contract. The user interface must preserve the same sequencing and must not offer a path that bypasses validation, idempotency, approval, Books posting or source-invoice aggregation.
+
+### Debit memo: prepare, approve, post
+
+```mermaid
+flowchart TD
+    A[Select posted source invoice] --> B{Same ledger and customer?}
+    B -- No --> X[Reject request]
+    B -- Yes --> C{Invoice eligible and outstanding?}
+    C -- No --> X
+    C -- Yes --> D[Enter reason, number and classified lines]
+    D --> E[Validate amounts and effective-dated tax codes]
+    E --> F[Persist debit memo with zero balance]
+    F --> G[Pending approval]
+    G --> H{Different authorised approver?}
+    H -- No --> G
+    H -- Reject --> R[Record rejection and audit]
+    H -- Approve --> I[Write AR_DEBIT_MEMO_POSTED to outbox]
+    I --> J[Shared dispatcher delivers to Books]
+    J --> K{Valid Books acknowledgement?}
+    K -- No / retryable --> J
+    K -- Dead-letter --> L[Mark adjustment failed; source balance unchanged]
+    K -- Yes --> M[Atomically acknowledge and mark adjustment posted]
+    M --> N[Increase source invoice balance once]
+    N --> O[Adjustment remains zero-balance detail]
+```
+
+The source invoice must be resolved server-side; a caller cannot nominate a different customer or ledger through the payload. The adjustment's own total and tax-classified lines are immutable once submitted for approval. Any correction after rejection is a new business document with a new idempotency key and document number, not an edit to a posted or rejected financial record.
+
+### Late fee: configure, assess, approve, post
+
+```mermaid
+flowchart TD
+    A[Authorised user creates policy version] --> B[Validate recurrence, threshold, method, cap and tax code]
+    B --> C[Persist immutable policy version]
+    C --> D[Select eligible posted source invoice and assessment date]
+    D --> E[Resolve active policy version]
+    E --> F[Read posted source balance and overdue days]
+    F --> G{Threshold satisfied?}
+    G -- No --> H[No fee assessed]
+    G -- Yes --> I[Calculate fixed or rate fee; apply cap and tax]
+    I --> J{Invoice, policy and period unique?}
+    J -- No --> K[Reject duplicate assessment]
+    J -- Yes --> L[Persist fee snapshot with zero balance]
+    L --> M[Pending approval]
+    M --> N{Different authorised approver?}
+    N -- No --> M
+    N -- Reject --> R[Record rejection; source balance unchanged]
+    N -- Approve --> O[Write AR_LATE_FEE_POSTED to outbox]
+    O --> P[Shared dispatcher delivers to Books]
+    P --> Q{Valid Books acknowledgement?}
+    Q -- Retryable --> P
+    Q -- Dead-letter --> S[Mark adjustment failed; source balance unchanged]
+    Q -- Yes --> T[Atomically acknowledge and mark fee posted]
+    T --> U[Increase source invoice balance once]
+```
+
+Policy creation and assessment are distinct operations. Assessment snapshots the policy version and its calculation basis; later policy changes do not rewrite an existing assessment. Duplicate prevention uses the stable policy code, source invoice and assessment period, so changing the policy version does not permit a second charge for the same period. A stale assessment basis must be recalculated rather than approved against changed source data.
+
+### Adjustment posting and balance ownership
+
+```mermaid
+sequenceDiagram
+    participant AR as Receivables
+    participant DB as Receivables tenant DB
+    participant O as Shared outbox dispatcher
+    participant B as Entry.Books
+
+    AR->>DB: Persist adjustment (balance = 0), approval and outbox atomically
+    O->>DB: Claim eligible event with fenced lease
+    O->>B: Submit trusted adjustment event
+    B->>B: Validate source invoice, tax and Posting Rules
+    B-->>O: Valid journal acknowledgement + journalEntryId
+    O->>DB: Begin acknowledgement transaction
+    O->>DB: Fence and acknowledge outbox event
+    O->>DB: Mark adjustment posted; increment source invoice once
+    O->>DB: Commit
+    Note over DB: Adjustment balance remains zero
+```
+
+The source invoice update is conditional on the adjustment still being in its pending-posting state. The adjustment total is read from the persisted tenant database, not trusted from an acknowledgement payload. The acknowledgement and source-balance projection share the transaction with the fenced outbox acknowledgement. If the transaction rolls back, neither the acknowledgement nor the source-balance increment is committed; a later delivery can safely retry. A duplicate acknowledgement cannot pass the state guard and cannot increment the source balance again.
+
+### Source-invoice balance and reporting projection
+
+```mermaid
+flowchart LR
+    I[Posted invoice] --> S[Single source invoice aggregate]
+    D[Posted debit memo] -->|movement attributed to source invoice ID| S
+    L[Posted late fee] -->|movement attributed to source invoice ID| S
+    C[Posted credit memo] -->|reduces source invoice| S
+    P[Posted cash application] -->|reduces source invoice| S
+    W[Posted write-off] -->|reduces source invoice| S
+    S --> B[One operational balance]
+    B --> A[Aging: one source-invoice row]
+    B --> E[Credit exposure: count once]
+    B --> R[Control-balance reconciliation]
+    D -.-> H[Adjustment detail and audit history]
+    L -.-> H
+```
+
+Approved-but-not-yet-posted adjustments may be included in credit exposure as pending commitments. They are not part of the posted source balance. Once Books acknowledges an adjustment, its pending commitment is removed in the same transition in which the source invoice balance increases. This hand-off prevents both omission and double counting, including where a receipt settles the source invoice while an approved adjustment is awaiting posting.
+
+### Adjustment lifecycle states
+
+```mermaid
+stateDiagram-v2
+    [*] --> PendingApproval: create and validate
+    PendingApproval --> Rejected: authorised rejection
+    PendingApproval --> PendingPosting: authorised approval / outbox event
+    PendingPosting --> Posted: valid Books acknowledgement
+    PendingPosting --> Failed: terminal delivery failure / dead-letter
+    Rejected --> [*]
+    Posted --> [*]
+    Failed --> [*]
+```
+
+A retryable delivery failure leaves the adjustment pending posting and eligible for retry; it is not a business rejection. A terminal dead-letter outcome marks the adjustment failed. Neither rejected nor failed adjustments change the source invoice balance. Posted adjustment documents are immutable financial history; subsequent correction must use a separately authorised reversing/crediting workflow rather than mutating the posted document.
+
 ## Consequences
 
 - A source invoice has one authoritative operational balance regardless of how many debit memos, late fees, credits, payments or write-offs affect it.
 - Adjustment documents remain independently identifiable and auditable without becoming independently collectible balances.
 - Aging, exposure and Books control reconciliation share a common source-invoice identity and can be tested for cent-level agreement.
-- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented on the tracked branch. The workbench UI for creating debit memos and administering/assessing late fees remains follow-up work; the manual must continue to identify this as API-only until those screens exist.
+- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. The workbench UI for creating debit memos and administering/assessing late fees remains follow-up work; the manual must continue to identify this as API-only until those screens exist.
 - Late-fee policy configuration is an explicit domain dependency; no ad hoc fee calculation is permitted.
+- The source invoice remains the sole balance-bearing aggregate. The adjustment document's zero balance is a database-enforced invariant, not a UI convention.
