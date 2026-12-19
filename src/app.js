@@ -377,6 +377,9 @@ export function createApp(dbOrCatalog, options = {}) {
       const match = /^ent_([a-zA-Z0-9-]+)_[A-Za-z0-9_-]{20,}$/.exec(bearer);
       if (!match) {
         if (isMultiDb && requestPath.startsWith('/api/v1/catalog/')) {
+          if (requestPath === '/api/v1/catalog/database-inventory') {
+            catalog.recordCatalogInventoryAccess({ allowed: false, actor: 'unverified-bearer' });
+          }
           catalog.recordCatalogAuditEvent({
             actor: 'unverified-bearer', authMethod: 'bearer',
             action: 'catalog.authentication_denied', targetType: 'catalog-route',
@@ -571,6 +574,10 @@ export function createApp(dbOrCatalog, options = {}) {
       return;
     }
     if (!req.catalogUser && req.catalogReadToken?.scope !== 'catalog.systems.read') {
+      catalog.recordCatalogInventoryAccess({
+        allowed: false,
+        actor: req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+      });
       catalog.recordCatalogAuditEvent({
         actor: req.user?.username ? `erp-user:${req.user.username}` :
           req.sessionMode === 'token' ? 'tenant-integration-token' : 'anonymous',
