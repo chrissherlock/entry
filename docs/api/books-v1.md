@@ -179,6 +179,7 @@ All report endpoints require `ledger.view`:
 
 ### Indirect Tax Engine
 - `GET /api/v1/tax/config` — Active jurisdiction, tax settings, and tax codes, showing the version effective today (`ledger.view`).
+- `GET /api/v1/tax/codes/:id/versions` — Immutable, ledger-scoped tax-code version history, including effective dates and provenance (`ledger.view`).
 - `POST /api/v1/tax/preset` — Apply jurisdiction preset (`AU`, `NZ`, `UK`, `EU`, `CA`, `US`; `accounts.manage`).
 - `PATCH /api/v1/tax/settings` — Update tax registration, reporting basis, and control accounts (`accounts.manage`).
 - `POST /api/v1/tax/codes`, `PATCH /api/v1/tax/codes/:id` — Create tax codes or append an effective-dated policy version (`accounts.manage`). A patch may include `effectiveFrom: YYYY-MM-DD`; when omitted, the date defaults to today, or to the next calendar day if a version is already effective today. The effective date must be later than the latest version for that code. Versions cannot be backdated or edited in place.
