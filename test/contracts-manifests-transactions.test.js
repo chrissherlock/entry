@@ -35,6 +35,7 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
       idempotencyKey: 'canon-key-1',
       eventType: 'TREASURY_BANK_FEE_POSTED',
       sourceSystem: 'entry.treasury',
+      verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
       payload: { amountCents: 1500, reference: 'FEE-1', meta: { b: 2, a: 1 } },
     });
