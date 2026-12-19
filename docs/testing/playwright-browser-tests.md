@@ -135,7 +135,7 @@ The initial harness currently provides:
 | Data | Disposable catalog and system databases under a runner-specific `.tmp/` directory |
 | Startup condition | HTTP `/readyz`, bounded to 120 seconds |
 | Liveness assertion | `/livez` |
-| Browser assertion | Root application page, document title and accessible skip link |
+| Browser assertion | Root application page, document title, accessible skip link, isolated ERP provisioning and authenticated role-specific principals |
 | Server log | `.artifacts/playwright/<runner-id>/entry-server.log` |
 | Browser diagnostics | Failure trace, screenshot and video; HTML report |
 | CI | Separate `browser-e2e` job with uploaded diagnostics |
@@ -235,6 +235,75 @@ assigned to that runner, after checking that it is inside the repository's
 The test directory, Playwright output, HTML report and diagnostic directories
 are ignored by Git. They are disposable test outputs, not application data or
 fixtures to commit.
+
+### Implemented deterministic identity fixture
+
+The browser suite now provisions a real multi-database Entry environment through
+the normal HTTP setup and administration APIs. The worker-scoped
+`entryEnvironment` fixture:
+
+1. Confirms that the fresh catalog reports first-run setup is required.
+2. Reads the one-time setup token from the runner-owned
+   `.first-run-setup-token` file. It verifies that the file is regular and,
+   on POSIX systems, owner-readable only.
+3. Completes Catalog Administrator setup through
+   `POST /api/v1/auth/setup`.
+4. Creates a disposable ERP with the Receivables module enabled through the
+   authenticated Catalog API, supplying a per-run system administrator.
+5. Signs in to that ERP using Admin Duty and creates three separate human
+   principals through `POST /api/v1/users` and the ordinary ERP grant model:
+   - **Preparer:** Receivables operator with `ar_billing_clerk`.
+   - **Approver:** Receivables approver with `ar_approver`.
+   - **Read-only:** Receivables viewer with no domain role.
+6. Verifies that the system administrator can see all three users. The test
+   then signs in as each principal through the normal login endpoint, checks
+   the authenticated session identity and confirms that none can access user
+   administration.
+
+Passwords are generated from cryptographically random bytes for each runner.
+They are held only in the worker fixture's memory and are not printed,
+persisted in test artifacts or committed. The setup token is consumed by the
+normal first-run setup flow and deleted by Entry. The fixture does not seed
+identity tables directly, mint synthetic sessions, add test-only authentication
+routes, disable authorization, or use a service-token shortcut.
+
+The fixture is worker-scoped because the current Playwright configuration uses
+one worker and one disposable catalog per run. It must not be changed to a
+shared cross-run fixture. The test environment is created once per worker and
+is removed by the existing runner-scoped global teardown.
+
+#### Identity provisioning sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PW as Playwright worker
+    participant FS as Runner-owned DATA_DIR
+    participant HTTP as Entry HTTP API
+    participant CAT as Catalog and ERP databases
+    PW->>HTTP: GET setup status
+    PW->>FS: Read one-time setup token
+    PW->>HTTP: POST first-run Catalog setup
+    HTTP->>CAT: Create Catalog Administrator and session
+    PW->>HTTP: POST create ERP with system administrator
+    HTTP->>CAT: Create isolated ERP and enable Receivables
+    PW->>HTTP: POST system login as Admin Duty
+    HTTP->>CAT: Authenticate system administrator
+    loop Preparer, approver and read-only
+        PW->>HTTP: POST create user with Receivables grants
+        HTTP->>CAT: Persist user and module grants
+        PW->>HTTP: POST normal operator login
+        HTTP-->>PW: Server-issued session cookie
+        PW->>HTTP: GET authenticated identity and forbidden admin route
+        HTTP-->>PW: Identity and authorization result
+    end
+    PW->>PW: Assert distinct identities and access boundaries
+```
+
+This is fixture and authentication coverage, not yet the debit-memo or late-fee
+browser journey. The generated principals are ready for the next vertical
+slice; the fixture does not create customers, source invoices or financial
+documents.
 
 ### Isolation rules for future fixtures
 
