@@ -875,9 +875,15 @@ test('Receivables ages by due date and applies only exact-remittance receipts af
     );
 
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 20000);
     const applied = service.applyReceipt({ receiptId: receipt.receipt.id });
     assert.equal(applied.applications.length, 1);
+    // A pending allocation is not yet an accounting reduction.
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 20000);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    // Exposure falls only after Books acknowledges the application and the
+    // operational invoice balance is reduced.
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 0);
 
     const invoice = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
     const finalReceipt = service.listReceipts(1).find((row) => row.id === receipt.receipt.id);
