@@ -872,7 +872,6 @@ $('lateFeeAssessmentForm').addEventListener('submit', async (event) => {
         ' assessed and submitted for approval. Server-calculated amount: ' + cents(result.adjustment?.totalCents || 0) + '.';
     workbenchMessage($('lateFeeAssessmentStatus').textContent);
     await refreshWorkbench();
-    await refresh();
   } catch (error) {
     $('lateFeeAssessmentStatus').textContent = error.message;
     workbenchMessage(error.message, true);
