@@ -244,6 +244,7 @@ function readCreditMemoDraft() {
   const lines = [];
   const rates = new Set();
   let subtotalCents = 0;
+  let taxCents = 0;
   for (const row of rows) {
     const amount = Number(row.querySelector('[data-credit-amount]').value || 0);
     if (!Number.isSafeInteger(amount) || amount < 0) return { error: 'Credit allocations must be positive integer cents.' };
@@ -253,15 +254,29 @@ function readCreditMemoDraft() {
     if (!sourceLine || amount > Number(sourceLine.remainingCents)) return { error: 'A credit allocation exceeds the remaining amount on its original invoice line.' };
     const taxCode = taxCodes.find((code) => code.code === sourceLine.taxCode);
     if (!taxCode) return { error: 'Books tax code ' + sourceLine.taxCode + ' is not available. Refresh tax configuration before continuing.' };
-    rates.add(Number(taxCode.rateBps || 0));
+    if (Number(taxCode.rateBps || 0) !== Number(sourceLine.taxRateBps)) return { error: 'The Books tax rate for ' + sourceLine.taxCode + ' has changed since this invoice was posted. Resolve the historical tax-rate issue before crediting this line.' };
+    rates.add(Number(sourceLine.taxRateBps || 0));
+    const originalNetCents = Number(sourceLine.lineTotalCents);
+    const originalTaxCents = Number(sourceLine.taxAmountCents);
+    const previouslyCreditedCents = Number(sourceLine.creditedCents || 0);
+    const previouslyCreditedTaxCents = Number(sourceLine.creditedTaxCents || 0);
+    if (!Number.isSafeInteger(originalNetCents) || originalNetCents <= 0 || !Number.isSafeInteger(originalTaxCents) || originalTaxCents < 0) {
+      return { error: 'The original Books invoice-line tax allocation is incomplete.' };
+    }
+    const cumulativeNetCents = previouslyCreditedCents + amount;
+    const cumulativeTaxCents = Number((BigInt(originalTaxCents) * BigInt(cumulativeNetCents) * 2n + BigInt(originalNetCents)) / (2n * BigInt(originalNetCents)));
+    const taxDeltaCents = cumulativeTaxCents - previouslyCreditedTaxCents;
+    if (!Number.isSafeInteger(taxDeltaCents) || taxDeltaCents < 0 || cumulativeTaxCents > originalTaxCents) {
+      return { error: 'The cumulative source-line tax reversal is inconsistent with the original invoice.' };
+    }
     subtotalCents += amount;
-    lines.push({ originalLineId: sourceLineId, amountCents: amount, taxCode: sourceLine.taxCode });
+    taxCents += taxDeltaCents;
+    lines.push({ originalLineId: sourceLineId, amountCents: amount, taxCode: sourceLine.taxCode, taxAmountCents: taxDeltaCents });
   }
   if (!lines.length || subtotalCents <= 0) return { error: 'Enter a positive credit amount for at least one original invoice line.' };
-  if (!Number.isSafeInteger(subtotalCents)) return { error: 'Credit memo subtotal exceeds the supported integer-cent range.' };
+  if (!Number.isSafeInteger(subtotalCents) || !Number.isSafeInteger(taxCents)) return { error: 'Credit memo totals exceed the supported integer-cent range.' };
   const positiveRates = [...rates].filter((rate) => rate > 0);
   if (positiveRates.length > 1) return { error: 'The original invoice contains multiple positive tax rates. This credit cannot be previewed safely; contact an administrator.' };
-  const taxCents = Number((BigInt(subtotalCents) * BigInt(positiveRates[0] || 0) * 2n + 10000n) / 20000n);
   const totalCents = subtotalCents + taxCents;
   if (!Number.isSafeInteger(totalCents) || totalCents > Number(creditMemoSource.availableToCreditCents)) {
     return { error: 'Credit memo total exceeds the available invoice balance after pending applications, credit memos and write-offs.' };
@@ -274,7 +289,6 @@ function readCreditMemoDraft() {
   if (memoDate < creditMemoSource.invoice.issueDate) return { error: 'Credit memo date cannot be earlier than the original invoice date.' };
   return { lines, subtotalCents, taxCents, totalCents, memoNumber, memoDate, reason };
 }
-
 function updateCreditMemoTotals() {
   if (!creditMemoSource?.eligible) return;
   const draft = readCreditMemoDraft();
