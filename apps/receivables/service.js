@@ -233,12 +233,13 @@ export function createReceivablesService(db) {
     return { customer: getCustomer(ledgerId, customerId), changedBy: String(actor || '') };
   }
 
-  function listInvoices(ledgerId = 1, { customerId = null, status = null, limit = 100 } = {}) {
+  function listInvoices(ledgerId = 1, { customerId = null, invoiceNumber = null, status = null, limit = 100 } = {}) {
     const clauses = ['i.ledger_id = ?'];
     const params = [Number(ledgerId || 1)];
     if (customerId !== null && customerId !== undefined && customerId !== '') {
       clauses.push('i.customer_id = ?'); params.push(Number(customerId));
     }
+    if (invoiceNumber) { clauses.push('i.invoice_number = ?'); params.push(String(invoiceNumber).trim().toUpperCase().slice(0, 60)); }
     if (status) { clauses.push('i.status = ?'); params.push(String(status).toUpperCase()); }
     params.push(Math.min(200, Math.max(1, Number(limit || 100))));
     return db.prepare(`
@@ -261,6 +262,64 @@ export function createReceivablesService(db) {
     `).all(...params);
   }
 
+  function getCreditMemoSource(ledgerId = 1, invoiceId) {
+    const ledger = Number(ledgerId || 1);
+    const invoice = db.prepare(
+      'SELECT i.id, i.ledger_id AS ledgerId, i.customer_id AS customerId, c.legal_name AS customerName, ' +
+      'i.invoice_number AS invoiceNumber, i.issue_date AS issueDate, i.currency, i.status, ' +
+      'i.posting_status AS postingStatus, i.subtotal_cents AS subtotalCents, i.tax_cents AS taxCents, ' +
+      'i.total_cents AS totalCents, i.balance_cents AS balanceCents ' +
+      'FROM ar_invoices i JOIN ar_customers c ON c.id = i.customer_id ' +
+      'WHERE i.ledger_id = ? AND i.id = ? AND i.invoice_type = \'INVOICE\''
+    ).get(ledger, Number(invoiceId));
+    if (!invoice) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
+
+    const sourceLines = db.prepare(
+      'SELECT id, line_number AS lineNumber, description, line_total_cents AS lineTotalCents, tax_code AS taxCode ' +
+      'FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id'
+    ).all(Number(invoice.id));
+    const lines = sourceLines.map((line) => {
+      const credited = db.prepare(
+        'SELECT COALESCE(SUM(cl.line_total_cents), 0) AS cents ' +
+        'FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id ' +
+        'WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = \'CREDIT_MEMO\' ' +
+        'AND cm.status NOT IN (\'REJECTED\', \'VOID\') AND cl.source_line_id = ?'
+      ).get(ledger, Number(invoice.id), Number(line.id));
+      const creditedCents = Number(credited.cents || 0);
+      return {
+        id: Number(line.id), lineNumber: Number(line.lineNumber),
+        description: String(line.description || ''),
+        lineTotalCents: Number(line.lineTotalCents),
+        taxCode: String(line.taxCode || '').trim(),
+        creditedCents,
+        remainingCents: Math.max(0, Number(line.lineTotalCents) - creditedCents),
+      };
+    });
+    const reservedCents = getPendingInvoiceReservations(ledger, invoice.id);
+    const availableToCreditCents = Math.max(0, Number(invoice.balanceCents) - reservedCents);
+    let unavailableReason = '';
+    if (invoice.postingStatus !== 'POSTED') {
+      unavailableReason = 'The original invoice has not been posted to Entry.Books.';
+    } else if (!['OPEN', 'PARTIAL'].includes(String(invoice.status).toUpperCase()) || Number(invoice.balanceCents) <= 0) {
+      unavailableReason = 'The original invoice is fully settled or is no longer open for credit.';
+    } else if (!lines.length) {
+      unavailableReason = 'The original invoice has no persisted invoice lines to credit.';
+    } else if (lines.some((line) => !line.taxCode)) {
+      unavailableReason = 'The original invoice is missing a complete persisted tax-code breakdown.';
+    } else if (lines.every((line) => line.remainingCents <= 0)) {
+      unavailableReason = 'All original invoice line amounts have already been credited.';
+    } else if (availableToCreditCents <= 0) {
+      unavailableReason = 'No invoice balance remains available after pending applications, credit memos and write-offs.';
+    }
+    return {
+      invoice: { ...invoice, id: Number(invoice.id), ledgerId: Number(invoice.ledgerId),
+        customerId: Number(invoice.customerId), subtotalCents: Number(invoice.subtotalCents),
+        taxCents: Number(invoice.taxCents), totalCents: Number(invoice.totalCents),
+        balanceCents: Number(invoice.balanceCents) },
+      lines, reservedCents, availableToCreditCents,
+      eligible: !unavailableReason, unavailableReason,
+    };
+  }
   function createInvoice({
     ledgerId = 1, customerId, invoiceNumber, issueDate, dueDate = null,
     discountDueDate = null, poNumber = '', description = '', lines = [],
@@ -1433,6 +1492,7 @@ export function createReceivablesService(db) {
     setCreditHold,
     createInvoice,
     createCreditMemo,
+    getCreditMemoSource,
     listPendingApprovals,
     approveCreditMemo,
     rejectCreditMemo,

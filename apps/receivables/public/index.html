@@ -72,9 +72,53 @@
         <p class="hint">Amounts are entered as integer cents. Select a Books tax code on every line. Tax is calculated from taxable lines; zero-rate classifications remain distinct. An issued invoice is queued for authoritative posting by Entry.Books.</p>
       </form>
       <div class="table-wrap"><table>
-        <thead><tr><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Total</th><th>Balance</th><th>Status</th><th>Books</th></tr></thead>
-        <tbody id="invoicesTable"><tr><td colspan="8">Loading…</td></tr></tbody>
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Issue date</th><th>Due date</th><th>Total</th><th>Balance</th><th>Status</th><th>Approval</th><th>Books</th><th>Actions</th></tr></thead>
+        <tbody id="invoicesTable"><tr><td colspan="10">Loading…</td></tr></tbody>
       </table></div>
+
+      <section id="creditMemoComposer" class="credit-memo-composer hidden" aria-labelledby="creditMemoHeading">
+        <div class="panel-heading">
+          <div><p class="eyebrow">CREDIT CONTROL</p><h3 id="creditMemoHeading">Create credit memo</h3></div>
+          <button id="cancelCreditMemoButton" type="button" class="secondary">Close</button>
+        </div>
+        <div class="credit-memo-body">
+          <div id="creditMemoSourceSummary" aria-live="polite"></div>
+          <form id="creditMemoForm" class="form-grid hidden">
+            <label>Credit-memo number<input name="creditMemoNumber" required maxlength="60" autocomplete="off"></label>
+            <label>Memo date<input name="memoDate" type="date" required></label>
+            <label class="credit-reason">Reason<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+            <div class="credit-lines-section">
+              <h4>Original invoice lines</h4>
+              <p class="hint">Enter a positive credit amount in cents for each line being credited. Amounts cannot exceed the remaining creditable value. Tax classifications are inherited and cannot be changed.</p>
+              <div class="table-wrap">
+                <table class="credit-lines-table">
+                  <thead><tr><th>Line</th><th>Description</th><th>Original</th><th>Inherited tax code</th><th>Already credited</th><th>Remaining</th><th>Credit amount</th></tr></thead>
+                  <tbody id="creditMemoLines"></tbody>
+                </table>
+              </div>
+            </div>
+            <p id="creditMemoWarning" class="hint" role="status" aria-live="polite"></p>
+            <div class="invoice-totals">
+              <span>Subtotal <strong id="creditMemoSubtotal">—</strong></span>
+              <span>Tax <strong id="creditMemoTax">—</strong></span>
+              <span>Total <strong id="creditMemoTotal">—</strong></span>
+            </div>
+            <div class="form-actions">
+              <button id="reviewCreditMemoButton" type="button" disabled>Review credit memo</button>
+            </div>
+          </form>
+          <section id="creditMemoReview" class="credit-memo-review hidden" aria-labelledby="creditMemoReviewHeading">
+            <h4 id="creditMemoReviewHeading">Review credit memo</h4>
+            <div id="creditMemoReviewSummary"></div>
+            <p class="hint">Submitting creates a credit memo awaiting the existing maker-checker approval workflow. Books posting follows approval; this screen does not create journals.</p>
+            <div class="form-actions">
+              <button id="submitCreditMemoButton" type="button">Submit for approval</button>
+              <button id="editCreditMemoButton" type="button" class="secondary">Back to edit</button>
+            </div>
+          </section>
+          <p id="creditMemoStatus" class="message" role="status" aria-live="polite"></p>
+        </div>
+      </section>
     </section>
   </main>
   <footer>Entry.Books remains the financial system of record. Receivables operational balances are not authoritative GL balances.</footer>

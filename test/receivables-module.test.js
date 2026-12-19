@@ -960,3 +960,64 @@ test('Receivables outbox dispatch is scoped to the authorized ledger', async () 
     service.close();
   }
 });
+
+
+test('credit memo source exposes eligibility, per-line remaining amounts and pending reservations', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  try {
+    const customer = service.createCustomer({ customerCode: 'CM-SOURCE', legalName: 'Credit Memo Source Customer' });
+    const created = service.createInvoice({
+      customerId: customer.id,
+      invoiceNumber: 'CM-SOURCE-INV-1',
+      issueDate: '2026-12-01',
+      lines: [
+        { description: 'Taxable line', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST' },
+        { description: 'GST-free line', quantityMilli: 1000, unitPriceCents: 5000, taxCode: 'GST_FREE' },
+      ],
+      taxCents: 1000,
+    });
+    const unposted = service.getCreditMemoSource(1, created.invoice.id);
+    assert.equal(unposted.eligible, false);
+    assert.match(unposted.unavailableReason, /not been posted/i);
+    assert.equal(unposted.invoice.invoiceNumber, 'CM-SOURCE-INV-1');
+
+    db.prepare("UPDATE ar_invoices SET status = 'OPEN', posting_status = 'POSTED' WHERE id = ?")
+      .run(created.invoice.id);
+    const source = service.getCreditMemoSource(1, created.invoice.id);
+    assert.equal(source.eligible, true);
+    assert.equal(source.availableToCreditCents, 16000);
+    assert.deepEqual(source.lines.map((line) => ({
+      description: line.description, taxCode: line.taxCode,
+      creditedCents: line.creditedCents, remainingCents: line.remainingCents,
+    })), [
+      { description: 'Taxable line', taxCode: 'GST', creditedCents: 0, remainingCents: 10000 },
+      { description: 'GST-free line', taxCode: 'GST_FREE', creditedCents: 0, remainingCents: 5000 },
+    ]);
+
+    service.createCreditMemo({
+      invoiceId: created.invoice.id,
+      creditMemoNumber: 'CM-SOURCE-CM-1',
+      memoDate: '2026-12-10',
+      reason: 'Partial mixed-tax return',
+      subtotalCents: 6500,
+      taxCents: 400,
+      lines: [
+        { originalLineId: source.lines[0].id, amountCents: 4000 },
+        { originalLineId: source.lines[1].id, amountCents: 2500 },
+      ],
+      actor: 'billing.operator',
+    });
+    const refreshed = service.getCreditMemoSource(1, created.invoice.id);
+    assert.equal(refreshed.availableToCreditCents, 9100);
+    assert.deepEqual(refreshed.lines.map((line) => [line.creditedCents, line.remainingCents]), [
+      [4000, 6000], [2500, 2500],
+    ]);
+    const memoLines = db.prepare(
+      "SELECT tax_code AS taxCode FROM ar_invoice_lines WHERE invoice_id = (SELECT id FROM ar_invoices WHERE invoice_number = 'CM-SOURCE-CM-1') ORDER BY line_number"
+    ).all();
+    assert.deepEqual(memoLines.map((line) => line.taxCode), ['GST', 'GST_FREE']);
+  } finally {
+    service.close();
+  }
+});
