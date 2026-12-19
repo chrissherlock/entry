@@ -55,11 +55,9 @@ test('Treasury statement import retains unmatched evidence without changing bala
         'SELECT decision, transaction_id AS transactionId, match_method AS matchMethod FROM treasury_statement_matches WHERE statement_line_id = ? ORDER BY id'
       ).all(line.statementLineId);
       assert.equal(decisions.length, 1);
-      assert.deepEqual(decisions[0], {
-        decision: 'MATCH',
-        transactionId: line.transactionId,
-        matchMethod: 'CREATE_FROM_LINE',
-      });
+      assert.equal(decisions[0].decision, 'MATCH');
+      assert.equal(decisions[0].transactionId, line.transactionId);
+      assert.equal(decisions[0].matchMethod, 'CREATE_FROM_LINE');
       assert.equal(line.reconciliationItemStatus, 'MATCHED');
       assert.ok(line.latestMatchDecisionId > 0);
     }
@@ -341,11 +339,9 @@ test('Treasury explicitly matches an unmatched statement line to an existing tra
       'SELECT decision, transaction_id AS transactionId, match_method AS matchMethod FROM treasury_statement_matches WHERE statement_line_id = ? ORDER BY id'
     ).all(line.statementLineId);
     assert.equal(decisions.length, 1);
-    assert.deepEqual(decisions[0], {
-      decision: 'MATCH',
-      transactionId: pending.transactionId,
-      matchMethod: 'MANUAL',
-    });
+    assert.equal(decisions[0].decision, 'MATCH');
+    assert.equal(decisions[0].transactionId, pending.transactionId);
+    assert.equal(decisions[0].matchMethod, 'MANUAL');
     assert.equal(resolved.reconciliationItemStatus, 'MATCHED');
     assert.ok(resolved.latestMatchDecisionId > 0);
   } finally {
