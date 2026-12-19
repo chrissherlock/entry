@@ -179,7 +179,6 @@ export function createCatalogRouter(deps) {
       promotionHistory: catalog.listPromotionHistory({ limit: 50 }),
       settings: catalog.getCatalogSettings(),
       admins: catalog.listCatalogAdmins(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -188,7 +187,6 @@ export function createCatalogRouter(deps) {
     res.status(201).json({
       system: created,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -208,7 +206,6 @@ export function createCatalogRouter(deps) {
       system,
       ...inspection,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -221,7 +218,6 @@ export function createCatalogRouter(deps) {
     res.status(201).json({
       ...inspection,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -264,7 +260,6 @@ export function createCatalogRouter(deps) {
     res.json({
       system: updated,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -277,7 +272,6 @@ export function createCatalogRouter(deps) {
     res.json({
       system: updated,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -291,7 +285,6 @@ export function createCatalogRouter(deps) {
       system: updated,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       pipelines: catalog.listPipelines(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -305,7 +298,6 @@ export function createCatalogRouter(deps) {
       system: updated,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       pipelines: catalog.listPipelines(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -317,7 +309,6 @@ export function createCatalogRouter(deps) {
     res.json({
       defaultSystemId,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -332,7 +323,6 @@ export function createCatalogRouter(deps) {
       ...result,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       pipelines: catalog.listPipelines(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -346,7 +336,6 @@ export function createCatalogRouter(deps) {
       pipeline,
       pipelines: catalog.listPipelines(),
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -356,7 +345,6 @@ export function createCatalogRouter(deps) {
       ...result,
       pipelines: catalog.listPipelines(),
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -366,7 +354,6 @@ export function createCatalogRouter(deps) {
       ...result,
       pipelines: catalog.listPipelines(),
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -383,7 +370,6 @@ export function createCatalogRouter(deps) {
     res.status(201).json({
       package: pkg,
       changePackages: catalog.listChangePackages(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -407,7 +393,6 @@ export function createCatalogRouter(deps) {
     res.status(201).json({
       package: pkg,
       changePackages: catalog.listChangePackages(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -421,7 +406,6 @@ export function createCatalogRouter(deps) {
     res.json({
       package: pkg,
       changePackages: catalog.listChangePackages(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -436,7 +420,6 @@ export function createCatalogRouter(deps) {
       changePackages: catalog.listChangePackages(),
       promotionHistory: catalog.listPromotionHistory({ limit: 50 }),
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -454,7 +437,6 @@ export function createCatalogRouter(deps) {
     res.json({
       ...deleted,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -503,7 +485,6 @@ export function createCatalogRouter(deps) {
     const settings = catalog.updateCatalogSettings(req.body ?? {}, req.catalogUser.username);
     res.json({
       settings,
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -516,7 +497,6 @@ export function createCatalogRouter(deps) {
     res.status(201).json({
       admin,
       admins: catalog.listCatalogAdmins(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -544,7 +524,6 @@ export function createCatalogRouter(deps) {
       admin,
       ...(Number(admin.id) === Number(req.catalogUser.id) ? { user: admin } : {}),
       admins: catalog.listCatalogAdmins(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
@@ -558,7 +537,6 @@ export function createCatalogRouter(deps) {
       ok: true,
       user,
       admins: catalog.listCatalogAdmins(),
-      auditLogs: catalog.listCatalogAuditLogs(50),
     });
   });
 
