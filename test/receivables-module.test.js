@@ -1411,7 +1411,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     const customer = service.createCustomer({ customerCode: 'ADJ-RECON-1', legalName: 'Adjustment Reconciliation Customer' });
     const invoice = service.createInvoice({
       customerId: customer.id, invoiceNumber: 'ADJ-RECON-INV-1',
-      issueDate: '2026-11-01', dueDate: '2026-12-01',
+      issueDate: '2026-09-01', dueDate: '2026-10-01',
       lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
       taxCents: 0,
     });
@@ -1421,7 +1421,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
 
     const debitMemoOne = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-1',
-      memoDate: '2026-12-05', reason: 'Additional work, first adjustment',
+      memoDate: '2026-11-05', reason: 'Additional work, first adjustment',
       lines: [
         { description: 'Taxable additional work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST' },
         { description: 'GST-free additional work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' },
@@ -1430,7 +1430,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     });
     const debitMemoTwo = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-2',
-      memoDate: '2027-01-05', reason: 'Additional work, second adjustment',
+      memoDate: '2026-12-05', reason: 'Additional work, second adjustment',
       lines: [{ description: 'Further work', quantityMilli: 333, unitPriceCents: 101, taxCode: 'GST_FREE' }],
       actor: 'billing.preparer',
     });
@@ -1444,11 +1444,11 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     assert.equal(policy.version, 1);
     const lateFeeOne = service.createLateFee({
       invoiceId: sourceId, policyCode: 'ADJ-RECON-MONTHLY',
-      assessmentDate: '2026-12-15', documentNumber: 'ADJ-RECON-LF-1', actor: 'billing.preparer',
+      assessmentDate: '2026-11-15', documentNumber: 'ADJ-RECON-LF-1', actor: 'billing.preparer',
     });
     const lateFeeTwo = service.createLateFee({
       invoiceId: sourceId, policyCode: 'ADJ-RECON-MONTHLY',
-      assessmentDate: '2027-01-15', documentNumber: 'ADJ-RECON-LF-2', actor: 'billing.preparer',
+      assessmentDate: '2026-12-15', documentNumber: 'ADJ-RECON-LF-2', actor: 'billing.preparer',
     });
     assert.equal(lateFeeOne.adjustment.totalCents, 500);
     assert.equal(lateFeeTwo.adjustment.totalCents, 500);
@@ -1458,7 +1458,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
 
     const rejectedAdjustment = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-REJECT',
-      memoDate: '2027-01-06', reason: 'Rejected additional work',
+      memoDate: '2026-12-06', reason: 'Rejected additional work',
       lines: [{ description: 'Rejected work', quantityMilli: 1000, unitPriceCents: 300, taxCode: 'GST_FREE' }],
       actor: 'billing.preparer',
     });
@@ -1483,7 +1483,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
 
     const creditMemo = service.createCreditMemo({
       invoiceId: sourceId, creditMemoNumber: 'ADJ-RECON-CM-1',
-      memoDate: '2027-01-16', reason: 'Partial service credit',
+      memoDate: '2026-12-16', reason: 'Partial service credit',
       subtotalCents: 2000, taxCents: 0,
       lines: creditAllocations(db, sourceId, 2000), actor: 'billing.preparer',
     });
@@ -1496,12 +1496,12 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 11134);
 
     const receipt = service.recordReceipt({
-      customerId: customer.id, receiptDate: '2027-01-17', method: 'EFT',
+      customerId: customer.id, receiptDate: '2026-12-17', method: 'EFT',
       reference: 'ADJ-RECON-RECEIPT-1', totalCents: 4000,
     });
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     const application = service.applyReceipt({
-      receiptId: receipt.receipt.id, applicationDate: '2027-01-18',
+      receiptId: receipt.receipt.id, applicationDate: '2026-12-18',
       allocations: [{ invoiceId: sourceId, appliedCents: 3000 }], actor: 'cash.applier',
     });
     assert.equal(application.applications[0].appliedCents, 3000);
@@ -1528,10 +1528,10 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     // The unallocated $10 receipt remainder is a separate unapplied-cash liability.
     assert.equal(service.listReceipts(1).find((row) => row.id === receipt.receipt.id).unappliedCents, 1000);
     assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 7134);
-    assert.equal(service.getAging(1, { asOfDate: '2027-01-20' }).totals.totalCents, 7134);
-    assert.equal(service.getControlBalances({ asOfDate: '2027-01-20', controlAccountCode: '1200' }).balanceCents, 7134);
-    assert.equal(service.getControlBalances({ asOfDate: '2027-01-10', controlAccountCode: '1200' }).balanceCents, 12634);
-    assert.equal(service.getAging(1, { asOfDate: '2027-01-10' }).totals.totalCents, 12634);
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-20' }).totals.totalCents, 7134);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 7134);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-14', controlAccountCode: '1200' }).balanceCents, 12634);
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-14' }).totals.totalCents, 12634);
     assert.equal(service.listPendingApprovals(1).adjustments.length, 0);
   } finally {
     service.close();
