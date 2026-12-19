@@ -22,16 +22,16 @@ const LEGACY_COMPLETED_WITHOUT_METADATA = new Set([
   '2026-11-30-user-manual-and-accountancy-training-plan.md',
   '2026-12-04-home-loan-offset-daily-interest-audit-module-plan.md',
   '2026-12-04-novated_lease_tax_savings_implementation_plan.md',
-  '2026-12-04-optional-business-metadata-for-expenses-implementation_plan.md',
   '2026-12-04-optional-business-metadata-for-expenses-implementation-plan.md',
   '2026-12-04-public-api-first-and-hardening.md',
-  '2026-12-04-tax-deductible-giving-implementation_plan.md',
   '2026-12-06-application_logging_and_error_surfacing_plan.md',
   '2026-12-06-multi-currency-foreign-exchange-plan.md',
   '2026-12-07-unified_erp_module_architecture_plan.md',
   '2026-12-08-entry_books_gap_analysis_priority_roadmap.md',
   '2026-12-08-entry_leasing_module_implementation_plan.md',
-  '2026-12-08-erp-rearchitecture-plan.md'
+  '2026-12-08-versioning-and-compatibility-matrix-plan.md',
+  '2026-12-08-erp-rearchitecture-plan.md',
+  '2026-12-12-technical_specification_entry_core_foundation.md'
 ]);
 
 function markdownFiles(dir) {
