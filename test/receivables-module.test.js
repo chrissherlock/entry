@@ -347,12 +347,14 @@ test('Receivables operational audit durably attributes receipts, applications an
     assert.equal(receiptAudit.traceId, 'trace-receipt-1');
     assert.equal(receiptAudit.entityId, 'entity-au');
     assert.equal(receiptAudit.after.totalCents, 12000);
+    assert.ok(receiptAudit.outboxId > 0);
 
     const applicationAudit = audit.find((row) => row.action === 'receipt.application.created');
     assert.equal(applicationAudit.actorType, 'human');
     assert.equal(applicationAudit.actorId, 'cash.operator');
     assert.equal(applicationAudit.after.appliedCents, 12000);
     assert.equal(applicationAudit.after.postingStatus, 'PENDING');
+    assert.ok(applicationAudit.outboxId > 0);
 
     const holdAudit = audit.find((row) => row.action === 'customer.credit_hold.placed');
     const releaseAudit = audit.find((row) => row.action === 'customer.credit_hold.released');
