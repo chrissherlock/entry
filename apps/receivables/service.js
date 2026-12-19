@@ -945,6 +945,46 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         throw new ReceivablesError('Adjustments require a posted source invoice with an outstanding balance.', 409, 'SOURCE_INVOICE_NOT_ADJUSTABLE');
       }
       if (date < source.issueDate) throw new ReceivablesError('Adjustment date cannot precede the source invoice date.', 400, 'INVALID_ADJUSTMENT_DATE');
+      if (type === 'LATE_FEE') {
+        const currentPolicy = db.prepare(`
+          SELECT id, version, recurrence, overdue_days AS overdueDays,
+            calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
+            rate_bps AS rateBps, max_fee_cents AS maxFeeCents
+          FROM ar_late_fee_policies
+          WHERE ledger_id = ? AND id = ? AND version = ? AND is_active = 1
+        `).get(ledger, Number(policy?.id), Number(policy?.version));
+        if (!currentPolicy) throw new ReceivablesError('The late-fee policy changed before assessment could be committed; reassess using its current version.', 409, 'LATE_FEE_POLICY_CHANGED');
+        if (!assessment || Number(assessment.balanceCents) !== Number(source.balanceCents)) {
+          throw new ReceivablesError('The source invoice balance changed while the late fee was being calculated; reassess against the current posted balance.', 409, 'LATE_FEE_BASIS_CHANGED');
+        }
+        const actualOverdueDays = Math.max(0, daysBetween(date, source.dueDate));
+        if (actualOverdueDays < Number(currentPolicy.overdueDays) || actualOverdueDays !== Number(assessment.overdueDays)) {
+          throw new ReceivablesError('The source invoice no longer satisfies the late-fee policy threshold.', 409, 'LATE_FEE_NOT_ELIGIBLE');
+        }
+        const expectedPeriod = currentPolicy.recurrence === 'ONCE' ? 'ONCE' : date.slice(0, 7);
+        if (assessment.period !== expectedPeriod) throw new ReceivablesError('Late-fee assessment period does not match the policy recurrence.', 409, 'LATE_FEE_PERIOD_INVALID');
+        const expectedFee = currentPolicy.calculationType === 'FIXED'
+          ? Number(currentPolicy.fixedFeeCents)
+          : Number((BigInt(source.balanceCents) * BigInt(currentPolicy.rateBps) + 5000n) / 10000n);
+        const cappedFee = currentPolicy.maxFeeCents === null ? expectedFee : Math.min(expectedFee, Number(currentPolicy.maxFeeCents));
+        if (subtotal !== cappedFee) throw new ReceivablesError('Late-fee amount does not match the active policy calculation.', 409, 'LATE_FEE_AMOUNT_INVALID');
+        const rate = Number(cleanLines[0]?.taxRateBps);
+        if (!Number.isSafeInteger(rate) || rate < 0 || rate > 10000 ||
+            tax !== Number((BigInt(subtotal) * BigInt(rate) + 5000n) / 10000n)) {
+          throw new ReceivablesError('Late-fee tax does not match the effective tax-code version.', 409, 'LATE_FEE_TAX_AMOUNT_INVALID');
+        }
+        const existingAssessment = db.prepare(`
+          SELECT id, invoice_number AS invoiceNumber FROM ar_invoices
+          WHERE ledger_id = ? AND related_invoice_id = ? AND invoice_type = 'LATE_FEE'
+            AND adjustment_policy_id = ? AND assessment_period = ?
+        `).get(ledger, Number(source.id), Number(policy.id), expectedPeriod);
+        if (existingAssessment) {
+          return {
+            adjustment: listInvoices(ledger, { invoiceNumber: existingAssessment.invoiceNumber })[0],
+            approvalStatus: 'PENDING_OR_COMPLETE', outboxStatus: 'existing_assessment',
+          };
+        }
+      }
       const info = db.prepare(`
         INSERT INTO ar_invoices (
           ledger_id, customer_id, related_invoice_id, invoice_number, invoice_type,
