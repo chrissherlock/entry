@@ -29,7 +29,100 @@ has posted to Books, that a journal is correct, or that a subledger reconciles.
 A browser journey that uses a stubbed Books acknowledgement is not evidence of
 end-to-end accounting correctness.
 
-## 2. Current implementation and coverage
+## 2. Testing architecture diagrams
+
+### Test layers and evidence boundaries
+
+The layers are complementary. Higher-level tests exercise more of the running
+system, but they do not make lower-level assertions redundant. Accounting
+acceptance adds a further requirement: inspect the actual Books journal and
+reconcile the relevant balances.
+
+```mermaid
+flowchart TB
+    UNIT["Unit tests<br/>Pure rules and calculations"]
+    SERVICE["Service tests<br/>Domain invariants and transactions"]
+    API["API and contract tests<br/>HTTP validation and authorization"]
+    BROWSER["Browser acceptance<br/>Real browser and running Entry"]
+    INTEGRATION["Service integration<br/>Database, outbox and service boundaries"]
+    ACCOUNTING["Accounting acceptance<br/>Actual Books journals and reconciliation"]
+    UNIT --> SERVICE --> API --> BROWSER
+    API --> INTEGRATION --> ACCOUNTING
+    BROWSER --> ACCOUNTING
+```
+
+A passing test at one layer is evidence only for the behaviour and assertions
+that layer actually exercises. For example, a service test with a Books stub
+does not establish that Books created a journal.
+
+### Isolated browser-run lifecycle
+
+Each runner owns its Entry process, data directory and diagnostics. The runner
+waits for an observable readiness response and tears down only resources it
+created.
+
+```mermaid
+flowchart TD
+    START["Start Playwright runner"] --> ALLOC["Allocate unique .tmp data directory and artifact directory"]
+    ALLOC --> SERVER["Start Entry on loopback with NODE_ENV=test and isolated DATA_DIR"]
+    SERVER --> READY{"Ready endpoint returns success before timeout?"}
+    READY -- No --> FAIL["Fail with server log and startup diagnostics"]
+    READY -- Yes --> BROWSER["Launch Chromium and execute browser tests"]
+    BROWSER --> RESULT["Record assertions, trace, screenshot and video on failure"]
+    RESULT --> STOP["Stop and wait for Entry process"]
+    FAIL --> STOP
+    STOP --> CLEAN{"Configured data path is inside runner .tmp directory?"}
+    CLEAN -- Yes --> REMOVE["Remove only this runner's data directory"]
+    CLEAN -- No --> REFUSE["Refuse cleanup and report unsafe path"]
+    REMOVE --> END["Finish and publish CI artifacts"]
+    REFUSE --> END
+```
+
+### Target Receivables browser-to-Books acceptance path
+
+This is the target vertical slice, not current smoke-test coverage. It uses
+distinct server-recognised principals and the actual Books service. The
+accounting assertions are made against authoritative persisted outcomes, not
+only browser notifications or an outbox delivery status.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Maker as Preparer
+    participant UI as Chromium and Entry UI
+    participant AR as Receivables API and service
+    participant DB as Receivables tenant database
+    actor Checker as Independent approver
+    participant OB as Shared outbox dispatcher
+    participant BK as Actual Entry.Books
+    participant QA as Reconciliation assertions
+
+    Maker->>UI: Create debit memo or assess late fee
+    UI->>AR: Submit with authenticated session and idempotency key
+    AR->>DB: Validate source invoice, policy, tax and persist pending adjustment
+    DB-->>UI: Pending approval with adjustment identity
+    Maker->>UI: Attempt self-approval
+    UI->>AR: Submit approval request as original maker
+    AR-->>UI: Deny by server-side separation-of-duties rule
+    Checker->>UI: Review and approve
+    UI->>AR: Approve as distinct authorised principal
+    AR->>DB: Record approval and enqueue trusted Books event
+    OB->>BK: Deliver event through actual Books API
+    BK->>BK: Validate event and create journal
+    BK-->>OB: Valid journal acknowledgement
+    OB->>DB: Acknowledge event and update source invoice once
+    QA->>BK: Read journal and AR control balance
+    QA->>DB: Read source balance, aging and exposure
+    QA->>QA: Reconcile exact integer-cent movements
+```
+
+If posting fails or the event is dead-lettered, the source invoice balance
+must remain unchanged. A retry or duplicate delivery must not create a second
+journal or apply the same source-invoice movement twice. The completed scenario
+also includes partial credit memos, cash applications and write-offs in the
+same controlled ledger history.
+
+## 3. Current implementation and coverage
 
 The initial harness currently provides:
 
