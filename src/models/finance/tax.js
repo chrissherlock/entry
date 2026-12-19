@@ -712,8 +712,9 @@ export function createTaxEngine(db, ledger) {
             now
           );
           const taxCodeRow = db.prepare('SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE').get(active.id, c.code);
-          const latestVersion = db.prepare('SELECT rate_bps AS rateBps, applies_to AS appliesTo, is_recoverable AS isRecoverable, report_category AS reportCategory, is_active AS isActive FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC LIMIT 1').get(Number(taxCodeRow.id));
-          if (!latestVersion || Number(latestVersion.rateBps) !== Number(c.rateBps) ||
+          const latestVersion = db.prepare('SELECT rate_bps AS rateBps, applies_to AS appliesTo, is_recoverable AS isRecoverable, report_category AS reportCategory, is_active AS isActive, provenance FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC, id DESC LIMIT 1').get(Number(taxCodeRow.id));
+          if (!latestVersion || latestVersion.provenance === 'legacy_baseline_unknown' ||
+              Number(latestVersion.rateBps) !== Number(c.rateBps) ||
               latestVersion.appliesTo !== c.appliesTo ||
               Number(latestVersion.isRecoverable) !== (c.isRecoverable ? 1 : 0) ||
               latestVersion.reportCategory !== c.reportCategory ||
