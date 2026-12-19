@@ -145,7 +145,7 @@ export function createCatalogRouter(deps) {
           cursor, limit: 500, actor: req.query.actor, action: req.query.action,
           outcome: req.query.outcome, from: req.query.from, to: req.query.to,
         });
-        for (const event of page.events) res.write(JSON.stringify(event) + '\\n');
+        for (const event of page.events) res.write(JSON.stringify(event) + '\n');
         cursor = page.nextCursor;
       } while (cursor && !res.destroyed);
       res.end();
