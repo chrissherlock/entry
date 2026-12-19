@@ -2,7 +2,7 @@
 
 Entry is an **API-first accounting platform and financial system of record** at the centre of an extensible ERP ecosystem.
 
-## Phased ERP Execution Roadmap (Tracked on GitHub Issues `#1`–`#29`)
+## Phased ERP Execution Roadmap (live status is maintained in the [GitHub issue tracker](https://github.com/chrissherlock/entry/issues))
 
 - **Phase 0 — Bugs, Concurrency Safety & Operational Hygiene (Complete):**
   - [x] Fix P0–P2 bugs (`96ea877`): `#6` (novated lease schedule 500), `#8` & `#9` (atomic approval/rejection), `#26` (inventory concurrency), `#1` & `#2` (immutable actor timezone on audit & journal entries), `#3` (Audit Trail Migrations filter), `#5` (edit novated lease vehicles + diff-based audit logging in `39bdb9f`), `#10` (MIT license metadata).
@@ -90,9 +90,8 @@ Entry is an **API-first accounting platform and financial system of record** at 
   - [ ] Maintain parallel Accounting (Book) and Tax depreciation schedules per asset to track temporary timing differences for deferred tax calculations.
 - [ ] **Asset Lifecycle Events**
   - [ ] Support asset revaluations (revaluation surplus in Equity), impairment write-downs, partial disposals, and capital improvements/additions.
-- [ ] **Lease Accounting (IFRS 16 / ASC 842)**
-  - [ ] Calculate Right-of-Use (ROU) Asset and Lease Liability present values using an incremental borrowing rate.
-  - [ ] Generate monthly lease amortization schedules splitting payments into interest expense and principal reduction, plus ROU depreciation.
+- [x] **Initial Lease Accounting (IFRS 16 / ASC 842)** — lease schedules and posting foundations exist in the canonical `apps/leasing/` module.
+  - [ ] Complete remaining lifecycle contracts, modifications, remeasurements and end-to-end posting/reconciliation acceptance tracked in [issue #230](https://github.com/chrissherlock/entry/issues/230).
 
 ---
 
@@ -220,10 +219,12 @@ Entry is an **API-first accounting platform and financial system of record** at 
 
 - [ ] **Database Engine Abstraction (PostgreSQL Support)**
   - [ ] Keep `node:sqlite` as the zero-config default for single-node/SMB deployments, while introducing a repository/driver adapter for PostgreSQL to support high-concurrency multi-user teams.
-- [ ] **Webhooks & Event Outbox**
-  - [ ] Implement a transactional outbox table delivering signed webhooks (`invoice.paid`, `journal.posted`, `period.closed`, `approval.requested`) with exponential backoff retries.
-- [ ] **OpenAPI / Swagger Specification & SDKs**
-  - [ ] Publish a complete OpenAPI 3.1 spec covering all REST endpoints, error schemas, pagination, and `Idempotency-Key` semantics.
+- [x] **Transactional Event Outbox & Signed Webhook Foundation** — implemented under issue #21.
+- [ ] **Expanded Event Catalogue & Consumer Coverage**
+  - [ ] Extend and verify domain event coverage, delivery guarantees, retries/replay and consumer acceptance beyond the initial #21 foundation.
+- [x] **Versioned OpenAPI 3.1 Contract Foundation** — `docs/openapi/v1.json` and `/api/v1/openapi.json` delivered under issue #19.
+- [ ] **Complete OpenAPI Coverage & SDKs**
+  - [ ] Close remaining endpoint/schema coverage gaps and publish maintained client SDKs; this is broader than the initial #19 contract.
 - [ ] **Background Job Queue**
   - [ ] Move long-running tasks (bulk OCR, large report PDFs, recurring billing runs, bank feed syncs, and backup exports) to a durable background job runner with progress tracking.
 - [ ] **Data Import & Migration Wizards**

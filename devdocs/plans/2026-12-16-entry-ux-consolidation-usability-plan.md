@@ -3,21 +3,19 @@
 <!-- lifecycle-metadata -->
 > **Status:** `Proposed`
 > **Owner:** entry.erp
-> **Updated:** 2026-12-18
+> **Updated:** 2026-12-20
 > **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
 
 
-**Status:** Working Draft (Living Document)\
-**Date:** December 2026\
-**Repository:** `chrissherlock/entry`\
-**Related Spec:** `docs/specs/entry-ux-architecture-spec.md`\
-**Related Audit:** `devdocs/audits/entry_full_audit_report.md` (Commit `2a963c5`)
+**Document State:** Living implementation plan; the lifecycle block above is authoritative.
+**Repository:** `chrissherlock/entry`
+**Related Specifications:** [Operations UX information architecture](../../docs/specs/operations-ux-ia.md); [ERP module ownership matrix](../../docs/specs/erp-module-ownership-matrix.md)
 
 ---
 
 ## Executive Summary
 
-This plan defines a unified UX and permission architecture for **Entry** that keeps the interface calm, action-first, and role-driven while making custom-role edge cases mathematically testable—and integrates the **4-Wave Security, Accounting, Outbox, and UX Remediation** milestones from the full codebase audit.
+This plan defines a unified UX and permission architecture for **Entry** that keeps the interface calm, action-first, and role-driven while making custom-role edge cases mathematically testable—and integrates cross-cutting security, accounting, outbox, and UX remediation tracked in the repository issue backlog.
 
 1. **Permission Model as Graph Theory:** Rather than scattering ad-hoc `if (user.can(...))` checks across the frontend, Entry's permissions are modeled as two overlaid graphs on the same set of permission nodes: a **Prerequisite DAG ($G_{\text{dep}}$)** for dependencies and an **Undirected SoD Conflict Graph ($G_{\text{sod}}$)** for Segregation of Duties. A role is valid if and only if it is downward-closed in $G_{\text{dep}}$ (an order ideal) and an independent set in $G_{\text{sod}}$ (checked after transitive closure so indirect conflicts are caught automatically). True submodules inherit user-permission ceilings from their parent module, whereas standalone operational modules (like Payables or Stock) sit as sibling roots with only a *system-level* posting link to `Entry.Books`.
 2. **Combinatorics & Automated Testing:** Inside a single module, dependencies and SoD conflicts collapse a $2^k$ power set down to roughly **8–30 valid states** (currently **137 saveable per-module states** across the 11 modules in `sod-conflict-matrix.js`, tightening to **\~90–100** once `domainRole` prerequisites are enforced). Because the UI is compositional, automated testing verifies the **sum** of valid states per module ($\sum V_i$) rather than the global Cartesian product ($\prod V_i$), backed by minimal invalid witnesses, a pairwise cross-module covering array, and Home/Sidebar presence checks.
@@ -564,7 +562,7 @@ Because Entry is API-first with static HTML/JS frontends, the view layer can be 
 
 ## 10. Phased Execution Roadmap (Integrated With Audit Waves 1–4)
 
-The roadmap weaves the **4-Wave Remediation Plan** from `devdocs/audits/entry_full_audit_report.md` directly into the UX consolidation phases so P0 security, accounting integrity, and multi-DB reliability are locked down before building out the new Module Workbenches.
+The UX consolidation sequence is coordinated with the repository's dependency-ordered remediation backlog: security and accounting invariants precede cross-module outbox and multi-database reliability work, which in turn precede broad Workbench rollout.
 
 ### Wave 1 / Phase 0: Immediate P0 Security, SoD Hardening & Stop-the-Bleeding *(Immediate)*
 
