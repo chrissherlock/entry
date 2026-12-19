@@ -15,7 +15,7 @@ export function parseTreasuryStatementCsv(input) {
   if (typeof input !== 'string' || !input.trim()) {
     throw new TreasuryStatementCsvError('Statement CSV content is required.', 'STATEMENT_CSV_REQUIRED');
   }
-  if (input.length > 5 * 1024 * 1024) {
+  if (Buffer.byteLength(input, 'utf8') > 5 * 1024 * 1024) {
     throw new TreasuryStatementCsvError('Statement CSV exceeds the 5 MiB import limit.', 'STATEMENT_CSV_TOO_LARGE');
   }
   if (input.includes('\0')) {
