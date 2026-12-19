@@ -1120,7 +1120,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
   function approveAdjustment(ledgerId, adjustmentId, approverId) {
     const ledger = Number(ledgerId || 1);
-    const approver = String(approverId || '').trim();
+    const approverActor = normalizeAuditActor(approverId);
+    const approver = approverActor.id;
     if (!approver) throw new ReceivablesError('An authenticated approver identity is required.', 400, 'APPROVER_REQUIRED');
     return withTransaction(db, () => {
       const adjustment = db.prepare(`
@@ -1170,7 +1171,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       };
       const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
       appendOperationalAudit({
-        ledgerId, entityId: adjustment.entityId, actor: { type: 'human', id: approver },
+        ledgerId, entityId: adjustment.entityId, actor: approverActor,
         action: adjustment.invoiceType === 'DEBIT_MEMO' ? 'invoice.debit_memo.approved' : 'invoice.late_fee.approved',
         subjectType: adjustment.invoiceType.toLowerCase(), subjectId: Number(adjustment.id),
         customerId: Number(adjustment.customerId), outboxId, requestId: adjustment.requestId,
@@ -1194,12 +1195,15 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
   function rejectAdjustment(ledgerId, adjustmentId, approverId, reason = '') {
     const ledger = Number(ledgerId || 1);
-    const approver = String(approverId || '').trim();
+    const approverActor = normalizeAuditActor(approverId);
+    const approver = approverActor.id;
     const cleanReason = String(reason || '').trim().slice(0, 500);
     if (!approver || !cleanReason) throw new ReceivablesError('An authenticated approver and rejection reason are required.', 400, 'REJECTION_REQUIRED');
     return withTransaction(db, () => {
       const adjustment = db.prepare(`
-        SELECT id, approval_status AS approvalStatus, prepared_by AS preparedBy
+        SELECT id, approval_status AS approvalStatus, prepared_by AS preparedBy,
+          approval_entity_id AS entityId, approval_request_id AS requestId,
+          customer_id AS customerId, related_invoice_id AS sourceInvoiceId, invoice_type AS invoiceType
         FROM ar_invoices WHERE ledger_id = ? AND id = ?
           AND invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
       `).get(ledger, Number(adjustmentId));
@@ -1212,10 +1216,11 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'
       `).run(approver.slice(0, 120), utcNowIso(), cleanReason, ledger, Number(adjustmentId));
       appendOperationalAudit({
-        ledgerId, actor: { type: 'human', id: approver },
-        action: 'invoice.adjustment.rejected', subjectType: 'adjustment',
-        subjectId: Number(adjustmentId), reason: cleanReason,
-        after: { adjustmentId: Number(adjustmentId), approvalStatus: 'REJECTED' },
+        ledgerId, entityId: adjustment.entityId, actor: approverActor,
+        action: 'invoice.adjustment.rejected', subjectType: String(adjustment.invoiceType || 'adjustment').toLowerCase(),
+        subjectId: Number(adjustmentId), customerId: Number(adjustment.customerId),
+        requestId: adjustment.requestId, reason: cleanReason,
+        after: { adjustmentId: Number(adjustmentId), sourceInvoiceId: Number(adjustment.sourceInvoiceId), approvalStatus: 'REJECTED' },
       });
       return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(adjustmentId));
     });
