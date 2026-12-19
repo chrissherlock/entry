@@ -279,29 +279,30 @@ export function validateDomainRole(moduleType, domainRole = '') {
   return clean;
 }
 
-// Specialist domain roles refine an active operational tier; they never create
-// access independently. Keep this matrix aligned with the authority each role
-// represents so contradictory grants are rejected at the persistence boundary.
+// A specialist role has a minimum operational tier. Higher tiers are valid,
+// but the specialist role narrows their effective duties; owner remains the
+// explicit unrestricted module-owner tier. The role never creates access on
+// its own, and none/viewer can never carry specialist authority.
 export const DOMAIN_ROLE_TIER_COMPATIBILITY = Object.freeze({
   books: Object.freeze({
-    journal_preparer: Object.freeze(['operator']),
-    journal_approver: Object.freeze(['approver']),
+    journal_preparer: Object.freeze(['operator', 'approver', 'owner']),
+    journal_approver: Object.freeze(['approver', 'owner']),
     control_overrider: Object.freeze(['approver', 'owner']),
   }),
   treasury: Object.freeze({
-    cash_handler: Object.freeze(['operator']),
-    bank_reconciler: Object.freeze(['approver']),
+    cash_handler: Object.freeze(['operator', 'approver', 'owner']),
+    bank_reconciler: Object.freeze(['approver', 'owner']),
   }),
   payables: Object.freeze({
-    ap_clerk: Object.freeze(['operator']),
-    ap_approver: Object.freeze(['approver']),
+    ap_clerk: Object.freeze(['operator', 'approver', 'owner']),
+    ap_approver: Object.freeze(['approver', 'owner']),
   }),
   receivables: Object.freeze({
-    ar_billing_clerk: Object.freeze(['operator']),
-    ar_cash_applier: Object.freeze(['operator']),
-    credit_analyst: Object.freeze(['operator', 'approver']),
-    collections_specialist: Object.freeze(['operator']),
-    ar_approver: Object.freeze(['approver']),
+    ar_billing_clerk: Object.freeze(['operator', 'approver', 'owner']),
+    ar_cash_applier: Object.freeze(['operator', 'approver', 'owner']),
+    credit_analyst: Object.freeze(['operator', 'approver', 'owner']),
+    collections_specialist: Object.freeze(['operator', 'approver', 'owner']),
+    ar_approver: Object.freeze(['approver', 'owner']),
   }),
 });
 
@@ -354,13 +355,19 @@ function getMod(grants, mod) {
 function isPayablesCreator(g) {
   const m = getMod(g, 'payables');
   if (m.role === 'none' || m.role === 'viewer') return false;
-  return m.role === 'operator' || m.role === 'owner' || m.domainRole === 'ap_clerk';
+  if (m.role === 'owner') return true;
+  // A specialist role narrows a broader operational tier; it must not inherit
+  // the other specialist's authority merely because the tier is approver.
+  if (m.domainRole) return m.domainRole === 'ap_clerk';
+  return m.role === 'operator';
 }
 
 function isPayablesApprover(g) {
   const m = getMod(g, 'payables');
   if (m.role === 'none' || m.role === 'viewer') return false;
-  return m.role === 'approver' || m.role === 'owner' || m.domainRole === 'ap_approver';
+  if (m.role === 'owner') return true;
+  if (m.domainRole) return m.domainRole === 'ap_approver';
+  return m.role === 'approver';
 }
 
 function isReceivablesCashApplier(g) {
@@ -374,7 +381,8 @@ function isReceivablesApprover(g) {
   const m = getMod(g, 'receivables');
   if (m.role === 'owner') return true;
   if (m.role === 'none' || m.role === 'viewer') return false;
-  return m.role === 'approver' || m.domainRole === 'ar_approver' ||
+  if (m.domainRole) return m.domainRole === 'ar_approver';
+  return m.role === 'approver' ||
     (Array.isArray(g?.modules?.receivables?.domainRoles) && g.modules.receivables.domainRoles.includes('ar_approver'));
 }
 
