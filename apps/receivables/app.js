@@ -364,7 +364,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/payment-plans', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+  router.post('/api/v1/payment-plans', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const plan = getContext(req).service.createPaymentPlan({
         ...(req.body || {}), ledgerId: ledgerIdFor(req),
@@ -374,7 +374,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/payment-plans/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/payment-plans/:id/approve', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const plan = getContext(req).service.approvePaymentPlan(
         ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
