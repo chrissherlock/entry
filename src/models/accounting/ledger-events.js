@@ -1018,7 +1018,10 @@ export function createLedgerEventsService(db, ledger) {
                 if (String(original.code).toUpperCase() !== taxCode.toUpperCase() ||
                     (line.taxCodeId !== undefined && Number(line.taxCodeId) !== Number(original.taxCodeId)) ||
                     (line.taxRateBps !== undefined && Number(line.taxRateBps) !== Number(original.rateBps)) ||
-                    (line.taxCodeVersionId !== undefined && Number(line.taxCodeVersionId || 0) !== Number(original.versionId || 0))) {
+                    (line.taxCodeVersionId !== undefined && Number(line.taxCodeVersionId || 0) !== Number(original.versionId || 0)) ||
+                    (line.taxAppliesTo !== undefined && String(line.taxAppliesTo) !== String(original.appliesTo)) ||
+                    (line.taxIsRecoverable !== undefined && Boolean(line.taxIsRecoverable) !== Boolean(original.isRecoverable)) ||
+                    (line.taxReportCategory !== undefined && String(line.taxReportCategory) !== String(original.reportCategory))) {
                   throw new LedgerError('Credit memo tax provenance differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId, nonRetryable: true });
                 }
                 configuredTaxCode = {
@@ -1052,6 +1055,9 @@ export function createLedgerEventsService(db, ledger) {
                 if (!configuredTaxCode ||
                     (line.taxCodeId !== undefined && Number(configuredTaxCode.id) !== Number(line.taxCodeId)) ||
                     (line.taxRateBps !== undefined && Number(configuredTaxCode.rateBps) !== Number(line.taxRateBps)) ||
+                    (line.taxAppliesTo !== undefined && String(configuredTaxCode.appliesTo) !== String(line.taxAppliesTo)) ||
+                    (line.taxIsRecoverable !== undefined && Boolean(configuredTaxCode.isRecoverable) !== Boolean(line.taxIsRecoverable)) ||
+                    (line.taxReportCategory !== undefined && String(configuredTaxCode.reportCategory) !== String(line.taxReportCategory)) ||
                     Number(configuredTaxCode.isActive) !== 1 ||
                     !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
                   throw new LedgerError(`AR line ${index + 1} has no valid Books tax-code version for its invoice date.`, 422, 'AR_TAX_CODE_VERSION_INVALID', { taxCode, effectiveDate: validDate, nonRetryable: true });
