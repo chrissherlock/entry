@@ -340,7 +340,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       eventType: 'AR_INVOICE_POSTED',
       sourceSystem: 'entry.books.ar',
       ledgerId: arControlCandidate.ledgerId,
-      effectiveDate: '2026-12-08',
+      effectiveDate: today,
       externalRef: 'AR-1001',
       payload: {
         invoiceId: 3000,
