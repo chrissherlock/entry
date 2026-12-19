@@ -15,8 +15,8 @@ async function login(base, owner, duty = 'operator') {
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 }
 
-async function postJson(url, cookie, body) {
-  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch' }, body: JSON.stringify(body) });
+async function postJson(url, cookie, body, idempotencyKey = null) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) }, body: JSON.stringify(body) });
 }
 
 test('Books AR tie-out resolves each tenant Receivables database and module GUID', async () => {
@@ -89,7 +89,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           { description: 'Taxable goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: taxableSubtotalCents, taxCode: 'GST' },
           { description: 'GST-free goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: gstFreeSubtotalCents, taxCode: 'GST_FREE' },
         ],
-      });
+      }, 'reconciliation-invoice-' + tenant.suffix);
       const invoice = await ir.json();
       assert.equal(ir.status, 202, JSON.stringify(invoice));
       const gstCode = taxPreset.taxConfig.codes.find((code) => code.code === 'GST');
