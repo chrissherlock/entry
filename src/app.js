@@ -364,11 +364,6 @@ export function createApp(dbOrCatalog, options = {}) {
           return;
         }
         req.catalogReadToken = credential;
-        catalog.recordCatalogInventoryAccess({
-          allowed: true,
-          credentialId: credential.id,
-          actor: `token:${credential.id}`,
-        });
         req.sessionMode = 'catalog-token';
         next();
         return;
