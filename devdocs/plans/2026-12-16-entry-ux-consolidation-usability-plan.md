@@ -3,13 +3,13 @@
 <!-- lifecycle-metadata -->
 > **Status:** `Proposed`
 > **Owner:** entry.erp
-> **Updated:** 2026-12-18
+> **Updated:** 2026-12-20
 > **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
 
 
 **Document State:** Living implementation plan; the lifecycle block above is authoritative.
 **Repository:** `chrissherlock/entry`
-**Related Specifications:** [Operations UX information architecture](../../../docs/specs/operations-ux-ia.md); [ERP module ownership matrix](../../../docs/specs/erp-module-ownership-matrix.md)
+**Related Specifications:** [Operations UX information architecture](../../docs/specs/operations-ux-ia.md); [ERP module ownership matrix](../../docs/specs/erp-module-ownership-matrix.md)
 
 ---
 
