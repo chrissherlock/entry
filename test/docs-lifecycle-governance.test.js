@@ -7,9 +7,6 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const PLANS_ROOT = path.join(ROOT, 'devdocs', 'plans');
 const ALLOWED_STATUSES = new Set(['Proposed', 'Approved', 'In Progress', 'Implemented', 'Superseded']);
 const LEGACY_COMPLETED_WITHOUT_METADATA = new Set([
-  // Historical completion records predate the lifecycle standard. Keep this
-  // explicit migration list until each record is annotated; new files cannot
-  // silently join the legacy set.
   '2026-11-08-control_account_enforcement_implementation_plan.md',
   '2026-11-20-entry_tax_mini_spec.md',
   '2026-11-30-phase-1-account-taxonomy-contra-accounts-archiving-and-cost-centers.md',
@@ -48,17 +45,17 @@ function markdownFiles(dir) {
 function validateLifecycle(fullPath, { allowLegacy = false } = {}) {
   const rel = path.relative(ROOT, fullPath);
   const content = fs.readFileSync(fullPath, 'utf8');
-  const statusMatch = content.match(/>\\s*\\*\\*Status:\\*\\*\\s*`([^`]+)`/);
+  const statusMatch = content.match(/>\s*\*\*Status:\*\*\s*[\x60]([^\x60]+)[\x60]/);
   if (!statusMatch && allowLegacy && LEGACY_COMPLETED_WITHOUT_METADATA.has(path.basename(fullPath))) return;
-  assert.ok(statusMatch, `${rel} is missing standardized Status metadata`);
-  assert.ok(ALLOWED_STATUSES.has(statusMatch[1]), `${rel} has invalid Status "${statusMatch[1]}"`);
-  assert.match(content, />\\s*\\*\\*Updated:\\*\\*\\s*`?\\d{4}-\\d{2}-\\d{2}`?/, `${rel} is missing Updated date`);
-  assert.match(content, />\\s*\\*\\*Owner:\\*\\*\\s*.+/, `${rel} is missing Owner`);
+  assert.ok(statusMatch, \`\${rel} is missing standardized Status metadata\`);
+  assert.ok(ALLOWED_STATUSES.has(statusMatch[1]), \`\${rel} has invalid Status "\${statusMatch[1]}"\`);
+  assert.match(content, />\s*\*\*Updated:\*\*\s*[\x60]?\d{4}-\d{2}-\d{2}[\x60]?/, \`\${rel} is missing Updated date\`);
+  assert.match(content, />\s*\*\*Owner:\*\*\s*.+/, \`\${rel} is missing Owner\`);
   if (statusMatch[1] === 'Superseded') {
-    const supMatch = content.match(/>\\s*\\*\\*Superseded By:\\*\\*\\s*\\[[^\\]]+\\]\\(([^)]+)\\)/);
-    assert.ok(supMatch, `${rel} is marked Superseded but missing a Superseded By link`);
+    const supMatch = content.match(/>\s*\*\*Superseded By:\*\*\s*\[[^\]]+\]\(([^)]+)\)/);
+    assert.ok(supMatch, \`\${rel} is marked Superseded but missing a Superseded By link\`);
     const target = path.resolve(path.dirname(fullPath), supMatch[1]);
-    assert.equal(fs.existsSync(target), true, `${rel} Superseded By target does not exist: ${supMatch[1]}`);
+    assert.equal(fs.existsSync(target), true, \`\${rel} Superseded By target does not exist: \${supMatch[1]}\`);
   }
 }
 
@@ -67,7 +64,7 @@ test('#69: Primary entry points identify one authoritative Master ERP Roadmap', 
   assert.equal(fs.existsSync(path.join(ROOT, masterRel)), true);
   for (const doc of ['README.md', 'ARCHITECTURE.md']) {
     const content = fs.readFileSync(path.join(ROOT, doc), 'utf8');
-    assert.ok(content.includes(masterRel), `${doc} must link to the authoritative Master ERP Roadmap`);
+    assert.ok(content.includes(masterRel), \`\${doc} must link to the authoritative Master ERP Roadmap\`);
   }
   const devdocsReadme = fs.readFileSync(path.join(ROOT, 'devdocs', 'README.md'), 'utf8');
   assert.ok(devdocsReadme.includes('2026-12-10-entry_erp_unified_roadmap.md'));
@@ -75,7 +72,7 @@ test('#69: Primary entry points identify one authoritative Master ERP Roadmap', 
 });
 
 test('#69: Active and completed plans follow lifecycle metadata governance', () => {
-  const active = markdownFiles(PLANS_ROOT).filter((p) => !p.includes(path.join('plans', 'completed') + path.sep) && !p.includes(path.join('plans', 'misc') + path.sep));
+  const active = markdownFiles(PLANS_ROOT).filter((p) => !p.includes(\`\${path.sep}completed\${path.sep}\`) && !p.includes(\`\${path.sep}misc\${path.sep}\`));
   const completed = markdownFiles(path.join(PLANS_ROOT, 'completed'));
   assert.ok(active.length >= 3);
   assert.ok(completed.length >= 20);
@@ -85,9 +82,9 @@ test('#69: Active and completed plans follow lifecycle metadata governance', () 
 
 test('#157: Planning-document repository path references resolve', () => {
   const docs = markdownFiles(PLANS_ROOT);
-  const repoRoots = new Set(['docs', 'devdocs', 'src', 'apps', 'test', 'tests', 'packages', 'scripts', 'public', 'tutorials', 'examples']);
-  const pathPattern = /`((?:docs|devdocs|src|apps|test|tests|packages|scripts|public|tutorials|examples)\\/[^`<>|]+?\\.[a-zA-Z0-9]+)`/g;
-  const markdownLinkPattern = /\\[[^\\]]+\\]\\(([^)]+\\.md)(?:#[^)]+)?\\)/g;
+  const repoRoots = ['docs', 'devdocs', 'src', 'apps', 'test', 'tests', 'packages', 'scripts', 'public', 'tutorials', 'examples'];
+  const pathPattern = /[\x60]((?:docs|devdocs|src|apps|test|tests|packages|scripts|public|tutorials|examples)\/[^\x60<>|]+?\.[a-zA-Z0-9]+)[\x60]/g;
+  const markdownLinkPattern = /\[[^\]]+\]\(([^)]+\.md)(?:#[^)]+)?\)/g;
   for (const fullPath of docs) {
     const content = fs.readFileSync(fullPath, 'utf8');
     const candidates = new Set();
@@ -95,10 +92,9 @@ test('#157: Planning-document repository path references resolve', () => {
     for (const match of content.matchAll(markdownLinkPattern)) candidates.add(match[1]);
     for (const raw of candidates) {
       if (/^(https?:|mailto:|#)/i.test(raw) || raw.includes('*') || raw.includes('{')) continue;
-      const target = raw.startsWith([...repoRoots].find((root) => raw.startsWith(root + '/')) + '/')
-        ? path.resolve(ROOT, raw)
-        : path.resolve(path.dirname(fullPath), raw);
-      assert.equal(fs.existsSync(target), true, `${path.relative(ROOT, fullPath)} references missing repository path: ${raw}`);
+      const root = repoRoots.find((candidate) => raw.startsWith(\`\${candidate}/\`));
+      const target = root ? path.resolve(ROOT, raw) : path.resolve(path.dirname(fullPath), raw);
+      assert.equal(fs.existsSync(target), true, \`\${path.relative(ROOT, fullPath)} references missing repository path: \${raw}\`);
     }
   }
 });
