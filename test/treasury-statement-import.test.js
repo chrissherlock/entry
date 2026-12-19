@@ -96,7 +96,8 @@ test('Treasury statement import matches an existing operational transaction and 
         'bank-match-01,2026-12-03,2026-12-03,24000,AUD,RECEIPT,"Customer","Receipt"',
       ]),
     });
-    assert.deepEqual(imported.createdTransactionIds, []);
+    assert.deepEqual(imported.matchedTransactionIds, [pending.transactionId]);
+    assert.deepEqual(imported.unmatchedStatementLineIds, []);
     const line = service.listStatementLines({ importId: imported.importId })[0];
     assert.equal(line.transactionId, pending.transactionId);
     assert.equal(service.getAccount(account.id).clearedBalanceCents, 24000);
@@ -215,10 +216,11 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
     assert.equal(payload.statementLineId, line.statementLineId);
     assert.equal(payload.bankGlAccountId, 1200);
     assert.equal(payload.amountCents, 7800);
-    assert.equal(created.transactionId, line.transactionId === null ? created.transactionId : line.transactionId);
+
     assert.match(payload.statementFileSha256, /^[a-f0-9]{64}$/);
     const pendingLine = service.listStatementLines({ importId: imported.importId })[0];
     assert.equal(pendingLine.status, 'SETTLEMENT_PENDING');
+    assert.equal(pendingLine.transactionId, created.transactionId);
     assert.equal(pendingLine.settlementRequestedBy, 'treasury.operator');
     assert.ok(pendingLine.settlementRequestedAt);
 
