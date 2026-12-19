@@ -1016,7 +1016,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         !Number.isFinite(Date.parse(row.expiresAt)) || Date.parse(row.expiresAt) <= Date.now()) {
       return null;
     }
-    catalogDb.prepare('UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), id);
+    // Treat successful credential use as a Catalog-owned state transition:
+    // last-used metadata and its audit event must commit or roll back together.
+    withCatalogTransaction(() => {
+      catalogDb.prepare('UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), id);
+      recordCatalogInventoryAccess({
+        allowed: true,
+        credentialId: id,
+        actor: `catalog-token:${id}`,
+      });
+    });
     return { id: Number(row.id), name: row.name, scope: row.scope };
   }
 
