@@ -335,6 +335,9 @@ server-side authorization boundary:
   return it. Revocation is immediate and the revoked token can no longer read
   inventory.
 - Inventory response is checked for physical storage identifiers and paths.
+- Trace, screenshot and video capture are disabled for this credential-handling
+  test because the one-time secret and authenticated cookies must not enter CI
+  artifacts. Assertions and server-side audit evidence remain available.
 
 The test does not treat a hidden tab as authorization evidence. It submits the
 requests directly through the HTTP interface as well as driving the UI.
