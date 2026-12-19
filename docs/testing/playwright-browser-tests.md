@@ -217,7 +217,7 @@ worker process. The exact absolute data-directory path is also passed through
 the project's `use` configuration to the worker fixture; the fixture must not
 reconstruct it from its own `process.pid` or independently derive a path.
 Entry's normal catalog startup and migration path is used against that
- directory. The test does not point at the developer's default data directory.
+directory. The test does not point at the developer's default data directory.
 
 The server is started with:
 
