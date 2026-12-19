@@ -210,7 +210,7 @@ export function createReceivablesApp({
 
   router.get('/api/v1/workbench/capabilities', (req, res) => {
     res.json({
-      canPrepareAdjustments: hasDomainRole(req, ['ar_billing_clerk', 'ar_approver'], { legacyRoles: ['ar_specialist'] }),
+      canPrepareAdjustments: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
       canAssessLateFees: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
       canManageLateFeePolicies: hasDomainRole(req, ['ar_approver']),
       canApproveAdjustments: hasDomainRole(req, ['ar_approver']),
