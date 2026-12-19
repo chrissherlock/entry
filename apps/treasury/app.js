@@ -118,7 +118,7 @@ export function createTreasuryApp({
     }
   });
 
-  router.post('/api/v1/statements/import-csv', express.json({ limit: '6mb' }), authMw, (req, res) => {
+  router.post('/api/v1/statements/import-csv', express.json({ limit: '7mb' }), authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
       const result = ctx.service.importStatementCsv({
