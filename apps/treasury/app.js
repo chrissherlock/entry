@@ -195,6 +195,8 @@ export function createTreasuryApp({
         statementLineId: req.params.id,
         transactionId: req.body?.transactionId,
         matchedBy: req.user?.id ? 'user:' + req.user.id : '',
+        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
+        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
       });
       res.status(200).json({ match: result });
     } catch (err) {
@@ -208,6 +210,8 @@ export function createTreasuryApp({
       const result = ctx.service.createTransactionFromStatementLine({
         statementLineId: req.params.id,
         createdBy: req.user?.id ? 'user:' + req.user.id : '',
+        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
+        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
       });
       res.status(201).json({ transaction: result });
     } catch (err) {
