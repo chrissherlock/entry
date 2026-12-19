@@ -130,7 +130,7 @@ test('#67: Trusted event posting converges on Books validation, idempotency, per
     assert.equal(rejections[0].errorCode, 'UNTRUSTED_EVENT_PRODUCER');
     assert.equal(rejections[0].httpStatus, 403);
 
-    const trustedActor = { id: 1, username: 'admin.test', permissions: ['journal.create'] };
+    const trustedActor = { id: 1, username: 'int:crm', isIntegration: true, permissions: [] };
 
     // 2. Trusted first-party producer posts cleanly & idempotency prevents duplicate journals
     const first = eventsSvc.processLedgerEvent({
