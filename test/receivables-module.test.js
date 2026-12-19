@@ -1663,20 +1663,18 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     assert.equal(service.listReceipts(1).find((row) => row.id === receipt.receipt.id).unappliedCents, 1000);
     assert.equal(service.listReceipts(1).find((row) => row.id === secondReceipt.receipt.id).unappliedCents, 1000);
     assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 4634);
+    // Aging and Books control balances are ledger-wide, unlike the
+    // customer-scoped credit exposure assertion above. The separate $5
+    // invoice was deliberately left pending for the source-validation check,
+    // then posted by the subsequent shared outbox dispatches.
     const reconciledAging = service.getAging(1, { asOfDate: '2026-12-20' });
-    assert.equal(reconciledAging.totals.totalCents, 4634, JSON.stringify({
-      writeOffs: db.prepare(`
-        SELECT w.id, w.amount_cents AS amountCents, w.status, w.posted_at AS postedAt,
-          o.effective_date AS effectiveDate, o.status AS outboxStatus, o.aggregate_id AS aggregateId
-        FROM ar_write_offs w
-        LEFT JOIN ar_events_outbox o ON o.aggregate_id = w.id AND o.event_type = 'AR_WRITE_OFF'
-        WHERE w.invoice_id = ? ORDER BY w.id
-      `).all(source.id),
-      agingInvoices: reconciledAging.invoices,
-    }));
-    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 4634);
-    assert.equal(service.getControlBalances({ asOfDate: '2026-12-14', controlAccountCode: '1200' }).balanceCents, 12634);
-    assert.equal(service.getAging(1, { asOfDate: '2026-12-14' }).totals.totalCents, 12634);
+    assert.equal(reconciledAging.totals.totalCents, 5134);
+    assert.equal(reconciledAging.invoices.find((row) => row.invoiceNumber === 'ADJ-RECON-UNPOSTED')?.balanceCents, 500);
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-20', controlAccountCode: '1200' }).balanceCents, 5134);
+    // Its 1 Nov effective date places the separately posted invoice in the
+    // 14 Dec historical projection as well.
+    assert.equal(service.getControlBalances({ asOfDate: '2026-12-14', controlAccountCode: '1200' }).balanceCents, 13134);
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-14' }).totals.totalCents, 13134);
     assert.equal(service.listPendingApprovals(1).adjustments.length, 0);
   } finally {
     service.close();
