@@ -1398,7 +1398,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
   const service = createReceivablesService(db, {
     getTaxCodeVersion: (_ledgerId, code, effectiveDate) => ({
       taxCodeId: code === 'GST' ? 3 : 4, versionId: 7, code, effectiveFrom: effectiveDate,
-      rateBps: 0, appliesTo: 'sales', isActive: true, isRecoverable: true, reportCategory: 'standard',
+      rateBps: code === 'GST' ? 1000 : 0, appliesTo: 'sales', isActive: true, isRecoverable: true, reportCategory: 'standard',
     }),
   });
   let eventId = 5000;
@@ -1422,13 +1422,16 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     const debitMemoOne = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-1',
       memoDate: '2026-12-05', reason: 'Additional work, first adjustment',
-      lines: [{ description: 'Additional work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
-      actor: 'billing.preparer',
+      lines: [
+        { description: 'Taxable additional work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST' },
+        { description: 'GST-free additional work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' },
+      ],
+      taxCents: 100, actor: 'billing.preparer',
     });
     const debitMemoTwo = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-2',
       memoDate: '2027-01-05', reason: 'Additional work, second adjustment',
-      lines: [{ description: 'Further work', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
+      lines: [{ description: 'Further work', quantityMilli: 333, unitPriceCents: 101, taxCode: 'GST_FREE' }],
       actor: 'billing.preparer',
     });
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10000);
@@ -1449,6 +1452,9 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     });
     assert.equal(lateFeeOne.adjustment.totalCents, 500);
     assert.equal(lateFeeTwo.adjustment.totalCents, 500);
+    assert.equal(debitMemoOne.adjustment.subtotalCents, 2000);
+    assert.equal(debitMemoOne.adjustment.taxCents, 100);
+    assert.equal(debitMemoTwo.adjustment.subtotalCents, 34, 'quantity and unit price use integer-cent half-up rounding');
 
     const rejectedAdjustment = service.createDebitMemo({
       invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-REJECT',
@@ -1471,9 +1477,9 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
       service.approveAdjustment(1, adjustment.adjustment.id, 'finance.approver');
     }
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 10000);
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 13000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 14134);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
-    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 13000);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 14134);
 
     const creditMemo = service.createCreditMemo({
       invoiceId: sourceId, creditMemoNumber: 'ADJ-RECON-CM-1',
@@ -1487,7 +1493,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     );
     service.approveCreditMemo(1, creditMemo.creditMemo.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
-    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 11000);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 12134);
 
     const receipt = service.recordReceipt({
       customerId: customer.id, receiptDate: '2027-01-17', method: 'EFT',
@@ -1500,7 +1506,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     });
     assert.equal(application.applications[0].appliedCents, 3000);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
-    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 8000);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 9134);
 
     const writeOff = service.createWriteOff({
       invoiceId: sourceId, amountCents: 1000,
@@ -1514,18 +1520,18 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
     const source = service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0];
-    assert.equal(source.balanceCents, 7000);
+    assert.equal(source.balanceCents, 8134);
     assert.equal(source.status, 'PARTIAL');
     for (const number of ['ADJ-RECON-DM-1', 'ADJ-RECON-DM-2', 'ADJ-RECON-LF-1', 'ADJ-RECON-LF-2', 'ADJ-RECON-DM-REJECT']) {
       assert.equal(service.listInvoices(1, { invoiceNumber: number })[0].balanceCents, 0);
     }
     // The unallocated $10 receipt remainder is a separate unapplied-cash liability.
     assert.equal(service.listReceipts(1).find((row) => row.id === receipt.receipt.id).unappliedCents, 1000);
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 7000);
-    assert.equal(service.getAging(1, { asOfDate: '2027-01-20' }).totals.totalCents, 7000);
-    assert.equal(service.getControlBalances({ asOfDate: '2027-01-20', controlAccountCode: '1200' }).balanceCents, 7000);
-    assert.equal(service.getControlBalances({ asOfDate: '2027-01-10', controlAccountCode: '1200' }).balanceCents, 11000);
-    assert.equal(service.getAging(1, { asOfDate: '2027-01-10' }).totals.totalCents, 11000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 8134);
+    assert.equal(service.getAging(1, { asOfDate: '2027-01-20' }).totals.totalCents, 8134);
+    assert.equal(service.getControlBalances({ asOfDate: '2027-01-20', controlAccountCode: '1200' }).balanceCents, 8134);
+    assert.equal(service.getControlBalances({ asOfDate: '2027-01-10', controlAccountCode: '1200' }).balanceCents, 13634);
+    assert.equal(service.getAging(1, { asOfDate: '2027-01-10' }).totals.totalCents, 13634);
     assert.equal(service.listPendingApprovals(1).adjustments.length, 0);
   } finally {
     service.close();
