@@ -803,7 +803,16 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         debitAccountId: arControlAcc.id,
         creditAccountId: arRevenueAcc.id,
         taxAccountId: arCashAcc.id,
-        payload: arEventBody.payload,
+        // Give this rejected invoice a fresh source identity so the role
+        // assertion cannot be masked by the durable duplicate-invoice guard.
+        payload: {
+          ...arEventBody.payload,
+          invoiceId: 3991,
+          lines: arEventBody.payload.lines.map((line, index) => ({
+            ...line,
+            sourceLineId: 3991 + index,
+          })),
+        },
       },
       {
         eventType: 'AR_CASH_APPLIED',
@@ -828,6 +837,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           debitAccountId: item.debitAccountId,
           creditAccountId: item.creditAccountId,
           ...(item.taxAccountId ? { taxAccountId: item.taxAccountId } : {}),
+          priority: 1,
         },
       });
       assert.equal(invalidRule.status, 201, JSON.stringify(invalidRule.data));
