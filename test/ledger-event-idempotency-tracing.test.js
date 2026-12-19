@@ -13,7 +13,7 @@ test('ledger-event HTTP controller distinguishes an idempotent replay from a pay
   });
   const ledger = createLedger(db);
   const tracing = createRequestTracing();
-  const actor = { id: 1, username: 'admin.test', permissions: ['journal.create'] };
+  const actor = { id: 1, username: 'admin.test', permissions: [] };
   let requestNumber = 0;
   const app = express();
   app.use(express.json());
@@ -99,4 +99,54 @@ test('ledger-event HTTP controller distinguishes an idempotent replay from a pay
 
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 1);
+  const journalActor = db.prepare(
+    'SELECT created_by_user_id AS userId, created_by_username AS username, source_module_key AS moduleKey FROM journal_entries WHERE id = ?'
+  ).get(first.journalEntryId);
+  assert.equal(journalActor.userId, 1);
+  assert.equal(journalActor.username, 'admin.test');
+  assert.equal(journalActor.moduleKey, 'erp.leasing');
+});
+
+
+test('unsigned first-party ledger events are rejected even when the human has journal.create', async (t) => {
+  const db = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
+  });
+  const ledger = createLedger(db);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1', createLedgerEventsRouter({
+    resolveDb: () => db,
+    ledger,
+    audit: { record() {} },
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'admin.test', permissions: ['journal.create'] };
+      req.ctx = { db, ledger };
+      next();
+    },
+    requirePermission: () => (_req, _res, next) => next(),
+    getLedgerId: () => 1,
+    resolveAuthorizedLedgerId: (_user, ledgerId) => ledgerId,
+  }));
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+  });
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/ledger-events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'unsigned-module-event-1' },
+    body: JSON.stringify({
+      eventType: 'lease.commenced',
+      sourceSystem: 'erp.leasing',
+      effectiveDate: '2026-12-19',
+      externalRef: 'LEASE-UNSIGNED-1',
+      payload: { amountCents: 100000, role: 'LESSEE' },
+    }),
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, 'UNTRUSTED_EVENT_PRODUCER');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
 });
