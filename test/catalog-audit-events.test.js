@@ -84,3 +84,18 @@ test('catalog audit integrity verification detects out-of-band tampering', () =>
     });
   } finally { db.close(); }
 });
+
+
+test('audit event appends participate in an enclosing transaction', () => {
+  const { db, audit } = fixture();
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    audit.record({ actor: 'alice', action: 'catalog.transactional_test' });
+    assert.equal(audit.list().events.length, 1);
+    db.exec('ROLLBACK');
+    assert.equal(audit.list().events.length, 0);
+    assert.deepEqual(audit.verify(), {
+      valid: true, eventCount: 0, headHash: '0'.repeat(64),
+    });
+  } finally { db.close(); }
+});
