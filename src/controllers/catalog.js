@@ -66,8 +66,9 @@ export function createCatalogRouter(deps) {
             userAgent: context.userAgent,
             details: { method: req.method, statusCode: res.statusCode },
           });
-        } catch {
-          // Audit instrumentation must not destabilise a completed response.
+        } catch (error) {
+          // The response has completed; preserve it but surface audit-storage failures.
+          console.error('[catalog-audit] failed to append request outcome:', error?.message || 'unknown error');
         }
       });
       next();
@@ -137,7 +138,7 @@ export function createCatalogRouter(deps) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Content-Disposition', buildSafeContentDisposition('attachment', 'catalog-audit-events.ndjson'));
-    let cursor = req.query.cursor || null;
+    let cursor = null;
     try {
       do {
         const page = catalog.listCatalogAuditEvents({
