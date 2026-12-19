@@ -946,14 +946,8 @@ export function createLedgerEventsService(db, ledger) {
             const subtotalCents = Number(payload.subtotalCents ?? amountCents);
             const taxCents = Number(payload.taxCents ?? 0);
             if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
-                !Number.isSafeInteger(taxCents) || taxCents < 0 ||
-                subtotalCents + taxCents !== amountCents) {
-              throw new LedgerError(
-                'AR invoice and credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.',
-                400,
-                'INVALID_AR_EVENT_AMOUNTS',
-                { nonRetryable: true }
-              );
+                !Number.isSafeInteger(taxCents) || taxCents < 0 || subtotalCents + taxCents !== amountCents) {
+              throw new LedgerError('AR invoice and credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
             }
             if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
               throw new LedgerError('AR invoice and credit memo events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
@@ -962,17 +956,60 @@ export function createLedgerEventsService(db, ledger) {
             let taxableSubtotalCents = 0;
             const seenLineNumbers = new Set();
             const seenSourceLineIds = new Set();
+            const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
+            const originalInvoiceId = Number(payload.originalInvoiceId || 0);
+            const sourceInvoiceId = Number(payload.invoiceId || 0);
+            const sourceGuid = String(sourceModuleGuid || cleanSource).trim();
+            if (!sourceGuid || (isCreditMemo && (!Number.isSafeInteger(originalInvoiceId) || originalInvoiceId <= 0)) ||
+                (!isCreditMemo && (!Number.isSafeInteger(sourceInvoiceId) || sourceInvoiceId <= 0))) {
+              throw new LedgerError('Receivables tax events must identify the source invoice and credit memos must identify their original invoice.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
+            }
+            const taxCodeGroupsById = new Map();
+            for (const [index, line] of payload.lines.entries()) {
+              const lineNumber = Number(line?.lineNumber);
+              const lineAmountCents = Number(line?.amountCents);
+              const sourceLineId = Number(line?.sourceLineId);
+              const taxCode = String(line?.taxCode || '').trim();
+              if (!Number.isSafeInteger(lineNumber) || lineNumber <= 0 || seenLineNumbers.has(lineNumber) ||
+                  !Number.isSafeInteger(sourceLineId) || sourceLineId <= 0 || seenSourceLineIds.has(sourceLineId) ||
+                  !Number.isSafeInteger(lineAmountCents) || lineAmountCents < 0 || !taxCode) {
+                throw new LedgerError(`AR tax line ${index + 1} requires unique positive line and source IDs, a non-negative integer amount, and a tax code.`, 400, 'INVALID_AR_TAX_LINE', { nonRetryable: true });
+              }
+              seenLineNumbers.add(lineNumber);
+              seenSourceLineIds.add(sourceLineId);
+              lineSubtotalCents += lineAmountCents;
+              if (!Number.isSafeInteger(lineSubtotalCents)) throw new LedgerError('AR line subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              const configuredTaxCode = db.prepare(`
+                SELECT id, code, rate_bps AS rateBps, applies_to AS appliesTo, is_active AS isActive
+                FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE
+              `).get(resolvedLedger.id, taxCode);
+              if (!configuredTaxCode || Number(configuredTaxCode.isActive) !== 1 || !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
+                throw new LedgerError(`AR line ${index + 1} uses an unknown, inactive, or non-sales tax code ("${taxCode}").`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
+              }
+              const rateBps = Number(configuredTaxCode.rateBps);
+              const taxCodeId = Number(configuredTaxCode.id);
+              if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000 || !Number.isSafeInteger(taxCodeId) || taxCodeId <= 0) {
+                throw new LedgerError(`Books tax code "${taxCode}" has invalid configuration.`, 422, 'AR_TAX_CODE_RATE_INVALID', { taxCode, nonRetryable: true });
+              }
+              if (rateBps > 0) {
+                taxableSubtotalCents += lineAmountCents;
+                if (!Number.isSafeInteger(taxableSubtotalCents)) throw new LedgerError('AR taxable subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              }
+              const group = taxCodeGroupsById.get(taxCodeId) || { taxCodeId, code: String(configuredTaxCode.code), rateBps, netAmountCents: 0, taxAmountCents: 0, taxRemainder: 0n, lines: [] };
+              group.netAmountCents += lineAmountCents;
+              if (!Number.isSafeInteger(group.netAmountCents)) throw new LedgerError('AR tax-code subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              group.lines.push({ sourceLineId, lineNumber, amountCents: lineAmountCents, taxAmountCents: 0 });
+              taxCodeGroupsById.set(taxCodeId, group);
+            }
+            if (lineSubtotalCents !== subtotalCents) throw new LedgerError('AR line amounts must sum exactly to subtotalCents.', 422, 'AR_TAX_LINE_SUBTOTAL_MISMATCH', { lineSubtotalCents, subtotalCents, nonRetryable: true });
+
             const taxTreatment = String(matchedRule.taxTreatment || 'NONE').toUpperCase();
             let postingTaxRateBps = 0;
             if (taxTreatment === 'TAX_EXCLUSIVE') {
               postingTaxRateBps = Number(matchedRule.taxRateBps || 0);
-              if (!Number.isSafeInteger(postingTaxRateBps) || postingTaxRateBps <= 0) {
-                throw new LedgerError('Taxable AR posting rules require a positive integer tax rate.', 422, 'AR_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
-              }
+              if (!Number.isSafeInteger(postingTaxRateBps) || postingTaxRateBps <= 0) throw new LedgerError('Taxable AR posting rules require a positive integer tax rate.', 422, 'AR_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
               for (const group of taxCodeGroupsById.values()) {
-                if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) {
-                  throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
-                }
+                if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
               }
             } else if (taxCents > 0 || taxableSubtotalCents > 0) {
               throw new LedgerError('Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
@@ -983,53 +1020,36 @@ export function createLedgerEventsService(db, ledger) {
               for (const group of taxCodeGroupsById.values()) {
                 for (const sourceLine of group.lines) {
                   const original = db.prepare(`
-                    SELECT tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps,
-                           net_amount_cents AS netAmountCents, tax_amount_cents AS taxAmountCents,
-                           credited_net_cents AS creditedNetCents, credited_tax_cents AS creditedTaxCents
+                    SELECT tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps, net_amount_cents AS netAmountCents,
+                           tax_amount_cents AS taxAmountCents, credited_net_cents AS creditedNetCents, credited_tax_cents AS creditedTaxCents
                     FROM ar_invoice_tax_allocations
                     WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?
                   `).get(resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
-                  if (!original) {
-                    throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId: sourceLine.sourceLineId, originalInvoiceId, nonRetryable: true });
-                  }
-                  if (Number(original.taxCodeId) !== Number(group.taxCodeId) || Number(original.taxRateBps) !== Number(group.rateBps)) {
-                    throw new LedgerError('Credit memo tax classification or rate differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId: sourceLine.sourceLineId, originalTaxCodeId: Number(original.taxCodeId), suppliedTaxCodeId: Number(group.taxCodeId), originalTaxRateBps: Number(original.taxRateBps), suppliedTaxRateBps: Number(group.rateBps), nonRetryable: true });
-                  }
-                  const netAmountCents = Number(original.netAmountCents);
+                  if (!original) throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId: sourceLine.sourceLineId, originalInvoiceId, nonRetryable: true });
+                  if (Number(original.taxCodeId) !== Number(group.taxCodeId) || Number(original.taxRateBps) !== Number(group.rateBps)) throw new LedgerError('Credit memo tax classification or rate differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId: sourceLine.sourceLineId, originalTaxCodeId: Number(original.taxCodeId), suppliedTaxCodeId: Number(group.taxCodeId), originalTaxRateBps: Number(original.taxRateBps), suppliedTaxRateBps: Number(group.rateBps), nonRetryable: true });
+                  const originalNetCents = Number(original.netAmountCents);
                   const originalTaxCents = Number(original.taxAmountCents);
                   const creditedNetCents = Number(original.creditedNetCents);
                   const creditedTaxCents = Number(original.creditedTaxCents);
-                  if (!Number.isSafeInteger(netAmountCents) || netAmountCents <= 0 || !Number.isSafeInteger(originalTaxCents) || originalTaxCents < 0 ||
+                  if (!Number.isSafeInteger(originalNetCents) || originalNetCents <= 0 || !Number.isSafeInteger(originalTaxCents) || originalTaxCents < 0 ||
                       !Number.isSafeInteger(creditedNetCents) || creditedNetCents < 0 || !Number.isSafeInteger(creditedTaxCents) || creditedTaxCents < 0 ||
-                      sourceLine.amountCents > netAmountCents - creditedNetCents) {
-                    throw new LedgerError('Credit memo source-line amount exceeds the remaining original invoice allocation.', 409, 'AR_SOURCE_LINE_CREDIT_EXCEEDED', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
-                  }
+                      sourceLine.amountCents > originalNetCents - creditedNetCents) throw new LedgerError('Credit memo source-line amount exceeds the remaining original invoice allocation.', 409, 'AR_SOURCE_LINE_CREDIT_EXCEEDED', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
                   const nextCreditedNet = creditedNetCents + sourceLine.amountCents;
-                  const cumulativeTax = Number((BigInt(originalTaxCents) * BigInt(nextCreditedNet) * 2n + BigInt(netAmountCents)) / (2n * BigInt(netAmountCents)));
+                  const cumulativeTax = Number((BigInt(originalTaxCents) * BigInt(nextCreditedNet) * 2n + BigInt(originalNetCents)) / (2n * BigInt(originalNetCents)));
                   const taxDelta = cumulativeTax - creditedTaxCents;
-                  if (!Number.isSafeInteger(taxDelta) || taxDelta < 0 || cumulativeTax > originalTaxCents) {
-                    throw new LedgerError('Cumulative credit memo tax reversal is inconsistent with the original invoice-line allocation.', 409, 'AR_SOURCE_TAX_REVERSAL_INVALID', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
-                  }
+                  if (!Number.isSafeInteger(taxDelta) || taxDelta < 0 || cumulativeTax > originalTaxCents) throw new LedgerError('Cumulative credit memo tax reversal is inconsistent with the original invoice-line allocation.', 409, 'AR_SOURCE_TAX_REVERSAL_INVALID', { sourceLineId: sourceLine.sourceLineId, nonRetryable: true });
                   sourceLine.taxAmountCents = taxDelta;
                   group.taxAmountCents += taxDelta;
                   expectedTaxCents += taxDelta;
                   lineTaxAllocations.push({ sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId), taxRateBps: Number(group.rateBps), netAmountCents: sourceLine.amountCents, taxAmountCents: taxDelta });
-                  db.prepare(`
-                    UPDATE ar_invoice_tax_allocations
-                    SET credited_net_cents = ?, credited_tax_cents = ?
-                    WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?
-                  `).run(nextCreditedNet, cumulativeTax, resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
+                  db.prepare(`UPDATE ar_invoice_tax_allocations SET credited_net_cents = ?, credited_tax_cents = ? WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?`)
+                    .run(nextCreditedNet, cumulativeTax, resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
                 }
               }
             } else {
               expectedTaxCents = Number((BigInt(taxableSubtotalCents) * BigInt(postingTaxRateBps) * 2n + 10000n) / 20000n);
             }
-            if (expectedTaxCents !== taxCents) {
-              throw new LedgerError(isCreditMemo
-                ? 'Credit memo tax cents must equal the cumulative tax reversal calculated from the original posted invoice lines.'
-                : 'Receivables tax cents do not match the configured Books posting-rule tax rate applied to the taxable line subtotal.',
-              422, 'AR_TAX_AMOUNT_MISMATCH', { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true });
-            }
+            if (expectedTaxCents !== taxCents) throw new LedgerError(isCreditMemo ? 'Credit memo tax cents must equal the cumulative tax reversal calculated from the original posted invoice lines.' : 'Receivables tax cents do not match the configured Books posting-rule tax rate applied to the taxable line subtotal.', 422, 'AR_TAX_AMOUNT_MISMATCH', { postingRuleId: matchedRule.id, expectedTaxCents, suppliedTaxCents: taxCents, nonRetryable: true });
             let taxAccount = null;
             if (taxCents > 0) {
               taxAccount = ledger.listAccounts(resolvedLedger.id).find(
