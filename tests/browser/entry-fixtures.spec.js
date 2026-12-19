@@ -14,6 +14,10 @@ const test = base.extend({
   }, { scope: 'worker' }],
 });
 
+// This file provisions and handles ephemeral credentials. Do not retain
+// browser traces, screenshots or video that could capture sessions or secrets.
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+
 test('provisions an isolated ERP and authenticates distinct Receivables principals', async ({ entryEnvironment }) => {
   const { baseURL, system, principals } = entryEnvironment;
   expect(system.slug).toBe('playwright-acceptance-erp');
@@ -54,13 +58,7 @@ test('provisions an isolated ERP and authenticates distinct Receivables principa
 });
 
 
-test.describe('Catalog Admin inventory authorization', () => {
-  // This test handles a one-time raw bearer secret and authenticated cookies.
-  // Disable browser media artifacts so secrets cannot be captured in traces,
-  // screenshots or video if an assertion fails.
-  test.use({ trace: 'off', screenshot: 'off', video: 'off' });
-
-  test('Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser', async ({
+test('Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser', async ({
   entryEnvironment,
   page,
   request,
@@ -154,5 +152,4 @@ test.describe('Catalog Admin inventory authorization', () => {
   });
   expect(revokedTokenInventory.status()).toBe(401);
   expect(uiTokenId).toMatch(/^\d+$/);
-  });
 });
