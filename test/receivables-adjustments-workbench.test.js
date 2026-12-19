@@ -25,6 +25,7 @@ test('adjustment workbench provides source-linked debit memo composition and pol
   assert.match(appSource, /quantityMilli/);
   assert.match(appSource, /unitPriceCents/);
   assert.match(appSource, /submitAdjustmentRejection/);
+  assert.match(appSource, /adjustmentApprovalsTable'\)\.addEventListener\('click'[\s\S]*?openAdjustmentDetail/);
   assert.match(appSource, /setCustomValidity\('Enter a rejection reason\.'\)/);
   assert.match(appSource, /\/debit-memos/);
   assert.match(appSource, /\/late-fee-policies/);
