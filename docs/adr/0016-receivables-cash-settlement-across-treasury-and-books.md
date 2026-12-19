@@ -30,6 +30,8 @@ A Treasury settlement is not a second AR receipt and must not change the receipt
 
 Treasury emits `TREASURY_AR_RECEIPT_SETTLED` only for a cleared positive bank receipt explicitly linked to an already-posted AR receipt.
 
+The event may be emitted only after Treasury has matched the bank transaction to an imported statement line (or an authenticated bank-feed item) with immutable source provenance. A caller-supplied `clearingStatus: 'CLEARED'`, free-text reference, or manually entered transaction is not sufficient evidence by itself. The current Treasury schema has no statement-line/import model, so that evidence path is a prerequisite to enabling this event; the settlement command must fail closed until it exists.
+
 The event identifies:
 
 - The Books `ledger_events_inbox.id` for the original `AR_CASH_RECEIVED` event.
@@ -78,7 +80,7 @@ This event records the bank-side settlement of an AR receipt. It does not itself
 
 ### 7. Initial scope and explicit exclusions
 
-The first vertical slice supports one cleared Treasury bank transaction settling one posted AR receipt for the exact full amount in the ledger's functional currency. It does not net multiple receipts into one deposit, split one receipt across multiple bank transactions, infer merchant fees, or perform FX conversion. Those cases require explicit allocation/fee/FX contracts and must fail closed rather than being approximated.
+The first vertical slice supports one imported and matched Treasury bank statement line settling one posted AR receipt for the exact full amount in the ledger's functional currency. It must persist the statement/import identity and match decision before settlement. It does not net multiple receipts into one deposit, split one receipt across multiple bank transactions, infer merchant fees, accept a manually asserted cleared flag as bank evidence, or perform FX conversion. Those cases require explicit allocation/fee/FX contracts and must fail closed rather than being approximated.
 
 Returned deposits and corrections must use linked compensating settlement events/journals; neither module may manually edit or delete the original receipt or settlement journal.
 
