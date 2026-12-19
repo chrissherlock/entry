@@ -153,12 +153,6 @@ async function dispatchSharedOutboxInContext(
 
     let payload;
     try {
-      if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-        const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
-        contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
-        contextError.nonRetryable = true;
-        throw contextError;
-      }
       payload = JSON.parse(evt.payload_json || '{}');
     } catch (parseErr) {
       setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
@@ -183,6 +177,12 @@ async function dispatchSharedOutboxInContext(
     }
 
     try {
+      if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
+        contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
+        contextError.nonRetryable = true;
+        throw contextError;
+      }
       const res = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
