@@ -17,6 +17,7 @@ const els = {
   panels: {
     systems: document.getElementById('panel-cat-systems'),
     inventory: document.getElementById('panel-cat-inventory'),
+    audit: document.getElementById('panel-cat-audit'),
     pipelines: document.getElementById('panel-cat-pipelines'),
     admins: document.getElementById('panel-cat-admins'),
     defaults: document.getElementById('panel-cat-defaults'),
