@@ -138,6 +138,7 @@ export function ensureTreasurySchema(db) {
       account_id     INTEGER NOT NULL REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
       file_name      TEXT NOT NULL,
       file_sha256    TEXT NOT NULL,
+      file_content   TEXT NOT NULL,
       imported_by    TEXT NOT NULL,
       row_count      INTEGER NOT NULL,
       imported_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -179,6 +180,11 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
+
+  const statementImportColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_imports)').all().map((column) => column.name));
+  if (!statementImportColumns.has('file_content')) {
+    db.exec("ALTER TABLE treasury_statement_imports ADD COLUMN file_content TEXT NOT NULL DEFAULT '';");
+  }
 }
 
 export function openTreasuryDatabase(dbPath = ':memory:') {
