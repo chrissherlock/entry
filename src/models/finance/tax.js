@@ -1076,12 +1076,14 @@ export function createTaxEngine(db, ledger) {
 
     const byCodeMap = new Map();
     const ensureBucket = (codeObj) => {
-      const key = codeObj ? codeObj.code : 'MANUAL';
+      const key = codeObj ? `${codeObj.code}:${codeObj.versionId || codeObj.rateBps}` : 'MANUAL';
       if (!byCodeMap.has(key)) {
         byCodeMap.set(key, {
           code: key,
           name: codeObj ? codeObj.name : `Manual ${settings.taxLabel} Entries`,
           ratePercent: codeObj ? codeObj.ratePercent : null,
+          versionId: codeObj?.versionId || null,
+          reportCategory: codeObj?.reportCategory || null,
           netSalesCents: 0,
           taxCollectedCents: 0,
           netPurchasesCents: 0,
@@ -1092,9 +1094,10 @@ export function createTaxEngine(db, ledger) {
     };
 
     for (const l of lines) {
-      const baseCode = l.taxCodeId ? codeForLine : null;
+      const baseCode = l.taxCodeId ? codeById.get(Number(l.taxCodeId)) : null;
       const codeForLine = baseCode ? {
         ...baseCode,
+        versionId: l.taxCodeVersionId === null || l.taxCodeVersionId === undefined ? baseCode.versionId : Number(l.taxCodeVersionId),
         rateBps: l.taxRateBps === null || l.taxRateBps === undefined ? baseCode.rateBps : Number(l.taxRateBps),
         ratePercent: (l.taxRateBps === null || l.taxRateBps === undefined ? baseCode.rateBps : Number(l.taxRateBps)) / 100,
         appliesTo: l.taxAppliesTo || baseCode.appliesTo,
@@ -1114,7 +1117,7 @@ export function createTaxEngine(db, ledger) {
       if (settings.collectedAccountId && accId === settings.collectedAccountId && !isSettlement) {
         const netCollected = cr - dr;
         taxCollectedCents += netCollected;
-        const bucket = ensureBucket(l.taxCodeId ? codeById.get(Number(l.taxCodeId)) : null);
+        const bucket = ensureBucket(codeForLine);
         bucket.taxCollectedCents += netCollected;
         continue;
       }
@@ -1133,7 +1136,7 @@ export function createTaxEngine(db, ledger) {
         const taxOnLine = Number(l.taxAmountCents || 0);
         totalGrossSalesCents += netSale + (netSale >= 0 ? taxOnLine : -taxOnLine);
         if (l.taxCodeId) {
-          const bucket = ensureBucket(codeById.get(Number(l.taxCodeId)));
+          const bucket = ensureBucket(codeForLine);
           bucket.netSalesCents += netSale;
         }
       } else if (l.accountType === 'expense' || l.accountSubtype === 'ppe' || l.accountSubtype === 'intangible') {
