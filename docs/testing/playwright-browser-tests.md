@@ -364,27 +364,32 @@ fixtures, and keep secrets and real personal/financial data out of them.
 ## 9. Continuous integration
 
 The `browser-e2e` job is separate from the existing Node.js test job and pins
-its hosted image to Ubuntu 24.04. This is intentional: `ubuntu-latest` can move
-to an operating-system release that the repository-pinned Playwright version
-does not yet support. It:
+its hosted runner to Ubuntu 24.04. It runs inside the official Microsoft
+Playwright container image `mcr.microsoft.com/playwright:v1.57.0-noble`, which
+contains the Chromium build and Linux runtime dependencies matched to the
+repository's pinned Playwright 1.57.0 package.
 
-1. checks out the exact commit and installs the repository's Node version;
-2. runs `npm ci`;
-3. restores the Playwright Chromium payload from the version-keyed Actions cache;
-4. installs Linux runtime dependencies in a separate, explicitly bounded step;
-5. downloads Chromium only on a cache miss, with its own explicit timeout;
-6. verifies the browser installation with `playwright install --list`;
-7. runs `npm run test:e2e` with CI safeguards and a four-minute job-step bound;
-8. uploads diagnostics even if an earlier step fails.
+This deliberately avoids downloading browser binaries from the Playwright
+browser CDN during every CI run. The browser image tag and npm package version
+must be kept in lockstep; changing the Playwright package requires updating the
+container image tag in the same change. The image is pinned rather than using
+a floating tag, and the host OS is pinned because GitHub's `ubuntu-latest`
+alias can move ahead of the supported image.
 
-The dependency-install step has a six-minute GitHub Actions step limit and a
-five-minute command-level timeout. The browser download has a five-minute step
-limit and a four-minute command-level timeout. The browser test step is bounded
-to four minutes. The overall browser job remains bounded to 15 minutes.
-Command-level timeouts emit a termination diagnostic; this makes a stalled
-package repository or browser download distinguishable from a stalled test.
-The browser cache does not cache Linux system packages: those are checked and
-installed on every runner.
+The job:
+
+1. checks out the exact commit;
+2. installs the repository's Node version from `.nvmrc`;
+3. runs `npm ci`;
+4. prints the Node and Playwright versions and lists the preinstalled browsers;
+5. launches Chromium headlessly as a separate preflight check;
+6. runs `npm run test:e2e` with CI safeguards and a four-minute step bound;
+7. uploads diagnostics even if an earlier step fails.
+
+The Chromium launch preflight distinguishes a missing/incompatible browser
+runtime from an Entry server or browser-test failure. There is no browser CDN
+download or browser cache restore in this job. The overall browser job remains
+bounded to 15 minutes.
 
 The existing unit/service test job remains independently responsible for its
 current isolated tests and full Node test suite. A green browser job does not
