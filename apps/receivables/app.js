@@ -22,6 +22,7 @@ export function createReceivablesApp({
   requireAppAccess = null,
   getLedgerId = null,
   resolveEntryLedger = null,
+  resolveEntryTax = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -46,6 +47,10 @@ export function createReceivablesApp({
             const ledgerModel = typeof resolveEntryLedger === 'function' ? resolveEntryLedger() : null;
             const resolved = ledgerModel?.resolveLedger?.(Number(ledgerId));
             return resolved?.currency || null;
+          },
+          getTaxCodeVersion(ledgerId, code, effectiveDate) {
+            const taxModel = typeof resolveEntryTax === 'function' ? resolveEntryTax() : null;
+            return taxModel?.getTaxCodeVersion?.(Number(ledgerId), code, effectiveDate) || null;
           },
         }),
       };
