@@ -1,13 +1,15 @@
 # Treasury bank statement CSV import
 
 **Status:** Alpha interchange format, first supported bank-evidence path  
-**Related:** [ADR-0016](../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [Issue #197](https://github.com/chrissherlock/entry/issues/197), [Issue #132](https://github.com/chrissherlock/entry/issues/132)
+**Related:** [ADR-0016](../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0017](../adr/0017-shared-csv-parsing.md), [ADR-0018](../adr/0018-shared-outbox-delivery-infrastructure.md), [Issue #197](https://github.com/chrissherlock/entry/issues/197), [Issue #132](https://github.com/chrissherlock/entry/issues/132)
 
 ## Purpose and evidence boundary
 
 This import records bank-sourced statement lines in Treasury with immutable file and row provenance. A caller-created Treasury transaction or a caller-supplied `clearingStatus: "CLEARED"` is not bank evidence. An imported statement line is the evidence record; the line is linked to a Treasury transaction only after the account, bank reference, amount, type and dates agree.
 
 The importer supports one Treasury account per CSV file. It does not connect to a bank, retrieve credentials, or prove that the CSV itself was downloaded directly from a bank. The operator is responsible for obtaining the statement from the institution and selecting the correct Treasury account.
+
+CSV grammar and structural parsing are provided by the shared tokenizer in [ADR-0017](../adr/0017-shared-csv-parsing.md); this guide defines the Treasury-specific statement schema and validation rules.
 
 ## CSV format
 
@@ -122,6 +124,8 @@ The command requires a positive `RECEIPT` line, a matched imported statement rec
 Treasury marks the statement line `SETTLED` and the transaction `POSTED` only after Books acknowledges the journal. Transient delivery failures remain retryable through the outbox. A non-retryable Books rejection is visible in the outbox and does not change the statement line to settled.
 
 ### Outbox concurrency and recovery
+
+Treasury delegates delivery and claim/lease management to the shared engine specified in [ADR-0018](../adr/0018-shared-outbox-delivery-infrastructure.md). The callback that updates Treasury settlement projections remains Treasury-owned.
 
 Treasury claims each eligible outbox event immediately before delivery using a five-minute lease (bounded to 15 minutes). The claim token fences both acknowledgement and failure updates: a worker whose lease has expired cannot overwrite a newer worker's result. An abandoned claim becomes eligible again after expiry, and every retry reuses the event's original Books idempotency key. Books therefore returns the original journal for an already-committed event rather than creating a duplicate. A `claim_lost` dispatcher result means this worker no longer owns the event because another worker claimed or completed a later attempt; it is not itself a posting failure.
 
