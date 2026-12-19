@@ -30,7 +30,15 @@ export function createTaxRouter(deps) {
   router.get('/tax/config', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const active = ledger.resolveLedger(ledgerId);
-    res.json({ taxConfig: tax.getTaxConfig(active.id) });
+    const effectiveDate = req.query?.effectiveDate ? String(req.query.effectiveDate) : null;
+    res.json({ taxConfig: tax.getTaxConfig(active.id, effectiveDate) });
+  });
+
+  router.get('/tax/codes/:id/versions', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const versions = tax.listTaxCodeVersions(active.id, req.params.id);
+    res.json({ taxCodeId: Number(req.params.id), versions });
   });
 
   router.post('/tax/preset', requireAuth, requirePermission('accounts.manage'), (req, res) => {
@@ -104,15 +112,28 @@ export function createTaxRouter(deps) {
   router.patch('/tax/codes/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const active = ledger.resolveLedger(ledgerId);
+    const priorVersions = tax.listTaxCodeVersions(active.id, req.params.id);
     const taxConfig = tax.updateTaxCode(active.id, req.params.id, req.body ?? {});
     const updatedCode = taxConfig.codes.find((c) => Number(c.id) === Number(req.params.id));
+    const versions = tax.listTaxCodeVersions(active.id, req.params.id);
+    const newVersion = versions.length > priorVersions.length ? versions[0] : null;
     audit.record({
       actor: req.user,
       action: 'tax.code_update',
       targetType: 'system',
       targetId: active.id,
       targetLabel: `${active.name} · ${updatedCode?.code || req.params.id}`,
-      details: { codeId: Number(req.params.id), rateBps: updatedCode?.rateBps, isActive: updatedCode?.isActive },
+      details: {
+        codeId: Number(req.params.id),
+        versionId: newVersion?.versionId || null,
+        rateBps: newVersion?.rateBps ?? updatedCode?.rateBps,
+        appliesTo: newVersion?.appliesTo ?? updatedCode?.appliesTo,
+        isRecoverable: newVersion?.isRecoverable ?? updatedCode?.isRecoverable,
+        reportCategory: newVersion?.reportCategory ?? updatedCode?.reportCategory,
+        isActive: newVersion?.isActive ?? updatedCode?.isActive,
+        effectiveFrom: newVersion?.effectiveFrom || null,
+        versioned: Boolean(newVersion),
+      },
     });
     res.json({
       taxCode: updatedCode || null,

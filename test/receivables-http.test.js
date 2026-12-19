@@ -22,6 +22,13 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
     resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
+        taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
+        rateBps: 0, appliesTo: 'both', isRecoverable: true,
+        reportCategory: 'tax_free', isActive: true, provenance: 'test_fixture',
+      }) : null,
+    }),
   });
 
   // The Books reconciliation bridge supplies the authoritative account code.
@@ -106,7 +113,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
         // A caller must not be able to override the ledger resolved by authorization.
         ledgerId: 1,
         invoiceNumber: 'API-INV-1',
-        issueDate: '2026-12-01',
+        issueDate: new Date().toISOString().slice(0, 10),
         lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345, taxCode: 'GST_FREE' }],
       }),
     });
@@ -148,7 +155,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       body: JSON.stringify({
         customerId: customer.id,
         invoiceNumber: 'API-INV-USD-BLOCKED',
-        issueDate: '2026-12-01',
+        issueDate: new Date().toISOString().slice(0, 10),
         currency: 'USD',
         lines: [{ description: 'Foreign currency work', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
       }),

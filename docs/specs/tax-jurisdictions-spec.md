@@ -33,3 +33,8 @@ Receivables records the selected tax code on each invoice line. Books validates 
 | `UK-02` | UK VAT (`RED` 5% exclusive) | `2026-07-18` | Sale `£200.00` exclusive | `£200.00` | `£10.00` | `£210.00` |
 | `US-01` | US Sales Tax (8.25% exclusive) | `2026-07-15` | Sale `$100.00` exclusive | `$100.00` | `$8.25` | `$108.25` |
 | `EFF-01` | Effective-Date Rate Change | `2026-07-01` vs `2026-10-01` | Post at 10% in Q1, change rate to 12.5%, post in Q2 | Q1 retains 10% (`$10.00`), Q2 uses 12.5% (`$12.50`) | — | — |
+
+
+## Effective-dated tax-code provenance
+
+Tax-code rates and classifications are versioned in Books by effective date. Changes append a new version and cannot be backdated; invoice preparation captures the version effective on the invoice date, and Books revalidates that version when the outbox event is dispatched. Credit memos use the original posted invoice-line allocation even if the current tax-code rate or active state has since changed. Existing codes without history receive an explicitly marked `legacy_baseline_unknown` version; this is not evidence of historical rates. See [ADR-0015](../adr/0015-effective-dated-tax-code-provenance.md).

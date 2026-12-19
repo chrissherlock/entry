@@ -47,6 +47,12 @@ import {
   utcIsoToLocalDateInput,
 } from '../public/time.js';
 
+function dateAfter(days) {
+  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function extractCookieHeader(res) {
   const setCookie = res.headers.get('set-cookie');
   assert.ok(setCookie, 'Expected Set-Cookie header');
@@ -5380,7 +5386,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'income',
-        entryDate: '2026-07-15',
+        entryDate: dateAfter(0),
         description: 'Consulting invoice',
         amountCents: 55000,
         categoryAccountId: sales.id,
@@ -5398,7 +5404,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'income',
-        entryDate: '2026-07-20',
+        entryDate: dateAfter(1),
         description: 'Export consulting',
         amountCents: 20000,
         categoryAccountId: sales.id,
@@ -5414,7 +5420,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'expense',
-        entryDate: '2026-08-05',
+        entryDate: dateAfter(2),
         description: 'Office supplies',
         amountCents: 11000,
         categoryAccountId: expense.id,
@@ -5430,7 +5436,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'expense',
-        entryDate: '2026-08-10',
+        entryDate: dateAfter(3),
         description: 'Laptop stand & dock',
         amountCents: 22000,
         categoryAccountId: equipment.id,
@@ -5443,8 +5449,8 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
 
     // Generate Q1 AU BAS (Jul-Sep 2026)
     const bas = tax.generateTaxReturnReport(undefined, {
-      startDate: '2026-07-01',
-      endDate: '2026-09-30',
+      startDate: dateAfter(0),
+      endDate: dateAfter(3),
     });
     const boxMap = Object.fromEntries(bas.boxes.map((b) => [b.box, b.amountCents]));
     assert.equal(boxMap['G1'], 75000); // $550 + $200 total sales
@@ -5458,9 +5464,9 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     const { entry: settleEntry } = tax.postTaxSettlement(
       undefined,
       {
-        startDate: '2026-07-01',
-        endDate: '2026-09-30',
-        settlementDate: '2026-10-28',
+        startDate: dateAfter(0),
+        endDate: dateAfter(3),
+        settlementDate: dateAfter(5),
         bankAccountId: cash.id,
       },
       admin
@@ -5487,7 +5493,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'income',
-        entryDate: '2026-11-01',
+        entryDate: dateAfter(4),
         description: 'Specialty item',
         amountCents: 10000,
         categoryAccountId: sales.id,
@@ -5524,7 +5530,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'income',
-        entryDate: '2026-04-10',
+        entryDate: dateAfter(0),
         description: 'UK client invoice',
         amountCents: 12000,
         categoryAccountId: sales.id,
@@ -5539,7 +5545,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'expense',
-        entryDate: '2026-04-12',
+        entryDate: dateAfter(1),
         description: 'Domestic energy',
         amountCents: 10500,
         categoryAccountId: expense.id,
@@ -5551,8 +5557,8 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     );
 
     const vatReturn = tax.generateTaxReturnReport(undefined, {
-      startDate: '2026-04-01',
-      endDate: '2026-06-30',
+      startDate: dateAfter(0),
+      endDate: dateAfter(1),
     });
     const boxMap = Object.fromEntries(vatReturn.boxes.map((b) => [b.box, b.amountCents]));
     assert.equal(boxMap['Box 1'], 2000);
@@ -5584,7 +5590,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'income',
-        entryDate: '2026-05-01',
+        entryDate: dateAfter(0),
         description: 'Retail order',
         amountCents: 10000,
         categoryAccountId: sales.id,
@@ -5611,7 +5617,7 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
       undefined,
       {
         mode: 'expense',
-        entryDate: '2026-05-02',
+        entryDate: dateAfter(1),
         description: 'Store supplies',
         amountCents: 10000,
         categoryAccountId: expense.id,
@@ -5625,8 +5631,8 @@ test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax
     assert.equal(expRes.entry.lines[0].debitCents, 10825);
 
     const usReport = tax.generateTaxReturnReport(undefined, {
-      startDate: '2026-05-01',
-      endDate: '2026-05-31',
+      startDate: dateAfter(0),
+      endDate: dateAfter(1),
     });
     assert.equal(usReport.summary.taxCollectedCents, 825);
     assert.equal(usReport.summary.taxPaidCents, 0);

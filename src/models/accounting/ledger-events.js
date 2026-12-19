@@ -238,7 +238,11 @@ export function ensureLedgerEventsSchema(db) {
       source_line_id INTEGER NOT NULL,
       line_number INTEGER NOT NULL,
       tax_code_id INTEGER NOT NULL,
+      tax_code_version_id INTEGER,
       tax_rate_bps INTEGER NOT NULL,
+      applies_to TEXT NOT NULL DEFAULT 'sales',
+      is_recoverable INTEGER NOT NULL DEFAULT 1,
+      report_category TEXT NOT NULL DEFAULT 'standard',
       net_amount_cents INTEGER NOT NULL CHECK (net_amount_cents >= 0),
       tax_amount_cents INTEGER NOT NULL CHECK (tax_amount_cents >= 0),
       credited_net_cents INTEGER NOT NULL DEFAULT 0 CHECK (credited_net_cents >= 0),
@@ -261,6 +265,15 @@ export function ensureLedgerEventsSchema(db) {
     );
   `);
 
+  const allocationColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_tax_allocations)').all().map((column) => column.name));
+  for (const [column, declaration] of [
+    ['tax_code_version_id', 'INTEGER'],
+    ['applies_to', "TEXT NOT NULL DEFAULT 'sales'"],
+    ['is_recoverable', 'INTEGER NOT NULL DEFAULT 1'],
+    ['report_category', "TEXT NOT NULL DEFAULT 'standard'"],
+  ]) {
+    if (!allocationColumns.has(column)) db.exec(`ALTER TABLE ar_invoice_tax_allocations ADD COLUMN ${column} ${declaration};`);
+  }
   const inboxColumns = new Set(db.prepare('PRAGMA table_info(ledger_events_inbox)').all().map((column) => column.name));
   if (!inboxColumns.has('result_json')) {
     db.exec("ALTER TABLE ledger_events_inbox ADD COLUMN result_json TEXT NOT NULL DEFAULT '{}';");
@@ -990,12 +1003,77 @@ export function createLedgerEventsService(db, ledger) {
               seenSourceLineIds.add(sourceLineId);
               lineSubtotalCents += lineAmountCents;
               if (!Number.isSafeInteger(lineSubtotalCents)) throw new LedgerError('AR line subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
-              const configuredTaxCode = db.prepare(`
-                SELECT id, code, rate_bps AS rateBps, applies_to AS appliesTo, is_active AS isActive
-                FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE
-              `).get(resolvedLedger.id, taxCode);
-              if (!configuredTaxCode || Number(configuredTaxCode.isActive) !== 1 || !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
-                throw new LedgerError(`AR line ${index + 1} uses an unknown, inactive, or non-sales tax code ("${taxCode}").`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
+              let configuredTaxCode;
+              if (isCreditMemo) {
+                const original = db.prepare(`
+                  SELECT a.tax_code_id AS taxCodeId, a.tax_code_version_id AS versionId,
+                         a.tax_rate_bps AS rateBps, a.applies_to AS appliesTo,
+                         a.is_recoverable AS isRecoverable, a.report_category AS reportCategory,
+                         tc.code
+                  FROM ar_invoice_tax_allocations a
+                  JOIN tax_codes tc ON tc.id = a.tax_code_id AND tc.ledger_id = a.ledger_id
+                  WHERE a.ledger_id = ? AND a.source_module_guid = ? AND a.invoice_id = ? AND a.source_line_id = ?
+                `).get(resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLineId);
+                if (!original) throw new LedgerError('Credit memo source line has no authoritative Books invoice tax allocation.', 409, 'AR_SOURCE_TAX_ALLOCATION_NOT_FOUND', { sourceLineId, originalInvoiceId, nonRetryable: true });
+                if (String(original.code).toUpperCase() !== taxCode.toUpperCase() ||
+                    (line.taxCodeId !== undefined && Number(line.taxCodeId) !== Number(original.taxCodeId)) ||
+                    (line.taxRateBps !== undefined && Number(line.taxRateBps) !== Number(original.rateBps)) ||
+                    (line.taxCodeVersionId !== undefined && Number(line.taxCodeVersionId || 0) !== Number(original.versionId || 0)) ||
+                    (line.taxAppliesTo !== undefined && String(line.taxAppliesTo) !== String(original.appliesTo)) ||
+                    (line.taxIsRecoverable !== undefined && Boolean(line.taxIsRecoverable) !== Boolean(original.isRecoverable)) ||
+                    (line.taxReportCategory !== undefined && String(line.taxReportCategory) !== String(original.reportCategory))) {
+                  throw new LedgerError('Credit memo tax provenance differs from the original posted invoice line.', 409, 'AR_SOURCE_TAX_PROVENANCE_MISMATCH', { sourceLineId, nonRetryable: true });
+                }
+                configuredTaxCode = {
+                  id: Number(original.taxCodeId), code: original.code,
+                  versionId: original.versionId === null ? null : Number(original.versionId),
+                  rateBps: Number(original.rateBps), appliesTo: original.appliesTo,
+                  isRecoverable: Number(original.isRecoverable), reportCategory: original.reportCategory,
+                  isActive: 1,
+                };
+              } else {
+                const knownTaxCode = db.prepare(
+                  'SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE'
+                ).get(resolvedLedger.id, taxCode);
+                if (!knownTaxCode) {
+                  throw new LedgerError(`Books tax code "${taxCode}" is not configured for this ledger.`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
+                }
+                const hasTaxSnapshot = Number.isSafeInteger(Number(line.taxCodeVersionId)) && Number(line.taxCodeVersionId) > 0;
+                configuredTaxCode = hasTaxSnapshot
+                  ? db.prepare(`
+                    SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
+                           v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
+                           v.report_category AS reportCategory, v.is_active AS isActive
+                    FROM tax_codes tc
+                    JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
+                    WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE
+                      AND v.id = ? AND v.effective_from <= ?
+                      AND v.id = (
+                        SELECT latest.id FROM tax_code_versions latest
+                        WHERE latest.ledger_id = tc.ledger_id AND latest.tax_code_id = tc.id
+                          AND latest.effective_from <= ?
+                        ORDER BY latest.effective_from DESC, latest.id DESC LIMIT 1
+                      )
+                  `).get(resolvedLedger.id, taxCode, Number(line.taxCodeVersionId), validDate, validDate)
+                  : db.prepare(`
+                    SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
+                           v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
+                           v.report_category AS reportCategory, v.is_active AS isActive
+                    FROM tax_codes tc
+                    JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
+                    WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE AND v.effective_from <= ?
+                    ORDER BY v.effective_from DESC, v.id DESC LIMIT 1
+                  `).get(resolvedLedger.id, taxCode, validDate);
+                if (!configuredTaxCode ||
+                    (line.taxCodeId !== undefined && Number(configuredTaxCode.id) !== Number(line.taxCodeId)) ||
+                    (line.taxRateBps !== undefined && Number(configuredTaxCode.rateBps) !== Number(line.taxRateBps)) ||
+                    (line.taxAppliesTo !== undefined && String(configuredTaxCode.appliesTo) !== String(line.taxAppliesTo)) ||
+                    (line.taxIsRecoverable !== undefined && Boolean(configuredTaxCode.isRecoverable) !== Boolean(line.taxIsRecoverable)) ||
+                    (line.taxReportCategory !== undefined && String(configuredTaxCode.reportCategory) !== String(line.taxReportCategory)) ||
+                    Number(configuredTaxCode.isActive) !== 1 ||
+                    !['both', 'sales'].includes(String(configuredTaxCode.appliesTo || '').toLowerCase())) {
+                  throw new LedgerError(`AR line ${index + 1} has no valid Books tax-code version for its invoice date.`, 422, 'AR_TAX_CODE_VERSION_INVALID', { taxCode, effectiveDate: validDate, nonRetryable: true });
+                }
               }
               const rateBps = Number(configuredTaxCode.rateBps);
               const taxCodeId = Number(configuredTaxCode.id);
@@ -1006,7 +1084,16 @@ export function createLedgerEventsService(db, ledger) {
                 taxableSubtotalCents += lineAmountCents;
                 if (!Number.isSafeInteger(taxableSubtotalCents)) throw new LedgerError('AR taxable subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
               }
-              const group = taxCodeGroupsById.get(taxCodeId) || { taxCodeId, code: String(configuredTaxCode.code), rateBps, netAmountCents: 0, taxAmountCents: 0, taxRemainder: 0n, lines: [] };
+              const group = taxCodeGroupsById.get(taxCodeId) || {
+                taxCodeId, code: String(configuredTaxCode.code), versionId: configuredTaxCode.versionId,
+                rateBps, appliesTo: configuredTaxCode.appliesTo,
+                isRecoverable: Number(configuredTaxCode.isRecoverable || 0),
+                reportCategory: configuredTaxCode.reportCategory || 'standard',
+                netAmountCents: 0, taxAmountCents: 0, taxRemainder: 0n, lines: [],
+              };
+              if (group.rateBps !== rateBps || Number(group.versionId || 0) !== Number(configuredTaxCode.versionId || 0)) {
+                throw new LedgerError('One invoice cannot apply multiple versions of the same tax code.', 422, 'AR_TAX_CODE_VERSION_CONFLICT', { taxCode, nonRetryable: true });
+              }
               group.netAmountCents += lineAmountCents;
               if (!Number.isSafeInteger(group.netAmountCents)) throw new LedgerError('AR tax-code subtotal exceeds the supported integer-cent range.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
               group.lines.push({ sourceLineId, lineNumber, amountCents: lineAmountCents, taxAmountCents: 0 });
@@ -1019,7 +1106,7 @@ export function createLedgerEventsService(db, ledger) {
             if (taxTreatment === 'TAX_EXCLUSIVE') {
               postingTaxRateBps = Number(matchedRule.taxRateBps || 0);
               if (!Number.isSafeInteger(postingTaxRateBps) || postingTaxRateBps <= 0) throw new LedgerError('Taxable AR posting rules require a positive integer tax rate.', 422, 'AR_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
-              for (const group of taxCodeGroupsById.values()) {
+              for (const group of (isCreditMemo ? [] : taxCodeGroupsById.values())) {
                 if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
               }
             } else if (taxCents > 0 || taxableSubtotalCents > 0) {
@@ -1062,7 +1149,13 @@ export function createLedgerEventsService(db, ledger) {
                   sourceLine.taxAmountCents = taxDelta;
                   group.taxAmountCents += taxDelta;
                   expectedTaxCents += taxDelta;
-                  lineTaxAllocations.push({ sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId), taxRateBps: Number(group.rateBps), netAmountCents: sourceLine.amountCents, taxAmountCents: taxDelta });
+                  lineTaxAllocations.push({
+                    sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId),
+                    taxCodeVersionId: group.versionId === null ? null : Number(group.versionId),
+                    taxRateBps: Number(group.rateBps), appliesTo: group.appliesTo,
+                    isRecoverable: Boolean(group.isRecoverable), reportCategory: group.reportCategory,
+                    netAmountCents: sourceLine.amountCents, taxAmountCents: taxDelta,
+                  });
                   db.prepare(`UPDATE ar_invoice_tax_allocations SET credited_net_cents = ?, credited_tax_cents = ? WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ? AND source_line_id = ?`)
                     .run(nextCreditedNet, cumulativeTax, resolvedLedger.id, sourceGuid, originalInvoiceId, sourceLine.sourceLineId);
                 }
@@ -1131,15 +1224,24 @@ export function createLedgerEventsService(db, ledger) {
                 });
                 for (let index = 0; index < lineRoundingCents; index += 1) lineRemainders[index].taxAmountCents += 1;
                 for (const sourceLine of group.lines) {
-                  const allocation = { sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId), taxRateBps: Number(group.rateBps), netAmountCents: sourceLine.amountCents, taxAmountCents: sourceLine.taxAmountCents };
+                  const allocation = {
+                    sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId),
+                    taxCodeVersionId: group.versionId === null ? null : Number(group.versionId),
+                    taxRateBps: Number(group.rateBps), appliesTo: group.appliesTo,
+                    isRecoverable: Boolean(group.isRecoverable), reportCategory: group.reportCategory,
+                    netAmountCents: sourceLine.amountCents, taxAmountCents: sourceLine.taxAmountCents,
+                  };
                   lineTaxAllocations.push(allocation);
                   db.prepare(`
                     INSERT INTO ar_invoice_tax_allocations (
                       ledger_id, source_module_guid, invoice_id, source_line_id, line_number,
-                      tax_code_id, tax_rate_bps, net_amount_cents, tax_amount_cents
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      tax_code_id, tax_code_version_id, tax_rate_bps, applies_to,
+                      is_recoverable, report_category, net_amount_cents, tax_amount_cents
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                   `).run(resolvedLedger.id, sourceGuid, sourceInvoiceId, sourceLine.sourceLineId,
-                    sourceLine.lineNumber, group.taxCodeId, group.rateBps, sourceLine.amountCents, sourceLine.taxAmountCents);
+                    sourceLine.lineNumber, group.taxCodeId, group.versionId, group.rateBps,
+                    group.appliesTo, group.isRecoverable, group.reportCategory,
+                    sourceLine.amountCents, sourceLine.taxAmountCents);
                 }
               }
             }
@@ -1157,7 +1259,11 @@ export function createLedgerEventsService(db, ledger) {
             for (const group of taxCodeGroups) {
               const taxMetadata = {
                 taxCodeId: group.taxCodeId,
+                taxCodeVersionId: group.versionId,
                 taxRateBps: group.rateBps,
+                taxAppliesTo: group.appliesTo,
+                taxIsRecoverable: group.isRecoverable,
+                taxReportCategory: group.reportCategory,
                 netAmountCents: group.netAmountCents,
                 taxAmountCents: group.taxAmountCents,
               };
@@ -1241,7 +1347,7 @@ export function createLedgerEventsService(db, ledger) {
           const journalLineColumns = new Set(
             db.prepare('PRAGMA table_info(journal_lines)').all().map((column) => column.name)
           );
-          for (const requiredColumn of ['tax_code_id', 'tax_rate_bps', 'net_amount_cents', 'tax_amount_cents']) {
+          for (const requiredColumn of ['tax_code_id', 'tax_code_version_id', 'tax_rate_bps', 'tax_applies_to', 'tax_is_recoverable', 'tax_report_category', 'net_amount_cents', 'tax_amount_cents']) {
             if (!journalLineColumns.has(requiredColumn)) {
               throw new LedgerError('Books journal lines are missing required tax traceability columns.', 500, 'AR_TAX_TRACEABILITY_SCHEMA_REQUIRED', { nonRetryable: true });
             }
@@ -1250,7 +1356,7 @@ export function createLedgerEventsService(db, ledger) {
             'SELECT id FROM journal_lines WHERE entry_id = ? ORDER BY id'
           ).all(Number(journalEntry.id));
           const stampTaxLine = db.prepare(
-            'UPDATE journal_lines SET tax_code_id = ?, tax_rate_bps = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
+            'UPDATE journal_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
           );
           for (const metadata of taxLineMetadata) {
             const inserted = insertedLines[metadata.lineIndex];
@@ -1259,7 +1365,11 @@ export function createLedgerEventsService(db, ledger) {
             }
             stampTaxLine.run(
               metadata.taxCodeId,
+              metadata.taxCodeVersionId,
               metadata.taxRateBps,
+              metadata.taxAppliesTo,
+              metadata.taxIsRecoverable ? 1 : 0,
+              metadata.taxReportCategory,
               metadata.netAmountCents,
               metadata.taxAmountCents,
               Number(inserted.id)

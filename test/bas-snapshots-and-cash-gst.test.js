@@ -11,7 +11,15 @@ import {
   listBasAdjustments,
 } from '../src/models/finance/bas-snapshots.js';
 
+function dateAfter(days) {
+  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapshots', () => {
+  const periodStart = dateAfter(0);
+  const periodEnd = dateAfter(0);
   const db = createDatabase(':memory:');
   const ledger = createLedger(db);
   const taxSvc = createTaxEngine(db, ledger);
@@ -26,7 +34,7 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
     taxSvc.createTaxedTransaction(
       1,
       {
-        entryDate: '2026-08-15',
+        entryDate: periodStart,
         description: 'Cash consulting sale',
         counterpartyAccountId: cashAcc.id,
         categoryAccountId: revAcc.id,
@@ -39,8 +47,8 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
     );
 
     const cashWs = computeBasWorksheet(db, taxSvc, 1, {
-      startDate: '2026-07-01',
-      endDate: '2026-09-30',
+      startDate: periodStart,
+      endDate: periodEnd,
       basis: 'CASH',
     });
     assert.equal(cashWs.basis, 'CASH');
@@ -49,8 +57,8 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
 
     // Lodge & freeze immutable snapshot
     const snap = lodgeBasSnapshot(db, taxSvc, 1, {
-      startDate: '2026-07-01',
-      endDate: '2026-09-30',
+      startDate: periodStart,
+      endDate: periodEnd,
       basis: 'CASH',
       actor: { username: 'chris' },
     });
@@ -74,8 +82,8 @@ test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapsh
       snap.id,
       {
         sourceTransactionId: 'JE-999',
-        adjustmentPeriodStart: '2026-10-01',
-        adjustmentPeriodEnd: '2026-12-31',
+        adjustmentPeriodStart: dateAfter(1),
+        adjustmentPeriodEnd: dateAfter(90),
         delta1aCents: 2_500,
         delta1bCents: 500,
         reason: 'Late supplier invoice discovered after Q1 lodgement',

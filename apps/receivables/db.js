@@ -81,7 +81,11 @@ export function ensureReceivablesSchema(db) {
       tax_code TEXT NOT NULL DEFAULT '',
       revenue_account_code TEXT NOT NULL DEFAULT '',
       tax_code_id INTEGER,
+      tax_code_version_id INTEGER,
       tax_rate_bps INTEGER,
+      tax_applies_to TEXT,
+      tax_is_recoverable INTEGER,
+      tax_report_category TEXT,
       tax_amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_amount_cents >= 0),
       legacy_account_id INTEGER,
       legacy_department_id INTEGER,
@@ -247,7 +251,7 @@ export function ensureReceivablesSchema(db) {
     if (!invoiceLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
   }
   const lineLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_lines)').all().map((column) => column.name));
-  for (const [column, declaration] of [['legacy_account_id', 'INTEGER'], ['legacy_department_id', 'INTEGER'], ['source_line_id', 'INTEGER'], ['tax_code_id', 'INTEGER'], ['tax_rate_bps', 'INTEGER'], ['tax_amount_cents', 'INTEGER NOT NULL DEFAULT 0']]) {
+  for (const [column, declaration] of [['legacy_account_id', 'INTEGER'], ['legacy_department_id', 'INTEGER'], ['source_line_id', 'INTEGER'], ['tax_code_id', 'INTEGER'], ['tax_code_version_id', 'INTEGER'], ['tax_rate_bps', 'INTEGER'], ['tax_applies_to', 'TEXT'], ['tax_is_recoverable', 'INTEGER'], ['tax_report_category', 'TEXT'], ['tax_amount_cents', 'INTEGER NOT NULL DEFAULT 0']]) {
     if (!lineLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoice_lines ADD COLUMN ${column} ${declaration};`);
   }
   const receiptLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_receipts)').all().map((column) => column.name));

@@ -107,3 +107,8 @@ A guarded, idempotent migration utility is provided at `apps/receivables/migrate
 
 - `GET /invoices/:id/credit-memo-source` returns the ledger-scoped source invoice, persisted lines, prior line credits, pending reservations, available balance and eligibility explanation. It does not create or reserve a credit memo.
 - `POST /invoices/:id/credit-memos` submits source-line allocations through the existing service and maker-checker workflow. The client sends original line IDs and integer-cent amounts only; the service derives descriptions and tax codes from persisted source lines.
+
+
+## Effective-dated tax-code provenance
+
+Tax-code rates and classifications are versioned in Books by effective date. Changes append a new version and cannot be backdated; invoice preparation captures the version effective on the invoice date, and Books revalidates that version when the outbox event is dispatched. The invoice composer requests tax configuration for the selected invoice date, so its preview and selectable classifications use the same effective policy as server-side validation. Credit memos use the original posted invoice-line allocation even if the current tax-code rate or active state has since changed. Existing codes without history receive an explicitly marked `legacy_baseline_unknown` version effective from migration time. Transactions dated before that baseline fail closed unless independently evidenced historical policy is supplied; this is not evidence of historical rates. See [ADR-0015](../adr/0015-effective-dated-tax-code-provenance.md).

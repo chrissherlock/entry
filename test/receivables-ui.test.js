@@ -13,7 +13,9 @@ test('Receivables invoice composer exposes multiple tax-coded lines and parses c
   assert.match(pageSource, /id="invoiceSubtotal"/);
   assert.match(pageSource, /id="invoiceTax"/);
   assert.match(pageSource, /id="invoiceTotal"/);
-  assert.match(appSource, /requestBooks\('\/tax\/config'\)/);
+  assert.match(appSource, /requestBooks\('\/tax\/config' \+ query\)/);
+  assert.match(appSource, /effectiveDate=\' \+ encodeURIComponent\(effectiveDate\)/);
+  assert.match(appSource, /elements\.issueDate\.addEventListener\('change'/);
   assert.match(appSource, /data-line-field="taxCode"/);
   assert.match(appSource, /BigInt\(taxableSubtotalCents\)/);
   assert.doesNotMatch(pageSource, /name="taxCents"/, 'Tax must be calculated from the classified invoice lines, not typed as an invoice-wide amount');

@@ -2383,6 +2383,34 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       UNIQUE (ledger_id, code)
     );
     CREATE INDEX IF NOT EXISTS idx_tax_codes_ledger ON tax_codes(ledger_id, is_active);
+
+    CREATE TABLE IF NOT EXISTS tax_code_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      tax_code_id INTEGER NOT NULL REFERENCES tax_codes(id) ON DELETE CASCADE,
+      effective_from TEXT NOT NULL,
+      rate_bps INTEGER NOT NULL CHECK (rate_bps >= 0 AND rate_bps <= 10000),
+      applies_to TEXT NOT NULL CHECK (applies_to IN ('both', 'sales', 'purchases')),
+      is_recoverable INTEGER NOT NULL CHECK (is_recoverable IN (0, 1)),
+      report_category TEXT NOT NULL,
+      is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
+      provenance TEXT NOT NULL DEFAULT 'configured',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (tax_code_id, effective_from, provenance)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tax_code_versions_effective
+      ON tax_code_versions(ledger_id, tax_code_id, effective_from DESC);
+    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_update
+      BEFORE UPDATE ON tax_code_versions BEGIN
+        SELECT RAISE(ABORT, 'Tax-code versions are immutable; append a new effective-dated version.');
+      END;
+    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_delete
+      BEFORE DELETE ON tax_code_versions
+      WHEN EXISTS (SELECT 1 FROM ledgers WHERE id = OLD.ledger_id)
+        AND EXISTS (SELECT 1 FROM tax_codes WHERE id = OLD.tax_code_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'Tax-code versions are immutable and cannot be deleted.');
+      END;
   `);
   const jlTaxCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
   if (!jlTaxCols.has('tax_code_id')) {
@@ -2408,6 +2436,18 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   if (!jlTaxCols.has('tax_rate_bps')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!jlTaxCols.has('tax_code_version_id')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_version_id INTEGER;');
+  }
+  if (!jlTaxCols.has('tax_applies_to')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_applies_to TEXT;');
+  }
+  if (!jlTaxCols.has('tax_is_recoverable')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_is_recoverable INTEGER;');
+  }
+  if (!jlTaxCols.has('tax_report_category')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_report_category TEXT;');
   }
   if (!jlTaxCols.has('net_amount_cents')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN net_amount_cents INTEGER NOT NULL DEFAULT 0;');
@@ -2483,6 +2523,18 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
               d.exec(`ALTER TABLE journal_lines ADD COLUMN ${col} ${def};`);
             }
           }
+        },
+      },
+      {
+        version: 5,
+        name: 'add_effective_dated_tax_code_versions',
+        up: (d) => {
+          d.prepare(`INSERT OR IGNORE INTO tax_code_versions (
+            ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
+            is_recoverable, report_category, is_active, provenance
+          ) SELECT ledger_id, id, date('now'), rate_bps, applies_to,
+                   is_recoverable, report_category, is_active, 'legacy_baseline_unknown'
+            FROM tax_codes`).run();
         },
       },
     ],

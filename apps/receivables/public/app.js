@@ -2,6 +2,8 @@ const API = '/receivables/api/v1';
 const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 const $ = (id) => document.getElementById(id);
 let taxCodes = [];
+let taxCodesLoading = false;
+let taxConfigRequestId = 0;
 let creditMemoSource = null;
 let creditMemoSubmitting = false;
 
@@ -143,7 +145,7 @@ function updateInvoiceTotals() {
     const remove = row.querySelector('[data-remove-line]');
     remove.disabled = rows.length <= 1;
   });
-  $('issueInvoiceButton').disabled = Boolean(draft.error) || taxCodes.length === 0;
+  $('issueInvoiceButton').disabled = Boolean(draft.error) || taxCodes.length === 0 || taxCodesLoading;
 }
 
 function renderInvoices(invoices) {
@@ -253,9 +255,7 @@ function readCreditMemoDraft() {
     const sourceLineId = Number(row.dataset.sourceLineId);
     const sourceLine = creditMemoSource.lines.find((line) => Number(line.id) === sourceLineId);
     if (!sourceLine || amount > Number(sourceLine.remainingCents)) return { error: 'A credit allocation exceeds the remaining amount on its original invoice line.' };
-    const taxCode = taxCodes.find((code) => code.code === sourceLine.taxCode);
-    if (!taxCode) return { error: 'Books tax code ' + sourceLine.taxCode + ' is not available. Refresh tax configuration before continuing.' };
-    if (Number(taxCode.rateBps || 0) !== Number(sourceLine.taxRateBps)) return { error: 'The Books tax rate for ' + sourceLine.taxCode + ' has changed since this invoice was posted. Resolve the historical tax-rate issue before crediting this line.' };
+    // Credit memos inherit the original Books allocation; current tax-code state is irrelevant.
     rates.add(Number(sourceLine.taxRateBps || 0));
     const originalNetCents = Number(sourceLine.lineTotalCents);
     const originalTaxCents = Number(sourceLine.taxAmountCents);
@@ -412,18 +412,33 @@ async function refresh() {
     ]);
     renderCustomers(customerResult.customers || []);
     renderInvoices(invoiceResult.invoices || []);
-    try {
-      const taxResult = await requestBooks('/tax/config');
-      renderTaxCodes(taxResult.taxConfig?.codes || []);
-      showMessage('Receivables data refreshed. New invoices remain pending until Books accepts their ledger event.');
-    } catch (taxError) {
-      taxCodes = [];
-      $('invoiceTaxWarning').textContent = 'Books tax configuration is unavailable. You can review Receivables data, but cannot issue invoices until active sales tax codes can be loaded.';
-      $('issueInvoiceButton').disabled = true;
-      showMessage(`Receivables data loaded, but Books tax codes could not be retrieved: ${taxError.message}`, true);
-    }
+    await loadTaxCodesForDate($('invoiceForm').elements.issueDate.value);
+    if (taxCodes.length) showMessage('Receivables data refreshed. New invoices remain pending until Books accepts their ledger event.');
   } catch (error) {
     showMessage(error.message, true);
+  }
+}
+
+async function loadTaxCodesForDate(effectiveDate) {
+  const requestId = ++taxConfigRequestId;
+  taxCodesLoading = true;
+  $('issueInvoiceButton').disabled = true;
+  try {
+    const query = effectiveDate ? '?effectiveDate=' + encodeURIComponent(effectiveDate) : '';
+    const result = await requestBooks('/tax/config' + query);
+    if (requestId !== taxConfigRequestId) return;
+    renderTaxCodes(result.taxConfig?.codes || []);
+  } catch (error) {
+    if (requestId !== taxConfigRequestId) return;
+    taxCodes = [];
+    $('invoiceTaxWarning').textContent = 'Books tax configuration is unavailable for this invoice date. You cannot issue the invoice until the effective tax codes can be loaded.';
+    $('issueInvoiceButton').disabled = true;
+    showMessage(`Books tax configuration could not be loaded for ${effectiveDate || 'today'}: ${error.message}`, true);
+  } finally {
+    if (requestId === taxConfigRequestId) {
+      taxCodesLoading = false;
+      updateInvoiceTotals();
+    }
   }
 }
 
@@ -448,6 +463,9 @@ $('toggleCustomerForm').addEventListener('click', () => toggleForm('customerForm
 $('toggleInvoiceForm').addEventListener('click', () => toggleForm('invoiceForm'));
 $('addInvoiceLine').addEventListener('click', addInvoiceLine);
 $('invoiceLines').addEventListener('input', updateInvoiceTotals);
+$('invoiceForm').elements.issueDate.addEventListener('change', () => {
+  void loadTaxCodesForDate($('invoiceForm').elements.issueDate.value);
+});
 $('invoiceLines').addEventListener('change', updateInvoiceTotals);
 $('invoiceLines').addEventListener('click', (event) => {
   if (!event.target.closest('[data-remove-line]')) return;

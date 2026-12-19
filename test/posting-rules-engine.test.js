@@ -62,6 +62,8 @@ async function reqJson(baseUrl, method, urlPath, { headers = {}, body = null } =
   return { status: res.status, headers: res.headers, data };
 }
 
+const today = new Date().toISOString().slice(0, 10);
+
 test('Posting Rules v2 -> v3 forward migration creates posting_rules table and pre-v3 backup', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-mig-'));
   const dbPath = path.join(tmpDir, 'books.db');
@@ -338,7 +340,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       eventType: 'AR_INVOICE_POSTED',
       sourceSystem: 'entry.books.ar',
       ledgerId: arControlCandidate.ledgerId,
-      effectiveDate: '2026-12-08',
+      effectiveDate: today,
       externalRef: 'AR-1001',
       payload: {
         invoiceId: 3000,
@@ -425,7 +427,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_INVOICE_POSTED',
         sourceSystem: 'entry.books.ar',
         ledgerId: arControlCandidate.ledgerId,
-        effectiveDate: '2026-12-09',
+        effectiveDate: today,
         externalRef: 'AR-MIXED-TAX-INVOICE',
         payload: {
           invoiceId: 3001,
@@ -492,7 +494,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           eventType: 'AR_INVOICE_POSTED',
           sourceSystem: 'entry.books.ar',
           ledgerId: arControlCandidate.ledgerId,
-          effectiveDate: '2026-12-09',
+          effectiveDate: today,
           externalRef: item.key,
           payload: item.payload,
         },
@@ -714,7 +716,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           },
           body: {
             eventType: 'AR_CASH_RECEIVED', sourceSystem: 'entry.books.ar',
-            ledgerId: arControlCandidate.ledgerId, effectiveDate: '2026-12-09',
+            ledgerId: arControlCandidate.ledgerId, effectiveDate: today,
             externalRef: 'AR-CASH-BANK-BOUNDARY',
             payload: { amountCents: item.amountCents },
           },
@@ -731,7 +733,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: item.eventType,
         sourceSystem: 'entry.books.ar',
         ledgerId: arControlCandidate.ledgerId,
-        effectiveDate: '2026-12-09',
+        effectiveDate: today,
         externalRef: `AR-CONTRACT-${index + 1}`,
         payload: {
           amountCents: item.amountCents,

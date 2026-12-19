@@ -74,6 +74,22 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
       }
     }
 
+    // Each tenant must have an explicit Books tax policy before its AR
+    // invoice can be accepted. Provisioning the Receivables satellite alone
+    // does not establish jurisdictional tax provenance.
+    for (const cookie of [cookieA, cookieB]) {
+      const taxPreset = await postJson(`${base}/api/v1/tax/preset`, cookie, {
+        jurisdiction: 'AU', isTaxRegistered: true,
+      });
+      const taxPresetPayload = await taxPreset.json();
+      assert.equal(taxPreset.status, 200, JSON.stringify(taxPresetPayload));
+      const gstFree = taxPresetPayload.taxConfig.codes.find((code) => code.code === 'GST_FREE');
+      assert.ok(gstFree?.versionId, 'Books must expose an effective GST-free tax-code version');
+      assert.equal(gstFree.appliesTo, 'both');
+      assert.equal(gstFree.isActive, true);
+      assert.equal(gstFree.provenance, 'jurisdiction_preset', 'The preset must append authoritative policy rather than leave the migration baseline in force');
+    }
+
     for (const [cookie, suffix] of [[cookieA, 'A'], [cookieB, 'B']]) {
       const customerResponse = await postJson(`${base}/receivables/api/v1/customers`, cookie, {
         customerCode: `CUST-${suffix}`, legalName: `Receivables Customer ${suffix}`,
@@ -84,7 +100,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
 
       const invoiceResponse = await postJson(`${base}/receivables/api/v1/invoices`, cookie, {
         customerId: customer.id, invoiceNumber: `AR-${suffix}-001`,
-        issueDate: '2026-12-01',
+        issueDate: new Date().toISOString().slice(0, 10),
         lines: [{ description: `Tenant ${suffix} services`, quantityMilli: 1000, unitPriceCents: 12500, taxCode: 'GST_FREE' }],
       });
       const invoicePayload = await invoiceResponse.json();

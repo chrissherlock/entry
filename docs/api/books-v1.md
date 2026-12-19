@@ -2,7 +2,7 @@
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
 > **Alpha Compatibility:** Until Entry is declared stable and has production consumers, event payload contracts may change incompatibly within v1; legacy payload fallbacks are not maintained. The stable-release versioning and deprecation policy applies thereafter.
-> **Schema & Contract Version:** `books.db` v4 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`).
+> **Schema & Contract Version:** `books.db` v5 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`, `ADR-0015`).
 
 ---
 
@@ -105,9 +105,9 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 
 `AR_INVOICE_POSTED` and `AR_CREDIT_MEMO_POSTED` events from `entry.books.ar` require `invoiceId` and a non-empty `lines` array. Each line must include a unique positive `sourceLineId`, a unique positive `lineNumber`, a non-negative safe-integer `amountCents`, and a non-empty `taxCode`. Credit memos must also include `originalInvoiceId`; their `sourceLineId` values must identify lines on that original invoice. The sum of line amounts must equal `subtotalCents`; the event's `subtotalCents` is a reconciliation total, not a taxable-base declaration.
 
-Books resolves each tax code against the active target ledger. A code must exist, be active, and have `applies_to` equal to `sales` or `both`. Books derives the taxable subtotal from its configured tax-code rates, validates the configured posting-rule rate against positive-rate line codes, and calculates/validates tax using integer cents. Caller-supplied taxable subtotals are not trusted. For an invoice, Books allocates the validated tax deterministically to each source line (largest remainder, stable line-number tie-break), persists the source line, tax-code ID, effective rate, net and tax cents, and returns those allocations as `lineTaxAllocations`. The allocation result is persisted with the inbox event and returned unchanged on idempotent replay. Missing or invalid line breakdowns are rejected; no invoice-wide compatibility fallback exists.
+Books resolves each tax code against the target ledger's effective-dated tax-code history. Invoice lines carry the Books-issued tax-code version ID and policy snapshot captured for the invoice date; Books verifies the version belongs to the ledger/code and was effective on that date. A version must be active and have `applies_to` equal to `sales` or `both`. Books derives the taxable subtotal from the validated versioned rates, validates the configured posting-rule rate against positive-rate invoice line codes, and calculates/validates tax using integer cents. Caller-supplied taxable subtotals are not trusted. For an invoice, Books allocates the validated tax deterministically to each source line (largest remainder, stable line-number tie-break), persists the source line, tax-code ID/version, effective rate, applicability, recoverability, reporting category, net and tax cents, and returns those allocations as `lineTaxAllocations`. The allocation result is persisted with the inbox event and returned unchanged on idempotent replay. Missing or invalid line breakdowns are rejected; no invoice-wide compatibility fallback exists.
 
-The original code identity and rate snapshot are retained for reporting. Zero-rate codes such as `GST_FREE`, `INPUT_TAXED` and `BAS_EXCL` remain distinct classifications. For each credit memo line, Books loads the original source-line allocation, verifies the tax-code identity and rate, and computes the tax reversal as the change in rounded cumulative tax on the source line. It updates cumulative credited net/tax in the same transaction as the credit journal. Thus multiple partial credits sum exactly to the original source-line tax, regardless of how the credit amounts are split. A missing original allocation, over-credit, or mismatched tax classification is rejected. A rate change since the invoice was posted is rejected pending the effective-dated tax provenance work in issue #182.
+The original code identity, version ID, rate, applicability, recoverability and reporting category are retained for reporting. Zero-rate codes such as `GST_FREE`, `INPUT_TAXED` and `BAS_EXCL` remain distinct classifications. For each credit memo line, Books loads the original source-line allocation and computes the tax reversal as the change in rounded cumulative tax on the source line. It does not consult the current tax-code version, so later rate or active-state changes cannot reprice the original invoice. It updates cumulative credited net/tax in the same transaction as the credit journal. Thus multiple partial credits sum exactly to the original source-line tax, regardless of how the credit amounts are split. A missing original allocation, over-credit, or mismatched tax classification is rejected. See [ADR-0015](../adr/0015-effective-dated-tax-code-provenance.md) for versioning and legacy migration semantics.
 
 Example mixed invoice event payload (illustrative; IDs and other envelope fields omitted):
 
@@ -178,10 +178,11 @@ All report endpoints require `ledger.view`:
 ## 7. Tax / GST / BAS & Multi-Currency FX
 
 ### Indirect Tax Engine
-- `GET /api/v1/tax/config` — Active jurisdiction, tax settings, and tax codes (`ledger.view`).
+- `GET /api/v1/tax/config` — Active jurisdiction, tax settings, and tax codes, showing the version effective today (`ledger.view`). Optional `effectiveDate=YYYY-MM-DD` resolves the policy effective on a specified transaction date; invoice composers should use this date for tax previews.
+- `GET /api/v1/tax/codes/:id/versions` — Immutable, ledger-scoped tax-code version history, including effective dates and provenance (`ledger.view`).
 - `POST /api/v1/tax/preset` — Apply jurisdiction preset (`AU`, `NZ`, `UK`, `EU`, `CA`, `US`; `accounts.manage`).
 - `PATCH /api/v1/tax/settings` — Update tax registration, reporting basis, and control accounts (`accounts.manage`).
-- `POST /api/v1/tax/codes`, `PATCH /api/v1/tax/codes/:id` — Create or update tax codes (`accounts.manage`).
+- `POST /api/v1/tax/codes`, `PATCH /api/v1/tax/codes/:id` — Create tax codes or append an effective-dated policy version (`accounts.manage`). A patch may include `effectiveFrom: YYYY-MM-DD`; when omitted, the date defaults to today, or to the next calendar day if a version is already effective today. The effective date must be later than the latest version for that code. Versions cannot be backdated or edited in place.
 - `POST /api/v1/tax/transactions` — Post tax-inclusive or tax-exclusive transaction (`journal.create`).
 - `GET /api/v1/reports/tax-return` — Generate GST/BAS (`G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`) or VAT return (`ledger.view`).
 - `POST /api/v1/tax/settle` — Post Tax / BAS settlement journal entry (`journal.create`).
