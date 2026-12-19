@@ -809,7 +809,7 @@ async function submitAdjustmentRejection(event) {
     const returnFocus = adjustmentRejectionReturnFocus;
     adjustmentRejectionReturnFocus = null;
     await refreshWorkbench();
-    restoreWorkbenchFocus(returnFocus);
+    restoreWorkbenchFocus(returnFocus, $('approvalsTab'));
   } catch (error) { workbenchMessage(error.message, true); }
 }
 
