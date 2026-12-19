@@ -211,9 +211,13 @@ or a specific network/response condition.
 ## 5. Process and data isolation
 
 The test runner creates a unique data directory under `.tmp/` and supplies it
-to the server using `DATA_DIR`. Entry's normal catalog startup and migration
-path is used against that directory. The test does not point at the developer's
-default data directory.
+to the server using `DATA_DIR`. A run identifier is established once by the
+Playwright configuration and reused if configuration is evaluated again in a
+worker process. The exact absolute data-directory path is also passed through
+the project's `use` configuration to the worker fixture; the fixture must not
+reconstruct it from its own `process.pid` or independently derive a path.
+Entry's normal catalog startup and migration path is used against that
+ directory. The test does not point at the developer's default data directory.
 
 The server is started with:
 
@@ -270,9 +274,12 @@ identity tables directly, mint synthetic sessions, add test-only authentication
 routes, disable authorization, or use a service-token shortcut.
 
 The fixture is worker-scoped because the current Playwright configuration uses
-one worker and one disposable catalog per run. It must not be changed to a
+one worker and one disposable catalog per run. It receives the runner's exact
+`entryDataDir` project option; it does not derive a directory from the worker
+process ID. It must not be changed to a
 shared cross-run fixture. The test environment is created once per worker and
-is removed by the existing runner-scoped global teardown.
+is removed by the existing runner-scoped global teardown, using the same
+runner-owned directory path.
 
 #### Identity provisioning sequence
 
