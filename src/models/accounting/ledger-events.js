@@ -898,7 +898,8 @@ export function createLedgerEventsService(db, ledger) {
     const existing = db
       .prepare(`
         SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
-               event_type AS eventType, request_id AS requestId, created_at AS createdAt
+               event_type AS eventType, request_id AS requestId, created_at AS createdAt,
+               result_json AS resultJson
         FROM ledger_events_inbox
         WHERE idempotency_key = ?
       `)
@@ -922,6 +923,7 @@ export function createLedgerEventsService(db, ledger) {
         idempotentReplay: true,
         requestId: requestId || existing.requestId,
         createdAt: existing.createdAt,
+        lineTaxAllocations: (() => { try { return JSON.parse(existing.resultJson || '{}').lineTaxAllocations || []; } catch { return []; } })(),
       };
     }
 
