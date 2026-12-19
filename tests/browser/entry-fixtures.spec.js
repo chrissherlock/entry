@@ -342,6 +342,30 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
     Number(rule.taxAccountId) === Number(taxAccount.id)
   )).toBe(true);
 
+  // Adjustments are separate accounting event types and each requires its own
+  // explicit Books posting rule. An HTTP 200 from the dispatcher is not proof
+  // that an individual outbox event was accepted and posted.
+  for (const eventType of ['AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED']) {
+    const adjustmentRule = await api('post', '/api/v1/posting-rules', entryEnvironment.booksSetup.sessionCookie, {
+      ledgerId: arControlCandidate.ledgerId,
+      moduleKey: 'entry.books.ar',
+      eventType,
+      roleScope: '*',
+      taxTreatment: 'TAX_EXCLUSIVE',
+      taxRateBps: 1000,
+      debitAccountId: arControlCandidate.id,
+      creditAccountId: revenueAccount.id,
+      taxAccountId: taxAccount.id,
+      descriptionTemplate: 'Receivables adjustment {{externalRef}}',
+    });
+    expect(adjustmentRule.response.status(), JSON.stringify(adjustmentRule.body)).toBe(201);
+    expect(adjustmentRule.body.rule).toMatchObject({
+      moduleKey: 'entry.books.ar',
+      eventType: eventType.toLowerCase(),
+      ledgerId: arControlCandidate.ledgerId,
+    });
+  }
+
   // Use Books' effective tax configuration instead of assuming a tax-code ID.
   const preparerSession = await loginPrincipal(baseURL, principals.preparer);
   const taxResult = await api('get', '/api/v1/tax/config?effectiveDate=' + today, preparerSession.cookie);
@@ -418,6 +442,9 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(invoiceRead.body.invoices[0].balanceCents).toBe(10000);
   const debitDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', approver.cookie, {});
   expect(debitDispatch.response.ok(), JSON.stringify(debitDispatch.body)).toBe(true);
+  expect(debitDispatch.body.results, JSON.stringify(debitDispatch.body)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ eventType: 'AR_DEBIT_MEMO_POSTED', status: 'posted' }),
+  ]));
   await expect.poll(async () => {
     const result = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, approver.cookie);
     return result.body.invoices?.[0]?.balanceCents;
