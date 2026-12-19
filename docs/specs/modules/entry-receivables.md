@@ -127,7 +127,7 @@ Tax-code rates and classifications are versioned in Books by effective date. Cha
 
 ## Financial request idempotency
 
-Financial mutation endpoints require an `Idempotency-Key` header: invoice creation, credit-memo submission and decisions, receipt capture and application, credit-hold changes, write-off creation and decisions, and bad-debt provision creation. Keys are printable ASCII and limited to 255 characters.
+Financial mutation endpoints require an `Idempotency-Key` header: invoice creation, credit-memo submission and decisions, receipt capture and application, credit-hold changes, payment-plan creation and approval, write-off creation and decisions, and bad-debt provision creation. Keys are printable ASCII and limited to 255 characters.
 
 Receivables persists the request hash and exact JSON response in the same tenant-isolated SQLite database as its operational records. The request transaction encloses the business mutation, outbox insert and idempotency response record; a lost HTTP acknowledgement can therefore be retried without creating a second operation. Scope is actor, tenant database, ledger, entity, HTTP method, route and caller key. Reusing a key with a different request body returns HTTP 422. The same key and body replays the original status and response, including the original operation identifiers.
 
