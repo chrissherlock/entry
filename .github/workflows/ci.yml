@@ -52,7 +52,9 @@ jobs:
 
   browser-e2e:
     name: Playwright browser acceptance smoke tests
-    runs-on: ubuntu-latest
+    # Pin to a Playwright-supported image; ubuntu-latest may move ahead of
+    # the OS dependency matrix supported by the pinned Playwright release.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
