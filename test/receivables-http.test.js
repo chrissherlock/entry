@@ -106,7 +106,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
         // A caller must not be able to override the ledger resolved by authorization.
         ledgerId: 1,
         invoiceNumber: 'API-INV-1',
-        issueDate: '2026-12-01',
+        issueDate: new Date().toISOString().slice(0, 10),
         lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345, taxCode: 'GST_FREE' }],
       }),
     });
