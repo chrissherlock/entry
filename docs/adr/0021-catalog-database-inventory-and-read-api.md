@@ -17,7 +17,7 @@ This is a privileged cross-system view. A tenant ERP administrator, Admin Duty u
 
 - The catalog `systems` registry remains the sole authoritative source of which ERP systems exist.
 - Inventory is derived from the catalog registry and the existing module-database inspection logic; the implementation must not discover databases by scanning arbitrary files.
-- The inventory is read-only and reports one database record for Entry.Books, ERP Governance and each registered module database, including whether the database is provisioned and its size.
+- The inventory is read-only and reports one database record for Entry.Books, ERP Governance and each registered module database, including whether the database is enabled, whether it is provisioned, and its size. Enabled state and provisioning state are separate: an enabled module may not yet have a database file.
 - Public inventory responses contain stable catalog identifiers and operational metadata only. They must not disclose database filenames, absolute paths, attachment paths, credentials, token hashes or connection details.
 - Inventory supports search by system name/slug and filters for environment and archive state.
 
@@ -36,7 +36,7 @@ A tenant ERP session, ERP Admin Duty, module permission or ordinary `ent_...` in
 - Only a SHA-256 token hash is persisted. Raw secrets are returned once at creation and are never included in list/detail responses or logs.
 - The scope is fixed to `catalog.systems.read`; callers cannot request broader scopes.
 - Credentials have a bounded expiry (1–365 days), support immediate revocation, and record last use.
-- Credential creation and revocation, and inventory reads/denials, are recorded in the catalog audit log.
+- Credential creation and revocation, and inventory reads/denials, are recorded in the catalog audit log. Credential state changes and their audit events commit atomically.
 - Only a Catalog Administrator session may create, list or revoke these credentials.
 - Bearer credentials are accepted only on the inventory GET endpoint; they do not authenticate any other catalog route.
 
@@ -59,6 +59,7 @@ The Catalog Administration workspace includes a database inventory view showing 
 - The catalog schema gains a credential table and associated audit events.
 - Future catalog-wide actions (backup, archive, restore, delete, provisioning) require separate scopes and separate authorization decisions; they must not be added to this read-only credential.
 - Browser acceptance must verify Catalog Administrator access, scoped bearer access, tenant-session denial, token expiry/revocation and the absence of storage-path leakage.
+- Inventory exposes module enablement separately from physical database provisioning so operators can distinguish disabled modules from enabled modules awaiting provisioning.
 
 ## Inventory response shape
 
@@ -73,6 +74,7 @@ The Catalog Administration workspace includes a database inventory view showing 
       "isArchived": false,
       "isTutorial": false,
       "isDefault": true,
+      "enabledModules": ["receivables"],
       "currency": "AUD",
       "accountingMethod": "accrual",
       "createdAt": "2026-12-20T00:00:00.000Z",
@@ -80,6 +82,7 @@ The Catalog Administration workspace includes a database inventory view showing 
         {
           "kind": "books",
           "name": "Entry.Books",
+          "enabled": true,
           "status": "provisioned",
           "sizeBytes": 123456,
           "authoritative": true
