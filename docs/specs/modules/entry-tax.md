@@ -25,7 +25,10 @@
 
 ---
 
-## 4. Trusted Outbox Events & Recommended Posting Rules
+## 4. Accounting boundary — no tax-module posting producer verified
+
+Entry.Tax currently reads authoritative Books balances and prepares tax workpapers/review packs. No tax outbox producer or dispatcher was found in the current implementation. Books owns GST/BAS journals. The `tax.bas_settlement` row below is a recommendation only, not an implemented event contract. See the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
+
 | Event Type | Role Scope | Default Debit | Default Credit | Tax Treatment |
 | :--- | :---: | :--- | :--- | :--- |
 | `tax.bas_settlement` | `*` | `2100` GST Collected | `1000` Cash at Bank | `NONE` |
