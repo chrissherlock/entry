@@ -58,10 +58,10 @@ See [ADR-0008](../../docs/adr/0008-cross-module-domain-ownership-matrix.md), the
 | **All Financial Subledgers** | `erp.books` | Outbox $\rightarrow$ `POST /api/v1/ledger-events` (idempotent journal postings & linked reversals). |
 | `entry.treasury` | `entry.loan` | Publishes daily EOD cleared balances (`treasury_daily_balances`) for 100% mortgage offset calculations and bank-charged interest transactions for statement audits. |
 | `entry.loan` & `entry.lease` | `entry.treasury` | Supplies scheduled repayment outflows and undrawn credit/overdraft headroom for cash forecasting and liquidity dashboards. |
-| `entry.payables` & `entry.payroll` | `entry.treasury` | Submits approved supplier payment batches and summary-debit payroll files into the `entry.treasury` payment execution queue. |
+| `entry.books.ap` & `entry.pay` | `entry.treasury` | Submits approved supplier payment batches and summary-debit payroll files into the `entry.treasury` payment execution queue. |
 | `entry.assets` | `entry.loan` & `entry.lease` | Links physical assets to debt collateral/PPSR/UCC-1 registers and leased ROU equipment. |
-| `entry.lease` | `entry.payroll` & `entry.tax` | Feeds pre-tax/post-tax novated lease deductions to `entry.payroll` and FBT/ECM data to `entry.tax`. |
-| `entry.stock` & `entry.projects` | `entry.payables` & `entry.books.ar` | 3-way PO/receipt matching (`entry.payables`), WIP/milestone billing (`entry.books.ar`), and COGS/working-capital deltas for `entry.treasury` Sources & Uses forecasts. |
+| `entry.lease` | `entry.pay` & `entry.tax` | Feeds pre-tax/post-tax novated lease deductions to `entry.pay` and FBT/ECM data to `entry.tax`. |
+| `entry.stock` & `entry.projects` | `entry.books.ap` & `entry.books.ar` | 3-way PO/receipt matching (`entry.books.ap`), WIP/milestone billing (`entry.books.ar`), and COGS/working-capital deltas for `entry.treasury` Sources & Uses forecasts. |
 
 ---
 
@@ -83,7 +83,7 @@ See [ADR-0008](../../docs/adr/0008-cross-module-domain-ownership-matrix.md), the
 * **Exit Criteria:** End-to-end daily offset balance feed from `entry.treasury` to `entry.loan`, automated bank interest audit checks, and full GL reconciliation against `erp.books`.
 
 ### Wave 3: Commercial Operations & Tax Compliance
-* **Modules:** `entry.payables`, `entry.books.ar`, `entry.assets`, `entry.tax`
+* **Modules:** `entry.books.ap`, `entry.books.ar`, `entry.assets`, `entry.tax`
 * **Objectives:**
   * Close the Procure-to-Pay (P2P) and Order-to-Cash (O2C) loops with supplier bills, customer invoicing, aging/dunning, and payment batch handoffs to `entry.treasury`.
   * Automate fixed-asset depreciation, disposals, and collateral linking.
@@ -91,7 +91,7 @@ See [ADR-0008](../../docs/adr/0008-cross-module-domain-ownership-matrix.md), the
 * **Exit Criteria:** Automated AR/AP aging reconciles 1:1 with `erp.books` control accounts, and BAS/GST reports reconcile to underlying tax-coded transactions.
 
 ### Wave 4: People, Stock & Project Execution
-* **Modules:** `entry.payroll`, `entry.stock`, `entry.projects`
+* **Modules:** `entry.pay`, `entry.stock`, `entry.projects`
 * **Objectives:**
   * Support full operational businesses with pay runs, leave/superannuation accruals, STP reporting, and novated lease salary-packaging deductions.
   * Deliver multi-warehouse stock valuation (FIFO/weighted average), COGS posting, and job/project profitability tracking.
