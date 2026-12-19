@@ -215,7 +215,7 @@
             <div class="card-header">
               <div>
                 <h2 id="catalog-audit-heading">Catalog Security Audit</h2>
-                <p class="muted">Append-only, hash-chained record of Catalog administration, inventory access, authentication and authorization outcomes. Audit events are retained until explicitly archived under the retention policy.</p>
+                <p class="muted">Append-only, hash-chained record of Catalog administration, inventory access, authentication and authorization outcomes. Audit events are retained indefinitely in the live Catalog database; exports provide independent archival.</p>
               </div>
               <div class="actions">
                 <button type="button" class="btn btn-ghost btn-sm" id="catalog-audit-verify">Verify integrity</button>
@@ -1009,7 +1009,7 @@
           </div>
           <div class="offset-row" style="margin-top: 6px;">
             <span class="muted">Audit Trail</span>
-            <strong>Recorded in Catalog, Source &amp; Target Audit Logs</strong>
+            <strong>Recorded in the Catalog security audit trail and source/target operational audit records</strong>
           </div>
         </div>
         <label class="toggle-inline" style="align-items: flex-start; gap: 10px;">
