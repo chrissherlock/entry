@@ -359,22 +359,32 @@ export function createApp(dbOrCatalog, options = {}) {
         res.setHeader('Cache-Control', 'no-store');
         const credential = catalog.authenticateCatalogReadToken(bearer);
         if (!credential) {
-          catalog.recordCatalogInventoryAccess({ allowed: false });
+          catalog.recordCatalogAuditEvent({
+            actor: 'unverified-catalog-bearer', authMethod: 'catalog-bearer',
+            action: 'catalog.authentication_denied', targetType: 'catalog-inventory',
+            outcome: 'denied', reasonCode: 'CATALOG_TOKEN_INVALID',
+            requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress,
+            userAgent: req.headers['user-agent'],
+          });
           res.status(401).json({ error: 'Invalid, expired, or revoked catalog read token.', code: 'CATALOG_TOKEN_INVALID' });
           return;
         }
         req.catalogReadToken = credential;
-        catalog.recordCatalogInventoryAccess({
-          allowed: true,
-          credentialId: credential.id,
-          actor: `token:${credential.id}`,
-        });
         req.sessionMode = 'catalog-token';
         next();
         return;
       }
       const match = /^ent_([a-zA-Z0-9-]+)_[A-Za-z0-9_-]{20,}$/.exec(bearer);
       if (!match) {
+        if (isMultiDb && requestPath.startsWith('/api/v1/catalog/')) {
+          catalog.recordCatalogAuditEvent({
+            actor: 'unverified-bearer', authMethod: 'bearer',
+            action: 'catalog.authentication_denied', targetType: 'catalog-route',
+            outcome: 'denied', reasonCode: 'INVALID_BEARER_FORMAT',
+            requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress,
+            userAgent: req.headers['user-agent'],
+          });
+        }
         res.status(401).json({ error: 'Invalid service token format.' });
         return;
       }
@@ -527,6 +537,16 @@ export function createApp(dbOrCatalog, options = {}) {
       return;
     }
     if (!req.catalogUser) {
+      catalog.recordCatalogAuditEvent({
+        actor: req.user?.username ? `erp-user:${req.user.username}` :
+          req.sessionMode === 'token' ? 'tenant-integration-token' : 'anonymous',
+        authMethod: req.sessionMode || 'anonymous',
+        action: 'catalog.authorization_denied', targetType: 'catalog-route',
+        targetId: String(req.originalUrl || req.path).split('?')[0],
+        outcome: 'denied', reasonCode: 'CATALOG_ADMIN_REQUIRED',
+        requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress,
+        userAgent: req.headers['user-agent'],
+      });
       res.status(401).json({ error: 'Catalog Administrator authentication required.' });
       return;
     }
@@ -540,9 +560,14 @@ export function createApp(dbOrCatalog, options = {}) {
       return;
     }
     if (!req.catalogUser && req.catalogReadToken?.scope !== 'catalog.systems.read') {
-      catalog.recordCatalogInventoryAccess({
-        allowed: false,
-        actor: req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+      catalog.recordCatalogAuditEvent({
+        actor: req.user?.username ? `erp-user:${req.user.username}` :
+          req.sessionMode === 'token' ? 'tenant-integration-token' : 'anonymous',
+        authMethod: req.sessionMode || 'anonymous',
+        action: 'catalog.authorization_denied', targetType: 'catalog-inventory',
+        outcome: 'denied', reasonCode: 'CATALOG_INVENTORY_SCOPE_REQUIRED',
+        requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress,
+        userAgent: req.headers['user-agent'],
       });
       res.status(403).json({
         error: 'Catalog Administrator authentication or catalog.systems.read bearer scope required.',
