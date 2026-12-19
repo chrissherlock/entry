@@ -284,6 +284,43 @@ export function ensureReceivablesSchema(db) {
       ON idempotency_keys(expires_at);
   `);
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS ar_adjustment_source_invoice_insert
+    BEFORE INSERT ON ar_invoices
+    WHEN NEW.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE') AND (
+      NEW.related_invoice_id IS NULL OR NEW.balance_cents <> 0 OR NOT EXISTS (
+        SELECT 1 FROM ar_invoices source
+        WHERE source.id = NEW.related_invoice_id AND source.ledger_id = NEW.ledger_id
+          AND source.customer_id = NEW.customer_id AND source.invoice_type = 'INVOICE'
+          AND source.posting_status = 'POSTED' AND source.status IN ('OPEN', 'PARTIAL')
+      )
+    )
+    BEGIN SELECT RAISE(ABORT, 'Receivables adjustments require a posted open source invoice and zero independent balance'); END;
+
+    CREATE TRIGGER IF NOT EXISTS ar_adjustment_source_invoice_update
+    BEFORE UPDATE OF invoice_type, related_invoice_id, ledger_id, customer_id, balance_cents ON ar_invoices
+    WHEN NEW.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE') AND (
+      NEW.related_invoice_id IS NULL OR NEW.balance_cents <> 0 OR NOT EXISTS (
+        SELECT 1 FROM ar_invoices source
+        WHERE source.id = NEW.related_invoice_id AND source.ledger_id = NEW.ledger_id
+          AND source.customer_id = NEW.customer_id AND source.invoice_type = 'INVOICE'
+      )
+    )
+    BEGIN SELECT RAISE(ABORT, 'Receivables adjustments must remain linked to one source invoice with zero independent balance'); END;
+  `);
+  const invalidAdjustments = db.prepare(`
+    SELECT COUNT(*) AS count FROM ar_invoices adjustment
+    WHERE adjustment.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+      AND (adjustment.related_invoice_id IS NULL OR adjustment.balance_cents <> 0 OR NOT EXISTS (
+        SELECT 1 FROM ar_invoices source
+        WHERE source.id = adjustment.related_invoice_id AND source.ledger_id = adjustment.ledger_id
+          AND source.customer_id = adjustment.customer_id AND source.invoice_type = 'INVOICE'
+      ))
+  `).get();
+  if (Number(invalidAdjustments.count) > 0) {
+    throw new Error(`Receivables database contains ${invalidAdjustments.count} invalid debit memo/late fee records. Resolve the orphan or independent-balance records before starting the module.`);
+  }
+
+    db.exec(`
     CREATE TABLE IF NOT EXISTS ar_operational_audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL,
@@ -345,7 +382,7 @@ export function ensureReceivablesSchema(db) {
   }
   const adjustmentColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [
-    ['adjustment_policy_id', 'INTEGER'],
+    ['adjustment_policy_id', 'INTEGER REFERENCES ar_late_fee_policies(id)'],
     ['adjustment_policy_version', 'INTEGER'],
     ['assessment_period', 'TEXT'],
     ['assessment_balance_cents', 'INTEGER'],
