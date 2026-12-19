@@ -21,6 +21,7 @@ export function createPayablesApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  getLedgerId,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -188,10 +189,14 @@ export function createPayablesApp({
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      const out = await getContext(req).service.dispatchPayablesOutbox({ erpBooksBaseUrl: baseUrl, authHeaders });
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Payables accounting events.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
+      const out = await getContext(req).service.dispatchPayablesOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId });
       res.json(out);
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {

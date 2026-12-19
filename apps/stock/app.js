@@ -248,7 +248,9 @@ export function createStockApp({
     try {
       const { stockDb } = getStockContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Stock accounting events.', code: 'STOCK_LEDGER_CONTEXT_REQUIRED' });
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const out = await dispatchSharedOutbox(stockDb, {
@@ -259,6 +261,7 @@ export function createStockApp({
         authHeaders,
         moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
         limit: req.body?.limit || 25,
+        ledgerId,
       });
       res.json(out);
     } catch (err) {

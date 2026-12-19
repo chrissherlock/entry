@@ -418,10 +418,14 @@ export function createTreasuryApp({
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      authHeaders['X-Requested-With'] = 'fetch';
 
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        throw new TreasuryError('An authorized ledger context is required for Treasury accounting events.', 403, 'TREASURY_LEDGER_CONTEXT_REQUIRED');
+      }
       const out = await dispatchTreasuryOutbox(ctx.treasuryDb, {
         erpBooksBaseUrl: baseUrl,
+        ledgerId,
         authHeaders,
         moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
         limit: req.body?.limit || 25,

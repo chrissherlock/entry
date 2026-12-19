@@ -49,6 +49,11 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
       if (!columns.has(name)) throw new Error(`Unable to add ${name} to ${tableName}.`);
     }
   }
+  if (!columns.has('attempts')) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`);
+    columns = getTableColumns(db, tableName);
+    if (!columns.has('attempts')) throw new Error(`Unable to add attempts to ${tableName}.`);
+  }
   return columns;
 }
 
@@ -80,6 +85,8 @@ async function dispatchSharedOutboxInContext(
     leaseTokenColumn,
     leaseExpiresAtColumn,
     permanentRejectionCodes = [],
+    requestTimeoutMs = 30000,
+    randomProvider = Math.random,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
@@ -98,40 +105,57 @@ async function dispatchSharedOutboxInContext(
   const hasPostedAt = cols.has('posted_at');
   const hasLastError = cols.has('last_error');
   const hasAttempts = cols.has('attempts');
+  const hasAggregateId = cols.has('aggregate_id');
+  if (!authHeaders || typeof authHeaders !== 'object' || Array.isArray(authHeaders)) throw new Error('authHeaders must be a plain header object.');
+  const reservedHeaders = new Set(['content-type', 'x-requested-with', 'idempotency-key', 'x-request-id', 'x-trace-id', 'x-entity-id', 'x-ledger-id', 'x-entry-module-auth', 'x-module-guid']);
+  for (const name of Object.keys(authHeaders)) if (reservedHeaders.has(String(name).toLowerCase())) throw new Error(`authHeaders cannot override reserved header: ${name}`);
+  const leaseMs = Math.max(5000, Number(leaseTtlSeconds || 120) * 1000);
+  const timeoutMs = Math.min(120000, Math.max(250, Math.min(Number(requestTimeoutMs) || 30000, leaseMs - 1000)));
 
-  const nowValue = nowProvider();
-  const nowIso = (nowValue instanceof Date ? nowValue : new Date(nowValue)).toISOString();
-  const leaseExpiresAt = new Date(Date.parse(nowIso) + Math.max(5, Number(leaseTtlSeconds || 120)) * 1000).toISOString();
   const traceContext = getCurrentTraceContext();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
   const retryClause = hasNextRetry ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)" : "status IN ('pending', 'failed')";
   const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
-  const claimed = withTransaction(db, () => {
-    const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
-      ...(hasNextRetry ? [nowIso] : []), ...(filterLedger ? [requestedLedgerId] : []), nowIso, maxRows);
-    const owned = [];
-    const claimStmt = db.prepare(`UPDATE ${tableName} SET ${claimTokenColumn} = ?, ${claimExpiryColumn} = ? WHERE id = ? AND ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?)`);
-    for (const row of candidates) {
-      const token = crypto.randomUUID();
-      const params = [token, leaseExpiresAt, row.id, ...(hasNextRetry ? [nowIso] : []), ...(filterLedger ? [requestedLedgerId] : []), nowIso];
-      if (Number(claimStmt.run(...params).changes || 0) === 1) owned.push({ ...row, _leaseToken: token });
-    }
-    return owned;
-  });
+  const aggregateEligibility = hasAggregateId ? ` AND (aggregate_id IS NULL OR NOT EXISTS (SELECT 1 FROM ${tableName} AS prior WHERE prior.aggregate_id = ${tableName}.aggregate_id AND prior.id < ${tableName}.id AND prior.status NOT IN ('posted', 'corrected')))` : '';
+  // Snapshot candidate IDs only; acquire each lease immediately before sending.
+  const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry}${aggregateEligibility} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
+    ...(hasNextRetry ? [new Date(nowProvider()).toISOString()] : []),
+    ...(filterLedger ? [requestedLedgerId] : []),
+    new Date(nowProvider()).toISOString(), maxRows
+  );
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
-  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, tableName, eventCount: claimed.length });
+  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, tableName, eventCount: candidates.length });
 
-  for (const evt of claimed) {
+  for (const candidate of candidates) {
+    const claimNowValue = nowProvider();
+    const claimNow = (claimNowValue instanceof Date ? claimNowValue : new Date(claimNowValue)).toISOString();
+    const leaseExpiresAt = new Date(Date.parse(claimNow) + Math.max(5, Number(leaseTtlSeconds || 120)) * 1000).toISOString();
+    const evt = withTransaction(db, () => {
+      if (hasAggregateId && candidate.aggregate_id !== undefined && candidate.aggregate_id !== null) {
+        const predecessor = db.prepare(`SELECT 1 AS blocked FROM ${tableName} WHERE aggregate_id = ? AND id < ? AND status NOT IN ('posted', 'corrected') LIMIT 1`).get(candidate.aggregate_id, candidate.id);
+        if (predecessor) return null;
+      }
+      const token = crypto.randomUUID();
+      const assignments = [`${claimTokenColumn} = ?`, `${claimExpiryColumn} = ?`];
+      if (hasAttempts) assignments.push('attempts = attempts + 1');
+      const params = [token, leaseExpiresAt, candidate.id, ...(hasNextRetry ? [claimNow] : []), ...(filterLedger ? [requestedLedgerId] : []), claimNow];
+      const update = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE id = ? AND ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?)`).run(...params);
+      if (Number(update.changes || 0) !== 1) return null;
+      const row = db.prepare(`SELECT * FROM ${tableName} WHERE id = ?`).get(candidate.id);
+      return { ...row, _leaseToken: token };
+    });
+    if (!evt) continue;
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
     await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async (setSpanOutcome) => {
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId });
 
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
-    const ledgerId = hasLedgerId ? Number(evt.ledger_id || 1) : 1;
+    const rowLedgerId = hasLedgerId ? Number(evt.ledger_id) : NaN;
+    const ledgerId = Number.isSafeInteger(rowLedgerId) && rowLedgerId > 0 ? rowLedgerId : (requestedLedgerId || Number(traceContext?.ledgerId || traceContext?.context?.ledgerId));
     const externalRef = hasExternalRef ? String(evt.external_ref || '') : String(evt.aggregate_id || '');
     const description = hasDescription ? String(evt.description || '') : `[${sourceSystem}] ${evt.event_type}`;
 
@@ -143,7 +167,6 @@ async function dispatchSharedOutboxInContext(
       const acknowledged = withTransaction(db, () => {
         const setParts = ["status = 'dead_letter'"];
         const params = [];
-        if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
         if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
@@ -162,9 +185,16 @@ async function dispatchSharedOutboxInContext(
     }
 
     try {
+      if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
+        contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
+        contextError.nonRetryable = true;
+        throw contextError;
+      }
       const res = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
+          ...authHeaders,
           'Content-Type': 'application/json',
           'X-Requested-With': 'fetch',
           'Idempotency-Key': idemKey,
@@ -178,8 +208,8 @@ async function dispatchSharedOutboxInContext(
             idempotencyKey: idemKey,
           }),
           ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
-          ...authHeaders,
         },
+        signal: (() => { const controller = new AbortController(); evt._timeout = setTimeout(() => controller.abort(new Error('Outbox HTTP request timed out.')), timeoutMs); return controller.signal; })(),
         body: JSON.stringify({
           eventType: evt.event_type,
           sourceSystem,
@@ -192,7 +222,8 @@ async function dispatchSharedOutboxInContext(
           payload,
         }),
       });
-      const body = await res.json().catch(() => ({}));
+      let body;
+      try { body = await res.json(); } catch { body = null; }
       if (!res.ok) {
         const errMsg = (typeof body.error === 'string' ? body.error : body.error?.message) || `HTTP ${res.status}`;
         const err = new Error(errMsg);
@@ -203,13 +234,17 @@ async function dispatchSharedOutboxInContext(
         throw err;
       }
 
+      if (!body || typeof body !== 'object' || !Number.isSafeInteger(Number(body.journalEntryId)) || Number(body.journalEntryId) <= 0) {
+        const ackError = new Error('Books returned a successful HTTP status without a valid positive journalEntryId.');
+        ackError.code = 'INVALID_BOOKS_ACKNOWLEDGEMENT';
+        throw ackError;
+      }
       const postedAt = utcNowIso();
       const acknowledged = withTransaction(db, () => {
         const setParts = ["status = 'posted'"];
         const params = [];
-        if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-        if (hasJournalEntryId) { setParts.push('journal_entry_id = ?'); params.push(Number(body.journalEntryId || 0)); }
+        if (hasJournalEntryId) { setParts.push('journal_entry_id = ?'); params.push(Number(body.journalEntryId)); }
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasLastError) { setParts.push("last_error = ''"); }
@@ -224,24 +259,27 @@ async function dispatchSharedOutboxInContext(
         outboxEventId: Number(evt.id),
         eventType: evt.event_type,
         status: 'posted',
-        journalEntryId: Number(body.journalEntryId || 0),
+        journalEntryId: Number(body.journalEntryId),
         requestId,
       });
       recordCurrentTraceEvent('outbox.event.dispatch.completed', { outboxEventId: Number(evt.id), eventType: evt.event_type, journalEntryId: Number(body.journalEntryId || 0), outcome: 'posted', deliveryRequestId: requestId });
       
     } catch (err) {
       setSpanOutcome('error', { code: err?.code || 'OUTBOX_DELIVERY_FAILED' });
-      const nextAttempts = Number(evt.attempts || 0) + 1;
+      const nextAttempts = Number(evt.attempts || 0);
       const isDeadLetter = Boolean(err?.nonRetryable) || nextAttempts >= maxAttempts;
       const nextStatus = isDeadLetter ? 'dead_letter' : 'failed';
-      const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
-      const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
+      const baseBackoffSec = Math.min(300, Math.pow(2, Math.max(0, nextAttempts - 1)) * 5);
+      const jitter = 0.5 + Math.min(1, Math.max(0, Number(randomProvider()) || 0));
+      const backoffSec = Math.min(300, Math.max(1, Math.round(baseBackoffSec * jitter)));
+      const retryNowValue = nowProvider();
+      const retryNow = retryNowValue instanceof Date ? retryNowValue : new Date(retryNowValue);
+      const nextRetryAt = isDeadLetter ? null : new Date(retryNow.getTime() + backoffSec * 1000).toISOString();
 
       const acknowledged = withTransaction(db, () => {
         const updateStatus = (st) => {
           const setParts = ['status = ?'];
           const params = [st];
-          if (hasAttempts) { setParts.push('attempts = ?'); params.push(nextAttempts); }
           if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
           if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
           if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
@@ -268,6 +306,8 @@ async function dispatchSharedOutboxInContext(
       recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: nextStatus, code: err?.code || null, deliveryRequestId: requestId }, 'error');
       recordCurrentTraceEvent(isDeadLetter ? 'outbox.event.dead_lettered' : 'outbox.event.retry_scheduled', { outboxEventId: Number(evt.id), eventType: evt.event_type, attempt: nextAttempts, outcome: nextStatus, code: err?.code || 'OUTBOX_DELIVERY_FAILED', nextRetryAt, deliveryRequestId: requestId }, isDeadLetter ? 'error' : 'warn');
       
+    } finally {
+      if (evt._timeout) clearTimeout(evt._timeout);
     }
     });
   }

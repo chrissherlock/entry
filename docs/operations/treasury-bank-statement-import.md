@@ -136,3 +136,18 @@ Treasury claims each eligible outbox event immediately before delivery using a f
 - The first AR settlement path is one statement line to one posted AR receipt for the exact full amount in the ledger functional currency.
 - Multi-receipt deposits, partial settlements, merchant fees netted from receipts, returns, FX, bank API feeds and automated credential management are not implemented by this CSV path.
 - This is not the Books GL bank reconciliation workflow. Treasury owns bank statement evidence; Books owns GL reconciliation and final reconciliation snapshots.
+
+
+### Shared outbox guarantees and troubleshooting (Issues #198–#204)
+
+The Treasury adapter uses the common engine; it does not implement a separate delivery policy.
+
+- **Acknowledgement:** Treasury only marks a settlement `SETTLED` when Books returns a valid positive `journalEntryId`. An HTTP 2xx response without that identifier is not an acknowledgement. The local Treasury settlement projection and shared outbox acknowledgement commit together.
+- **Retry identity:** Every attempt uses the original outbox idempotency key. If Books committed but the response was lost, retry returns the original Books journal; do not create a replacement event or key.
+- **Ordering:** Events are serialized per aggregate. A failed or dead-lettered predecessor blocks later events for that aggregate until it is safely replayed or explicitly superseded by a linked correction.
+- **Leases:** The worker claims one event immediately before sending it. A five-minute Treasury lease is bounded by the shared engine's HTTP timeout and acknowledgement margin. A stale worker cannot overwrite a newer claim because all result updates require its exact claim token.
+- **Attempts:** The attempt count increments when delivery starts durably. A worker crash after dispatch may have reached Books, so that attempt remains consumed; recovery retries with the same key.
+- **Retries:** Transient and unknown outcomes use bounded exponential backoff with jitter. Permanent Books accounting rejections are dead-lettered and require authorized remediation.
+- **Context and headers:** Entity and positive ledger context must be present and validated. Supplemental headers cannot override the idempotency, entity, ledger, trace or producer-authentication headers.
+
+The source-side persisted status does not need a literal `leased` value. A `pending` or `failed` row with a valid claim token and future expiry is actively owned; expired claim metadata is eligible for fenced recovery. See [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0018](../adr/0018-shared-outbox-delivery-infrastructure.md) and the [developer outbox guide](../../devdocs/architecture/transactional-outbox-guide.md) for the full lifecycle diagrams and invariants.

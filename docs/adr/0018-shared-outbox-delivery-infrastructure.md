@@ -2,8 +2,10 @@
 
 - **Status:** Accepted & Implementing
 - **Date:** 2026-12-19
-- **Tracks:** Treasury/Receivables settlement implementation in [PR #196](https://github.com/chrissherlock/entry/pull/196)
-- **Related:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md)
+- **Originating implementation:** [PR #196](https://github.com/chrissherlock/entry/pull/196) (merged; introduced Treasury's adoption of the shared dispatcher).
+- **Current reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (open; implements the reliability and trust-boundary requirements below).
+- **Tracked issues:** [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context.
+- **Related ADRs:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md).
 
 ## Context
 
@@ -35,3 +37,83 @@ No satellite module should introduce a separate delivery loop or independent cla
 - Module-specific event construction, payload validation and post-acknowledgement domain effects remain with the owning module.
 - A single implementation improves consistency of concurrency fencing, retry handling, observability and security controls across satellites.
 - The shared package becomes critical infrastructure and must retain contract tests for concurrent claims, expired leases, stale-worker fencing, retries, permanent rejection, idempotent replay and callback transaction behaviour.
+
+
+## Reliability contract and implementation requirements (Issues #198–#204)
+
+The following requirements refine the original decision and are mandatory for every producer using `packages/shared-outbox/`.
+
+### 1. Per-event just-in-time claims
+
+The worker may scan a bounded set of candidate IDs, but it must acquire a lease for **one event immediately before sending that event**. It must not claim a whole sequential batch and then allow later leases to age while earlier HTTP requests are in flight.
+
+A claim transaction must:
+1. Re-check eligibility and retry time.
+2. Verify that no earlier unresolved event exists for the same aggregate.
+3. Set a fresh cryptographically random claim token and expiry.
+4. Increment the durable delivery-attempt count exactly once.
+5. Commit before network I/O.
+
+All result writes use a compare-and-set predicate containing the event ID and exact claim token. A worker that loses its lease cannot acknowledge, fail, dead-letter or clear a newer worker's claim.
+
+### 2. Aggregate ordering and concurrency
+
+Ordering is per aggregate. The shared engine may dispatch unrelated aggregates concurrently, but a later event for one aggregate must remain blocked while any earlier event is unresolved—including retry-delayed and dead-lettered events. A dead letter is an unresolved business event, not permission to skip ahead. An operator must replay it or create an explicitly linked correction before the aggregate stream advances.
+
+The current implementation processes candidates sequentially within one invocation. Cross-invocation concurrency is permitted only where the database claim and predecessor check preserve the above invariant. A future bounded-concurrency implementation must retain the same per-aggregate exclusion.
+
+### 3. Acknowledgement validation
+
+For ledger events that produce a journal, HTTP 2xx is not sufficient. The response must parse as an object and include a positive safe-integer `journalEntryId`. Invalid or absent acknowledgement data is retryable as an unknown outcome; the event remains unposted and its original idempotency key is retained. The domain `onPosted` callback runs only after response validation and in the same local transaction as the fenced acknowledgement.
+
+### 4. Attempts, timeout and retry policy
+
+- Attempts count actual delivery starts, durably recorded at claim time. A scan or blocked candidate does not count.
+- If a worker crashes after the attempt is recorded, the attempt remains consumed because the request may have reached Books.
+- Each HTTP request has a bounded timeout. The lease duration must exceed the request timeout plus acknowledgement/commit margin.
+- Retry scheduling uses the injected clock and bounded exponential backoff with jitter; tests inject the random source.
+- Retry exhaustion is calculated from the durable attempt count. Permanent contract/accounting rejection dead-letters immediately.
+
+### 5. Header and context trust boundary
+
+The dispatcher accepts only non-reserved supplemental headers. Reserved names are rejected case-insensitively; trusted headers are constructed by the shared engine after permitted headers. Entity and ledger context must be supplied by the event row or trusted dispatcher context and validated before sending. A default ledger must never be invented by the shared engine. Credentials are not logged or copied into trace attributes.
+
+### 6. Persisted state versus active ownership
+
+The database status describes delivery outcome/readiness. Active ownership is the presence of a valid claim token and future lease expiry. The implementation does not require a literal `leased` status. Expired lease metadata is reclaimable; all writes remain claim-token fenced.
+
+| Status | Claim metadata | Interpretation |
+|---|---|---|
+| `pending` | absent | First delivery ready |
+| `pending` / `failed` | valid | Worker currently owns event |
+| `failed` | absent | Retry delayed or eligible |
+| `posted` | absent | Valid Books journal acknowledgement persisted |
+| `dead_letter` | absent | Permanent rejection or attempts exhausted |
+| `corrected` | absent | Superseded by linked correction |
+
+### 7. Delivery and recovery sequence
+
+```mermaid
+flowchart TD
+    A[Scan eligible event IDs] --> B{Earlier unresolved event<br/>for same aggregate?}
+    B -- Yes --> C[Leave event untouched]
+    B -- No --> D[Atomic just-in-time claim<br/>token + lease + attempt]
+    D --> E[Validate immutable payload<br/>and trusted entity/ledger context]
+    E --> F[POST to Books with stable key<br/>bounded timeout]
+    F --> G{HTTP response}
+    G -- 2xx --> H{Valid positive journalEntryId?}
+    H -- Yes --> I[Fenced local transaction<br/>posted + domain callback]
+    H -- No --> J[Retry as unknown outcome]
+    G -- transient --> J
+    G -- permanent --> K[Dead-letter]
+    J --> L[Bounded jittered backoff]
+    L --> A
+    K --> M[Operator remediation]
+    M --> N[Replay original event or<br/>create linked correction]
+```
+
+### Operational requirements
+
+Monitoring must distinguish ready events, valid active claims, expired claims, retry-delayed failures, posted events and dead letters. It must expose event ID, producer, aggregate identity, attempt count, claim age/expiry, last delivery request ID, last error code and Books journal ID where present. It must not expose authentication material.
+
+Contract tests must cover invalid 2xx acknowledgements, lost responses after Books commit, aggregate ordering, independent aggregate progress, just-in-time leases, stale-worker fencing, crash-after-attempt-start, attempt exhaustion, timeout recovery, jitter bounds, clock injection, reserved-header override attempts, invalid accounting context and atomic domain callbacks.
