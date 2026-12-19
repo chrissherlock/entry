@@ -1521,6 +1521,8 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
       (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN'
     );
     service.approveCreditMemo(1, creditMemo.creditMemo.id, 'finance.approver');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 11134);
     const secondCreditMemo = service.createCreditMemo({
       invoiceId: sourceId, creditMemoNumber: 'ADJ-RECON-CM-2',
       memoDate: '2026-12-17', reason: 'Second partial service credit',
