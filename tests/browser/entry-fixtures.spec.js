@@ -325,7 +325,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(arRule.response.status(), JSON.stringify(arRule.body)).toBe(201);
   expect(arRule.body.rule).toMatchObject({
     moduleKey: 'entry.books.ar',
-    eventType: 'AR_INVOICE_POSTED',
+    eventType: 'ar_invoice_posted',
     ledgerId: arControlCandidate.ledgerId,
   });
 
@@ -378,7 +378,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {});
   expect(dispatchResult.response.ok(), JSON.stringify(dispatchResult.body)).toBe(true);
   expect(dispatchResult.body.results, JSON.stringify(dispatchResult.body)).toEqual(expect.arrayContaining([
-    expect.objectContaining({ eventType: 'AR_INVOICE_POSTED', status: 'posted' }),
+    expect.objectContaining({ eventType: 'ar_invoice_posted', status: 'posted' }),
   ]));
   await expect.poll(async () => {
     const result = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, preparerSession.cookie);
