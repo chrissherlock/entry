@@ -848,7 +848,80 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     }
   }
 
-  function listLateFeePolicies(ledgerId = 1) {
+  function listAdjustments(ledgerId = 1, { sourceInvoiceId = null, documentType = null, status = null, limit = 100 } = {}) {
+    const clauses = ["i.ledger_id = ?", "i.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')"];
+    const params = [Number(ledgerId || 1)];
+    if (sourceInvoiceId !== null && sourceInvoiceId !== undefined && sourceInvoiceId !== '') {
+      clauses.push('i.related_invoice_id = ?');
+      params.push(Number(sourceInvoiceId));
+    }
+    if (documentType) {
+      const type = String(documentType).trim().toUpperCase();
+      if (!['DEBIT_MEMO', 'LATE_FEE'].includes(type)) throw new ReceivablesError('documentType must be DEBIT_MEMO or LATE_FEE.', 400, 'INVALID_ADJUSTMENT_TYPE');
+      clauses.push('i.invoice_type = ?');
+      params.push(type);
+    }
+    if (status) {
+      clauses.push('i.status = ?');
+      params.push(String(status).trim().toUpperCase());
+    }
+    const pageSize = Math.min(250, Math.max(1, Number(limit || 100)));
+    return db.prepare(`
+      SELECT i.id, i.invoice_type AS documentType, i.invoice_number AS documentNumber,
+        i.related_invoice_id AS sourceInvoiceId, source.invoice_number AS sourceInvoiceNumber,
+        i.customer_id AS customerId, c.legal_name AS customerName,
+        i.issue_date AS issueDate, i.due_date AS dueDate,
+        i.subtotal_cents AS subtotalCents, i.tax_cents AS taxCents, i.total_cents AS totalCents,
+        i.balance_cents AS balanceCents, i.currency, i.status, i.posting_status AS postingStatus,
+        i.approval_status AS approvalStatus, i.journal_entry_id AS journalEntryId,
+        i.adjustment_policy_code AS policyCode, i.adjustment_policy_version AS policyVersion,
+        i.assessment_period AS assessmentPeriod, i.assessment_balance_cents AS assessmentBalanceCents,
+        i.assessment_overdue_days AS assessmentOverdueDays, i.description, i.created_at AS createdAt
+      FROM ar_invoices i
+      JOIN ar_invoices source ON source.id = i.related_invoice_id AND source.ledger_id = i.ledger_id
+        AND source.invoice_type = 'INVOICE'
+      JOIN ar_customers c ON c.id = i.customer_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY i.issue_date DESC, i.id DESC LIMIT ?
+    `).all(...params, pageSize);
+  }
+
+  function getAdjustment(ledgerId = 1, adjustmentId) {
+    const ledger = Number(ledgerId || 1);
+    const adjustment = db.prepare(`
+      SELECT i.id, i.invoice_type AS documentType, i.invoice_number AS documentNumber,
+        i.related_invoice_id AS sourceInvoiceId, source.invoice_number AS sourceInvoiceNumber,
+        source.balance_cents AS sourceInvoiceBalanceCents, source.status AS sourceInvoiceStatus,
+        source.due_date AS sourceInvoiceDueDate,
+        i.customer_id AS customerId, c.legal_name AS customerName,
+        i.issue_date AS issueDate, i.due_date AS dueDate,
+        i.subtotal_cents AS subtotalCents, i.tax_cents AS taxCents, i.total_cents AS totalCents,
+        i.balance_cents AS balanceCents, i.currency, i.status, i.posting_status AS postingStatus,
+        i.approval_status AS approvalStatus, i.prepared_by AS preparedBy,
+        i.approved_by AS approvedBy, i.rejected_by AS rejectedBy, i.rejection_reason AS rejectionReason,
+        i.journal_entry_id AS journalEntryId, i.adjustment_policy_code AS policyCode,
+        i.adjustment_policy_version AS policyVersion, i.assessment_period AS assessmentPeriod,
+        i.assessment_balance_cents AS assessmentBalanceCents,
+        i.assessment_overdue_days AS assessmentOverdueDays, i.description, i.created_at AS createdAt
+      FROM ar_invoices i
+      JOIN ar_invoices source ON source.id = i.related_invoice_id AND source.ledger_id = i.ledger_id
+        AND source.invoice_type = 'INVOICE'
+      JOIN ar_customers c ON c.id = i.customer_id
+      WHERE i.ledger_id = ? AND i.id = ? AND i.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+    `).get(ledger, Number(adjustmentId));
+    if (!adjustment) throw new ReceivablesError('Adjustment document not found.', 404, 'ADJUSTMENT_NOT_FOUND');
+    const lines = db.prepare(`
+      SELECT id, line_number AS lineNumber, description, line_total_cents AS amountCents,
+        tax_code AS taxCode, tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+        tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
+        tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory,
+        tax_amount_cents AS taxAmountCents
+      FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
+    `).all(Number(adjustment.id));
+    return { ...adjustment, lines };
+  }
+
+    function listLateFeePolicies(ledgerId = 1) {
     return db.prepare(`
       SELECT id, policy_code AS policyCode, version, recurrence, overdue_days AS overdueDays,
         calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
@@ -2274,6 +2347,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     createInvoice,
     createCreditMemo,
     createDebitMemo,
+    listAdjustments,
+    getAdjustment,
     createLateFee,
     listLateFeePolicies,
     createLateFeePolicy,
