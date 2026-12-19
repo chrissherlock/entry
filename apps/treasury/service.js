@@ -334,7 +334,7 @@ export function createTreasuryService(db) {
         let transactionId;
         if (existing.length === 1) {
           const tx = existing[0];
-          if (tx.txnType !== row.txnType || Number(tx.amountCents) !== amount || tx.postedDate !== row.postedDate || tx.valueDate !== row.valueDate || tx.clearingStatus === 'RETURNED') {
+          if (tx.txnType !== row.txnType || Number(tx.amountCents) !== amount || tx.postedDate !== row.postedDate || tx.valueDate !== row.valueDate || tx.clearingStatus === 'RETURNED' || tx.reconciliationStatus === 'REVERSED') {
             throw new TreasuryError('CSV row ' + row.lineNumber + ': bank statement line conflicts with Treasury transaction #' + tx.id + '.', 409, 'STATEMENT_TRANSACTION_CONFLICT', { rowNumber: row.lineNumber, transactionId: Number(tx.id) });
           }
           transactionId = Number(tx.id);
