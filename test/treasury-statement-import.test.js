@@ -158,3 +158,78 @@ test('Treasury statement import rejects invalid dates, currency and malformed CS
     db.close();
   }
 });
+
+
+test('Treasury AR settlement requires imported bank evidence and enqueues a provenance-linked event', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Mapped Operating Bank', currency: 'AUD', glAccountId: 1200 });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'treasury.operator',
+      csvText: csv([
+        'ar-deposit-001,2026-12-05,2026-12-05,7800,AUD,RECEIPT,"Customer","AR receipt"',
+      ]),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    const first = service.settleReceivablesReceipt({
+      statementLineId: line.statementLineId,
+      sourceArReceiptEventId: 45,
+      entityId: 'default',
+      ledgerId: 1,
+    });
+    assert.equal(first.idempotentReplay, false);
+    assert.ok(first.outboxEvent.outboxEventId > 0);
+    const event = db.prepare('SELECT event_type AS eventType, payload_json AS payloadJson FROM treasury_events_outbox WHERE id = ?').get(first.outboxEvent.outboxEventId);
+    assert.equal(event.eventType, 'TREASURY_AR_RECEIPT_SETTLED');
+    const payload = JSON.parse(event.payloadJson);
+    assert.equal(payload.sourceArReceiptEventId, 45);
+    assert.equal(payload.statementImportId, imported.importId);
+    assert.equal(payload.statementLineId, line.statementLineId);
+    assert.equal(payload.bankGlAccountId, 1200);
+    assert.equal(payload.amountCents, 7800);
+    assert.match(payload.statementFileSha256, /^[a-f0-9]{64}$/);
+    assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'SETTLEMENT_PENDING');
+
+    const replay = service.settleReceivablesReceipt({
+      statementLineId: line.statementLineId,
+      sourceArReceiptEventId: 45,
+      entityId: 'default',
+      ledgerId: 1,
+    });
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.outboxEvent.outboxEventId, first.outboxEvent.outboxEventId);
+  } finally {
+    db.close();
+  }
+});
+
+test('Treasury cannot emit an AR settlement without a mapped bank GL control account', () => {
+  const db = openTreasuryDatabase(':memory:');
+  const service = createTreasuryService(db);
+  try {
+    const account = service.createAccount({ name: 'Unmapped Bank', currency: 'AUD' });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'treasury.operator',
+      csvText: csv([
+        'ar-deposit-002,2026-12-06,2026-12-06,2200,AUD,RECEIPT,"Customer","AR receipt"',
+      ]),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    assert.throws(
+      () => service.settleReceivablesReceipt({
+        statementLineId: line.statementLineId,
+        sourceArReceiptEventId: 46,
+        entityId: 'default',
+        ledgerId: 1,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'TREASURY_BANK_GL_MAPPING_REQUIRED'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
+    assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'MATCHED');
+  } finally {
+    db.close();
+  }
+});
