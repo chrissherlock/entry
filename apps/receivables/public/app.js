@@ -223,7 +223,8 @@ function renderCreditMemoSource() {
       '<td>' + creditMemoMoney(line.creditedCents) + '</td><td>' + creditMemoMoney(line.remainingCents) + '</td>' +
       '<td><label class="credit-amount-label">Credit amount (cents)' +
       '<input data-credit-amount type="number" min="0" max="' + Number(line.remainingCents) + '" step="1" value="0" ' +
-      (source.eligible && line.remainingCents > 0 ? '' : 'disabled') + '></label></td></tr>';
+      (source.eligible && line.remainingCents > 0 && !line.pendingCredit ? '' : 'disabled') + '></label>' +
+      (line.pendingCredit ? '<small>Another credit for this line is awaiting Books posting.</small>' : '') + '</td></tr>';
   }).join('') : '<tr><td colspan="7" class="empty">No persisted invoice lines are available.</td></tr>';
   $('creditMemoForm').classList.toggle('hidden', !source.eligible);
   $('creditMemoReview').classList.add('hidden');
