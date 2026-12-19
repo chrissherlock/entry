@@ -1546,8 +1546,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const amount = nonNegativeCents(amountCents, 'amountCents');
     if (amount <= 0) throw new ReceivablesError('Dispute amount must be greater than zero.', 400, 'INVALID_DISPUTE_AMOUNT');
     if (invoiceId) {
-      const invoice = db.prepare('SELECT customer_id AS customerId, balance_cents AS balanceCents FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(invoiceId));
-      if (!invoice || Number(invoice.customerId) !== Number(customerId)) throw new ReceivablesError('Dispute invoice must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
+      const invoice = db.prepare("SELECT customer_id AS customerId, balance_cents AS balanceCents FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'").get(Number(ledgerId || 1), Number(invoiceId));
+      if (!invoice || Number(invoice.customerId) !== Number(customerId)) throw new ReceivablesError('Disputes must reference a source invoice belonging to the selected customer; adjustment documents are not independent receivables.', 400, 'CUSTOMER_MISMATCH');
       if (amount > Number(invoice.balanceCents)) throw new ReceivablesError('Dispute amount cannot exceed the linked invoice balance.', 400, 'DISPUTE_EXCEEDS_BALANCE');
     }
     if (receiptId) {
