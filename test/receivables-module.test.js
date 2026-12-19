@@ -1349,7 +1349,8 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.equal(policy.version, 1);
     const fee = service.createLateFee({
       invoiceId: sourceInvoiceId, policyCode: 'STANDARD-OVERDUE',
-      assessmentDate: '2026-12-15', actor: 'billing.preparer',
+      assessmentDate: '2026-12-15', documentNumber: 'LF-ADJ-ORIGINAL',
+      actor: 'billing.preparer',
     });
     assert.equal(fee.adjustment.invoiceType, 'LATE_FEE');
     assert.equal(fee.adjustment.relatedInvoiceId, sourceInvoiceId);
@@ -1357,9 +1358,13 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     assert.equal(fee.adjustment.totalCents, 500);
     const repeatedFee = service.createLateFee({
       invoiceId: sourceInvoiceId, policyCode: 'STANDARD-OVERDUE',
-      assessmentDate: '2026-12-20', actor: 'billing.preparer',
+      assessmentDate: '2026-12-20', documentNumber: 'LF-ADJ-DUPLICATE',
+      actor: 'billing.preparer',
     });
+    assert.equal(repeatedFee.outboxStatus, 'existing_assessment');
     assert.equal(repeatedFee.adjustment.id, fee.adjustment.id);
+    assert.equal(repeatedFee.adjustment.invoiceNumber, 'LF-ADJ-ORIGINAL');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_invoices WHERE related_invoice_id = ? AND invoice_type = 'LATE_FEE'").get(sourceInvoiceId).n, 1);
     const revisedPolicy = service.createLateFeePolicy(1, {
       policyCode: 'STANDARD-OVERDUE', recurrence: 'MONTHLY', overdueDays: 10,
       calculationType: 'FIXED', fixedFeeCents: 700, taxCode: 'GST_FREE',
