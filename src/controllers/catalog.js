@@ -45,7 +45,7 @@ export function createCatalogRouter(deps) {
       res.once('finish', () => {
         try {
           const routePath = String(req.route?.path || req.path || '').slice(0, 240);
-          const action = routePath.includes('database-inventory') ? 'catalog.inventory_read' :
+          const action = routePath.includes('database-inventory') ? 'catalog.inventory_request_completed' :
             routePath.includes('audit-events') ? 'catalog.audit_events_access' :
               routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
                 req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
