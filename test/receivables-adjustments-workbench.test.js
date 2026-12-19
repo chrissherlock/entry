@@ -25,7 +25,9 @@ test('adjustment workbench provides source-linked debit memo composition and pol
   assert.match(appSource, /workbenchCapabilities\.canManageLateFeePolicies/);
   assert.match(appSource, /workbenchCapabilities\.canAssessLateFees/);
   assert.match(appSource, /workbenchCapabilities\.canApproveAdjustments/);
-  assert.match(appSource, /amountCents: draft\.lines/ === false ? null : undefined);
+  const assessmentPayload = appSource.match(/const payload = \\{ policyCode:[\\s\\S]*?\\};/);
+  assert.ok(assessmentPayload, 'late-fee assessment payload should exist');
+  assert.doesNotMatch(assessmentPayload[0], /amountCents|feeAmount/, 'the browser must not submit an arbitrary fee amount');
   assert.match(appSource, /The browser never submits a fee amount|Server-calculated amount/);
 });
 
