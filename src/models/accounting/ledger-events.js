@@ -1208,8 +1208,22 @@ export function createLedgerEventsService(db, ledger) {
             const relatedInvoiceId = Number(payload.relatedInvoiceId || 0);
             if (!sourceGuid || (isCreditMemo && (!Number.isSafeInteger(originalInvoiceId) || originalInvoiceId <= 0)) ||
                 (!isCreditMemo && (!Number.isSafeInteger(sourceInvoiceId) || sourceInvoiceId <= 0)) ||
-                (isAdjustment && (!Number.isSafeInteger(relatedInvoiceId) || relatedInvoiceId <= 0))) {
-              throw new LedgerError('Receivables tax events must identify their document and every adjustment must identify its source invoice.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
+                (isAdjustment && (
+                  !Number.isSafeInteger(relatedInvoiceId) || relatedInvoiceId <= 0 ||
+                  relatedInvoiceId === sourceInvoiceId ||
+                  payload.invoiceType !== (cleanType === 'AR_DEBIT_MEMO_POSTED' ? 'DEBIT_MEMO' : 'LATE_FEE')
+                ))) {
+              throw new LedgerError('Receivables tax events must identify their document and every adjustment must identify a distinct source invoice with a matching document type.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
+            }
+            if (isAdjustment) {
+              const sourceAllocation = db.prepare(`
+                SELECT 1 AS found FROM ar_invoice_tax_allocations
+                WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ?
+                LIMIT 1
+              `).get(resolvedLedger.id, sourceGuid, relatedInvoiceId);
+              if (!sourceAllocation) {
+                throw new LedgerError('Debit memos and late fees can only adjust an invoice already posted in Books by this Receivables producer.', 409, 'AR_ADJUSTMENT_SOURCE_NOT_POSTED', { relatedInvoiceId, nonRetryable: true });
+              }
             }
             const taxCodeGroupsById = new Map();
             for (const [index, line] of payload.lines.entries()) {
