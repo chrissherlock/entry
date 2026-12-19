@@ -836,7 +836,314 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     }
   }
 
-  function listReceipts(ledgerId = 1, { status = null, limit = 100 } = {}) {
+  function listLateFeePolicies(ledgerId = 1) {
+    return db.prepare(`
+      SELECT id, policy_code AS policyCode, version, recurrence, overdue_days AS overdueDays,
+        calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
+        rate_bps AS rateBps, max_fee_cents AS maxFeeCents, tax_code AS taxCode,
+        is_active AS isActive
+      FROM ar_late_fee_policies WHERE ledger_id = ?
+      ORDER BY policy_code, version DESC
+    `).all(Number(ledgerId || 1)).map((row) => ({ ...row, isActive: Boolean(row.isActive) }));
+  }
+
+  function createLateFeePolicy(ledgerId, input = {}, actor = '') {
+    const ledger = Number(ledgerId || 1);
+    const code = String(input.policyCode || '').trim().toUpperCase().slice(0, 40);
+    const recurrence = String(input.recurrence || 'ONCE').toUpperCase();
+    const calculationType = String(input.calculationType || '').toUpperCase();
+    const overdueDays = positiveInteger(input.overdueDays, 'overdueDays', { min: 0, max: 3650 });
+    const fixedFeeCents = nonNegativeCents(input.fixedFeeCents ?? 0, 'fixedFeeCents');
+    const rateBps = positiveInteger(input.rateBps ?? 0, 'rateBps', { min: 0, max: 10000 });
+    const maxFeeCents = input.maxFeeCents === null || input.maxFeeCents === undefined || input.maxFeeCents === ''
+      ? null : positiveInteger(input.maxFeeCents, 'maxFeeCents', { min: 1, max: Number.MAX_SAFE_INTEGER });
+    const taxCode = String(input.taxCode || '').trim().slice(0, 40);
+    if (!code || !taxCode || !['ONCE', 'MONTHLY'].includes(recurrence) ||
+        !['FIXED', 'RATE'].includes(calculationType) ||
+        (calculationType === 'FIXED' && fixedFeeCents <= 0) ||
+        (calculationType === 'RATE' && rateBps <= 0)) {
+      throw new ReceivablesError('A policy code, tax code, valid recurrence and positive fixed-fee or rate configuration are required.', 400, 'INVALID_LATE_FEE_POLICY');
+    }
+    return withTransaction(db, () => {
+      const version = Number(db.prepare(
+        'SELECT COALESCE(MAX(version), 0) + 1 AS version FROM ar_late_fee_policies WHERE ledger_id = ? AND policy_code = ?'
+      ).get(ledger, code).version);
+      db.prepare('UPDATE ar_late_fee_policies SET is_active = 0 WHERE ledger_id = ? AND policy_code = ? AND is_active = 1')
+        .run(ledger, code);
+      const info = db.prepare(`
+        INSERT INTO ar_late_fee_policies (
+          ledger_id, policy_code, version, recurrence, overdue_days, calculation_type,
+          fixed_fee_cents, rate_bps, max_fee_cents, tax_code, is_active, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+      `).run(ledger, code, version, recurrence, overdueDays, calculationType,
+        fixedFeeCents, rateBps, maxFeeCents, taxCode, String(actor || '').slice(0, 120));
+      return db.prepare(`
+        SELECT id, policy_code AS policyCode, version, recurrence, overdue_days AS overdueDays,
+          calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
+          rate_bps AS rateBps, max_fee_cents AS maxFeeCents, tax_code AS taxCode,
+          is_active AS isActive
+        FROM ar_late_fee_policies WHERE id = ?
+      `).get(Number(info.lastInsertRowid));
+    });
+  }
+
+  function createAdjustmentDocument({
+    ledgerId = 1, invoiceId, documentType, documentNumber, issueDate = null,
+    reason = '', lines = [], taxCents = 0, entityId = 'default', requestId = '',
+    actor = '', policy = null, assessment = null,
+  } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const type = String(documentType || '').toUpperCase();
+    if (!['DEBIT_MEMO', 'LATE_FEE'].includes(type)) {
+      throw new ReceivablesError('Adjustment document type is invalid.', 400, 'INVALID_ADJUSTMENT_TYPE');
+    }
+    const number = String(documentNumber || '').trim().toUpperCase().slice(0, 60);
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    const date = issueDate ? dateOnly(issueDate, 'issueDate') : utcNowIso().slice(0, 10);
+    const preparer = normalizeAuditActor(actor).id;
+    if (!number || !cleanReason) throw new ReceivablesError('Document number and reason are required.', 400, 'ADJUSTMENT_REQUIRED_FIELDS');
+    if (!Array.isArray(lines) || lines.length === 0 || lines.length > 100) {
+      throw new ReceivablesError('An adjustment must contain between 1 and 100 lines.', 400, 'ADJUSTMENT_LINES_REQUIRED');
+    }
+    const cleanLines = lines.map((line, index) => {
+      const description = String(line?.description || '').trim().slice(0, 500);
+      const amountCents = nonNegativeCents(line?.amountCents, `lines[${index}].amountCents`);
+      const taxCode = String(line?.taxCode || '').trim().slice(0, 40);
+      if (!description || amountCents <= 0 || !taxCode) {
+        throw new ReceivablesError(`Adjustment line ${index + 1} requires a description, positive amount and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
+      }
+      let snapshot;
+      try { snapshot = getTaxCodeVersion?.(ledger, taxCode, date); }
+      catch { throw new ReceivablesError('Books tax configuration could not be resolved for the adjustment date.', 503, 'TAX_CONFIGURATION_UNAVAILABLE'); }
+      if (!snapshot || !snapshot.isActive || !['both', 'sales'].includes(String(snapshot.appliesTo || '').toLowerCase()) ||
+          !Number.isSafeInteger(Number(snapshot.taxCodeId)) || !Number.isSafeInteger(Number(snapshot.versionId))) {
+        throw new ReceivablesError(`Tax code "${taxCode}" has no valid effective version for the adjustment date.`, 409, 'TAX_CODE_NOT_VALID_ON_DATE');
+      }
+      return {
+        lineNumber: index + 1, description, amountCents, taxCode,
+        taxCodeId: Number(snapshot.taxCodeId), taxCodeVersionId: Number(snapshot.versionId),
+        taxRateBps: Number(snapshot.rateBps), taxAppliesTo: snapshot.appliesTo,
+        taxIsRecoverable: Boolean(snapshot.isRecoverable),
+        taxReportCategory: String(snapshot.reportCategory || 'standard'),
+      };
+    });
+    const subtotal = cleanLines.reduce((sum, line) => sum + line.amountCents, 0);
+    if (!Number.isSafeInteger(subtotal) || subtotal <= 0) throw new ReceivablesError('Adjustment subtotal must be positive and within the supported range.', 400, 'INVALID_ADJUSTMENT_SUBTOTAL');
+    const tax = nonNegativeCents(taxCents, 'taxCents');
+    const total = subtotal + tax;
+    if (!Number.isSafeInteger(total) || total <= 0) throw new ReceivablesError('Adjustment total is invalid.', 400, 'INVALID_ADJUSTMENT_TOTAL');
+
+    return withTransaction(db, () => {
+      const source = db.prepare(`
+        SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
+          issue_date AS issueDate, due_date AS dueDate, currency,
+          balance_cents AS balanceCents, status, posting_status AS postingStatus
+        FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+      `).get(ledger, Number(invoiceId));
+      if (!source) throw new ReceivablesError('Source invoice not found in this ledger.', 404, 'SOURCE_INVOICE_NOT_FOUND');
+      if (source.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(source.status) || Number(source.balanceCents) <= 0) {
+        throw new ReceivablesError('Adjustments require a posted source invoice with an outstanding balance.', 409, 'SOURCE_INVOICE_NOT_ADJUSTABLE');
+      }
+      if (date < source.issueDate) throw new ReceivablesError('Adjustment date cannot precede the source invoice date.', 400, 'INVALID_ADJUSTMENT_DATE');
+      const info = db.prepare(`
+        INSERT INTO ar_invoices (
+          ledger_id, customer_id, related_invoice_id, invoice_number, invoice_type,
+          issue_date, due_date, subtotal_cents, tax_cents, total_cents, balance_cents,
+          currency, status, posting_status, description, created_by,
+          approval_status, prepared_by, approval_entity_id, approval_request_id,
+          adjustment_policy_id, adjustment_policy_version, assessment_period,
+          assessment_balance_cents, assessment_overdue_days
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'PENDING_POSTING', 'PENDING',
+          ?, ?, 'PENDING_APPROVAL', ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        ledger, Number(source.customerId), Number(source.id), number, type,
+        date, source.dueDate, subtotal, tax, total, source.currency,
+        `${type === 'LATE_FEE' ? 'Late fee' : 'Debit memo'}: ${cleanReason}`,
+        preparer, String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120),
+        policy?.id ?? null, policy?.version ?? null, assessment?.period ?? null,
+        assessment?.balanceCents ?? null, assessment?.overdueDays ?? null
+      );
+      const adjustmentId = Number(info.lastInsertRowid);
+      const insertLine = db.prepare(`
+        INSERT INTO ar_invoice_lines (
+          invoice_id, line_number, description, quantity_milli, unit_price_cents,
+          line_total_cents, tax_code, tax_code_id, tax_code_version_id, tax_rate_bps,
+          tax_applies_to, tax_is_recoverable, tax_report_category
+        ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const line of cleanLines) {
+        insertLine.run(adjustmentId, line.lineNumber, line.description, line.amountCents,
+          line.amountCents, line.taxCode, line.taxCodeId, line.taxCodeVersionId,
+          line.taxRateBps, line.taxAppliesTo, line.taxIsRecoverable ? 1 : 0,
+          line.taxReportCategory);
+      }
+      appendOperationalAudit({
+        ledgerId, entityId, actor, action: type === 'LATE_FEE' ? 'invoice.late_fee.assessed' : 'invoice.debit_memo.created',
+        subjectType: type.toLowerCase(), subjectId: adjustmentId, customerId: source.customerId,
+        requestId, reason: cleanReason, after: {
+          adjustmentId, documentType: type, sourceInvoiceId: Number(source.id),
+          totalCents: total, postingStatus: 'PENDING', approvalStatus: 'PENDING_APPROVAL',
+          policyId: policy?.id ?? null, policyVersion: policy?.version ?? null,
+          assessmentPeriod: assessment?.period ?? null,
+        },
+      });
+      return {
+        adjustment: listInvoices(ledger, { customerId: source.customerId }).find((row) => row.id === adjustmentId),
+        approvalStatus: 'PENDING_APPROVAL', outboxStatus: 'awaiting_approval',
+      };
+    });
+  }
+
+  function createDebitMemo({ ledgerId = 1, invoiceId, debitMemoNumber, memoDate, reason, lines = [], taxCents = 0, entityId = 'default', requestId = '', actor = '' } = {}) {
+    return createAdjustmentDocument({
+      ledgerId, invoiceId, documentType: 'DEBIT_MEMO', documentNumber: debitMemoNumber,
+      issueDate: memoDate, reason, lines, taxCents, entityId, requestId, actor,
+    });
+  }
+
+  function createLateFee({ ledgerId = 1, invoiceId, policyCode, assessmentDate = null, documentNumber, entityId = 'default', requestId = '', actor = '' } = {}) {
+    const ledger = Number(ledgerId || 1);
+    const date = assessmentDate ? dateOnly(assessmentDate, 'assessmentDate') : utcNowIso().slice(0, 10);
+    const source = db.prepare(`
+      SELECT id, due_date AS dueDate, balance_cents AS balanceCents, status,
+        posting_status AS postingStatus
+      FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+    `).get(ledger, Number(invoiceId));
+    if (!source) throw new ReceivablesError('Source invoice not found in this ledger.', 404, 'SOURCE_INVOICE_NOT_FOUND');
+    if (source.postingStatus !== 'POSTED' || !['OPEN', 'PARTIAL'].includes(source.status) || Number(source.balanceCents) <= 0) {
+      throw new ReceivablesError('Late fees require a posted source invoice with an outstanding balance.', 409, 'SOURCE_INVOICE_NOT_ADJUSTABLE');
+    }
+    const policy = db.prepare(`
+      SELECT id, policy_code AS policyCode, version, recurrence, overdue_days AS overdueDays,
+        calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
+        rate_bps AS rateBps, max_fee_cents AS maxFeeCents, tax_code AS taxCode
+      FROM ar_late_fee_policies
+      WHERE ledger_id = ? AND policy_code = ? AND is_active = 1
+    `).get(ledger, String(policyCode || '').trim().toUpperCase());
+    if (!policy) throw new ReceivablesError('No active late-fee policy is configured for this ledger.', 404, 'LATE_FEE_POLICY_NOT_FOUND');
+    const overdueDays = Math.max(0, daysBetween(date, source.dueDate));
+    if (overdueDays < Number(policy.overdueDays)) {
+      throw new ReceivablesError('The source invoice has not reached the policy overdue threshold.', 409, 'LATE_FEE_NOT_ELIGIBLE', { overdueDays, requiredOverdueDays: Number(policy.overdueDays) });
+    }
+    const period = policy.recurrence === 'ONCE' ? 'ONCE' : date.slice(0, 7);
+    const alreadyAssessed = db.prepare(`
+      SELECT id, invoice_number AS invoiceNumber FROM ar_invoices
+      WHERE ledger_id = ? AND related_invoice_id = ? AND invoice_type = 'LATE_FEE'
+        AND adjustment_policy_id = ? AND assessment_period = ?
+    `).get(ledger, Number(invoiceId), Number(policy.id), period);
+    if (alreadyAssessed) return { adjustment: listInvoices(ledger, { invoiceNumber: alreadyAssessed.invoiceNumber })[0], approvalStatus: 'PENDING_OR_COMPLETE', outboxStatus: 'existing_assessment' };
+    const basis = Number(source.balanceCents);
+    let fee = policy.calculationType === 'FIXED'
+      ? Number(policy.fixedFeeCents)
+      : Number((BigInt(basis) * BigInt(policy.rateBps) + 5000n) / 10000n);
+    if (policy.maxFeeCents !== null) fee = Math.min(fee, Number(policy.maxFeeCents));
+    if (!Number.isSafeInteger(fee) || fee <= 0) throw new ReceivablesError('Late-fee policy calculated a zero or invalid amount.', 409, 'LATE_FEE_AMOUNT_INVALID');
+    let taxSnapshot;
+    try { taxSnapshot = getTaxCodeVersion?.(ledger, policy.taxCode, date); }
+    catch { throw new ReceivablesError('Books tax configuration could not be resolved for the late-fee date.', 503, 'TAX_CONFIGURATION_UNAVAILABLE'); }
+    if (!taxSnapshot || !taxSnapshot.isActive || !['both', 'sales'].includes(String(taxSnapshot.appliesTo || '').toLowerCase())) {
+      throw new ReceivablesError('The late-fee policy tax code is not valid on the assessment date.', 409, 'LATE_FEE_TAX_CODE_INVALID');
+    }
+    const tax = Number((BigInt(fee) * BigInt(Number(taxSnapshot.rateBps)) + 5000n) / 10000n);
+    const number = documentNumber || `LF-${String(invoiceId).padStart(8, '0')}-${period.replace('-', '')}-P${policy.id}`;
+    return createAdjustmentDocument({
+      ledgerId, invoiceId, documentType: 'LATE_FEE', documentNumber: number,
+      issueDate: date, reason: `Policy ${policy.policyCode} v${policy.version} late fee assessment`,
+      lines: [{ description: `Late fee under policy ${policy.policyCode} v${policy.version}`, amountCents: fee, taxCode: policy.taxCode }],
+      taxCents: tax, entityId, requestId, actor, policy,
+      assessment: { period, balanceCents: basis, overdueDays },
+    });
+  }
+
+  function approveAdjustment(ledgerId, adjustmentId, approverId) {
+    const ledger = Number(ledgerId || 1);
+    const approver = String(approverId || '').trim();
+    if (!approver) throw new ReceivablesError('An authenticated approver identity is required.', 400, 'APPROVER_REQUIRED');
+    return withTransaction(db, () => {
+      const adjustment = db.prepare(`
+        SELECT id, customer_id AS customerId, related_invoice_id AS sourceInvoiceId,
+          invoice_number AS invoiceNumber, invoice_type AS invoiceType,
+          issue_date AS issueDate, total_cents AS totalCents, subtotal_cents AS subtotalCents,
+          tax_cents AS taxCents, approval_status AS approvalStatus,
+          prepared_by AS preparedBy, approval_entity_id AS entityId, approval_request_id AS requestId
+        FROM ar_invoices WHERE ledger_id = ? AND id = ?
+          AND invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+      `).get(ledger, Number(adjustmentId));
+      if (!adjustment) throw new ReceivablesError('Adjustment document not found.', 404, 'ADJUSTMENT_NOT_FOUND');
+      if (adjustment.approvalStatus !== 'PENDING_APPROVAL') throw new ReceivablesError('Adjustment is not awaiting approval.', 409, 'ADJUSTMENT_NOT_PENDING');
+      if (String(adjustment.preparedBy).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Adjustment preparer cannot approve their own adjustment.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      const source = db.prepare(`
+        SELECT id FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
+          AND posting_status = 'POSTED' AND status IN ('OPEN', 'PARTIAL')
+      `).get(ledger, Number(adjustment.sourceInvoiceId));
+      if (!source) throw new ReceivablesError('The source invoice is no longer eligible for this adjustment.', 409, 'SOURCE_INVOICE_NOT_ADJUSTABLE');
+      const changed = db.prepare(`
+        UPDATE ar_invoices SET approval_status = 'APPROVED', approved_by = ?, approved_at = ?
+        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'
+      `).run(approver.slice(0, 120), utcNowIso(), ledger, Number(adjustmentId));
+      if (Number(changed.changes) !== 1) throw new ReceivablesError('Adjustment is no longer awaiting approval.', 409, 'ADJUSTMENT_NOT_PENDING');
+      const lines = db.prepare(`
+        SELECT id, line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode,
+          tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+          tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
+          tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory
+        FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
+      `).all(Number(adjustment.id));
+      const payload = {
+        amountCents: Number(adjustment.totalCents),
+        subtotalCents: Number(adjustment.subtotalCents),
+        taxCents: Number(adjustment.taxCents),
+        taxTreatment: 'TAX_EXCLUSIVE',
+        lines: lines.map((line) => ({
+          sourceLineId: Number(line.id), lineNumber: Number(line.lineNumber),
+          amountCents: Number(line.amountCents), taxCode: String(line.taxCode),
+          taxCodeId: Number(line.taxCodeId), taxCodeVersionId: Number(line.taxCodeVersionId),
+          taxRateBps: Number(line.taxRateBps), taxAppliesTo: line.taxAppliesTo || 'sales',
+          taxIsRecoverable: Boolean(line.taxIsRecoverable), taxReportCategory: line.taxReportCategory || 'standard',
+        })),
+        invoiceId: Number(adjustment.id), relatedInvoiceId: Number(adjustment.sourceInvoiceId),
+        invoiceType: adjustment.invoiceType, invoiceNumber: adjustment.invoiceNumber,
+        customerId: Number(adjustment.customerId),
+      };
+      const eventType = adjustment.invoiceType === 'DEBIT_MEMO' ? 'AR_DEBIT_MEMO_POSTED' : 'AR_LATE_FEE_POSTED';
+      db.prepare(`
+        INSERT INTO ar_events_outbox (
+          idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(`ar-${adjustment.invoiceType.toLowerCase()}:${ledger}:${adjustment.invoiceNumber}:posted:v1`,
+        String(adjustment.requestId || '').slice(0, 120), eventType, Number(adjustment.id),
+        String(adjustment.entityId || 'default').slice(0, 80), ledger, adjustment.issueDate,
+        adjustment.invoiceNumber, `AR ${adjustment.invoiceType.toLowerCase()} ${adjustment.invoiceNumber} against invoice ${adjustment.sourceInvoiceId}`,
+        JSON.stringify(payload));
+      return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(adjustmentId));
+    });
+  }
+
+  function rejectAdjustment(ledgerId, adjustmentId, approverId, reason = '') {
+    const ledger = Number(ledgerId || 1);
+    const approver = String(approverId || '').trim();
+    const cleanReason = String(reason || '').trim().slice(0, 500);
+    if (!approver || !cleanReason) throw new ReceivablesError('An authenticated approver and rejection reason are required.', 400, 'REJECTION_REQUIRED');
+    return withTransaction(db, () => {
+      const adjustment = db.prepare(`
+        SELECT id, approval_status AS approvalStatus, prepared_by AS preparedBy
+        FROM ar_invoices WHERE ledger_id = ? AND id = ?
+          AND invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+      `).get(ledger, Number(adjustmentId));
+      if (!adjustment) throw new ReceivablesError('Adjustment document not found.', 404, 'ADJUSTMENT_NOT_FOUND');
+      if (adjustment.approvalStatus !== 'PENDING_APPROVAL') throw new ReceivablesError('Adjustment is not awaiting approval.', 409, 'ADJUSTMENT_NOT_PENDING');
+      if (String(adjustment.preparedBy).trim().toLowerCase() === approver.toLowerCase()) throw new ReceivablesError('Adjustment preparer cannot reject their own adjustment.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+      db.prepare(`
+        UPDATE ar_invoices SET approval_status = 'REJECTED', rejected_by = ?, rejected_at = ?,
+          rejection_reason = ?, status = 'REJECTED', posting_status = 'FAILED', balance_cents = 0
+        WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'
+      `).run(approver.slice(0, 120), utcNowIso(), cleanReason, ledger, Number(adjustmentId));
+      return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(adjustmentId));
+    });
+  }
+
+    function listReceipts(ledgerId = 1, { status = null, limit = 100 } = {}) {
     const clauses = ['r.ledger_id = ?'];
     const params = [Number(ledgerId || 1)];
     if (status) { clauses.push('r.status = ?'); params.push(String(status).toUpperCase()); }
@@ -1871,6 +2178,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     setCreditHold,
     createInvoice,
     createCreditMemo,
+    createDebitMemo,
+    createLateFee,
+    listLateFeePolicies,
+    createLateFeePolicy,
+    approveAdjustment,
+    rejectAdjustment,
     getCreditMemoSource,
     listPendingApprovals,
     approveCreditMemo,
