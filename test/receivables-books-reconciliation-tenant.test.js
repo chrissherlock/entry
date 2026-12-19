@@ -763,15 +763,15 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         );
         assert.equal(gstFreeBucket.taxCollectedCents, 0);
 
-        // Both approved credit memos have now reversed the original invoice
-        // in full. The only remaining AR is the four posted source-linked
-        // debit-memo and late-fee adjustments.
+        // Both approved credit memos reversed the original invoice in full.
+        // The later cash applications and write-offs have also settled the
+        // remaining source-linked debit-memo and late-fee balance.
         assert.equal(creditGrossCents + Number(secondMemo.creditMemo.totalCents), tenant.amountCents);
         tenant.expectedNetBalanceCents = 0;
         assert.equal(
           receivables.listInvoices(1, { invoiceNumber })[0].balanceCents,
-          adjustmentTotalCents,
-          'Full credits of the original invoice must leave only posted debit memos and late fees outstanding'
+          0,
+          'Posted cash applications and write-offs must settle the source invoice after its full credits'
         );
         assert.equal(
           journals.journalEntries.filter((entry) => entry.id === acceptedJournalEntryId).length,
