@@ -282,7 +282,7 @@ export function createTreasuryService(db) {
   function importStatementCsv({ accountId, fileName = 'statement.csv', csvText, importedBy = 'system' } = {}) {
     const acct = getAccount(accountId);
     if (!acct) throw new TreasuryError('Treasury account #' + accountId + ' not found.', 404, 'ACCOUNT_NOT_FOUND');
-    if (!acct.isActive) throw new TreasuryError('Inactive Treasury accounts cannot import bank statements.', 409, 'TREASURY_ACCOUNT_INACTIVE');
+    if (String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') throw new TreasuryError('Inactive Treasury accounts cannot import bank statements.', 409, 'TREASURY_ACCOUNT_INACTIVE');
     let rows;
     try {
       rows = parseTreasuryStatementCsv(csvText);
@@ -399,7 +399,7 @@ export function createTreasuryService(db) {
       if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
       const acct = getAccount(line.accountId);
       if (!acct) throw new TreasuryError('Treasury account for statement line no longer exists.', 409, 'ACCOUNT_NOT_FOUND');
-      if (!acct.isActive) throw new TreasuryError('Inactive Treasury accounts cannot settle AR receipts.', 409, 'TREASURY_ACCOUNT_INACTIVE');
+      if (String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') throw new TreasuryError('Inactive Treasury accounts cannot settle AR receipts.', 409, 'TREASURY_ACCOUNT_INACTIVE');
       if (!acct.glAccountId) throw new TreasuryError('Map this Treasury bank account to its Books GL control account before settling AR receipts.', 422, 'TREASURY_BANK_GL_MAPPING_REQUIRED');
       if (line.sourceArReceiptEventId) {
         if (Number(line.sourceArReceiptEventId) === sourceEventId) {
