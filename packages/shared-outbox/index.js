@@ -147,18 +147,18 @@ async function dispatchSharedOutboxInContext(
 
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
     const entityId = hasEntityId ? String(evt.entity_id || 'default') : 'default';
-    const ledgerId = hasLedgerId ? Number(evt.ledger_id) : requestedLedgerId;
-    if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
-      contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
-      contextError.nonRetryable = true;
-      throw contextError;
-    }
+    const ledgerId = hasLedgerId ? Number(evt.ledger_id) : (requestedLedgerId || Number(traceContext?.context?.ledgerId));
     const externalRef = hasExternalRef ? String(evt.external_ref || '') : String(evt.aggregate_id || '');
     const description = hasDescription ? String(evt.description || '') : `[${sourceSystem}] ${evt.event_type}`;
 
     let payload;
     try {
+      if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        const contextError = new Error('Outbox event is missing an explicit entity or positive ledger context.');
+        contextError.code = 'OUTBOX_ACCOUNTING_CONTEXT_REQUIRED';
+        contextError.nonRetryable = true;
+        throw contextError;
+      }
       payload = JSON.parse(evt.payload_json || '{}');
     } catch (parseErr) {
       setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
@@ -235,7 +235,6 @@ async function dispatchSharedOutboxInContext(
       const acknowledged = withTransaction(db, () => {
         const setParts = ["status = 'posted'"];
         const params = [];
-        if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
         if (hasJournalEntryId) { setParts.push('journal_entry_id = ?'); params.push(Number(body.journalEntryId)); }
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
