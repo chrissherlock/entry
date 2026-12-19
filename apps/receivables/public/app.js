@@ -496,6 +496,7 @@ async function openAdjustmentComposer(invoiceId = '') {
       (adjustmentSource.eligible ? '<p class="hint">Source is posted and eligible. New adjustment lines will be tax-classified independently.</p>' :
       '<p class="credit-unavailable">' + escapeHtml(adjustmentSource.unavailableReason) + '</p>');
     $('debitMemoForm').classList.toggle('hidden', !adjustmentSource.eligible);
+    $('debitMemoReview').classList.add('hidden');
     if (adjustmentSource.eligible) {
       $('debitMemoForm').reset();
       $('debitMemoForm').elements.memoDate.value = new Date().toISOString().slice(0, 10);
@@ -529,7 +530,7 @@ async function loadAdjustmentTaxCodes(date) {
   } catch (error) {
     workbenchTaxCodes = [];
     $('adjustmentTaxWarning').textContent = 'Books tax configuration unavailable: ' + error.message;
-    $('submitDebitMemoButton').disabled = true;
+    $('reviewDebitMemoButton').disabled = true;
     workbenchMessage(error.message, true);
   }
 }
@@ -598,9 +599,32 @@ function updateAdjustmentTotals() {
   $('adjustmentTax').textContent = draft.error ? '—' : cents(draft.taxCents);
   $('adjustmentTotal').textContent = draft.error ? '—' : cents(draft.totalCents);
   $('adjustmentTaxWarning').textContent = draft.error || 'Amounts are integer cents. Tax is calculated per line from the selected effective Books tax code.';
-  $('submitDebitMemoButton').disabled = Boolean(draft.error) || adjustmentSubmitting || !workbenchTaxCodes.length;
+  $('reviewDebitMemoButton').disabled = Boolean(draft.error) || adjustmentSubmitting || !workbenchTaxCodes.length;
   const rows = $('adjustmentLines').querySelectorAll('[data-adjustment-line]');
   rows.forEach((row) => { row.querySelector('[data-remove-adjustment-line]').disabled = rows.length <= 1; });
+}
+
+function reviewDebitMemo() {
+  const draft = readAdjustmentDraft();
+  if (draft.error) { workbenchMessage(draft.error, true); return; }
+  const rows = draft.lines.map((line, index) =>
+    '<tr><td>' + (index + 1) + '</td><td>' + escapeHtml(line.description) + '</td><td>' +
+    (Number(line.quantityMilli) / 1000).toFixed(3) + '</td><td>' + cents(line.unitPriceCents) +
+    '</td><td>' + cents(line.amountCents) + '</td><td>' + escapeHtml(line.taxCode) + '</td></tr>'
+  ).join('');
+  $('debitMemoReviewBody').innerHTML =
+    '<div class="credit-source-grid"><div><span>Source invoice</span><strong>' +
+    escapeHtml(adjustmentSource.invoice.invoiceNumber) + '</strong></div><div><span>Customer</span><strong>' +
+    escapeHtml(adjustmentSource.invoice.customerName) + '</strong></div><div><span>Debit memo</span><strong>' +
+    escapeHtml(draft.debitMemoNumber) + '</strong></div><div><span>Memo date</span><strong>' +
+    escapeHtml(draft.memoDate) + '</strong></div></div><p><strong>Reason:</strong> ' + escapeHtml(draft.reason) +
+    '</p><div class="table-wrap"><table><thead><tr><th>Line</th><th>Description</th><th>Quantity</th><th>Unit price</th><th>Net</th><th>Tax code</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div><div class="invoice-totals"><span>Subtotal <strong>' + cents(draft.subtotalCents) +
+    '</strong></span><span>Tax <strong>' + cents(draft.taxCents) + '</strong></span><span>Total <strong>' +
+    cents(draft.totalCents) + '</strong></span></div><p class="hint">The adjustment document will have a zero collectible balance. Its source invoice balance will increase only after approval and Books acknowledgement.</p>';
+  $('debitMemoForm').classList.add('hidden');
+  $('debitMemoReview').classList.remove('hidden');
+  $('debitMemoReview').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function submitDebitMemo(event) {
@@ -609,7 +633,7 @@ async function submitDebitMemo(event) {
   const draft = readAdjustmentDraft();
   if (draft.error) { workbenchMessage(draft.error, true); return; }
   adjustmentSubmitting = true;
-  $('submitDebitMemoButton').disabled = true;
+  $('reviewDebitMemoButton').disabled = true;
   try {
     const result = await request('/invoices/' + encodeURIComponent(adjustmentSource.invoice.id) + '/debit-memos', {
       method: 'POST',
@@ -621,6 +645,7 @@ async function submitDebitMemo(event) {
     $('debitMemoForm').reset();
     $('debitMemoForm').classList.add('hidden');
     $('adjustmentComposer').classList.add('hidden');
+    $('debitMemoReview').classList.add('hidden');
     workbenchMessage('Debit memo ' + (result.adjustment?.invoiceNumber || draft.debitMemoNumber) +
       ' submitted for approval. The source invoice balance is unchanged until Books acknowledges posting.');
     await refreshWorkbench();
@@ -845,7 +870,13 @@ $('debitMemoForm').addEventListener('input', updateAdjustmentTotals);
 $('debitMemoForm').addEventListener('change', (event) => {
   if (event.target.name === 'memoDate') void loadAdjustmentTaxCodes(event.target.value);
 });
-$('debitMemoForm').addEventListener('submit', submitDebitMemo);
+$('debitMemoForm').addEventListener('submit', (event) => { event.preventDefault(); reviewDebitMemo(); });
+$('reviewDebitMemoButton').addEventListener('click', reviewDebitMemo);
+$('editDebitMemoButton').addEventListener('click', () => {
+  $('debitMemoReview').classList.add('hidden');
+  $('debitMemoForm').classList.remove('hidden');
+});
+$('confirmDebitMemoButton').addEventListener('click', () => submitDebitMemo({ preventDefault() {} }));
 $('lateFeePolicyForm').elements.calculationType.addEventListener('change', (event) => {
   $('policyFixedField').classList.toggle('hidden', event.target.value !== 'FIXED');
   $('policyRateField').classList.toggle('hidden', event.target.value !== 'RATE');
