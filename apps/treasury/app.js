@@ -125,7 +125,7 @@ export function createTreasuryApp({
         accountId: req.body?.accountId,
         fileName: req.body?.fileName,
         csvText: req.body?.csvText,
-        importedBy: req.user?.username || 'system',
+        importedBy: req.user?.id ? 'user:' + req.user.id : '',
       });
       res.status(201).json({ import: result });
     } catch (err) {
@@ -165,7 +165,7 @@ export function createTreasuryApp({
         sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
         entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
         ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
-        settlementRequestedBy: req.user?.username || '',
+        settlementRequestedBy: req.user?.id ? 'user:' + req.user.id : '',
       });
       res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
     } catch (err) {
