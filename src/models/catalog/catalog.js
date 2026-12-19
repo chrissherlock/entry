@@ -948,15 +948,23 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const secret = crypto.randomBytes(32).toString('base64url');
     const now = utcNowIso();
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-    const info = catalogDb.prepare(
-      `INSERT INTO catalog_read_tokens
-        (name, token_hash, scope, expires_at, created_by_user_id, created_by_username, created_at)
-       VALUES (?, ?, 'catalog.systems.read', ?, ?, ?, ?)`
-    ).run(cleanName, hashToken(secret), expiresAt, Number(actor.id), String(actor.username), now);
-    const id = Number(info.lastInsertRowid);
-    recordCatalogAudit(actor.username, 'catalog.read_token_create', String(id), cleanName, {
-      scope: 'catalog.systems.read', expiresAt,
-    });
+    catalogDb.exec('BEGIN IMMEDIATE');
+    let id;
+    try {
+      const info = catalogDb.prepare(
+        `INSERT INTO catalog_read_tokens
+          (name, token_hash, scope, expires_at, created_by_user_id, created_by_username, created_at)
+         VALUES (?, ?, 'catalog.systems.read', ?, ?, ?, ?)`
+      ).run(cleanName, hashToken(secret), expiresAt, Number(actor.id), String(actor.username), now);
+      id = Number(info.lastInsertRowid);
+      recordCatalogAudit(actor.username, 'catalog.read_token_create', String(id), cleanName, {
+        scope: 'catalog.systems.read', expiresAt,
+      });
+      catalogDb.exec('COMMIT');
+    } catch (error) {
+      catalogDb.exec('ROLLBACK');
+      throw error;
+    }
     return {
       token: `catinv_${id}_${secret}`,
       credential: {
@@ -983,17 +991,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       'SELECT id, name, revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
     ).get(tokenId);
     if (!row) throw new LedgerError('Catalog read token not found.', 404);
-    if (!row.revokedAt) {
-      const now = utcNowIso();
-      catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
-        .run(now, tokenId);
-      recordCatalogAudit(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
-        scope: 'catalog.systems.read',
-      });
+    catalogDb.exec('BEGIN IMMEDIATE');
+    let revokedAt = row.revokedAt;
+    try {
+      if (!revokedAt) {
+        const now = utcNowIso();
+        catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+          .run(now, tokenId);
+        recordCatalogAudit(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
+          scope: 'catalog.systems.read',
+        });
+      }
+      revokedAt = catalogDb.prepare(
+        'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
+      ).get(tokenId).revokedAt;
+      catalogDb.exec('COMMIT');
+    } catch (error) {
+      catalogDb.exec('ROLLBACK');
+      throw error;
     }
-    return { id: Number(row.id), name: row.name, revokedAt: catalogDb.prepare(
-      'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
-    ).get(tokenId).revokedAt };
+    return { id: Number(row.id), name: row.name, revokedAt };
   }
 
   function authenticateCatalogReadToken(rawToken) {
