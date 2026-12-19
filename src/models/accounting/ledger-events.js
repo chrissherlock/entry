@@ -1067,24 +1067,26 @@ export function createLedgerEventsService(db, ledger) {
             }
 
             const taxCodeGroups = [...taxCodeGroupsById.values()].sort((left, right) => left.taxCodeId - right.taxCodeId);
-            const positiveRateGroups = taxCodeGroups.filter((group) => group.rateBps > 0);
-            let baseAllocatedTaxCents = 0;
-            for (const group of positiveRateGroups) {
-              const numerator = BigInt(group.netAmountCents) * BigInt(group.rateBps);
-              group.taxAmountCents = Number(numerator / 10000n);
-              group.taxRemainder = numerator % 10000n;
-              baseAllocatedTaxCents += group.taxAmountCents;
-            }
-            const roundingCents = taxCents - baseAllocatedTaxCents;
-            if (!Number.isSafeInteger(roundingCents) || roundingCents < 0 || roundingCents > positiveRateGroups.length) {
-              throw new LedgerError('Tax-code allocation could not reconcile to the validated invoice tax amount.', 422, 'AR_TAX_ALLOCATION_INVALID', { nonRetryable: true });
-            }
-            const roundingOrder = [...positiveRateGroups].sort((left, right) => {
-              if (left.taxRemainder === right.taxRemainder) return left.taxCodeId - right.taxCodeId;
-              return left.taxRemainder > right.taxRemainder ? -1 : 1;
-            });
-            for (let index = 0; index < roundingCents; index += 1) {
-              roundingOrder[index].taxAmountCents += 1;
+            if (!isCreditMemo) {
+              const positiveRateGroups = taxCodeGroups.filter((group) => group.rateBps > 0);
+              let baseAllocatedTaxCents = 0;
+              for (const group of positiveRateGroups) {
+                const numerator = BigInt(group.netAmountCents) * BigInt(group.rateBps);
+                group.taxAmountCents = Number(numerator / 10000n);
+                group.taxRemainder = numerator % 10000n;
+                baseAllocatedTaxCents += group.taxAmountCents;
+              }
+              const roundingCents = taxCents - baseAllocatedTaxCents;
+              if (!Number.isSafeInteger(roundingCents) || roundingCents < 0 || roundingCents > positiveRateGroups.length) {
+                throw new LedgerError('Tax-code allocation could not reconcile to the validated invoice tax amount.', 422, 'AR_TAX_ALLOCATION_INVALID', { nonRetryable: true });
+              }
+              const roundingOrder = [...positiveRateGroups].sort((left, right) => {
+                if (left.taxRemainder === right.taxRemainder) return left.taxCodeId - right.taxCodeId;
+                return left.taxRemainder > right.taxRemainder ? -1 : 1;
+              });
+              for (let index = 0; index < roundingCents; index += 1) {
+                roundingOrder[index].taxAmountCents += 1;
+              }
             }
 
             if (!isCreditMemo) {
@@ -1115,7 +1117,7 @@ export function createLedgerEventsService(db, ledger) {
                       ledger_id, source_module_guid, invoice_id, source_line_id, line_number,
                       tax_code_id, tax_rate_bps, net_amount_cents, tax_amount_cents
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                  `).run(resolvedLedger.id, sourceGuid, Number(payload.invoiceId), sourceLine.sourceLineId,
+                  `).run(resolvedLedger.id, sourceGuid, sourceInvoiceId, sourceLine.sourceLineId,
                     sourceLine.lineNumber, group.taxCodeId, group.rateBps, sourceLine.amountCents, sourceLine.taxAmountCents);
                 }
               }
