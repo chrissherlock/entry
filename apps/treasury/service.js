@@ -422,6 +422,8 @@ export function createTreasuryService(db) {
           treasuryAccountId: Number(line.accountId),
           bankGlAccountId: Number(acct.glAccountId),
           statementLineId: lineId,
+          statementImportId: Number(line.statementImportId),
+          statementFileSha256: line.statementFileSha256,
           sourceArReceiptEventId: sourceEventId,
           amountCents: Number(line.amountCents),
           currency: line.currency,
