@@ -2400,6 +2400,14 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     );
     CREATE INDEX IF NOT EXISTS idx_tax_code_versions_effective
       ON tax_code_versions(ledger_id, tax_code_id, effective_from DESC);
+    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_update
+      BEFORE UPDATE ON tax_code_versions BEGIN
+        SELECT RAISE(ABORT, 'Tax-code versions are immutable; append a new effective-dated version.');
+      END;
+    CREATE TRIGGER IF NOT EXISTS tax_code_versions_no_delete
+      BEFORE DELETE ON tax_code_versions BEGIN
+        SELECT RAISE(ABORT, 'Tax-code versions are immutable and cannot be deleted.');
+      END;
   `);
   const jlTaxCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
   if (!jlTaxCols.has('tax_code_id')) {
