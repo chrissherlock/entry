@@ -541,11 +541,11 @@
       },
       "post": {
         "operationId": "postLedgerEvent",
-        "summary": "Post an idempotent financial event from a Tier 3 module via Posting Rules Engine (ledger-events 1.1)",
+        "summary": "Post an idempotent first-party module event using signed producer authority and Books Posting Rules (ledger-events 1.1)",
         "parameters": [
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } },
           { "name": "X-Module-Guid", "in": "header", "required": false, "schema": { "type": "string" } },
-          { "name": "X-Entry-Module-Auth", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "X-Entry-Module-Auth", "in": "header", "required": false, "description": "Required for first-party namespaced module events; server-generated HMAC proof of the module producer identity. It does not replace authentication or ledger-scope checks for the initiating principal.", "schema": { "type": "string" } },
           { "name": "X-Entity-Id", "in": "header", "required": false, "schema": { "type": "string" } },
           { "name": "X-Ledger-Id", "in": "header", "required": false, "schema": { "type": "integer" } }
         ],
@@ -578,7 +578,7 @@
           "200": { "description": "Idempotent replay of previously posted event" },
           "201": { "description": "Balanced journal entry posted atomically" },
           "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, invalid payload, or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)" },
-          "403": { "description": "Control account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH) or untrusted producer" },
+          "403": { "description": "Unsigned/invalid/cross-namespace first-party producer (UNTRUSTED_EVENT_PRODUCER), missing journal.create for a non-module event (JOURNAL_CREATE_PERMISSION_REQUIRED), or control-account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH)" },
           "409": { "description": "Idempotency-Key reused with a different payload" },
           "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE), invalid AR tax code/rate or tax amount (AR_TAX_CODE_INVALID / AR_TAX_CODE_RATE_MISMATCH / AR_TAX_AMOUNT_MISMATCH), or inactive account (ACCOUNT_INACTIVE)" },
           "423": { "description": "Accounting period locked (PERIOD_LOCKED)" }

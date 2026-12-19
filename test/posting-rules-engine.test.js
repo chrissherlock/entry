@@ -1217,7 +1217,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(draftPreviewRes.data.lines.find((l) => l.accountId === contraGstAcc.id).debit, '100.00');
     assert.equal(draftPreviewRes.data.lines.find((l) => l.accountId === cashAcc.id).credit, '1100.00');
 
-    // 7. Unmapped event returns deterministic 422 UNMAPPED_EVENT_TYPE with nonRetryable: true
+    // 7. A caller cannot spoof a first-party module namespace; unsigned stock events fail before posting-rule lookup
     const unmappedRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: { ...ownerHeaders, 'Idempotency-Key': 'unknown-evt-001' },
       body: {
@@ -1227,9 +1227,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         payload: { amountCents: 5000 },
       },
     });
-    assert.equal(unmappedRes.status, 422);
-    assert.equal(unmappedRes.data.code, POSTING_RULE_ERROR_CODES.UNMAPPED_EVENT_TYPE);
-    assert.equal(unmappedRes.data.details.nonRetryable, true);
+    assert.equal(unmappedRes.status, 403);
+    assert.equal(unmappedRes.data.code, 'UNTRUSTED_EVENT_PRODUCER');
 
     // 8. Disabling and deleting a rule works cleanly
     const disableRes = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${loanRule.id}`, {

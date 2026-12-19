@@ -603,7 +603,10 @@ export function createReceivablesApp({
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const modules = req.system?.modules || req.ctx?.system?.modules || [];
       const moduleRow = modules.find((m) => m.moduleType === 'receivables' || m.moduleKey === 'entry.books.ar');
-      const moduleGuid = moduleRow?.moduleGuid || req.headers['x-module-guid'] || null;
+      // Never let a caller choose the producer GUID that the dispatcher signs.
+      // In catalog mode this comes from the system's registered module record;
+      // single-database mode may legitimately have no module GUID.
+      const moduleGuid = moduleRow?.moduleGuid || null;
       const authHeaders = { 'X-Requested-With': 'fetch' };
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;

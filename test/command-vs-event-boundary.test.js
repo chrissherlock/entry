@@ -19,25 +19,31 @@ function setupBooks() {
   return { db, ledger, eventsSvc, commandsSvc };
 }
 
-test('#67: External integration identity (int:*) is blocked from publishing privileged first-party events', () => {
+test('#219: a signed module producer, not the initiating actor, authorises privileged events', () => {
   assert.throws(
-    () =>
-      assertTrustedEventProducer({
-        sourceSystem: 'entry.lease',
-        eventType: 'LEASE_COMMENCED',
-        actor: { username: 'int:shopify-sync' },
-      }),
-    (err) => err.status === 403 && err.code === 'UNTRUSTED_EVENT_PRODUCER' && err.details?.nonRetryable === true
+    () => assertTrustedEventProducer({
+      sourceSystem: 'entry.lease',
+      eventType: 'LEASE_COMMENCED',
+      verifiedModuleProducer: false,
+    }),
+    (err) => err.status === 403 && err.code === 'UNTRUSTED_EVENT_PRODUCER'
   );
-});
 
+  // An integration identity may initiate an authorised module workflow. It is
+  // the signed first-party module, not the initiating actor, that publishes.
+  assert.doesNotThrow(() => assertTrustedEventProducer({
+    sourceSystem: 'entry.lease',
+    eventType: 'LEASE_COMMENCED',
+    verifiedModuleProducer: true,
+  }));
+});
 test('#67: Cross-module producer spoofing and unknown external sourceSystem are blocked on privileged events', () => {
   assert.throws(
     () =>
       assertTrustedEventProducer({
         sourceSystem: 'entry.loan',
         eventType: 'LEASE_COMMENCED',
-        actor: { username: 'ops.user' },
+        verifiedModuleProducer: true,
       }),
     (err) => err.status === 403 && err.code === 'UNTRUSTED_EVENT_PRODUCER'
   );
@@ -47,7 +53,7 @@ test('#67: Cross-module producer spoofing and unknown external sourceSystem are 
       assertTrustedEventProducer({
         sourceSystem: 'external',
         eventType: 'lease.commenced',
-        actor: { username: 'ops.user' },
+        verifiedModuleProducer: true,
       }),
     (err) => err.status === 403 && err.code === 'UNTRUSTED_EVENT_PRODUCER'
   );
@@ -57,7 +63,7 @@ test('#67: Cross-module producer spoofing and unknown external sourceSystem are 
     assertTrustedEventProducer({
       sourceSystem: 'erp.leasing',
       eventType: 'LEASE_COMMENCED',
-      actor: { username: 'ops.user' },
+      verifiedModuleProducer: true,
     })
   );
 });
@@ -124,13 +130,14 @@ test('#67: Trusted event posting converges on Books validation, idempotency, per
     assert.equal(rejections[0].errorCode, 'UNTRUSTED_EVENT_PRODUCER');
     assert.equal(rejections[0].httpStatus, 403);
 
-    const trustedActor = { id: 1, username: 'admin.test', permissions: ['journal.create'] };
+    const trustedActor = { id: 1, username: 'int:crm', isIntegration: true, permissions: [] };
 
     // 2. Trusted first-party producer posts cleanly & idempotency prevents duplicate journals
     const first = eventsSvc.processLedgerEvent({
       idempotencyKey: 'evt-lease-ok-1',
       eventType: 'lease.commenced',
       sourceSystem: 'erp.leasing',
+      verifiedModuleProducer: true,
       effectiveDate: '2026-07-15',
       externalRef: 'LEASE-1',
       payload: { amountCents: 100000, role: 'LESSEE' },
@@ -144,6 +151,7 @@ test('#67: Trusted event posting converges on Books validation, idempotency, per
       idempotencyKey: 'evt-lease-ok-1',
       eventType: 'lease.commenced',
       sourceSystem: 'erp.leasing',
+      verifiedModuleProducer: true,
       effectiveDate: '2026-07-15',
       externalRef: 'LEASE-1',
       payload: { amountCents: 100000, role: 'LESSEE' },
@@ -161,6 +169,7 @@ test('#67: Trusted event posting converges on Books validation, idempotency, per
           idempotencyKey: 'evt-lease-locked-1',
           eventType: 'lease.commenced',
           sourceSystem: 'erp.leasing',
+          verifiedModuleProducer: true,
           effectiveDate: '2026-07-20',
           externalRef: 'LEASE-LOCKED',
           payload: { amountCents: 50000, role: 'LESSEE' },

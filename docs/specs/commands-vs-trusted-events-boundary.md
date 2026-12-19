@@ -18,7 +18,7 @@ Entry.Books exposes two distinct ingress pathways into its General Ledger, plus 
 | Pathway | Endpoint / Mechanism | Intended Callers | Payload Semantics | Trust Model |
 | :--- | :--- | :--- | :--- | :--- |
 | **Canonical Accounting Commands** | `POST /api/v1/accounting/commands` | External integrations (`int:*` / `ext:*`) & ordinary module integrations | High-level business intent (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `inventory.event`, `journal.reverse`). Rejects arbitrary debit/credit lines on business commands. | Scoped Bearer token or authenticated session (`journal.create` / `journal.void`). |
-| **Trusted Subledger Events** | `POST /api/v1/ledger-events` | Registered first-party Tier 3 ERP modules (`entry.lease`, `entry.loan`, `entry.stock`, `entry.pay`) via their transactional outbox dispatchers | Structured subledger domain events (`LEASE_COMMENCED`, `LEASE_PERIOD_ACCRUAL`, etc.) mapped through Entry.Books' Configurable Posting Rules. Rejects raw debit/credit lines (`400 ARBITRARY_POSTING_LINES_FORBIDDEN`). | Verified first-party module identity (`sourceSystem` canonicalized via `ADR-0007` + optional `X-Module-Guid`). External `int:*`/`ext:*` actors and cross-namespace callers are rejected with `403 UNTRUSTED_EVENT_PRODUCER`. |
+| **Trusted Subledger Events** | `POST /api/v1/ledger-events` | Registered first-party ERP modules via their server-side transactional outbox dispatchers | Structured module-owned events mapped through Entry.Books' Configurable Posting Rules. Rejects raw debit/credit lines (`400 ARBITRARY_POSTING_LINES_FORBIDDEN`). | HMAC `X-Entry-Module-Auth` verifies the canonical producer key, optional module GUID supplied by trusted module configuration, and idempotency key. The initiating human or integration principal is authenticated separately for actor attribution and tenant/ledger scope; it does not need `journal.create`. A direct caller cannot publish a privileged event by claiming `sourceSystem`, even if it has `journal.create`. External integrations may initiate an authorised module workflow, but cannot directly publish first-party events. |
 | **Outbox & Webhooks (Egress Only)** | `GET /api/v1/events/outbox` & signed webhook delivery | Downstream subscribers (BI, reporting, notifications) | Read-only notifications of **already-committed** financial facts. Never a posting interface. | Read-only subscription (`events.view` / HMAC-SHA256 webhook signature). |
 
 ---
@@ -28,10 +28,12 @@ Entry.Books exposes two distinct ingress pathways into its General Ledger, plus 
 Both `POST /api/v1/accounting/commands` and `POST /api/v1/ledger-events` converge on the exact same `Entry.Books` domain authority (`src/models/ledger/ledger.js`):
 
 1. **Authentication & Entity/Ledger Scope:** Validated session or scoped Bearer token, explicit `X-Entity-Id` and `X-Ledger-Id` resolution.
+   - For a module event, the initiating principal must still be authenticated and authorised for the target ledger; this identity is retained as the human/service actor. It is not promoted to a general Books journal preparer.
 2. **Idempotency & Correlation:** Mandatory `Idempotency-Key` (deduplicated with payload-hash mismatch returning `409`) and `X-Request-Id` / `correlationId` propagation.
 3. **Producer Trust & Payload Hygiene:**
    - Ordinary accounting commands forbid raw `journalLines` / `postingLines` / `glLines` / `debits` / `credits`.
    - Trusted subledger events enforce `assertTrustedEventProducer` (`403 UNTRUSTED_EVENT_PRODUCER`, `nonRetryable: true`) and `assertNoArbitraryEventLines` (`400 ARBITRARY_POSTING_LINES_FORBIDDEN`, `nonRetryable: true`).
+   - The Books HTTP boundary verifies the signed module identity before granting the narrow internal posting capability. The ledger model defaults producer verification to false; only the verified module path can invoke `createJournalEntry` without the initiating actor holding `journal.create`.
 4. **Accounting Policy & Controls:**
    - Balanced double-entry in integer cents (`BigInt` / exact minor units).
    - Fiscal period lock enforcement (`423 PERIOD_LOCKED`, `nonRetryable: true`).

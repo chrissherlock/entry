@@ -261,7 +261,7 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
     assert.equal(afterBlockCount, beforeCount, 'books.db must remain unchanged after blocked manual post');
 
     // 3. Subledger Ownership:
-    // 3a-0 (#76): Unsigned direct POST /api/v1/ledger-events spoofing sourceSystem: 'entry.lease' -> 403 MANUAL_POSTING_FORBIDDEN
+    // 3a-0 (#219): Unsigned direct POST /api/v1/ledger-events spoofing sourceSystem: 'entry.lease' -> 403 UNTRUSTED_EVENT_PRODUCER
     const spoofRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: { ...opHeaders, 'Idempotency-Key': 'lease-spoof-001' },
       body: {
@@ -277,7 +277,7 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
       },
     });
     assert.equal(spoofRes.status, 403);
-    assert.equal(spoofRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.MANUAL_POSTING_FORBIDDEN);
+    assert.equal(spoofRes.data.code, 'UNTRUSTED_EVENT_PRODUCER');
 
     // 3a. Mismatched module (entry.pay) posting to entry.lease control account -> 403 CONTROL_ACCOUNT_OWNER_MISMATCH
     const mismatchRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {

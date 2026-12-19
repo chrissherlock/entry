@@ -3,10 +3,12 @@
  */
 
 import { Router } from 'express';
-import { createLedgerEventsService, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
+import { createLedgerEventsService, resolveEventNamespaceOwner, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
 import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { createLedger } from '../models/ledger/ledger.js';
+import { actorHasPermission } from '../models/auth/permissions.js';
+import { resolveCanonicalModuleId } from '../models/shared/module-registry.js';
 import { recordCurrentTraceEvent, runWithCurrentTraceSpan, setCurrentTraceContext } from '../middleware/request-tracing.js';
 
 export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
@@ -56,7 +58,7 @@ export function createLedgerEventsRouter({
     return res.json({ events });
   });
 
-  router.post('/ledger-events', requireAuth, requirePermission('journal.create'), (req, res) => {
+  router.post('/ledger-events', requireAuth, (req, res) => {
     const db = resolveDb(req);
     // Bind the service to the same tenant context as its database. The global
     // ledger proxy is useful for routers wired once at startup, but this
@@ -108,6 +110,25 @@ export function createLedgerEventsRouter({
         idempotencyKey,
       }
     );
+    const eventProducer = resolveEventNamespaceOwner(body.eventType);
+    const canonicalSource = resolveCanonicalModuleId(sourceSystem, { allowExternal: false });
+    const authenticatedModuleEvent = Boolean(
+      verifiedModuleProducer && eventProducer && canonicalSource === eventProducer
+    );
+
+    // A signed first-party module event is authorised by the producer identity,
+    // not by the initiating user's general-purpose journal.create permission.
+    // All other ledger-event requests remain subject to ordinary Books posting
+    // permission. The model repeats the producer checks before posting.
+    // Let the domain service record unsigned/cross-namespace producer attempts
+    // in ledger_events_rejections. Only non-module event submissions need the
+    // initiating actor's ordinary journal.create permission.
+    if (!eventProducer && !actorHasPermission(req.user, 'journal.create')) {
+      return res.status(403).json({
+        error: 'Permission "journal.create" is required for this ledger event.',
+        code: 'JOURNAL_CREATE_PERMISSION_REQUIRED',
+      });
+    }
 
     const result = runWithCurrentTraceSpan('ledger_event.post', {
       eventType: body.eventType || '',
@@ -150,6 +171,9 @@ export function createLedgerEventsRouter({
           eventId: result.eventId,
           eventType: result.eventType,
           sourceSystem: body.sourceSystem || 'external',
+          producerAuthenticated: authenticatedModuleEvent,
+          producerModuleKey: eventProducer || null,
+          producerModuleGuid: sourceModuleGuid || null,
           entityId,
           externalRef: body.externalRef || '',
           requestId: req.requestId || '',

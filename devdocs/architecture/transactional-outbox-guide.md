@@ -97,7 +97,8 @@ Every dispatch to `POST /api/v1/ledger-events` carries:
 | `X-Request-Id` | End-to-end correlation ID logged in both the module DB and `Entry.Books`. |
 | `X-Entity-Id` / `X-Ledger-Id` | Target accounting entity and ledger inside `Entry.Books`. |
 | `X-Module-Guid` | Optional Version 4 module GUID verified against control-account ownership (`ADR-0006`). |
-| `Authorization` / `Cookie` | Authenticated operator/service-token credentials (`journal.create` permission). |
+| `X-Entry-Module-Auth` | Server-generated HMAC proof binding the canonical module key, module GUID and idempotency key. Books rejects unsigned or cross-namespace first-party events; callers cannot set or override this reserved header. |
+| `Authorization` / `Cookie` | Authenticated initiating user/service-token identity for actor attribution and tenant/ledger scope. First-party module events do not require this actor to hold `journal.create`; the module's separate HMAC producer proof authorises the controlled posting path. |
 
 ---
 
