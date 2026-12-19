@@ -32,7 +32,7 @@ test('catalog read credentials are scoped, hashed, expiring and revocable', asyn
   const stored = catalog.catalogDb.prepare(
     'SELECT token_hash, scope FROM catalog_read_tokens WHERE id = ?'
   ).get(issued.credential.id);
-  assert.notEqual(stored.token_hash, issued.token);
+  assert.equal(stored.token_hash === issued.token, false);
   assert.equal(stored.scope, 'catalog.systems.read');
 
   catalog.catalogDb.prepare('UPDATE catalog_read_tokens SET expires_at = ? WHERE id = ?')
@@ -279,5 +279,5 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === `tenant-token:${system.slug}`));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === 'catalog-admin:catalog-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === `token:${issued.credential.id}`));
-  assert.doesNotMatch(JSON.stringify(audit), new RegExp(issued.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(JSON.stringify(audit).includes(issued.token), false);
 });
