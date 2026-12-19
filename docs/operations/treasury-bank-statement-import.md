@@ -121,6 +121,10 @@ The command requires a positive `RECEIPT` line, a matched imported statement rec
 
 Treasury marks the statement line `SETTLED` and the transaction `POSTED` only after Books acknowledges the journal. Transient delivery failures remain retryable through the outbox. A non-retryable Books rejection is visible in the outbox and does not change the statement line to settled.
 
+### Outbox concurrency and recovery
+
+Treasury claims each eligible outbox event immediately before delivery using a five-minute lease (bounded to 15 minutes). The claim token fences both acknowledgement and failure updates: a worker whose lease has expired cannot overwrite a newer worker's result. An abandoned claim becomes eligible again after expiry, and every retry reuses the event's original Books idempotency key. Books therefore returns the original journal for an already-committed event rather than creating a duplicate. A `claim_lost` dispatcher result means another worker owns or has completed the event; it is not a posting failure.
+
 ## Initial limitations
 
 - One statement file covers one Treasury account.
