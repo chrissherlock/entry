@@ -370,6 +370,68 @@ export function createTreasuryService(db) {
     return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
   }
 
+
+  function settleReceivablesReceipt({ statementLineId, sourceArReceiptEventId, entityId = 'default', ledgerId = 1 } = {}) {
+    const lineId = Number(statementLineId);
+    const sourceEventId = Number(sourceArReceiptEventId);
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(lineId) || lineId <= 0 || !Number.isSafeInteger(sourceEventId) || sourceEventId <= 0) {
+      throw new TreasuryError('A valid statementLineId and sourceArReceiptEventId are required.', 400, 'AR_SETTLEMENT_REFERENCE_REQUIRED');
+    }
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0 || !String(entityId || '').trim()) {
+      throw new TreasuryError('A valid entity and ledger context are required for AR settlement.', 400, 'AR_SETTLEMENT_CONTEXT_REQUIRED');
+    }
+
+    return withTransaction(db, () => {
+      const line = db.prepare('SELECT sl.id, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents, sl.currency, sl.transaction_id AS transactionId, sl.status, sl.source_ar_receipt_event_id AS sourceArReceiptEventId, t.txn_type AS txnType, t.clearing_status AS clearingStatus, t.reconciliation_status AS reconciliationStatus, t.amount_cents AS transactionAmountCents, t.external_ref AS transactionExternalRef, t.value_date AS valueDate FROM treasury_statement_lines sl JOIN treasury_transactions t ON t.id = sl.transaction_id WHERE sl.id = ?').get(lineId);
+      if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
+      const acct = getAccount(line.accountId);
+      if (!acct) throw new TreasuryError('Treasury account for statement line no longer exists.', 409, 'ACCOUNT_NOT_FOUND');
+      if (!acct.glAccountId) throw new TreasuryError('Map this Treasury bank account to its Books GL control account before settling AR receipts.', 422, 'TREASURY_BANK_GL_MAPPING_REQUIRED');
+      if (line.status !== 'MATCHED' || line.txnType !== 'RECEIPT' || Number(line.amountCents) <= 0 ||
+          Number(line.transactionAmountCents) !== Number(line.amountCents) ||
+          line.clearingStatus !== 'CLEARED' || line.reconciliationStatus !== 'MATCHED') {
+        throw new TreasuryError('Only a positive receipt transaction matched to imported bank statement evidence can settle an AR receipt.', 409, 'AR_SETTLEMENT_BANK_EVIDENCE_REQUIRED');
+      }
+      if (line.currency !== acct.currency) {
+        throw new TreasuryError('Statement currency does not match the Treasury account currency.', 422, 'STATEMENT_CURRENCY_MISMATCH');
+      }
+      if (line.sourceArReceiptEventId) {
+        if (Number(line.sourceArReceiptEventId) === sourceEventId) {
+          const existing = db.prepare('SELECT id AS outboxEventId, idempotency_key AS idempotencyKey, status FROM treasury_events_outbox WHERE id = ?').get(Number(line.settlementOutboxId));
+          return { statementLineId: lineId, sourceArReceiptEventId: sourceEventId, outboxEvent: existing || null, idempotentReplay: true };
+        }
+        throw new TreasuryError('This statement line is already linked to another AR receipt.', 409, 'STATEMENT_LINE_ALREADY_SETTLED');
+      }
+      const prior = db.prepare('SELECT id FROM treasury_statement_lines WHERE source_ar_receipt_event_id = ?').get(sourceEventId);
+      if (prior) throw new TreasuryError('This AR receipt has already been linked to another bank statement line.', 409, 'AR_RECEIPT_ALREADY_SETTLED', { statementLineId: Number(prior.id) });
+
+      const idempotencyKey = 'tr_ar_receipt_settled:' + cleanLedgerId + ':' + Number(line.transactionId) + ':' + sourceEventId + ':v1';
+      const outboxEvent = enqueueOutboxEvent({
+        eventType: 'TREASURY_AR_RECEIPT_SETTLED',
+        aggregateId: Number(line.transactionId),
+        entityId: String(entityId),
+        ledgerId: cleanLedgerId,
+        effectiveDate: line.valueDate,
+        externalRef: line.externalRef,
+        description: 'Settle Receivables customer receipt from imported bank statement line #' + lineId,
+        idempotencyKey,
+        payload: {
+          transactionId: Number(line.transactionId),
+          treasuryTransactionId: Number(line.transactionId),
+          treasuryAccountId: Number(line.accountId),
+          bankGlAccountId: Number(acct.glAccountId),
+          statementLineId: lineId,
+          sourceArReceiptEventId: sourceEventId,
+          amountCents: Number(line.amountCents),
+          currency: line.currency,
+        },
+      });
+      db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLEMENT_PENDING', source_ar_receipt_event_id = ?, settlement_outbox_id = ? WHERE id = ? AND status = 'MATCHED' AND source_ar_receipt_event_id IS NULL").run(sourceEventId, Number(outboxEvent.outboxEventId), lineId);
+      return { statementLineId: lineId, sourceArReceiptEventId: sourceEventId, outboxEvent, idempotentReplay: false };
+    });
+  }
+
   /**
    * Authoritative daily cleared balance feed consumed by Entry.Loan for 100% offset accounts.
    */
@@ -692,6 +754,7 @@ export function createTreasuryService(db) {
     importStatementCsv,
     listStatementImports,
     listStatementLines,
+    settleReceivablesReceipt,
     getDailyClearedBalanceFeed,
     createVirtualBucket,
     initiatePayment,
