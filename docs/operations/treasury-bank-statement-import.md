@@ -42,7 +42,7 @@ All routes require the authenticated Treasury session and tenant context.
 
 ### Import a statement
 
-`POST /api/v1/statements/import-csv`
+`POST /treasury/api/v1/statements/import-csv`
 
 JSON body:
 
@@ -64,14 +64,14 @@ Ambiguous references, conflicting operational transactions, duplicate references
 
 ### Inspect imports and lines
 
-- `GET /api/v1/statements/imports?accountId=12`
-- `GET /api/v1/statements/imports/{importId}/lines?accountId=12`
+- `GET /treasury/api/v1/statements/imports?accountId=12`
+- `GET /treasury/api/v1/statements/imports/{importId}/lines?accountId=12`
 
 Each imported line is linked to exactly one Treasury transaction. The transaction is bank-evidenced and marked cleared only through this import/match path.
 
 ### Settle an AR receipt
 
-`POST /api/v1/statements/lines/{statementLineId}/settle-ar-receipt`
+`POST /treasury/api/v1/statements/lines/{statementLineId}/settle-ar-receipt`
 
 JSON body:
 
