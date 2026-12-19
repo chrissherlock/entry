@@ -15,7 +15,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null } = {}) {
+export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -149,10 +149,12 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
   router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for outbox dispatch.', code: 'OUTBOX_LEDGER_CONTEXT_REQUIRED' });
       const authHeaders = { 'X-Requested-With': 'fetch' };
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      res.json(await getContext(req).service.dispatchProjectsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders }));
+      res.json(await getContext(req).service.dispatchProjectsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId }));
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
