@@ -12,6 +12,8 @@ This is the delivery companion to the [Unified Module Architecture & Implementat
 
 The sequence is dependency-led, not a promise that every issue in a wave must finish before any work in the next wave starts. Parallel work is permitted where contracts and ownership are stable. Issue closure is not evidence of capability completion: each item must meet its own acceptance criteria and the cross-module evidence gates below.
 
+**Live GitHub execution tracker:** [#240 — Entry ERP dependency-ordered engineering remediation tracker](https://github.com/chrissherlock/entry/issues/240). The meta-issue is the operational checklist of all 44 issues open when it was created; this document remains the detailed source for sequencing rationale, scope boundaries and evidence requirements.
+
 ## 1. Triage rules
 
 1. **Books remains the sole financial system of record.** Operational modules own operational facts and schedules; Books owns accounts, posting rules, journal construction, periods, authoritative balances and financial reporting.
