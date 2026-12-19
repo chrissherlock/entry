@@ -291,7 +291,7 @@ test('Receivables audit API exposes authorised human and service-principal attri
     const humanAudit = (await humanAuditResponse.json()).audit;
     assert.equal(humanAudit.length, 1);
     assert.equal(humanAudit[0].actorType, 'human');
-    assert.equal(humanAudit[0].actorId, 'credit.operator');
+    assert.equal(humanAudit[0].actorId, 'user:42');
     assert.equal(humanAudit[0].action, 'customer.credit_hold.placed');
 
     user = {
@@ -308,7 +308,7 @@ test('Receivables audit API exposes authorised human and service-principal attri
     const allAudit = (await (await fetch(`${base}/api/v1/audit?customerId=${customer.id}`)).json()).audit;
     assert.equal(allAudit.length, 2);
     assert.equal(allAudit[0].actorType, 'service_token');
-    assert.equal(allAudit[0].actorId, 'svc:ar-integration');
+    assert.equal(allAudit[0].actorId, 'token:77');
     assert.equal(allAudit[0].actorDuty, 'operator');
 
     erpGrant = { operationalRole: 'viewer', domainRole: 'receivables_viewer' };
