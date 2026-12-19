@@ -111,7 +111,19 @@ export function createTreasuryApp({
   router.post('/api/v1/transactions', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      const result = ctx.service.recordTransaction(req.body ?? {});
+      const result = ctx.service.recordTransaction({
+        accountId: req.body?.accountId,
+        txnType: req.body?.txnType,
+        amountCents: req.body?.amountCents,
+        postedDate: req.body?.postedDate,
+        valueDate: req.body?.valueDate,
+        clearingStatus: req.body?.clearingStatus || 'PENDING',
+        externalRef: req.body?.externalRef,
+        counterpartyName: req.body?.counterpartyName,
+        description: req.body?.description,
+        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
+        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+      });
       res.status(201).json(result);
     } catch (err) {
       handleError(res, req, err);
