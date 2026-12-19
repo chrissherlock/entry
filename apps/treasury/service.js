@@ -274,7 +274,7 @@ export function createTreasuryService(db) {
 
 
   function isDateOnly(value) {
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value || ''))) return false;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
     const date = new Date(String(value) + 'T00:00:00.000Z');
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }
@@ -383,7 +383,7 @@ export function createTreasuryService(db) {
     }
 
     return withTransaction(db, () => {
-      const line = db.prepare('SELECT sl.id, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents, sl.currency, sl.transaction_id AS transactionId, sl.status, sl.source_ar_receipt_event_id AS sourceArReceiptEventId, t.txn_type AS txnType, t.clearing_status AS clearingStatus, t.reconciliation_status AS reconciliationStatus, t.amount_cents AS transactionAmountCents, t.external_ref AS transactionExternalRef, t.value_date AS valueDate FROM treasury_statement_lines sl JOIN treasury_transactions t ON t.id = sl.transaction_id WHERE sl.id = ?').get(lineId);
+      const line = db.prepare('SELECT sl.id, sl.import_id AS statementImportId, i.file_sha256 AS statementFileSha256, sl.account_id AS accountId, sl.external_ref AS externalRef, sl.amount_cents AS amountCents, sl.currency, sl.transaction_id AS transactionId, sl.status, sl.source_ar_receipt_event_id AS sourceArReceiptEventId, sl.settlement_outbox_id AS settlementOutboxId, t.txn_type AS txnType, t.clearing_status AS clearingStatus, t.reconciliation_status AS reconciliationStatus, t.amount_cents AS transactionAmountCents, t.external_ref AS transactionExternalRef, t.value_date AS valueDate FROM treasury_statement_lines sl JOIN treasury_transactions t ON t.id = sl.transaction_id JOIN treasury_statement_imports i ON i.id = sl.import_id WHERE sl.id = ?').get(lineId);
       if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
       const acct = getAccount(line.accountId);
       if (!acct) throw new TreasuryError('Treasury account for statement line no longer exists.', 409, 'ACCOUNT_NOT_FOUND');
