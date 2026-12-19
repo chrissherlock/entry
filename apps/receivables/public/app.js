@@ -692,9 +692,10 @@ async function openAdjustmentDetail(id) {
       '</strong></div><div><span>Approval / Books</span><strong>' + escapeHtml(item.approvalStatus) +
       ' / ' + escapeHtml(item.postingStatus) + '</strong></div></div>' +
       '<p><strong>Reason / description:</strong> ' + escapeHtml(item.description) + '</p>' +
-      '<div class="table-wrap"><table><thead><tr><th>Line</th><th>Description</th><th>Tax code</th><th>Net amount</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table><thead><tr><th>Line</th><th>Description</th><th>Quantity</th><th>Unit price</th><th>Tax code</th><th>Net amount</th></tr></thead><tbody>' +
       (item.lines || []).map((line) => '<tr><td>' + Number(line.lineNumber) + '</td><td>' +
-        escapeHtml(line.description) + '</td><td>' + escapeHtml(line.taxCode) + '</td><td>' +
+        escapeHtml(line.description) + '</td><td>' + (Number(line.quantityMilli) / 1000).toFixed(3) +
+        '</td><td>' + cents(line.unitPriceCents) + '</td><td>' + escapeHtml(line.taxCode) + '</td><td>' +
         cents(line.amountCents) + '</td></tr>').join('') +
       '</tbody></table></div><p class="hint">Adjustment balance: ' + cents(item.balanceCents) +
       '. Collectible balance remains on source invoice ' + escapeHtml(item.sourceInvoiceNumber) + '.</p>';
