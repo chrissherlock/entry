@@ -163,6 +163,23 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const creditRule = await creditRuleResponse.json();
         assert.equal(creditRuleResponse.status, 201, JSON.stringify(creditRule));
 
+        // Debit memos and late fees must use the authoritative Books posting
+        // path, with an explicit rule for each event type.
+        for (const eventType of ['AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED']) {
+          const adjustmentRuleResponse = await postJson(base + '/api/v1/posting-rules', adminCookie, {
+            ledgerId: 1,
+            moduleKey: 'entry.books.ar',
+            eventType,
+            debitAccountId: controlAccount.id,
+            creditAccountId: revenueAccount.id,
+            taxAccountId: gstCollectedAccount.id,
+            taxTreatment: 'TAX_EXCLUSIVE',
+            taxRateBps: 1000,
+          });
+          const adjustmentRule = await adjustmentRuleResponse.json();
+          assert.equal(adjustmentRuleResponse.status, 201, JSON.stringify(adjustmentRule));
+        }
+
         let firstDelivery = true;
         let acceptedJournalEntryId = null;
         let deliveredIdempotencyKey = null;
