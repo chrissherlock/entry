@@ -712,7 +712,8 @@ test('credit holds block invoicing and dispute flags track open disputes', async
       disputeType: 'DISPUTE', reasonCode: 'PRICE_ERROR', amountCents: 2000,
     });
     assert.equal(service.listInvoices(1, { customerId: customer.id })[0].isDisputed, 1);
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 0);
+    // Disputing an invoice does not extinguish the receivable or release credit.
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
 
     service.resolveDispute(1, dispute.id, { resolutionType: 'NO_ACTION' });
     assert.equal(service.listInvoices(1, { customerId: customer.id })[0].isDisputed, 0);
