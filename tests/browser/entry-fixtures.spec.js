@@ -490,10 +490,84 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   // Re-assessing the same invoice/policy period must not compound the fee.
   await assessmentForm.locator('[name="documentNumber"]').fill('PW-AR-187-LF-DUPLICATE');
-  const duplicateResponsePromise = page.waitForResponse((response) =>
-    response.url().includes('/late-fees/assess') && response.request().method() === 'POST');
-  await assessmentForm.getByRole('button', { name: 'Assess and submit for approval' }).click();
-  const duplicateResponse = await duplicateResponsePromise;
+  const duplicateButton = assessmentForm.getByRole('button', { name: 'Assess and submit for approval' });
+  const duplicateDiagnostics = [];
+  const isLateFeeAssessment = (url) => url.includes('/late-fees/assess');
+  const onRequest = (request) => {
+    if (isLateFeeAssessment(request.url())) {
+      duplicateDiagnostics.push({
+        event: 'request',
+        method: request.method(),
+        url: request.url(),
+        postData: request.postData(),
+      });
+    }
+  };
+  const onRequestFailed = (request) => {
+    if (isLateFeeAssessment(request.url())) {
+      duplicateDiagnostics.push({
+        event: 'requestfailed',
+        method: request.method(),
+        url: request.url(),
+        error: request.failure()?.errorText,
+      });
+    }
+  };
+  const onResponse = (response) => {
+    if (isLateFeeAssessment(response.url())) {
+      duplicateDiagnostics.push({
+        event: 'response',
+        status: response.status(),
+        url: response.url(),
+      });
+    }
+  };
+  const onPageError = (error) => duplicateDiagnostics.push({ event: 'pageerror', message: error.message });
+  const onConsoleError = (message) => {
+    if (message.type() === 'error') duplicateDiagnostics.push({ event: 'console', message: message.text() });
+  };
+  page.on('request', onRequest);
+  page.on('requestfailed', onRequestFailed);
+  page.on('response', onResponse);
+  page.on('pageerror', onPageError);
+  page.on('console', onConsoleError);
+  await expect(duplicateButton).toBeEnabled();
+  const duplicateRequestPromise = page.waitForRequest((request) =>
+    isLateFeeAssessment(request.url()) && request.method() === 'POST', { timeout: 10_000 });
+  await duplicateButton.click();
+  let duplicateRequest;
+  try {
+    duplicateRequest = await duplicateRequestPromise;
+  } catch (error) {
+    throw new Error('Second late-fee submission did not start an HTTP request. ' + JSON.stringify({
+      error: error.message,
+      buttonDisabled: await duplicateButton.isDisabled(),
+      form: await assessmentForm.evaluate((form) => Object.fromEntries(new FormData(form).entries())),
+      diagnostics: duplicateDiagnostics,
+    }));
+  }
+  let duplicateResponse;
+  try {
+    duplicateResponse = await page.waitForResponse((response) => response.request() === duplicateRequest, {
+      timeout: 10_000,
+    });
+  } catch (error) {
+    throw new Error('Second late-fee request started but no response arrived. ' + JSON.stringify({
+      error: error.message,
+      request: {
+        url: duplicateRequest.url(),
+        method: duplicateRequest.method(),
+        postData: duplicateRequest.postData(),
+      },
+      diagnostics: duplicateDiagnostics,
+    }));
+  } finally {
+    page.off('request', onRequest);
+    page.off('requestfailed', onRequestFailed);
+    page.off('response', onResponse);
+    page.off('pageerror', onPageError);
+    page.off('console', onConsoleError);
+  }
   const duplicateResponseBody = await duplicateResponse.json();
   const duplicateRequestBody = duplicateResponse.request().postDataJSON();
   const duplicateReplayHeader = duplicateResponse.headers()['idempotent-replayed'] || null;
