@@ -1,97 +1,368 @@
-# Playwright browser tests
+# Browser acceptance testing with Playwright
 
-## Purpose and boundaries
+- **Status:** Active infrastructure; initial smoke coverage only
+- **Tracked by:** [Issue #208](https://github.com/chrissherlock/entry/issues/208)
+- **Implementation:** [PR #209](https://github.com/chrissherlock/entry/pull/209)
+- **Audience:** Entry contributors, reviewers, CI maintainers and anyone preparing browser-level acceptance evidence
 
-Playwright is the browser-acceptance layer for Entry. It starts a real Entry
-server process with a disposable SQLite catalog and system-data directory,
-then drives a real Chromium browser against that process.
+## 1. Purpose
 
-These tests are separate from:
+Entry uses Playwright for browser-driven acceptance tests against a running Entry
+application. These tests exercise the application through its HTTP server and a
+real browser. They are intended to prove that a user-visible workflow works
+across the browser, frontend, HTTP routes, authentication and domain services.
 
-- Node unit and service tests;
-- API and contract tests;
-- domain integration tests;
-- Books accounting integration and ledger-reconciliation tests.
+The browser suite is one layer in the testing strategy. It does not replace:
 
-A browser test passing does **not** prove that an adjustment has posted to
-Books or that subledger balances reconcile. The initial smoke test proves only
-that an isolated Entry process becomes live and ready and serves the browser
-application. Receivables maker/checker journeys and real Books integration are
-subsequent acceptance slices; they must use real server-side authorization and
-the actual Books service, not mocked acknowledgements.
+- **Unit tests:** small functions and isolated business rules.
+- **Service tests:** domain behaviour, transactional invariants and state changes.
+- **API/contract tests:** request validation, response contracts, authentication
+  and integration boundaries.
+- **Integration tests:** collaboration between services, databases, outbox
+  delivery and downstream systems.
+- **Accounting reconciliation tests:** journal correctness, subledger-to-Books
+  tie-outs, control-account balances and period/reporting outcomes.
 
-## Prerequisites
+A passing browser test proves only the assertions it actually makes. In
+particular, the initial smoke test does not prove that a Receivables adjustment
+has posted to Books, that a journal is correct, or that a subledger reconciles.
+A browser journey that uses a stubbed Books acknowledgement is not evidence of
+end-to-end accounting correctness.
 
-- Node.js version specified by `.nvmrc` (Node 22 or later).
-- npm.
-- Playwright Chromium and its host dependencies.
+## 2. Current implementation and coverage
 
-Install dependencies and Chromium:
+The initial harness currently provides:
+
+| Capability | Current implementation |
+| --- | --- |
+| Browser | Chromium through Playwright Test |
+| Application under test | A real `node src/index.js` process |
+| Network boundary | Loopback HTTP at `127.0.0.1` |
+| Data | Disposable catalog and system databases under a runner-specific `.tmp/` directory |
+| Startup condition | HTTP `/readyz`, bounded to 120 seconds |
+| Liveness assertion | `/livez` |
+| Browser assertion | Root application page, document title and accessible skip link |
+| Server log | `.artifacts/playwright/<runner-id>/entry-server.log` |
+| Browser diagnostics | Failure trace, screenshot and video; HTML report |
+| CI | Separate `browser-e2e` job with uploaded diagnostics |
+
+The first test is an infrastructure smoke test, not a Receivables acceptance
+test. It proves that the isolated server starts, reports live and ready, and
+serves the browser application. It does not create an ERP, provision users, sign
+in, or change accounting data.
+
+## 3. Prerequisites and installation
+
+Use the Node.js version declared by the repository's `.nvmrc` and npm.
+
+Install the exact dependency versions in the lockfile, then install Chromium:
 
 ```bash
 npm ci
 npx playwright install --with-deps chromium
 ```
 
-## Run
+On a development machine where browser operating-system dependencies are
+already installed, `npx playwright install chromium` may be sufficient.
 
-Run the browser suite:
+Do not install Playwright globally. The repository-pinned version is part of
+the test contract and is installed through `package-lock.json`.
+
+## 4. Running the suite
+
+Run all browser tests:
 
 ```bash
 npm run test:e2e
 ```
 
-Run with the Playwright UI:
+Open Playwright's interactive runner:
 
 ```bash
 npm run test:e2e:ui
 ```
 
-The default server URL is `http://127.0.0.1:4173`. Override it with
-`ENTRY_E2E_PORT` when a different local port is required. The test runner
-starts its own server and deliberately does not reuse an existing process.
-Do not point the suite at a developer, staging, or production database.
+The suite starts its own application process. It deliberately sets
+`reuseExistingServer: false`; it must not silently attach to a developer's
+already-running Entry process.
 
-## Isolation and lifecycle
+The default address is `http://127.0.0.1:4173`. If that port is occupied, set
+a different valid port:
 
-Each Playwright runner uses a process-specific data directory under
-`.tmp/`. The server is started with `NODE_ENV=test`, a loopback-only bind,
-and that dedicated `DATA_DIR`. Startup is bounded by a 120-second readiness
-timeout against `/readyz`; individual tests and browser actions also have
-bounded timeouts. The server wrapper forwards termination and waits for the
-Node process to exit. Global teardown removes only the process-specific test
-data directory.
+```bash
+ENTRY_E2E_PORT=4174 npm run test:e2e
+```
 
-The server log is written under `.artifacts/playwright/`. Playwright retains
-a trace, screenshot and video on failure, and writes an HTML report. These
-paths are ignored by Git.
+The port must be an integer from 1 through 65535. The configured server URL is
+always constructed as loopback HTTP; this harness is not a mechanism for
+pointing browser tests at staging or production.
 
-## CI
+### Timeouts
 
-The `browser-e2e` job installs the locked npm dependencies, installs
-Chromium, and runs `npm run test:e2e` in a separate job from the existing
-Node test suite. It uploads `test-results/`, `playwright-report/`, and
-`.artifacts/playwright/` even when the test job fails. CI artifacts are
-retained for 14 days.
+The current configuration deliberately bounds the major wait points:
 
-## Selector and assertion contract
+| Operation | Bound |
+| --- | ---: |
+| Application readiness | 120 seconds |
+| Individual test | 30 seconds |
+| Locator expectation | 5 seconds |
+| Browser action | 10 seconds |
+| Navigation | 15 seconds |
 
-Prefer Playwright's accessible role, label and name locators. Use a
-`data-testid` only when a stable semantic locator is not available. Avoid
-CSS classes, positional selectors and assumptions about DOM nesting.
-Assert visible user outcomes and persisted business state; do not make the
-component tree the contract.
+A timeout should fail with a useful diagnostic, not wait indefinitely. If a
+workflow needs a longer bound, document why and keep it finite. Do not solve
+flakiness by adding arbitrary sleeps; wait for an observable application state
+or a specific network/response condition.
 
-## Current coverage and next slices
+## 5. Process and data isolation
 
-The initial test checks the live and ready probes and loads the actual browser
-shell. It intentionally does not create test users or weaken production
-authentication.
+The test runner creates a unique data directory under `.tmp/` and supplies it
+to the server using `DATA_DIR`. Entry's normal catalog startup and migration
+path is used against that directory. The test does not point at the developer's
+default data directory.
 
-Next acceptance work must add deterministic test-principal provisioning for
-a preparer, independent approver and read-only user; then exercise debit-memo
-creation, validation, pending state, self-approval denial, independent
-approval, late-fee policy/assessment/review and error handling. A separate
-integration fixture must drive the outbox through the actual Books API/service
-and reconcile journals, source-invoice balances, aging and AR control balances
-across adjustments, partial credits, cash applications and write-offs.
+The server is started with:
+
+- `NODE_ENV=test`;
+- `HOST=127.0.0.1`;
+- the runner-selected `PORT`;
+- the runner-specific `DATA_DIR`;
+- a runner-specific `ENTRY_E2E_ARTIFACT_DIR`.
+
+The wrapper script starts the Node process, captures its output in the
+dedicated server log, forwards termination, and waits for the process to exit.
+The Playwright web-server lifecycle owns startup and shutdown. Global teardown
+removes only the data directory explicitly assigned to that runner, after
+checking that it is inside the repository's `.tmp/` directory and has the
+expected name prefix.
+
+The test directory, Playwright output, HTML report and diagnostic directories
+are ignored by Git. They are disposable test outputs, not application data or
+fixtures to commit.
+
+### Isolation rules for future fixtures
+
+As the suite grows, fixture setup must preserve these rules:
+
+1. Each runner receives its own catalog and all tenant/system databases created
+   by that run.
+2. Tests must not connect to a developer's default database, a shared staging
+   database, or production.
+3. Test setup must be deterministic and repeatable from a clean data directory.
+4. Test identities, ledgers, customers, invoices, policies and documents must
+   be created by explicit fixture/provisioning code, not assumed to exist.
+5. Cleanup must be scoped to resources owned by that runner. Never use broad
+   deletion or wildcard cleanup against a shared database or directory.
+6. Parallel execution must not share mutable tenant fixtures unless the
+   fixture has an explicit concurrency-safe isolation design.
+7. A failed test must leave enough diagnostic evidence to identify the
+   failing state without preserving sensitive credentials or real customer data.
+
+## 6. Security and authentication boundaries
+
+Browser tests must exercise the same server-side authentication and
+authorization decisions as the application. The harness must not add a
+production route that bypasses authentication, accept a caller-supplied actor
+identity, disable role checks, or treat hidden/disabled UI controls as the
+security boundary.
+
+When deterministic test-principal provisioning is implemented, it must be
+restricted to an explicit test runtime and isolated test data. It must not be
+reachable or enabled in production. The fixture mechanism must create actual
+server-recognised principals and assign permissions through the normal
+permission model.
+
+For maker/checker acceptance, the suite must prove both sides of the rule:
+
+- the preparer cannot approve their own adjustment, including by submitting a
+  direct HTTP request rather than relying on a disabled button;
+- a distinct authorised approver can approve it, and an unauthorised or
+  read-only principal cannot.
+
+Never commit passwords, tokens, session cookies, setup tokens, production
+identifiers or real financial data. Use generated test credentials and
+ephemeral secrets. Do not include credentials in Playwright traces, screenshots,
+video, console output or uploaded artifacts.
+
+## 7. Browser test authoring standards
+
+### Prefer user-facing selectors
+
+Use accessible semantics first:
+
+- `getByRole()` with an accessible name;
+- `getByLabel()` for labelled inputs;
+- `getByPlaceholder()` only where placeholder text is itself part of the UI
+  contract;
+- `getByText()` for stable user-visible content.
+
+Use `data-testid` only when a stable accessible locator is not available or
+would be ambiguous. Test IDs should identify meaningful controls or regions,
+not encode implementation details.
+
+Avoid selectors based on CSS classes, styling, DOM depth, positional indexes or
+framework-generated attributes. Such selectors couple tests to the current
+markup rather than to the user experience.
+
+### Assert outcomes, not implementation
+
+A useful test checks what the user can observe and what the system persisted.
+For financial workflows, this includes the resulting document state and the
+authoritative downstream accounting state where that is within the scenario.
+
+Do not use arbitrary sleeps. Wait for a visible status, a specific response,
+a durable state transition, or a known readiness condition.
+
+Each test should:
+
+- have a descriptive name that states the behaviour under test;
+- establish its own prerequisites or use a documented isolated fixture;
+- assert both successful outcomes and relevant negative outcomes;
+- avoid depending on execution order or state left by another test;
+- use bounded waits and produce diagnostics when a wait fails;
+- clean up only the data it owns.
+
+Keep tests at the narrowest layer that proves the requirement. Do not use a
+browser for every validation permutation that is already exhaustively covered
+by service tests; reserve browser coverage for critical user journeys,
+authorization boundaries and cross-layer integration.
+
+## 8. Diagnostics and failure investigation
+
+The harness retains:
+
+- **Entry server log:** `.artifacts/playwright/<runner-id>/entry-server.log`;
+- **Playwright test output:** `test-results/`;
+- **HTML report:** `playwright-report/`;
+- **Trace:** a Playwright trace for failed tests;
+- **Screenshot and video:** retained when a test fails.
+
+Open the HTML report locally with:
+
+```bash
+npx playwright show-report playwright-report
+```
+
+Open a retained trace with:
+
+```bash
+npx playwright show-trace <path-to-trace.zip>
+```
+
+When investigating a failure, inspect evidence in this order:
+
+1. The failed assertion and its timeout message.
+2. The trace timeline, including actions, navigation and network requests.
+3. The screenshot/video to understand the visible state.
+4. The Entry server log for startup, route, database and shutdown errors.
+5. Relevant CI step output and the exact commit tested.
+
+Distinguish a server startup/readiness failure from a browser assertion failure,
+an authentication failure, a domain validation failure and a downstream
+integration failure. Do not label a test as flaky until the failure has been
+reproduced or its nondeterministic cause has been demonstrated.
+
+CI uploads the test output, HTML report and server logs even when the browser
+job fails. Artifacts are retained for 14 days. They may contain application
+state and diagnostic information; treat them as test evidence, not public
+fixtures, and keep secrets and real personal/financial data out of them.
+
+## 9. Continuous integration
+
+The `browser-e2e` job is separate from the existing Node.js test job. It:
+
+1. checks out the exact commit;
+2. installs the repository's Node version;
+3. runs `npm ci`;
+4. installs Chromium and its system dependencies;
+5. runs `npm run test:e2e` with CI safeguards enabled;
+6. uploads diagnostics even if an earlier step fails.
+
+The existing unit/service test job remains independently responsible for its
+current isolated tests and full Node test suite. A green browser job does not
+replace or imply a green accounting integration test. Review both jobs and the
+tested commit SHA before treating CI as acceptance evidence.
+
+The browser job currently runs one Chromium worker. Keep it serial until
+fixtures and server/data isolation have been explicitly designed for safe
+parallelism. Retries are disabled so that an intermittent failure is visible
+rather than silently converted into a green result.
+
+## 10. Planned Receivables acceptance coverage
+
+The next browser slice is the debit-memo and late-fee workflow. The following
+matrix defines the intended evidence; it is not claimed as implemented by the
+initial smoke test.
+
+| Journey | Actor | Required browser and server assertions |
+| --- | --- | --- |
+| Create debit memo | Preparer | Select eligible posted source invoice; validate line/amount/tax constraints; create adjustment; show pending state |
+| Invalid debit memo | Preparer | Reject invalid source, amount, customer/ledger mismatch and over-credit without creating a financial side effect |
+| Self-approval | Original preparer | UI must not offer approval; direct approval request must be denied by server-side SoD |
+| Independent approval | Separate approver | Authorised approver can approve; decision and actor are durably recorded |
+| Rejection | Separate approver | Rejection requires a reason; rejected adjustment does not alter posted source balance |
+| Late-fee policy | Authorised operator | Create/version policy with effective terms; enforce validation and permissions |
+| Late-fee assessment | Preparer | Server calculates amount from source balance, overdue days, policy version, cap and effective tax version; caller cannot choose the amount |
+| Duplicate submission | Same principal | Reuse idempotency key safely; same request replays; changed payload conflicts |
+| Failed posting | System/outbox | Failure/dead-letter leaves source invoice balance unchanged and exposes a clear operational state |
+| Posted adjustment | Books-authorised workflow | Books acknowledgement is authoritative; source invoice balance increases once, adjustment balance remains zero |
+| Read-only access | Read-only principal | Can inspect only permitted data; cannot create, approve or reject |
+
+Tests must include meaningful validation and error-handling paths, not only the
+happy path. The browser should verify visible messages and the persisted state
+after each important transition.
+
+## 11. Actual Books integration and accounting reconciliation
+
+The browser suite must not use a fake Books acknowledgement for accounting
+acceptance. The full vertical slice must drive the real Receivables outbox through
+the actual Books API/service and inspect authoritative Books results.
+
+The integration fixture must be isolated and deterministic. It must establish
+its own ledger, accounts, tax configuration, customer and source invoice using
+supported application/service setup. It must not silently depend on a developer's
+chart of accounts or a pre-existing database.
+
+The acceptance scenario must verify at least:
+
+1. The source invoice is posted and its opening balance and Books control-account balance are known.
+2. Debit memo and late-fee documents retain their source invoice identity and their own approval/posting lifecycle.
+3. Pending, rejected and failed adjustments do not change the posted source-invoice balance or Books control balance.
+4. A successful Books acknowledgement produces the expected journal and increases the source invoice balance exactly once.
+5. The adjustment document itself retains zero receivable balance; it is not counted as a second receivable.
+6. Duplicate delivery and retry do not create a second journal or apply the source balance movement twice.
+7. Partial credit memos reverse the original source-line tax cumulatively and exactly.
+8. Cash applications and write-offs reduce the correct source invoice balance and post to the expected Books accounts.
+9. Aging attributes adjustment movements to the source invoice and uses the source invoice due-date bucket.
+10. Customer/group exposure does not double-count the source invoice or omit pending adjustment commitments.
+11. Reconstructed subledger totals agree with the relevant Books AR control-account balance for the same ledger and as-of date.
+
+The scenario must include multiple documents, partial credits, cash applications and
+write-offs in a single coherent ledger history. Assertions must compare exact
+integer-cent amounts, document/source references, journal IDs and accounting
+period/date semantics. A test that merely receives HTTP 2xx or observes an
+outbox row marked delivered is insufficient.
+
+Record the fixture's opening state, each expected movement and final
+reconciliation. On failure, diagnostics should identify the document, event,
+journal and balance component that diverged without exposing credentials.
+
+## 12. Scope, completion and review
+
+Issue #208 remains open until the agreed browser infrastructure, role-based
+workflow acceptance, real Books integration, multi-document reconciliation,
+CI artifacts and documentation are implemented and reviewed.
+
+A PR or test report must state precisely:
+
+- which browser journeys ran;
+- which principals and permissions were exercised;
+- whether Books was real or stubbed;
+- which journals and source documents were inspected;
+- which balances and reports were reconciled;
+- which CI run and commit SHA provide the evidence;
+- what remains untested.
+
+Do not describe a smoke test as end-to-end accounting verification. Do not close
+the acceptance issue solely because the UI renders or a mocked service test
+passes.
