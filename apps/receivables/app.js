@@ -127,7 +127,7 @@ export function createReceivablesApp({
     resolveDb: (req) => getContext(req).receivablesDb,
     resolveActor: (req) => {
       if (!req.user) return null;
-      const ledgerScope = `:ledger:${Number(ledgerIdFor(req) || 1)}`;
+      const ledgerScope = `:ledger:${Number(ledgerIdFor(req) || 1)}:entity:${String(req.headers['x-entity-id'] || req.body?.entityId || 'default').trim().slice(0, 80)}`;
       return req.user.isServiceToken
         ? { ...req.user, tokenId: `${req.user.tokenId}${ledgerScope}` }
         : { ...req.user, id: `${req.user.id}${ledgerScope}` };
