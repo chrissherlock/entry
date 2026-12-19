@@ -287,6 +287,12 @@ export function createReceivablesService(db) {
         'AND cm.status NOT IN (\'REJECTED\', \'VOID\') AND cl.source_line_id = ?'
       ).get(ledger, Number(invoice.id), Number(line.id));
       const creditedCents = Number(credited.cents || 0);
+      const pendingCredit = db.prepare(`
+        SELECT COUNT(*) AS count FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id
+        WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
+          AND cm.status NOT IN ('REJECTED', 'VOID') AND cm.posting_status <> 'POSTED'
+          AND cl.source_line_id = ?
+      `).get(ledger, Number(invoice.id), Number(line.id));
       return {
         id: Number(line.id), lineNumber: Number(line.lineNumber),
         description: String(line.description || ''),
@@ -297,6 +303,7 @@ export function createReceivablesService(db) {
         taxAmountCents: Number(line.taxAmountCents || 0),
         creditedTaxCents: Number(db.prepare(`SELECT COALESCE(SUM(cl.tax_amount_cents), 0) AS cents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO' AND cm.status NOT IN ('REJECTED', 'VOID') AND cl.source_line_id = ?`).get(ledger, Number(invoice.id), Number(line.id)).cents || 0),
         creditedCents,
+        pendingCredit: Number(pendingCredit.count) > 0,
         remainingCents: Math.max(0, Number(line.lineTotalCents) - creditedCents),
       };
     });
