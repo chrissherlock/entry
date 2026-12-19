@@ -33,6 +33,13 @@ export function createTaxRouter(deps) {
     res.json({ taxConfig: tax.getTaxConfig(active.id) });
   });
 
+  router.get('/tax/codes/:id/versions', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const ledgerId = getLedgerId(req);
+    const active = ledger.resolveLedger(ledgerId);
+    const versions = tax.listTaxCodeVersions(active.id, req.params.id);
+    res.json({ taxCodeId: Number(req.params.id), versions });
+  });
+
   router.post('/tax/preset', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const active = ledger.resolveLedger(ledgerId);
@@ -106,13 +113,24 @@ export function createTaxRouter(deps) {
     const active = ledger.resolveLedger(ledgerId);
     const taxConfig = tax.updateTaxCode(active.id, req.params.id, req.body ?? {});
     const updatedCode = taxConfig.codes.find((c) => Number(c.id) === Number(req.params.id));
+    const latestVersion = tax.listTaxCodeVersions(active.id, req.params.id)[0] || null;
     audit.record({
       actor: req.user,
       action: 'tax.code_update',
       targetType: 'system',
       targetId: active.id,
       targetLabel: `${active.name} · ${updatedCode?.code || req.params.id}`,
-      details: { codeId: Number(req.params.id), rateBps: req.body?.ratePercent !== undefined ? Math.round(Number(req.body.ratePercent) * 100) : updatedCode?.rateBps, isActive: req.body?.isActive, effectiveFrom: req.body?.effectiveFrom || 'today', versioned: req.body?.ratePercent !== undefined || req.body?.isActive !== undefined || req.body?.isRecoverable !== undefined || req.body?.appliesTo !== undefined || req.body?.reportCategory !== undefined },
+      details: {
+        codeId: Number(req.params.id),
+        versionId: latestVersion?.versionId || null,
+        rateBps: latestVersion?.rateBps ?? updatedCode?.rateBps,
+        appliesTo: latestVersion?.appliesTo ?? updatedCode?.appliesTo,
+        isRecoverable: latestVersion?.isRecoverable ?? updatedCode?.isRecoverable,
+        reportCategory: latestVersion?.reportCategory ?? updatedCode?.reportCategory,
+        isActive: latestVersion?.isActive ?? updatedCode?.isActive,
+        effectiveFrom: latestVersion?.effectiveFrom || null,
+        versioned: req.body?.ratePercent !== undefined || req.body?.isActive !== undefined || req.body?.isRecoverable !== undefined || req.body?.appliesTo !== undefined || req.body?.reportCategory !== undefined,
+      },
     });
     res.json({
       taxCode: updatedCode || null,
