@@ -5,6 +5,7 @@
   const IDEMPOTENCY_EXCLUDED = new Set(['/api/v1/auth/login', '/api/v1/auth/logout']);
   const MAX_BROWSER_DIAGNOSTICS = 100;
   const browserDiagnostics = [];
+  const responseDiagnostics = new WeakMap();
 
   class EntryApiError extends Error {
     constructor(message, {
@@ -197,10 +198,12 @@
         const res = await fetchPromise;
         const serverTraceId = res.headers.get('X-Trace-Id') || '';
         const requestId = res.headers.get('X-Request-Id') || '';
-        recordBrowserDiagnostic({
+        const diagnostic = {
           method, path: pathname, status: res.status, ok: res.ok,
           clientTraceId, serverTraceId, traceId: serverTraceId, requestId,
-        });
+        };
+        recordBrowserDiagnostic(diagnostic);
+        responseDiagnostics.set(res, diagnostic);
         if (res.status >= 500) {
           try {
             const data = await res.clone().json().catch(() => ({}));
@@ -240,7 +243,7 @@
     const res = await window.fetch(url, init);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const diagnostics = browserDiagnostics[browserDiagnostics.length - 1];
+      const diagnostics = responseDiagnostics.get(res);
       const requestId = data.requestId || res.headers.get('X-Request-Id') || '';
       const traceId = data.traceId || res.headers.get('X-Trace-Id') || '';
       const message =
