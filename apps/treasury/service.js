@@ -332,7 +332,8 @@ export function createTreasuryService(db) {
       const importInfo = db.prepare('INSERT INTO treasury_statement_imports (account_id, file_name, file_sha256, file_content, imported_by, row_count) VALUES (?, ?, ?, ?, ?, ?)').run(Number(accountId), cleanFileName, fileSha256, csvText, cleanImportedBy, rows.length);
       const importId = Number(importInfo.lastInsertRowid);
       const insertLine = db.prepare('INSERT INTO treasury_statement_lines (import_id, account_id, line_number, external_ref, txn_type, amount_cents, posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256, transaction_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      const createdTransactionIds = [];
+      const matchedTransactionIds = [];
+      const unmatchedStatementLineIds = [];
       const statementLineIds = [];
 
       for (const row of rows) {
@@ -341,26 +342,26 @@ export function createTreasuryService(db) {
         if (priorLine) throw new TreasuryError('CSV row ' + row.lineNumber + ': bank reference was already imported in statement batch #' + priorLine.importId + '.', 409, 'DUPLICATE_STATEMENT_LINE', { rowNumber: row.lineNumber, statementLineId: Number(priorLine.id), importId: Number(priorLine.importId) });
         const existing = db.prepare('SELECT id, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, clearing_status AS clearingStatus, reconciliation_status AS reconciliationStatus FROM treasury_transactions WHERE account_id = ? AND external_ref = ? ORDER BY id ASC').all(Number(accountId), row.externalRef);
         if (existing.length > 1) throw new TreasuryError('CSV row ' + row.lineNumber + ': external_ref matches multiple Treasury transactions.', 409, 'STATEMENT_TRANSACTION_AMBIGUOUS', { rowNumber: row.lineNumber });
-        let transactionId;
+        let transactionId = null;
+        let lineStatus = 'UNMATCHED';
         if (existing.length === 1) {
           const tx = existing[0];
           if (tx.txnType !== row.txnType || Number(tx.amountCents) !== amount || tx.postedDate !== row.postedDate || tx.valueDate !== row.valueDate || tx.clearingStatus === 'RETURNED' || tx.reconciliationStatus === 'REVERSED') {
             throw new TreasuryError('CSV row ' + row.lineNumber + ': bank statement line conflicts with Treasury transaction #' + tx.id + '.', 409, 'STATEMENT_TRANSACTION_CONFLICT', { rowNumber: row.lineNumber, transactionId: Number(tx.id) });
           }
           transactionId = Number(tx.id);
+          lineStatus = 'MATCHED';
+          matchedTransactionIds.push(transactionId);
           db.prepare("UPDATE treasury_transactions SET clearing_status = 'CLEARED', reconciliation_status = CASE WHEN reconciliation_status = 'POSTED' THEN 'POSTED' ELSE 'MATCHED' END WHERE id = ?").run(transactionId);
-        } else {
-          const txInfo = db.prepare("INSERT INTO treasury_transactions (account_id, external_ref, txn_type, amount_cents, posted_date, value_date, clearing_status, counterparty_name, description, reconciliation_status) VALUES (?, ?, ?, ?, ?, ?, 'CLEARED', ?, ?, 'MATCHED')").run(Number(accountId), row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.counterpartyName, row.description);
-          transactionId = Number(txInfo.lastInsertRowid);
-          createdTransactionIds.push(transactionId);
         }
-        const rawHash = crypto.createHash('sha256').update(JSON.stringify([row.externalRef, row.postedDate, row.valueDate, amount, row.currency, row.txnType, row.counterpartyName, row.description])).digest('hex');
-        const lineInfo = insertLine.run(importId, Number(accountId), row.lineNumber, row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.currency, row.counterpartyName, row.description, rawHash, transactionId, 'MATCHED');
+        const parsedRecordHash = crypto.createHash('sha256').update(JSON.stringify([row.externalRef, row.postedDate, row.valueDate, amount, row.currency, row.txnType, row.counterpartyName, row.description])).digest('hex');
+        const lineInfo = insertLine.run(importId, Number(accountId), row.lineNumber, row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.currency, row.counterpartyName, row.description, parsedRecordHash, transactionId, lineStatus);
         statementLineIds.push(Number(lineInfo.lastInsertRowid));
+        if (lineStatus === 'UNMATCHED') unmatchedStatementLineIds.push(Number(lineInfo.lastInsertRowid));
       }
 
       recomputeAccountBalances(accountId);
-      return { importId, accountId: Number(accountId), accountName: acct.name, fileName: cleanFileName, fileSha256, rowCount: rows.length, createdTransactionIds, statementLineIds };
+      return { importId, accountId: Number(accountId), accountName: acct.name, fileName: cleanFileName, fileSha256, rowCount: rows.length, matchedTransactionIds, unmatchedStatementLineIds, statementLineIds };
     });
   }
 
