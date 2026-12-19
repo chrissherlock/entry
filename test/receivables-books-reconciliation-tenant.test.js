@@ -464,6 +464,39 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(invoiceJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.creditCents || 0), 0), taxableSubtotalCents + gstFreeSubtotalCents);
         assert.equal(invoiceJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.creditCents, invoiceTaxCents);
 
+        const adjustmentJournalCases = [
+          { adjustment: debitMemoOne.adjustment, subtotalCents: 2000, taxCents: 100, totalCents: 2100 },
+          { adjustment: debitMemoTwo.adjustment, subtotalCents: 34, taxCents: 0, totalCents: 34 },
+          { adjustment: lateFeeOne.adjustment, subtotalCents: 500, taxCents: 0, totalCents: 500 },
+          { adjustment: lateFeeTwo.adjustment, subtotalCents: 500, taxCents: 0, totalCents: 500 },
+        ];
+        for (const item of adjustmentJournalCases) {
+          const postedAdjustment = receivables.listInvoices(1, { invoiceNumber: item.adjustment.invoiceNumber })[0];
+          const journal = journals.journalEntries.find((entry) => entry.id === postedAdjustment.journalEntryId);
+          assert.ok(journal, 'Books must retain the journal for ' + item.adjustment.invoiceNumber);
+          const debitTotal = journal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
+          const creditTotal = journal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
+          assert.equal(debitTotal, item.totalCents);
+          assert.equal(creditTotal, item.totalCents);
+          assert.equal(
+            journal.lines.filter((line) => line.accountId === controlAccount.id)
+              .reduce((sum, line) => sum + Number(line.debitCents || 0), 0),
+            item.totalCents
+          );
+          assert.equal(
+            journal.lines.filter((line) => line.accountId === revenueAccount.id)
+              .reduce((sum, line) => sum + Number(line.creditCents || 0), 0),
+            item.subtotalCents
+          );
+          if (item.taxCents > 0) {
+            assert.equal(
+              journal.lines.filter((line) => line.accountId === gstCollectedAccount.id)
+                .reduce((sum, line) => sum + Number(line.creditCents || 0), 0),
+              item.taxCents
+            );
+          }
+        }
+
         const creditJournal = journals.journalEntries.find((entry) => entry.id === postedMemo.journalEntryId);
         assert.ok(creditJournal, 'Books must consume the Receivables credit-memo outbox event');
         const creditDebitTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.debitCents || 0), 0);
@@ -513,7 +546,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     }
     for (const tenant of tenants) {
       const cookie = await login(base, tenant.owner);
-      const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=' + encodeURIComponent(dateAfter(6)), { headers: { Cookie: cookie } });
+      const response = await fetch(base + '/api/v1/reports/control-account-tie-out?asOf=' + encodeURIComponent(dateAfter(50)), { headers: { Cookie: cookie } });
       const report = await response.json();
       assert.equal(response.status, 200, JSON.stringify(report));
       const ar = report.items.find((item) => item.accountCode === tenant.controlCode);
