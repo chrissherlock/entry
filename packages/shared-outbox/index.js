@@ -36,6 +36,20 @@ function getTableColumns(db, tableName) {
   }
 }
 
+function ensureLeaseColumns(db, tableName) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(tableName || ''))) throw new Error('A valid outbox table name is required.');
+  let columns = getTableColumns(db, tableName);
+  for (const name of ['lease_token', 'lease_expires_at']) {
+    if (!columns.has(name)) {
+      try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${name} TEXT`); }
+      catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+      columns = getTableColumns(db, tableName);
+      if (!columns.has(name)) throw new Error(`Unable to add ${name} to ${tableName}.`);
+    }
+  }
+  return columns;
+}
+
 /**
  * Dispatches pending/retryable outbox rows from any satellite outbox table
  * to Entry.Books (`POST /api/v1/ledger-events`) with:
@@ -57,6 +71,8 @@ async function dispatchSharedOutboxInContext(
     limit = 25,
     ledgerId = null,
     maxAttempts = 5,
+    leaseTtlSeconds = 120,
+    nowProvider = () => new Date(),
     onPosted = null,
     onDeadLetter = null,
   } = {}
@@ -64,7 +80,7 @@ async function dispatchSharedOutboxInContext(
   if (!erpBooksBaseUrl) {
     throw new Error(`erpBooksBaseUrl is required to dispatch ${sourceSystem} outbox events.`);
   }
-  const cols = getTableColumns(db, tableName);
+  const cols = ensureLeaseColumns(db, tableName);
   const hasNextRetry = cols.has('next_retry_at');
   const hasEntityId = cols.has('entity_id');
   const hasLedgerId = cols.has('ledger_id');
@@ -76,27 +92,32 @@ async function dispatchSharedOutboxInContext(
   const hasLastError = cols.has('last_error');
   const hasAttempts = cols.has('attempts');
 
-  const nowIso = utcNowIso();
+  const nowValue = nowProvider();
+  const nowIso = (nowValue instanceof Date ? nowValue : new Date(nowValue)).toISOString();
+  const leaseExpiresAt = new Date(Date.parse(nowIso) + Math.max(5, Number(leaseTtlSeconds || 120)) * 1000).toISOString();
   const traceContext = getCurrentTraceContext();
   const maxRows = Math.min(100, Math.max(1, Number(limit || 25)));
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
-  const retryClause = hasNextRetry
-    ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
-    : "status IN ('pending', 'failed')";
+  const retryClause = hasNextRetry ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)" : "status IN ('pending', 'failed')";
   const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
-  const queryParams = [
-    ...(hasNextRetry ? [nowIso] : []),
-    ...(filterLedger ? [requestedLedgerId] : []),
-    maxRows,
-  ];
-  const rows = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} ORDER BY id ASC LIMIT ?`).all(...queryParams);
-
+  const claimed = withTransaction(db, () => {
+    const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?) ORDER BY id ASC LIMIT ?`).all(
+      ...(hasNextRetry ? [nowIso] : []), ...(filterLedger ? [requestedLedgerId] : []), nowIso, maxRows);
+    const owned = [];
+    const claimStmt = db.prepare(`UPDATE ${tableName} SET lease_token = ?, lease_expires_at = ? WHERE id = ? AND ${whereRetry} AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?)`);
+    for (const row of candidates) {
+      const token = crypto.randomUUID();
+      const params = [token, leaseExpiresAt, row.id, ...(hasNextRetry ? [nowIso] : []), ...(filterLedger ? [requestedLedgerId] : []), nowIso];
+      if (Number(claimStmt.run(...params).changes || 0) === 1) owned.push({ ...row, _leaseToken: token });
+    }
+    return owned;
+  });
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
-  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, tableName, eventCount: rows.length });
+  recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, tableName, eventCount: claimed.length });
 
-  for (const evt of rows) {
+  for (const evt of claimed) {
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
     await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async (setSpanOutcome) => {
     recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId });
@@ -112,17 +133,20 @@ async function dispatchSharedOutboxInContext(
       payload = JSON.parse(evt.payload_json || '{}');
     } catch (parseErr) {
       setSpanOutcome('error', { code: 'MALFORMED_OUTBOX_PAYLOAD' });
-      withTransaction(db, () => {
+      const acknowledged = withTransaction(db, () => {
         const setParts = ["status = 'dead_letter'"];
         const params = [];
         if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
         if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-        params.push(evt.id);
-        db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
-        if (typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
+        setParts.push('lease_token = NULL', 'lease_expires_at = NULL');
+        params.push(evt.id, evt._leaseToken);
+        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND lease_token = ?`).run(...params);
+        if (Number(update.changes || 0) === 1 && typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
+        return Number(update.changes || 0);
       });
+      if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), status: 'claim_lost' }); return; }
       results.push({ outboxEventId: Number(evt.id), status: 'dead_letter', error: 'Malformed outbox payload.' });
       recordCurrentTraceEvent('outbox.event.dispatch.failed', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', deliveryRequestId: requestId }, 'error');
       recordCurrentTraceEvent('outbox.event.dead_lettered', { outboxEventId: Number(evt.id), eventType: evt.event_type, outcome: 'dead_letter', code: 'MALFORMED_OUTBOX_PAYLOAD', deliveryRequestId: requestId }, 'error');
@@ -173,7 +197,7 @@ async function dispatchSharedOutboxInContext(
       }
 
       const postedAt = utcNowIso();
-      withTransaction(db, () => {
+      const acknowledged = withTransaction(db, () => {
         const setParts = ["status = 'posted'"];
         const params = [];
         if (hasAttempts) { setParts.push('attempts = attempts + 1'); }
@@ -182,12 +206,13 @@ async function dispatchSharedOutboxInContext(
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasLastError) { setParts.push("last_error = ''"); }
-        params.push(evt.id);
-        db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
-        if (typeof onPosted === 'function') {
-          onPosted(evt, payload, body);
-        }
+        setParts.push('lease_token = NULL', 'lease_expires_at = NULL');
+        params.push(evt.id, evt._leaseToken);
+        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND lease_token = ?`).run(...params);
+        if (Number(update.changes || 0) === 1 && typeof onPosted === 'function') onPosted(evt, payload, body);
+        return Number(update.changes || 0);
       });
+      if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
       results.push({
         outboxEventId: Number(evt.id),
         eventType: evt.event_type,
@@ -205,7 +230,7 @@ async function dispatchSharedOutboxInContext(
       const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
       const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
 
-      withTransaction(db, () => {
+      const acknowledged = withTransaction(db, () => {
         const updateStatus = (st) => {
           const setParts = ['status = ?'];
           const params = [st];
@@ -213,22 +238,18 @@ async function dispatchSharedOutboxInContext(
           if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
           if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
           if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-          params.push(evt.id);
-          db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ?`).run(...params);
+          setParts.push('lease_token = NULL', 'lease_expires_at = NULL');
+          params.push(evt.id, evt._leaseToken);
+          return db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND lease_token = ?`).run(...params);
         };
         let deadLettered = false;
-        try {
-          updateStatus(nextStatus);
-          deadLettered = isDeadLetter;
-        } catch {
-          // Fallback if legacy table CHECK constraint doesn't include 'dead_letter'
-          updateStatus('failed');
-        }
-        if (deadLettered && typeof onDeadLetter === 'function') {
-          onDeadLetter(evt, payload, err);
-        }
+        let update;
+        try { update = updateStatus(nextStatus); deadLettered = isDeadLetter; }
+        catch { update = updateStatus('failed'); }
+        if (Number(update?.changes || 0) === 1 && deadLettered && typeof onDeadLetter === 'function') onDeadLetter(evt, payload, err);
+        return Number(update?.changes || 0);
       });
-
+      if (Number(acknowledged || 0) !== 1) { results.push({ outboxEventId: Number(evt.id), eventType: evt.event_type, status: 'claim_lost' }); return; }
       results.push({
         outboxEventId: Number(evt.id),
         eventType: evt.event_type,
