@@ -28,6 +28,7 @@ export function createTreasuryApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  getLedgerId,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -45,6 +46,27 @@ export function createTreasuryApp({
       dbCache.set(slug, entry);
     }
     return entry;
+  }
+
+  function getTreasuryEventContext(req) {
+    const entityId = String(
+      req?.system?.erpGuid ||
+      req?.system?.slug ||
+      resolveSystemSlug?.(req) ||
+      'default'
+    );
+    // getLedgerId resolves the request's selected ledger against the
+    // authenticated user's ledger grants. Never trust a raw body ledgerId
+    // or silently fall back to ledger 1 for accounting events.
+    const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new TreasuryError(
+        'An authorized ledger context is required for Treasury accounting events.',
+        403,
+        'TREASURY_LEDGER_CONTEXT_REQUIRED'
+      );
+    }
+    return { entityId, ledgerId };
   }
 
   function handleError(res, req, err) {
@@ -140,8 +162,6 @@ export function createTreasuryApp({
         externalRef: req.body?.externalRef,
         counterpartyName: req.body?.counterpartyName,
         description: req.body?.description,
-        entityId: req.context?.activeEntityId || 'default',
-        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
       });
       res.status(201).json(result);
     } catch (err) {
@@ -191,12 +211,12 @@ export function createTreasuryApp({
   router.post('/api/v1/statements/lines/:id/match', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const result = ctx.service.matchStatementLine({
         statementLineId: req.params.id,
         transactionId: req.body?.transactionId,
         matchedBy: req.user?.id ? 'user:' + req.user.id : '',
-        entityId: req.context?.activeEntityId || 'default',
-        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
+        ...eventContext,
       });
       res.status(200).json({ match: result });
     } catch (err) {
@@ -207,11 +227,11 @@ export function createTreasuryApp({
   router.post('/api/v1/statements/lines/:id/create-transaction', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const result = ctx.service.createTransactionFromStatementLine({
         statementLineId: req.params.id,
         createdBy: req.user?.id ? 'user:' + req.user.id : '',
-        entityId: req.context?.activeEntityId || 'default',
-        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
+        ...eventContext,
       });
       res.status(201).json({ transaction: result });
     } catch (err) {
@@ -285,11 +305,11 @@ export function createTreasuryApp({
   router.post('/api/v1/statements/lines/:id/settle-ar-receipt', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const result = ctx.service.settleReceivablesReceipt({
         statementLineId: req.params.id,
         sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
-        entityId: req.context?.activeEntityId || 'default',
-        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
+        ...eventContext,
         settlementRequestedBy: req.user?.id ? 'user:' + req.user.id : '',
       });
       res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
