@@ -1,8 +1,8 @@
 # Browser acceptance testing with Playwright
 
 - **Status:** Active infrastructure; smoke, deterministic identity and Catalog Admin inventory authorization coverage
-- **Tracked by:** [Issue #208](https://github.com/chrissherlock/entry/issues/208)
-- **Implementation:** [PR #209](https://github.com/chrissherlock/entry/pull/209)
+- **Tracked by:** [Issue #208](https://github.com/chrissherlock/entry/issues/208), [Issue #211](https://github.com/chrissherlock/entry/issues/211)
+- **Implementation:** [PR #209](https://github.com/chrissherlock/entry/pull/209), [PR #210](https://github.com/chrissherlock/entry/pull/210)
 - **Architecture decision:** [ADR-0020 — Browser Acceptance Testing and Accounting Verification](../adr/0020-browser-acceptance-testing-and-accounting-verification.md) (Proposed)
 - **Audience:** Entry contributors, reviewers, CI maintainers and anyone preparing browser-level acceptance evidence
 
@@ -135,7 +135,7 @@ The initial harness currently provides:
 | Data | Disposable catalog and system databases under a runner-specific `.tmp/` directory |
 | Startup condition | HTTP `/readyz`, bounded to 120 seconds |
 | Liveness assertion | `/livez` |
-| Browser assertion | Root application page, document title, accessible skip link, isolated ERP provisioning and authenticated role-specific principals |
+| Browser assertion | Root application page, document title, accessible skip link, isolated ERP provisioning, role-specific principals, Catalog Admin inventory UI, and catalog-versus-tenant authorization boundaries |
 | Server log | `.artifacts/playwright/<runner-id>/entry-server.log` |
 | Browser diagnostics | Failure trace, screenshot and video; HTML report |
 | CI | Separate `browser-e2e` job with uploaded diagnostics |
