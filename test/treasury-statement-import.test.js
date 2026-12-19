@@ -20,7 +20,7 @@ test('Treasury CSV parser handles quoted commas and escaped quotes', () => {
   assert.equal(parsed[0].description, 'Customer said "paid in full"');
 });
 
-test('Treasury statement import persists source lines and bank transactions atomically', () => {
+test('Treasury statement import retains unmatched evidence without changing balances', () => {
   const db = openTreasuryDatabase(':memory:');
   const service = createTreasuryService(db);
   try {
