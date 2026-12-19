@@ -40,6 +40,10 @@ BANK-2026-002,2026-12-02,2026-12-02,-1500,AUD,FEE,"Example Bank","Monthly accoun
 
 All routes require the authenticated Treasury session and tenant context.
 
+### Opening balances
+
+The public Treasury account-creation API rejects non-zero `openingBalanceCents`. Opening balances must not be used as a shortcut to create cleared funds or bypass statement evidence. A controlled, statement-backed or migration-approved opening-balance workflow remains part of #132.
+
 ### Record an operational transaction
 
 `POST /treasury/api/v1/transactions` records an operational transaction but cannot assert bank clearance or request a Books posting. The API defaults new transactions to `PENDING`; a caller-supplied `clearingStatus: "CLEARED"` is rejected with `BANK_EVIDENCE_REQUIRED`. The API does not accept caller-supplied `emitOutboxEvent` or posting-account overrides.
