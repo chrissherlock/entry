@@ -118,6 +118,45 @@ export function createTreasuryApp({
     }
   });
 
+  router.post('/api/v1/statements/import-csv', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const result = ctx.service.importStatementCsv({
+        accountId: req.body?.accountId,
+        fileName: req.body?.fileName,
+        csvText: req.body?.csvText,
+        importedBy: req.user?.username || 'system',
+      });
+      res.status(201).json({ import: result });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/statements/imports', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ imports: ctx.service.listStatementImports({
+        accountId: req.query.accountId || null,
+        limit: req.query.limit || 50,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/statements/imports/:id/lines', authMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      res.json({ lines: ctx.service.listStatementLines({
+        importId: req.params.id,
+        accountId: req.query.accountId || null,
+      }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
   router.get('/api/v1/accounts/:id/daily-balances', authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
