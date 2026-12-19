@@ -3,7 +3,7 @@
 <!-- lifecycle-metadata -->
 > **Status:** `Approved`
 > **Owner:** entry.erp (Master Roadmap)
-> **Updated:** 2026-12-14
+> **Updated:** 2026-12-20
 > **Roadmap Stage:** Authoritative Master ERP Roadmap (Level 3)
 > **Linked Issues:** #69
 
@@ -98,7 +98,7 @@ See [ADR-0008](../../docs/adr/0008-cross-module-domain-ownership-matrix.md), the
 * **Exit Criteria:** Working-capital movements (inventory, WIP, payroll liabilities) feed automatically into `entry.treasury` Sources & Uses medium-term forecasts.
 
 ### Wave 5: Wealth, Consolidation & Strategic Intelligence
-* **Modules:** `entry.investments`, `erp.books (budgeting/reporting)`
+* **Modules:** `entry.investments`; budgeting and financial reporting remain Books capabilities (`erp.books`), not a separate planning module.
 * **Objectives:**
   * Unify multi-entity consolidation, investment portfolio & CGT parcel tracking, and household/holding-company net worth dashboards.
   * Deliver multi-year P&L and balance-sheet budgeting, scenario/stress modeling, and executive KPI packs (DSCR, runway, cash conversion cycle).
