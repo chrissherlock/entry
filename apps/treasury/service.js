@@ -370,6 +370,7 @@ export function createTreasuryService(db) {
         const parsedRecordHash = crypto.createHash('sha256').update(JSON.stringify([row.externalRef, row.postedDate, row.valueDate, amount, row.currency, row.txnType, row.counterpartyName, row.description])).digest('hex');
         const lineInfo = insertLine.run(importId, Number(accountId), row.lineNumber, row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.currency, row.counterpartyName, row.description, parsedRecordHash, JSON.stringify(row.rawRecord || {}), transactionId, lineStatus);
         const statementLineId = Number(lineInfo.lastInsertRowid);
+        if (transactionId) db.prepare('UPDATE treasury_statement_lines SET matched_by = ?, matched_at = ? WHERE id = ?').run(cleanImportedBy, utcNowIso(), statementLineId);
         let matchDecisionId = null;
         if (transactionId) {
           const decision = db.prepare(
