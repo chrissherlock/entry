@@ -81,6 +81,27 @@ creating a production bypass. The fixture currently establishes identity and
 tenant state only; it does not yet create Receivables documents or prove Books
 posting.
 
+### 3.2 Catalog inventory authorization acceptance
+
+The browser suite also verifies the separate Catalog Admin security boundary
+introduced for the catalog-wide database inventory. The fixture provisions a
+Catalog Administrator session and a catalog-owned bearer credential with the
+single `catalog.systems.read` scope. The browser test exercises the actual
+Catalog Admin inventory screen and makes direct HTTP requests to prove that:
+
+- a Catalog Administrator session can read the inventory;
+- the scoped bearer can read only the inventory endpoint;
+- anonymous and ordinary ERP administrator sessions are denied;
+- the scoped bearer cannot list or manage credentials or mutate ERP systems;
+- token creation reveals the secret once, list responses omit it, and revocation
+  immediately prevents further inventory access;
+- the inventory response omits filesystem paths, filenames and credential data.
+
+This is distinct from tenant RBAC. Catalog-wide authority is not inferred from
+ERP System Administrator, Admin Duty or module permissions. The test uses
+server-issued sessions and the catalog credential store; it does not add a
+test-only authentication route or seed identity rows directly.
+
 ### 4. Financial acceptance requires the real Books boundary
 
 For acceptance of a financial workflow, the scenario must drive the real Receivables outbox and actual Books API/service. It must inspect the resulting Books journal and authoritative subledger/Books balances. A mocked Books acknowledgement may be used in lower-level service tests, but must be explicitly labelled as such and cannot satisfy this acceptance criterion.
