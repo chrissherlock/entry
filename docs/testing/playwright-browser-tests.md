@@ -1,6 +1,6 @@
 # Browser acceptance testing with Playwright
 
-- **Status:** Active infrastructure; initial smoke coverage only
+- **Status:** Active infrastructure; smoke, deterministic identity and Catalog Admin inventory authorization coverage
 - **Tracked by:** [Issue #208](https://github.com/chrissherlock/entry/issues/208)
 - **Implementation:** [PR #209](https://github.com/chrissherlock/entry/pull/209)
 - **Architecture decision:** [ADR-0020 — Browser Acceptance Testing and Accounting Verification](../adr/0020-browser-acceptance-testing-and-accounting-verification.md) (Proposed)
@@ -140,10 +140,14 @@ The initial harness currently provides:
 | Browser diagnostics | Failure trace, screenshot and video; HTML report |
 | CI | Separate `browser-e2e` job with uploaded diagnostics |
 
-The first test is an infrastructure smoke test, not a Receivables acceptance
-test. It proves that the isolated server starts, reports live and ready, and
-serves the browser application. It does not create an ERP, provision users, sign
-in, or change accounting data.
+The suite now includes an infrastructure smoke test, deterministic ERP identity
+provisioning, and a Catalog Admin inventory authorization journey. The Catalog
+Admin journey drives the actual `/systems` screen, verifies Catalog Admin session
+and scoped bearer access, rejects anonymous and tenant-session access, proves the
+bearer cannot access token-management or system-mutation routes, and exercises
+token creation and revocation through the UI. It does not yet create Receivables
+customers, invoices or adjustments, and it does not prove Books posting or
+accounting reconciliation.
 
 ## 3. Prerequisites and installation
 
@@ -265,6 +269,9 @@ the normal HTTP setup and administration APIs. The worker-scoped
    then signs in as each principal through the normal login endpoint, checks
    the authenticated session identity and confirms that none can access user
    administration.
+7. Creates a catalog-owned `catalog.systems.read` bearer credential through
+   the Catalog Admin API. The raw token and Catalog/system session cookies remain
+   in the worker fixture's memory only and are not logged or uploaded.
 
 Passwords are generated from cryptographically random bytes for each runner.
 They are held only in the worker fixture's memory and are not printed,
@@ -313,6 +320,37 @@ This is fixture and authentication coverage, not yet the debit-memo or late-fee
 browser journey. The generated principals are ready for the next vertical
 slice; the fixture does not create customers, source invoices or financial
 documents.
+
+### Catalog inventory authorization acceptance
+
+The Catalog Admin inventory test uses the same isolated catalog and the real
+Catalog Admin UI. It verifies both the browser-visible inventory and the
+server-side authorization boundary:
+
+- Catalog Administrator session: inventory screen and API are allowed.
+- Catalog-scoped `catalog.systems.read` bearer: inventory GET is allowed.
+- Anonymous request and ordinary ERP System Administrator session: denied.
+- Catalog bearer on token-management or system-mutation routes: denied.
+- UI token creation displays the raw secret once; the list endpoint does not
+  return it. Revocation is immediate and the revoked token can no longer read
+  inventory.
+- Inventory response is checked for physical storage identifiers and paths.
+
+The test does not treat a hidden tab as authorization evidence. It submits the
+requests directly through the HTTP interface as well as driving the UI.
+
+```mermaid
+flowchart TD
+    A["Catalog inventory request"] --> B{"Server-resolved identity"}
+    B -->|"Catalog Admin session"| C["Allow inventory GET"]
+    B -->|"catalog.systems.read bearer"| D{"Exact scope, active and unexpired?"}
+    D -->|"Yes"| C
+    D -->|"No"| E["Deny"]
+    B -->|"ERP session or tenant token"| E
+    C --> F["Sanitised inventory response"]
+    F --> G["No paths, filenames or credential material"]
+    H["Read token used on another catalog route"] --> E
+```
 
 ### Isolation rules for future fixtures
 
