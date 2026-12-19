@@ -245,6 +245,23 @@ export function ensureReceivablesSchema(db) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS idx_ar_outbox_dispatch ON ar_events_outbox(status, next_retry_at, id);
+
+    -- Durable request/response deduplication lives in the same tenant-isolated
+    -- database and transaction boundary as Receivables operational records.
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      idempotency_key TEXT NOT NULL,
+      scope_actor TEXT NOT NULL,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      status_code INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      PRIMARY KEY (scope_actor, method, path, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ar_idempotency_keys_expires
+      ON idempotency_keys(expires_at);
   `);
   const invoiceLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [['legacy_source_id', 'INTEGER'], ['legacy_ar_account_id', 'INTEGER'], ['legacy_returns_account_id', 'INTEGER']]) {

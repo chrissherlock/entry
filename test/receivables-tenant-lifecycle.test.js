@@ -21,10 +21,10 @@ async function loginAsTenantOwner(base, system) {
   return response.headers.getSetCookie().map((cookie) => cookie.split(';')[0]).join('; ');
 }
 
-async function postJson(url, cookie, body) {
+async function postJson(url, cookie, body, idempotencyKey = null) {
   return fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch' },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   });
 }
@@ -102,14 +102,14 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
         customerId: customer.id, invoiceNumber: `AR-${suffix}-001`,
         issueDate: new Date().toISOString().slice(0, 10),
         lines: [{ description: `Tenant ${suffix} services`, quantityMilli: 1000, unitPriceCents: 12500, taxCode: 'GST_FREE' }],
-      });
+      }, `tenant-${suffix}-invoice-001`);
       const invoicePayload = await invoiceResponse.json();
       assert.equal(invoiceResponse.status, 202, JSON.stringify(invoicePayload));
 
       const receiptResponse = await postJson(`${base}/receivables/api/v1/receipts`, cookie, {
         customerId: customer.id, receiptDate: '2026-12-02',
         method: 'EFT', reference: `REMIT-${suffix}`, totalCents: 5000,
-      });
+      }, `tenant-${suffix}-receipt-001`);
       const receiptPayload = await receiptResponse.json();
       assert.equal(receiptResponse.status, 202, JSON.stringify(receiptPayload));
     }

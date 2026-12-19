@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
+import { createIdempotencyMiddleware } from '../../src/middleware/idempotency.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -23,6 +24,7 @@ export function createReceivablesApp({
   getLedgerId = null,
   resolveEntryLedger = null,
   resolveEntryTax = null,
+  idempotencyTtlMs,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -122,6 +124,36 @@ export function createReceivablesApp({
     ? requireAppAccess('receivables', 'Entry.Receivables')
     : (_req, _res, next) => next();
 
+  const enforceReceivablesIdempotency = createIdempotencyMiddleware({
+    resolveDb: (req) => getContext(req).receivablesDb,
+    ttlMs: idempotencyTtlMs,
+    retainExpiredKeys: true,
+    resolveRequestContext: (req) => ({
+      // Entity selection changes the operation, but must not create a new
+      // namespace that lets the same actor reuse a key to execute it twice.
+      entityId: String(req.headers['x-entity-id'] || req.body?.entityId || 'default').trim().slice(0, 80),
+    }),
+    resolveActor: (req) => {
+      if (!req.user) return null;
+      const ledgerScope = `:ledger:${Number(ledgerIdFor(req) || 1)}`;
+      return req.user.isServiceToken
+        ? { ...req.user, tokenId: `${req.user.tokenId}${ledgerScope}` }
+        : { ...req.user, id: `${req.user.id}${ledgerScope}` };
+    },
+  });
+  const requireFinancialIdempotencyKey = (req, res, next) => {
+    const raw = req.headers['idempotency-key'];
+    const key = Array.isArray(raw) ? String(raw[0] || '') : String(raw || '');
+    if (!/^[\x20-\x7E]{1,255}$/.test(key)) {
+      return res.status(400).json({
+        error: 'A valid Idempotency-Key header (1 to 255 printable ASCII characters) is required for this financial operation.',
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+        requestId: req.requestId || null,
+      });
+    }
+    return enforceReceivablesIdempotency(req, res, next);
+  };
+
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
   router.get('/health', (_req, res) => {
@@ -160,7 +192,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/customers/:id/credit-hold', requireDomainRole(['credit_analyst', 'ar_approver']), (req, res) => {
+  router.post('/api/v1/customers/:id/credit-hold', requireDomainRole(['credit_analyst', 'ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.setCreditHold(ledgerIdFor(req), req.params.id, {
@@ -183,7 +215,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), (req, res) => {
+  router.post('/api/v1/invoices', requireDomainRole(['ar_billing_clerk', 'ar_approver'], { legacyRoles: ['ar_specialist', 'bookkeeper'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.createInvoice({
@@ -203,7 +235,7 @@ export function createReceivablesApp({
       res.json({ source });
     } catch (err) { handleError(res, req, err); }
   });
-  router.post('/api/v1/invoices/:id/credit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+  router.post('/api/v1/invoices/:id/credit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.createCreditMemo({
@@ -225,7 +257,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/credit-memos/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/credit-memos/:id/approve', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const creditMemo = getContext(req).service.approveCreditMemo(
         ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
@@ -234,7 +266,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/credit-memos/:id/reject', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/credit-memos/:id/reject', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const creditMemo = getContext(req).service.rejectCreditMemo(
         ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || '', req.body?.reason
@@ -270,7 +302,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/receipts', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+  router.post('/api/v1/receipts', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.recordReceipt({
@@ -284,7 +316,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/receipts/:id/applications', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+  router.post('/api/v1/receipts/:id/applications', requireDomainRole(['ar_cash_applier'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const { service } = getContext(req);
       const result = service.applyReceipt({
@@ -340,7 +372,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/payment-plans', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+  router.post('/api/v1/payment-plans', requireDomainRole(['collections_specialist'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const plan = getContext(req).service.createPaymentPlan({
         ...(req.body || {}), ledgerId: ledgerIdFor(req),
@@ -350,7 +382,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/payment-plans/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/payment-plans/:id/approve', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const plan = getContext(req).service.approvePaymentPlan(
         ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
@@ -359,7 +391,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/invoices/:id/write-offs', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
+  router.post('/api/v1/invoices/:id/write-offs', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const writeOff = getContext(req).service.createWriteOff({
         ...(req.body || {}), ledgerId: ledgerIdFor(req),
@@ -370,7 +402,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/write-offs/:id/approve', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/write-offs/:id/approve', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const writeOff = getContext(req).service.approveWriteOff(
         ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || ''
@@ -379,7 +411,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/write-offs/:id/reject', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/write-offs/:id/reject', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const writeOff = getContext(req).service.rejectWriteOff(
         ledgerIdFor(req), req.params.id, req.user?.username || req.user?.id || '', req.body?.reason
@@ -388,7 +420,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/bad-debt-provisions', requireDomainRole(['ar_approver']), (req, res) => {
+  router.post('/api/v1/bad-debt-provisions', requireDomainRole(['ar_approver']), requireFinancialIdempotencyKey, (req, res) => {
     try {
       const provision = getContext(req).service.createBadDebtProvision({
         ...(req.body || {}), ledgerId: ledgerIdFor(req),

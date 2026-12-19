@@ -1,10 +1,12 @@
 import test from 'node:test';
+import express from 'express';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createDatabase } from '../src/models/ledger/db.js';
 import { createApp } from '../src/app.js';
+import { createIdempotencyMiddleware } from '../src/middleware/idempotency.js';
 
 const ADMIN_CREDENTIALS = { username: 'admin', password: 'admin' };
 const OPERATOR_CREDENTIALS = { username: 'admin', password: 'admin', duty: 'operator' };
@@ -196,6 +198,51 @@ test('Phase 7: Idempotency-Key replays matching payloads and rejects payload mis
       body: JSON.stringify({ name: 'Bad Key Dept' }),
     });
     assert.equal(badKeyRes.status, 400);
+  } finally {
+    await closeServer(server);
+    cleanup();
+  }
+});
+
+test('Phase 7: concurrent identical idempotent requests execute the mutation once', async () => {
+  const { db, cleanup } = createTempDb();
+  db.exec('CREATE TABLE idempotency_race_effects (id INTEGER PRIMARY KEY, value TEXT NOT NULL);');
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { id: 77 };
+    next();
+  });
+  app.use(createIdempotencyMiddleware({
+    resolveDb: () => db,
+    resolveActor: (req) => req.user,
+  }));
+  app.post('/api/v1/test-idempotency-race', async (req, res) => {
+    // Keep the first transaction open while the duplicate request arrives.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    db.prepare('INSERT INTO idempotency_race_effects (value) VALUES (?)').run(req.body.value);
+    res.status(201).json({ accepted: true, value: req.body.value });
+  });
+  const { server, baseUrl } = await startServer(app);
+
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'concurrent-operation-001',
+    };
+    const [first, second] = await Promise.all([
+      fetch(`${baseUrl}/api/v1/test-idempotency-race`, {
+        method: 'POST', headers, body: JSON.stringify({ value: 'same-operation' }),
+      }),
+      fetch(`${baseUrl}/api/v1/test-idempotency-race`, {
+        method: 'POST', headers, body: JSON.stringify({ value: 'same-operation' }),
+      }),
+    ]);
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    const replayCount = [first, second].filter((response) => response.headers.get('idempotent-replayed') === 'true').length;
+    assert.equal(replayCount, 1, 'exactly one concurrent request must replay the committed result');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM idempotency_race_effects').get().count, 1);
   } finally {
     await closeServer(server);
     cleanup();
