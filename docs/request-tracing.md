@@ -138,3 +138,13 @@ The tracer uses an allowlist for context fields and recursively removes detail k
 ## Browser diagnostics UI
 
 Open `/diagnostics/traces` (also linked from ERP Administration) while signed in with Admin Duty or `audit.view`. The page searches recent traces by request ID, trace ID, ledger ID and module, then displays the selected trace's ordered event timeline and safe event details. It uses the same tenant-scoped diagnostics API as other clients; the page itself grants no additional access. The UI reports expired/not-found traces and permission failures without exposing trace contents.
+
+## Browser-to-server correlation
+
+The shared browser API client (`public/api-client.js`) adds a per-request 128-bit browser correlation ID to same-origin `/api/v1/*` requests in `X-Trace-Id`. A valid caller-supplied 32-character hexadecimal value is preserved as an upstream correlation hint; malformed values are replaced with a newly generated ID. This value is never an Entry trace-store key and never supplies tenant, actor, ledger or authorisation context.
+
+The request-tracing middleware validates the incoming value, stores it as `upstreamTraceId`, creates a separate server-owned local `traceId`, and returns that local ID in the response `X-Trace-Id` header. `X-Request-Id` remains a separate server-generated request identifier. The browser client captures both identifiers for each API response. `EntryApiError` exposes `clientTraceId`, `serverTraceId` (also available as `traceId`) and `requestId`; the global error banner's copyable details include these values.
+
+The browser client keeps a bounded in-memory ring of the latest 100 API request diagnostics, available through `window.entryGetRequestDiagnostics()`. Each record includes method, path, status, client correlation ID, server trace ID and request ID. A network failure with no HTTP response is recorded with the browser ID only; no server trace or request ID is fabricated. A form validation failure that prevents `fetch` from running is outside this request log and remains a client-side diagnostic.
+
+For investigation, use the **server** `traceId` returned in the response to open `/diagnostics/traces` or retrieve `GET /api/v1/erp/diagnostics/traces/:traceId`. The corresponding server trace retains the browser ID as `upstreamTraceId`, allowing the relationship to be verified in the trace record. Browser-provided values are correlation hints only; trace search/detail permissions and tenant isolation remain entirely server-enforced.
