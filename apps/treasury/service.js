@@ -386,7 +386,7 @@ export function createTreasuryService(db) {
     const clauses = ['import_id = ?'];
     const params = [Number(importId)];
     if (accountId) { clauses.push('account_id = ?'); params.push(Number(accountId)); }
-    return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status, matched_by AS matchedBy, matched_at AS matchedAt, settlement_requested_by AS settlementRequestedBy, settlement_requested_at AS settlementRequestedAt FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
+    return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status, matched_by AS matchedBy, matched_at AS matchedAt, settlement_requested_by AS settlementRequestedBy, settlement_requested_at AS settlementRequestedAt, journal_entry_id AS journalEntryId FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
   }
 
 
