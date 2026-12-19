@@ -76,8 +76,22 @@ test('#69: Active and completed plans follow lifecycle metadata governance', () 
   const completed = markdownFiles(path.join(PLANS_ROOT, 'completed'));
   assert.ok(active.length >= 3);
   assert.ok(completed.length >= 20);
-  for (const fullPath of active) validateLifecycle(fullPath);
-  for (const fullPath of completed) validateLifecycle(fullPath, true);
+  const lifecycleErrors = [];
+  for (const fullPath of active) {
+    try {
+      validateLifecycle(fullPath);
+    } catch (error) {
+      lifecycleErrors.push(error.message);
+    }
+  }
+  for (const fullPath of completed) {
+    try {
+      validateLifecycle(fullPath, true);
+    } catch (error) {
+      lifecycleErrors.push(error.message);
+    }
+  }
+  assert.deepEqual(lifecycleErrors, [], 'Lifecycle metadata violations:\n' + lifecycleErrors.join('\n'));
 });
 
 test('#157: Planning-document repository path references resolve', () => {
