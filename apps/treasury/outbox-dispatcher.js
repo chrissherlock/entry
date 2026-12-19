@@ -39,7 +39,7 @@ export async function dispatchTreasuryOutbox(
     fetchImpl,
     limit,
     maxAttempts,
-    leaseTtlSeconds: Math.max(5, Number(claimLeaseMs || 300000) / 1000),
+    leaseTtlSeconds: Math.min(15 * 60, Math.max(5, Number(claimLeaseMs || 300000) / 1000)),
     requestTracing,
     leaseTokenColumn: 'claim_token',
     leaseExpiresAtColumn: 'claim_expires_at',
