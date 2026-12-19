@@ -48,6 +48,20 @@ export function createTreasuryApp({
     return entry;
   }
 
+  function getTreasuryActor(req) {
+    const user = req?.user || {};
+    if (user.isIntegration && Number.isSafeInteger(Number(user.integrationId)) && Number(user.integrationId) > 0) {
+      return 'integration:' + Number(user.integrationId);
+    }
+    if (user.isServiceToken && Number.isSafeInteger(Number(user.tokenId)) && Number(user.tokenId) > 0) {
+      return 'token:' + Number(user.tokenId);
+    }
+    if (user.id !== undefined && user.id !== null && String(user.id).trim()) {
+      return 'user:' + String(user.id).trim().slice(0, 100);
+    }
+    return '';
+  }
+
   function getTreasuryEventContext(req) {
     // Receivables uses X-Entity-Id as the active entity context for its
     // AR_CASH_RECEIVED event. Mirror that context so Books can validate the
@@ -184,7 +198,7 @@ export function createTreasuryApp({
         accountId: req.body?.accountId,
         fileName: req.body?.fileName,
         csvText: req.body?.csvText,
-        importedBy: req.user?.id ? 'user:' + req.user.id : '',
+        importedBy: getTreasuryActor(req),
       });
       res.status(201).json({ import: result });
     } catch (err) {
@@ -223,7 +237,7 @@ export function createTreasuryApp({
       const result = ctx.service.matchStatementLine({
         statementLineId: req.params.id,
         transactionId: req.body?.transactionId,
-        matchedBy: req.user?.id ? 'user:' + req.user.id : '',
+        matchedBy: getTreasuryActor(req),
         ...eventContext,
       });
       res.status(200).json({ match: result });
@@ -238,7 +252,7 @@ export function createTreasuryApp({
       const eventContext = getTreasuryEventContext(req);
       const result = ctx.service.createTransactionFromStatementLine({
         statementLineId: req.params.id,
-        createdBy: req.user?.id ? 'user:' + req.user.id : '',
+        createdBy: getTreasuryActor(req),
         ...eventContext,
       });
       res.status(201).json({ transaction: result });
@@ -274,7 +288,7 @@ export function createTreasuryApp({
       const ctx = getTreasuryContext(req);
       const result = ctx.service.unmatchStatementLine({
         statementLineId: req.params.id,
-        unmatchedBy: req.user?.id ? 'user:' + req.user.id : '',
+        unmatchedBy: getTreasuryActor(req),
         reason: req.body?.reason,
       });
       res.status(200).json({ decision: result });
@@ -288,7 +302,7 @@ export function createTreasuryApp({
       const ctx = getTreasuryContext(req);
       const result = ctx.service.excludeStatementLine({
         statementLineId: req.params.id,
-        excludedBy: req.user?.id ? 'user:' + req.user.id : '',
+        excludedBy: getTreasuryActor(req),
         reason: req.body?.reason,
       });
       res.status(200).json({ decision: result });
@@ -302,7 +316,7 @@ export function createTreasuryApp({
       const ctx = getTreasuryContext(req);
       const result = ctx.service.completeReconciliation({
         reconciliationId: req.params.id,
-        completedBy: req.user?.id ? 'user:' + req.user.id : '',
+        completedBy: getTreasuryActor(req),
       });
       res.status(200).json({ reconciliation: result });
     } catch (err) {
@@ -318,7 +332,7 @@ export function createTreasuryApp({
         statementLineId: req.params.id,
         sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
         ...eventContext,
-        settlementRequestedBy: req.user?.id ? 'user:' + req.user.id : '',
+        settlementRequestedBy: getTreasuryActor(req),
       });
       res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
     } catch (err) {
