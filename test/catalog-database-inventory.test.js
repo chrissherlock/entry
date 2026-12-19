@@ -24,7 +24,7 @@ test('catalog read credentials are scoped, hashed, expiring and revocable', asyn
     expiresInDays: 30,
   }, admin);
 
-  assert.equal(/^catinv_\\d+_[A-Za-z0-9_-]{40,}$/.test(issued.token), true);
+  assert.equal(/^catinv_\d+_[A-Za-z0-9_-]{40,}$/.test(issued.token), true);
   assert.equal(issued.credential.scope, 'catalog.systems.read');
   assert.equal(catalog.authenticateCatalogReadToken(issued.token)?.scope, 'catalog.systems.read');
   assert.equal(catalog.authenticateCatalogReadToken(`${issued.token}x`), null);
