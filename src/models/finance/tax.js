@@ -369,9 +369,18 @@ export function createTaxEngine(db, ledger) {
       throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
     }
     const latest = db.prepare(
-      'SELECT effective_from AS effectiveFrom FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC LIMIT 1'
+      'SELECT effective_from AS effectiveFrom, provenance FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC, id DESC LIMIT 1'
     ).get(Number(taxCodeId));
-    if (latest && date <= String(latest.effectiveFrom)) {
+    // A jurisdiction preset is the first authoritative policy after the
+    // migration's explicitly unknown legacy baseline. It must become usable
+    // immediately, even when both rows share the migration calendar date.
+    // The version ID is the deterministic same-day tie-breaker everywhere.
+    const replacesUnknownBaseline = latest &&
+      date === String(latest.effectiveFrom) &&
+      latest.provenance === 'legacy_baseline_unknown' &&
+      provenance === 'jurisdiction_preset';
+    if (latest && (date < String(latest.effectiveFrom) ||
+        (date === String(latest.effectiveFrom) && !replacesUnknownBaseline))) {
       throw new LedgerError('A tax-code version must have an effective date later than the latest recorded version.', 409, 'TAX_CODE_VERSION_DATE_CONFLICT', { latestEffectiveFrom: latest.effectiveFrom, requestedEffectiveFrom: date });
     }
     db.prepare(`
@@ -387,9 +396,10 @@ export function createTaxEngine(db, ledger) {
   function nextTaxCodeEffectiveDate(taxCodeId) {
     const today = utcNowIso().slice(0, 10);
     const latest = db.prepare(
-      'SELECT effective_from AS effectiveFrom FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC LIMIT 1'
+      'SELECT effective_from AS effectiveFrom, provenance FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC, id DESC LIMIT 1'
     ).get(Number(taxCodeId));
-    if (!latest || String(latest.effectiveFrom) < today) return today;
+    if (!latest || String(latest.effectiveFrom) < today ||
+        (String(latest.effectiveFrom) === today && latest.provenance === 'legacy_baseline_unknown')) return today;
     const next = new Date(`${latest.effectiveFrom}T00:00:00.000Z`);
     next.setUTCDate(next.getUTCDate() + 1);
     return next.toISOString().slice(0, 10);
@@ -1061,9 +1071,6 @@ export function createTaxEngine(db, ledger) {
 
     const from = startDate || active.fiscalYearStart.slice(0, 10);
     const to = endDate || active.fiscalYearEnd.slice(0, 10);
-    const fromIso = `${from.slice(0, 10)}T00:00:00.000Z`;
-    const toIso = `${to.slice(0, 10)}T23:59:59.999Z`;
-
     const lines = db
       .prepare(
         `SELECT
@@ -1091,11 +1098,11 @@ export function createTaxEngine(db, ledger) {
         JOIN accounts a ON a.id = jl.account_id
         WHERE je.ledger_id = ?
           AND je.entry_type != 'closing'
-          AND je.entry_date >= ?
-          AND je.entry_date <= ?
+          AND substr(je.entry_date, 1, 10) >= ?
+          AND substr(je.entry_date, 1, 10) <= ?
         ORDER BY je.entry_date ASC, je.id ASC`
       )
-      .all(active.id, fromIso, toIso);
+      .all(active.id, from.slice(0, 10), to.slice(0, 10));
 
     // 1. Direct GL totals on Collected & Paid tax accounts (captures BOTH auto-taxed and manual journal entries!)
     let taxCollectedCents = 0;
