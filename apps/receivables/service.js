@@ -1669,8 +1669,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       throw new ReceivablesError('activityType is invalid.', 400, 'INVALID_ACTIVITY_TYPE');
     }
     if (invoiceId) {
-      const invoice = db.prepare('SELECT customer_id FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(Number(ledgerId || 1), Number(invoiceId));
-      if (!invoice || Number(invoice.customer_id) !== Number(customerId)) throw new ReceivablesError('Activity invoice must belong to the selected customer.', 400, 'CUSTOMER_MISMATCH');
+      const invoice = db.prepare("SELECT customer_id FROM ar_invoices WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'").get(Number(ledgerId || 1), Number(invoiceId));
+      if (!invoice || Number(invoice.customer_id) !== Number(customerId)) throw new ReceivablesError('Collection activity must reference a source invoice belonging to the selected customer; adjustment documents are not independent receivables.', 400, 'CUSTOMER_MISMATCH');
     }
     const amount = promiseAmountCents === null || promiseAmountCents === '' ? null : nonNegativeCents(promiseAmountCents, 'promiseAmountCents');
     const promise = promiseDate ? dateOnly(promiseDate, 'promiseDate') : null;
