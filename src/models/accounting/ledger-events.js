@@ -230,7 +230,30 @@ export function ensureLedgerEventsSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_ledger_events_rejections_lookup
       ON ledger_events_rejections(ledger_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ar_invoice_tax_allocations (
+      ledger_id INTEGER NOT NULL,
+      source_module_guid TEXT NOT NULL,
+      invoice_id INTEGER NOT NULL,
+      source_line_id INTEGER NOT NULL,
+      line_number INTEGER NOT NULL,
+      tax_code_id INTEGER NOT NULL,
+      tax_rate_bps INTEGER NOT NULL,
+      net_amount_cents INTEGER NOT NULL CHECK (net_amount_cents >= 0),
+      tax_amount_cents INTEGER NOT NULL CHECK (tax_amount_cents >= 0),
+      credited_net_cents INTEGER NOT NULL DEFAULT 0 CHECK (credited_net_cents >= 0),
+      credited_tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (credited_tax_cents >= 0),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (ledger_id, source_module_guid, invoice_id, source_line_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ar_invoice_tax_allocations_source
+      ON ar_invoice_tax_allocations(ledger_id, source_module_guid, invoice_id, line_number);
   `);
+
+  const inboxColumns = new Set(db.prepare('PRAGMA table_info(ledger_events_inbox)').all().map((column) => column.name));
+  if (!inboxColumns.has('result_json')) {
+    db.exec("ALTER TABLE ledger_events_inbox ADD COLUMN result_json TEXT NOT NULL DEFAULT '{}';");
+  }
 }
 
 function canonicalJson(value) {
