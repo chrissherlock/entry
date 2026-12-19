@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { createDatabase } from '../src/models/ledger/db.js';
 import { buildSystemContext } from '../src/models/catalog/catalog.js';
 
+function dateAfter(days) {
+  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function setupLedgerAccounts(ledger) {
   const accounts = ledger.listAccounts(1);
   const cash = accounts.find((a) => a.type === 'asset');
@@ -28,7 +34,7 @@ test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, rev
       1,
       {
         kind: 'income',
-        entryDate: '2026-07-15',
+        entryDate: dateAfter(0),
         description: 'AU-01 Taxable Sale',
         taxCodeId: gst.id,
         priceMode: 'inclusive',
@@ -47,7 +53,7 @@ test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, rev
       1,
       {
         kind: 'expense',
-        entryDate: '2026-07-20',
+        entryDate: dateAfter(1),
         description: 'AU-02 Taxable Purchase',
         taxCodeId: gst.id,
         priceMode: 'exclusive',
@@ -66,7 +72,7 @@ test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, rev
       1,
       {
         kind: 'income',
-        entryDate: '2026-08-01',
+        entryDate: dateAfter(2),
         description: 'AU-03 Rounding & Reversal',
         taxCodeId: gst.id,
         priceMode: 'inclusive',
@@ -79,11 +85,11 @@ test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, rev
     assert.equal(saleRound.breakdown.taxCents, 91);
     assert.equal(saleRound.breakdown.netCents, 909);
     ledger.voidJournalEntry(saleRound.entry.id, 'Refunded sale', 1, admin, {
-      reversalDate: '2026-08-02',
+      reversalDate: dateAfter(3),
     });
 
     // Q1 BAS report: Collected = $10.00 (1000), Paid = $25.00 (2500), Net = -$15.00 refund (-1500)
-    const bas = tax.generateTaxReturnReport(1, { startDate: '2026-07-01', endDate: '2026-09-30' });
+    const bas = tax.generateTaxReturnReport(1, { startDate: dateAfter(0), endDate: dateAfter(3) });
     assert.equal(bas.summary.taxCollectedCents, 1000);
     assert.equal(bas.summary.taxPaidCents, 2500);
     assert.equal(bas.summary.netTaxPayableCents, -1500);
@@ -111,7 +117,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
       1,
       {
         kind: 'income',
-        entryDate: '2026-07-15',
+        entryDate: dateAfter(0),
         description: 'UK-01 Standard 20% inclusive',
         taxCodeId: std20.id,
         priceMode: 'inclusive',
@@ -128,7 +134,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
       1,
       {
         kind: 'income',
-        entryDate: '2026-07-18',
+        entryDate: dateAfter(1),
         description: 'UK-02 Reduced 5% exclusive',
         taxCodeId: red5.id,
         priceMode: 'exclusive',
@@ -163,7 +169,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
       1,
       {
         kind: 'income',
-        entryDate: '2026-07-15',
+        entryDate: dateAfter(0),
         description: 'US-01 Q1 sale at 8.25%',
         taxCodeId: stateCode.id,
         priceMode: 'exclusive',
@@ -182,7 +188,7 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
       1,
       {
         kind: 'income',
-        entryDate: '2026-10-15',
+        entryDate: dateAfter(2),
         description: 'EFF-01 Q2 sale at 10.00%',
         taxCodeId: stateCode.id,
         priceMode: 'exclusive',
@@ -195,8 +201,8 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.equal(usQ2.breakdown.taxCents, 1000);
 
     // Historical Q1 return MUST still reflect original 8.25% ($8.25), NOT 10.00%
-    const q1Report = us.tax.generateTaxReturnReport(1, { startDate: '2026-07-01', endDate: '2026-09-30' });
-    const q2Report = us.tax.generateTaxReturnReport(1, { startDate: '2026-10-01', endDate: '2026-12-31' });
+    const q1Report = us.tax.generateTaxReturnReport(1, { startDate: dateAfter(0), endDate: dateAfter(0) });
+    const q2Report = us.tax.generateTaxReturnReport(1, { startDate: dateAfter(1), endDate: dateAfter(2) });
     assert.equal(q1Report.summary.taxCollectedCents, 825);
     assert.equal(q2Report.summary.taxCollectedCents, 1000);
   } finally {
