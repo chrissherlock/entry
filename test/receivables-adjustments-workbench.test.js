@@ -18,8 +18,8 @@ test('adjustment workbench provides source-linked debit memo composition and pol
     'adjustmentDetailDrawer', 'adjustmentRejectionPanel', 'adjustmentRejectionForm',
   ]) assert.match(pageSource, new RegExp('id="' + id + '"'), id + ' should be present');
   assert.match(appSource, /\/invoices\/['"] \+ encodeURIComponent\(invoiceId\) \+ ['"]\/adjustment-source/);
-  assert.match(pageSource, /data-adjustment-quantity/);
-  assert.match(pageSource, /data-adjustment-unit-price/);
+  assert.match(appSource, /data-adjustment-quantity/);
+  assert.match(appSource, /data-adjustment-unit-price/);
   assert.match(appSource, /reviewDebitMemo/);
   assert.match(appSource, /confirmDebitMemoButton/);
   assert.match(appSource, /quantityMilli/);
