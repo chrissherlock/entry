@@ -331,11 +331,15 @@ production route that bypasses authentication, accept a caller-supplied actor
 identity, disable role checks, or treat hidden/disabled UI controls as the
 security boundary.
 
-When deterministic test-principal provisioning is implemented, it must be
-restricted to an explicit test runtime and isolated test data. It must not be
-reachable or enabled in production. The fixture mechanism must create actual
-server-recognised principals and assign permissions through the normal
-permission model.
+The current fixture provisions test principals only inside the disposable
+Playwright data directory. It completes Entry's normal first-run Catalog setup,
+creates an ERP through the authenticated Catalog API, and creates users through
+the ordinary system user API with normal ERP module grants. It does not add a
+test-only authentication route, disable permission checks, write identity rows
+directly, or mint synthetic sessions. Each run uses cryptographically random
+passwords held in worker memory; the first-run setup token is read from its
+owner-only file and consumed by the normal setup endpoint. This fixture is
+invoked only by the Playwright worker against its runner-owned loopback server.
 
 For maker/checker acceptance, the suite must prove both sides of the rule:
 
