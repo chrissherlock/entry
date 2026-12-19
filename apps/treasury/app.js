@@ -165,6 +165,7 @@ export function createTreasuryApp({
         sourceArReceiptEventId: req.body?.sourceArReceiptEventId,
         entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
         ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+        settlementRequestedBy: req.user?.username || '',
       });
       res.status(result.idempotentReplay ? 200 : 202).json({ settlement: result });
     } catch (err) {
