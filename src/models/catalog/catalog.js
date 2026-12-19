@@ -964,7 +964,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function authenticateCatalogReadToken(rawToken) {
     if (typeof rawToken !== 'string' || rawToken.length > 256) return null;
-    const match = /^catinv_(\\d+)_([A-Za-z0-9_-]{40,})$/.exec(rawToken);
+    const match = /^catinv_(\d+)_([A-Za-z0-9_-]{40,})$/.exec(rawToken);
     if (!match) return null;
     const id = Number(match[1]);
     if (!Number.isSafeInteger(id) || id <= 0) return null;
