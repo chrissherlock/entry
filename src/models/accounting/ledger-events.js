@@ -62,25 +62,22 @@ export function resolveEventNamespaceOwner(eventType) {
   return null;
 }
 
-export function assertTrustedEventProducer({ sourceSystem, eventType, actor } = {}) {
+export function assertTrustedEventProducer({ sourceSystem, eventType, verifiedModuleProducer = false } = {}) {
   const namespaceOwner = resolveEventNamespaceOwner(eventType);
   if (!namespaceOwner) return;
 
-  const actorUsername = String(actor?.username || '').trim().toLowerCase();
-  if (actorUsername.startsWith('int:') || actorUsername.startsWith('ext:')) {
+  if (!verifiedModuleProducer) {
     throw new LedgerError(
-      `External integration identity "${actor.username}" is not authorized to publish privileged first-party event "${eventType}". Use POST /api/v1/accounting/commands instead.`,
+      `A valid signed first-party module identity is required to publish "${eventType}".`,
       403,
       'UNTRUSTED_EVENT_PRODUCER',
-      {
-        eventType,
-        requiredProducer: namespaceOwner,
-        actorUsername: actor.username,
-        nonRetryable: true,
-      }
+      { eventType, requiredProducer: namespaceOwner, nonRetryable: true }
     );
   }
 
+  // The authenticated actor is the initiator, not the event producer. An
+  // integration may initiate an authorised module workflow; only the module's
+  // independently verified signature authorises its privileged event.
   const canonicalSource = resolveCanonicalModuleId(sourceSystem, { allowExternal: false });
   if (!canonicalSource || canonicalSource !== namespaceOwner) {
     throw new LedgerError(
@@ -859,7 +856,7 @@ export function createLedgerEventsService(db, ledger) {
     description = '',
     payload = {},
     strictPostingRules = false,
-    verifiedModuleProducer = true,
+    verifiedModuleProducer = false,
     requestId = '',
     actor = null,
   } = {}) {
@@ -906,7 +903,7 @@ export function createLedgerEventsService(db, ledger) {
     };
 
     try {
-      assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, actor });
+      assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, verifiedModuleProducer });
       assertNoArbitraryEventLines(rawType, payload);
     } catch (err) {
       recordRejection(err);
@@ -1573,6 +1570,11 @@ export function createLedgerEventsService(db, ledger) {
           resolvedLedger.id,
           actor,
           {
+            trustedModuleProducer: Boolean(
+              verifiedModuleProducer &&
+              resolveEventNamespaceOwner(cleanType) &&
+              resolveCanonicalModuleId(cleanSource, { allowExternal: false }) === resolveEventNamespaceOwner(cleanType)
+            ),
             channel: settlementData ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
             moduleKey: cleanSource,
             moduleGuid: sourceModuleGuid || null,
