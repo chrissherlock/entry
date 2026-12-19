@@ -320,7 +320,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.get('/api/v1/invoices/:id/adjustment-source', requireDomainRole(['ar_billing_clerk', 'ar_approver']), (req, res) => {
+  router.get('/api/v1/invoices/:id/adjustment-source', requireDomainRole(['ar_billing_clerk', 'ar_approver'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const source = getContext(req).service.getAdjustmentSource(ledgerIdFor(req), req.params.id);
       res.json({ source });
@@ -357,7 +357,7 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.get('/api/v1/late-fee-policies', requireDomainRole(['ar_approver', 'ar_billing_clerk']), (req, res) => {
+  router.get('/api/v1/late-fee-policies', requireDomainRole(['ar_approver', 'ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       res.json({ policies: getContext(req).service.listLateFeePolicies(ledgerIdFor(req)) });
     } catch (err) { handleError(res, req, err); }
