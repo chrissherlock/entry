@@ -119,44 +119,42 @@ export function createReceivablesApp({
     return store.getUserGrants(req.user.id)?.modules?.receivables || null;
   }
 
+  function hasDomainRole(req, allowedRoles, legacyRoles = []) {
+    const globalRole = String(req.user?.role || '').toLowerCase();
+    const erpStore = req.ctx?.erpStore || null;
+    if (req.user?.activeDuty === 'admin') return false;
+    if (req.user?.isServiceToken) {
+      const scopes = new Set(Array.isArray(req.user.permissions) ? req.user.permissions : []);
+      return (allowedRoles.includes('ar_billing_clerk') && scopes.has('ar.post')) ||
+        (allowedRoles.includes('ar_cash_applier') && scopes.has('cash.receive')) ||
+        (allowedRoles.includes('ar_approver') && scopes.has('ar.post') && scopes.has('journal.approve')) ||
+        (allowedRoles.includes('credit_analyst') && allowedRoles.includes('ar_cash_applier') &&
+          allowedRoles.includes('ar_approver') && scopes.has('audit.view'));
+    }
+    if (!erpStore && ['admin', 'owner'].includes(globalRole)) return true;
+    const grant = getModuleGrant(req);
+    const operationalRole = String(grant?.operationalRole || '').toLowerCase();
+    if (operationalRole === 'owner') return true;
+    if (operationalRole === 'approver' && allowedRoles.includes('ar_approver')) return true;
+    const domainRole = String(grant?.domainRole || '').toLowerCase();
+    return allowedRoles.includes(domainRole) || (!erpStore && legacyRoles.includes(globalRole));
+  }
+
   function requireDomainRole(allowedRoles, { legacyRoles = [] } = {}) {
     return (req, res, next) => {
-      const globalRole = String(req.user?.role || '').toLowerCase();
-      const erpStore = req.ctx?.erpStore || null;
-      // Admin Duty is configuration-only under the dual-duty SoD model.
+      if (hasDomainRole(req, allowedRoles, legacyRoles)) return next();
+      if (req.user?.isServiceToken) {
+        return res.status(403).json({
+          error: 'The service principal lacks a permission scope for this Receivables operation.',
+          code: 'RECEIVABLES_SERVICE_SCOPE_REQUIRED',
+        });
+      }
       if (req.user?.activeDuty === 'admin') {
         return res.status(403).json({
           error: 'Operational Receivables access is not available while on Admin Duty.',
           code: 'RECEIVABLES_DOMAIN_ROLE_REQUIRED',
         });
       }
-      // Scoped service tokens have no human ERP user ID or module grant.
-      // Map their explicit permission scopes to the narrowest supported AR
-      // operation instead of treating them as a human domain role.
-      if (req.user?.isServiceToken) {
-        const scopes = new Set(Array.isArray(req.user.permissions) ? req.user.permissions : []);
-        const canInvoice = allowedRoles.includes('ar_billing_clerk') && scopes.has('ar.post');
-        const canReceiveCash = allowedRoles.includes('ar_cash_applier') && scopes.has('cash.receive');
-        const canApprove = allowedRoles.includes('ar_approver') &&
-          scopes.has('ar.post') && scopes.has('journal.approve');
-        const canViewAudit = allowedRoles.includes('credit_analyst') &&
-          allowedRoles.includes('ar_cash_applier') && allowedRoles.includes('ar_approver') &&
-          scopes.has('audit.view');
-        if (canInvoice || canReceiveCash || canApprove || canViewAudit) return next();
-        return res.status(403).json({
-          error: 'The service principal lacks a permission scope for this Receivables operation.',
-          code: 'RECEIVABLES_SERVICE_SCOPE_REQUIRED',
-        });
-      }
-      // Legacy global roles are a single-database compatibility path only.
-      // Once an ERP grant store is present, its module grant is authoritative.
-      if (!erpStore && ['admin', 'owner'].includes(globalRole)) return next();
-      const grant = getModuleGrant(req);
-      const operationalRole = String(grant?.operationalRole || '').toLowerCase();
-      if (operationalRole === 'owner') return next();
-      if (operationalRole === 'approver' && allowedRoles.includes('ar_approver')) return next();
-      const domainRole = String(grant?.domainRole || '').toLowerCase();
-      if (allowedRoles.includes(domainRole) || (!erpStore && legacyRoles.includes(globalRole))) return next();
       return res.status(403).json({
         error: `One of these Receivables roles is required: ${allowedRoles.join(', ')}.`,
         code: 'RECEIVABLES_DOMAIN_ROLE_REQUIRED',
@@ -209,6 +207,15 @@ export function createReceivablesApp({
   });
 
   router.use('/api/v1', authMw, appAccessMw);
+
+  router.get('/api/v1/workbench/capabilities', (req, res) => {
+    res.json({
+      canPrepareAdjustments: hasDomainRole(req, ['ar_billing_clerk', 'ar_approver'], { legacyRoles: ['ar_specialist'] }),
+      canAssessLateFees: hasDomainRole(req, ['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }),
+      canManageLateFeePolicies: hasDomainRole(req, ['ar_approver']),
+      canApproveAdjustments: hasDomainRole(req, ['ar_approver']),
+    });
+  });
 
   router.get('/api/v1/customers', (req, res) => {
     try {
