@@ -264,7 +264,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   // Configure the disposable ledger through Books' normal Admin Duty API;
   // a fresh ERP intentionally has no jurisdictional tax setup by default.
-  const taxSetup = await api('post', '/api/v1/tax/preset', entryEnvironment.systemAdmin.sessionCookie, {
+  const taxSetup = await api('post', '/api/v1/tax/preset', entryEnvironment.booksSetup.sessionCookie, {
     jurisdiction: 'AU',
     isTaxRegistered: true,
   });
