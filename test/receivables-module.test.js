@@ -318,6 +318,11 @@ test('Receivables operational audit durably attributes receipts, applications an
       entityId: 'entity-au', traceId: 'trace-receipt-1',
       actor: { type: 'service_token', id: 'svc:bank-feed', label: 'Bank feed integration', role: 'service_token', duty: 'operator' },
     });
+    assert.throws(() => service.applyReceipt({
+      receiptId: receipt.receipt.id, applicationDate: '2026-12-19',
+      actor: { type: 'human', id: 'cash.operator' },
+    }), (err) => err instanceof ReceivablesError && err.code === 'RECEIPT_NOT_POSTED');
+    assert.equal(service.listOperationalAudit(1, { customerId: customer.id }).length, 1);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     service.applyReceipt({
       receiptId: receipt.receipt.id, applicationDate: '2026-12-19',
