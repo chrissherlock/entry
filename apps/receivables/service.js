@@ -311,6 +311,8 @@ export function createReceivablesService(db) {
       unavailableReason = 'The original invoice has no persisted invoice lines to credit.';
     } else if (lines.some((line) => !line.taxCode)) {
       unavailableReason = 'The original invoice is missing a complete persisted tax-code breakdown.';
+    } else if (lines.some((line) => line.taxCodeId === null || line.taxRateBps === null)) {
+      unavailableReason = 'Books has not returned the authoritative tax allocation for every original invoice line.';
     } else if (lines.every((line) => line.remainingCents <= 0)) {
       unavailableReason = 'All original invoice line amounts have already been credited.';
     } else if (availableToCreditCents <= 0) {
