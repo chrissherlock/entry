@@ -676,7 +676,7 @@ async function submitDebitMemo(event) {
     workbenchMessage('Debit memo ' + (result.adjustment?.invoiceNumber || draft.debitMemoNumber) +
       ' submitted for approval. The source invoice balance is unchanged until Books acknowledges posting.');
     await refreshWorkbench();
-    restoreWorkbenchFocus(returnFocus);
+    restoreWorkbenchFocus(returnFocus, $('adjustmentsTab'));
   } catch (error) {
     workbenchMessage('Debit memo was not confirmed: ' + error.message + '. Review the adjustment queue before retrying.', true);
   } finally {
