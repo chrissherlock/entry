@@ -8,6 +8,7 @@
   - [Event Outbox & Webhooks (`#21`)](event-outbox-webhooks.md)
   - [ADR-0006: Control Account Enforcement & Subledger Tie-Out](../adr/0006-control-account-enforcement-and-subledger-tie-out.md)
   - [ADR-0010: Transactional Outbox & Financial Event Delivery Lifecycle](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md)
+  - [Trusted First-Party Module-Posting Authority](trusted-module-posting-authority.md) — canonical HMAC, enforcement and producer inventory.
 
 ---
 

@@ -3,7 +3,7 @@
 - **Status:** Accepted & Implemented
 - **Date:** 2026-12-14
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0007](0007-canonical-module-registry-and-identity.md)
-- **Related Specification & Guide:** [Outbox Rejection, Correction & Replay Spec](../specs/outbox-rejection-correction-replay.md), [Developer Outbox Guide](../../devdocs/architecture/transactional-outbox-guide.md)
+- **Related Specification & Guide:** [Outbox Rejection, Correction & Replay Spec](../specs/outbox-rejection-correction-replay.md), [Trusted First-Party Module-Posting Authority](../specs/trusted-module-posting-authority.md), [Developer Outbox Guide](../../devdocs/architecture/transactional-outbox-guide.md)
 - **Tracks:** Issues `#21`, `#65`
 
 ## Context
