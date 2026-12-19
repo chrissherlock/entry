@@ -912,8 +912,9 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     `).get(ledger, Number(adjustmentId));
     if (!adjustment) throw new ReceivablesError('Adjustment document not found.', 404, 'ADJUSTMENT_NOT_FOUND');
     const lines = db.prepare(`
-      SELECT id, line_number AS lineNumber, description, line_total_cents AS amountCents,
-        tax_code AS taxCode, tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+      SELECT id, line_number AS lineNumber, description,
+        quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents,
+        line_total_cents AS amountCents, tax_code AS taxCode, tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
         tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
         tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory,
         tax_amount_cents AS taxAmountCents
@@ -922,7 +923,57 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     return { ...adjustment, lines };
   }
 
-    function listLateFeePolicies(ledgerId = 1) {
+    function getAdjustmentSource(ledgerId = 1, invoiceId) {
+    const ledger = Number(ledgerId || 1);
+    const invoice = db.prepare(`
+      SELECT i.id, i.ledger_id AS ledgerId, i.customer_id AS customerId,
+        c.legal_name AS customerName, i.invoice_number AS invoiceNumber,
+        i.issue_date AS issueDate, i.due_date AS dueDate, i.currency,
+        i.status, i.posting_status AS postingStatus,
+        i.subtotal_cents AS subtotalCents, i.tax_cents AS taxCents,
+        i.total_cents AS totalCents, i.balance_cents AS balanceCents
+      FROM ar_invoices i JOIN ar_customers c ON c.id = i.customer_id
+      WHERE i.ledger_id = ? AND i.id = ? AND i.invoice_type = 'INVOICE'
+    `).get(ledger, Number(invoiceId));
+    if (!invoice) throw new ReceivablesError('Source invoice not found.', 404, 'SOURCE_INVOICE_NOT_FOUND');
+    const lines = db.prepare(`
+      SELECT id, line_number AS lineNumber, description,
+        line_total_cents AS lineTotalCents, tax_code AS taxCode,
+        tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+        tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
+        tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory
+      FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
+    `).all(Number(invoice.id)).map((line) => ({
+      ...line,
+      id: Number(line.id),
+      lineNumber: Number(line.lineNumber),
+      lineTotalCents: Number(line.lineTotalCents),
+      taxCodeId: line.taxCodeId === null ? null : Number(line.taxCodeId),
+      taxCodeVersionId: line.taxCodeVersionId === null ? null : Number(line.taxCodeVersionId),
+      taxRateBps: line.taxRateBps === null ? null : Number(line.taxRateBps),
+      taxIsRecoverable: line.taxIsRecoverable === null ? null : Boolean(line.taxIsRecoverable),
+    }));
+    const eligible = invoice.postingStatus === 'POSTED' &&
+      ['OPEN', 'PARTIAL'].includes(String(invoice.status).toUpperCase()) &&
+      Number(invoice.balanceCents) > 0 && lines.length > 0 &&
+      lines.every((line) => line.taxCode && line.taxCodeId !== null && line.taxCodeVersionId !== null);
+    return {
+      invoice: { ...invoice, id: Number(invoice.id), ledgerId: Number(invoice.ledgerId),
+        customerId: Number(invoice.customerId), subtotalCents: Number(invoice.subtotalCents),
+        taxCents: Number(invoice.taxCents), totalCents: Number(invoice.totalCents),
+        balanceCents: Number(invoice.balanceCents) },
+      lines,
+      eligible,
+      unavailableReason: eligible ? '' :
+        invoice.postingStatus !== 'POSTED' ? 'The source invoice has not been posted to Entry.Books.' :
+        !['OPEN', 'PARTIAL'].includes(String(invoice.status).toUpperCase()) || Number(invoice.balanceCents) <= 0
+          ? 'The source invoice is fully settled or no longer open.' :
+        !lines.length ? 'The source invoice has no persisted lines.' :
+        'Books has not returned authoritative tax provenance for every source line.',
+    };
+  }
+
+  function listLateFeePolicies(ledgerId = 1) {
     return db.prepare(`
       SELECT id, policy_code AS policyCode, version, recurrence, overdue_days AS overdueDays,
         calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
@@ -993,10 +1044,17 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     }
     const cleanLines = lines.map((line, index) => {
       const description = String(line?.description || '').trim().slice(0, 500);
-      const amountCents = nonNegativeCents(line?.amountCents, `lines[${index}].amountCents`);
+      const quantityMilli = line?.quantityMilli === undefined ? 1000 : Number(line.quantityMilli);
+      const unitPriceCents = line?.unitPriceCents === undefined
+        ? nonNegativeCents(line?.amountCents, `lines[${index}].amountCents`)
+        : nonNegativeCents(line.unitPriceCents, `lines[${index}].unitPriceCents`);
+      if (!Number.isSafeInteger(quantityMilli) || quantityMilli <= 0 || unitPriceCents <= 0) {
+        throw new ReceivablesError(`Adjustment line ${index + 1} requires a positive quantity, unit price and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
+      }
+      const amountCents = Number((BigInt(quantityMilli) * BigInt(unitPriceCents) + 500n) / 1000n);
       const taxCode = String(line?.taxCode || '').trim().slice(0, 40);
-      if (!description || amountCents <= 0 || !taxCode) {
-        throw new ReceivablesError(`Adjustment line ${index + 1} requires a description, positive amount and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
+      if (!description || !Number.isSafeInteger(amountCents) || amountCents <= 0 || !taxCode) {
+        throw new ReceivablesError(`Adjustment line ${index + 1} requires a description, positive extended amount and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
       }
       let snapshot;
       try { snapshot = getTaxCodeVersion?.(ledger, taxCode, date); }
@@ -1006,7 +1064,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         throw new ReceivablesError(`Tax code "${taxCode}" has no valid effective version for the adjustment date.`, 409, 'TAX_CODE_NOT_VALID_ON_DATE');
       }
       return {
-        lineNumber: index + 1, description, amountCents, taxCode,
+        lineNumber: index + 1, description, quantityMilli, unitPriceCents, amountCents, taxCode,
         taxCodeId: Number(snapshot.taxCodeId), taxCodeVersionId: Number(snapshot.versionId),
         taxRateBps: Number(snapshot.rateBps), taxAppliesTo: snapshot.appliesTo,
         taxIsRecoverable: Boolean(snapshot.isRecoverable),
@@ -1096,10 +1154,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           invoice_id, line_number, description, quantity_milli, unit_price_cents,
           line_total_cents, tax_code, tax_code_id, tax_code_version_id, tax_rate_bps,
           tax_applies_to, tax_is_recoverable, tax_report_category
-        ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const line of cleanLines) {
-        insertLine.run(adjustmentId, line.lineNumber, line.description, line.amountCents,
+        insertLine.run(adjustmentId, line.lineNumber, line.description, line.quantityMilli, line.unitPriceCents,
           line.amountCents, line.taxCode, line.taxCodeId, line.taxCodeVersionId,
           line.taxRateBps, line.taxAppliesTo, line.taxIsRecoverable ? 1 : 0,
           line.taxReportCategory);
@@ -1221,7 +1279,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       `).run(approver.slice(0, 120), utcNowIso(), ledger, Number(adjustmentId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Adjustment is no longer awaiting approval.', 409, 'ADJUSTMENT_NOT_PENDING');
       const lines = db.prepare(`
-        SELECT id, line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode,
+        SELECT id, line_number AS lineNumber, quantity_milli AS quantityMilli,
+          unit_price_cents AS unitPriceCents, line_total_cents AS amountCents, tax_code AS taxCode,
           tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
           tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
           tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory
@@ -1234,6 +1293,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         taxTreatment: 'TAX_EXCLUSIVE',
         lines: lines.map((line) => ({
           sourceLineId: Number(line.id), lineNumber: Number(line.lineNumber),
+          quantityMilli: Number(line.quantityMilli), unitPriceCents: Number(line.unitPriceCents),
           amountCents: Number(line.amountCents), taxCode: String(line.taxCode),
           taxCodeId: Number(line.taxCodeId), taxCodeVersionId: Number(line.taxCodeVersionId),
           taxRateBps: Number(line.taxRateBps), taxAppliesTo: line.taxAppliesTo || 'sales',
@@ -2356,6 +2416,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     approveAdjustment,
     rejectAdjustment,
     getCreditMemoSource,
+    getAdjustmentSource,
     listPendingApprovals,
     approveCreditMemo,
     rejectCreditMemo,

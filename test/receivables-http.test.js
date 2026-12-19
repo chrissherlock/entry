@@ -55,6 +55,16 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal(health.status, 200);
     assert.equal((await health.json()).moduleKey, 'entry.books.ar');
 
+    const legacyCapabilities = await fetch(`${base}/api/v1/workbench/capabilities`);
+    assert.equal(legacyCapabilities.status, 200);
+    assert.deepEqual(await legacyCapabilities.json(), {
+      canViewAdjustments: true,
+      canPrepareAdjustments: true,
+      canAssessLateFees: true,
+      canManageLateFeePolicies: false,
+      canApproveAdjustments: false,
+    });
+
     const reconciliation = await fetch(`${base}/api/v1/reconciliation/control-balances?asOf=2026-12-01&controlAccountCode=AR-CTRL`);
     assert.equal(reconciliation.status, 200);
     const reconciliationBody = await reconciliation.json();
@@ -63,6 +73,14 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     // In multi-DB mode the ERP module grant is authoritative; the legacy
     // books.db ar_specialist role must not widen a billing-only grant.
     erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const billingCapabilities = await fetch(`${base}/api/v1/workbench/capabilities`);
+    assert.deepEqual(await billingCapabilities.json(), {
+      canViewAdjustments: true,
+      canPrepareAdjustments: true,
+      canAssessLateFees: true,
+      canManageLateFeePolicies: false,
+      canApproveAdjustments: false,
+    });
     const restrictedReceipt = await fetch(`${base}/api/v1/receipts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
@@ -200,7 +218,52 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal((await noKeyPaymentPlan.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
     erpGrant = null;
     role = 'ar_specialist';
+    const adjustmentSourceResponse = await fetch(base + '/api/v1/invoices/' + invoice.id + '/adjustment-source');
+    assert.equal(adjustmentSourceResponse.status, 200);
+    const adjustmentSource = (await adjustmentSourceResponse.json()).source;
+    assert.equal(adjustmentSource.invoice.invoiceNumber, 'API-INV-1');
+    assert.equal(adjustmentSource.eligible, false);
+    assert.match(adjustmentSource.unavailableReason, /not been posted/i);
 
+    erpGrant = { operationalRole: 'approver', domainRole: '' };
+    const approverCapabilities = await fetch(`${base}/api/v1/workbench/capabilities`);
+    assert.deepEqual(await approverCapabilities.json(), {
+      canViewAdjustments: true,
+      canPrepareAdjustments: false,
+      canAssessLateFees: false,
+      canManageLateFeePolicies: true,
+      canApproveAdjustments: true,
+    });
+    const approverCannotPrepareDebitMemo = await fetch(base + '/api/v1/invoices/' + invoice.id + '/debit-memos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'approver-cannot-prepare-adjustment' },
+      body: JSON.stringify({ debitMemoNumber: 'API-APPROVER-DM', memoDate: '2026-12-20', reason: 'Must be denied', lines: [] }),
+    });
+    assert.equal(approverCannotPrepareDebitMemo.status, 403);
+    const approverCannotAssessLateFee = await fetch(base + '/api/v1/invoices/' + invoice.id + '/late-fees/assess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'approver-cannot-assess-fee' },
+      body: JSON.stringify({ policyCode: 'STANDARD', assessmentDate: '2026-12-20' }),
+    });
+    assert.equal(approverCannotAssessLateFee.status, 403);
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const billingCannotCreatePolicy = await fetch(base + '/api/v1/late-fee-policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'billing-cannot-create-policy' },
+      body: JSON.stringify({ policyCode: 'API-UNAUTHORISED', recurrence: 'ONCE', calculationType: 'FIXED', fixedFeeCents: 100, taxCode: 'GST_FREE' }),
+    });
+    assert.equal(billingCannotCreatePolicy.status, 403);
+    const billingCannotApproveAdjustment = await fetch(base + '/api/v1/adjustments/999/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'billing-cannot-approve-adjustment' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(billingCannotApproveAdjustment.status, 403);
+    erpGrant = { operationalRole: 'approver', domainRole: '' };
+    const approverQueue = await fetch(base + '/api/v1/approvals/pending');
+    assert.equal(approverQueue.status, 200);
+    erpGrant = null;
     const creditSourceResponse = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memo-source');
     assert.equal(creditSourceResponse.status, 200);
     const creditSource = (await creditSourceResponse.json()).source;

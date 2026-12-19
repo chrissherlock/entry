@@ -1,6 +1,6 @@
 # ADR-0019: Receivables Debit Memos and Late Fees Are Source-Invoice Adjustments
 
-- **Status:** Accepted & Implemented (API, service and Books posting; workbench UI remains follow-up)
+- **Status:** Accepted & Implemented (API, service, Books posting and initial workbench screens; end-to-end UI verification remains open)
 - **Date:** 2026-12-20
 - **Tracks:** [Issue #187](https://github.com/chrissherlock/entry/issues/187)
 - **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0013](0013-line-level-tax-classification-for-receivables.md), [ADR-0015](0015-effective-dated-tax-code-provenance.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
@@ -52,7 +52,7 @@ Under the initial contract, debit memos and late fees inherit the source invoice
 
 Debit memos are created only against posted, open or partially paid source invoices. They carry line-level amounts and effective-dated tax-code provenance, use financial idempotency, maker/checker approval, the shared outbox, a dedicated Books event and post-acknowledgement source-balance projection. They cannot be created by setting a caller-controlled `invoice_type` on the ordinary invoice endpoint.
 
-The preparer supplies the source invoice, a unique document number, reason and line descriptions/amounts/tax codes. The service resolves the source invoice in the authenticated ledger and customer context, validates eligibility and tax classification, persists the adjustment with zero document balance, and records the authenticated actor. The adjustment is then independently reviewable. A different authorised approver may approve or reject it; approval queues the trusted Books event, while rejection is terminal and leaves the source invoice balance unchanged.
+The preparer supplies the source invoice, a unique document number, reason and line descriptions, positive quantities in thousandths, integer-cent unit prices and tax codes. The extended line amount is calculated with deterministic integer half-up rounding and all three values are persisted and carried in the trusted Books event. The service resolves the source invoice in the authenticated ledger and customer context, validates eligibility and tax classification, persists the adjustment with zero document balance, and records the authenticated actor. The adjustment is then independently reviewable. A different authorised approver may approve or reject it; approval queues the trusted Books event, while rejection is terminal and leaves the source invoice balance unchanged.
 
 ### 5. Late-fee workflow
 
@@ -66,7 +66,7 @@ Database constraints and service validation both enforce source-invoice linkage 
 
 ## Operational workflows
 
-The workflows below describe the implemented API/service contract. The user interface must preserve the same sequencing and must not offer a path that bypasses validation, idempotency, approval, Books posting or source-invoice aggregation.
+The workflows below describe the implemented API/service and workbench contract. The user interface must preserve the same sequencing and must not offer a path that bypasses validation, idempotency, approval, Books posting or source-invoice aggregation.
 
 ### Debit memo: prepare, approve, post
 
@@ -189,6 +189,23 @@ A retryable delivery failure leaves the adjustment pending posting and eligible 
 - A source invoice has one authoritative operational balance regardless of how many debit memos, late fees, credits, payments or write-offs affect it.
 - Adjustment documents remain independently identifiable and auditable without becoming independently collectible balances.
 - Aging, exposure and Books control reconciliation share a common source-invoice identity and can be tested for cent-level agreement.
-- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. The workbench UI for creating debit memos and administering/assessing late fees remains follow-up work; the manual must continue to identify this as API-only until those screens exist.
+- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. PR #207 adds the debit-memo composer, late-fee policy/assessment workspace, adjustment detail and approval/rejection queue. Browser-driven acceptance remains a separate release gate: source-level and HTTP tests do not prove the interactive journeys, focus behaviour or rendered permission states.
 - Late-fee policy configuration is an explicit domain dependency; no ad hoc fee calculation is permitted.
 - The source invoice remains the sole balance-bearing aggregate. The adjustment document's zero balance is a database-enforced invariant, not a UI convention.
+
+
+## Verification and acceptance status
+
+The workbench implementation is tracked in [PR #207](https://github.com/chrissherlock/entry/pull/207); issue [#187](https://github.com/chrissherlock/entry/issues/187) remains open until the complete acceptance contract is evidenced.
+
+Automated service and API regression coverage includes:
+
+- Multiple debit memos and monthly late fees against one source invoice, with a rejected adjustment that does not change the source balance.
+- Mixed taxable and GST-free debit-memo lines, persisted quantity/unit-price detail and integer-cent quantity extension rounding.
+- Maker/checker rejection of self-approval and self-rejection for adjustments, credit memos and write-offs.
+- Multiple partial credit memos, multiple posted receipts and partial cash applications, and multiple approved write-offs against the same source invoice.
+- Pending adjustment commitments versus acknowledged source-invoice balance, and exclusion of unapplied receipt cash from AR exposure.
+- As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent. The service regression uses a deterministic Books acknowledgement stub; Books posting-rule tests separately verify balanced debit-memo and late-fee journals. A full live cross-service tie-out of this multi-adjustment scenario against the Books AR control account is not yet evidenced.
+- API capability and role-gate checks: billing clerks cannot create policy versions or approve adjustments; approvers cannot prepare debit memos or assess fees.
+
+These tests establish the service/API and accounting projection behaviour. They are not browser-driven acceptance evidence. The interactive browser journeys still require verification for source-invoice selection, validation feedback, policy version creation, fee assessment/review, approval detail, rejection reason handling, keyboard/focus behaviour and visibility under each role. Do not close #187 or describe the UI as fully accepted until that evidence is recorded.
