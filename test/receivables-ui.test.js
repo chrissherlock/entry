@@ -18,3 +18,21 @@ test('Receivables invoice composer exposes multiple tax-coded lines and parses c
   assert.match(appSource, /BigInt\(taxableSubtotalCents\)/);
   assert.doesNotMatch(pageSource, /name="taxCents"/, 'Tax must be calculated from the classified invoice lines, not typed as an invoice-wide amount');
 });
+
+
+test('credit memo composer uses persisted source-line allocations and inherited Books tax codes', () => {
+  assert.doesNotThrow(() => new Script(appSource), 'Receivables browser script must remain valid JavaScript');
+  assert.match(pageSource, /id="creditMemoComposer"/);
+  assert.match(pageSource, /id="creditMemoReview"/);
+  assert.match(pageSource, /name="creditMemoNumber"/);
+  assert.match(pageSource, /name="memoDate"/);
+  assert.match(pageSource, /name="reason"/);
+  assert.match(appSource, /\/credit-memo-source/);
+  assert.match(appSource, /originalLineId: line\.originalLineId/);
+  assert.match(appSource, /amountCents: line\.amountCents/);
+  assert.match(appSource, /approvalStatus/);
+  assert.match(appSource, /availableToCreditCents/);
+  assert.match(appSource, /CREDIT_MEMO_EXCEEDS_BALANCE|available invoice balance/);
+  assert.doesNotMatch(pageSource, /data-credit-line-field="taxCode"/,
+    'Credit memo tax classifications must not be editable in the browser');
+});
