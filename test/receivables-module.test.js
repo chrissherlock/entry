@@ -8,6 +8,16 @@ import {
   normalizeCustomerName,
 } from '../apps/receivables/service.js';
 
+function waitForTestSignal(signal, label, timeoutMs = 5000) {
+  let timeout;
+  return Promise.race([
+    signal,
+    new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${label}.`)), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+}
+
 function creditAllocations(db, invoiceId, amountCents) {
   const source = db.prepare(
     'SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id LIMIT 1'
@@ -552,34 +562,36 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
     assert.throws(() => service.approveCreditMemo(1, memo.creditMemo.id, 'second.approver'),
       (err) => err instanceof ReceivablesError && err.code === 'CREDIT_MEMO_NOT_PENDING');
 
-    // Force two dispatchers to select the same pending credit-memo event
-    // before either receives the Books acknowledgement. The Books inbox
-    // deduplicates the journal; the Receivables callback must not debit the
-    // original invoice twice.
+    // The shared outbox claim must permit only one dispatcher to deliver
+    // this credit-memo event while the Books acknowledgement is outstanding.
     let concurrentFetches = 0;
-    let releaseFetches;
-    const bothFetchesStarted = new Promise((resolve) => { releaseFetches = resolve; });
+    let releaseFetch;
+    let signalFetch;
+    const fetchStarted = new Promise((resolve) => { signalFetch = resolve; });
+    const heldResponse = new Promise((resolve) => { releaseFetch = resolve; });
     const concurrentFetchImpl = async () => {
       concurrentFetches += 1;
-      if (concurrentFetches === 2) releaseFetches();
-      await bothFetchesStarted;
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ eventId: 17, journalEntryId: 901 }),
-      };
+      signalFetch();
+      return heldResponse;
     };
-    const dispatchResults = await Promise.all([
-      service.dispatchReceivablesOutbox({
-        erpBooksBaseUrl: 'http://books.local', fetchImpl: concurrentFetchImpl,
-      }),
-      service.dispatchReceivablesOutbox({
-        erpBooksBaseUrl: 'http://books.local', fetchImpl: concurrentFetchImpl,
-      }),
-    ]);
-    assert.equal(concurrentFetches, 2);
-    assert.ok(dispatchResults.every((result) => result.posted === 1));
-    assert.ok(dispatchResults.every((result) => result.results[0].journalEntryId === 901));
+    const firstDispatch = service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local', fetchImpl: concurrentFetchImpl,
+    });
+    await waitForTestSignal(fetchStarted, 'credit-memo dispatcher to enter fetchImpl');
+    const secondDispatch = await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => { concurrentFetches += 1; return { ok: true, status: 200, json: async () => ({ eventId: 17, journalEntryId: 901 }) }; },
+    });
+    assert.equal(secondDispatch.processed, 0, 'the second dispatcher must not acquire the active credit-memo claim');
+    assert.equal(concurrentFetches, 1, 'only the claim owner may call Books');
+    releaseFetch({
+      ok: true,
+      status: 200,
+      json: async () => ({ eventId: 17, journalEntryId: 901 }),
+    });
+    const firstResult = await firstDispatch;
+    assert.equal(firstResult.posted, 1);
+    assert.equal(firstResult.results[0].journalEntryId, 901);
 
     const invoices = service.listInvoices(1, { customerId: customer.id });
     const original = invoices.find((row) => row.id === created.invoice.id);
@@ -593,7 +605,7 @@ test('Receivables credit memos require a posted invoice and reduce the open subl
   }
 });
 
-test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled invoice', async () => {
+test('concurrent Receivables dispatchers cannot duplicate invoice delivery or reopen a settled invoice', async () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
   let fetchCalls = 0;
@@ -602,10 +614,8 @@ test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled i
   const delayedFetchStarted = new Promise((resolve) => { signalDelayedFetch = resolve; });
   const delayedFetch = async () => {
     fetchCalls += 1;
-    if (fetchCalls === 2) {
-      signalDelayedFetch();
-      await new Promise((resolve) => { releaseDelayedFetch = resolve; });
-    }
+    signalDelayedFetch();
+    await new Promise((resolve) => { releaseDelayedFetch = resolve; });
     return {
       ok: true, status: 200,
       json: async () => ({ eventId: 400 + fetchCalls, journalEntryId: 900 + fetchCalls }),
@@ -619,16 +629,23 @@ test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled i
       lines: [{ description: 'Services', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
     });
 
-    // Both dispatchers select the same pending invoice event. The second
-    // Books response is deliberately held until the invoice is fully settled.
     const firstDispatch = service.dispatchReceivablesOutbox({
       erpBooksBaseUrl: 'http://books.local', fetchImpl: delayedFetch,
     });
-    const delayedDispatch = service.dispatchReceivablesOutbox({
-      erpBooksBaseUrl: 'http://books.local', fetchImpl: delayedFetch,
+    await waitForTestSignal(delayedFetchStarted, 'invoice dispatcher to enter fetchImpl');
+    const secondDispatch = await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return { ok: true, status: 200, json: async () => ({ eventId: 499, journalEntryId: 999 }) };
+      },
     });
-    await delayedFetchStarted;
-    await firstDispatch;
+    assert.equal(secondDispatch.processed, 0, 'a second dispatcher must not redeliver the actively claimed invoice');
+    assert.equal(fetchCalls, 1);
+
+    releaseDelayedFetch();
+    const firstResult = await firstDispatch;
+    assert.equal(firstResult.posted, 1);
 
     const receipt = service.recordReceipt({
       customerId: customer.id, receiptDate: '2026-12-02',
@@ -646,15 +663,10 @@ test('duplicate delayed invoice-posted acknowledgement cannot reopen a settled i
       erpBooksBaseUrl: 'http://books.local',
       fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 502, journalEntryId: 1002 }) }),
     });
-    let settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
+    const settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
     assert.equal(settled.status, 'PAID');
     assert.equal(settled.balanceCents, 0);
-
-    releaseDelayedFetch();
-    await delayedDispatch;
-    settled = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
-    assert.equal(settled.status, 'PAID');
-    assert.equal(settled.balanceCents, 0);
+    assert.equal(fetchCalls, 1, 'the stale second dispatcher must never deliver a duplicate invoice event');
   } finally {
     service.close();
   }

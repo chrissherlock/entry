@@ -1,11 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openStockDatabase } from '../apps/stock/db.js';
+import { openReceivablesDatabase } from '../apps/receivables/db.js';
 import { createConsumablesService } from '../apps/stock/consumables.js';
 import { dispatchSharedOutbox } from '../packages/shared-outbox/index.js';
 import { createRequestTracing } from '../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
+
+function waitForOutboxSignal(signal, { label, timeoutMs = 5000, diagnostics }) {
+  let timeout;
+  return Promise.race([
+    signal,
+    new Promise((_, reject) => {
+      timeout = setTimeout(() => {
+        let detail = 'diagnostics unavailable';
+        try { detail = JSON.stringify(diagnostics()); } catch (error) { detail = `diagnostics failed: ${error.message}`; }
+        reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${label}. State: ${detail}`));
+      }, timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+}
 
 test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malformed JSON & 4xx, and enforces maxAttempts', async () => {
   const stockDb = openStockDatabase(':memory:');
@@ -127,6 +142,101 @@ test('leasing outbox traces detached dispatch and dead-letters malformed stored 
     const trace = tracing.getTrace(tracing.search()[0].traceId);
     assert.equal(trace.context.tenantSlug, 'lease-tenant');
     assert.ok(trace.events.some((event) => event.event === 'outbox.event.dead_lettered' && event.code === 'MALFORMED_OUTBOX_PAYLOAD'));
+  } finally {
+    db.close();
+  }
+});
+
+
+test('shared outbox claims are exclusive while a worker is delivering', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('stock_claim_once', 'STOCK_TEST', 1, '2026-12-19', '{"amountCents":100}')
+    `).run();
+
+    let releaseFetch;
+    let signalFetch;
+    const fetchStarted = new Promise((resolve) => { signalFetch = resolve; });
+    const heldResponse = new Promise((resolve) => { releaseFetch = resolve; });
+    let calls = 0;
+    const first = dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => { calls += 1; signalFetch(); return heldResponse; },
+    });
+    await waitForOutboxSignal(fetchStarted, {
+      label: 'Stock worker to enter fetchImpl',
+      diagnostics: () => ({ calls, row: db.prepare("SELECT status, lease_token, lease_expires_at FROM stock_outbox WHERE idempotency_key = 'stock_claim_once'").get() }),
+    });
+
+    const second = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({ journalEntryId: 77 }) }; },
+    });
+    assert.equal(second.processed, 0, 'a second worker must not acquire an unexpired claim');
+    assert.equal(calls, 1, 'only the owner may begin delivery');
+
+    releaseFetch({ ok: true, status: 200, json: async () => ({ journalEntryId: 77 }) });
+    const firstResult = await first;
+    assert.equal(firstResult.posted, 1);
+    const row = db.prepare("SELECT status, lease_token, lease_expires_at FROM stock_outbox WHERE idempotency_key = 'stock_claim_once'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.lease_token, null);
+    assert.equal(row.lease_expires_at, null);
+  } finally {
+    db.close();
+  }
+});
+
+test('stale shared-outbox failure cannot overwrite a newer Receivables acknowledgement', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO ar_events_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES ('ar_stale_worker', 'AR_TEST_EVENT', 1, '2026-12-19', '{"amountCents":100}')
+    `).run();
+
+    const initialTime = new Date('2026-12-19T00:00:00.000Z');
+    let releaseOldFetch;
+    let signalOldFetch;
+    const oldFetchStarted = new Promise((resolve) => { signalOldFetch = resolve; });
+    const oldResponse = new Promise((resolve) => { releaseOldFetch = resolve; });
+    const first = dispatchSharedOutbox(db, {
+      tableName: 'ar_events_outbox',
+      sourceSystem: 'entry.receivables',
+      erpBooksBaseUrl: 'http://books.local',
+      leaseTtlSeconds: 5,
+      nowProvider: () => initialTime,
+      fetchImpl: async () => { signalOldFetch(); return oldResponse; },
+    });
+    await waitForOutboxSignal(oldFetchStarted, {
+      label: 'Receivables worker to enter fetchImpl',
+      diagnostics: () => ({ row: db.prepare("SELECT status, lease_token, lease_expires_at FROM ar_events_outbox WHERE idempotency_key = 'ar_stale_worker'").get() }),
+    });
+
+    const second = await dispatchSharedOutbox(db, {
+      tableName: 'ar_events_outbox',
+      sourceSystem: 'entry.receivables',
+      erpBooksBaseUrl: 'http://books.local',
+      leaseTtlSeconds: 5,
+      nowProvider: () => new Date(initialTime.getTime() + 6000),
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ journalEntryId: 88 }) }),
+    });
+    assert.equal(second.posted, 1);
+
+    releaseOldFetch({ ok: false, status: 503, json: async () => ({ error: 'late stale failure' }) });
+    const firstResult = await first;
+    assert.equal(firstResult.results[0].status, 'claim_lost');
+    const row = db.prepare("SELECT status, attempts, journal_entry_id, lease_token FROM ar_events_outbox WHERE idempotency_key = 'ar_stale_worker'").get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.attempts, 1, 'the stale worker must not increment attempts');
+    assert.equal(row.journal_entry_id, 88);
+    assert.equal(row.lease_token, null);
   } finally {
     db.close();
   }
