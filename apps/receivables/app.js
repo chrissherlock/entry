@@ -24,6 +24,7 @@ export function createReceivablesApp({
   getLedgerId = null,
   resolveEntryLedger = null,
   resolveEntryTax = null,
+  idempotencyTtlMs,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -125,9 +126,16 @@ export function createReceivablesApp({
 
   const enforceReceivablesIdempotency = createIdempotencyMiddleware({
     resolveDb: (req) => getContext(req).receivablesDb,
+    ttlMs: idempotencyTtlMs,
+    retainExpiredKeys: true,
+    resolveRequestContext: (req) => ({
+      // Entity selection changes the operation, but must not create a new
+      // namespace that lets the same actor reuse a key to execute it twice.
+      entityId: String(req.headers['x-entity-id'] || req.body?.entityId || 'default').trim().slice(0, 80),
+    }),
     resolveActor: (req) => {
       if (!req.user) return null;
-      const ledgerScope = `:ledger:${Number(ledgerIdFor(req) || 1)}:entity:${String(req.headers['x-entity-id'] || req.body?.entityId || 'default').trim().slice(0, 80)}`;
+      const ledgerScope = `:ledger:${Number(ledgerIdFor(req) || 1)}`;
       return req.user.isServiceToken
         ? { ...req.user, tokenId: `${req.user.tokenId}${ledgerScope}` }
         : { ...req.user, id: `${req.user.id}${ledgerScope}` };
