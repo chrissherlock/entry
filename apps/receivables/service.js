@@ -478,18 +478,23 @@ export function createReceivablesService(db) {
           if (!source) throw new ReceivablesError(`Credit memo line ${index + 1} does not belong to the original invoice.`, 400, 'INVALID_CREDIT_MEMO_SOURCE_LINE');
           const amountCents = nonNegativeCents(line.amountCents, `lines[${index}].amountCents`);
           if (amountCents <= 0) throw new ReceivablesError(`Credit memo line ${index + 1} amount must be greater than zero.`, 400, 'INVALID_CREDIT_MEMO_LINE_AMOUNT');
-          const previouslyCredited = db.prepare(`
-            SELECT COALESCE(SUM(cl.line_total_cents), 0) AS cents
-            FROM ar_invoice_lines cl
-            JOIN ar_invoices cm ON cm.id = cl.invoice_id
-            WHERE cm.ledger_id = ? AND cm.related_invoice_id = ?
-              AND cm.invoice_type = 'CREDIT_MEMO'
-              AND cm.status NOT IN ('REJECTED', 'VOID')
-              AND cl.source_line_id = ?
-          `).get(Number(ledgerId || 1), Number(original.id), sourceLineId);
-          const remaining = Number(source.lineTotalCents) - Number(previouslyCredited.cents || 0);
+          if (!Number.isSafeInteger(Number(source.taxCodeId)) ||
+              !Number.isSafeInteger(Number(source.taxRateBps)) ||
+              !Number.isSafeInteger(Number(source.taxAmountCents))) {
+            throw new ReceivablesError('Books has not returned the authoritative tax allocation for this source invoice line.', 409, 'ORIGINAL_INVOICE_TAX_ALLOCATION_UNAVAILABLE');
+          }
+          const previousCredits = db.prepare('SELECT COALESCE(SUM(cl.line_total_cents), 0) AS netCents, COALESCE(SUM(cl.tax_amount_cents), 0) AS taxCents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = \'CREDIT_MEMO\' AND cm.status NOT IN (\'REJECTED\', \'VOID\') AND cl.source_line_id = ?').get(Number(ledgerId || 1), Number(original.id), sourceLineId);
+          const previouslyCreditedCents = Number(previousCredits.netCents || 0);
+          const previouslyCreditedTaxCents = Number(previousCredits.taxCents || 0);
+          const remaining = Number(source.lineTotalCents) - previouslyCreditedCents;
           if (amountCents > remaining) {
             throw new ReceivablesError(`Credit memo line ${index + 1} exceeds the uncredited amount of its original invoice line.`, 400, 'CREDIT_MEMO_LINE_EXCEEDS_REMAINING');
+          }
+          const cumulativeNetCents = previouslyCreditedCents + amountCents;
+          const cumulativeTaxCents = Number((BigInt(source.taxAmountCents) * BigInt(cumulativeNetCents) * 2n + BigInt(source.lineTotalCents)) / (2n * BigInt(source.lineTotalCents)));
+          const taxDeltaCents = cumulativeTaxCents - previouslyCreditedTaxCents;
+          if (!Number.isSafeInteger(taxDeltaCents) || taxDeltaCents < 0 || cumulativeTaxCents > Number(source.taxAmountCents)) {
+            throw new ReceivablesError('Cumulative source-line tax reversal is inconsistent with the original invoice allocation.', 409, 'CREDIT_MEMO_TAX_ALLOCATION_INVALID');
           }
           return {
             sourceLineId,
@@ -497,6 +502,9 @@ export function createReceivablesService(db) {
             description: source.description,
             amountCents,
             taxCode: String(source.taxCode).trim(),
+            taxCodeId: Number(source.taxCodeId),
+            taxRateBps: Number(source.taxRateBps),
+            taxAmountCents: taxDeltaCents,
           };
         });
         const allocatedSourceIds = memoLines.map((line) => line.sourceLineId);
@@ -518,7 +526,13 @@ export function createReceivablesService(db) {
         if (date < original.issueDate) {
           throw new ReceivablesError('Credit memo date cannot be earlier than the original invoice date.', 400, 'INVALID_MEMO_DATE');
         }
-        const tax = nonNegativeCents(taxCents, 'taxCents');
+        const expectedTaxCents = memoLines.reduce((sum, line) => sum + line.taxAmountCents, 0);
+        if (!Number.isSafeInteger(expectedTaxCents)) throw new ReceivablesError('Credit memo tax exceeds the supported integer-cent range.', 400, 'AMOUNT_OVERFLOW');
+        const suppliedTaxCents = taxCents === null || taxCents === undefined ? expectedTaxCents : nonNegativeCents(taxCents, 'taxCents');
+        if (suppliedTaxCents !== expectedTaxCents) {
+          throw new ReceivablesError('Credit memo tax must equal the cumulative source-line tax reversal.', 422, 'CREDIT_MEMO_TAX_MISMATCH', { expectedTaxCents, suppliedTaxCents });
+        }
+        const tax = expectedTaxCents;
         const reservedCents = getPendingInvoiceReservations(ledgerId, original.id);
         const availableToCredit = Number(original.balanceCents) - reservedCents;
         const subtotal = allocatedSubtotal;
@@ -548,12 +562,14 @@ export function createReceivablesService(db) {
         const insertMemoLine = db.prepare(`
           INSERT INTO ar_invoice_lines (
             invoice_id, line_number, description, quantity_milli,
-            unit_price_cents, line_total_cents, tax_code, source_line_id
-          ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?)
+            unit_price_cents, line_total_cents, tax_code, source_line_id,
+            tax_code_id, tax_rate_bps, tax_amount_cents
+          ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const line of memoLines) {
           insertMemoLine.run(memoId, line.lineNumber, line.description,
-            line.amountCents, line.amountCents, line.taxCode, line.sourceLineId);
+            line.amountCents, line.amountCents, line.taxCode, line.sourceLineId,
+            line.taxCodeId, line.taxRateBps, line.taxAmountCents);
         }
         return {
           creditMemo: listInvoices(ledgerId, { customerId: original.customerId }).find((row) => row.id === memoId),
