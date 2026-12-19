@@ -11,6 +11,8 @@ import {
   JOB_ROLE_TEMPLATES,
   mapLegacyGlobalRoleToModuleGrants,
   validateDomainRole,
+  validateModuleGrant,
+  DOMAIN_ROLE_TIER_COMPATIBILITY,
   validateWaiverSubmission,
   evaluateSodConflicts,
 } from '../src/models/erp/sod-conflict-matrix.js';
@@ -30,6 +32,66 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
       assert.equal(res.summary.critical, 0);
       assert.equal(res.summary.unwaivedHigh, 0);
     }
+  });
+
+  it('validates specialist domain roles against active operational tiers', () => {
+    for (const [moduleType, moduleSpec] of Object.entries(MODULE_ROLE_CATALOG)) {
+      for (const { key: domainRole } of moduleSpec.domainRoles.filter((role) => role.key)) {
+        const compatibleTiers = DOMAIN_ROLE_TIER_COMPATIBILITY[moduleType]?.[domainRole] || [];
+        assert.ok(compatibleTiers.length > 0, `Missing compatibility policy for ${moduleType}:${domainRole}`);
+        for (const tier of ['none', 'viewer']) {
+          assert.throws(
+            () => validateModuleGrant(moduleType, tier, domainRole),
+            (error) => error.code === 'INACTIVE_TIER_DOMAIN_ROLE',
+            `${moduleType}:${tier} must reject ${domainRole}`
+          );
+        }
+        for (const tier of compatibleTiers) {
+          assert.equal(validateModuleGrant(moduleType, tier, domainRole), domainRole);
+        }
+        for (const tier of ['operator', 'approver', 'owner'].filter((candidate) => !compatibleTiers.includes(candidate))) {
+          assert.throws(
+            () => validateModuleGrant(moduleType, tier, domainRole),
+            (error) => error.code === 'INCOMPATIBLE_DOMAIN_ROLE_TIER',
+            `${moduleType}:${tier} must reject incompatible ${domainRole}`
+          );
+        }
+      }
+    }
+    assert.equal(validateModuleGrant('payables', 'viewer', ''), '');
+    assert.equal(validateModuleGrant('books', 'none', ''), '');
+    assert.throws(
+      () => validateModuleGrant('payables', 'operator', 'not_a_role'),
+      (error) => error.code === 'INVALID_DOMAIN_ROLE'
+    );
+  });
+
+  it('does not count inactive Payables specialist grants as creators or approvers in SoD', () => {
+    for (const operationalRole of ['none', 'viewer']) {
+      for (const domainRole of ['ap_clerk', 'ap_approver']) {
+        const result = evaluateSodConflicts({
+          grants: {
+            modules: {
+              payables: { operationalRole, domainRole },
+            },
+          },
+          governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+        });
+        assert.ok(
+          !result.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'),
+          `${operationalRole} + ${domainRole} must not create a Payables creator/approver conflict`
+        );
+      }
+    }
+
+    const separatedClerk = evaluateSodConflicts({
+      grants: { modules: { payables: { operationalRole: 'operator', domainRole: 'ap_clerk' } } },
+    });
+    const separatedApprover = evaluateSodConflicts({
+      grants: { modules: { payables: { operationalRole: 'approver', domainRole: 'ap_approver' } } },
+    });
+    assert.ok(!separatedClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
+    assert.ok(!separatedApprover.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
   });
 
   it('hard-blocks CRITICAL conflicts (SOD-CRIT-01 self-escalation, SOD-CRIT-02 same-module admin + approver) in DUAL_DUTY_MAKER_CHECKER', () => {
