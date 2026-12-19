@@ -36,6 +36,17 @@ BANK-2026-001,2026-12-01,2026-12-01,12500,AUD,RECEIPT,"Example Customer","Invoic
 BANK-2026-002,2026-12-02,2026-12-02,-1500,AUD,FEE,"Example Bank","Monthly account fee"
 ```
 
+## Provenance and reconciliation model
+
+Treasury deliberately separates source evidence from operator decisions:
+
+- treasury_statement_imports stores the original UTF-8 file content, file SHA-256, original filename, source format (CSV), parser version, importing actor/time and row count. The import record cannot be updated or deleted.
+- treasury_statement_lines stores each bank line's normalized values, raw parsed field values, source line number and digest. The source/evidence columns cannot be updated or deleted. The transaction link and settlement state are operational projections.
+- treasury_statement_matches stores append-only MATCH, UNMATCH and EXCLUDE decisions with actor, method, timestamp and reason. A correction appends a new decision; it does not erase prior decisions.
+- treasury_reconciliations groups the lines from one imported statement into a dated operator work session. treasury_reconciliation_items provides the current per-line resolution projection.
+
+A reconciliation session can be completed only when every statement line is matched or explicitly excluded with a reason. This means every imported line has a recorded Treasury disposition. It does **not** mean the Books GL bank reconciliation is complete or that a statement closing-balance tie-out has been performed. Books remains the owner of GL bank reconciliation and locked financial snapshots.
+
 ## API
 
 All routes require the authenticated Treasury session and tenant context.
@@ -64,7 +75,7 @@ JSON body:
 }
 ```
 
-The actor is taken from the authenticated session, not the request body. The import retains the original CSV content and stores its SHA-256, filename, actor, import time, row count and each row's digest/line number.
+The actor is taken from the authenticated session, not the request body. The import retains the original CSV content and stores its SHA-256, filename, source format, parser version, actor, import time, row count and each row's raw parsed field values, normalized values, digest and line number. It creates a reconciliation session and one item per statement line.
 
 For each row, Treasury:
 - links to one existing operational transaction with the same account/reference only when type, signed amount and both dates agree; or
@@ -78,6 +89,14 @@ Ambiguous references, conflicting operational transactions, duplicate references
 - `GET /treasury/api/v1/statements/imports/{importId}/lines?accountId=12`
 
 Each imported line is either linked to exactly one Treasury transaction or remains `UNMATCHED`. An unmatched line is evidence only and has no balance effect. The transaction is bank-evidenced and marked cleared only through the import/match path.
+
+### Review and complete the statement reconciliation session
+
+- GET /treasury/api/v1/reconciliations?accountId=12
+- GET /treasury/api/v1/reconciliations/{reconciliationId}
+- POST /treasury/api/v1/statements/lines/{statementLineId}/exclude with {"reason":"..."} records an explicit operator exclusion.
+- POST /treasury/api/v1/statements/lines/{statementLineId}/unmatch with a reason appends a correction decision. It is rejected if an accounting event or journal has already been emitted, or if the reconciliation session is complete.
+- POST /treasury/api/v1/reconciliations/{reconciliationId}/complete completes a session only after every line is matched or excluded.
 
 ### Resolve an unmatched statement line
 
