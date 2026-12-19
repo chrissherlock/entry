@@ -286,6 +286,15 @@ test('Treasury explicitly matches an unmatched statement line to an existing tra
       clearingStatus: 'PENDING',
       description: 'Manually entered expected receipt',
     });
+    const otherAccount = service.createAccount({ name: 'Other Bank', currency: 'AUD' });
+    const otherTransaction = service.recordTransaction({
+      accountId: otherAccount.id,
+      txnType: 'RECEIPT',
+      amountCents: 3300,
+      postedDate: '2026-12-07',
+      valueDate: '2026-12-07',
+      clearingStatus: 'PENDING',
+    });
     const imported = service.importStatementCsv({
       accountId: account.id,
       importedBy: 'user:operator',
@@ -296,6 +305,10 @@ test('Treasury explicitly matches an unmatched statement line to an existing tra
     const line = service.listStatementLines({ importId: imported.importId })[0];
     assert.equal(line.status, 'UNMATCHED');
     assert.equal(service.getAccount(account.id).clearedBalanceCents, 0);
+    assert.throws(
+      () => service.matchStatementLine({ statementLineId: line.statementLineId, transactionId: otherTransaction.transactionId, matchedBy: 'user:operator' }),
+      (err) => err instanceof TreasuryError && err.code === 'STATEMENT_TRANSACTION_CONFLICT'
+    );
     const matched = service.matchStatementLine({
       statementLineId: line.statementLineId,
       transactionId: pending.transactionId,
