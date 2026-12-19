@@ -1440,7 +1440,7 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
         lines: [{ description: 'Invalid', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
         actor: 'billing.preparer',
       }),
-      (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_POSTED'
+      (err) => err instanceof ReceivablesError && err.code === 'SOURCE_INVOICE_NOT_ADJUSTABLE'
     );
 
     const debitMemoOne = service.createDebitMemo({
