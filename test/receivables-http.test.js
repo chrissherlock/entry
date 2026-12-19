@@ -115,6 +115,26 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal(invoice.ledgerId, 7);
     assert.equal(invoice.postingStatus, 'PENDING');
 
+    const creditSourceResponse = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memo-source');
+    assert.equal(creditSourceResponse.status, 200);
+    const creditSource = (await creditSourceResponse.json()).source;
+    assert.equal(creditSource.eligible, false);
+    assert.match(creditSource.unavailableReason, /not been posted/i);
+    assert.equal(creditSource.invoice.invoiceNumber, 'API-INV-1');
+
+    const prematureCredit = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        creditMemoNumber: 'API-CM-TOO-EARLY', memoDate: '2026-12-02',
+        reason: 'Must wait for original posting',
+        lines: [{ originalLineId: 1, amountCents: 100 }],
+      }),
+    });
+    assert.equal(prematureCredit.status, 409);
+    assert.equal((await prematureCredit.json()).code, 'ORIGINAL_INVOICE_NOT_POSTED');
+
+
     const outboxResponse = await fetch(`${base}/api/v1/outbox`);
     assert.equal(outboxResponse.status, 200);
     const outbox = await outboxResponse.json();
