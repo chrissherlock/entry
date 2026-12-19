@@ -7,6 +7,7 @@ let taxConfigRequestId = 0;
 let creditMemoSource = null;
 let creditMemoSubmitting = false;
 const pendingIdempotencyKeys = new Map();
+const IDEMPOTENCY_STORAGE_PREFIX = 'entry:receivables:idempotency:';
 
 function showMessage(message, isError = false) {
   const node = $('message');
@@ -33,15 +34,31 @@ async function requestAt(url, options = {}) {
     ...(options.headers || {}),
   };
   let pendingKey = null;
+  let fingerprint = null;
   if (method === 'POST' && !headers['Idempotency-Key'] && !headers['idempotency-key']) {
-    // Keep the same key for an identical in-flight/failed logical submission.
-    // Clear it only after a confirmed response so a later intentional operation
-    // with identical values receives a fresh identity.
-    const fingerprint = method + ':' + url + ':' + String(options.body || '');
+    // Hash the payload so browser storage contains no invoice/receipt content.
+    // Keep the operation key across reloads and failed acknowledgements.
+    const source = method + ':' + url + ':' + String(options.body || '');
+    if (globalThis.crypto?.subtle && globalThis.TextEncoder) {
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+      fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    } else {
+      fingerprint = source;
+    }
     pendingKey = pendingIdempotencyKeys.get(fingerprint);
+    if (!pendingKey) {
+      try {
+        pendingKey = localStorage.getItem(IDEMPOTENCY_STORAGE_PREFIX + fingerprint);
+      } catch { /* use the in-memory retry cache when storage is unavailable */ }
+    }
     if (!pendingKey) {
       pendingKey = globalThis.crypto?.randomUUID?.() ||
         ('ar-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+      pendingIdempotencyKeys.set(fingerprint, pendingKey);
+      try {
+        if (fingerprint !== source) localStorage.setItem(IDEMPOTENCY_STORAGE_PREFIX + fingerprint, pendingKey);
+      } catch { /* browser storage may be disabled or quota-limited */ }
+    } else {
       pendingIdempotencyKeys.set(fingerprint, pendingKey);
     }
     headers['Idempotency-Key'] = pendingKey;
@@ -52,9 +69,10 @@ async function requestAt(url, options = {}) {
     headers,
   });
   const body = await response.json().catch(() => ({}));
-  if (response.ok && pendingKey) {
-    const fingerprint = method + ':' + url + ':' + String(options.body || '');
+  if (response.ok && pendingKey && fingerprint) {
     if (pendingIdempotencyKeys.get(fingerprint) === pendingKey) pendingIdempotencyKeys.delete(fingerprint);
+    try { localStorage.removeItem(IDEMPOTENCY_STORAGE_PREFIX + fingerprint); }
+    catch { /* best-effort cleanup; successful replay remains safe if retained */ }
   }
   if (!response.ok) {
     const error = new Error(body.error || `Request failed (${response.status})`);
