@@ -235,7 +235,7 @@ All AR dashboards and reports will compute the following standard metrics:
 ### Phase 1: Satellite Scaffold, Credit Master & Invoicing (MVP)
 
 * \[ \] Scaffold `apps/receivables/` (`app.js`, `db.js`, health endpoint `/receivables/health`) and wire into `src/app.js`, `/api/v1/erp/provision`, and `/api/v1/erp/diagnostics`.
-* \[ \] Implement `ar_customers` (including parent/child hierarchy, credit limits, expiry dates, and hard credit-hold checks).
+* [x] Implement `ar_customers` (including parent/child hierarchy, credit limits, expiry dates, and hard credit-hold checks); concurrency-safe invoice credit-limit enforcement is being completed in PR #193.
 * \[ \] Implement `ar_invoices` & `ar_invoice_lines` with pre-billing validation, explicit due-date calculation, credit memos, and `POST /api/v1/ledger-events` posting.
 * \[ \] Add `receivables` module and SoD rules to `src/models/erp/sod-conflict-matrix.js`.
 
