@@ -710,6 +710,13 @@ async function openAdjustmentDetail(id) {
     const result = await request('/adjustments/' + encodeURIComponent(id));
     const item = result.adjustment;
     $('adjustmentDetailHeading').textContent = item.documentNumber;
+    const lateFeeAssessment = item.documentType === 'LATE_FEE'
+      ? '<div class="credit-source-grid"><div><span>Policy</span><strong>' + escapeHtml(item.policyCode) +
+        ' · v' + Number(item.policyVersion) + '</strong></div><div><span>Assessment period</span><strong>' +
+        escapeHtml(item.assessmentPeriod) + '</strong></div><div><span>Balance basis</span><strong>' +
+        cents(item.assessmentBalanceCents) + '</strong></div><div><span>Overdue days</span><strong>' +
+        Number(item.assessmentOverdueDays) + '</strong></div></div>'
+      : '';
     $('adjustmentDetailBody').innerHTML =
       '<div class="credit-source-grid"><div><span>Type</span><strong>' + escapeHtml(item.documentType) +
       '</strong></div><div><span>Source invoice</span><strong>' + escapeHtml(item.sourceInvoiceNumber) +
@@ -717,12 +724,13 @@ async function openAdjustmentDetail(id) {
       '</strong></div><div><span>Source invoice balance</span><strong>' + cents(item.sourceInvoiceBalanceCents) +
       '</strong></div><div><span>Adjustment total</span><strong>' + cents(item.totalCents) +
       '</strong></div><div><span>Approval / Books</span><strong>' + escapeHtml(item.approvalStatus) +
-      ' / ' + escapeHtml(item.postingStatus) + '</strong></div></div>' +
+      ' / ' + escapeHtml(item.postingStatus) + '</strong></div></div>' + lateFeeAssessment +
       '<p><strong>Reason / description:</strong> ' + escapeHtml(item.description) + '</p>' +
-      '<div class="table-wrap"><table><thead><tr><th>Line</th><th>Description</th><th>Quantity</th><th>Unit price</th><th>Tax code</th><th>Net amount</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table><thead><tr><th>Line</th><th>Description</th><th>Quantity</th><th>Unit price</th><th>Tax code</th><th>Tax rate</th><th>Tax amount</th><th>Net amount</th></tr></thead><tbody>' +
       (item.lines || []).map((line) => '<tr><td>' + Number(line.lineNumber) + '</td><td>' +
         escapeHtml(line.description) + '</td><td>' + (Number(line.quantityMilli) / 1000).toFixed(3) +
         '</td><td>' + cents(line.unitPriceCents) + '</td><td>' + escapeHtml(line.taxCode) + '</td><td>' +
+        (Number(line.taxRateBps || 0) / 100).toFixed(2) + '%</td><td>' + cents(line.taxAmountCents) + '</td><td>' +
         cents(line.amountCents) + '</td></tr>').join('') +
       '</tbody></table></div><p class="hint">Adjustment balance: ' + cents(item.balanceCents) +
       '. Collectible balance remains on source invoice ' + escapeHtml(item.sourceInvoiceNumber) + '.</p>';
