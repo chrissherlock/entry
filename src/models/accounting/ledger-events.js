@@ -1241,7 +1241,11 @@ export function createLedgerEventsService(db, ledger) {
             for (const group of taxCodeGroups) {
               const taxMetadata = {
                 taxCodeId: group.taxCodeId,
+                taxCodeVersionId: group.versionId,
                 taxRateBps: group.rateBps,
+                taxAppliesTo: group.appliesTo,
+                taxIsRecoverable: group.isRecoverable,
+                taxReportCategory: group.reportCategory,
                 netAmountCents: group.netAmountCents,
                 taxAmountCents: group.taxAmountCents,
               };
@@ -1325,7 +1329,7 @@ export function createLedgerEventsService(db, ledger) {
           const journalLineColumns = new Set(
             db.prepare('PRAGMA table_info(journal_lines)').all().map((column) => column.name)
           );
-          for (const requiredColumn of ['tax_code_id', 'tax_rate_bps', 'net_amount_cents', 'tax_amount_cents']) {
+          for (const requiredColumn of ['tax_code_id', 'tax_code_version_id', 'tax_rate_bps', 'tax_applies_to', 'tax_is_recoverable', 'tax_report_category', 'net_amount_cents', 'tax_amount_cents']) {
             if (!journalLineColumns.has(requiredColumn)) {
               throw new LedgerError('Books journal lines are missing required tax traceability columns.', 500, 'AR_TAX_TRACEABILITY_SCHEMA_REQUIRED', { nonRetryable: true });
             }
@@ -1334,7 +1338,7 @@ export function createLedgerEventsService(db, ledger) {
             'SELECT id FROM journal_lines WHERE entry_id = ? ORDER BY id'
           ).all(Number(journalEntry.id));
           const stampTaxLine = db.prepare(
-            'UPDATE journal_lines SET tax_code_id = ?, tax_rate_bps = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
+            'UPDATE journal_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
           );
           for (const metadata of taxLineMetadata) {
             const inserted = insertedLines[metadata.lineIndex];
@@ -1343,7 +1347,11 @@ export function createLedgerEventsService(db, ledger) {
             }
             stampTaxLine.run(
               metadata.taxCodeId,
+              metadata.taxCodeVersionId,
               metadata.taxRateBps,
+              metadata.taxAppliesTo,
+              metadata.taxIsRecoverable ? 1 : 0,
+              metadata.taxReportCategory,
               metadata.netAmountCents,
               metadata.taxAmountCents,
               Number(inserted.id)
