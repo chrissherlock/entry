@@ -7,11 +7,9 @@
 > **Roadmap Stage:** Cross-cutting UX Architecture & Usability Consolidation
 
 
-**Status:** Working Draft (Living Document)\
-**Date:** December 2026\
-**Repository:** `chrissherlock/entry`\
-**Related Spec:** `docs/specs/entry-ux-architecture-spec.md`\
-**Related Audit:** `devdocs/audits/entry_full_audit_report.md` (Commit `2a963c5`)
+**Document State:** Living implementation plan; the lifecycle block above is authoritative.
+**Repository:** `chrissherlock/entry`
+**Related Specifications:** [Operations UX information architecture](../../../docs/specs/operations-ux-ia.md); [ERP module ownership matrix](../../../docs/specs/erp-module-ownership-matrix.md)
 
 ---
 
