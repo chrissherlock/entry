@@ -959,7 +959,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         ledger, Number(source.customerId), Number(source.id), number, type,
         date, source.dueDate, subtotal, tax, total, source.currency,
         `${type === 'LATE_FEE' ? 'Late fee' : 'Debit memo'}: ${cleanReason}`,
-        preparer, String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120),
+        preparer, preparer, String(entityId || 'default').slice(0, 80), String(requestId || '').slice(0, 120),
         policy?.id ?? null, policy?.version ?? null, assessment?.period ?? null,
         assessment?.balanceCents ?? null, assessment?.overdueDays ?? null
       );
