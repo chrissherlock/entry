@@ -922,7 +922,57 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     return { ...adjustment, lines };
   }
 
-    function listLateFeePolicies(ledgerId = 1) {
+    function getAdjustmentSource(ledgerId = 1, invoiceId) {
+    const ledger = Number(ledgerId || 1);
+    const invoice = db.prepare(`
+      SELECT i.id, i.ledger_id AS ledgerId, i.customer_id AS customerId,
+        c.legal_name AS customerName, i.invoice_number AS invoiceNumber,
+        i.issue_date AS issueDate, i.due_date AS dueDate, i.currency,
+        i.status, i.posting_status AS postingStatus,
+        i.subtotal_cents AS subtotalCents, i.tax_cents AS taxCents,
+        i.total_cents AS totalCents, i.balance_cents AS balanceCents
+      FROM ar_invoices i JOIN ar_customers c ON c.id = i.customer_id
+      WHERE i.ledger_id = ? AND i.id = ? AND i.invoice_type = 'INVOICE'
+    `).get(ledger, Number(invoiceId));
+    if (!invoice) throw new ReceivablesError('Source invoice not found.', 404, 'SOURCE_INVOICE_NOT_FOUND');
+    const lines = db.prepare(`
+      SELECT id, line_number AS lineNumber, description,
+        line_total_cents AS lineTotalCents, tax_code AS taxCode,
+        tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+        tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
+        tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory
+      FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
+    `).all(Number(invoice.id)).map((line) => ({
+      ...line,
+      id: Number(line.id),
+      lineNumber: Number(line.lineNumber),
+      lineTotalCents: Number(line.lineTotalCents),
+      taxCodeId: line.taxCodeId === null ? null : Number(line.taxCodeId),
+      taxCodeVersionId: line.taxCodeVersionId === null ? null : Number(line.taxCodeVersionId),
+      taxRateBps: line.taxRateBps === null ? null : Number(line.taxRateBps),
+      taxIsRecoverable: line.taxIsRecoverable === null ? null : Boolean(line.taxIsRecoverable),
+    }));
+    const eligible = invoice.postingStatus === 'POSTED' &&
+      ['OPEN', 'PARTIAL'].includes(String(invoice.status).toUpperCase()) &&
+      Number(invoice.balanceCents) > 0 && lines.length > 0 &&
+      lines.every((line) => line.taxCode && line.taxCodeId !== null && line.taxCodeVersionId !== null);
+    return {
+      invoice: { ...invoice, id: Number(invoice.id), ledgerId: Number(invoice.ledgerId),
+        customerId: Number(invoice.customerId), subtotalCents: Number(invoice.subtotalCents),
+        taxCents: Number(invoice.taxCents), totalCents: Number(invoice.totalCents),
+        balanceCents: Number(invoice.balanceCents) },
+      lines,
+      eligible,
+      unavailableReason: eligible ? '' :
+        invoice.postingStatus !== 'POSTED' ? 'The source invoice has not been posted to Entry.Books.' :
+        !['OPEN', 'PARTIAL'].includes(String(invoice.status).toUpperCase()) || Number(invoice.balanceCents) <= 0
+          ? 'The source invoice is fully settled or no longer open.' :
+        !lines.length ? 'The source invoice has no persisted lines.' :
+        'Books has not returned authoritative tax provenance for every source line.',
+    };
+  }
+
+  function listLateFeePolicies(ledgerId = 1) {
     return db.prepare(`
       SELECT id, policy_code AS policyCode, version, recurrence, overdue_days AS overdueDays,
         calculation_type AS calculationType, fixed_fee_cents AS fixedFeeCents,
@@ -2356,6 +2406,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     approveAdjustment,
     rejectAdjustment,
     getCreditMemoSource,
+    getAdjustmentSource,
     listPendingApprovals,
     approveCreditMemo,
     rejectCreditMemo,
