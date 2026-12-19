@@ -78,8 +78,8 @@ Posting Rules take precedence where configured. Receivables never supplies arbit
 | `AR_CREDIT_MEMO_POSTED` | Active sales-returns/allowance expense or contra-income account | Active, non-contra AR-owned Accounts Receivable control asset |
 | `AR_CASH_RECEIVED` | Active AR-owned cash-clearing control asset | Active AR-owned unapplied-customer-cash control liability |
 | `AR_CASH_APPLIED` | Active AR-owned unapplied-customer-cash control liability | Active, non-contra AR-owned Accounts Receivable control asset |
-| `AR_BAD_DEBT_PROVISION` | Active, non-contra bad-debt expense account | Active contra-asset allowance for doubtful accounts |
-| `AR_WRITE_OFF` | Active contra-asset allowance for doubtful accounts | Active, non-contra AR-owned Accounts Receivable control asset |
+| `AR_BAD_DEBT_PROVISION` | Active, non-contra bad-debt expense account | Active AR-owned contra-asset allowance control account |
+| `AR_WRITE_OFF` | Active AR-owned contra-asset allowance control account | Active, non-contra AR-owned Accounts Receivable control asset |
 
 For invoice and credit-memo rules, a configured tax account must be an active, non-contra output-tax liability. AR-owned control/clearing accounts must be in the target ledger and carry the `entry.books.ar` owner identity. Books rejects invalid mappings with non-retryable `AR_POSTING_ACCOUNT_ROLE_INVALID` diagnostics that identify the event, rule, side and expected role; the existing dedicated AR control-account and cash-clearing errors remain for those control boundaries. Treasury continues to own bank accounts and bank movements. Account selection must pass Books ownership and fiscal-period enforcement.
 
