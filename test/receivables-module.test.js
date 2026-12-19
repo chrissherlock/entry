@@ -169,6 +169,7 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
       { sourceLineId: Number(originalLines[0].id), lineNumber: 1, amountCents: 5000, taxCode: 'GST' },
       { sourceLineId: Number(originalLines[1].id), lineNumber: 2, amountCents: 2500, taxCode: 'GST_FREE' },
     ]);
+    db.prepare("UPDATE ar_invoices SET posting_status = 'POSTED', status = 'PAID' WHERE id = ?").run(creditMemo.creditMemo.id);
     assert.throws(
       () => service.createCreditMemo({
         invoiceId: created.invoice.id,
