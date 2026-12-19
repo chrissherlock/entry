@@ -18,7 +18,7 @@
 
 * **Event-Driven Subledger Design:** All financial subledgers (`Entry.Treasury`, `Entry.Loan`, `Entry.Lease`, `Entry.Payables`, `Entry.Receivables`, `Entry.Assets`, `Entry.Payroll`, `Entry.Inventory`, `Entry.Investments`) communicate with `Entry.Books` via structured ledger events with mandatory `Idempotency-Key` and `X-Request-Id` headers.
 * **Control-Account Enforcement:** GL control accounts (e.g., Bank Clearing, Accounts Payable, Accounts Receivable, Loan Principal, ROU Assets, Inventory) are locked to their respective `owner_module_key` in `Entry.Books` to prevent manual out-of-band drift.
-* **Deterministic Integer-Cent Math:** All monetary values are stored as integer cents (`*_cents`), daily interest accruals in micro-cents (`*_microcents`, where $1\text{ cent} = 10{,}000\text{ micro-cents}$), and rates in basis points (`*_bps`).
+* **Currency-Aware Fixed-Point Monetary Model:** Monetary scale follows each currency's minor-unit exponent; calculations use explicitly defined fixed-point precision and rounding boundaries. Do not assume two decimal places or impose a universal cents/micro-cents scale. See [issue #126](https://github.com/chrissherlock/entry/issues/126) for the normative model and staged migration.
 * **Dual-Profile UX (`BUSINESS` vs. `PERSONAL`):** Every applicable module runs on a unified relational schema while adapting terminology, workflows, and governance controls across three book modes:
   * `MULTI_USER_SOD` (Front/Middle/Back Segregation of Duties, dual approvals)
   * `SOLE_TRADER` (single-operator workflows with `self_attested = 1` logging and period-end tie-out checklists)
@@ -27,24 +27,27 @@
 
 ---
 
-## 2. Complete Module Directory
+## 2. Module Directory & Domain Ownership
 
-| Module | Package Key | Profile | Core Responsibilities & Key Capabilities |
+Entry has **11 operational domains** in the accepted [ADR-0008 ownership matrix](../../docs/adr/0008-cross-module-domain-ownership-matrix.md). The platform and General Ledger are foundational authorities, not additional operational domains. Application directories are listed only where a real app exists; Books-native capabilities are not presented as separate apps.
+
+| Domain | Canonical ownership / package key | Current application or authority | Notes |
 | :--- | :--- | :--- | :--- |
-| **Platform & Governance** | `entry.core` | Both | Multi-book tenancy (`MULTI_USER_SOD`, `SOLE_TRADER`, `PERSONAL_BOOK`), RBAC/SoD enforcement, entity/party master, currency & FX rate tables, audit logs, document storage, and the Discovery & Baseline Calibration Wizard. |
-| **General Ledger** | `erp.books` | Both | Authoritative General Ledger: Chart of Accounts, Configurable Posting Rules Engine (`books-api 1.2`), immutable double-entry journals, linked reversals, fiscal period locks, control-account enforcement, Trial Balance, P&L, Balance Sheet, and Cash Flow statements. |
-| **Treasury & Cash** | `entry.treasury` | Both | Bank/cash account masters, CSV/OFX/MT940/`camt.053` feed ingestion, value-dated balances (Ledger vs. Cleared vs. Float), bank-to-book reconciliation, payment queues, ZBA sweeps/pooling/netting, multi-horizon cash forecasting (Receipts & Payments + Sources & Uses), short-term deposits, counterparty limits, and personal sinking funds / cash runway. |
-| **Loans & Debt** | `entry.loan` | Both | Term loans, residential/commercial mortgages, revolving credit, credit cards, and intercompany debt; micro-cent daily interest accruals, 100% offset & redraw buffers, bank interest statement audits, EIR fee amortization (IFRS 9 / ASC 310), covenants, collateral/PPSR/UCC-1 registers, maturity walls, workouts, and Avalanche/Snowball payoff planners. |
-| **Leases & ROU** | `entry.lease` | Both | Operating and finance leases, AASB 16 / IFRS 16 / ASC 842 Right-of-Use (ROU) assets and lease liabilities, modification/remeasurement engines, residual guarantees, PPSR/UCC-1 compliance, and Australian salary-packaged novated leases (`NOVATED_PACKAGING`). |
-| **Payables & Procurement** | `entry.payables` | Both | Supplier/vendor master, purchase orders, bills/invoices, OCR receipt capture, 3-way matching (PO $\rightarrow$ Receipt $\rightarrow$ Bill), approval workflows, credit notes, recurring household/business bills, and ABA/batch payment file generation handed off to `entry.treasury`. |
-| **Receivables & Billing** | `entry.books.ar` (`entry.receivables` alias) | Business | Customer master, quotes/estimates, sales orders, recurring & milestone invoicing, credit limits, aging schedules (30/60/90+ days), automated dunning/collections reminders, customer statements, and payment allocation. |
-| **Fixed Assets** | `entry.assets` | Both | Tangible and intangible asset register, depreciation/amortization schedules (straight-line, diminishing value, instant asset write-off), disposals/revaluations, maintenance logs, insurance tracking, and collateral links to `entry.loan` and `entry.lease`. |
-| **Tax & Compliance** | `entry.tax` | Both | Tax code engine (GST, VAT, Sales Tax), BAS/IAS preparation and lodgment workpapers (Australia), deductible vs. non-deductible expense/interest splits, FBT tracking (linking novated leases), capital gains tax (CGT) lot tracking, and period-end accountant review packs. |
-| **Payroll & People** | `entry.payroll` | Business | Employee master, pay runs, timesheets, leave accruals, superannuation/pension, PAYG/withholding tax, Single Touch Payroll (STP) reporting, salary-packaging deductions (linking `entry.lease`), and summary-debit payroll files for `entry.treasury`. |
-| **Inventory & Supply Chain** | `entry.stock` | Business | SKU/item master, multi-warehouse stock tracking, FIFO/weighted-average COGS valuation, purchase receiving, stocktakes/adjustments, reorder points, and landed-cost allocation. |
-| **Projects & Job Costing** | `entry.projects` | Business | Project/job budgets, time and expense capture, WIP tracking, milestone billing (feeding `entry.receivables`), and project profitability/margin reporting. |
-| **Investments & Net Worth** | `entry.investments` | Both | Shares, ETFs, managed funds, superannuation/retirement accounts, and property valuations; cost-base/CGT parcel tracking, dividend/distribution income, and consolidated household or holding-company net worth. |
-| **Planning, Budgets & BI** | `erp.books` (budgeting/reporting) | Both | Multi-year P&L and balance-sheet budgeting, budget-vs-actual variance dashboards, household envelope/category budgeting, executive KPI packs (DSCR, runway, cash conversion cycle), and custom report builder. |
+| Payables & Procurement | \`entry.books.ap\` | Books-native workflows; \`apps/payables/\` operational app | Books remains accounting authority; supplier bills and payment lifecycle are split across current workflows. |
+| Receivables & Collections | \`entry.books.ar\` | \`apps/receivables/\` | \`entry.receivables\` is a compatibility alias, not a separate ownership key. |
+| Inventory / Stock | \`entry.stock\` | \`apps/stock/\` | Stock is the canonical domain name; there is no \`entry.inventory\` package key. |
+| Fixed Assets | \`entry.assets\` | \`apps/assets/\` | Asset register and lifecycle; Books owns authoritative journals. |
+| Payroll | \`entry.pay\` | \`apps/payroll/\` | Canonical module identity is \`entry.pay\`. |
+| Tax (GST / BAS / FBT) | \`entry.tax\` | \`apps/tax/\` | Books retains core GST/BAS accounting authority. |
+| Treasury & Bank Feeds | \`entry.treasury\` | \`apps/treasury/\` | Bank-feed identity and operational reconciliation belong to Treasury; Books owns GL reconciliation. |
+| Loans & Offset Audit | \`entry.loan\` | \`apps/loans/\` | Loan schedules and interest audit post to Books. |
+| Leasing (Commercial & Novated) | \`entry.lease\` | \`apps/leasing/\` | Canonical implementation is \`apps/leasing/\` under ADR-0011; \`apps/leases/\` is not a second domain. |
+| Projects & Job Costing | \`entry.projects\` | \`apps/projects/\` | Project operations use shared Books dimensions and controlled posting boundaries. |
+| Investments & Tax Lots | \`entry.investments\` | \`apps/investments/\` | Investment operational records post to Books. |
+
+**Foundational authorities:** \`entry.core\` provides tenancy, identity, permissions and governance; \`erp.books\` is the authoritative General Ledger, posting-rules engine and accounting/reporting authority. Budgeting and financial reporting remain Books capabilities; there is no separate \`erp.books (budgeting/reporting)\` app or package in the current ownership model.
+
+See [ADR-0008](../../docs/adr/0008-cross-module-domain-ownership-matrix.md), the [operational ownership matrix](../../docs/specs/erp-module-ownership-matrix.md), and [the module posting-rules register](../../docs/specs/accounting-posting-rules-register.md) for authoritative boundaries and implementation status.
 
 ---
 
@@ -58,7 +61,7 @@
 | `entry.payables` & `entry.payroll` | `entry.treasury` | Submits approved supplier payment batches and summary-debit payroll files into the `entry.treasury` payment execution queue. |
 | `entry.assets` | `entry.loan` & `entry.lease` | Links physical assets to debt collateral/PPSR/UCC-1 registers and leased ROU equipment. |
 | `entry.lease` | `entry.payroll` & `entry.tax` | Feeds pre-tax/post-tax novated lease deductions to `entry.payroll` and FBT/ECM data to `entry.tax`. |
-| `entry.inventory` & `entry.projects` | `entry.payables` & `entry.receivables` | 3-way PO/receipt matching (`entry.payables`), WIP/milestone billing (`entry.receivables`), and COGS/working-capital deltas for `entry.treasury` Sources & Uses forecasts. |
+| `entry.stock` & `entry.projects` | `entry.payables` & `entry.books.ar` | 3-way PO/receipt matching (`entry.payables`), WIP/milestone billing (`entry.books.ar`), and COGS/working-capital deltas for `entry.treasury` Sources & Uses forecasts. |
 
 ---
 
@@ -80,7 +83,7 @@
 * **Exit Criteria:** End-to-end daily offset balance feed from `entry.treasury` to `entry.loan`, automated bank interest audit checks, and full GL reconciliation against `erp.books`.
 
 ### Wave 3: Commercial Operations & Tax Compliance
-* **Modules:** `entry.payables`, `entry.receivables`, `entry.assets`, `entry.tax`
+* **Modules:** `entry.payables`, `entry.books.ar`, `entry.assets`, `entry.tax`
 * **Objectives:**
   * Close the Procure-to-Pay (P2P) and Order-to-Cash (O2C) loops with supplier bills, customer invoicing, aging/dunning, and payment batch handoffs to `entry.treasury`.
   * Automate fixed-asset depreciation, disposals, and collateral linking.
@@ -88,14 +91,14 @@
 * **Exit Criteria:** Automated AR/AP aging reconciles 1:1 with `erp.books` control accounts, and BAS/GST reports reconcile to underlying tax-coded transactions.
 
 ### Wave 4: People, Stock & Project Execution
-* **Modules:** `entry.payroll`, `entry.inventory`, `entry.projects`
+* **Modules:** `entry.payroll`, `entry.stock`, `entry.projects`
 * **Objectives:**
   * Support full operational businesses with pay runs, leave/superannuation accruals, STP reporting, and novated lease salary-packaging deductions.
   * Deliver multi-warehouse stock valuation (FIFO/weighted average), COGS posting, and job/project profitability tracking.
 * **Exit Criteria:** Working-capital movements (inventory, WIP, payroll liabilities) feed automatically into `entry.treasury` Sources & Uses medium-term forecasts.
 
 ### Wave 5: Wealth, Consolidation & Strategic Intelligence
-* **Modules:** `entry.investments`, `entry.planning`
+* **Modules:** `entry.investments`, `erp.books (budgeting/reporting)`
 * **Objectives:**
   * Unify multi-entity consolidation, investment portfolio & CGT parcel tracking, and household/holding-company net worth dashboards.
   * Deliver multi-year P&L and balance-sheet budgeting, scenario/stress modeling, and executive KPI packs (DSCR, runway, cash conversion cycle).
