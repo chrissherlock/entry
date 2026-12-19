@@ -111,9 +111,9 @@ test('#127: Books and satellite placement criteria are documented and Payables o
   assert.match(adr, /Required ownership assessment for new or changed capabilities/);
   assert.match(adr, /One writer per record family and transition/);
   assert.match(adr, /No satellite may write directly to Books tables/);
-  assert.match(matrixDoc, /Hybrid: Payables operational app \\+ Books AP subledger/);
-  assert.match(matrixDoc, /entry\\.books\\.ap.*entry\\.payables.*compatibility alias/);
-  assert.match(contributorRules, /Module ownership and extraction review \\(ADR-0008\\)/);
+  assert.ok(matrixDoc.includes('Hybrid: Payables operational app + Books AP subledger'));
+  assert.ok(matrixDoc.includes('`entry.books.ap` (`entry.payables` compatibility alias)'));
+  assert.ok(contributorRules.includes('Module ownership and extraction review (ADR-0008)'));
 
   const payables = ERP_MODULE_OWNERSHIP_MATRIX.payables_procurement;
   assert.equal(payables.deploymentModel, 'hybrid_module');
