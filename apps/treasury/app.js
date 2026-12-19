@@ -58,7 +58,17 @@ export function createTreasuryApp({
     // getLedgerId resolves the request's selected ledger against the
     // authenticated user's ledger grants. Never trust a raw body ledgerId
     // or silently fall back to ledger 1 for accounting events.
-    const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    let ledgerId;
+    try {
+      ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    } catch (err) {
+      throw new TreasuryError(
+        err?.message || 'The requested ledger is not available to this user.',
+        Number.isInteger(err?.status) ? err.status : 403,
+        err?.code || 'TREASURY_LEDGER_CONTEXT_FORBIDDEN',
+        err?.details || null
+      );
+    }
     if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
       throw new TreasuryError(
         'An authorized ledger context is required for Treasury accounting events.',
