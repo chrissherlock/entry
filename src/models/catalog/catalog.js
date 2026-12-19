@@ -483,15 +483,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
-    CREATE TABLE IF NOT EXISTS catalog_audit_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      actor_username TEXT NOT NULL,
-      action TEXT NOT NULL,
-      target_slug TEXT NOT NULL DEFAULT '',
-      target_label TEXT NOT NULL DEFAULT '',
-      details_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
 
     CREATE TABLE IF NOT EXISTS catalog_read_tokens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -856,33 +847,54 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         next.disableTutorialAccountLockout ? 1 : 0,
         utcNowIso()
       );
-    recordCatalogAudit(actorUsername, 'catalog.settings_update', '', 'Global Defaults', next);
+    recordCatalogEvent(actorUsername, 'catalog.settings_update', '', 'Global Defaults', next);
     return getCatalogSettings();
   }
 
   const auditEvents = createCatalogAuditEvents(catalogDb);
 
-  function recordCatalogAudit(actorUsername, action, targetSlug = '', targetLabel = '', details = {}) {
-    const actor = String(actorUsername || 'catalog');
-    const eventAction = String(action || 'catalog.unknown');
-    const outcome = /denied|reject|fail|invalid/i.test(eventAction) ? 'denied' : 'success';
-    const write = () => {
-      catalogDb.prepare(
-        `INSERT INTO catalog_audit_logs (actor_username, action, target_slug, target_label, details_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(actor, eventAction, String(targetSlug || ''), String(targetLabel || ''),
-        JSON.stringify(details || {}), utcNowIso());
-      auditEvents.record({
-        actor, action: eventAction,
-        targetType: targetLabel ? 'catalog-resource' : 'catalog',
-        targetId: targetSlug, outcome, details,
-      });
-    };
-    if (catalogDb.isTransaction) {
-      write();
-    } else {
-      withCatalogTransaction(write);
+  // The structured event stream is the sole Catalog audit source of truth.
+  // Convert rows from pre-structured alpha databases once, then remove the old table.
+  const legacyAuditTable = catalogDb.prepare(
+    "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'catalog_audit_logs'"
+  ).get();
+  if (legacyAuditTable) {
+    catalogDb.exec('BEGIN IMMEDIATE');
+    try {
+      const legacyRows = catalogDb.prepare(
+        'SELECT id, actor_username, action, target_slug, target_label, details_json, created_at FROM catalog_audit_logs ORDER BY id ASC'
+      ).all();
+      for (const row of legacyRows) {
+        let details = {};
+        try { details = JSON.parse(row.details_json || '{}'); } catch { details = { legacyDetailsInvalid: true }; }
+        auditEvents.record({
+          actor: row.actor_username || 'unknown',
+          action: row.action || 'catalog.legacy_event',
+          targetType: row.target_label ? 'catalog-resource' : 'catalog',
+          targetId: row.target_slug || '',
+          outcome: /denied|reject|fail|invalid/i.test(row.action || '') ? 'denied' : 'success',
+          details: { ...details, migratedFromLegacyAuditId: Number(row.id), legacyTargetLabel: row.target_label || '' },
+          occurredAt: row.created_at || utcNowIso(),
+        });
+      }
+      catalogDb.exec('DROP TABLE catalog_audit_logs');
+      catalogDb.exec('COMMIT');
+    } catch (error) {
+      catalogDb.exec('ROLLBACK');
+      throw error;
     }
+  }
+
+  function recordCatalogEvent(actorUsername, action, targetSlug = '', targetLabel = '', details = {}) {
+    const eventAction = String(action || 'catalog.unknown');
+    return auditEvents.record({
+      actor: String(actorUsername || 'catalog'),
+      action: eventAction,
+      targetType: targetLabel ? 'catalog-resource' : 'catalog',
+      targetId: targetSlug,
+      outcome: /denied|reject|fail|invalid/i.test(eventAction) ? 'denied' : 'success',
+      details: targetLabel ? { ...(details || {}), targetLabel: String(targetLabel) } : (details || {}),
+    });
   }
 
   function recordCatalogAuditEvent(event) {
@@ -901,27 +913,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return auditEvents.withContext(context, callback);
   }
 
-  function listCatalogAuditLogs(limit = 50) {
-    const lim = Math.max(1, Math.min(200, Number(limit) || 50));
-    return catalogDb
-      .prepare(
-        `SELECT id, actor_username AS actorUsername, action, target_slug AS targetSlug,
-                target_label AS targetLabel, details_json AS detailsJson, created_at AS createdAt
-         FROM catalog_audit_logs ORDER BY id DESC LIMIT ?`
-      )
-      .all(lim)
-      .map((r) => ({
-        ...r,
-        id: Number(r.id),
-        details: (() => {
-          try {
-            return JSON.parse(r.detailsJson || '{}');
-          } catch {
-            return {};
-          }
-        })(),
-      }));
-  }
 
   /* ---------------- Catalog-scoped read-only API credentials ---------------- */
 
@@ -959,7 +950,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
          VALUES (?, ?, 'catalog.systems.read', ?, ?, ?, ?)`
       ).run(cleanName, hashToken(secret), expiresAt, Number(actor.id), String(actor.username), now);
       const createdId = Number(info.lastInsertRowid);
-      recordCatalogAudit(actor.username, 'catalog.read_token_create', String(createdId), cleanName, {
+      recordCatalogEvent(actor.username, 'catalog.read_token_create', String(createdId), cleanName, {
         scope: 'catalog.systems.read', expiresAt,
       });
       return createdId;
@@ -995,7 +986,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         const now = utcNowIso();
         catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
           .run(now, tokenId);
-        recordCatalogAudit(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
+        recordCatalogEvent(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
           scope: 'catalog.systems.read',
         });
       }
@@ -1030,7 +1021,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function recordCatalogInventoryAccess({ allowed, credentialId = null, actor = '' } = {}) {
-    recordCatalogAudit(
+    recordCatalogEvent(
       String(actor || 'catalog-api').slice(0, 100),
       allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
       credentialId === null ? '' : String(credentialId),
@@ -1241,7 +1232,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     setupTokenFilePath = null;
     initialSetupToken = null;
 
-    recordCatalogAudit(cleanUsername, 'catalog.first_run_setup', 'catalog_user', cleanUsername, {
+    recordCatalogEvent(cleanUsername, 'catalog.first_run_setup', 'catalog_user', cleanUsername, {
       displayName: cleanDisplayName,
     });
 
@@ -1375,7 +1366,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
            VALUES (?, ?, ?, 0, 0, ?)`
         )
         .run(cleanUsername, cleanDisplay, hashPassword(password), utcNowIso());
-      recordCatalogAudit(actorUsername, 'catalog.admin_create', cleanUsername, cleanDisplay);
+      recordCatalogEvent(actorUsername, 'catalog.admin_create', cleanUsername, cleanDisplay);
       return listCatalogAdmins().find((u) => u.id === Number(info.lastInsertRowid));
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
@@ -1410,7 +1401,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     const target = listCatalogAdmins().find((u) => u.id === id);
     if (!target) throw new LedgerError('Catalog Administrator not found.', 404);
-    recordCatalogAudit(
+    recordCatalogEvent(
       actorUsername,
       nextDisabled ? 'catalog.admin_disable' : 'catalog.admin_enable',
       target.username,
@@ -1521,7 +1512,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (Boolean(existing.isDisabled) !== updated.isDisabled) changes.isDisabled = { from: Boolean(existing.isDisabled), to: updated.isDisabled };
     if (passwordChanged) changes.passwordChanged = true;
 
-    recordCatalogAudit(actorUsername, 'catalog.admin_update', updated.username, updated.displayName, changes);
+    recordCatalogEvent(actorUsername, 'catalog.admin_update', updated.username, updated.displayName, changes);
     return updated;
   }
 
@@ -1547,7 +1538,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         .prepare('DELETE FROM catalog_sessions WHERE user_id = ? AND token_hash != ?')
         .run(row.id, hashToken(currentRawToken));
     }
-    recordCatalogAudit(row.username, 'catalog.password_change', row.username, row.username);
+    recordCatalogEvent(row.username, 'catalog.password_change', row.username, row.username);
     return listCatalogAdmins().find((u) => u.id === Number(row.id));
   }
 
@@ -1590,7 +1581,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function setDefaultSystem(id, actorUsername = 'admin') {
     if (id === null || id === undefined || id === '') {
       catalogDb.prepare('UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1').run(utcNowIso());
-      recordCatalogAudit(actorUsername, 'system.clear_default', '', 'Cleared default system');
+      recordCatalogEvent(actorUsername, 'system.clear_default', '', 'Cleared default system');
       return getDefaultSystemId();
     }
     const sys = getSystemById(id);
@@ -1601,7 +1592,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb
       .prepare('UPDATE catalog_settings SET default_system_id = ?, updated_at = ? WHERE id = 1')
       .run(sys.id, utcNowIso());
-    recordCatalogAudit(actorUsername, 'system.set_default', sys.slug, sys.name, {
+    recordCatalogEvent(actorUsername, 'system.set_default', sys.slug, sys.name, {
       environment: sys.environment,
     });
     return sys.id;
@@ -2214,7 +2205,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      recordCatalogAudit(actorUsername, 'system.create', slug, cleanName, {
+      recordCatalogEvent(actorUsername, 'system.create', slug, cleanName, {
         erpGuid: finalRegistered.erpGuid,
         currency: finalRegistered.currency,
         dbFilename,
@@ -2268,7 +2259,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
     const updated = getSystemById(sys.id);
-    recordCatalogAudit(actorUsername, 'system.modules_update', updated.slug, updated.name, {
+    recordCatalogEvent(actorUsername, 'system.modules_update', updated.slug, updated.name, {
       erpGuid: updated.erpGuid,
       from: prev,
       to: clean,
@@ -2414,7 +2405,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
-    recordCatalogAudit(actorUsername, 'system.modules_provision', sys.slug, sys.name, {
+    recordCatalogEvent(actorUsername, 'system.modules_provision', sys.slug, sys.name, {
       erpGuid: sys.erpGuid,
       provisionedModules: provisionedTypes,
     });
@@ -2441,7 +2432,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       closeSystemContext(sys.slug);
     }
     const updated = getSystemById(sys.id);
-    recordCatalogAudit(
+    recordCatalogEvent(
       actorUsername,
       nextArchived ? 'system.archive' : 'system.restore',
       updated.slug,
@@ -2458,7 +2449,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .prepare('UPDATE systems SET is_tutorial = ? WHERE id = ?')
       .run(nextTutorial ? 1 : 0, sys.id);
     const updated = getSystemById(sys.id);
-    recordCatalogAudit(
+    recordCatalogEvent(
       actorUsername,
       nextTutorial ? 'system.mark_tutorial' : 'system.unmark_tutorial',
       updated.slug,
@@ -2477,7 +2468,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const updated = getSystemById(sys.id);
     const cached = contextCache.get(updated.slug);
     if (cached) cached.ctx.system = updated;
-    recordCatalogAudit(actorUsername, 'system.set_environment', updated.slug, updated.name, {
+    recordCatalogEvent(actorUsername, 'system.set_environment', updated.slug, updated.name, {
       from: sys.environment,
       to: cleanEnv,
     });
@@ -2500,7 +2491,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const updated = getSystemById(sys.id);
     const cached = contextCache.get(updated.slug);
     if (cached) cached.ctx.system = updated;
-    recordCatalogAudit(actorUsername, 'system.set_pipeline', updated.slug, updated.name, {
+    recordCatalogEvent(actorUsername, 'system.set_pipeline', updated.slug, updated.name, {
       pipelineId: cleanPipelineId,
     });
     return updated;
@@ -2564,7 +2555,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       setSystemPipeline(prodSystemId, pipelineId, actorUsername);
     }
 
-    recordCatalogAudit(actorUsername, 'pipeline.create', String(pipelineId), cleanName);
+    recordCatalogEvent(actorUsername, 'pipeline.create', String(pipelineId), cleanName);
     return listPipelines().find((p) => p.id === pipelineId);
   }
 
@@ -2574,7 +2565,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!row) throw new LedgerError('Pipeline not found.', 404);
     catalogDb.prepare('UPDATE systems SET pipeline_id = NULL WHERE pipeline_id = ?').run(pid);
     catalogDb.prepare('DELETE FROM system_pipelines WHERE id = ?').run(pid);
-    recordCatalogAudit(actorUsername, 'pipeline.delete', String(pid), row.name);
+    recordCatalogEvent(actorUsername, 'pipeline.delete', String(pid), row.name);
     return { deleted: true, id: pid };
   }
 
@@ -2717,7 +2708,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         );
         createdSystems.push(devSys, testSys);
         if (prodSys) createdSystems.push(prodSys);
-        recordCatalogAudit(actorUsername, 'pipeline.provision_scratch', String(pipeline.id), cleanName, {
+        recordCatalogEvent(actorUsername, 'pipeline.provision_scratch', String(pipeline.id), cleanName, {
           devSlug: devSys.slug,
           testSlug: testSys.slug,
           prodSlug: prodSys ? prodSys.slug : null,
@@ -2802,7 +2793,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         summaries[`${targetEnv}DeidentifySummary`] = cloned.deidentifySummary;
       }
 
-      recordCatalogAudit(actorUsername, 'pipeline.provision_from_existing', String(pipeline.id), cleanBase, {
+      recordCatalogEvent(actorUsername, 'pipeline.provision_from_existing', String(pipeline.id), cleanBase, {
         sourceEnv,
         sourceSlug: source.slug,
         createdSlugs: createdSystems.map((s) => ({ env: s.environment, slug: s.slug })),
@@ -3037,7 +3028,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             bootstrapUsername: bootstrapUser,
           })
         : { migratedCount: 0, pendingConfirmationCount: 0 };
-      recordCatalogAudit(actorUsername, 'system.clone', created.slug, created.name, {
+      recordCatalogEvent(actorUsername, 'system.clone', created.slug, created.name, {
         sourceSlug: source.slug,
         cloneMode: 'structure_only',
         environment: cleanEnv,
@@ -3264,7 +3255,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       contextCache.set(slug, { ctx, lastAccess: Date.now() });
 
       if (cleanMode === 'full_unmasked') {
-        recordCatalogAudit(actorUsername, 'system.clone_unmasked', registered.slug, registered.name, {
+        recordCatalogEvent(actorUsername, 'system.clone_unmasked', registered.slug, registered.name, {
           sourceSlug: source.slug,
           sourceEnvironment: source.environment || 'prod',
           environment: cleanEnv,
@@ -3274,7 +3265,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           attachmentsCopied,
         });
       } else {
-        recordCatalogAudit(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
+        recordCatalogEvent(actorUsername, 'system.clone_deidentified', registered.slug, registered.name, {
           sourceSlug: source.slug,
           environment: cleanEnv,
           ...deidentifySummary,
@@ -3428,7 +3419,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       );
 
     const pkg = getChangePackage(Number(info.lastInsertRowid), { includePayload: true });
-    recordCatalogAudit(actorUsername, 'package.create', cleanVersion, cleanTitle, {
+    recordCatalogEvent(actorUsername, 'package.create', cleanVersion, cleanTitle, {
       packageId: pkg.id,
       sourceSystem: source.slug,
       sourceEnvironment: srcEnv,
@@ -3498,7 +3489,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         utcNowIso()
       );
     const pkg = getChangePackage(Number(info.lastInsertRowid), { includePayload: true });
-    recordCatalogAudit(actorUsername, 'package.import', cleanVersion, cleanTitle, {
+    recordCatalogEvent(actorUsername, 'package.import', cleanVersion, cleanTitle, {
       packageId: pkg.id,
       sha256: sha256Checksum.slice(0, 16),
     });
@@ -3545,7 +3536,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
          WHERE id = ?`
       )
       .run(nowIso, actorUsername, pkg.id);
-    recordCatalogAudit(actorUsername, 'package.verify_test', pkg.version, pkg.title, {
+    recordCatalogEvent(actorUsername, 'package.verify_test', pkg.version, pkg.title, {
       packageId: pkg.id,
     });
     return getChangePackage(pkg.id, { includePayload: false });
@@ -3676,7 +3667,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         nowIso
       );
 
-    recordCatalogAudit(actorUsername, `package.promote_${target.environment}`, target.slug, pkg.title, {
+    recordCatalogEvent(actorUsername, `package.promote_${target.environment}`, target.slug, pkg.title, {
       packageId: pkg.id,
       version: pkg.version,
       stageTransition,
@@ -3833,7 +3824,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
       }
       catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-      recordCatalogAudit(actorUsername, 'system.delete', sys.slug, sys.name, {
+      recordCatalogEvent(actorUsername, 'system.delete', sys.slug, sys.name, {
         dbFilename: sys.dbFilename,
         erpGuid: sys.erpGuid || '',
       });
@@ -3866,7 +3857,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         catalogDb.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(sys.erpGuid);
       }
       catalogDb.prepare('DELETE FROM systems WHERE id = ?').run(sys.id);
-      recordCatalogAudit(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
+      recordCatalogEvent(actorUsername, 'tutorial.factory_reset', sys.slug, sys.name, {
         dbFilename: sys.dbFilename,
         erpGuid: sys.erpGuid || '',
       });
@@ -3954,7 +3945,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     ];
 
     const zipBuffer = createZipBuffer(zipEntries);
-    recordCatalogAudit(actorUsername, 'system.backup', sys.slug, sys.name, {
+    recordCatalogEvent(actorUsername, 'system.backup', sys.slug, sys.name, {
       sizeBytes: zipBuffer.length,
       attachmentCount: attachmentEntries.length,
       erpIncluded,
@@ -4149,7 +4140,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         );
 
       const updated = getSystemById(target.id);
-      recordCatalogAudit(actorUsername, 'system.restore_overwrite', updated.slug, updated.name, {
+      recordCatalogEvent(actorUsername, 'system.restore_overwrite', updated.slug, updated.name, {
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
@@ -4219,7 +4210,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       closeSystemContext(registered.slug);
       writeErpAndAppDbs(registered.slug, newErpDbPath);
 
-      recordCatalogAudit(actorUsername, 'system.restore', registered.slug, registered.name, {
+      recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
         attachmentsRestored: attachmentFiles.length,
         erpRestored: Boolean(erpDbBytes),
         appDbsRestored: appDbEntries.map((a) => a.appDir),
@@ -4275,7 +4266,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     traceStore,
     getCatalogSettings,
     updateCatalogSettings,
-    listCatalogAuditLogs,
     seedCatalogAdminFromHash,
     ensureDefaultCatalogAdmin,
     ensureDefaultSystemExists,
