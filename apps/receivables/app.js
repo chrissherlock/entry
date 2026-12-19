@@ -136,7 +136,7 @@ export function createReceivablesApp({
   const requireFinancialIdempotencyKey = (req, res, next) => {
     const raw = req.headers['idempotency-key'];
     const key = Array.isArray(raw) ? String(raw[0] || '') : String(raw || '');
-    if (!/^[\\x20-\\x7E]{1,255}$/.test(key)) {
+    if (!/^[\x20-\x7E]{1,255}$/.test(key)) {
       return res.status(400).json({
         error: 'A valid Idempotency-Key header (1 to 255 printable ASCII characters) is required for this financial operation.',
         code: 'IDEMPOTENCY_KEY_REQUIRED',
