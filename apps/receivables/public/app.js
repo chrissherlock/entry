@@ -404,7 +404,6 @@ async function submitCreditMemo() {
     $('creditMemoReview').classList.add('hidden');
     showMessage($('creditMemoStatus').textContent);
     await refresh();
-void refreshWorkbench();
   } catch (error) {
     try {
       const latest = await request('/invoices?invoiceNumber=' + encodeURIComponent(draft.memoNumber) + '&limit=5');
@@ -941,3 +940,4 @@ $('invoiceForm').addEventListener('submit', async (event) => {
 $('invoiceForm').elements.issueDate.value = new Date().toISOString().slice(0, 10);
 addInvoiceLine();
 refresh();
+void refreshWorkbench();
