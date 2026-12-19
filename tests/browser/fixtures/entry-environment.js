@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
@@ -88,17 +87,12 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     throw new Error('Fresh Playwright catalog did not require first-run setup; refusing to reuse existing identity data.');
   }
 
-  const setupTokenPath = path.join(resolvedDataDir, '.first-run-setup-token');
-  const tokenStat = fs.statSync(setupTokenPath);
-  if (!tokenStat.isFile()) {
-    throw new Error('Entry first-run setup token is not a regular file.');
-  }
-  if (process.platform !== 'win32' && (tokenStat.mode & 0o077) !== 0) {
-    throw new Error('Entry first-run setup token permissions are broader than owner-only.');
-  }
-  const setupToken = fs.readFileSync(setupTokenPath, 'utf8').trim();
-  if (!setupToken) {
-    throw new Error('Entry first-run setup token file is empty.');
+  // The same cryptographically random token was passed to the isolated server
+  // through Entry's supported ENTRY_SETUP_TOKEN configuration. It is never logged
+  // or written to test artifacts.
+  const setupToken = process.env.ENTRY_SETUP_TOKEN;
+  if (typeof setupToken !== 'string' || setupToken.length < 32) {
+    throw new Error('Playwright did not provide a valid per-run Entry setup token.');
   }
 
   const catalogAdmin = {
