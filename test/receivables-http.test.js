@@ -148,7 +148,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       body: JSON.stringify({
         customerId: customer.id,
         invoiceNumber: 'API-INV-USD-BLOCKED',
-        issueDate: '2026-12-01',
+        issueDate: new Date().toISOString().slice(0, 10),
         currency: 'USD',
         lines: [{ description: 'Foreign currency work', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
       }),
