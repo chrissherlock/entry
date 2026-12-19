@@ -1264,3 +1264,99 @@ test('credit memo source exposes eligibility, per-line remaining amounts and pen
     service.close();
   }
 });
+
+
+test('debit memos and late fees remain adjustment documents on one source-invoice balance', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db, {
+    getTaxCodeVersion: (_ledgerId, code) => ({
+      taxCodeId: code === 'GST' ? 3 : 4,
+      versionId: 7,
+      rateBps: 0,
+      appliesTo: 'sales',
+      isActive: true,
+      isRecoverable: true,
+      reportCategory: 'standard',
+    }),
+  });
+  let eventId = 3000;
+  const fetchImpl = async (_url, options) => {
+    const event = JSON.parse(options.body);
+    assert.equal(event.sourceSystem, 'entry.books.ar');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+    };
+  };
+  try {
+    const customer = service.createCustomer({ customerCode: 'ADJ-1', legalName: 'Adjustment Customer' });
+    const created = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'ADJ-INV-1',
+      issueDate: '2026-11-01', dueDate: '2026-12-01',
+      lines: [{ description: 'Consulting', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
+      taxCents: 0,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const sourceInvoiceId = created.invoice.id;
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0].balanceCents, 10000);
+
+    const debitMemo = service.createDebitMemo({
+      invoiceId: sourceInvoiceId, debitMemoNumber: 'DM-ADJ-1',
+      memoDate: '2026-12-05', reason: 'Additional agreed services',
+      lines: [{ description: 'Additional consulting', amountCents: 2000, taxCode: 'GST_FREE' }],
+      taxCents: 0, actor: 'billing.preparer',
+    });
+    assert.equal(debitMemo.adjustment.invoiceType, 'DEBIT_MEMO');
+    assert.equal(debitMemo.adjustment.relatedInvoiceId, sourceInvoiceId);
+    assert.equal(debitMemo.adjustment.balanceCents, 0);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0].balanceCents, 10000);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
+
+    assert.throws(() => service.approveAdjustment(1, debitMemo.adjustment.id, 'billing.preparer'),
+      (err) => err instanceof ReceivablesError && err.code === 'SOD_SELF_APPROVAL_FORBIDDEN');
+    service.approveAdjustment(1, debitMemo.adjustment.id, 'finance.approver');
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12000);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0].balanceCents, 12000);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'DM-ADJ-1' })[0].balanceCents, 0);
+
+    const policy = service.createLateFeePolicy(1, {
+      policyCode: 'STANDARD-OVERDUE', recurrence: 'MONTHLY', overdueDays: 10,
+      calculationType: 'FIXED', fixedFeeCents: 500, taxCode: 'GST_FREE',
+    }, 'finance.approver');
+    assert.equal(policy.version, 1);
+    const fee = service.createLateFee({
+      invoiceId: sourceInvoiceId, policyCode: 'STANDARD-OVERDUE',
+      assessmentDate: '2026-12-15', actor: 'billing.preparer',
+    });
+    assert.equal(fee.adjustment.invoiceType, 'LATE_FEE');
+    assert.equal(fee.adjustment.relatedInvoiceId, sourceInvoiceId);
+    assert.equal(fee.adjustment.balanceCents, 0);
+    assert.equal(fee.adjustment.totalCents, 500);
+    const repeatedFee = service.createLateFee({
+      invoiceId: sourceInvoiceId, policyCode: 'STANDARD-OVERDUE',
+      assessmentDate: '2026-12-20', actor: 'billing.preparer',
+    });
+    assert.equal(repeatedFee.adjustment.id, fee.adjustment.id);
+    service.approveAdjustment(1, fee.adjustment.id, 'finance.approver');
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12500);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    const source = service.listInvoices(1, { invoiceNumber: 'ADJ-INV-1' })[0];
+    assert.equal(source.balanceCents, 12500);
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'DM-ADJ-1' })[0].balanceCents, 0);
+    assert.equal(service.listInvoices(1, { invoiceNumber: fee.adjustment.invoiceNumber })[0].balanceCents, 0);
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 12500);
+    assert.equal(service.getAging(1, { asOfDate: '2026-12-20' }).totals.totalCents, 12500);
+    assert.equal(service.getControlBalances({
+      asOfDate: '2026-12-20', controlAccountCode: '1200',
+    }).balanceCents, 12500);
+    assert.equal(service.getControlBalances({
+      asOfDate: '2026-12-04', controlAccountCode: '1200',
+    }).balanceCents, 10000);
+    assert.equal(service.listPendingApprovals(1).adjustments.length, 0);
+  } finally {
+    service.close();
+  }
+});
