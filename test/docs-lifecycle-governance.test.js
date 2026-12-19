@@ -76,6 +76,7 @@ test('#69: Active and completed plans follow lifecycle metadata governance', () 
   const completed = markdownFiles(path.join(PLANS_ROOT, 'completed'));
   assert.ok(active.length >= 3);
   assert.ok(completed.length >= 20);
+  // Report every offending plan in one CI run instead of fixing metadata one file at a time.
   const lifecycleErrors = [];
   for (const fullPath of active) {
     try {
