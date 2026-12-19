@@ -52,5 +52,5 @@ test('Receivables browser client attaches and retains idempotency keys for POST 
   assert.match(appSource, /localStorage\.removeItem\(IDEMPOTENCY_STORAGE_PREFIX/);
   assert.match(appSource, /headers\['Idempotency-Key'\] = pendingKey/);
   assert.match(appSource, /pendingIdempotencyKeys\.delete\(fingerprint\)/);
-  assert.match(appSource, /if \(response\.ok && pendingKey\)/);
+  assert.match(appSource, /if \(response\.ok && pendingKey && fingerprint\)/);
 });
