@@ -46,7 +46,7 @@ All amounts are integer cents. The projection must be reconstructible from immut
 - Disputes do not extinguish the balance.
 - As-of reports include a movement only when its effective date and posting state qualify for the requested date. Later acknowledgements must not rewrite earlier as-of results.
 
-If adjustment components have different due dates, the aging algorithm may retain due-date tranches internally, but their combined amount must equal the one source-invoice balance. It must not expose them as separate receivable documents.
+Under the initial contract, debit memos and late fees inherit the source invoice due date, so the full aggregate is aged in that invoice's bucket. If a later policy introduces distinct adjustment due dates, the aging algorithm may retain due-date tranches internally, but their combined amount must still equal the one source-invoice balance and must not expose them as separate receivable documents.
 
 ### 4. Debit-memo workflow
 
