@@ -6,6 +6,7 @@ let taxCodesLoading = false;
 let taxConfigRequestId = 0;
 let creditMemoSource = null;
 let creditMemoSubmitting = false;
+const pendingIdempotencyKeys = new Map();
 
 function showMessage(message, isError = false) {
   const node = $('message');
@@ -26,15 +27,35 @@ async function requestBooks(path, options = {}) {
 }
 
 async function requestAt(url, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const headers = {
+    ...(options.body ? { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' } : {}),
+    ...(options.headers || {}),
+  };
+  let pendingKey = null;
+  if (method === 'POST' && !headers['Idempotency-Key'] && !headers['idempotency-key']) {
+    // Keep the same key for an identical in-flight/failed logical submission.
+    // Clear it only after a confirmed response so a later intentional operation
+    // with identical values receives a fresh identity.
+    const fingerprint = method + ':' + url + ':' + String(options.body || '');
+    pendingKey = pendingIdempotencyKeys.get(fingerprint);
+    if (!pendingKey) {
+      pendingKey = globalThis.crypto?.randomUUID?.() ||
+        ('ar-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+      pendingIdempotencyKeys.set(fingerprint, pendingKey);
+    }
+    headers['Idempotency-Key'] = pendingKey;
+  }
   const response = await fetch(url, {
     credentials: 'same-origin',
     ...options,
-    headers: {
-      ...(options.body ? { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' } : {}),
-      ...(options.headers || {}),
-    },
+    headers,
   });
   const body = await response.json().catch(() => ({}));
+  if (response.ok && pendingKey) {
+    const fingerprint = method + ':' + url + ':' + String(options.body || '');
+    if (pendingIdempotencyKeys.get(fingerprint) === pendingKey) pendingIdempotencyKeys.delete(fingerprint);
+  }
   if (!response.ok) {
     const error = new Error(body.error || `Request failed (${response.status})`);
     error.status = response.status;
