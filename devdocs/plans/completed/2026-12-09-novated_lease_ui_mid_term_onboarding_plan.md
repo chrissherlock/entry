@@ -1,7 +1,7 @@
 # Improvement Plan: Novated Lease UI & Mid-Term Onboarding (`erp.leasing`)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Completed`
+> **Status:** `Implemented`
 > **Owner:** entry.lease
 > **Updated:** 2026-12-14
 > **Roadmap Stage:** Wave 2 (Novated Onboarding UX)
