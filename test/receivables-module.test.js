@@ -303,7 +303,7 @@ test('Receivables group credit exposure includes child accounts and credit holds
     });
     const child = service.createCustomer({
       customerCode: 'CHILD', legalName: 'Child Trading', parentCustomerId: parent.id,
-      creditLimitCents: 50000,
+      creditLimitCents: 80000,
     });
     service.createInvoice({
       customerId: child.id, invoiceNumber: 'CH-001', issueDate: '2026-12-01',
@@ -319,6 +319,93 @@ test('Receivables group credit exposure includes child accounts and credit holds
     assert.equal(held.customer.holdReason, 'Past due review');
     const released = service.setCreditHold(1, child.id, { held: false }, 'credit.analyst');
     assert.equal(released.customer.creditHoldFlag, 0);
+  } finally {
+    service.close();
+  }
+});
+
+test('Receivables enforces each configured customer and ancestor group limit before invoice commitment', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  try {
+    const parent = service.createCustomer({
+      customerCode: 'LIMIT-PARENT', legalName: 'Limited Group', creditLimitCents: 100000,
+    });
+    const childOne = service.createCustomer({
+      customerCode: 'LIMIT-CHILD-1', legalName: 'Group Trading One', parentCustomerId: parent.id,
+    });
+    const childTwo = service.createCustomer({
+      customerCode: 'LIMIT-CHILD-2', legalName: 'Group Trading Two', parentCustomerId: parent.id,
+    });
+    service.createInvoice({
+      customerId: childOne.id, invoiceNumber: 'LIMIT-GROUP-001',
+      lines: [{ description: 'First group sale', quantityMilli: 1000, unitPriceCents: 60000, taxCode: 'GST_FREE' }],
+    });
+
+    assert.throws(
+      () => service.createInvoice({
+        customerId: childTwo.id, invoiceNumber: 'LIMIT-GROUP-002',
+        lines: [{ description: 'Second group sale', quantityMilli: 1000, unitPriceCents: 45000, taxCode: 'GST_FREE' }],
+      }),
+      (err) => err instanceof ReceivablesError &&
+        err.status === 409 && err.code === 'CREDIT_LIMIT_EXCEEDED' &&
+        err.details.creditLimitBreaches.some((breach) =>
+          breach.customerId === parent.id &&
+          breach.currentExposureCents === 60000 &&
+          breach.projectedExposureCents === 105000 &&
+          breach.excessCents === 5000)
+    );
+    assert.equal(service.listInvoices(1).filter((invoice) => invoice.invoiceNumber.startsWith('LIMIT-GROUP-')).length, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type = 'AR_INVOICE_POSTED'").get().n, 1);
+
+    const capped = service.createCustomer({
+      customerCode: 'LIMIT-OWN', legalName: 'Own Limit Customer', creditLimitCents: 50000,
+    });
+    service.createInvoice({
+      customerId: capped.id, invoiceNumber: 'LIMIT-OWN-001',
+      lines: [{ description: 'At limit', quantityMilli: 1000, unitPriceCents: 50000, taxCode: 'GST_FREE' }],
+    });
+    assert.throws(
+      () => service.createInvoice({
+        customerId: capped.id, invoiceNumber: 'LIMIT-OWN-002',
+        lines: [{ description: 'Over limit', quantityMilli: 1000, unitPriceCents: 1, taxCode: 'GST_FREE' }],
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEEDED'
+    );
+
+    const unlimited = service.createCustomer({ customerCode: 'LIMIT-NONE', legalName: 'No Limit Customer' });
+    const unlimitedExposure = service.getCreditExposure(1, unlimited.id);
+    assert.equal(unlimitedExposure.creditLimitConfigured, false);
+    assert.equal(unlimitedExposure.availableCreditCents, null);
+  } finally {
+    service.close();
+  }
+});
+
+test('Receivables credit exposure includes pending and disputed invoices until Books posts a reducing event', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  try {
+    const customer = service.createCustomer({
+      customerCode: 'LIMIT-DISPUTE', legalName: 'Disputed Balance Customer', creditLimitCents: 100000,
+    });
+    const pending = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'LIMIT-DISPUTE-001',
+      lines: [{ description: 'Pending invoice', quantityMilli: 1000, unitPriceCents: 60000, taxCode: 'GST_FREE' }],
+    });
+    db.prepare('UPDATE ar_invoices SET is_disputed = 1 WHERE id = ?').run(pending.invoice.id);
+    const exposure = service.getCreditExposure(1, customer.id);
+    assert.equal(exposure.exposureCents, 60000);
+    assert.equal(exposure.openInvoiceCount, 1);
+
+    assert.throws(
+      () => service.createInvoice({
+        customerId: customer.id, invoiceNumber: 'LIMIT-DISPUTE-002',
+        lines: [{ description: 'Would exceed limit', quantityMilli: 1000, unitPriceCents: 40001, taxCode: 'GST_FREE' }],
+      }),
+      (err) => err instanceof ReceivablesError && err.code === 'CREDIT_LIMIT_EXCEEDED'
+    );
+    assert.equal(service.listInvoices(1, { customerId: customer.id }).length, 1);
   } finally {
     service.close();
   }
@@ -625,7 +712,8 @@ test('credit holds block invoicing and dispute flags track open disputes', async
       disputeType: 'DISPUTE', reasonCode: 'PRICE_ERROR', amountCents: 2000,
     });
     assert.equal(service.listInvoices(1, { customerId: customer.id })[0].isDisputed, 1);
-    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 0);
+    // Disputing an invoice does not extinguish the receivable or release credit.
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 10000);
 
     service.resolveDispute(1, dispute.id, { resolutionType: 'NO_ACTION' });
     assert.equal(service.listInvoices(1, { customerId: customer.id })[0].isDisputed, 0);
@@ -788,9 +876,15 @@ test('Receivables ages by due date and applies only exact-remittance receipts af
     );
 
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 20000);
     const applied = service.applyReceipt({ receiptId: receipt.receipt.id });
     assert.equal(applied.applications.length, 1);
+    // A pending allocation is not yet an accounting reduction.
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 20000);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    // Exposure falls only after Books acknowledges the application and the
+    // operational invoice balance is reduced.
+    assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 0);
 
     const invoice = service.listInvoices(1, { customerId: customer.id }).find((row) => row.id === created.invoice.id);
     const finalReceipt = service.listReceipts(1).find((row) => row.id === receipt.receipt.id);
