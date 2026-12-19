@@ -77,7 +77,7 @@ Tests use bounded waits for observable conditions, not arbitrary sleeps. They as
 
 ### 7. CI evidence and documentation are part of the contract
 
-The browser suite runs as a distinct CI job from the existing Node.js suite. It installs locked dependencies and the pinned browser, runs against a fresh isolated application, and uploads diagnostics even on failure. The supported CI operating-system image is pinned rather than tracking a moving `ubuntu-latest` target.
+The browser suite runs as a distinct CI job from the existing Node.js suite. It uses the official Microsoft Playwright container image pinned to the same version as the repository's Playwright package (`mcr.microsoft.com/playwright:v1.57.0-noble` for `@playwright/test` 1.57.0), avoiding runtime browser downloads from the Playwright CDN. The job installs the repository Node version, verifies that Chromium can launch headlessly before starting Entry, runs against a fresh isolated application, and uploads diagnostics even on failure. The hosted runner is pinned to Ubuntu 24.04 rather than tracking a moving `ubuntu-latest` target. The container image and npm package versions must be updated together.
 
 The browser testing guide is the operational reference for installation, execution, isolation, security, selectors, diagnostics, CI and scenario coverage. Each acceptance report or PR must identify the journeys executed, roles exercised, whether Books was real or stubbed, journals and balances inspected, exact commit/CI evidence, and remaining gaps.
 
