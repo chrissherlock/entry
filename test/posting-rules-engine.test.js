@@ -837,6 +837,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           debitAccountId: item.debitAccountId,
           creditAccountId: item.creditAccountId,
           ...(item.taxAccountId ? { taxAccountId: item.taxAccountId } : {}),
+          ...(item.taxAccountId ? { taxTreatment: 'TAX_EXCLUSIVE', taxRateBps: 1000 } : {}),
           priority: 1,
         },
       });
