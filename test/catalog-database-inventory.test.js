@@ -252,6 +252,11 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   });
   assert.equal(malformedBearerResponse.status, 401);
 
+  const invalidTenantBearerResponse = await request('/api/v1/catalog/database-inventory', {
+    headers: { Authorization: `Bearer ent_${system.slug}_${'x'.repeat(32)}` },
+  });
+  assert.equal(invalidTenantBearerResponse.status, 401);
+
   const tokenCannotListCredentials = await request('/api/v1/catalog/read-tokens', {
     headers: { Authorization: `Bearer ${issued.token}` },
   });
@@ -271,5 +276,6 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'erp-user:tenant-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'anonymous'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'unverified-bearer'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === `tenant-token:${system.slug}`));
   assert.doesNotMatch(JSON.stringify(audit), new RegExp(issued.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
