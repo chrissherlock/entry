@@ -1805,7 +1805,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         c.legal_name AS customerName, w.amount_cents AS amountCents, w.reason,
         w.prepared_by AS preparedBy, w.created_at AS preparedAt
       FROM ar_write_offs w
-      JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id
+      JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id AND i.invoice_type = 'INVOICE'
       JOIN ar_customers c ON c.id = i.customer_id
       WHERE w.ledger_id = ? AND w.approval_status = 'PENDING_APPROVAL'
         AND w.status = 'PENDING_POSTING'
@@ -1902,7 +1902,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (!approver) throw new ReceivablesError('An authenticated approver identity is required.', 400, 'APPROVER_REQUIRED');
     return withTransaction(db, () => {
       const row = db.prepare(`SELECT w.*, i.invoice_number AS invoiceNumber FROM ar_write_offs w
-        JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id
+        JOIN ar_invoices i ON i.id = w.invoice_id AND i.ledger_id = w.ledger_id AND i.invoice_type = 'INVOICE'
         WHERE w.ledger_id = ? AND w.id = ?`).get(ledger, Number(writeOffId));
       if (!row) throw new ReceivablesError('Write-off not found.', 404, 'WRITE_OFF_NOT_FOUND');
       if (row.approval_status === 'APPROVED' && String(row.approved_by).toLowerCase() === approver.toLowerCase()) return row;
