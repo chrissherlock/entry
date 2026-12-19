@@ -201,6 +201,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   const assessmentDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const invoiceNumber = 'PW-AR-187-SOURCE';
   const debitMemoNumber = 'PW-AR-187-DM-APPROVE';
+  const selfApprovalMemoNumber = 'PW-AR-187-DM-SELF-APPROVAL';
   const rejectedMemoNumber = 'PW-AR-187-DM-REJECT';
   const lateFeeNumber = 'PW-AR-187-LF-ONCE';
 
@@ -392,9 +393,13 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   const debitMemo = await createDebitMemo(preparer, debitMemoNumber);
 
   // A user with both capabilities still cannot approve their own document.
+  // Create this adjustment as the combined-role principal: the separate
+  // preparer above must remain a distinct maker for the positive approval path.
   const combined = await usePrincipal(principals.selfApproval);
+  const selfApprovalMemo = await createDebitMemo(combined, selfApprovalMemoNumber);
+  expect(selfApprovalMemo.preparedBy).toBe(combined.user?.username || combined.username);
   await page.getByRole('tab', { name: /Approval queue/ }).click();
-  const selfApprovalRow = page.locator('#adjustmentApprovalsTable tr').filter({ hasText: debitMemoNumber });
+  const selfApprovalRow = page.locator('#adjustmentApprovalsTable tr').filter({ hasText: selfApprovalMemoNumber });
   await expect(selfApprovalRow).toBeVisible();
   await selfApprovalRow.getByRole('button', { name: 'Approve' }).click();
   await expect(page.locator('#workbenchMessage')).toContainText('cannot approve their own adjustment');
