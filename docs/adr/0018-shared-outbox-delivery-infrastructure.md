@@ -1,10 +1,10 @@
 # ADR-0018: Shared Outbox Delivery Infrastructure
 
-- **Status:** Accepted & Implementing
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-19
 - **Originating implementation:** [PR #196](https://github.com/chrissherlock/entry/pull/196) (merged; introduced Treasury's adoption of the shared dispatcher).
-- **Current reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (open; implements the reliability and trust-boundary requirements below).
-- **Tracked issues:** [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context.
+- **Reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (merged 2026-12-19 as [`d8fdd6e`](https://github.com/chrissherlock/entry/commit/d8fdd6e2f50a5e31a8f867c8f817ad900610f6d6); implements the reliability and trust-boundary requirements below).
+- **Tracked issues:** [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context (closed).
 - **Related ADRs:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md).
 
 ## Context
