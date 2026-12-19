@@ -15,7 +15,7 @@ test('adjustment workbench provides source-linked debit memo composition and pol
     'debitMemoForm', 'adjustmentLines', 'adjustmentsTable',
     'lateFeePolicyForm', 'lateFeePoliciesTable', 'lateFeeAssessmentForm',
     'lateFeeSourceInvoice', 'lateFeePolicySelect', 'adjustmentApprovalsTable',
-    'adjustmentDetailDrawer',
+    'adjustmentDetailDrawer', 'adjustmentRejectionPanel', 'adjustmentRejectionForm',
   ]) assert.match(pageSource, new RegExp('id="' + id + '"'), id + ' should be present');
   assert.match(appSource, /\/invoices\/['"] \+ encodeURIComponent\(invoiceId\) \+ ['"]\/adjustment-source/);
   assert.match(appSource, /\/debit-memos/);
