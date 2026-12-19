@@ -7,6 +7,7 @@
 import { normalizeUtcTimestamp, runInTransaction, utcNowIso } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
+import { CsvParseError, parseCsvRecords } from '../../../packages/shared-csv/index.js';
 import {
   detectStatementFormat,
   parseQifStatement,
@@ -25,36 +26,6 @@ function endOfDayIso(dateStr) {
 /* ============================================================================
  * CSV & OFX / QFX Bank Statement Parser (Pure, Zero-Dependency)
  * ============================================================================ */
-
-function parseCsvLine(line) {
-  const fields = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') {
-          current += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        current += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ',') {
-      fields.push(current.trim());
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  fields.push(current.trim());
-  return fields;
-}
 
 function parseFlexibleDateToIso(raw, dateFormat = 'DMY') {
   const str = String(raw || '').trim();
@@ -180,36 +151,37 @@ function parseOfxStatement(text, { invertSign = false } = {}) {
 }
 
 function parseCsvStatement(text, { dateFormat = 'DMY', invertSign = false } = {}) {
-  const rawLines = String(text || '')
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  let records;
+  try {
+    records = parseCsvRecords(text, { maxBytes: 5 * 1024 * 1024 });
+  } catch (error) {
+    if (error instanceof CsvParseError) {
+      throw new LedgerError(`Invalid CSV statement (${error.code}): ${error.message}`, 400);
+    }
+    throw error;
+  }
 
-  if (rawLines.length < 2) {
+  if (records.length < 2) {
     throw new LedgerError('CSV statement must contain a header row and at least one transaction row.', 400);
   }
 
-  const headers = parseCsvLine(rawLines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim());
-
+  const headers = records[0].fields.map((h) => String(h).toLowerCase().replace(/[^a-z0-9\\s]/g, '').trim());
   const findCol = (patterns) => headers.findIndex((h) => patterns.some((p) => p.test(h)));
 
-  const dateCol = findCol([/^date$/, /trans.*date/, /post.*date/, /value.*date/, /\bdate\b/]);
+  const dateCol = findCol([/^date$/, /trans.*date/, /post.*date/, /value.*date/, /\\bdate\\b/]);
   const descCol = findCol([/^description$/, /^narrative$/, /^details?$/, /^payee$/, /^memo$/, /^merchant$/, /desc|memo|payee|narrat/]);
-  const amountCol = findCol([/^amount$/, /net\s*amount/, /value/, /^amt$/]);
-  const debitCol = findCol([/^debit$/, /^withdrawal/, /^outflow/, /^money\s*out/, /^dr$/]);
-  const creditCol = findCol([/^credit$/, /^deposit/, /^inflow/, /^money\s*in/, /^cr$/]);
+  const amountCol = findCol([/^amount$/, /net\\s*amount/, /value/, /^amt$/]);
+  const debitCol = findCol([/^debit$/, /^withdrawal/, /^outflow/, /^money\\s*out/, /^dr$/]);
+  const creditCol = findCol([/^credit$/, /^deposit/, /^inflow/, /^money\\s*in/, /^cr$/]);
 
-  if (dateCol === -1) {
-    throw new LedgerError('Could not find a Date column in the CSV header.', 400);
-  }
+  if (dateCol === -1) throw new LedgerError('Could not find a Date column in the CSV header.', 400);
   if (amountCol === -1 && debitCol === -1 && creditCol === -1) {
     throw new LedgerError('Could not find an Amount (or Debit/Credit) column in the CSV header.', 400);
   }
 
   const transactions = [];
-  for (let i = 1; i < rawLines.length; i += 1) {
-    const cols = parseCsvLine(rawLines[i]);
+  for (const record of records.slice(1)) {
+    const cols = record.fields;
     const date = parseFlexibleDateToIso(cols[dateCol], dateFormat);
     if (!date) continue;
 
@@ -219,22 +191,16 @@ function parseCsvStatement(text, { dateFormat = 'DMY', invertSign = false } = {}
     } else {
       const dr = debitCol !== -1 ? parseStatementMoneyToCents(cols[debitCol]) : null;
       const cr = creditCol !== -1 ? parseStatementMoneyToCents(cols[creditCol]) : null;
-      // On a bank CSV with Debit/Credit columns: bank "Debit" = withdrawal (-), bank "Credit" = deposit (+)
       const depositCents = cr !== null ? Math.abs(cr) : 0;
       const withdrawalCents = dr !== null ? Math.abs(dr) : 0;
-      if (depositCents > 0 || withdrawalCents > 0) {
-        amountCents = depositCents - withdrawalCents;
-      }
+      if (depositCents > 0 || withdrawalCents > 0) amountCents = depositCents - withdrawalCents;
     }
 
     if (amountCents === null || amountCents === 0) continue;
     if (invertSign) amountCents = -amountCents;
-
-    const description =
-      (descCol !== -1 && cols[descCol] ? cols[descCol] : `Statement row #${i}`).slice(0, 180);
-
+    const description = (descCol !== -1 && cols[descCol] ? cols[descCol] : `Statement row #${record.recordNumber}`).slice(0, 180);
     transactions.push({
-      id: `csv-${i}`,
+      id: `csv-${record.recordNumber}`,
       date,
       description,
       amountCents,
