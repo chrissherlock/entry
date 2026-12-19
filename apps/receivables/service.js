@@ -1420,15 +1420,19 @@ export function createReceivablesService(db) {
       },
       onPosted: (_evt, payload, body) => {
         if (Array.isArray(body?.lineTaxAllocations) && payload?.invoiceId) {
-          const updateLineTax = db.prepare(`
-            UPDATE ar_invoice_lines
-            SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+          const updateInvoiceLineTax = db.prepare(`
+            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
             WHERE invoice_id = ? AND id = ?
+          `);
+          const updateCreditLineTax = db.prepare(`
+            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+            WHERE invoice_id = ? AND source_line_id = ?
           `);
           for (const allocation of body.lineTaxAllocations) {
             const sourceLineId = Number(allocation.sourceLineId);
             if (!Number.isSafeInteger(sourceLineId) || sourceLineId <= 0) continue;
-            updateLineTax.run(Number(allocation.taxCodeId), Number(allocation.taxRateBps),
+            const update = payload.invoiceType === 'CREDIT_MEMO' ? updateCreditLineTax : updateInvoiceLineTax;
+            update.run(Number(allocation.taxCodeId), Number(allocation.taxRateBps),
               Number(allocation.taxAmountCents), Number(payload.invoiceId), sourceLineId);
           }
         }
