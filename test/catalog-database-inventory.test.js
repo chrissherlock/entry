@@ -331,3 +331,69 @@ test('catalog inventory represents archived and tutorial systems and filters the
   const developmentOnly = catalog.listCatalogDatabaseInventory({ environment: 'dev' });
   assert.deepEqual(developmentOnly.systems.map((system) => system.slug), [tutorial.slug]);
 });
+
+
+test('Catalog Admin audit API records reads, supports filters, exports all events and verifies integrity', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-http-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const password = 'A-strong-test-password-123';
+  catalog.createCatalogAdmin({
+    username: 'audit-admin', displayName: 'Audit Admin', password,
+  }, 'test');
+  const session = catalog.loginCatalogAdmin({ username: 'audit-admin', password }).token;
+  const issued = catalog.createCatalogReadToken({ name: 'audit-export-test' }, {
+    id: catalog.listCatalogAdmins()[0].id, username: 'audit-admin',
+  });
+  const app = createApp(catalog);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const baseURL = `http://127.0.0.1:${server.address().port}`;
+  const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
+  const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
+  t.after(async () => {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const inventory = await request('/api/v1/catalog/database-inventory', {
+    headers: { Authorization: `Bearer ${issued.token}`, 'X-Request-Id': 'audit-http-req-1' },
+  });
+  assert.equal(inventory.status, 200);
+
+  const denied = await request('/api/v1/catalog/audit-events');
+  assert.equal(denied.status, 401);
+
+  const firstRead = await request('/api/v1/catalog/audit-events?limit=100', { headers: { Cookie: cookie } });
+  assert.equal(firstRead.status, 200);
+  const firstPayload = await firstRead.json();
+  assert.ok(firstPayload.events.some((event) => event.action === 'catalog.inventory_read' &&
+    event.actor === `catalog-token:${issued.credential.id}`));
+  assert.ok(firstPayload.events.some((event) => event.action === 'catalog.authorization_denied' &&
+    event.reasonCode === 'CATALOG_ADMIN_REQUIRED'));
+
+  const secondRead = await request('/api/v1/catalog/audit-events?outcome=denied', { headers: { Cookie: cookie } });
+  assert.equal(secondRead.status, 200);
+  const deniedEvents = await secondRead.json();
+  assert.ok(deniedEvents.events.every((event) => event.outcome === 'denied'));
+
+  const integrity = await request('/api/v1/catalog/audit-events/integrity', { headers: { Cookie: cookie } });
+  assert.equal(integrity.status, 200);
+  assert.equal((await integrity.json()).valid, true);
+
+  const exported = await request('/api/v1/catalog/audit-events/export', { headers: { Cookie: cookie } });
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-type') || '', /application\\/x-ndjson/);
+  const lines = (await exported.text()).trim().split('\\n').filter(Boolean);
+  assert.ok(lines.length >= firstPayload.events.length);
+  assert.ok(lines.every((line) => JSON.parse(line).eventHash));
+  assert.equal(lines.join('').includes(issued.token), false);
+
+  const events = catalog.listCatalogAuditEvents({ limit: 500 });
+  assert.ok(events.events.some((event) => event.requestId === 'audit-http-req-1'));
+  assert.equal(catalog.verifyCatalogAuditChain().valid, true);
+});
