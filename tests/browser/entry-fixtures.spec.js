@@ -196,7 +196,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   request,
 }) => {
   test.setTimeout(120_000);
-  const { baseURL, principals } = entryEnvironment;
+  const { baseURL, principals, receivablesPostingToken } = entryEnvironment;
   const today = new Date().toISOString().slice(0, 10);
   const assessmentDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const invoiceNumber = 'PW-AR-187-SOURCE';
@@ -375,7 +375,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(invoiceResult.response.status()).toBe(202);
   const sourceInvoiceId = invoiceResult.body.invoice.id;
 
-  const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {});
+  const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {}, { Authorization: `Bearer ${receivablesPostingToken.token}` });
   expect(dispatchResult.response.ok(), JSON.stringify(dispatchResult.body)).toBe(true);
   expect(dispatchResult.body.results, JSON.stringify(dispatchResult.body)).toEqual(expect.arrayContaining([
     expect.objectContaining({ eventType: 'ar_invoice_posted', status: 'posted' }),
@@ -412,7 +412,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   let invoiceRead = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, approver.cookie);
   expect(invoiceRead.body.invoices[0].balanceCents).toBe(10000);
-  const debitDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', approver.cookie, {});
+  const debitDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', approver.cookie, {}, { Authorization: `Bearer ${receivablesPostingToken.token}` });
   expect(debitDispatch.response.ok(), JSON.stringify(debitDispatch.body)).toBe(true);
   await expect.poll(async () => {
     const result = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, approver.cookie);
