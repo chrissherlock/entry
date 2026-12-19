@@ -324,6 +324,25 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.get('/api/v1/adjustments', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_analyst']), (req, res) => {
+    try {
+      const adjustments = getContext(req).service.listAdjustments(ledgerIdFor(req), {
+        sourceInvoiceId: req.query.sourceInvoiceId || null,
+        documentType: req.query.documentType || null,
+        status: req.query.status || null,
+        limit: req.query.limit || 100,
+      });
+      res.json({ adjustments });
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/adjustments/:id', requireDomainRole(['ar_billing_clerk', 'ar_approver', 'credit_analyst']), (req, res) => {
+    try {
+      const adjustment = getContext(req).service.getAdjustment(ledgerIdFor(req), req.params.id);
+      res.json({ adjustment });
+    } catch (err) { handleError(res, req, err); }
+  });
+
   router.get('/api/v1/late-fee-policies', requireDomainRole(['ar_approver']), (req, res) => {
     try {
       res.json({ policies: getContext(req).service.listLateFeePolicies(ledgerIdFor(req)) });
