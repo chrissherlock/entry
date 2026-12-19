@@ -16,6 +16,42 @@ function creditAllocations(db, invoiceId, amountCents) {
   return [{ originalLineId: Number(source.id), amountCents }];
 }
 
+test('Receivables rejects invoices outside the ledger functional currency before writing records', () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db, { getLedgerCurrency: () => 'AUD' });
+  try {
+    const customer = service.createCustomer({ customerCode: 'FX-BLOCK', legalName: 'Foreign Currency Block Customer' });
+    assert.throws(
+      () => service.createInvoice({
+        customerId: customer.id,
+        invoiceNumber: 'USD-INV-BLOCKED',
+        issueDate: '2026-12-19',
+        currency: 'USD',
+        lines: [{ description: 'Foreign service', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
+      }),
+      (err) => err instanceof ReceivablesError &&
+        err.code === 'FOREIGN_CURRENCY_NOT_SUPPORTED' &&
+        err.status === 409 &&
+        err.details?.functionalCurrency === 'AUD'
+    );
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_invoices').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 0);
+
+    const accepted = service.createInvoice({
+      customerId: customer.id,
+      invoiceNumber: 'AUD-INV-ALLOWED',
+      issueDate: '2026-12-19',
+      currency: 'AUD',
+      lines: [{ description: 'Domestic service', quantityMilli: 1000, unitPriceCents: 10000, taxCode: 'GST_FREE' }],
+    });
+    assert.equal(accepted.invoice.currency, 'AUD');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_invoices').get().n, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ar_events_outbox').get().n, 1);
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables customer master normalizes names, validates credit terms and isolates ledger records', () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);
