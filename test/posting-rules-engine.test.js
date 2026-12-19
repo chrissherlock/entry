@@ -33,6 +33,9 @@ import {
   POSTING_RULE_ERROR_CODES,
 } from '../src/models/accounting/posting-rules.js';
 import { CONTROL_ACCOUNT_ERROR_CODES } from '../src/models/ledger/control-accounts.js';
+import { openTreasuryDatabase } from '../apps/treasury/db.js';
+import { createTreasuryService } from '../apps/treasury/service.js';
+import { dispatchTreasuryOutbox } from '../apps/treasury/outbox-dispatcher.js';
 
 function startServer(app) {
   return new Promise((resolve) => {
@@ -121,6 +124,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
   });
   const app = createApp(catalog, { dataDir: tmpDir });
   const srv = await startServer(app);
+  let treasuryDb = null;
 
   try {
     // 1. Login in Admin Duty & create Operational Owner
@@ -935,6 +939,67 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(genericCrossOwner.status, 403);
     assert.equal(genericCrossOwner.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
 
+    // Full Treasury -> signed outbox -> Books settlement path, using an actual
+    // imported CSV line rather than a fabricated Treasury event payload.
+    const sourceReceiptKey2 = 'treasury-ar-settlement-source-e2e-002';
+    const sourceReceipt2 = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
+      headers: {
+        ...ownerHeaders,
+        'Idempotency-Key': sourceReceiptKey2,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.books.ar', idempotencyKey: sourceReceiptKey2 }),
+      },
+      body: {
+        eventType: 'AR_CASH_RECEIVED',
+        sourceSystem: 'entry.books.ar',
+        entityId: 'default',
+        ledgerId: arControlCandidate.ledgerId,
+        effectiveDate: today,
+        externalRef: 'AR-SETTLEMENT-E2E-002',
+        payload: { amountCents: 7800 },
+      },
+    });
+    assert.equal(sourceReceipt2.status, 201, JSON.stringify(sourceReceipt2.data));
+
+    treasuryDb = openTreasuryDatabase(':memory:');
+    const treasuryService = createTreasuryService(treasuryDb);
+    const treasuryAccount = treasuryService.createAccount({
+      bookId: 'treasury-settlement-e2e',
+      name: 'Operating Bank',
+      currency: 'AUD',
+      glAccountId: treasuryBankAccount.id,
+    });
+    const statementCsv = [
+      'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
+      'BANK-E2E-002,' + today + ',' + today + ',7800,AUD,RECEIPT,"Example Customer","Imported AR receipt"',
+    ].join('\\n');
+    const importedStatement = treasuryService.importStatementCsv({
+      accountId: treasuryAccount.id,
+      fileName: 'e2e-statement.csv',
+      importedBy: 'user:posting-rules-test',
+      csvText: statementCsv,
+    });
+    const statementLine = treasuryService.listStatementLines({ importId: importedStatement.importId })[0];
+    treasuryService.settleReceivablesReceipt({
+      statementLineId: statementLine.statementLineId,
+      sourceArReceiptEventId: sourceReceipt2.data.eventId,
+      entityId: 'default',
+      ledgerId: arControlCandidate.ledgerId,
+      settlementRequestedBy: 'user:posting-rules-test',
+    });
+    const treasuryDispatch = await dispatchTreasuryOutbox(treasuryDb, {
+      erpBooksBaseUrl: srv.baseUrl,
+      authHeaders: ownerHeaders,
+      moduleGuid: treasuryModuleGuid,
+    });
+    assert.equal(treasuryDispatch.postedCount, 1, JSON.stringify(treasuryDispatch));
+    const settledStatementLine = treasuryService.listStatementLines({ importId: importedStatement.importId })[0];
+    assert.equal(settledStatementLine.status, 'SETTLED');
+    assert.equal(settledStatementLine.settlementRequestedBy, 'user:posting-rules-test');
+    assert.ok(settledStatementLine.journalEntryId > 0);
+    const treasuryTransaction = treasuryDb.prepare('SELECT reconciliation_status AS reconciliationStatus, journal_entry_id AS journalEntryId FROM treasury_transactions WHERE id = ?').get(statementLine.transactionId);
+    assert.equal(treasuryTransaction.reconciliationStatus, 'POSTED');
+    assert.equal(Number(treasuryTransaction.journalEntryId), settledStatementLine.journalEntryId);
+
     // Receivables posting rules reject broadly compatible account types when
     // the account does not fulfil the event's accounting role.
     const invalidArRoleCases = [
@@ -1153,6 +1218,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(deleteRes.status, 200);
     assert.equal(deleteRes.data.deleted, true);
   } finally {
+    if (treasuryDb) treasuryDb.close();
     await srv.close();
     await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
