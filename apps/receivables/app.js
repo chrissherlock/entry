@@ -161,6 +161,7 @@ export function createReceivablesApp({
       const { service } = getContext(req);
       res.json({ invoices: service.listInvoices(ledgerIdFor(req), {
         customerId: req.query.customerId || null,
+        invoiceNumber: req.query.invoiceNumber || null,
         status: req.query.status || null,
         limit: req.query.limit || 100,
       }) });
