@@ -28,6 +28,7 @@ export async function dispatchTreasuryOutbox(
     moduleGuid = null,
     fetchImpl = globalThis.fetch,
     limit = 25,
+    claimLeaseMs = 5 * 60 * 1000,
   } = {}
 ) {
   if (!erpBooksBaseUrl) {
