@@ -225,10 +225,12 @@ The server is started with:
 
 The wrapper script starts the Node process, captures its output in the
 dedicated server log, forwards termination, and waits for the process to exit.
-The Playwright web-server lifecycle owns startup and shutdown. Global teardown
-removes only the data directory explicitly assigned to that runner, after
-checking that it is inside the repository's `.tmp/` directory and has the
-expected name prefix.
+The Playwright web-server lifecycle owns startup and shutdown. The configured
+`globalTeardown` module must export one default async function, as required by
+Playwright Test; cleanup logic belongs inside that function rather than at
+module top level. Global teardown removes only the data directory explicitly
+assigned to that runner, after checking that it is inside the repository's
+`.tmp/` directory and has the expected name prefix.
 
 The test directory, Playwright output, HTML report and diagnostic directories
 are ignored by Git. They are disposable test outputs, not application data or
