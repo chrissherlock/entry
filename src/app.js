@@ -334,22 +334,18 @@ export function createApp(dbOrCatalog, options = {}) {
   };
   app.use('/api/v1', enforceCsrfProtection);
 
-  // Invalid catalog bearer credentials are throttled before the global
-  // authentication middleware can reject them. Valid credentials skip this
-  // failure limiter and remain subject to the normal API read limiter.
+  // Catalog-scoped bearer calls are rate-limited before credential lookup,
+  // so invalid tokens cannot force unbounded catalog database queries.
   const catalogInventoryBearerAuthRateLimiter = createSlidingWindowRateLimiter({
-    windowMs: 15 * 60 * 1000,
-    max: 30,
+    windowMs: 60 * 1000,
+    max: 300,
     keyGenerator: (req) => `catalog-inventory-auth:${req.ip || req.socket?.remoteAddress || 'unknown'}`,
-    message: 'Too many invalid catalog inventory credentials. Please try again later.',
+    message: 'Too many catalog inventory requests. Please try again later.',
     skip: (req) => {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
-      if (!isMultiDb || requestPath !== '/api/v1/catalog/database-inventory') return true;
       const bearer = extractBearerToken(req);
-      if (!bearer.startsWith('catinv_')) return true;
-      req.catalogReadTokenChecked = true;
-      req.catalogReadToken = catalog.authenticateCatalogReadToken(bearer);
-      return Boolean(req.catalogReadToken);
+      return !isMultiDb || requestPath !== '/api/v1/catalog/database-inventory' ||
+        !bearer.startsWith('catinv_');
     },
   });
   app.use('/api/v1/catalog/database-inventory', catalogInventoryBearerAuthRateLimiter);
@@ -361,9 +357,7 @@ export function createApp(dbOrCatalog, options = {}) {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
       if (isMultiDb && requestPath === '/api/v1/catalog/database-inventory' && bearer.startsWith('catinv_')) {
         res.setHeader('Cache-Control', 'no-store');
-        const credential = req.catalogReadTokenChecked
-          ? req.catalogReadToken
-          : catalog.authenticateCatalogReadToken(bearer);
+        const credential = catalog.authenticateCatalogReadToken(bearer);
         if (!credential) {
           catalog.recordCatalogInventoryAccess({ allowed: false });
           res.status(401).json({ error: 'Invalid, expired, or revoked catalog read token.', code: 'CATALOG_TOKEN_INVALID' });
