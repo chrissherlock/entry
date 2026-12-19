@@ -144,7 +144,7 @@
         </table></div>
         <section id="adjustmentComposer" class="detail-drawer hidden" aria-labelledby="adjustmentComposerHeading">
           <div class="panel-heading">
-            <div><p class="eyebrow">PREPARE ADJUSTMENT</p><h3 id="adjustmentComposerHeading">New debit memo</h3></div>
+            <div><p class="eyebrow">PREPARE ADJUSTMENT</p><h3 id="adjustmentComposerHeading" tabindex="-1">New debit memo</h3></div>
             <button id="closeAdjustmentComposer" type="button" class="secondary">Close</button>
           </div>
           <div class="drawer-body">
@@ -165,7 +165,7 @@
             </form>
             <section id="debitMemoReview" class="detail-drawer hidden" aria-labelledby="debitMemoReviewHeading">
               <div class="drawer-body">
-                <h3 id="debitMemoReviewHeading">Review debit memo</h3>
+                <h3 id="debitMemoReviewHeading" tabindex="-1">Review debit memo</h3>
                 <div id="debitMemoReviewBody"></div>
                 <div class="form-actions"><button type="button" class="secondary" id="editDebitMemoButton">Back to edit</button><button type="button" id="confirmDebitMemoButton">Confirm and submit for approval</button></div>
               </div>
@@ -206,7 +206,7 @@
         <div class="table-wrap"><table><thead><tr><th>Adjustment</th><th>Source invoice</th><th>Customer</th><th>Prepared by</th><th>Amount</th><th>Prepared</th><th>Actions</th></tr></thead><tbody id="adjustmentApprovalsTable"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
         <section id="adjustmentRejectionPanel" class="detail-drawer hidden" aria-labelledby="adjustmentRejectionHeading">
           <div class="drawer-body">
-            <h3 id="adjustmentRejectionHeading">Reject adjustment</h3>
+            <h3 id="adjustmentRejectionHeading" tabindex="-1">Reject adjustment</h3>
             <p class="hint">A rejection is a recorded business decision. Enter a clear reason; the source invoice balance will remain unchanged.</p>
             <form id="adjustmentRejectionForm" class="form-grid">
               <label class="wide-field">Rejection reason<textarea name="reason" required maxlength="500" rows="3"></textarea></label>
@@ -216,7 +216,7 @@
         </section>
       </div>
       <section id="adjustmentDetailDrawer" class="detail-drawer hidden" aria-labelledby="adjustmentDetailHeading">
-        <div class="panel-heading"><div><p class="eyebrow">DOCUMENT DETAIL</p><h3 id="adjustmentDetailHeading">Adjustment</h3></div><button id="closeAdjustmentDetail" type="button" class="secondary">Close</button></div>
+        <div class="panel-heading"><div><p class="eyebrow">DOCUMENT DETAIL</p><h3 id="adjustmentDetailHeading" tabindex="-1">Adjustment</h3></div><button id="closeAdjustmentDetail" type="button" class="secondary">Close</button></div>
         <div class="drawer-body" id="adjustmentDetailBody"></div>
       </section>
       <p id="workbenchMessage" class="message" role="status" aria-live="polite"></p>
