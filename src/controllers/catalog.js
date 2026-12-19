@@ -97,6 +97,16 @@ export function createCatalogRouter(deps) {
   });
 
   router.get('/catalog/database-inventory', requireCatalogInventoryAuth, (req, res) => {
+    // This is the successful read boundary: commit the audit event before
+    // constructing or returning the inventory projection. Bearer last-used
+    // metadata is committed in the same Catalog transaction as the event.
+    catalog.recordCatalogInventoryAccess({
+      allowed: true,
+      credentialId: req.catalogReadToken?.id ?? null,
+      actor: req.catalogReadToken?.id
+        ? `catalog-token:${req.catalogReadToken.id}`
+        : req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` : 'unknown',
+    });
     const inventory = catalog.listCatalogDatabaseInventory({
       search: req.query.search,
       environment: req.query.environment,
