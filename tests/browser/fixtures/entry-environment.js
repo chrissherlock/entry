@@ -226,6 +226,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   }
 
   return {
+    baseURL,
     system: { id: system.id, slug: system.slug, name: system.name },
     catalogAdmin: { username: catalogAdmin.username },
     systemAdmin: { username: systemAdmin.username },
