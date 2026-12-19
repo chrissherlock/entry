@@ -611,6 +611,13 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(allowanceRes.status, 201);
     const allowanceAcc = allowanceRes.data.account;
 
+    const salesReturnsRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/accounts', {
+      headers: ownerHeaders,
+      body: { code: '4050', name: 'Sales Returns and Allowances', type: 'income', isContra: true },
+    });
+    assert.equal(salesReturnsRes.status, 201);
+    const salesReturnsAcc = salesReturnsRes.data.account;
+
     const contraArRule = await reqJson(srv.baseUrl, 'PATCH', `/api/v1/posting-rules/${arRule.id}`, {
       headers: adminHeaders,
       body: { ledgerId: arControlCandidate.ledgerId, debitAccountId: allowanceAcc.id },
@@ -638,7 +645,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_CREDIT_MEMO_POSTED',
         invoiceId: 3002,
         originalInvoiceId: 3001,
-        debitAccountId: arRevenueAcc.id,
+        debitAccountId: salesReturnsAcc.id,
         creditAccountId: arControlAcc.id,
         taxAccountId: gstCollectedAcc.id,
         amountCents: 2000,
@@ -671,7 +678,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       },
       {
         eventType: 'AR_WRITE_OFF',
-        debitAccountId: badDebtExpenseAcc.id,
+        debitAccountId: allowanceAcc.id,
         creditAccountId: arControlAcc.id,
         amountCents: 303,
       },
