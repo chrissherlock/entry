@@ -152,6 +152,16 @@ test('Treasury statement import rejects invalid dates, currency and malformed CS
       (err) => err instanceof TreasuryError && err.code === 'STATEMENT_CURRENCY_MISMATCH'
     );
     assert.throws(
+      () => service.importStatementCsv({ accountId: account.id, csvText: csv([
+        'decimal-cents,2026-12-01,2026-12-01,10.50,AUD,RECEIPT,"A","B"',
+      ]) }),
+      (err) => err instanceof TreasuryError && err.code === 'STATEMENT_ROW_INVALID'
+    );
+    assert.throws(
+      () => parseTreasuryStatementCsv('external_ref,posted_date,value_date,amount_cents,currency,txn_type\\nref,2026-12-01,2026-12-01,1000,AUD,RECEIPT,unquoted"bad'),
+      (err) => err instanceof TreasuryStatementCsvError && err.code === 'INVALID_STATEMENT_CSV'
+    );
+    assert.throws(
       () => parseTreasuryStatementCsv('external_ref,posted_date'),
       (err) => err instanceof TreasuryStatementCsvError && err.code === 'STATEMENT_CSV_EMPTY'
     );
