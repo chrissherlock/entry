@@ -1007,11 +1007,11 @@ export function createTaxEngine(db, ledger) {
         .prepare('SELECT id, account_id AS accountId FROM journal_lines WHERE entry_id = ?')
         .all(entry.id);
       const stamp = db.prepare(
-        'UPDATE journal_lines SET tax_code_id = ?, tax_rate_bps = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
+        'UPDATE journal_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, net_amount_cents = ?, tax_amount_cents = ? WHERE id = ?'
       );
       for (const l of insertedLines) {
         if (Number(l.accountId) === Number(resolvedPrimaryId)) {
-          stamp.run(codeRow.id, rateBps, calc.netCents, calc.taxCents, l.id);
+          stamp.run(codeRow.id, effectiveTaxVersion.versionId, rateBps, effectiveTaxVersion.appliesTo, effectiveTaxVersion.isRecoverable ? 1 : 0, effectiveTaxVersion.reportCategory, calc.netCents, calc.taxCents, l.id);
         } else if (taxAccId && Number(l.accountId) === Number(taxAccId)) {
           stamp.run(codeRow.id, rateBps, calc.netCents, calc.taxCents, l.id);
         }
@@ -1040,7 +1040,11 @@ export function createTaxEngine(db, ledger) {
           jl.debit_cents AS debitCents,
           jl.credit_cents AS creditCents,
           jl.tax_code_id AS taxCodeId,
+          jl.tax_code_version_id AS taxCodeVersionId,
           jl.tax_rate_bps AS taxRateBps,
+          jl.tax_applies_to AS taxAppliesTo,
+          jl.tax_is_recoverable AS taxIsRecoverable,
+          jl.tax_report_category AS taxReportCategory,
           jl.net_amount_cents AS netAmountCents,
           jl.tax_amount_cents AS taxAmountCents,
           a.code AS accountCode,
@@ -1088,6 +1092,15 @@ export function createTaxEngine(db, ledger) {
     };
 
     for (const l of lines) {
+      const baseCode = l.taxCodeId ? codeForLine : null;
+      const codeForLine = baseCode ? {
+        ...baseCode,
+        rateBps: l.taxRateBps === null || l.taxRateBps === undefined ? baseCode.rateBps : Number(l.taxRateBps),
+        ratePercent: (l.taxRateBps === null || l.taxRateBps === undefined ? baseCode.rateBps : Number(l.taxRateBps)) / 100,
+        appliesTo: l.taxAppliesTo || baseCode.appliesTo,
+        isRecoverable: l.taxIsRecoverable === null || l.taxIsRecoverable === undefined ? baseCode.isRecoverable : Boolean(l.taxIsRecoverable),
+        reportCategory: l.taxReportCategory || baseCode.reportCategory,
+      } : null;
       const accId = Number(l.accountId);
       const dr = Number(l.debitCents || 0);
       const cr = Number(l.creditCents || 0);
@@ -1127,7 +1140,7 @@ export function createTaxEngine(db, ledger) {
         if (l.accountType === 'expense' && /\b(?:wages|salaries|payroll)\b/.test(lowerName)) {
           wagesGrossCents += dr - cr;
         } else if (l.taxCodeId) {
-          const codeObj = codeById.get(Number(l.taxCodeId));
+          const codeObj = codeForLine;
           const netPurch = dr - cr;
           const grossPurch = netPurch + Number(l.taxAmountCents || 0);
           const bucket = ensureBucket(codeObj);
