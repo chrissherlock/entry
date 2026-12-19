@@ -1079,7 +1079,7 @@ export function createTaxEngine(db, ledger) {
       const key = codeObj ? `${codeObj.code}:${codeObj.versionId || codeObj.rateBps}` : 'MANUAL';
       if (!byCodeMap.has(key)) {
         byCodeMap.set(key, {
-          code: key,
+          code: codeObj ? codeObj.code : 'MANUAL',
           name: codeObj ? codeObj.name : `Manual ${settings.taxLabel} Entries`,
           ratePercent: codeObj ? codeObj.ratePercent : null,
           versionId: codeObj?.versionId || null,
@@ -1125,7 +1125,7 @@ export function createTaxEngine(db, ledger) {
       if (settings.paidAccountId && accId === settings.paidAccountId && !isSettlement) {
         const netPaid = dr - cr;
         taxPaidCents += netPaid;
-        const bucket = ensureBucket(l.taxCodeId ? codeById.get(Number(l.taxCodeId)) : null);
+        const bucket = ensureBucket(codeForLine);
         bucket.taxPaidCents += netPaid;
         continue;
       }
