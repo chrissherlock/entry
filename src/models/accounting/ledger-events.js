@@ -1032,6 +1032,12 @@ export function createLedgerEventsService(db, ledger) {
                   isActive: 1,
                 };
               } else {
+                const knownTaxCode = db.prepare(
+                  'SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE'
+                ).get(resolvedLedger.id, taxCode);
+                if (!knownTaxCode) {
+                  throw new LedgerError(`Books tax code "${taxCode}" is not configured for this ledger.`, 422, 'AR_TAX_CODE_INVALID', { taxCode, nonRetryable: true });
+                }
                 const hasTaxSnapshot = Number.isSafeInteger(Number(line.taxCodeVersionId)) && Number(line.taxCodeVersionId) > 0;
                 configuredTaxCode = hasTaxSnapshot
                   ? db.prepare(`
