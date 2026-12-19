@@ -448,7 +448,7 @@ test('Treasury statement evidence is immutable and reconciliation decisions are 
     assert.equal(service.listReconciliations({ accountId: account.id })[0].excludedCount, 1);
     assert.throws(
       () => service.unmatchStatementLine({ statementLineId: line.statementLineId, unmatchedBy: 'user:reviewer', reason: 'Correction' }),
-      (err) => err instanceof TreasuryError && err.code === 'STATEMENT_LINE_NOT_MATCHED'
+      (err) => err instanceof TreasuryError && err.code === 'RECONCILIATION_ALREADY_COMPLETED'
     );
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_statement_matches WHERE statement_line_id = ?').get(line.statementLineId).n, 1);
     assert.throws(
