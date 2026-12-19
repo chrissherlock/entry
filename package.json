@@ -13,7 +13,9 @@
     "app:logs": "bash scripts/entry-ctl.sh logs",
     "test": "node --test",
     "test:accounting": "node --test test/accounting-correctness-suite.test.js",
-    "check:compatibility": "node --test test/compatibility-matrix-drift.test.js"
+    "check:compatibility": "node --test test/compatibility-matrix-drift.test.js",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "keywords": [],
   "author": "",
@@ -21,5 +23,8 @@
   "type": "module",
   "dependencies": {
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0"
   }
 }
