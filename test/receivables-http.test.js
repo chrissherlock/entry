@@ -58,6 +58,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     const legacyCapabilities = await fetch(`${base}/api/v1/workbench/capabilities`);
     assert.equal(legacyCapabilities.status, 200);
     assert.deepEqual(await legacyCapabilities.json(), {
+      canViewAdjustments: true,
       canPrepareAdjustments: true,
       canAssessLateFees: true,
       canManageLateFeePolicies: false,
@@ -226,6 +227,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     erpGrant = { operationalRole: 'approver', domainRole: '' };
     const approverCapabilities = await fetch(`${base}/api/v1/workbench/capabilities`);
     assert.deepEqual(await approverCapabilities.json(), {
+      canViewAdjustments: true,
       canPrepareAdjustments: false,
       canAssessLateFees: false,
       canManageLateFeePolicies: true,
