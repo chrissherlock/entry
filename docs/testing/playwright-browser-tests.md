@@ -269,7 +269,10 @@ fixtures, and keep secrets and real personal/financial data out of them.
 
 ## 9. Continuous integration
 
-The `browser-e2e` job is separate from the existing Node.js test job. It:
+The `browser-e2e` job is separate from the existing Node.js test job and pins
+its hosted image to Ubuntu 24.04. This is intentional: `ubuntu-latest` can move
+to an operating-system release that the repository-pinned Playwright version
+does not yet support. It:
 
 1. checks out the exact commit;
 2. installs the repository's Node version;
