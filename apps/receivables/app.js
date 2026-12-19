@@ -306,7 +306,8 @@ export function createReceivablesApp({
         invoiceId: req.params.id,
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
-        actor: req.user?.username || req.user?.id || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
