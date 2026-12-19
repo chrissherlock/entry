@@ -96,6 +96,8 @@ Catalog Admin inventory screen and makes direct HTTP requests to prove that:
 - token creation reveals the secret once, list responses omit it, and revocation
   immediately prevents further inventory access;
 - the inventory response omits filesystem paths, filenames and credential data.
+- browser trace, screenshot and video capture are disabled for this test because
+  its one-time bearer secret and authenticated cookies must not enter CI artifacts.
 
 This is distinct from tenant RBAC. Catalog-wide authority is not inferred from
 ERP System Administrator, Admin Duty or module permissions. The test uses
