@@ -698,7 +698,8 @@ async function loadAdjustmentApprovals() {
     '<tr><td>' + escapeHtml(item.documentNumber) + '<div class="muted">' + escapeHtml(item.documentType) +
     '</div></td><td>' + escapeHtml(item.sourceInvoiceNumber) + '</td><td>' + escapeHtml(item.customerName) +
     '</td><td>' + escapeHtml(item.preparedBy) + '</td><td>' + cents(item.totalCents) +
-    '</td><td>' + escapeHtml(item.preparedAt) + '</td><td><button type="button" data-approve-adjustment="' +
+    '</td><td>' + escapeHtml(item.preparedAt) + '</td><td><button type="button" class="secondary" data-adjustment-detail="' +
+    Number(item.id) + '">Review</button> <button type="button" data-approve-adjustment="' +
     Number(item.id) + '">Approve</button> <button type="button" class="secondary" data-reject-adjustment="' +
     Number(item.id) + '">Reject</button></td></tr>'
   ).join('') : '<tr><td colspan="7" class="empty">No debit memos or late fees await approval.</td></tr>';
