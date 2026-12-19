@@ -133,6 +133,45 @@ export function ensureTreasurySchema(db) {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS treasury_statement_imports (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id     INTEGER NOT NULL REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+      file_name      TEXT NOT NULL,
+      file_sha256    TEXT NOT NULL,
+      imported_by    TEXT NOT NULL,
+      row_count      INTEGER NOT NULL,
+      imported_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (account_id, file_sha256)
+    );
+
+    CREATE TABLE IF NOT EXISTS treasury_statement_lines (
+      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+      import_id           INTEGER NOT NULL REFERENCES treasury_statement_imports(id) ON DELETE RESTRICT,
+      account_id          INTEGER NOT NULL REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+      line_number         INTEGER NOT NULL,
+      external_ref        TEXT NOT NULL,
+      txn_type            TEXT NOT NULL,
+      amount_cents        INTEGER NOT NULL,
+      posted_date         TEXT NOT NULL,
+      value_date          TEXT NOT NULL,
+      currency            TEXT NOT NULL,
+      counterparty_name   TEXT NOT NULL DEFAULT '',
+      description         TEXT NOT NULL DEFAULT '',
+      raw_line_sha256     TEXT NOT NULL,
+      transaction_id      INTEGER REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      status              TEXT NOT NULL DEFAULT 'MATCHED' CHECK (status IN ('UNMATCHED', 'MATCHED', 'SETTLED', 'REVERSED')),
+      created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (account_id, external_ref),
+      UNIQUE (transaction_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_treasury_statement_import_account
+      ON treasury_statement_imports(account_id, imported_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_treasury_statement_line_import
+      ON treasury_statement_lines(import_id, line_number);
+    CREATE INDEX IF NOT EXISTS idx_treasury_statement_line_status
+      ON treasury_statement_lines(account_id, status, value_date);
+
     CREATE INDEX IF NOT EXISTS idx_treasury_tx_acct_val ON treasury_transactions(account_id, value_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
