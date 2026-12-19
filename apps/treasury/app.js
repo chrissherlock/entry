@@ -49,12 +49,10 @@ export function createTreasuryApp({
   }
 
   function getTreasuryEventContext(req) {
-    const entityId = String(
-      req?.system?.erpGuid ||
-      req?.system?.slug ||
-      resolveSystemSlug?.(req) ||
-      'default'
-    );
+    // Receivables uses X-Entity-Id as the active entity context for its
+    // AR_CASH_RECEIVED event. Mirror that context so Books can validate the
+    // exact source event; never accept entityId from the request body.
+    const entityId = String(req?.headers?.['x-entity-id'] || 'default').trim().slice(0, 80) || 'default';
     // getLedgerId resolves the request's selected ledger against the
     // authenticated user's ledger grants. Never trust a raw body ledgerId
     // or silently fall back to ledger 1 for accounting events.
