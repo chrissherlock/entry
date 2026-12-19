@@ -54,7 +54,13 @@ test('provisions an isolated ERP and authenticates distinct Receivables principa
 });
 
 
-test('Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser', async ({
+test.describe('Catalog Admin inventory authorization', () => {
+  // This test handles a one-time raw bearer secret and authenticated cookies.
+  // Disable browser media artifacts so secrets cannot be captured in traces,
+  // screenshots or video if an assertion fails.
+  test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+
+  test('Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser', async ({
   entryEnvironment,
   page,
   request,
@@ -148,4 +154,5 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   });
   expect(revokedTokenInventory.status()).toBe(401);
   expect(uiTokenId).toMatch(/^\d+$/);
+  });
 });
