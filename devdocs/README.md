@@ -1,7 +1,7 @@
 # Entry.ERP Developer & Planning Documentation Governance
 
 > **Authoritative Master ERP Roadmap:** [2026-12-10 Entry.ERP Unified Roadmap](plans/2026-12-10-entry_erp_unified_roadmap.md)  
-> **Companion Dependency Diagram:** [Implementation Dependency & Sequencing Guide](plans/entry_erp_implementation_dependency_diagram_sequencing_guide.md)  
+
 > **GitHub Issue:** `#69`
 
 ---
@@ -14,7 +14,7 @@ To prevent stale or similarly named plans from competing as sources of truth, En
 | :---: | :--- | :--- | :--- |
 | **1** | **Architecture & Product Charter** | `ARCHITECTURE.md`, `devdocs/architecture/entry-financial-authority.md` | Enduring purpose, financial authority doctrine, and system boundaries. |
 | **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0014-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
-| **3** | **Master ERP Roadmap** | `devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md` | **Single authoritative** dependency-ordered delivery sequence and stage gates. |
+| **3** | **Master ERP Roadmap** | `devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md` | **Single authoritative** module delivery sequence and stage gates. Current issue-level prerequisites are maintained in the [dependency-ordered remediation roadmap](plans/2026-12-20-entry-issue-triage-and-remediation-roadmap.md). |
 | **4** | **Module & Integration Specifications** | `docs/specs/*.md`, `docs/api/*.md`, `docs/openapi/v1.json` | Current ownership matrix, commands vs. trusted events boundary, API contracts, and precision rules. |
 | **5** | **Active Implementation Plans** | `devdocs/plans/*.md` | Short-lived execution plans linked to a roadmap stage and GitHub issues. |
 | **6** | **Completion Records** | `devdocs/plans/completed/*.md` | Delivered scope, test evidence, migrations, and remaining limitations. |
