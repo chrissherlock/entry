@@ -27,6 +27,9 @@
 ---
 
 ## 4. Trusted Outbox Events & Recommended Posting Rules
+
+**Implementation status:** The table below is a legacy recommendation, not an authoritative list of active producer events. For current source-verified event names, journal derivation, producer status and gaps, see the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). Do not treat a Books handler or a recommended row as proof that this module currently emits the event.
+
 | Event Type | Role Scope | Default Debit | Default Credit | GST Variant (`gstRegistered = true`) |
 | :--- | :---: | :--- | :--- | :--- |
 | `project.cost_allocated` | `*` | `5700` Project Direct Costs | `2000` Accounts Payable | — |
