@@ -531,10 +531,9 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(gstFreeBucket.netSalesCents, gstFreeSubtotalCents - creditGstFreeCents - remainingGstFreeCents);
         assert.equal(gstFreeBucket.taxCollectedCents, 0);
 
-        // Both approved credit memos have now been posted: the first credits
-        // half the source lines and the second credits every remaining cent.
-        // The AR control balance must therefore be zero, not the balance after
-        // only the first partial credit.
+        // Both approved credit memos have now reversed the original invoice
+        // in full. The only remaining AR is the four posted source-linked
+        // debit-memo and late-fee adjustments.
         assert.equal(creditGrossCents + Number(secondMemo.creditMemo.totalCents), tenant.amountCents);
         tenant.expectedNetBalanceCents = adjustmentTotalCents;
         assert.equal(
