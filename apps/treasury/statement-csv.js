@@ -51,6 +51,8 @@ export function parseTreasuryStatementCsv(input) {
     }
     if (ch === '"' && field.length === 0 && !closedQuote) {
       quoted = true;
+    } else if (ch === '"') {
+      throw new TreasuryStatementCsvError('Quote characters inside unquoted fields must be escaped by quoting the entire field.', 'INVALID_STATEMENT_CSV', { offset: i });
     } else if (ch === ',') {
       row.push(field);
       field = '';
