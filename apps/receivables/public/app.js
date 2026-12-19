@@ -2,6 +2,8 @@ const API = '/receivables/api/v1';
 const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 const $ = (id) => document.getElementById(id);
 let taxCodes = [];
+let creditMemoSource = null;
+let creditMemoSubmitting = false;
 
 function showMessage(message, isError = false) {
   const node = $('message');
@@ -148,22 +150,27 @@ function renderInvoices(invoices) {
   $('invoiceCount').textContent = invoices.length;
   const pending = invoices.filter((invoice) => invoice.postingStatus !== 'POSTED').length;
   $('pendingCount').textContent = pending;
-  const openBalance = invoices.filter((invoice) => ['OPEN', 'PARTIAL'].includes(invoice.status))
+  const openBalance = invoices.filter((invoice) => invoice.invoiceType === 'INVOICE' && ['OPEN', 'PARTIAL'].includes(invoice.status))
     .reduce((sum, invoice) => sum + Number(invoice.balanceCents || 0), 0);
   $('openBalance').textContent = cents(openBalance);
-  $('invoicesTable').innerHTML = invoices.length ? invoices.map((invoice) => `
-    <tr>
-      <td>${escapeHtml(invoice.invoiceNumber)}</td>
-      <td>${escapeHtml(invoice.customerName)}</td>
-      <td>${escapeHtml(invoice.issueDate)}</td>
-      <td>${escapeHtml(invoice.dueDate)}</td>
-      <td>${cents(invoice.totalCents)}</td>
-      <td>${cents(invoice.balanceCents)}</td>
-      <td><span class="status ${invoice.status === 'OPEN' ? 'open' : 'pending'}">${escapeHtml(invoice.status)}</span></td>
-      <td>${escapeHtml(invoice.postingStatus)}</td>
-    </tr>`).join('') : '<tr><td class="empty" colspan="8">No invoices have been created.</td></tr>';
+  $('invoicesTable').innerHTML = invoices.length ? invoices.map((invoice) => {
+    const action = invoice.invoiceType === 'INVOICE'
+      ? '<button type="button" class="secondary credit-memo-action" data-credit-memo="' + Number(invoice.id) + '">Create credit memo</button>'
+      : '—';
+    return '<tr>' +
+      '<td>' + escapeHtml(invoice.invoiceNumber) + '</td>' +
+      '<td>' + escapeHtml(invoice.customerName) + '</td>' +
+      '<td>' + escapeHtml(invoice.issueDate) + '</td>' +
+      '<td>' + escapeHtml(invoice.dueDate) + '</td>' +
+      '<td>' + cents(invoice.totalCents) + '</td>' +
+      '<td>' + cents(invoice.balanceCents) + '</td>' +
+      '<td><span class="status ' + (invoice.status === 'OPEN' ? 'open' : 'pending') + '">' + escapeHtml(invoice.status) + '</span></td>' +
+      '<td>' + escapeHtml(invoice.approvalStatus || '—') + '</td>' +
+      '<td>' + escapeHtml(invoice.postingStatus) + '</td>' +
+      '<td>' + action + '</td>' +
+    '</tr>';
+  }).join('') : '<tr><td class="empty" colspan="10">No invoices have been created.</td></tr>';
 }
-
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -199,6 +206,18 @@ function toggleForm(formId) {
 }
 
 $('refreshButton').addEventListener('click', refresh);
+
+$('invoicesTable').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-credit-memo]');
+  if (button) openCreditMemo(button.dataset.creditMemo);
+});
+$('creditMemoLines').addEventListener('input', updateCreditMemoTotals);
+$('creditMemoForm').addEventListener('input', updateCreditMemoTotals);
+$('reviewCreditMemoButton').addEventListener('click', reviewCreditMemo);
+$('editCreditMemoButton').addEventListener('click', editCreditMemo);
+$('submitCreditMemoButton').addEventListener('click', submitCreditMemo);
+$('cancelCreditMemoButton').addEventListener('click', closeCreditMemoComposer);
+
 $('toggleCustomerForm').addEventListener('click', () => toggleForm('customerForm'));
 $('toggleInvoiceForm').addEventListener('click', () => toggleForm('invoiceForm'));
 $('addInvoiceLine').addEventListener('click', addInvoiceLine);
