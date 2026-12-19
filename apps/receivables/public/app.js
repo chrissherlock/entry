@@ -865,8 +865,11 @@ $('lateFeeAssessmentForm').addEventListener('submit', async (event) => {
     const result = await request('/invoices/' + encodeURIComponent(invoiceId) + '/late-fees/assess', {
       method: 'POST', body: JSON.stringify(payload),
     });
-    $('lateFeeAssessmentStatus').textContent = 'Late fee ' + (result.adjustment?.invoiceNumber || payload.documentNumber) +
-      ' assessed and submitted for approval. Server-calculated amount: ' + cents(result.adjustment?.totalCents || 0) + '.';
+    $('lateFeeAssessmentStatus').textContent = result.outboxStatus === 'existing_assessment'
+      ? 'A late-fee assessment already exists for this invoice, policy and period: ' +
+        (result.adjustment?.invoiceNumber || payload.documentNumber) + '. No duplicate fee was created.'
+      : 'Late fee ' + (result.adjustment?.invoiceNumber || payload.documentNumber) +
+        ' assessed and submitted for approval. Server-calculated amount: ' + cents(result.adjustment?.totalCents || 0) + '.';
     workbenchMessage($('lateFeeAssessmentStatus').textContent);
     await refreshWorkbench();
     await refresh();
