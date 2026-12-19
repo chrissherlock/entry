@@ -136,6 +136,18 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     },
   });
   const catalogCookie = sessionCookie(setup.response);
+  const catalogReadTokenResult = await jsonRequest(baseURL, '/api/v1/catalog/read-tokens', {
+    method: 'POST',
+    cookie: catalogCookie,
+    body: {
+      name: 'Playwright inventory acceptance token',
+      expiresInDays: 30,
+    },
+  });
+  const catalogReadToken = {
+    token: catalogReadTokenResult.payload.token,
+    credentialId: catalogReadTokenResult.payload.credential.id,
+  };
 
   const systemAdmin = {
     username: 'playwright.system.admin',
@@ -251,8 +263,9 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
   return {
     baseURL,
     system: { id: system.id, slug: system.slug, name: system.name },
-    catalogAdmin: { username: catalogAdmin.username },
-    systemAdmin: { username: systemAdmin.username },
+    catalogAdmin: { username: catalogAdmin.username, sessionCookie: catalogCookie },
+    systemAdmin: { username: systemAdmin.username, sessionCookie: systemAdminCookie },
+    catalogReadToken,
     principals,
   };
 }
