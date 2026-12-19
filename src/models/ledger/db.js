@@ -2396,7 +2396,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
       provenance TEXT NOT NULL DEFAULT 'configured',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      UNIQUE (tax_code_id, effective_from)
+      UNIQUE (tax_code_id, effective_from, provenance)
     );
     CREATE INDEX IF NOT EXISTS idx_tax_code_versions_effective
       ON tax_code_versions(ledger_id, tax_code_id, effective_from DESC);
