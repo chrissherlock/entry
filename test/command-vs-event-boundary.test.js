@@ -151,6 +151,7 @@ test('#67: Trusted event posting converges on Books validation, idempotency, per
       idempotencyKey: 'evt-lease-ok-1',
       eventType: 'lease.commenced',
       sourceSystem: 'erp.leasing',
+      verifiedModuleProducer: true,
       effectiveDate: '2026-07-15',
       externalRef: 'LEASE-1',
       payload: { amountCents: 100000, role: 'LESSEE' },
