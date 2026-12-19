@@ -329,7 +329,7 @@ server-side authorization boundary:
 
 - Catalog Administrator session: inventory screen and API are allowed.
 - Catalog-scoped `catalog.systems.read` bearer: inventory GET is allowed.
-- Anonymous request and ordinary ERP System Administrator session: denied.
+- Anonymous request, ordinary ERP System Administrator session and a valid tenant-scoped integration bearer: denied.
 - Catalog bearer on token-management or system-mutation routes: denied.
 - UI token creation displays the raw secret once; the list endpoint does not
   return it. Revocation is immediate and the revoked token can no longer read
