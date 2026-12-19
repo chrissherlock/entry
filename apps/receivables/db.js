@@ -276,6 +276,7 @@ export function ensureReceivablesSchema(db) {
       action TEXT NOT NULL,
       subject_type TEXT NOT NULL,
       subject_id INTEGER NOT NULL,
+      outbox_id INTEGER,
       customer_id INTEGER,
       request_id TEXT NOT NULL DEFAULT '',
       trace_id TEXT NOT NULL DEFAULT '',
@@ -298,6 +299,8 @@ export function ensureReceivablesSchema(db) {
       BEGIN SELECT RAISE(ABORT, 'Receivables audit records are append-only'); END;
   `);
 
+  const auditColumns = new Set(db.prepare('PRAGMA table_info(ar_operational_audit)').all().map((column) => column.name));
+  if (!auditColumns.has('outbox_id')) db.exec('ALTER TABLE ar_operational_audit ADD COLUMN outbox_id INTEGER;');
   const invoiceLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [['legacy_source_id', 'INTEGER'], ['legacy_ar_account_id', 'INTEGER'], ['legacy_returns_account_id', 'INTEGER']]) {
     if (!invoiceLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
