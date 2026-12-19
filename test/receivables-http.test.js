@@ -107,7 +107,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
 
     const invoiceResponse = await fetch(`${base}/api/v1/invoices`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-create-1' },
       body: JSON.stringify({
         customerId: customer.id,
         // A caller must not be able to override the ledger resolved by authorization.
@@ -123,6 +123,43 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal(invoice.ledgerId, 7);
     assert.equal(invoice.postingStatus, 'PENDING');
 
+    // A retry with the same actor, route, key and payload replays the exact
+    // original response and does not create a second invoice or outbox event.
+    const invoiceRetry = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-create-1' },
+      body: JSON.stringify({
+        customerId: customer.id, ledgerId: 1, invoiceNumber: 'API-INV-1',
+        issueDate: new Date().toISOString().slice(0, 10),
+        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(invoiceRetry.status, 202);
+    assert.equal(invoiceRetry.headers.get('idempotent-replayed'), 'true');
+    assert.deepEqual((await invoiceRetry.json()).invoice, invoice);
+    const conflictingRetry = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-create-1' },
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'API-INV-DIFFERENT',
+        issueDate: new Date().toISOString().slice(0, 10),
+        lines: [{ description: 'Different payload', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(conflictingRetry.status, 422);
+    assert.match((await conflictingRetry.json()).error, /different request payload/i);
+    const noKeyInvoice = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({
+        customerId: customer.id, invoiceNumber: 'API-INV-NO-KEY',
+        issueDate: new Date().toISOString().slice(0, 10),
+        lines: [{ description: 'No key', quantityMilli: 1000, unitPriceCents: 100, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(noKeyInvoice.status, 400);
+    assert.equal((await noKeyInvoice.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
+
     const creditSourceResponse = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memo-source');
     assert.equal(creditSourceResponse.status, 200);
     const creditSource = (await creditSourceResponse.json()).source;
@@ -132,7 +169,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
 
     const prematureCredit = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memos', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-credit-memo-premature-1' },
       body: JSON.stringify({
         creditMemoNumber: 'API-CM-TOO-EARLY', memoDate: '2026-12-02',
         reason: 'Must wait for original posting',
@@ -151,7 +188,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     
     const foreignCurrencyInvoice = await fetch(`${base}/api/v1/invoices`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-usd-blocked-1' },
       body: JSON.stringify({
         customerId: customer.id,
         invoiceNumber: 'API-INV-USD-BLOCKED',
