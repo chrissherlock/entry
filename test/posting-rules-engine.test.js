@@ -979,6 +979,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       csvText: statementCsv,
     });
     const statementLine = treasuryService.listStatementLines({ importId: importedStatement.importId })[0];
+    assert.equal(statementLine.status, 'UNMATCHED');
+    treasuryService.createTransactionFromStatementLine({ statementLineId: statementLine.statementLineId, createdBy: 'user:posting-rules-test' });
     treasuryService.settleReceivablesReceipt({
       statementLineId: statementLine.statementLineId,
       sourceArReceiptEventId: sourceReceipt2.data.eventId,
