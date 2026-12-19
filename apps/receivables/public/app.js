@@ -774,13 +774,21 @@ async function refreshWorkbench() {
     workbenchCapabilities = {};
     workbenchMessage('Workbench permissions could not be loaded: ' + error.message, true);
   }
+  document.querySelector('[data-workbench-tab="adjustments"]').classList.toggle('hidden', !workbenchCapabilities.canViewAdjustments);
+  $('adjustmentsPanel').classList.toggle('hidden', !workbenchCapabilities.canViewAdjustments);
   $('lateFeePolicyForm').classList.toggle('hidden', !workbenchCapabilities.canManageLateFeePolicies);
   $('lateFeeAssessmentForm').classList.toggle('hidden', !workbenchCapabilities.canAssessLateFees);
   document.querySelector('[data-workbench-tab="approvals"]').classList.toggle('hidden', !workbenchCapabilities.canApproveAdjustments);
   document.querySelector('[data-workbench-tab="policies"]').classList.toggle('hidden',
     !workbenchCapabilities.canManageLateFeePolicies && !workbenchCapabilities.canAssessLateFees);
+  const activeTab = document.querySelector('[data-workbench-tab].active');
+  if (activeTab?.classList.contains('hidden')) {
+    const firstVisibleTab = [...document.querySelectorAll('[data-workbench-tab]')].find((tab) => !tab.classList.contains('hidden'));
+    if (firstVisibleTab) selectWorkbenchTab(firstVisibleTab.dataset.workbenchTab);
+  }
   await refresh();
-  const tasks = [loadAdjustments(), loadAdjustmentTaxCodes(new Date().toISOString().slice(0, 10))];
+  const tasks = [loadAdjustmentTaxCodes(new Date().toISOString().slice(0, 10))];
+  if (workbenchCapabilities.canViewAdjustments) tasks.push(loadAdjustments());
   if (workbenchCapabilities.canManageLateFeePolicies || workbenchCapabilities.canAssessLateFees) tasks.push(loadLateFeePolicies());
   if (workbenchCapabilities.canApproveAdjustments) tasks.push(loadAdjustmentApprovals());
   const results = await Promise.allSettled(tasks);
