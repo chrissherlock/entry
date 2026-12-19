@@ -994,7 +994,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           adjustment_policy_id, adjustment_policy_code, adjustment_policy_version, assessment_period,
           assessment_balance_cents, assessment_overdue_days
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'PENDING_POSTING', 'PENDING',
-          ?, ?, 'PENDING_APPROVAL', ?, ?, ?, ?, ?, ?, ?, ?)
+          ?, ?, 'PENDING_APPROVAL', ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         ledger, Number(source.customerId), Number(source.id), number, type,
         date, source.dueDate, subtotal, tax, total, source.currency,
