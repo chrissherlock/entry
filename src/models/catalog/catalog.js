@@ -1295,6 +1295,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function loginCatalogAdmin({ username, password } = {}) {
     const clean = typeof username === 'string' ? username.trim() : '';
     if (!clean || typeof password !== 'string' || !password) {
+      recordCatalogAuditEvent({
+        actor: clean ? `catalog-admin-username:${clean.slice(0, 80)}` : 'anonymous',
+        authMethod: 'password',
+        action: 'catalog.authentication_denied',
+        targetType: 'catalog-admin-session',
+        outcome: 'denied',
+        reasonCode: 'CATALOG_CREDENTIALS_REQUIRED',
+      });
       throw new LedgerError('Enter both username and password.', 400);
     }
     const row = catalogDb
@@ -1582,6 +1590,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .get(Number(userId));
     if (!row) throw new LedgerError('Catalog Administrator not found.', 404);
     if (!verifyPassword(currentPassword, row.passwordHash)) {
+      recordCatalogAuditEvent({
+        actor: `catalog-admin:${row.username}`,
+        actorId: String(row.id),
+        authMethod: 'catalog-session',
+        action: 'catalog.password_change_denied',
+        targetType: 'catalog-admin',
+        targetId: String(row.id),
+        outcome: 'denied',
+        reasonCode: 'CURRENT_PASSWORD_INVALID',
+      });
       throw new LedgerError('Current password is incorrect.', 401);
     }
     catalogDb
@@ -4404,6 +4422,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     'setSystemPipeline',
     'createPipeline',
     'deletePipeline',
+    'createChangePackage',
+    'importChangePackage',
     'verifyChangePackageInTest',
   ];
   for (const methodName of atomicCatalogMutations) {
