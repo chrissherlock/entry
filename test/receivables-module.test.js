@@ -989,6 +989,9 @@ test('credit memo source exposes eligibility, per-line remaining amounts and pen
 
     db.prepare("UPDATE ar_invoices SET status = 'OPEN', posting_status = 'POSTED' WHERE id = ?")
       .run(created.invoice.id);
+    const sourceTaxLines = db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number').all(created.invoice.id);
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = 1, tax_rate_bps = 1000, tax_amount_cents = 1000 WHERE id = ?').run(sourceTaxLines[0].id);
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = 2, tax_rate_bps = 0, tax_amount_cents = 0 WHERE id = ?').run(sourceTaxLines[1].id);
     const source = service.getCreditMemoSource(1, created.invoice.id);
     assert.equal(source.eligible, true);
     assert.equal(source.availableToCreditCents, 16000);
