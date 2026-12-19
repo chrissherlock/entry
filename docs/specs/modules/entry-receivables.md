@@ -44,6 +44,8 @@ All operational routes are under `/receivables/api/v1` and require authenticated
 - `GET/POST /invoices`
 - `POST /invoices/:id/credit-memos`
 - `POST /invoices/:id/debit-memos`
+- `GET /adjustments` (filterable by source invoice, document type and status)
+- `GET /adjustments/:id` (document, source invoice and tax-classified lines)
 - `GET/POST /late-fee-policies` (policy creation appends a new version; prior versions remain available)
 - `POST /invoices/:id/late-fees/assess`
 - `POST /adjustments/:id/approve`
