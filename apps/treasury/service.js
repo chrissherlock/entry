@@ -429,6 +429,8 @@ export function createTreasuryService(db) {
       const acct = getAccount(line.accountId);
       if (!acct || String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') throw new TreasuryError('An active Treasury account is required to create a transaction.', 409, 'TREASURY_ACCOUNT_INACTIVE');
       if (line.currency !== acct.currency) throw new TreasuryError('Statement currency does not match the Treasury account.', 422, 'STATEMENT_CURRENCY_MISMATCH');
+      const existingByReference = db.prepare('SELECT id FROM treasury_transactions WHERE account_id = ? AND external_ref = ? ORDER BY id ASC').all(Number(line.accountId), line.externalRef);
+      if (existingByReference.length) throw new TreasuryError('A Treasury transaction with this bank reference already exists; match the statement line to that transaction instead of creating a duplicate.', 409, 'STATEMENT_TRANSACTION_MATCH_AVAILABLE', { transactionId: Number(existingByReference[0].id) });
       const txInfo = db.prepare("INSERT INTO treasury_transactions (account_id, external_ref, txn_type, amount_cents, posted_date, value_date, clearing_status, counterparty_name, description, reconciliation_status) VALUES (?, ?, ?, ?, ?, ?, 'CLEARED', ?, ?, 'MATCHED')").run(
         Number(line.accountId), line.externalRef, line.txnType, Number(line.amountCents),
         line.postedDate, line.valueDate, line.counterpartyName, line.description
