@@ -234,6 +234,35 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
       canManageLateFeePolicies: true,
       canApproveAdjustments: true,
     });
+    const approverCannotPrepareDebitMemo = await fetch(base + '/api/v1/invoices/' + invoice.id + '/debit-memos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'approver-cannot-prepare-adjustment' },
+      body: JSON.stringify({ debitMemoNumber: 'API-APPROVER-DM', memoDate: '2026-12-20', reason: 'Must be denied', lines: [] }),
+    });
+    assert.equal(approverCannotPrepareDebitMemo.status, 403);
+    const approverCannotAssessLateFee = await fetch(base + '/api/v1/invoices/' + invoice.id + '/late-fees/assess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'approver-cannot-assess-fee' },
+      body: JSON.stringify({ policyCode: 'STANDARD', assessmentDate: '2026-12-20' }),
+    });
+    assert.equal(approverCannotAssessLateFee.status, 403);
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+    const billingCannotCreatePolicy = await fetch(base + '/api/v1/late-fee-policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'billing-cannot-create-policy' },
+      body: JSON.stringify({ policyCode: 'API-UNAUTHORISED', recurrence: 'ONCE', calculationType: 'FIXED', fixedFeeCents: 100, taxCode: 'GST_FREE' }),
+    });
+    assert.equal(billingCannotCreatePolicy.status, 403);
+    const billingCannotApproveAdjustment = await fetch(base + '/api/v1/adjustments/999/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'billing-cannot-approve-adjustment' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(billingCannotApproveAdjustment.status, 403);
+    erpGrant = { operationalRole: 'approver', domainRole: '' };
+    const approverQueue = await fetch(base + '/api/v1/approvals/pending');
+    assert.equal(approverQueue.status, 200);
     erpGrant = null;
     const creditSourceResponse = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memo-source');
     assert.equal(creditSourceResponse.status, 200);
