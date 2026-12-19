@@ -437,7 +437,7 @@
                     "type": "boolean",
                     "description": "When true, reject unmapped events with 422 UNMAPPED_EVENT_TYPE instead of using legacy fallbacks."
                   },
-                  "payload": { "type": "object", "description": "For AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED from entry.books.ar, requires subtotalCents, taxCents, amountCents, taxTreatment and a non-empty lines array. Each line requires a unique positive lineNumber, non-negative integer amountCents and taxCode. Books validates the code against active sales-applicable tax_codes, reconciles line amounts to subtotalCents, derives the taxable subtotal from Books-owned rates, validates tax against the posting rule, and persists tax-code metadata on journal lines. No invoice-wide fallback is supported." }
+                  "payload": { "type": "object", "description": "For AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED from entry.books.ar, requires invoiceId, subtotalCents, taxCents, amountCents, taxTreatment and a non-empty lines array. Each line requires a unique positive sourceLineId, unique positive lineNumber, non-negative integer amountCents and taxCode. Credit memos also require originalInvoiceId and sourceLineIds from that invoice. Books validates active sales-applicable tax_codes, reconciles line amounts to subtotalCents, derives taxable subtotal and invoice-line tax allocations using Books-owned rates, persists the source-line allocation, and validates credit tax as the cumulative source-line reversal delta. Results include replay-stable lineTaxAllocations. No invoice-wide fallback is supported." }
                 }
               }
             }
