@@ -93,9 +93,16 @@ export function createReceivablesApp({
     const type = user.isIntegration || user.principalType === 'integration'
       ? 'integration'
       : (user.isServiceToken || user.principalType === 'service_token' ? 'service_token' : 'human');
+    const principalId = type === 'human' && user.id !== null && user.id !== undefined
+      ? `user:${user.id}`
+      : (type === 'integration' && user.integrationId
+        ? `integration:${user.integrationId}`
+        : (type === 'service_token' && user.tokenId
+          ? `token:${user.tokenId}`
+          : String(user.username || (user.id !== null && user.id !== undefined ? user.id : '')).trim()));
     return {
       type,
-      id: String(user.username || (user.id !== null && user.id !== undefined ? user.id : '')).trim(),
+      id: principalId,
       label: String(user.displayName || user.formattedName || user.username || user.id || '').trim(),
       role: String(user.role || '').trim(),
       duty: String(user.activeDuty || '').trim(),
