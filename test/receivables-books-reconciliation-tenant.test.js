@@ -344,7 +344,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const creditCreditTotal = creditJournal.lines.reduce((sum, line) => sum + Number(line.creditCents || 0), 0);
         assert.equal(creditDebitTotal, creditGrossCents);
         assert.equal(creditCreditTotal, creditGrossCents);
-        assert.equal(creditJournal.lines.filter((line) => line.accountId === revenueAccount.id).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), creditSubtotalCents);
+        assert.equal(creditJournal.lines.filter((line) => line.accountId === salesReturnsAccount.id).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), creditSubtotalCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === gstCollectedAccount.id)?.debitCents, creditTaxCents);
         assert.equal(creditJournal.lines.find((line) => line.accountId === controlAccount.id)?.creditCents, creditGrossCents);
 
