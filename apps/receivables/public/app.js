@@ -445,6 +445,17 @@ let adjustmentSubmitting = false;
 let workbenchTaxCodes = [];
 let workbenchCapabilities = {};
 let pendingAdjustmentRejectionId = null;
+let adjustmentComposerReturnFocus = null;
+let adjustmentDetailReturnFocus = null;
+let adjustmentRejectionReturnFocus = null;
+
+function activeElementForRestore() {
+  return document.activeElement instanceof HTMLElement ? document.activeElement : null;
+}
+
+function restoreWorkbenchFocus(target) {
+  if (target instanceof HTMLElement && target.isConnected && !target.disabled) target.focus();
+}
 
 function workbenchMessage(message, isError = false) {
   const node = $('workbenchMessage');
@@ -485,8 +496,10 @@ function populateAdjustmentInvoicePickers(invoices) {
 }
 
 async function openAdjustmentComposer(invoiceId = '') {
+  if (!$('adjustmentComposerReturnFocus')) adjustmentComposerReturnFocus = activeElementForRestore();
   adjustmentSource = null;
   $('adjustmentComposer').classList.remove('hidden');
+  $('adjustmentComposerHeading').focus();
   $('debitMemoForm').classList.add('hidden');
   $('adjustmentSourceSummary').textContent = 'Loading source invoice and persisted tax lines…';
   $('adjustmentSourceInvoice').value = invoiceId ? String(invoiceId) : '';
@@ -634,6 +647,7 @@ function reviewDebitMemo() {
     cents(draft.totalCents) + '</strong></span></div><p class="hint">The adjustment document will have a zero collectible balance. Its source invoice balance will increase only after approval and Books acknowledgement.</p>';
   $('debitMemoForm').classList.add('hidden');
   $('debitMemoReview').classList.remove('hidden');
+  $('debitMemoReviewHeading').focus();
   $('debitMemoReview').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
@@ -656,9 +670,12 @@ async function submitDebitMemo(event) {
     $('debitMemoForm').classList.add('hidden');
     $('adjustmentComposer').classList.add('hidden');
     $('debitMemoReview').classList.add('hidden');
+    const returnFocus = adjustmentComposerReturnFocus;
+    adjustmentComposerReturnFocus = null;
     workbenchMessage('Debit memo ' + (result.adjustment?.invoiceNumber || draft.debitMemoNumber) +
       ' submitted for approval. The source invoice balance is unchanged until Books acknowledges posting.');
     await refreshWorkbench();
+    restoreWorkbenchFocus(returnFocus);
   } catch (error) {
     workbenchMessage('Debit memo was not confirmed: ' + error.message + '. Review the adjustment queue before retrying.', true);
   } finally {
@@ -720,6 +737,7 @@ async function loadAdjustmentApprovals() {
 }
 
 async function openAdjustmentDetail(id) {
+  adjustmentDetailReturnFocus = activeElementForRestore();
   try {
     const result = await request('/adjustments/' + encodeURIComponent(id));
     const item = result.adjustment;
@@ -749,6 +767,7 @@ async function openAdjustmentDetail(id) {
       '</tbody></table></div><p class="hint">Adjustment balance: ' + cents(item.balanceCents) +
       '. Collectible balance remains on source invoice ' + escapeHtml(item.sourceInvoiceNumber) + '.</p>';
     $('adjustmentDetailDrawer').classList.remove('hidden');
+    $('adjustmentDetailHeading').focus();
     $('adjustmentDetailDrawer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (error) { workbenchMessage(error.message, true); }
 }
@@ -756,6 +775,7 @@ async function openAdjustmentDetail(id) {
 async function decideAdjustment(id, approve) {
   if (!approve) {
     pendingAdjustmentRejectionId = Number(id);
+    adjustmentRejectionReturnFocus = activeElementForRestore();
     $('adjustmentRejectionForm').reset();
     $('adjustmentRejectionPanel').classList.remove('hidden');
     $('adjustmentRejectionPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -785,7 +805,10 @@ async function submitAdjustmentRejection(event) {
     workbenchMessage('Adjustment rejected. The rejection reason is recorded and the source invoice balance is unchanged.');
     pendingAdjustmentRejectionId = null;
     $('adjustmentRejectionPanel').classList.add('hidden');
+    const returnFocus = adjustmentRejectionReturnFocus;
+    adjustmentRejectionReturnFocus = null;
     await refreshWorkbench();
+    restoreWorkbenchFocus(returnFocus);
   } catch (error) { workbenchMessage(error.message, true); }
 }
 
@@ -892,7 +915,12 @@ $('adjustmentSourceInvoice').addEventListener('change', (event) => {
   if (event.currentTarget.value) void openAdjustmentComposer(event.currentTarget.value);
   else { adjustmentSource = null; $('debitMemoForm').classList.add('hidden'); }
 });
-$('closeAdjustmentComposer').addEventListener('click', () => $('adjustmentComposer').classList.add('hidden'));
+$('closeAdjustmentComposer').addEventListener('click', () => {
+  $('adjustmentComposer').classList.add('hidden');
+  const returnFocus = adjustmentComposerReturnFocus;
+  adjustmentComposerReturnFocus = null;
+  restoreWorkbenchFocus(returnFocus);
+});
 $('invoicesTable').addEventListener('click', (event) => {
   const button = event.target.closest('[data-debit-memo]');
   if (button) {
@@ -919,6 +947,7 @@ $('reviewDebitMemoButton').addEventListener('click', reviewDebitMemo);
 $('editDebitMemoButton').addEventListener('click', () => {
   $('debitMemoReview').classList.add('hidden');
   $('debitMemoForm').classList.remove('hidden');
+  $('reviewDebitMemoButton').focus();
 });
 $('confirmDebitMemoButton').addEventListener('click', () => submitDebitMemo({ preventDefault() {} }));
 $('lateFeePolicyForm').elements.calculationType.addEventListener('change', (event) => {
@@ -973,11 +1002,19 @@ $('adjustmentsTable').addEventListener('click', (event) => {
   const button = event.target.closest('[data-adjustment-detail]');
   if (button) void openAdjustmentDetail(button.dataset.adjustmentDetail);
 });
-$('closeAdjustmentDetail').addEventListener('click', () => $('adjustmentDetailDrawer').classList.add('hidden'));
+$('closeAdjustmentDetail').addEventListener('click', () => {
+  $('adjustmentDetailDrawer').classList.add('hidden');
+  const returnFocus = adjustmentDetailReturnFocus;
+  adjustmentDetailReturnFocus = null;
+  restoreWorkbenchFocus(returnFocus);
+});
 $('adjustmentRejectionForm').addEventListener('submit', submitAdjustmentRejection);
 $('cancelAdjustmentRejection').addEventListener('click', () => {
   pendingAdjustmentRejectionId = null;
   $('adjustmentRejectionPanel').classList.add('hidden');
+  const returnFocus = adjustmentRejectionReturnFocus;
+  adjustmentRejectionReturnFocus = null;
+  restoreWorkbenchFocus(returnFocus);
 });
 $('adjustmentRejectionForm').elements.reason.addEventListener('input', (event) => event.currentTarget.setCustomValidity(''));
 $('adjustmentApprovalsTable').addEventListener('click', (event) => {
