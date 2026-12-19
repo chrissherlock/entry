@@ -373,7 +373,8 @@ export function createReceivablesApp({
         ledgerId: ledgerIdFor(req),
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
-        actor: req.user?.username || req.user?.id || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
