@@ -15,14 +15,14 @@ const test = base.extend({
 });
 
 test('provisions an isolated ERP and authenticates distinct Receivables principals', async ({ entryEnvironment }) => {
-  const { system, principals } = entryEnvironment;
+  const { baseURL, system, principals } = entryEnvironment;
   expect(system.slug).toBe('playwright-acceptance-erp');
 
   const sessions = {};
   for (const key of ['preparer', 'approver', 'readOnly']) {
     const principal = principals[key];
     const session = await loginPrincipal(
-      `http://127.0.0.1:${process.env.ENTRY_E2E_PORT || 4173}`,
+      baseURL,
       principal
     );
     sessions[key] = session;
@@ -32,7 +32,7 @@ test('provisions an isolated ERP and authenticates distinct Receivables principa
     expect(session.system.slug).toBe(system.slug);
 
     const current = await getCurrentPrincipal(
-      `http://127.0.0.1:${process.env.ENTRY_E2E_PORT || 4173}`,
+      baseURL,
       session.cookie
     );
     expect(current.payload).toMatchObject({
@@ -43,7 +43,7 @@ test('provisions an isolated ERP and authenticates distinct Receivables principa
     });
 
     const adminOnly = await fetch(
-      new URL('/api/v1/users', `http://127.0.0.1:${process.env.ENTRY_E2E_PORT || 4173}`),
+      new URL('/api/v1/users', baseURL),
       { headers: { Cookie: session.cookie } }
     );
     expect(adminOnly.status, `${key} must not access user administration`).toBe(403);
