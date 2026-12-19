@@ -118,11 +118,14 @@ export async function dispatchTreasuryOutbox(
         }
 
         if (evt.eventType === 'TREASURY_AR_RECEIPT_SETTLED' && payload.statementLineId) {
-          db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED', journal_entry_id = ? WHERE id = ? AND source_ar_receipt_event_id = ? AND status = 'SETTLEMENT_PENDING'").run(
+          const settledLine = db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLED', journal_entry_id = ? WHERE id = ? AND source_ar_receipt_event_id = ? AND status = 'SETTLEMENT_PENDING'").run(
             Number(body.journalEntryId || 0),
             Number(payload.statementLineId),
             Number(payload.sourceArReceiptEventId)
           );
+          if (Number(settledLine.changes || 0) !== 1) {
+            throw new Error('Books acknowledged AR settlement but Treasury could not atomically mark the matching statement line settled.');
+          }
         }
       });
 
