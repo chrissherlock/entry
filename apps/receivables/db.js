@@ -263,6 +263,44 @@ export function ensureReceivablesSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_ar_idempotency_keys_expires
       ON idempotency_keys(expires_at);
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ar_operational_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'default',
+      actor_type TEXT NOT NULL CHECK (actor_type IN ('human', 'service_token', 'integration', 'system')),
+      actor_id TEXT NOT NULL,
+      actor_label TEXT NOT NULL DEFAULT '',
+      actor_role TEXT NOT NULL DEFAULT '',
+      actor_duty TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      subject_type TEXT NOT NULL,
+      subject_id INTEGER NOT NULL,
+      outbox_id INTEGER,
+      customer_id INTEGER,
+      request_id TEXT NOT NULL DEFAULT '',
+      trace_id TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      before_json TEXT,
+      after_json TEXT NOT NULL,
+      occurred_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ar_operational_audit_ledger_time
+      ON ar_operational_audit(ledger_id, occurred_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_ar_operational_audit_customer
+      ON ar_operational_audit(ledger_id, customer_id, occurred_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_ar_operational_audit_subject
+      ON ar_operational_audit(ledger_id, subject_type, subject_id, occurred_at DESC, id DESC);
+    CREATE TRIGGER IF NOT EXISTS ar_operational_audit_no_update
+      BEFORE UPDATE ON ar_operational_audit
+      BEGIN SELECT RAISE(ABORT, 'Receivables audit records are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS ar_operational_audit_no_delete
+      BEFORE DELETE ON ar_operational_audit
+      BEGIN SELECT RAISE(ABORT, 'Receivables audit records are append-only'); END;
+  `);
+
+  const auditColumns = new Set(db.prepare('PRAGMA table_info(ar_operational_audit)').all().map((column) => column.name));
+  if (!auditColumns.has('outbox_id')) db.exec('ALTER TABLE ar_operational_audit ADD COLUMN outbox_id INTEGER;');
   const invoiceLegacyColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [['legacy_source_id', 'INTEGER'], ['legacy_ar_account_id', 'INTEGER'], ['legacy_returns_account_id', 'INTEGER']]) {
     if (!invoiceLegacyColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);

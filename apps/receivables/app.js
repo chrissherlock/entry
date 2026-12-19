@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
 import { createIdempotencyMiddleware } from '../../src/middleware/idempotency.js';
+import { getCurrentTraceContext } from '../../src/middleware/request-tracing.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
@@ -86,6 +87,32 @@ export function createReceivablesApp({
     });
   }
 
+  function auditActorFor(req) {
+    const user = req.user || null;
+    if (!user) return { type: 'system', id: 'receivables.internal', label: 'Receivables internal operation', duty: 'system' };
+    const type = user.isIntegration || user.principalType === 'integration'
+      ? 'integration'
+      : (user.isServiceToken || user.principalType === 'service_token' ? 'service_token' : 'human');
+    const principalId = type === 'human' && user.id !== null && user.id !== undefined
+      ? `user:${user.id}`
+      : (type === 'integration' && user.integrationId
+        ? `integration:${user.integrationId}`
+        : (type === 'service_token' && user.tokenId
+          ? `token:${user.tokenId}`
+          : String(user.username || (user.id !== null && user.id !== undefined ? user.id : '')).trim()));
+    return {
+      type,
+      id: principalId,
+      label: String(user.displayName || user.formattedName || user.username || user.id || '').trim(),
+      role: String(user.role || '').trim(),
+      duty: String(user.activeDuty || '').trim(),
+    };
+  }
+
+  function auditTraceId() {
+    return getCurrentTraceContext()?.traceId || '';
+  }
+
   function getModuleGrant(req) {
     const store = req.ctx?.erpStore || null;
     if (!store || !req.user?.id) return null;
@@ -101,6 +128,24 @@ export function createReceivablesApp({
         return res.status(403).json({
           error: 'Operational Receivables access is not available while on Admin Duty.',
           code: 'RECEIVABLES_DOMAIN_ROLE_REQUIRED',
+        });
+      }
+      // Scoped service tokens have no human ERP user ID or module grant.
+      // Map their explicit permission scopes to the narrowest supported AR
+      // operation instead of treating them as a human domain role.
+      if (req.user?.isServiceToken) {
+        const scopes = new Set(Array.isArray(req.user.permissions) ? req.user.permissions : []);
+        const canInvoice = allowedRoles.includes('ar_billing_clerk') && scopes.has('ar.post');
+        const canReceiveCash = allowedRoles.includes('ar_cash_applier') && scopes.has('cash.receive');
+        const canApprove = allowedRoles.includes('ar_approver') &&
+          scopes.has('ar.post') && scopes.has('journal.approve');
+        const canViewAudit = allowedRoles.includes('credit_analyst') &&
+          allowedRoles.includes('ar_cash_applier') && allowedRoles.includes('ar_approver') &&
+          scopes.has('audit.view');
+        if (canInvoice || canReceiveCash || canApprove || canViewAudit) return next();
+        return res.status(403).json({
+          error: 'The service principal lacks a permission scope for this Receivables operation.',
+          code: 'RECEIVABLES_SERVICE_SCOPE_REQUIRED',
         });
       }
       // Legacy global roles are a single-database compatibility path only.
@@ -198,8 +243,24 @@ export function createReceivablesApp({
       const result = service.setCreditHold(ledgerIdFor(req), req.params.id, {
         held: req.body?.held,
         reason: req.body?.reason,
-      }, req.user?.username || req.user?.id || '');
+      }, auditActorFor(req), {
+        entityId: req.headers['x-entity-id'] || 'default',
+        requestId: req.requestId || '',
+        traceId: auditTraceId(),
+      });
       res.json(result);
+    } catch (err) { handleError(res, req, err); }
+  });
+
+  router.get('/api/v1/audit', requireDomainRole(['credit_analyst', 'ar_approver', 'ar_cash_applier']), (req, res) => {
+    try {
+      const { service } = getContext(req);
+      res.json({ audit: service.listOperationalAudit(ledgerIdFor(req), {
+        customerId: req.query.customerId || null,
+        subjectType: req.query.subjectType || null,
+        subjectId: req.query.subjectId || null,
+        limit: req.query.limit || 100,
+      }) });
     } catch (err) { handleError(res, req, err); }
   });
 
@@ -223,7 +284,8 @@ export function createReceivablesApp({
         ledgerId: ledgerIdFor(req),
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
-        actor: req.user?.username || req.user?.id || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
@@ -244,7 +306,8 @@ export function createReceivablesApp({
         invoiceId: req.params.id,
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
-        actor: req.user?.username || req.user?.id || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
@@ -310,7 +373,8 @@ export function createReceivablesApp({
         ledgerId: ledgerIdFor(req),
         entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
         requestId: req.requestId || '',
-        actor: req.user?.username || req.user?.id || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }
@@ -323,8 +387,10 @@ export function createReceivablesApp({
         ...(req.body || {}),
         ledgerId: ledgerIdFor(req),
         receiptId: req.params.id,
-        entityId: req.headers['x-entity-id'] || req.body?.entityId || 'default',
+        entityId: req.headers['x-entity-id'] || 'default',
         requestId: req.requestId || '',
+        actor: auditActorFor(req),
+        traceId: auditTraceId(),
       });
       res.status(202).json({ ...result, requestId: req.requestId || null });
     } catch (err) { handleError(res, req, err); }

@@ -247,3 +247,86 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     receivables.closeAll();
   }
 });
+
+test('Receivables audit API exposes authorised human and service-principal attribution', async () => {
+  let user = { id: 42, username: 'credit.operator', displayName: 'Credit Operator', role: 'ar_specialist', activeDuty: 'operator' };
+  let erpGrant = { operationalRole: 'operator', domainRole: 'ar_billing_clerk' };
+  const app = express();
+  app.use(express.json());
+  const receivables = createReceivablesApp({
+    express,
+    inMemory: true,
+    requireAuth: (req, _res, next) => {
+      req.user = user;
+      req.ctx = { erpStore: { getUserGrants: () => ({ modules: { receivables: erpGrant } }) } };
+      next();
+    },
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => 9,
+    idempotencyTtlMs: 5000,
+  });
+  app.use('/receivables', receivables);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/receivables`;
+  const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
+  try {
+    const customerResponse = await fetch(`${base}/api/v1/customers`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ customerCode: 'AUDIT-HTTP', legalName: 'Audit HTTP Customer' }),
+    });
+    assert.equal(customerResponse.status, 201);
+    const customer = (await customerResponse.json()).customer;
+
+    erpGrant = { operationalRole: 'operator', domainRole: 'credit_analyst' };
+    const holdResponse = await fetch(`${base}/api/v1/customers/${customer.id}/credit-hold`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': 'audit-http-hold-1' },
+      body: JSON.stringify({ held: true, reason: 'Manual review' }),
+    });
+    assert.equal(holdResponse.status, 200);
+
+    const humanAuditResponse = await fetch(`${base}/api/v1/audit?customerId=${customer.id}`);
+    assert.equal(humanAuditResponse.status, 200);
+    const humanAudit = (await humanAuditResponse.json()).audit;
+    assert.equal(humanAudit.length, 1);
+    assert.equal(humanAudit[0].actorType, 'human');
+    assert.equal(humanAudit[0].actorId, 'user:42');
+    assert.equal(humanAudit[0].action, 'customer.credit_hold.placed');
+
+    user = {
+      id: null, username: 'svc:ar-integration', displayName: 'Receivables Integration',
+      role: 'service_token', principalType: 'service_token', isServiceToken: true,
+      tokenId: 77, activeDuty: 'operator', permissions: ['cash.receive', 'audit.view'],
+    };
+    const receiptResponse = await fetch(`${base}/api/v1/receipts`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': 'audit-http-receipt-1' },
+      body: JSON.stringify({ customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT', totalCents: 1000 }),
+    });
+    assert.equal(receiptResponse.status, 202);
+    const receiptRetry = await fetch(`${base}/api/v1/receipts`, {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': 'audit-http-receipt-1' },
+      body: JSON.stringify({ customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT', totalCents: 1000 }),
+    });
+    assert.equal(receiptRetry.status, 202);
+    assert.equal(receiptRetry.headers.get('idempotent-replayed'), 'true');
+    const allAudit = (await (await fetch(`${base}/api/v1/audit?customerId=${customer.id}`)).json()).audit;
+    assert.equal(allAudit.length, 2);
+    assert.equal(allAudit[0].actorType, 'service_token');
+    assert.equal(allAudit[0].actorId, 'token:77');
+    assert.equal(allAudit[0].actorDuty, 'operator');
+    assert.equal(allAudit[0].action, 'receipt.created');
+
+    erpGrant = { operationalRole: 'viewer', domainRole: 'receivables_viewer' };
+    user = { id: 42, username: 'credit.operator', role: 'ar_specialist', activeDuty: 'operator' };
+    const forbiddenAudit = await fetch(`${base}/api/v1/audit?customerId=${customer.id}`);
+    assert.equal(forbiddenAudit.status, 403);
+    assert.equal((await forbiddenAudit.json()).code, 'RECEIVABLES_DOMAIN_ROLE_REQUIRED');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    receivables.closeAll();
+  }
+});
+

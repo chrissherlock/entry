@@ -294,6 +294,98 @@ test('Receivables control balances reconstruct genuine historical as-of amounts'
   }
 });
 
+test('Receivables operational audit durably attributes receipts, applications and credit-hold changes', async () => {
+  const db = openReceivablesDatabase(':memory:');
+  const service = createReceivablesService(db);
+  let eventId = 1200;
+  const fetchImpl = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ eventId: eventId++, journalEntryId: eventId + 1000 }),
+  });
+  try {
+    const customer = service.createCustomer({
+      customerCode: 'AUDIT-AR-1', legalName: 'Audit Attribution Customer',
+    });
+    const invoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'AUDIT-INV-1', issueDate: '2026-12-19',
+      lines: [{ description: 'Audit services', quantityMilli: 1000, unitPriceCents: 12000, taxCode: 'GST_FREE' }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    const receipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT',
+      reference: 'AUDIT-INV-1', totalCents: 12000, requestId: 'audit-receipt-1',
+      entityId: 'entity-au', traceId: 'trace-receipt-1',
+      actor: { type: 'service_token', id: 'svc:bank-feed', label: 'Bank feed integration', role: 'service_token', duty: 'operator' },
+    });
+    assert.throws(() => service.applyReceipt({
+      receiptId: receipt.receipt.id, applicationDate: '2026-12-19',
+      actor: { type: 'human', id: 'cash.operator' },
+    }), (err) => err instanceof ReceivablesError && err.code === 'RECEIPT_NOT_POSTED');
+    assert.equal(service.listOperationalAudit(1, { customerId: customer.id }).length, 1);
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    service.applyReceipt({
+      receiptId: receipt.receipt.id, applicationDate: '2026-12-19',
+      requestId: 'audit-application-1', entityId: 'entity-au', traceId: 'trace-application-1',
+      actor: { type: 'human', id: 'cash.operator', label: 'Cash Operator', role: 'ar_cash_applier', duty: 'operator' },
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+
+    service.setCreditHold(1, customer.id, { held: true, reason: 'Overdue account review' },
+      { type: 'human', id: 'credit.analyst', label: 'Credit Analyst', role: 'credit_analyst', duty: 'operator' },
+      { entityId: 'entity-au', requestId: 'audit-hold-1', traceId: 'trace-hold-1' });
+    service.setCreditHold(1, customer.id, { held: false, reason: 'Payment received' },
+      { type: 'human', id: 'credit.analyst', label: 'Credit Analyst', role: 'credit_analyst', duty: 'operator' },
+      { entityId: 'entity-au', requestId: 'audit-release-1', traceId: 'trace-release-1' });
+
+    const audit = service.listOperationalAudit(1, { customerId: customer.id, limit: 20 });
+    assert.deepEqual(audit.map((row) => row.action).sort(), [
+      'customer.credit_hold.placed',
+      'customer.credit_hold.released',
+      'receipt.application.created',
+      'receipt.created',
+    ]);
+    const receiptAudit = audit.find((row) => row.action === 'receipt.created');
+    assert.equal(receiptAudit.actorType, 'service_token');
+    assert.equal(receiptAudit.actorId, 'svc:bank-feed');
+    assert.equal(receiptAudit.requestId, 'audit-receipt-1');
+    assert.equal(receiptAudit.traceId, 'trace-receipt-1');
+    assert.equal(receiptAudit.entityId, 'entity-au');
+    assert.equal(receiptAudit.after.totalCents, 12000);
+    assert.ok(receiptAudit.outboxId > 0);
+
+    const applicationAudit = audit.find((row) => row.action === 'receipt.application.created');
+    assert.equal(applicationAudit.actorType, 'human');
+    assert.equal(applicationAudit.actorId, 'cash.operator');
+    assert.equal(applicationAudit.after.appliedCents, 12000);
+    assert.equal(applicationAudit.after.postingStatus, 'PENDING');
+    assert.ok(applicationAudit.outboxId > 0);
+
+    const holdAudit = audit.find((row) => row.action === 'customer.credit_hold.placed');
+    const releaseAudit = audit.find((row) => row.action === 'customer.credit_hold.released');
+    assert.equal(holdAudit.actorId, 'credit.analyst');
+    assert.equal(holdAudit.before.creditHoldFlag, 0);
+    assert.equal(holdAudit.after.creditHoldFlag, 1);
+    assert.equal(holdAudit.reason, 'Overdue account review');
+    assert.equal(releaseAudit.before.creditHoldFlag, 1);
+    assert.equal(releaseAudit.after.creditHoldFlag, 0);
+    assert.equal(releaseAudit.reason, 'Payment received');
+
+    assert.equal(service.listOperationalAudit(2, { customerId: customer.id }).length, 0);
+    const countBeforeFailures = audit.length;
+    assert.throws(() => service.setCreditHold(1, customer.id, { held: 'yes' }, 'credit.analyst'),
+      (err) => err instanceof ReceivablesError && err.code === 'INVALID_HOLD_STATE');
+    assert.throws(() => service.recordReceipt({ customerId: customer.id, totalCents: 0 }),
+      (err) => err instanceof ReceivablesError && err.code === 'INVALID_RECEIPT_AMOUNT');
+    assert.equal(service.listOperationalAudit(1, { customerId: customer.id }).length, countBeforeFailures);
+
+    assert.throws(() => db.prepare('UPDATE ar_operational_audit SET reason = ? WHERE id = ?').run('tampered', receiptAudit.id));
+    assert.throws(() => db.prepare('DELETE FROM ar_operational_audit WHERE id = ?').run(receiptAudit.id));
+  } finally {
+    service.close();
+  }
+});
+
 test('Receivables group credit exposure includes child accounts and credit holds are auditable state', () => {
   const db = openReceivablesDatabase(':memory:');
   const service = createReceivablesService(db);

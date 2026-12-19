@@ -57,6 +57,27 @@ function nonNegativeCents(value, label) {
   return cents;
 }
 
+function normalizeAuditActor(actor) {
+  if (typeof actor === 'string') {
+    const id = actor.trim().slice(0, 160);
+    return id
+      ? { type: 'human', id, label: id, role: '', duty: '' }
+      : { type: 'system', id: 'receivables.internal', label: 'Receivables internal operation', role: '', duty: 'system' };
+  }
+  const type = String(actor?.type || 'system').toLowerCase();
+  if (!['human', 'service_token', 'integration', 'system'].includes(type)) {
+    throw new ReceivablesError('Audit actor type is invalid.', 400, 'INVALID_AUDIT_ACTOR');
+  }
+  const id = String(actor?.id || '').trim().slice(0, 160);
+  if (!id) throw new ReceivablesError('A stable audit actor identity is required.', 400, 'AUDIT_ACTOR_REQUIRED');
+  return {
+    type, id,
+    label: String(actor?.label || id).trim().slice(0, 200),
+    role: String(actor?.role || '').trim().slice(0, 80),
+    duty: String(actor?.duty || '').trim().slice(0, 40),
+  };
+}
+
 function positiveInteger(value, label, { min = 1, max = 3650 } = {}) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < min || n > max) {
@@ -77,6 +98,63 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
 }
 
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null } = {}) {
+  function appendOperationalAudit({
+    ledgerId, entityId = 'default', actor, action, subjectType, subjectId,
+    customerId = null, outboxId = null, requestId = '', traceId = '', reason = '',
+    before = null, after,
+  }) {
+    const principal = normalizeAuditActor(actor);
+    db.prepare(`
+      INSERT INTO ar_operational_audit (
+        ledger_id, entity_id, actor_type, actor_id, actor_label, actor_role, actor_duty,
+        action, subject_type, subject_id, outbox_id, customer_id, request_id, trace_id, reason,
+        before_json, after_json, occurred_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      Number(ledgerId || 1), String(entityId || 'default').slice(0, 80),
+      principal.type, principal.id, principal.label, principal.role, principal.duty,
+      String(action).slice(0, 100), String(subjectType).slice(0, 60), Number(subjectId),
+      outboxId === null ? null : Number(outboxId),
+      customerId === null ? null : Number(customerId),
+      String(requestId || '').slice(0, 120), String(traceId || '').slice(0, 128),
+      String(reason || '').slice(0, 500),
+      before === null ? null : JSON.stringify(before), JSON.stringify(after),
+      utcNowIso()
+    );
+  }
+
+  function listOperationalAudit(ledgerId = 1, {
+    customerId = null, subjectType = null, subjectId = null, limit = 100,
+  } = {}) {
+    const clauses = ['ledger_id = ?'];
+    const params = [Number(ledgerId || 1)];
+    if (customerId !== null && customerId !== '') {
+      clauses.push('customer_id = ?'); params.push(Number(customerId));
+    }
+    if (subjectType) { clauses.push('subject_type = ?'); params.push(String(subjectType).slice(0, 60)); }
+    if (subjectId !== null && subjectId !== '') {
+      clauses.push('subject_id = ?'); params.push(Number(subjectId));
+    }
+    params.push(Math.min(200, Math.max(1, Number(limit || 100))));
+    return db.prepare(`
+      SELECT id, ledger_id AS ledgerId, entity_id AS entityId,
+        actor_type AS actorType, actor_id AS actorId, actor_label AS actorLabel,
+        actor_role AS actorRole, actor_duty AS actorDuty, action,
+        subject_type AS subjectType, subject_id AS subjectId, outbox_id AS outboxId, customer_id AS customerId,
+        request_id AS requestId, trace_id AS traceId, reason,
+        before_json AS beforeJson, after_json AS afterJson, occurred_at AS occurredAt
+      FROM ar_operational_audit
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY occurred_at DESC, id DESC LIMIT ?
+    `).all(...params).map((row) => ({
+      ...row,
+      before: row.beforeJson ? JSON.parse(row.beforeJson) : null,
+      after: JSON.parse(row.afterJson),
+      beforeJson: undefined,
+      afterJson: undefined,
+    }));
+  }
+
   function getCustomer(ledgerId, customerId) {
     return db.prepare(`
       SELECT id, ledger_id AS ledgerId, customer_code AS customerCode,
@@ -256,16 +334,39 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     return breaches;
   }
 
-  function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '') {
+  function setCreditHold(ledgerId, customerId, { held, reason = '' } = {}, actor = '', {
+    entityId = 'default', requestId = '', traceId = '',
+  } = {}) {
     if (typeof held !== 'boolean') throw new ReceivablesError('held must be a boolean.', 400, 'INVALID_HOLD_STATE');
-    const customer = getCustomer(ledgerId, customerId);
-    if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
-    db.prepare(`
-      UPDATE ar_customers SET credit_hold_flag = ?, hold_reason = ?,
-        status = CASE WHEN ? = 1 THEN 'ON_HOLD' WHEN status = 'ON_HOLD' THEN 'ACTIVE' ELSE status END,
-        updated_at = ? WHERE ledger_id = ? AND id = ?
-    `).run(held ? 1 : 0, String(reason || '').trim().slice(0, 500), held ? 1 : 0, utcNowIso(), Number(ledgerId || 1), Number(customerId));
-    return { customer: getCustomer(ledgerId, customerId), changedBy: String(actor || '') };
+    return withTransaction(db, () => {
+      const customer = getCustomer(ledgerId, customerId);
+      if (!customer) throw new ReceivablesError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+      const cleanReason = String(reason || '').trim().slice(0, 500);
+      const before = {
+        creditHoldFlag: Number(customer.creditHoldFlag),
+        holdReason: customer.holdReason || '',
+        status: customer.status,
+      };
+      const nextStatus = held ? 'ON_HOLD' : (customer.status === 'ON_HOLD' ? 'ACTIVE' : customer.status);
+      const after = {
+        creditHoldFlag: held ? 1 : 0,
+        holdReason: cleanReason,
+        status: nextStatus,
+      };
+      db.prepare(`
+        UPDATE ar_customers SET credit_hold_flag = ?, hold_reason = ?,
+          status = ?, updated_at = ? WHERE ledger_id = ? AND id = ?
+      `).run(after.creditHoldFlag, cleanReason, nextStatus, utcNowIso(), Number(ledgerId || 1), Number(customerId));
+      if (before.creditHoldFlag !== after.creditHoldFlag ||
+          before.holdReason !== after.holdReason || before.status !== after.status) {
+        appendOperationalAudit({
+          ledgerId, entityId, actor, action: held ? 'customer.credit_hold.placed' : 'customer.credit_hold.released',
+          subjectType: 'customer', subjectId: customer.id, customerId: customer.id,
+          requestId, traceId, reason: cleanReason, before, after,
+        });
+      }
+      return { customer: getCustomer(ledgerId, customerId), changedBy: normalizeAuditActor(actor).id };
+    });
   }
 
   function listInvoices(ledgerId = 1, { customerId = null, invoiceNumber = null, status = null, limit = 100 } = {}) {
@@ -835,7 +936,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
   function recordReceipt({
     ledgerId = 1, customerId = null, receiptDate = null, method = 'EFT',
-    reference = '', totalCents, entityId = 'default', requestId = '', actor = '',
+    reference = '', totalCents, entityId = 'default', requestId = '', actor = { type: 'system', id: 'receivables.internal' }, traceId = '',
   } = {}) {
     const date = receiptDate ? dateOnly(receiptDate, 'receiptDate') : utcNowIso().slice(0, 10);
     const amount = nonNegativeCents(totalCents, 'totalCents');
@@ -871,12 +972,23 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
         date, cleanRef, `Customer receipt ${cleanRef || receiptId}`, JSON.stringify(payload)
       );
+      const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+      appendOperationalAudit({
+        ledgerId, entityId, actor, action: 'receipt.created',
+        subjectType: 'receipt', subjectId: receiptId, customerId: customer?.id || null,
+        outboxId, requestId, traceId, after: {
+          receiptId, receiptDate: date, method: cleanMethod, totalCents: amount,
+          unappliedCents: amount, postingStatus: 'PENDING',
+        },
+      });
+
       return { receipt: listReceipts(ledgerId).find((row) => row.id === receiptId), outboxStatus: 'pending' };
     });
   }
 
   function applyReceipt({
     ledgerId = 1, receiptId, allocations = [], applicationDate = utcNowIso().slice(0, 10), requestId = '', entityId = 'default',
+    actor = { type: 'system', id: 'receivables.internal' }, traceId = '',
   } = {}) {
     // Balance checks and reservation inserts must share one IMMEDIATE
     // transaction. Otherwise a pending credit memo/write-off can race a cash
@@ -991,6 +1103,25 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           `Apply receipt ${receipt.reference || receiptId} to ${item.invoice.invoiceNumber}`,
           JSON.stringify(payload)
         );
+        const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+        appendOperationalAudit({
+          ledgerId, entityId, actor, action: 'receipt.application.created',
+          subjectType: 'receipt_application', subjectId: applicationId,
+          customerId: Number(item.invoice.customerId), outboxId, requestId, traceId,
+          before: {
+            invoiceBalanceCents: Number(item.invoice.balanceCents),
+            receiptUnappliedCents: Number(receipt.unappliedCents),
+            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id) - item.amount,
+          },
+          after: {
+            invoiceId: Number(item.invoice.id), receiptId: Number(receiptId),
+            appliedCents: item.amount, invoiceBalanceCents: Number(item.invoice.balanceCents),
+            receiptUnappliedCents: Number(receipt.unappliedCents),
+            pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id),
+            postingStatus: 'PENDING',
+          },
+        });
+
         results.push({ applicationId, invoiceId: item.invoice.id, appliedCents: item.amount, outboxStatus: 'pending' });
       }
       return { receiptId: Number(receiptId), applications: results, unappliedCents: availableCents - totalApplied };
@@ -1688,6 +1819,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     listCustomers,
     getCustomer,
     getCreditExposure,
+    listOperationalAudit,
     setCreditHold,
     createInvoice,
     createCreditMemo,
