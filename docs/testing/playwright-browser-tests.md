@@ -161,13 +161,7 @@ creates a versioned late-fee policy, assesses a server-calculated fee, prevents
 duplicate assessment, approves and dispatches the fee through Books, and
 exercises rejection-with-reason and read-only UI/API denial.
 
-The separate `test/receivables-books-reconciliation-tenant.test.js` integration
-test inspects actual Books invoice, debit-memo, late-fee and credit-memo
-journals and asserts the source-invoice balance agrees with the GL AR control
-account. The Receivables service regression scenario separately covers the
-combined partial/full credit, cash-application and write-off movements; the
-Books posting-rule contract test exercises each AR event type against the
-authoritative ledger-event endpoint.
+The `test/receivables-books-reconciliation-tenant.test.js` integration test drives the complete multi-document scenario through the actual Books API: invoice, multiple debit memos and late fees, partial/full credit memos, receipt recognition, partial/full cash applications, bad-debt provision, partial/final write-offs and a separate fully cash-settled invoice. It inspects persisted Books journals and verifies the final Receivables source-invoice projection equals the Books AR control-account balance to the cent for each isolated tenant. The service regression suite additionally covers historical as-of reconstruction, pending reservations, failure/retry, duplicate delivery and concurrent dispatch. The Books posting-rule contract tests exercise each AR event type against the authoritative ledger-event endpoint.
 
 ## 3. Prerequisites and installation
 
