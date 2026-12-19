@@ -526,9 +526,21 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.ok(gstFreeBucket, 'BAS report must preserve the GST-free tax-code identity');
         // The BAS report includes both the first partial credit and the
         // subsequent credit for every remaining source-line amount.
-        assert.equal(gstBucket.netSalesCents, taxableSubtotalCents - creditTaxableCents - remainingTaxableCents);
-        assert.equal(gstBucket.taxCollectedCents, invoiceTaxCents - creditTaxCents - remainingTaxCents);
-        assert.equal(gstFreeBucket.netSalesCents, gstFreeSubtotalCents - creditGstFreeCents - remainingGstFreeCents);
+        assert.equal(
+          gstBucket.netSalesCents,
+          taxableSubtotalCents + 1000 - creditTaxableCents - remainingTaxableCents,
+          'BAS must include the taxable debit-memo movement as well as the invoice and credits'
+        );
+        assert.equal(
+          gstBucket.taxCollectedCents,
+          invoiceTaxCents + 100 - creditTaxCents - remainingTaxCents,
+          'BAS must include the debit-memo tax amount'
+        );
+        assert.equal(
+          gstFreeBucket.netSalesCents,
+          gstFreeSubtotalCents + 1000 + 34 - creditGstFreeCents - remainingGstFreeCents,
+          'BAS must include both GST-free debit-memo lines'
+        );
         assert.equal(gstFreeBucket.taxCollectedCents, 0);
 
         // Both approved credit memos have now reversed the original invoice
