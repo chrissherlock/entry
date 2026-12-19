@@ -301,7 +301,13 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'unverified-bearer'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.authorization_denied' && entry.actor === 'erp-user:tenant-admin'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === 'catalog-admin:catalog-admin'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === `catalog-token:${issued.credential.id}`));
+  const inventoryTokenAfterRead = catalog.listCatalogReadTokens().find((token) => token.id === issued.credential.id);
+  assert.ok(inventoryTokenAfterRead?.lastUsedAt, 'successful bearer inventory read must update last_used_at');
+  assert.ok(
+    audit.some((entry) => entry.action === 'catalog.inventory_read' &&
+      entry.actor === `catalog-token:${issued.credential.id}`),
+    `expected bearer inventory audit event; lastUsedAt=${inventoryTokenAfterRead?.lastUsedAt || 'null'}; events=${JSON.stringify(audit.map(({ action, actor }) => ({ action, actor })))}`
+  );
   assert.equal(JSON.stringify(audit).includes(issued.token), false);
 });
 
@@ -394,8 +400,11 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
   const firstRead = await request('/api/v1/catalog/audit-events?limit=100', { headers: { Cookie: cookie } });
   assert.equal(firstRead.status, 200);
   const firstPayload = await firstRead.json();
-  assert.ok(firstPayload.events.some((event) => event.action === 'catalog.inventory_read' &&
-    event.actor === `catalog-token:${issued.credential.id}`));
+  assert.ok(
+    firstPayload.events.some((event) => event.action === 'catalog.inventory_read' &&
+      event.actor === `catalog-token:${issued.credential.id}`),
+    `expected bearer inventory event in audit API; events=${JSON.stringify(firstPayload.events.map(({ action, actor }) => ({ action, actor })))}`
+  );
   assert.ok(firstPayload.events.some((event) => event.action === 'catalog.authorization_denied' &&
     event.reasonCode === 'CATALOG_ADMIN_REQUIRED'));
 
