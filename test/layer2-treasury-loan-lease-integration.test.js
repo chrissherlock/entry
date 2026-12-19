@@ -68,7 +68,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(loginRes.status, 200);
     const cookie = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 
-    // 1. Entry.Treasury: create 100% Mortgage Offset account ($100,000 opening) + post bank fee outbox event
+    // 1. Entry.Treasury: create offset account, import bank evidence, and post bank fee from the statement-backed outbox event
     const acctRes = await reqJson(base, 'POST', '/treasury/api/v1/accounts', {
       cookie,
       body: {
@@ -76,28 +76,46 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         name: '100% Home Loan Offset',
         profileType: 'PERSONAL',
         accountType: 'OFFSET_MORTGAGE',
-        openingBalanceCents: 10000000,
+        openingBalanceCents: 0,
         openingDate: '2026-11-01',
       },
     });
     assert.equal(acctRes.status, 201);
     const offsetAcctId = acctRes.data.account.id;
 
-    const feeRes = await reqJson(base, 'POST', '/treasury/api/v1/transactions', {
+    const statementHeaders = 'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description';
+    const openingImport = await reqJson(base, 'POST', '/treasury/api/v1/statements/import-csv', {
       cookie,
       body: {
         accountId: offsetAcctId,
-        txnType: 'FEE',
-        amountCents: -1500,
-        postedDate: '2026-11-15',
-        valueDate: '2026-11-15',
-        clearingStatus: 'CLEARED',
-        allowCleared: true,
-        emitOutboxEvent: true,
-        description: 'Monthly package fee',
+        fileName: 'offset-opening.csv',
+        csvText: [
+          statementHeaders,
+          'BANK-OPENING-001,2026-11-01,2026-11-01,10000000,AUD,TRANSFER_IN,"Example Bank","Opening bank balance"',
+        ].join('\\n'),
       },
     });
-    assert.equal(feeRes.status, 201);
+    assert.equal(openingImport.status, 201);
+    const openingLineId = openingImport.data.import.statementLineIds[0];
+    const openingTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + openingLineId + '/create-transaction', { cookie, body: {} });
+    assert.equal(openingTransaction.status, 201);
+
+    const feeImport = await reqJson(base, 'POST', '/treasury/api/v1/statements/import-csv', {
+      cookie,
+      body: {
+        accountId: offsetAcctId,
+        fileName: 'bank-fee.csv',
+        csvText: [
+          statementHeaders,
+          'BANK-FEE-001,2026-11-15,2026-11-15,-1500,AUD,FEE,"Example Bank","Monthly package fee"',
+        ].join('\\n'),
+      },
+    });
+    assert.equal(feeImport.status, 201);
+    const feeLineId = feeImport.data.import.statementLineIds[0];
+    const feeTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + feeLineId + '/create-transaction', { cookie, body: {} });
+    assert.equal(feeTransaction.status, 201);
+    assert.ok(feeTransaction.data.transaction.outboxEvent?.outboxEventId > 0);
 
     // Dispatch Entry.Treasury outbox -> live Entry.Books POST /api/v1/ledger-events!
     const trDispatch = await reqJson(base, 'POST', '/treasury/api/v1/outbox/dispatch', {
