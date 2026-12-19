@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { parseTreasuryStatementCsv } from './statement-csv.js';
 
 export class TreasuryError extends Error {
   constructor(message, status = 400, code = 'TREASURY_ERROR', details = null) {
@@ -269,6 +270,102 @@ export function createTreasuryService(db) {
         outboxEvent,
       };
     });
+  }
+
+
+  function isDateOnly(value) {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value || ''))) return false;
+    const date = new Date(String(value) + 'T00:00:00.000Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+
+  function importStatementCsv({ accountId, fileName = 'statement.csv', csvText, importedBy = 'system' } = {}) {
+    const acct = getAccount(accountId);
+    if (!acct) throw new TreasuryError('Treasury account #' + accountId + ' not found.', 404, 'ACCOUNT_NOT_FOUND');
+    const rows = parseTreasuryStatementCsv(csvText);
+    const fileSha256 = crypto.createHash('sha256').update(csvText, 'utf8').digest('hex');
+    const cleanFileName = String(fileName || 'statement.csv').split(/[\\\\/]/).pop().slice(0, 180) || 'statement.csv';
+    const cleanImportedBy = String(importedBy || '').trim().slice(0, 120);
+    if (!cleanImportedBy) throw new TreasuryError('Statement import actor is required.', 400, 'STATEMENT_IMPORT_ACTOR_REQUIRED');
+
+    const allowedTypes = new Set(['RECEIPT', 'PAYMENT', 'TRANSFER_IN', 'TRANSFER_OUT', 'SWEEP', 'FEE', 'INTEREST_CREDIT', 'INTEREST_DEBIT', 'FX_SETTLEMENT']);
+    const positiveTypes = new Set(['RECEIPT', 'TRANSFER_IN', 'INTEREST_CREDIT']);
+    const negativeTypes = new Set(['PAYMENT', 'TRANSFER_OUT', 'FEE', 'INTEREST_DEBIT']);
+    const seenRefs = new Set();
+    for (const row of rows) {
+      const amount = Number(row.amountCents);
+      if (!row.externalRef || row.externalRef.length > 160) {
+        throw new TreasuryError('CSV row ' + row.lineNumber + ': external_ref is required (maximum 160 characters).', 422, 'STATEMENT_ROW_INVALID', { rowNumber: row.lineNumber });
+      }
+      if (seenRefs.has(row.externalRef)) {
+        throw new TreasuryError('CSV row ' + row.lineNumber + ': duplicate external_ref "' + row.externalRef + '" in this statement.', 422, 'STATEMENT_DUPLICATE_LINE', { rowNumber: row.lineNumber, externalRef: row.externalRef });
+      }
+      seenRefs.add(row.externalRef);
+      if (!isDateOnly(row.postedDate) || !isDateOnly(row.valueDate)) {
+        throw new TreasuryError('CSV row ' + row.lineNumber + ': posted_date and value_date must be valid YYYY-MM-DD dates.', 422, 'STATEMENT_ROW_INVALID', { rowNumber: row.lineNumber });
+      }
+      if (!Number.isSafeInteger(amount) || amount === 0 || !allowedTypes.has(row.txnType)) {
+        throw new TreasuryError('CSV row ' + row.lineNumber + ': amount_cents or txn_type is invalid.', 422, 'STATEMENT_ROW_INVALID', { rowNumber: row.lineNumber, txnType: row.txnType });
+      }
+      if ((positiveTypes.has(row.txnType) && amount < 0) || (negativeTypes.has(row.txnType) && amount > 0)) {
+        throw new TreasuryError('CSV row ' + row.lineNumber + ': amount sign is inconsistent with txn_type "' + row.txnType + '".', 422, 'STATEMENT_ROW_INVALID', { rowNumber: row.lineNumber, txnType: row.txnType });
+      }
+      if (!/^[A-Z]{3}$/.test(row.currency) || row.currency !== acct.currency) {
+        throw new TreasuryError('CSV row ' + row.lineNumber + ': currency must match Treasury account currency ' + acct.currency + '.', 422, 'STATEMENT_CURRENCY_MISMATCH', { rowNumber: row.lineNumber, expectedCurrency: acct.currency, actualCurrency: row.currency });
+      }
+    }
+
+    return withTransaction(db, () => {
+      const duplicate = db.prepare('SELECT id FROM treasury_statement_imports WHERE account_id = ? AND file_sha256 = ?').get(Number(accountId), fileSha256);
+      if (duplicate) throw new TreasuryError('This statement file was already imported as batch #' + duplicate.id + '.', 409, 'DUPLICATE_STATEMENT_IMPORT', { importId: Number(duplicate.id) });
+
+      const importInfo = db.prepare('INSERT INTO treasury_statement_imports (account_id, file_name, file_sha256, imported_by, row_count) VALUES (?, ?, ?, ?, ?)').run(Number(accountId), cleanFileName, fileSha256, cleanImportedBy, rows.length);
+      const importId = Number(importInfo.lastInsertRowid);
+      const insertLine = db.prepare('INSERT INTO treasury_statement_lines (import_id, account_id, line_number, external_ref, txn_type, amount_cents, posted_date, value_date, currency, counterparty_name, description, raw_line_sha256, transaction_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const createdTransactionIds = [];
+      const statementLineIds = [];
+
+      for (const row of rows) {
+        const amount = Number(row.amountCents);
+        const existing = db.prepare('SELECT id, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, clearing_status AS clearingStatus, reconciliation_status AS reconciliationStatus FROM treasury_transactions WHERE account_id = ? AND external_ref = ? ORDER BY id ASC').all(Number(accountId), row.externalRef);
+        if (existing.length > 1) throw new TreasuryError('CSV row ' + row.lineNumber + ': external_ref matches multiple Treasury transactions.', 409, 'STATEMENT_TRANSACTION_AMBIGUOUS', { rowNumber: row.lineNumber });
+        let transactionId;
+        if (existing.length === 1) {
+          const tx = existing[0];
+          if (tx.txnType !== row.txnType || Number(tx.amountCents) !== amount || tx.postedDate !== row.postedDate || tx.valueDate !== row.valueDate || tx.clearingStatus === 'RETURNED') {
+            throw new TreasuryError('CSV row ' + row.lineNumber + ': bank statement line conflicts with Treasury transaction #' + tx.id + '.', 409, 'STATEMENT_TRANSACTION_CONFLICT', { rowNumber: row.lineNumber, transactionId: Number(tx.id) });
+          }
+          transactionId = Number(tx.id);
+          db.prepare("UPDATE treasury_transactions SET clearing_status = 'CLEARED', reconciliation_status = CASE WHEN reconciliation_status = 'POSTED' THEN 'POSTED' ELSE 'MATCHED' END WHERE id = ?").run(transactionId);
+        } else {
+          const txInfo = db.prepare("INSERT INTO treasury_transactions (account_id, external_ref, txn_type, amount_cents, posted_date, value_date, clearing_status, counterparty_name, description, reconciliation_status) VALUES (?, ?, ?, ?, ?, ?, 'CLEARED', ?, ?, 'MATCHED')").run(Number(accountId), row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.counterpartyName, row.description);
+          transactionId = Number(txInfo.lastInsertRowid);
+          createdTransactionIds.push(transactionId);
+        }
+        const rawHash = crypto.createHash('sha256').update(JSON.stringify([row.externalRef, row.postedDate, row.valueDate, amount, row.currency, row.txnType, row.counterpartyName, row.description])).digest('hex');
+        const lineInfo = insertLine.run(importId, Number(accountId), row.lineNumber, row.externalRef, row.txnType, amount, row.postedDate, row.valueDate, row.currency, row.counterpartyName, row.description, rawHash, transactionId, 'MATCHED');
+        statementLineIds.push(Number(lineInfo.lastInsertRowid));
+      }
+
+      recomputeAccountBalances(accountId);
+      return { importId, accountId: Number(accountId), accountName: acct.name, fileName: cleanFileName, fileSha256, rowCount: rows.length, createdTransactionIds, statementLineIds };
+    });
+  }
+
+  function listStatementImports({ accountId = null, limit = 50 } = {}) {
+    const clauses = ['1 = 1'];
+    const params = [];
+    if (accountId) { clauses.push('account_id = ?'); params.push(Number(accountId)); }
+    params.push(Math.min(200, Math.max(1, Number(limit || 50))));
+    return db.prepare('SELECT id AS importId, account_id AS accountId, file_name AS fileName, file_sha256 AS fileSha256, imported_by AS importedBy, row_count AS rowCount, imported_at AS importedAt FROM treasury_statement_imports WHERE ' + clauses.join(' AND ') + ' ORDER BY imported_at DESC, id DESC LIMIT ?').all(...params);
+  }
+
+  function listStatementLines({ importId, accountId = null } = {}) {
+    if (!Number.isInteger(Number(importId)) || Number(importId) <= 0) throw new TreasuryError('A valid statement import ID is required.', 400, 'STATEMENT_IMPORT_ID_REQUIRED');
+    const clauses = ['import_id = ?'];
+    const params = [Number(importId)];
+    if (accountId) { clauses.push('account_id = ?'); params.push(Number(accountId)); }
+    return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
   }
 
   /**
@@ -590,6 +687,9 @@ export function createTreasuryService(db) {
     createAccount,
     recomputeAccountBalances,
     recordTransaction,
+    importStatementCsv,
+    listStatementImports,
+    listStatementLines,
     getDailyClearedBalanceFeed,
     createVirtualBucket,
     initiatePayment,
