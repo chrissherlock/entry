@@ -291,7 +291,7 @@ export const DOMAIN_ROLE_TIER_COMPATIBILITY = Object.freeze({
   }),
   treasury: Object.freeze({
     cash_handler: Object.freeze(['operator', 'approver', 'owner']),
-    bank_reconciler: Object.freeze(['approver', 'owner']),
+    bank_reconciler: Object.freeze(['operator', 'approver', 'owner']),
   }),
   payables: Object.freeze({
     ap_clerk: Object.freeze(['operator', 'approver', 'owner']),
