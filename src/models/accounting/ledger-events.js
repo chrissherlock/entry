@@ -169,6 +169,8 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'PAYABLES_PAYMENT_DISPATCHED',
   'AR_INVOICE_POSTED',
   'AR_CREDIT_MEMO_POSTED',
+  'AR_DEBIT_MEMO_POSTED',
+  'AR_LATE_FEE_POSTED',
   'AR_CASH_RECEIVED',
   'AR_CASH_APPLIED',
   'AR_BAD_DEBT_PROVISION',
@@ -648,7 +650,7 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'AR_INVOICE_POSTED') {
+    if (['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(eventType)) {
       const subtotalCents = Number(payload.subtotalCents ?? amountCents);
       const taxCents = Number(payload.taxCents ?? 0);
       if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
@@ -925,6 +927,8 @@ export function createLedgerEventsService(db, ledger) {
 
     const arControlSideByEvent = {
       AR_INVOICE_POSTED: 'debitAccountId',
+      AR_DEBIT_MEMO_POSTED: 'debitAccountId',
+      AR_LATE_FEE_POSTED: 'debitAccountId',
       AR_CREDIT_MEMO_POSTED: 'creditAccountId',
       AR_CASH_APPLIED: 'creditAccountId',
       AR_WRITE_OFF: 'creditAccountId',
@@ -1051,6 +1055,8 @@ export function createLedgerEventsService(db, ledger) {
 
       switch (rawType) {
         case 'AR_INVOICE_POSTED':
+        case 'AR_DEBIT_MEMO_POSTED':
+        case 'AR_LATE_FEE_POSTED':
           requireRole('credit', (account) => account.type === 'income' && !account.isContra,
             'an active, non-contra income/revenue account');
           break;
@@ -1080,7 +1086,7 @@ export function createLedgerEventsService(db, ledger) {
           break;
       }
 
-      if ((rawType === 'AR_INVOICE_POSTED' || rawType === 'AR_CREDIT_MEMO_POSTED') &&
+      if ((['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(rawType) || rawType === 'AR_CREDIT_MEMO_POSTED') &&
           matchedRule.taxAccountId) {
         requireRole('tax', (account) => account.type === 'liability' && !account.isContra,
           'an active, non-contra output-tax liability account');
@@ -1178,29 +1184,46 @@ export function createLedgerEventsService(db, ledger) {
           );
           const costBasisCents = Number(payload?.costBasisCents);
           const realizedGainCents = Number(payload?.realizedGainCents || 0);
-          if (cleanType === 'AR_INVOICE_POSTED' || cleanType === 'AR_CREDIT_MEMO_POSTED') {
+          if (['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(cleanType)) {
             // Books independently validates the line classifications and derives
             // the taxable subtotal from its own configured tax-code records.
             const subtotalCents = Number(payload.subtotalCents ?? amountCents);
             const taxCents = Number(payload.taxCents ?? 0);
             if (!Number.isSafeInteger(subtotalCents) || subtotalCents <= 0 ||
                 !Number.isSafeInteger(taxCents) || taxCents < 0 || subtotalCents + taxCents !== amountCents) {
-              throw new LedgerError('AR invoice and credit memo subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
+              throw new LedgerError('AR document subtotal and tax must be non-negative integer cents that sum to amountCents.', 400, 'INVALID_AR_EVENT_AMOUNTS', { nonRetryable: true });
             }
             if (!Array.isArray(payload.lines) || payload.lines.length === 0 || payload.lines.length > 500) {
-              throw new LedgerError('AR invoice and credit memo events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
+              throw new LedgerError('AR invoice, credit memo and adjustment events require between 1 and 500 classified lines.', 400, 'INVALID_AR_TAX_LINES', { nonRetryable: true });
             }
             let lineSubtotalCents = 0;
             let taxableSubtotalCents = 0;
             const seenLineNumbers = new Set();
             const seenSourceLineIds = new Set();
             const isCreditMemo = cleanType === 'AR_CREDIT_MEMO_POSTED';
+            const isAdjustment = cleanType === 'AR_DEBIT_MEMO_POSTED' || cleanType === 'AR_LATE_FEE_POSTED';
             const originalInvoiceId = Number(payload.originalInvoiceId || 0);
             const sourceInvoiceId = Number(payload.invoiceId || 0);
             const sourceGuid = String(sourceModuleGuid || cleanSource).trim();
+            const relatedInvoiceId = Number(payload.relatedInvoiceId || 0);
             if (!sourceGuid || (isCreditMemo && (!Number.isSafeInteger(originalInvoiceId) || originalInvoiceId <= 0)) ||
-                (!isCreditMemo && (!Number.isSafeInteger(sourceInvoiceId) || sourceInvoiceId <= 0))) {
-              throw new LedgerError('Receivables tax events must identify the source invoice and credit memos must identify their original invoice.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
+                (!isCreditMemo && (!Number.isSafeInteger(sourceInvoiceId) || sourceInvoiceId <= 0)) ||
+                (isAdjustment && (
+                  !Number.isSafeInteger(relatedInvoiceId) || relatedInvoiceId <= 0 ||
+                  relatedInvoiceId === sourceInvoiceId ||
+                  payload.invoiceType !== (cleanType === 'AR_DEBIT_MEMO_POSTED' ? 'DEBIT_MEMO' : 'LATE_FEE')
+                ))) {
+              throw new LedgerError('Receivables tax events must identify their document and every adjustment must identify a distinct source invoice with a matching document type.', 400, 'AR_SOURCE_INVOICE_REQUIRED', { nonRetryable: true });
+            }
+            if (isAdjustment) {
+              const sourceAllocation = db.prepare(`
+                SELECT 1 AS found FROM ar_invoice_tax_allocations
+                WHERE ledger_id = ? AND source_module_guid = ? AND invoice_id = ?
+                LIMIT 1
+              `).get(resolvedLedger.id, sourceGuid, relatedInvoiceId);
+              if (!sourceAllocation) {
+                throw new LedgerError('Debit memos and late fees can only adjust an invoice already posted in Books by this Receivables producer.', 409, 'AR_ADJUSTMENT_SOURCE_NOT_POSTED', { relatedInvoiceId, nonRetryable: true });
+              }
             }
             const taxCodeGroupsById = new Map();
             for (const [index, line] of payload.lines.entries()) {
@@ -1324,7 +1347,7 @@ export function createLedgerEventsService(db, ledger) {
                 if (group.rateBps > 0 && group.rateBps !== postingTaxRateBps) throw new LedgerError(`AR tax code "${group.code}" does not match the configured posting-rule rate.`, 422, 'AR_TAX_CODE_RATE_MISMATCH', { taxCode: group.code, taxCodeRateBps: group.rateBps, postingTaxRateBps, nonRetryable: true });
               }
             } else if (taxCents > 0 || taxableSubtotalCents > 0) {
-              throw new LedgerError('Taxable AR invoices and credit memos require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
+              throw new LedgerError('Taxable AR invoices, credit memos and source-invoice adjustments require a TAX_EXCLUSIVE Books posting rule.', 422, 'AR_TAX_RULE_REQUIRED', { postingRuleId: matchedRule.id, taxTreatment, taxableSubtotalCents, nonRetryable: true });
             }
 
             if (isCreditMemo) {

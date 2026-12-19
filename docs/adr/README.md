@@ -48,6 +48,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md) | Receivables Cash Settlement Across Treasury and Books | Accepted & Implementing |
 | [ADR-0017](0017-shared-csv-parsing.md) | Shared CSV Parsing | Accepted & Implementing |
 | [ADR-0018](0018-shared-outbox-delivery-infrastructure.md) | Shared Outbox Delivery Infrastructure | Accepted & Implementing |
+| [ADR-0019](0019-receivables-source-invoice-adjustments.md) | Receivables Debit Memos and Late Fees Are Source-Invoice Adjustments | Accepted & Implementing |
 | **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – `0018-*.md` (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 
 ---

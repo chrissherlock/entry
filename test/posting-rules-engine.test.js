@@ -663,6 +663,36 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ],
       },
       {
+        eventType: 'AR_DEBIT_MEMO_POSTED',
+        invoiceId: 3003,
+        relatedInvoiceId: 3001,
+        invoiceType: 'DEBIT_MEMO',
+        debitAccountId: arControlAcc.id,
+        creditAccountId: arRevenueAcc.id,
+        taxAccountId: gstCollectedAcc.id,
+        amountCents: 1100,
+        subtotalCents: 1000,
+        taxCents: 100,
+        taxTreatment: 'TAX_EXCLUSIVE',
+        taxRateBps: 1000,
+        lines: [{ sourceLineId: 303, lineNumber: 1, amountCents: 1000, taxCode: 'GST' }],
+      },
+      {
+        eventType: 'AR_LATE_FEE_POSTED',
+        invoiceId: 3004,
+        relatedInvoiceId: 3001,
+        invoiceType: 'LATE_FEE',
+        debitAccountId: arControlAcc.id,
+        creditAccountId: arRevenueAcc.id,
+        taxAccountId: gstCollectedAcc.id,
+        amountCents: 550,
+        subtotalCents: 500,
+        taxCents: 50,
+        taxTreatment: 'TAX_EXCLUSIVE',
+        taxRateBps: 1000,
+        lines: [{ sourceLineId: 304, lineNumber: 1, amountCents: 500, taxCode: 'GST' }],
+      },
+      {
         eventType: 'AR_CASH_RECEIVED',
         debitAccountId: cashClearingAcc.id,
         creditAccountId: unappliedReceiptsAcc.id,
@@ -753,6 +783,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           ...(item.taxTreatment ? { taxTreatment: item.taxTreatment } : {}),
           ...(item.invoiceId ? { invoiceId: item.invoiceId } : {}),
           ...(item.originalInvoiceId ? { originalInvoiceId: item.originalInvoiceId } : {}),
+          ...(item.relatedInvoiceId ? { relatedInvoiceId: item.relatedInvoiceId } : {}),
+          ...(item.invoiceType ? { invoiceType: item.invoiceType } : {}),
           ...(item.lines ? { lines: item.lines } : {}),
         },
       };
@@ -771,7 +803,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       const expectedDebitCents = item.eventType === 'AR_CREDIT_MEMO_POSTED'
         ? (item.subtotalCents ?? item.amountCents)
         : item.amountCents;
-      const expectedCreditCents = item.eventType === 'AR_INVOICE_POSTED'
+      const expectedCreditCents = ['AR_INVOICE_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(item.eventType)
         ? (item.subtotalCents ?? item.amountCents)
         : item.amountCents;
       assert.equal(journal.lines.filter((line) => line.accountId === item.debitAccountId).reduce((sum, line) => sum + Number(line.debitCents || 0), 0), expectedDebitCents);

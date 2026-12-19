@@ -23,7 +23,8 @@ Treasury owns bank accounts, bank statement ingestion and bank reconciliation. R
 The tenant-scoped SQLite schema is created by `apps/receivables/db.js`:
 
 - `ar_customers`: customer codes, legal/normalized names, parent group, addresses, terms, early-payment discount, credit limit, risk class, review date, credit hold and segment.
-- `ar_invoices` / `ar_invoice_lines`: invoices, credit memos, debit memos, due dates, tax and integer-cent line totals, posting status, balance and journal reference.
+- `ar_invoices` / `ar_invoice_lines`: invoices, credit memos, debit memos and late-fee adjustment documents. Debit memos and late fees require a same-ledger, same-customer posted source invoice and have a permanent zero document balance; their amounts are projected onto the source invoice only after Books acknowledgement.
+- `ar_late_fee_policies`: immutable versioned late-fee policy definitions, including recurrence, overdue threshold, fixed/rate calculation, cap and tax code. Each late-fee assessment snapshots the policy version and calculation basis.
 - `ar_receipts` / `ar_receipt_applications`: customer receipts, unapplied balances, allocations and Books posting acknowledgements.
 - `ar_disputes`: dispute/deduction reason, assignment, SLA and resolution lifecycle.
 - `ar_collection_activities`: calls, emails, dunning, promises and next actions.
@@ -42,6 +43,13 @@ All operational routes are under `/receivables/api/v1` and require authenticated
 - `POST /customers/:id/credit-hold`
 - `GET/POST /invoices`
 - `POST /invoices/:id/credit-memos`
+- `POST /invoices/:id/debit-memos`
+- `GET /adjustments` (filterable by source invoice, document type and status)
+- `GET /adjustments/:id` (document, source invoice and tax-classified lines)
+- `GET/POST /late-fee-policies` (policy creation appends a new version; prior versions remain available)
+- `POST /invoices/:id/late-fees/assess`
+- `POST /adjustments/:id/approve`
+- `POST /adjustments/:id/reject`
 - `POST /invoices/:id/write-offs`
 - `GET /aging`
 - `GET/POST /receipts`
@@ -65,6 +73,8 @@ Trusted producer identity is `entry.books.ar`; the `entry.receivables` alias res
 
 - `AR_INVOICE_POSTED`: Dr Accounts Receivable; Cr Revenue; Cr Sales Tax Payable.
 - `AR_CREDIT_MEMO_POSTED`: Dr Sales Returns & Allowances and applicable Sales Tax Payable; Cr Accounts Receivable.
+- `AR_DEBIT_MEMO_POSTED`: Dr Accounts Receivable; Cr Revenue; Cr applicable Sales Tax Payable.
+- `AR_LATE_FEE_POSTED`: Dr Accounts Receivable; Cr Late-fee Revenue; Cr applicable Sales Tax Payable.
 - `AR_CASH_RECEIVED`: Dr AR Cash Clearing; Cr Unapplied Customer Cash.
 - `AR_CASH_APPLIED`: Dr Unapplied Customer Cash; Cr Accounts Receivable.
 - `AR_BAD_DEBT_PROVISION`: Dr Bad Debt Expense; Cr Allowance for Doubtful Accounts.
@@ -76,24 +86,38 @@ Posting Rules take precedence where configured. Receivables never supplies arbit
 |---|---|---|
 | `AR_INVOICE_POSTED` | Active, non-contra AR-owned Accounts Receivable control asset | Active, non-contra revenue/income account |
 | `AR_CREDIT_MEMO_POSTED` | Active sales-returns/allowance expense or contra-income account | Active, non-contra AR-owned Accounts Receivable control asset |
+| `AR_DEBIT_MEMO_POSTED` / `AR_LATE_FEE_POSTED` | Active, non-contra AR-owned Accounts Receivable control asset | Active, non-contra revenue/income account |
 | `AR_CASH_RECEIVED` | Active AR-owned cash-clearing control asset | Active AR-owned unapplied-customer-cash control liability |
 | `AR_CASH_APPLIED` | Active AR-owned unapplied-customer-cash control liability | Active, non-contra AR-owned Accounts Receivable control asset |
 | `AR_BAD_DEBT_PROVISION` | Active, non-contra bad-debt expense account | Active AR-owned contra-asset allowance control account |
 | `AR_WRITE_OFF` | Active AR-owned contra-asset allowance control account | Active, non-contra AR-owned Accounts Receivable control asset |
 
-For invoice and credit-memo rules, a configured tax account must be an active, non-contra output-tax liability. AR-owned control/clearing accounts must be in the target ledger and carry the `entry.books.ar` owner identity. Books rejects invalid mappings with non-retryable `AR_POSTING_ACCOUNT_ROLE_INVALID` diagnostics that identify the event, rule, side and expected role; the existing dedicated AR control-account and cash-clearing errors remain for those control boundaries. Treasury continues to own bank accounts and bank movements. Account selection must pass Books ownership and fiscal-period enforcement.
+For invoice, credit-memo, debit-memo and late-fee rules, a configured tax account must be an active, non-contra output-tax liability. AR-owned control/clearing accounts must be in the target ledger and carry the `entry.books.ar` owner identity. Books rejects invalid mappings with non-retryable `AR_POSTING_ACCOUNT_ROLE_INVALID` diagnostics that identify the event, rule, side and expected role; the existing dedicated AR control-account and cash-clearing errors remain for those control boundaries. Treasury continues to own bank accounts and bank movements. Account selection must pass Books ownership and fiscal-period enforcement.
 
 ### 4.1 Invoice and credit-memo tax contract (ADR-0013)
 
 Every invoice line must persist an explicit, non-empty Books tax-code identifier before the invoice can be issued. The Receivables workbench obtains active sales-applicable codes from Books tax configuration (GET /api/v1/tax/config); Books remains the code authority and Receivables does not maintain a competing tax-code catalogue. The invoice composer supports multiple lines and calculates the displayed tax from the selected line codes. The Receivables database stores the classification with the source line; the event is not allowed to substitute an invoice-wide rate or caller-supplied taxable subtotal.
 
-Both AR_INVOICE_POSTED and AR_CREDIT_MEMO_POSTED events identify the Receivables invoice with `invoiceId` and include a non-empty lines array. Each line contains its stable Receivables `sourceLineId`, line number, integer-cent amount and taxCode. Credit memo events also identify `originalInvoiceId` and use the original source-line IDs. Books validates line identity and amounts, resolves each tax code in the target ledger, requires the code to be active and applicable to sales, and verifies that line amounts sum exactly to `subtotalCents`. Books derives the taxable subtotal from its own configured tax-code rates and validates `taxCents` against the applicable Books posting rule. Missing or invalid breakdowns are rejected; there is no legacy invoice-wide fallback.
+Invoice and adjustment posting events identify their document with `invoiceId` and include a non-empty lines array. Debit-memo and late-fee events also carry `relatedInvoiceId`, which must identify the posted source invoice; credit-memo events carry `originalInvoiceId`. Each line contains its stable Receivables `sourceLineId`, line number, integer-cent amount and taxCode. Credit memo events also identify `originalInvoiceId` and use the original source-line IDs. Books validates line identity and amounts, resolves each tax code in the target ledger, requires the code to be active and applicable to sales, and verifies that line amounts sum exactly to `subtotalCents`. Books derives the taxable subtotal from its own configured tax-code rates and validates `taxCents` against the applicable Books posting rule. Missing or invalid breakdowns are rejected; there is no legacy invoice-wide fallback.
 
 Tax-code identity must be preserved even where multiple codes have a zero rate. GST_FREE, INPUT_TAXED and BAS_EXCL are distinct reporting classifications and must not be collapsed into a generic zero-rated category.
 
 Credit memo lines are allocations against persisted original invoice lines. After Books posts an invoice, it returns the authoritative tax-code ID, rate snapshot, net amount and allocated tax for each source line; Receivables persists these values with the source line. The credit-memo composer previews each partial credit using the delta in rounded cumulative source-line tax, not a fresh tax calculation on each memo. Receivables loads and copies the original tax code rather than accepting a caller override, and Books independently recalculates and validates the tax delta against its own source allocation. Cumulative allocations cannot exceed the original line amount. Only one unposted credit memo may reserve a given source line at a time, preventing competing pending credits from using the same cumulative-tax baseline. A missing original Books allocation or mismatched historical rate blocks credit posting; effective-dated tax-code history is tracked separately in issue #182.
 
 The event subtotal is a reconciliation total only. It is not an authority for tax classification, and a separately supplied taxable subtotal is not trusted. All amounts and tax calculations use integer cents. See [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md) and the [Books event API contract](../../api/books-v1.md#receivables-tax-posting-contract).
+### 4.2 Debit memos and late fees: one source-invoice balance (ADR-0019)
+
+A debit memo or late fee is a separately numbered, auditable adjustment document, not a separate open receivable. Each must reference exactly one posted `INVOICE` in the same ledger and customer account. Database triggers reject missing/invalid source links and any non-zero adjustment `balance_cents`; service validation rejects adjustment-to-adjustment chains and non-adjustable source invoices.
+
+The source invoice's `balance_cents` remains the sole operational balance. A pending or rejected adjustment has no effect on it. After Books posts the adjustment, the shared-outbox acknowledgement callback atomically marks the adjustment document posted with `balance_cents = 0` and increases the source invoice balance once. The callback is fenced by the adjustment's pending state, so a duplicate acknowledgement cannot apply it twice. The adjustment document's own `total_cents`, journal reference and tax provenance remain available for audit and invoice detail.
+
+Aging and control-balance reconstruction add posted debit-memo and late-fee movements to the source invoice ID. They never create a separate aging row or synthetic receivable bucket for the adjustment. Both adjustment types inherit the source invoice due date, so the full aggregate is aged in the source invoice's bucket; adjustment document dates remain visible in the audit/detail history. Credit exposure counts the source invoice's operational balance once and adds only approved, pending-posting adjustment commitments; after Books acknowledgement the pending reservation disappears as the source invoice balance increases, avoiding double counting. Unapplied cash remains a separate liability and is not a reduction of invoice exposure.
+
+Debit memos use `POST /invoices/:id/debit-memos` and require line descriptions, integer-cent amounts, tax codes, a reason and a unique document number. They follow the maker/checker and financial idempotency contract and post through `AR_DEBIT_MEMO_POSTED`.
+
+Late-fee policy definitions are versioned by `POST /late-fee-policies`. A policy specifies `ONCE` or `MONTHLY` recurrence, overdue-day threshold, `FIXED` or `RATE` calculation, optional cap and tax code. Creating a new version deactivates the prior version without rewriting it. `POST /invoices/:id/late-fees/assess` calculates the fee server-side from the source invoice's current posted balance and overdue days, applies the effective tax-code version, and persists policy version, basis, overdue days and assessment period. The same invoice/policy/period cannot be assessed twice. A stale balance or changed policy causes the assessment to fail and require a fresh calculation. The fee then follows the same approval and Books posting lifecycle using `AR_LATE_FEE_POSTED`.
+
+The current implementation exposes these workflows through the API; the customer/invoice UI does not yet provide debit-memo creation, late-fee policy administration or assessment screens.
 
 ## 5. RBAC and SoD
 
@@ -105,7 +129,7 @@ Module tiers are `none`, `viewer`, `operator`, `approver`, `owner`. Named domain
 - `collections_specialist`
 - `ar_approver`
 
-Credit holds require Credit Analyst or AR Approver authority. Credit memos, write-offs, bad-debt provisions and payment-plan approvals require AR Approver authority. Payment-plan preparer cannot approve their own plan. SoD rule `SOD-HIGH-07` detects combined cash-application and approval authority; Books control override plus Receivables operational access is covered by `SOD-HIGH-03`.
+Credit holds require Credit Analyst or AR Approver authority. Credit memos, debit memos, late-fee policy configuration, adjustment decisions, write-offs, bad-debt provisions and payment-plan approvals require AR Approver authority for approval/configuration; adjustment preparation requires AR Billing Clerk authority. Payment-plan preparer cannot approve their own plan. SoD rule `SOD-HIGH-07` detects combined cash-application and approval authority; Books control override plus Receivables operational access is covered by `SOD-HIGH-03`.
 
 ## 6. Migration and delivery status
 

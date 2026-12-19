@@ -69,7 +69,27 @@ export function ensureReceivablesSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_ar_invoices_due ON ar_invoices(ledger_id, due_date, status);
     CREATE INDEX IF NOT EXISTS idx_ar_invoices_customer ON ar_invoices(ledger_id, customer_id, issue_date);
 
-    CREATE TABLE IF NOT EXISTS ar_invoice_lines (
+    CREATE TABLE IF NOT EXISTS ar_late_fee_policies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      policy_code TEXT NOT NULL,
+      version INTEGER NOT NULL CHECK (version > 0),
+      recurrence TEXT NOT NULL CHECK (recurrence IN ('ONCE', 'MONTHLY')),
+      overdue_days INTEGER NOT NULL CHECK (overdue_days >= 0),
+      calculation_type TEXT NOT NULL CHECK (calculation_type IN ('FIXED', 'RATE')),
+      fixed_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fixed_fee_cents >= 0),
+      rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (rate_bps BETWEEN 0 AND 10000),
+      max_fee_cents INTEGER CHECK (max_fee_cents IS NULL OR max_fee_cents > 0),
+      tax_code TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, policy_code, version)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ar_late_fee_policy_active
+      ON ar_late_fee_policies(ledger_id, policy_code) WHERE is_active = 1;
+
+        CREATE TABLE IF NOT EXISTS ar_invoice_lines (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       invoice_id INTEGER NOT NULL REFERENCES ar_invoices(id) ON DELETE RESTRICT,
       line_number INTEGER NOT NULL,
@@ -264,6 +284,43 @@ export function ensureReceivablesSchema(db) {
       ON idempotency_keys(expires_at);
   `);
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS ar_adjustment_source_invoice_insert
+    BEFORE INSERT ON ar_invoices
+    WHEN NEW.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE') AND (
+      NEW.related_invoice_id IS NULL OR NEW.balance_cents <> 0 OR NOT EXISTS (
+        SELECT 1 FROM ar_invoices source
+        WHERE source.id = NEW.related_invoice_id AND source.ledger_id = NEW.ledger_id
+          AND source.customer_id = NEW.customer_id AND source.invoice_type = 'INVOICE'
+          AND source.posting_status = 'POSTED' AND source.status IN ('OPEN', 'PARTIAL')
+      )
+    )
+    BEGIN SELECT RAISE(ABORT, 'Receivables adjustments require a posted open source invoice and zero independent balance'); END;
+
+    CREATE TRIGGER IF NOT EXISTS ar_adjustment_source_invoice_update
+    BEFORE UPDATE OF invoice_type, related_invoice_id, ledger_id, customer_id, balance_cents ON ar_invoices
+    WHEN NEW.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE') AND (
+      NEW.related_invoice_id IS NULL OR NEW.balance_cents <> 0 OR NOT EXISTS (
+        SELECT 1 FROM ar_invoices source
+        WHERE source.id = NEW.related_invoice_id AND source.ledger_id = NEW.ledger_id
+          AND source.customer_id = NEW.customer_id AND source.invoice_type = 'INVOICE'
+      )
+    )
+    BEGIN SELECT RAISE(ABORT, 'Receivables adjustments must remain linked to one source invoice with zero independent balance'); END;
+  `);
+  const invalidAdjustments = db.prepare(`
+    SELECT COUNT(*) AS count FROM ar_invoices adjustment
+    WHERE adjustment.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+      AND (adjustment.related_invoice_id IS NULL OR adjustment.balance_cents <> 0 OR NOT EXISTS (
+        SELECT 1 FROM ar_invoices source
+        WHERE source.id = adjustment.related_invoice_id AND source.ledger_id = adjustment.ledger_id
+          AND source.customer_id = adjustment.customer_id AND source.invoice_type = 'INVOICE'
+      ))
+  `).get();
+  if (Number(invalidAdjustments.count) > 0) {
+    throw new Error(`Receivables database contains ${invalidAdjustments.count} invalid debit memo/late fee records. Resolve the orphan or independent-balance records before starting the module.`);
+  }
+
+    db.exec(`
     CREATE TABLE IF NOT EXISTS ar_operational_audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ledger_id INTEGER NOT NULL,
@@ -323,7 +380,24 @@ export function ensureReceivablesSchema(db) {
   if (!invoiceColumns.has('related_invoice_id')) {
     db.exec('ALTER TABLE ar_invoices ADD COLUMN related_invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT;');
   }
-  const approvalInvoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  const adjustmentColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
+  for (const [column, declaration] of [
+    ['adjustment_policy_id', 'INTEGER REFERENCES ar_late_fee_policies(id)'],
+    ['adjustment_policy_code', 'TEXT'],
+    ['adjustment_policy_version', 'INTEGER'],
+    ['assessment_period', 'TEXT'],
+    ['assessment_balance_cents', 'INTEGER'],
+    ['assessment_overdue_days', 'INTEGER'],
+  ]) {
+    if (!adjustmentColumns.has(column)) db.exec(`ALTER TABLE ar_invoices ADD COLUMN ${column} ${declaration};`);
+  }
+  db.exec(`
+    DROP INDEX IF EXISTS idx_ar_adjustment_assessment_unique;
+    CREATE UNIQUE INDEX idx_ar_adjustment_assessment_unique
+      ON ar_invoices(ledger_id, related_invoice_id, adjustment_policy_code, assessment_period)
+      WHERE invoice_type = 'LATE_FEE';
+  `);
+    const approvalInvoiceColumns = new Set(db.prepare('PRAGMA table_info(ar_invoices)').all().map((column) => column.name));
   for (const [column, declaration] of [
     ['approval_status', "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
     ['prepared_by', "TEXT NOT NULL DEFAULT ''"],
