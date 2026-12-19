@@ -248,6 +248,17 @@ export function ensureLedgerEventsSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_ar_invoice_tax_allocations_source
       ON ar_invoice_tax_allocations(ledger_id, source_module_guid, invoice_id, line_number);
+
+    CREATE TABLE IF NOT EXISTS ar_credit_memo_tax_events (
+      ledger_id INTEGER NOT NULL,
+      source_module_guid TEXT NOT NULL,
+      credit_memo_id INTEGER NOT NULL,
+      original_invoice_id INTEGER NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (ledger_id, source_module_guid, credit_memo_id),
+      UNIQUE (ledger_id, source_module_guid, idempotency_key)
+    );
   `);
 
   const inboxColumns = new Set(db.prepare('PRAGMA table_info(ledger_events_inbox)').all().map((column) => column.name));
