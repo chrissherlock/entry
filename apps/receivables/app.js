@@ -181,6 +181,12 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
+  router.get('/api/v1/invoices/:id/credit-memo-source', (req, res) => {
+    try {
+      const source = getContext(req).service.getCreditMemoSource(ledgerIdFor(req), req.params.id);
+      res.json({ source });
+    } catch (err) { handleError(res, req, err); }
+  });
   router.post('/api/v1/invoices/:id/credit-memos', requireDomainRole(['ar_billing_clerk'], { legacyRoles: ['ar_specialist'] }), (req, res) => {
     try {
       const { service } = getContext(req);
