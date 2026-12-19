@@ -130,6 +130,8 @@ export function ensureTreasurySchema(db) {
       last_error       TEXT NOT NULL DEFAULT '',
       journal_entry_id INTEGER,
       posted_at        TEXT,
+      claim_token      TEXT,
+      claim_expires_at TEXT,
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
@@ -230,6 +232,11 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
+
+  const treasuryOutboxColumns = new Set(db.prepare('PRAGMA table_info(treasury_events_outbox)').all().map((column) => column.name));
+  if (!treasuryOutboxColumns.has('claim_token')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_token TEXT;');
+  if (!treasuryOutboxColumns.has('claim_expires_at')) db.exec('ALTER TABLE treasury_events_outbox ADD COLUMN claim_expires_at TEXT;');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_treasury_outbox_claim ON treasury_events_outbox(status, next_retry_at, claim_expires_at);');
 
   const statementLineColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_lines)').all().map((column) => column.name));
   if (statementLineColumns.has('raw_line_sha256') && !statementLineColumns.has('parsed_record_sha256')) {
