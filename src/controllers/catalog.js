@@ -29,6 +29,10 @@ export function createCatalogRouter(deps) {
   const router = express.Router();
 
   router.use((req, res, next) => {
+    if (!catalog?.withCatalogAuditContext) {
+      next();
+      return;
+    }
     const context = {
       requestId: req.requestId || req.headers['x-request-id'] || '',
       sourceIp: req.ip || req.socket?.remoteAddress || '',
