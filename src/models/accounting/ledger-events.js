@@ -1067,6 +1067,40 @@ export function createLedgerEventsService(db, ledger) {
               roundingOrder[index].taxAmountCents += 1;
             }
 
+            if (!isCreditMemo) {
+              for (const group of taxCodeGroups) {
+                let allocatedBaseCents = 0;
+                const lineRemainders = [];
+                for (const sourceLine of group.lines) {
+                  const numerator = BigInt(sourceLine.amountCents) * BigInt(group.rateBps);
+                  sourceLine.taxAmountCents = Number(numerator / 10000n);
+                  sourceLine.taxRemainder = numerator % 10000n;
+                  allocatedBaseCents += sourceLine.taxAmountCents;
+                  lineRemainders.push(sourceLine);
+                }
+                const lineRoundingCents = group.taxAmountCents - allocatedBaseCents;
+                if (!Number.isSafeInteger(lineRoundingCents) || lineRoundingCents < 0 || lineRoundingCents > lineRemainders.length) {
+                  throw new LedgerError('Invoice-line tax allocation could not reconcile to its tax-code group.', 422, 'AR_TAX_LINE_ALLOCATION_INVALID', { taxCodeId: group.taxCodeId, nonRetryable: true });
+                }
+                lineRemainders.sort((left, right) => {
+                  if (left.taxRemainder === right.taxRemainder) return left.lineNumber - right.lineNumber;
+                  return left.taxRemainder > right.taxRemainder ? -1 : 1;
+                });
+                for (let index = 0; index < lineRoundingCents; index += 1) lineRemainders[index].taxAmountCents += 1;
+                for (const sourceLine of group.lines) {
+                  const allocation = { sourceLineId: sourceLine.sourceLineId, taxCodeId: Number(group.taxCodeId), taxRateBps: Number(group.rateBps), netAmountCents: sourceLine.amountCents, taxAmountCents: sourceLine.taxAmountCents };
+                  lineTaxAllocations.push(allocation);
+                  db.prepare(`
+                    INSERT INTO ar_invoice_tax_allocations (
+                      ledger_id, source_module_guid, invoice_id, source_line_id, line_number,
+                      tax_code_id, tax_rate_bps, net_amount_cents, tax_amount_cents
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  `).run(resolvedLedger.id, sourceGuid, Number(payload.invoiceId), sourceLine.sourceLineId,
+                    sourceLine.lineNumber, group.taxCodeId, group.rateBps, sourceLine.amountCents, sourceLine.taxAmountCents);
+                }
+              }
+            }
+
             lines = [];
             if (!isCreditMemo) {
               lines.push({
