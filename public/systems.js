@@ -16,6 +16,7 @@ const els = {
   tabs: document.querySelectorAll('[data-cat-tab]'),
   panels: {
     systems: document.getElementById('panel-cat-systems'),
+    inventory: document.getElementById('panel-cat-inventory'),
     pipelines: document.getElementById('panel-cat-pipelines'),
     admins: document.getElementById('panel-cat-admins'),
     defaults: document.getElementById('panel-cat-defaults'),
@@ -183,6 +184,116 @@ function activateTab(tabName) {
     panel?.classList.toggle('hidden', name !== tabName);
   }
 }
+
+async function loadCatalogDatabaseInventory() {
+  const tbody = document.getElementById('catalog-inventory-tbody');
+  const summary = document.getElementById('catalog-inventory-summary');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="5" class="muted">Loading database inventory…</td></tr>';
+  const params = new URLSearchParams();
+  const search = document.getElementById('catalog-inventory-search')?.value.trim();
+  const environment = document.getElementById('catalog-inventory-environment')?.value;
+  const archived = document.getElementById('catalog-inventory-archived')?.value || 'all';
+  if (search) params.set('search', search);
+  if (environment) params.set('environment', environment);
+  if (archived !== 'all') params.set('archived', archived);
+  try {
+    const data = await api(`/api/v1/catalog/database-inventory?${params.toString()}`);
+    const rows = (data.systems || []).flatMap((system) =>
+      (system.databases || []).map((database) => ({ system, database }))
+    );
+    if (summary) summary.textContent =
+      `${data.totalSystems} ERP systems · ${data.totalDatabases} registered databases`;
+    tbody.innerHTML = rows.length ? rows.map(({ system, database }) => `<tr>
+      <td><strong>${escapeHtml(system.name)}</strong><div class="muted code">${escapeHtml(system.slug)}</div>${system.isArchived ? '<span class="badge badge-liability">Archived</span>' : ''}${system.isTutorial ? '<span class="badge badge-system">Tutorial</span>' : ''}</td>
+      <td>${escapeHtml(String(system.environment || 'prod').toUpperCase())}${system.isDefault ? ' · Default' : ''}</td>
+      <td><strong>${escapeHtml(database.name)}</strong><div class="muted code">${escapeHtml(database.kind === 'module' ? database.module : database.kind)}</div></td>
+      <td><span class="badge ${database.status === 'provisioned' ? 'badge-income' : 'badge-liability'}">${escapeHtml(database.status)}</span>${database.authoritative ? '<span class="muted"> · Accounting authority</span>' : ''}</td>
+      <td class="num">${formatBytes(database.sizeBytes)}</td>
+    </tr>`).join('') : '<tr><td colspan="5" class="empty-state">No databases match these filters.</td></tr>';
+  } catch (err) {
+    if (summary) summary.textContent = 'Database inventory could not be loaded.';
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+async function loadCatalogReadTokens() {
+  const tbody = document.getElementById('catalog-read-token-tbody');
+  if (!tbody) return;
+  try {
+    const data = await api('/api/v1/catalog/read-tokens');
+    const credentials = data.credentials || [];
+    tbody.innerHTML = credentials.length ? credentials.map((item) => {
+      const expired = Date.parse(item.expiresAt) <= Date.now();
+      const status = item.revokedAt ? 'Revoked' : expired ? 'Expired' : 'Active';
+      return `<tr>
+        <td><strong>${escapeHtml(item.name)}</strong><div class="muted code">#${item.id}</div></td>
+        <td><code>${escapeHtml(item.scope)}</code></td>
+        <td>${escapeHtml(formatDateTimeInZone(item.createdAt, catalogSettings))}</td>
+        <td>${escapeHtml(formatDateTimeInZone(item.expiresAt, catalogSettings))}</td>
+        <td>${item.lastUsedAt ? escapeHtml(formatDateTimeInZone(item.lastUsedAt, catalogSettings)) : 'Never'}</td>
+        <td><span class="badge ${status === 'Active' ? 'badge-income' : 'badge-liability'}">${status}</span></td>
+        <td>${status === 'Active' ? `<button type="button" class="btn btn-ghost btn-sm" data-revoke-catalog-token="${item.id}">Revoke</button>` : ''}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="7" class="empty-state">No catalog read tokens have been created.</td></tr>';
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+document.getElementById('catalog-inventory-refresh')?.addEventListener('click', loadCatalogDatabaseInventory);
+document.getElementById('catalog-inventory-search')?.addEventListener('input', loadCatalogDatabaseInventory);
+document.getElementById('catalog-inventory-environment')?.addEventListener('change', loadCatalogDatabaseInventory);
+document.getElementById('catalog-inventory-archived')?.addEventListener('change', loadCatalogDatabaseInventory);
+document.querySelector('[data-cat-tab="inventory"]')?.addEventListener('click', () => {
+  loadCatalogDatabaseInventory();
+  loadCatalogReadTokens();
+});
+
+document.getElementById('catalog-read-token-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = document.getElementById('catalog-read-token-name')?.value.trim();
+  const expiresInDays = Number(document.getElementById('catalog-read-token-expiry')?.value || 90);
+  try {
+    const result = await api('/api/v1/catalog/read-tokens', {
+      method: 'POST',
+      body: JSON.stringify({ name, expiresInDays }),
+    });
+    const secretBox = document.getElementById('catalog-read-token-secret');
+    const secretValue = document.getElementById('catalog-read-token-value');
+    if (secretValue) secretValue.textContent = result.token;
+    secretBox?.classList.remove('hidden');
+    event.target.reset();
+    await loadCatalogReadTokens();
+    showFeedback('Read-only catalog token created. Copy the secret now; it cannot be retrieved later.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
+
+document.getElementById('catalog-read-token-copy')?.addEventListener('click', async () => {
+  const value = document.getElementById('catalog-read-token-value')?.textContent || '';
+  try {
+    await navigator.clipboard.writeText(value);
+    showFeedback('Catalog read token copied.', 'ok');
+  } catch {
+    showFeedback('Clipboard access was unavailable. Select and copy the token manually.', 'err');
+  }
+});
+
+document.getElementById('catalog-read-token-tbody')?.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-revoke-catalog-token]');
+  if (!button) return;
+  const id = Number(button.dataset.revokeCatalogToken);
+  if (!window.confirm('Revoke this catalog read token immediately? Existing clients using it will be denied.')) return;
+  try {
+    await api(`/api/v1/catalog/read-tokens/${id}`, { method: 'DELETE' });
+    await loadCatalogReadTokens();
+    showFeedback('Catalog read token revoked.', 'ok');
+  } catch (err) {
+    showFeedback(err.message, 'err');
+  }
+});
 
 function renderSystemsTable() {
   const activeCount = allSystems.filter((s) => !s.isArchived).length;
