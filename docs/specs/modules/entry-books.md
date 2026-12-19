@@ -50,7 +50,7 @@ See [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md),
 
 ## 6. Cross-module posting rules
 
-See the [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md) for the source-verified posting contracts and producer status across all modules.
+See the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for the source-verified posting contracts and producer status across all modules.
 
 ## 7. UI Surface & Companion Specs
 - **Routes:** `/` (Entry.Books SPA), `/erp` (Entry.ERP Portal), `/erp/settings` (Entry.ERP Administration), `/onboarding` (Discovery & Baseline Calibration Wizard), `/systems` (Catalog Admin), `/tutorials`, `/manual/`.
