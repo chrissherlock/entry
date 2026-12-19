@@ -40,4 +40,4 @@
 - **UI & Onboarding:** Mounted at `/loans`; Discovery blocking anchor `home_loan_mortgage` (`personal_au_household_v1`).
 
 
-> **Posting-rule register:** The current source-verified cross-module event catalogue, account-role mappings, producer status and known gaps are maintained in the [Cross-Module Accounting Posting Rules Register](accounting-posting-rules-register.md).
+> **Posting-rule register:** The current source-verified cross-module event catalogue, account-role mappings, producer status and known gaps are maintained in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
