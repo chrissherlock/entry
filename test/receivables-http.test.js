@@ -22,6 +22,7 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
     resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    idempotencyTtlMs: 500,
     resolveEntryTax: () => ({
       getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
         taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
@@ -148,6 +149,34 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     });
     assert.equal(conflictingRetry.status, 422);
     assert.match((await conflictingRetry.json()).error, /different request payload/i);
+
+    // The response cache is short-lived in this test, but the financial key
+    // tombstone must survive expiry and prevent the invoice being created again.
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    const expiredRetry = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-create-1' },
+      body: JSON.stringify({
+        customerId: customer.id, ledgerId: 1, invoiceNumber: 'API-INV-1',
+        issueDate: new Date().toISOString().slice(0, 10),
+        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(expiredRetry.status, 409);
+    assert.equal((await expiredRetry.json()).code, 'IDEMPOTENCY_RESULT_EXPIRED');
+
+    // Entity selection is part of the request fingerprint, not a caller-
+    // controlled namespace that can bypass the same key's tombstone.
+    const changedEntityRetry = await fetch(`${base}/api/v1/invoices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': 'api-invoice-create-1', 'X-Entity-ID': 'another-entity' },
+      body: JSON.stringify({
+        customerId: customer.id, ledgerId: 1, invoiceNumber: 'API-INV-1',
+        issueDate: new Date().toISOString().slice(0, 10),
+        lines: [{ description: 'API work', quantityMilli: 1000, unitPriceCents: 12345, taxCode: 'GST_FREE' }],
+      }),
+    });
+    assert.equal(changedEntityRetry.status, 422);
     const noKeyInvoice = await fetch(`${base}/api/v1/invoices`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
