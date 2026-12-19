@@ -760,6 +760,7 @@ export function createTaxEngine(db, ledger) {
       reportCategory = 'standard',
       isDefaultSales = false,
       isDefaultPurchases = false,
+      effectiveFrom = null,
     } = {}
   ) {
     const active = ledger.resolveLedger(ledgerId);
@@ -796,7 +797,7 @@ export function createTaxEngine(db, ledger) {
       insertTaxCodeVersion(Number(inserted.lastInsertRowid), active.id, {
         rateBps, appliesTo: cleanApplies, isRecoverable,
         reportCategory: String(reportCategory || 'standard'), isActive: true,
-      }, now.slice(0, 10));
+      }, effectiveFrom || now.slice(0, 10));
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
         throw new LedgerError(`Tax code "${cleanCode}" already exists.`, 409);
@@ -899,8 +900,14 @@ export function createTaxEngine(db, ledger) {
       priceMode === 'inclusive' || priceMode === 'exclusive'
         ? priceMode
         : settings.defaultPriceMode;
-    const rateBps = codeRow ? Number(codeRow.rate_bps) : 0;
-    const isRecoverable = codeRow ? Boolean(codeRow.is_recoverable) : false;
+    const effectiveTaxVersion = codeRow
+      ? getTaxCodeVersion(active.id, codeRow.code, entryDate || utcNowIso().slice(0, 10))
+      : null;
+    if (codeRow && (!effectiveTaxVersion || !effectiveTaxVersion.isActive)) {
+      throw new LedgerError('Selected tax code is not active on the transaction date.', 409, 'TAX_CODE_NOT_VALID_ON_DATE');
+    }
+    const rateBps = effectiveTaxVersion ? effectiveTaxVersion.rateBps : 0;
+    const isRecoverable = effectiveTaxVersion ? effectiveTaxVersion.isRecoverable : false;
     const calc = calculateTaxBreakdown({ amountCents: rawCents, rateBps, priceMode: mode });
 
     const lines = [];
