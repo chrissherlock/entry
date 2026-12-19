@@ -916,7 +916,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       headers: {
         ...ownerHeaders,
         'Idempotency-Key': genericCrossOwnerKey,
-        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.treasury', idempotencyKey: genericCrossOwnerKey }),
+        'X-Module-Guid': treasuryModuleGuid,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'entry.treasury', moduleGuid: treasuryModuleGuid, idempotencyKey: genericCrossOwnerKey }),
       },
       body: {
         eventType: 'TREASURY_TRANSFER_SETTLED',
