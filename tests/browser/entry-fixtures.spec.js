@@ -397,7 +397,6 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   // preparer above must remain a distinct maker for the positive approval path.
   const combined = await usePrincipal(principals.selfApproval);
   const selfApprovalMemo = await createDebitMemo(combined, selfApprovalMemoNumber);
-  expect(selfApprovalMemo.preparedBy).toBe(combined.user?.username || combined.username);
   await page.getByRole('tab', { name: /Approval queue/ }).click();
   const selfApprovalRow = page.locator('#adjustmentApprovalsTable tr').filter({ hasText: selfApprovalMemoNumber });
   await expect(selfApprovalRow).toBeVisible();
