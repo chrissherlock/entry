@@ -58,16 +58,23 @@ The actor is taken from the authenticated session, not the request body. The imp
 
 For each row, Treasury:
 - links to one existing operational transaction with the same account/reference only when type, signed amount and both dates agree; or
-- creates the Treasury transaction from the imported bank line when no operational transaction exists.
+- stores the line as `UNMATCHED` without creating a transaction or changing Treasury balances when no exact existing transaction is found.
 
-Ambiguous references, conflicting operational transactions, duplicate references within a file, overlapping previously imported references, unsupported types, invalid dates, currency mismatch and malformed CSV reject the entire batch. Re-importing the same file for the same account returns `DUPLICATE_STATEMENT_IMPORT`; importing an overlapping line returns `DUPLICATE_STATEMENT_LINE`. No partial batch is committed.
+Ambiguous references, conflicting operational transactions, duplicate references within a file, overlapping previously imported references, unsupported types, invalid dates, currency mismatch and malformed CSV reject the entire batch. Unmatched rows are retained as evidence but do not affect balances until an operator explicitly resolves them. Re-importing the same file for the same account returns `DUPLICATE_STATEMENT_IMPORT`; importing an overlapping line returns `DUPLICATE_STATEMENT_LINE`. No partial batch is committed.
 
 ### Inspect imports and lines
 
 - `GET /treasury/api/v1/statements/imports?accountId=12`
 - `GET /treasury/api/v1/statements/imports/{importId}/lines?accountId=12`
 
-Each imported line is linked to exactly one Treasury transaction. The transaction is bank-evidenced and marked cleared only through this import/match path.
+Each imported line is either linked to exactly one Treasury transaction or remains `UNMATCHED`. An unmatched line is evidence only and has no balance effect. The transaction is bank-evidenced and marked cleared only through the import/match path.
+
+### Resolve an unmatched statement line
+
+- `POST /treasury/api/v1/statements/lines/{statementLineId}/match` with `{"transactionId": 34}` links the line to an existing transaction after exact account, reference (or blank reference), type, amount and date checks.
+- `POST /treasury/api/v1/statements/lines/{statementLineId}/create-transaction` deliberately creates a Treasury transaction from the imported bank line.
+
+Both commands persist the authenticated actor and timestamp. Only a `MATCHED` line can be used for AR settlement.
 
 ### Settle an AR receipt
 
@@ -88,7 +95,7 @@ Treasury marks the statement line `SETTLED` and the transaction `POSTED` only af
 ## Initial limitations
 
 - One statement file covers one Treasury account.
-- One statement line maps to one Treasury transaction.
+- One statement line maps to at most one Treasury transaction; unresolved lines remain unmatched and do not affect balances.
 - The first AR settlement path is one statement line to one posted AR receipt for the exact full amount in the ledger functional currency.
 - Multi-receipt deposits, partial settlements, merchant fees netted from receipts, returns, FX, bank API feeds and automated credential management are not implemented by this CSV path.
 - This is not the Books GL bank reconciliation workflow. Treasury owns bank statement evidence; Books owns GL reconciliation and final reconciliation snapshots.
