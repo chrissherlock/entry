@@ -453,8 +453,9 @@ function activeElementForRestore() {
   return document.activeElement instanceof HTMLElement ? document.activeElement : null;
 }
 
-function restoreWorkbenchFocus(target) {
+function restoreWorkbenchFocus(target, fallback = null) {
   if (target instanceof HTMLElement && target.isConnected && !target.disabled) target.focus();
+  else if (fallback instanceof HTMLElement && fallback.isConnected && !fallback.disabled) fallback.focus();
 }
 
 function workbenchMessage(message, isError = false) {
