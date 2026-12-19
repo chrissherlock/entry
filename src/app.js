@@ -334,6 +334,26 @@ export function createApp(dbOrCatalog, options = {}) {
   };
   app.use('/api/v1', enforceCsrfProtection);
 
+  // Invalid catalog bearer credentials are throttled before the global
+  // authentication middleware can reject them. Valid credentials skip this
+  // failure limiter and remain subject to the normal API read limiter.
+  const catalogInventoryBearerAuthRateLimiter = createSlidingWindowRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    keyGenerator: (req) => `catalog-inventory-auth:${req.ip || req.socket?.remoteAddress || 'unknown'}`,
+    message: 'Too many invalid catalog inventory credentials. Please try again later.',
+    skip: (req) => {
+      const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+      if (!isMultiDb || requestPath !== '/api/v1/catalog/database-inventory') return true;
+      const bearer = extractBearerToken(req);
+      if (!bearer.startsWith('catinv_')) return true;
+      req.catalogReadTokenChecked = true;
+      req.catalogReadToken = catalog.authenticateCatalogReadToken(bearer);
+      return Boolean(req.catalogReadToken);
+    },
+  });
+  app.use('/api/v1/catalog/database-inventory', catalogInventoryBearerAuthRateLimiter);
+
   // Attach multi-DB session context (Bearer Service Token, Catalog Admin, OR System DB)
   app.use((req, res, next) => {
     const bearer = extractBearerToken(req);
@@ -341,7 +361,9 @@ export function createApp(dbOrCatalog, options = {}) {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
       if (isMultiDb && requestPath === '/api/v1/catalog/database-inventory' && bearer.startsWith('catinv_')) {
         res.setHeader('Cache-Control', 'no-store');
-        const credential = catalog.authenticateCatalogReadToken(bearer);
+        const credential = req.catalogReadTokenChecked
+          ? req.catalogReadToken
+          : catalog.authenticateCatalogReadToken(bearer);
         if (!credential) {
           catalog.recordCatalogInventoryAccess({ allowed: false });
           res.status(401).json({ error: 'Invalid, expired, or revoked catalog read token.', code: 'CATALOG_TOKEN_INVALID' });
