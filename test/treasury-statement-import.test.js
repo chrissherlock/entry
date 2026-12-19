@@ -194,6 +194,7 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
       sourceArReceiptEventId: 45,
       entityId: 'default',
       ledgerId: 1,
+      settlementRequestedBy: 'treasury.operator',
     });
     assert.equal(first.idempotentReplay, false);
     assert.ok(first.outboxEvent.outboxEventId > 0);
@@ -206,7 +207,10 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
     assert.equal(payload.bankGlAccountId, 1200);
     assert.equal(payload.amountCents, 7800);
     assert.match(payload.statementFileSha256, /^[a-f0-9]{64}$/);
-    assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'SETTLEMENT_PENDING');
+    const pendingLine = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(pendingLine.status, 'SETTLEMENT_PENDING');
+    assert.equal(pendingLine.settlementRequestedBy, 'treasury.operator');
+    assert.ok(pendingLine.settlementRequestedAt);
 
     const replay = service.settleReceivablesReceipt({
       statementLineId: line.statementLineId,
