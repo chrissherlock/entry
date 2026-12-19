@@ -7,7 +7,10 @@ const runId = `${process.pid}`;
 const dataDir = path.join(rootDir, '.tmp', `playwright-data-${runId}`);
 const artifactDir = path.join(rootDir, '.artifacts', 'playwright', runId);
 const port = Number(process.env.ENTRY_E2E_PORT || 4173);
-const baseURL = process.env.ENTRY_E2E_BASE_URL || `http://127.0.0.1:${port}`;
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error(`ENTRY_E2E_PORT must be an integer from 1 to 65535 (received "${process.env.ENTRY_E2E_PORT}").`);
+}
+const baseURL = `http://127.0.0.1:${port}`;
 
 process.env.ENTRY_E2E_DATA_DIR = dataDir;
 process.env.ENTRY_E2E_ARTIFACT_DIR = artifactDir;
