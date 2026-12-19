@@ -1313,7 +1313,7 @@ test('debit memos and late fees remain adjustment documents on one source-invoic
     const persistedAdjustmentLine = db.prepare(
       'SELECT quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents, line_total_cents AS lineTotalCents FROM ar_invoice_lines WHERE invoice_id = ?'
     ).get(debitMemo.adjustment.id);
-    assert.deepEqual(persistedAdjustmentLine, { quantityMilli: 1500, unitPriceCents: 2000, lineTotalCents: 3000 });
+    assert.deepEqual({ ...persistedAdjustmentLine }, { quantityMilli: 1500, unitPriceCents: 2000, lineTotalCents: 3000 });
     assert.equal(debitMemo.adjustment.totalCents, 3000);
     assert.equal(service.listAdjustments(1, { sourceInvoiceId }).length, 1);
     assert.equal(service.getAdjustment(1, debitMemo.adjustment.id).sourceInvoiceNumber, 'ADJ-INV-1');
