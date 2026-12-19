@@ -114,6 +114,7 @@ export function createTreasuryService(db) {
         postedDate: openingDate,
         valueDate: openingDate,
         clearingStatus: 'CLEARED',
+        allowCleared: true,
         description: 'Opening balance',
       });
     }
@@ -194,7 +195,8 @@ export function createTreasuryService(db) {
     amountCents,
     postedDate,
     valueDate = null,
-    clearingStatus = 'CLEARED',
+    clearingStatus = 'PENDING',
+    allowCleared = false,
     externalRef = '',
     counterpartyName = '',
     description = '',
@@ -211,7 +213,13 @@ export function createTreasuryService(db) {
     const cleanPosted = String(postedDate || utcNowIso().slice(0, 10)).slice(0, 10);
     const cleanValue = String(valueDate || cleanPosted).slice(0, 10);
     const cleanType = String(txnType || 'RECEIPT').toUpperCase();
-    const cleanStatus = String(clearingStatus || 'CLEARED').toUpperCase();
+    const cleanStatus = String(clearingStatus || 'PENDING').toUpperCase();
+    if (cleanStatus === 'CLEARED' && !allowCleared) {
+      throw new TreasuryError('A transaction cannot be marked CLEARED without imported bank statement evidence.', 403, 'BANK_EVIDENCE_REQUIRED');
+    }
+    if (emitOutboxEvent && !allowCleared) {
+      throw new TreasuryError('Treasury bank events can only be emitted from trusted, bank-evidenced workflows.', 403, 'BANK_EVIDENCE_REQUIRED');
+    }
 
     return withTransaction(db, () => {
       const info = db
