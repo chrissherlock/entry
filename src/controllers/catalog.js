@@ -40,16 +40,17 @@ export function createCatalogRouter(deps) {
   });
 
   router.get('/catalog/database-inventory', requireCatalogInventoryAuth, (req, res) => {
-    if (req.catalogUser) {
-      catalog.recordCatalogInventoryAccess({
-        allowed: true,
-        actor: `catalog-admin:${req.catalogUser.username}`,
-      });
-    }
     const inventory = catalog.listCatalogDatabaseInventory({
       search: req.query.search,
       environment: req.query.environment,
       archived: req.query.archived,
+    });
+    catalog.recordCatalogInventoryAccess({
+      allowed: true,
+      credentialId: req.catalogReadToken?.id ?? null,
+      actor: req.catalogUser
+        ? `catalog-admin:${req.catalogUser.username}`
+        : `token:${req.catalogReadToken.id}`,
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json(inventory);
