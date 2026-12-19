@@ -119,3 +119,28 @@ test('network failures are recorded as browser-only diagnostics without inventin
   assert.equal(diagnostic.traceId, '');
   assert.equal(diagnostic.requestId, '');
 });
+
+test('concurrent API failures retain the correlation IDs from their own responses', async () => {
+  const window = loadApiClient(async (url) => {
+    const isSlow = url.endsWith('/slow');
+    const traceId = isSlow ? 'e'.repeat(32) : 'f'.repeat(32);
+    const body = { error: 'Denied', code: 'FORBIDDEN', traceId, requestId: isSlow ? 'req-slow' : 'req-fast' };
+    const res = response({ status: 403, body, traceId, requestId: body.requestId });
+    res.json = async () => {
+      if (isSlow) await new Promise((resolve) => setTimeout(resolve, 20));
+      return body;
+    };
+    return res;
+  });
+
+  const results = await Promise.allSettled([
+    window.entryFetchJson('/api/v1/slow'),
+    window.entryFetchJson('/api/v1/fast'),
+  ]);
+  assert.equal(results[0].status, 'rejected');
+  assert.equal(results[1].status, 'rejected');
+  assert.equal(results[0].reason.traceId, 'e'.repeat(32));
+  assert.equal(results[0].reason.requestId, 'req-slow');
+  assert.equal(results[1].reason.traceId, 'f'.repeat(32));
+  assert.equal(results[1].reason.requestId, 'req-fast');
+});
