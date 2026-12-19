@@ -451,6 +451,14 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await page.getByRole('tab', { name: /Approval queue/ }).click();
   const approvalRow = page.locator('#adjustmentApprovalsTable tr').filter({ hasText: debitMemoNumber });
   await expect(approvalRow).toBeVisible();
+  const detailButton = approvalRow.getByRole('button', { name: 'Review' });
+  await detailButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#adjustmentDetailHeading')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#closeAdjustmentDetail')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(detailButton).toBeFocused();
   await approvalRow.getByRole('button', { name: 'Approve' }).click();
   await expect(page.locator('#workbenchMessage')).toContainText('approved and queued for Books posting');
 
