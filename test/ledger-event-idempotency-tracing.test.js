@@ -104,7 +104,7 @@ test('ledger-event HTTP controller distinguishes an idempotent replay from a pay
   ).get(first.journalEntryId);
   assert.equal(journalActor.userId, 1);
   assert.equal(journalActor.username, 'admin.test');
-  assert.equal(journalActor.moduleKey, 'erp.leasing');
+  assert.equal(journalActor.moduleKey, 'entry.lease');
 });
 
 
@@ -128,6 +128,13 @@ test('unsigned first-party ledger events are rejected even when the human has jo
     getLedgerId: () => 1,
     resolveAuthorizedLedgerId: (_user, ledgerId) => ledgerId,
   }));
+  app.use((err, _req, res, _next) => {
+    res.status(err.status || 500).json({
+      error: err.message,
+      code: err.code || 'INTERNAL_ERROR',
+      details: err.details || null,
+    });
+  });
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(async () => {
