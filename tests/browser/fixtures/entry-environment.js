@@ -282,9 +282,13 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       givenName: 'Playwright',
       familyName: 'Books Setup',
       password: booksSetup.password,
-      role: 'viewer',
+      // The legacy Books API permission middleware checks the base RBAC role
+      // for accounts.manage. Use the least-privileged built-in role that has
+      // that permission, and constrain this setup identity to the Books app.
+      role: 'accountant',
       allSystemsAccess: true,
-      allAppsAccess: true,
+      allAppsAccess: false,
+      allowedAppKeys: ['books'],
       erpGrants: { modules: { books: { operationalRole: 'owner', domainRole: '' } } },
     },
   });
