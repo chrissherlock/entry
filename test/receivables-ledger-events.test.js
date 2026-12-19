@@ -20,15 +20,24 @@ test('Books recognizes the Receivables event namespace as a privileged first-par
     assert.doesNotThrow(() => assertTrustedEventProducer({
       sourceSystem: 'entry.books.ar',
       eventType,
-      actor: { username: 'receivables.worker' },
+      verifiedModuleProducer: true,
     }));
   }
 
   assert.throws(
     () => assertTrustedEventProducer({
+      sourceSystem: 'entry.books.ar',
+      eventType: 'AR_INVOICE_POSTED',
+      verifiedModuleProducer: false,
+    }),
+    (err) => err.code === 'UNTRUSTED_EVENT_PRODUCER'
+  );
+
+  assert.throws(
+    () => assertTrustedEventProducer({
       sourceSystem: 'entry.books.ap',
       eventType: 'AR_INVOICE_POSTED',
-      actor: { username: 'payables.worker' },
+      verifiedModuleProducer: true,
     }),
     (err) => err.code === 'UNTRUSTED_EVENT_PRODUCER'
   );
