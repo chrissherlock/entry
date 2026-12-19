@@ -945,7 +945,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     const total = subtotal + tax;
     if (!Number.isSafeInteger(total) || total <= 0) throw new ReceivablesError('Adjustment total is invalid.', 400, 'INVALID_ADJUSTMENT_TOTAL');
 
-    return withTransaction(db, () => {
+    try {
+      return withTransaction(db, () => {
       const source = db.prepare(`
         SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
           issue_date AS issueDate, due_date AS dueDate, currency,
@@ -1043,7 +1044,13 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         adjustment: listInvoices(ledger, { customerId: source.customerId }).find((row) => row.id === adjustmentId),
         approvalStatus: 'PENDING_APPROVAL', outboxStatus: 'awaiting_approval',
       };
-    });
+      });
+    } catch (err) {
+      if (/UNIQUE constraint failed/i.test(String(err?.message || err))) {
+        throw new ReceivablesError(`Adjustment document number "${number}" already exists in this ledger.`, 409, 'DUPLICATE_ADJUSTMENT_DOCUMENT');
+      }
+      throw err;
+    }
   }
 
   function createDebitMemo({ ledgerId = 1, invoiceId, debitMemoNumber, memoDate, reason, lines = [], taxCents = 0, entityId = 'default', requestId = '', actor = '', traceId = '' } = {}) {
