@@ -853,7 +853,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       eventType: 'TREASURY_AR_RECEIPT_SETTLED',
       sourceSystem: 'entry.treasury',
       sourceModuleGuid: treasuryModuleGuid,
-      entityId: sys.slug,
+      entityId: 'default',
       ledgerId: arControlCandidate.ledgerId,
       effectiveDate: today,
       externalRef: 'BANK-SETTLEMENT-001',
