@@ -46,6 +46,10 @@ test('credit memo composer uses persisted source-line allocations and inherited 
 test('Receivables browser client attaches and retains idempotency keys for POST retries', () => {
   assert.doesNotThrow(() => new Script(appSource), 'Receivables browser script must remain valid JavaScript');
   assert.match(appSource, /pendingIdempotencyKeys/);
+  assert.match(appSource, /crypto\.subtle\.digest\('SHA-256'/);
+  assert.match(appSource, /localStorage\.setItem\(IDEMPOTENCY_STORAGE_PREFIX/);
+  assert.match(appSource, /localStorage\.getItem\(IDEMPOTENCY_STORAGE_PREFIX/);
+  assert.match(appSource, /localStorage\.removeItem\(IDEMPOTENCY_STORAGE_PREFIX/);
   assert.match(appSource, /headers\['Idempotency-Key'\] = pendingKey/);
   assert.match(appSource, /pendingIdempotencyKeys\.delete\(fingerprint\)/);
   assert.match(appSource, /if \(response\.ok && pendingKey\)/);
