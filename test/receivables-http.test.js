@@ -22,6 +22,13 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 7,
     resolveEntryLedger: () => ({ resolveLedger: () => ({ currency: 'AUD' }) }),
+    resolveEntryTax: () => ({
+      getTaxCodeVersion: (_ledgerId, code, effectiveDate) => code === 'GST_FREE' ? ({
+        taxCodeId: 7, versionId: 1, code: 'GST_FREE', effectiveFrom: effectiveDate,
+        rateBps: 0, appliesTo: 'both', isRecoverable: true,
+        reportCategory: 'tax_free', isActive: true, provenance: 'test_fixture',
+      }) : null,
+    }),
   });
 
   // The Books reconciliation bridge supplies the authoritative account code.
