@@ -490,13 +490,13 @@ export function createTaxEngine(db, ledger) {
     const rows = db
       .prepare(
         `SELECT tc.id, tc.ledger_id AS ledgerId, tc.code, tc.name,
-                COALESCE(v.rate_bps, tc.rate_bps) AS rateBps,
-                COALESCE(v.applies_to, tc.applies_to) AS appliesTo,
-                COALESCE(v.is_recoverable, tc.is_recoverable) AS isRecoverable,
-                COALESCE(v.report_category, tc.report_category) AS reportCategory,
+                v.rate_bps AS rateBps,
+                v.applies_to AS appliesTo,
+                v.is_recoverable AS isRecoverable,
+                v.report_category AS reportCategory,
                 v.id AS versionId, v.effective_from AS effectiveFrom, v.provenance,
                 tc.is_default_sales AS isDefaultSales, tc.is_default_purchases AS isDefaultPurchases,
-                COALESCE(v.is_active, tc.is_active) AS isActive
+                v.is_active AS isActive
          FROM tax_codes tc
          LEFT JOIN tax_code_versions v ON v.id = (
            SELECT version.id FROM tax_code_versions version
