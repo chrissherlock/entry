@@ -92,6 +92,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         postedDate: '2026-11-15',
         valueDate: '2026-11-15',
         clearingStatus: 'CLEARED',
+        allowCleared: true,
         emitOutboxEvent: true,
         description: 'Monthly package fee',
       },
