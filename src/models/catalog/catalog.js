@@ -1016,27 +1016,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         !Number.isFinite(Date.parse(row.expiresAt)) || Date.parse(row.expiresAt) <= Date.now()) {
       return null;
     }
-    // Treat successful credential use as a Catalog-owned state transition:
-    // last-used metadata and its audit event must commit or roll back together.
-    withCatalogTransaction(() => {
-      catalogDb.prepare('UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?').run(utcNowIso(), id);
-      recordCatalogInventoryAccess({
-        allowed: true,
-        credentialId: id,
-        actor: `catalog-token:${id}`,
-      });
-    });
+    // The route-level authorization boundary records successful use and
+    // updates last-used metadata together, after the request is authorized.
     return { id: Number(row.id), name: row.name, scope: row.scope };
   }
 
   function recordCatalogInventoryAccess({ allowed, credentialId = null, actor = '' } = {}) {
-    recordCatalogEvent(
-      String(actor || 'catalog-api').slice(0, 100),
-      allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
-      credentialId === null ? '' : String(credentialId),
-      'Catalog database inventory',
-      { scope: 'catalog.systems.read', allowed: Boolean(allowed) }
-    );
+    return withCatalogTransaction(() => {
+      if (allowed && credentialId !== null) {
+        catalogDb.prepare(
+          'UPDATE catalog_read_tokens SET last_used_at = ? WHERE id = ?'
+        ).run(utcNowIso(), Number(credentialId));
+      }
+      return recordCatalogEvent(
+        String(actor || 'catalog-api').slice(0, 100),
+        allowed ? 'catalog.inventory_read' : 'catalog.inventory_access_denied',
+        credentialId === null ? '' : String(credentialId),
+        'Catalog database inventory',
+        { scope: 'catalog.systems.read', allowed: Boolean(allowed) }
+      );
+    });
   }
 
   function listCatalogDatabaseInventory({ search = '', environment = '', archived = 'all' } = {}) {
