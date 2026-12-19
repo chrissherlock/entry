@@ -178,10 +178,10 @@ All report endpoints require `ledger.view`:
 ## 7. Tax / GST / BAS & Multi-Currency FX
 
 ### Indirect Tax Engine
-- `GET /api/v1/tax/config` — Active jurisdiction, tax settings, and tax codes (`ledger.view`).
+- `GET /api/v1/tax/config` — Active jurisdiction, tax settings, and tax codes, showing the version effective today (`ledger.view`).
 - `POST /api/v1/tax/preset` — Apply jurisdiction preset (`AU`, `NZ`, `UK`, `EU`, `CA`, `US`; `accounts.manage`).
 - `PATCH /api/v1/tax/settings` — Update tax registration, reporting basis, and control accounts (`accounts.manage`).
-- `POST /api/v1/tax/codes`, `PATCH /api/v1/tax/codes/:id` — Create or update tax codes (`accounts.manage`).
+- `POST /api/v1/tax/codes`, `PATCH /api/v1/tax/codes/:id` — Create tax codes or append an effective-dated policy version (`accounts.manage`). A patch may include `effectiveFrom: YYYY-MM-DD`; omitted dates default to today. The effective date must be later than the latest version for that code. Versions cannot be backdated or edited in place.
 - `POST /api/v1/tax/transactions` — Post tax-inclusive or tax-exclusive transaction (`journal.create`).
 - `GET /api/v1/reports/tax-return` — Generate GST/BAS (`G1`/`G10`/`G11`/`1A`/`1B`/`W1`/`W2`/`NET`) or VAT return (`ledger.view`).
 - `POST /api/v1/tax/settle` — Post Tax / BAS settlement journal entry (`journal.create`).
