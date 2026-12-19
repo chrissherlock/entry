@@ -703,10 +703,23 @@ async function decideAdjustment(id, approve) {
 }
 
 async function refreshWorkbench() {
-  try {
-    await Promise.all([loadAdjustments(), loadLateFeePolicies(), loadAdjustmentApprovals()]);
-  } catch (error) {
-    workbenchMessage(error.message, true);
+  const results = await Promise.allSettled([
+    loadAdjustments(),
+    loadLateFeePolicies(),
+    loadAdjustmentApprovals(),
+    loadAdjustmentTaxCodes(new Date().toISOString().slice(0, 10)),
+  ]);
+  if (results[0].status === 'rejected') workbenchMessage(results[0].reason.message, true);
+  if (results[1].status === 'rejected') {
+    if (results[1].reason.status === 403) {
+      document.querySelector('[data-workbench-tab="policies"]').classList.add('hidden');
+      $('lateFeePolicyForm').classList.add('hidden');
+      $('lateFeeAssessmentForm').classList.add('hidden');
+    } else workbenchMessage(results[1].reason.message, true);
+  }
+  if (results[2].status === 'rejected') {
+    if (results[2].reason.status === 403) document.querySelector('[data-workbench-tab="approvals"]').classList.add('hidden');
+    else workbenchMessage(results[2].reason.message, true);
   }
 }
 
