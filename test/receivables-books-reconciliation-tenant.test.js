@@ -342,7 +342,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(creditJournal.lines.find((line) => line.accountId === controlAccount.id)?.creditCents, creditGrossCents);
 
         const taxReportResponse = await fetch(
-          base + '/api/v1/reports/tax-return?startDate=2026-12-10&endDate=2026-12-11',
+          base + '/api/v1/reports/tax-return?startDate=' + encodeURIComponent(issueDate) + '&endDate=' + encodeURIComponent(dateAfter(5)),
           { headers: { Cookie: cookie } }
         );
         const taxReportPayload = await taxReportResponse.json();
