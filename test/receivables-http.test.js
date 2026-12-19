@@ -160,6 +160,17 @@ test('Receivables HTTP API enforces role gates and queues invoices for Books pos
     assert.equal(noKeyInvoice.status, 400);
     assert.equal((await noKeyInvoice.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
 
+    // Payment plans create financial commitments and use the same strict alpha contract.
+    role = 'collections_specialist';
+    const noKeyPaymentPlan = await fetch(`${base}/api/v1/payment-plans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ customerId: customer.id, totalCents: 1000, installments: [] }),
+    });
+    assert.equal(noKeyPaymentPlan.status, 400);
+    assert.equal((await noKeyPaymentPlan.json()).code, 'IDEMPOTENCY_KEY_REQUIRED');
+    role = 'ar_specialist';
+
     const creditSourceResponse = await fetch(base + '/api/v1/invoices/' + invoice.id + '/credit-memo-source');
     assert.equal(creditSourceResponse.status, 200);
     const creditSource = (await creditSourceResponse.json()).source;
