@@ -480,8 +480,13 @@ export function createTaxEngine(db, ledger) {
     return mapSettingsRow(row, active.id);
   }
 
-  function listTaxCodes(ledgerId, { includeInactive = false } = {}) {
+  function listTaxCodes(ledgerId, { includeInactive = false, effectiveDate = null } = {}) {
     const active = ledger.resolveLedger(ledgerId);
+    const date = String(effectiveDate || utcNowIso().slice(0, 10)).trim();
+    const parsedDate = new Date(`${date}T00:00:00.000Z`);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+      throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
+    }
     const rows = db
       .prepare(
         `SELECT tc.id, tc.ledger_id AS ledgerId, tc.code, tc.name,
@@ -496,13 +501,13 @@ export function createTaxEngine(db, ledger) {
          LEFT JOIN tax_code_versions v ON v.id = (
            SELECT version.id FROM tax_code_versions version
            WHERE version.tax_code_id = tc.id AND version.ledger_id = tc.ledger_id
-             AND version.effective_from <= date('now')
+             AND version.effective_from <= ?
            ORDER BY version.effective_from DESC, version.id DESC LIMIT 1
          )
          WHERE tc.ledger_id = ?
          ORDER BY isActive DESC, rateBps DESC, tc.code ASC`
       )
-      .all(active.id)
+      .all(date, active.id)
       .map(mapTaxCodeRow);
     return includeInactive ? rows : rows.filter((c) => c.isActive);
   }
@@ -548,11 +553,11 @@ export function createTaxEngine(db, ledger) {
     }));
   }
 
-  function getTaxConfig(ledgerId) {
+  function getTaxConfig(ledgerId, effectiveDate = null) {
     const active = ledger.resolveLedger(ledgerId);
     return {
       settings: getSettings(active.id),
-      codes: listTaxCodes(active.id, { includeInactive: true }),
+      codes: listTaxCodes(active.id, { includeInactive: true, effectiveDate }),
       presets: listJurisdictionPresets(),
     };
   }
