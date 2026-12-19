@@ -10,3 +10,9 @@ dist/
 coverage/
 *.log
 .entry.pid
+
+# Browser acceptance test output
+.tmp/
+.artifacts/
+test-results/
+playwright-report/

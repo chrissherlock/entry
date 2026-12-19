@@ -49,3 +49,50 @@ jobs:
 
       - name: Run complete test suite
         run: npm test
+
+  browser-e2e:
+    name: Playwright browser acceptance smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # This official image contains the browser binaries and Linux dependencies
+    # for Playwright 1.57.0. Pin the image and npm package to the same version
+    # so CI does not need to download Chromium from the browser CDN at runtime.
+    container:
+      image: mcr.microsoft.com/playwright:v1.57.0-noble
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up repository Node.js version
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify preinstalled Playwright browser
+        run: |
+          node --version
+          npx playwright --version
+          npx playwright install --list
+          node --input-type=module -e "import { chromium } from 'playwright'; const browser = await chromium.launch({ headless: true }); console.log('Chromium launched:', await browser.version()); await browser.close();"
+
+      - name: Run browser acceptance tests
+        timeout-minutes: 4
+        run: npm run test:e2e
+        env:
+          CI: true
+
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-diagnostics
+          path: |
+            test-results/
+            playwright-report/
+            .artifacts/playwright/
+          if-no-files-found: ignore
+          retention-days: 14
