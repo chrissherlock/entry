@@ -23,7 +23,7 @@ import {
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
-  validateDomainRole,
+  validateModuleGrant,
   validateWaiverSubmission,
 } from './sod-conflict-matrix.js';
 
@@ -581,16 +581,21 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         if (!MODULE_OPERATIONAL_ROLES.includes(opRole)) {
           throw new LedgerError(`Invalid operational role "${opRole}" for module "${modType}".`, 400);
         }
+        const hasExplicitDomainRole = spec.domainRole !== undefined;
+        const requestedDomainRole = hasExplicitDomainRole ? spec.domainRole : prevMod.domainRole || '';
+        // Downgrading a module to none/viewer implicitly removes its prior
+        // specialist role for backwards-compatible grant updates. Explicitly
+        // submitting a non-empty specialist role on an inactive tier is rejected.
         const domainRole =
-          spec.domainRole !== undefined
-            ? validateDomainRole(modType, spec.domainRole)
-            : prevMod.domainRole || '';
+          !hasExplicitDomainRole && (opRole === 'none' || opRole === 'viewer')
+            ? ''
+            : validateModuleGrant(modType, opRole, requestedDomainRole);
         const isModAdmin =
           spec.isModuleAdmin !== undefined ? Boolean(spec.isModuleAdmin) : prevMod.isModuleAdmin;
         nextModules[modType] = {
           ...prevMod,
           operationalRole: opRole,
-          domainRole: opRole === 'none' || opRole === 'viewer' ? '' : domainRole,
+          domainRole,
           isModuleAdmin: isModAdmin,
         };
       }

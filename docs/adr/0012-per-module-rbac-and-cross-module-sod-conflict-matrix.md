@@ -23,6 +23,26 @@
     - **`treasury`:** `cash_handler`, `bank_reconciler`
     - **`payables`:** `ap_clerk`, `ap_approver`
     - **`receivables`:** `ar_billing_clerk`, `ar_cash_applier`, `credit_analyst`, `collections_specialist`, `ar_approver`
+
+Specialist roles refine, but never independently create, operational authority. The operational tier establishes the general authority ceiling; module-specific domain-role policy may further split or restrict particular duties (for example, an AP Clerk cannot approve payment batches even when the general tier is `approver`). The minimum tier is enforced at the persistence boundary:
+
+| Module | Specialist domain role | Minimum operational tier |
+| :--- | :--- | :--- |
+| `books` | `journal_preparer` | `operator` |
+| `books` | `journal_approver` | `approver` |
+| `books` | `control_overrider` | `approver` |
+| `treasury` | `cash_handler` | `operator` |
+| `treasury` | `bank_reconciler` | `operator` |
+| `payables` | `ap_clerk` | `operator` |
+| `payables` | `ap_approver` | `approver` |
+| `receivables` | `ar_billing_clerk` | `operator` |
+| `receivables` | `ar_cash_applier` | `operator` |
+| `receivables` | `credit_analyst` | `operator` |
+| `receivables` | `collections_specialist` | `operator` |
+| `receivables` | `ar_approver` | `approver` |
+
+A specialist role is valid at its minimum tier or any higher active tier, but does not thereby inherit the other specialist role's duties. For example, `approver + ap_clerk` remains an AP Clerk, not an AP Approver. The `owner` tier is deliberately unrestricted and retains the module-owner SoD semantics. A non-empty specialist role is always invalid with `none` or `viewer`. When a grant update downgrades a module to `none` or `viewer` without explicitly supplying `domainRole`, the existing specialist role is cleared; explicitly submitting a non-empty specialist role with an inactive tier is rejected.
+
 - **Entry.Books Settings → Users** displays a read-only summary of the user's Entry.Books baseline role and links directly to **Entry.ERP Administration (`/erp/settings`)** for per-module role and SoD conflict management.
 
 ### 2. Job Role Templates & Legacy Global Role Migration
