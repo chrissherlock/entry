@@ -2430,6 +2430,18 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   if (!jlTaxCols.has('tax_rate_bps')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;');
   }
+  if (!jlTaxCols.has('tax_code_version_id')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_code_version_id INTEGER;');
+  }
+  if (!jlTaxCols.has('tax_applies_to')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_applies_to TEXT;');
+  }
+  if (!jlTaxCols.has('tax_is_recoverable')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_is_recoverable INTEGER;');
+  }
+  if (!jlTaxCols.has('tax_report_category')) {
+    db.exec('ALTER TABLE journal_lines ADD COLUMN tax_report_category TEXT;');
+  }
   if (!jlTaxCols.has('net_amount_cents')) {
     db.exec('ALTER TABLE journal_lines ADD COLUMN net_amount_cents INTEGER NOT NULL DEFAULT 0;');
   }
