@@ -90,6 +90,19 @@ Retry delay uses bounded exponential backoff with jitter. Clock and random sourc
 
 Caller-provided transport headers may not override reserved delivery headers, including idempotency, request/trace identity, entity, ledger, producer authentication, module GUID or content type. Entity and positive ledger context must be explicit in the event or trusted dispatcher context; the shared dispatcher must not silently substitute ledger 1. Authentication values must never be written to logs or trace attributes.
 
+#### Producer authority is separate from initiating-user authority
+
+A first-party outbox event is authorised by the **module producer**, not by granting the human who initiated the business operation general Books journal-creation authority.
+
+- The module dispatcher creates the reserved HMAC `X-Entry-Module-Auth` proof over the canonical module key, module GUID and immutable idempotency key. The Books endpoint verifies that proof and checks that the event type belongs to the same canonical module namespace.
+- The HTTP request still carries an authenticated initiating principal. Books uses that principal for entity/ledger access checks and audit attribution; it does not require `journal.create` merely because the module's authorised event results in a journal.
+- The verified producer receives only the internal capability to invoke the controlled event-posting path. It does not receive general journal creation, amendment, approval, reversal or control-override permissions.
+- Books continues to derive journal lines from its own posting rules and enforces source/control-account ownership, tax rules, idempotency, fiscal periods and balanced-entry invariants. The event producer cannot submit arbitrary debit/credit lines.
+- A caller cannot select a privileged producer by setting `sourceSystem`, `X-Module-Guid` or `X-Entry-Module-Auth`. The shared dispatcher reserves and generates the producer headers, and module GUIDs must come from trusted module configuration/registration.
+- An external integration may initiate a business operation through a module when it has that module's business permissions. It cannot directly publish the module's privileged ledger event; the module's own signed dispatcher publishes it and the original integration identity remains the initiating actor.
+
+Unsigned, invalid, or cross-namespace first-party events fail closed with `403 UNTRUSTED_EVENT_PRODUCER`. The ledger-event service defaults producer verification to false so direct/internal call sites must explicitly establish trusted producer context.
+
 ### End-to-end sequence
 
 ```mermaid
