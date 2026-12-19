@@ -441,7 +441,7 @@ export function createReceivablesService(db) {
 
   function createCreditMemo({
     ledgerId = 1, invoiceId, creditMemoNumber, memoDate,
-    reason, subtotalCents = null, taxCents = 0, lines: creditLines = [],
+    reason, subtotalCents = null, taxCents = null, lines: creditLines = [],
     entityId = 'default', requestId = '', actor = '',
   } = {}) {
     const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
@@ -450,7 +450,7 @@ export function createReceivablesService(db) {
         const original = db.prepare(`
           SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
                  issue_date AS issueDate, balance_cents AS balanceCents,
-                 status, posting_status AS postingStatus
+                 tax_cents AS taxCents, status, posting_status AS postingStatus
           FROM ar_invoices
           WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
         `).get(Number(ledgerId || 1), Number(invoiceId));
@@ -480,8 +480,7 @@ export function createReceivablesService(db) {
           if (!source) throw new ReceivablesError(`Credit memo line ${index + 1} does not belong to the original invoice.`, 400, 'INVALID_CREDIT_MEMO_SOURCE_LINE');
           const amountCents = nonNegativeCents(line.amountCents, `lines[${index}].amountCents`);
           if (amountCents <= 0) throw new ReceivablesError(`Credit memo line ${index + 1} amount must be greater than zero.`, 400, 'INVALID_CREDIT_MEMO_LINE_AMOUNT');
-          if (!Number.isSafeInteger(Number(source.taxCodeId)) ||
-              !Number.isSafeInteger(Number(source.taxRateBps)) ||
+          if ((Number(original.taxCents) > 0 && (source.taxCodeId === null || source.taxRateBps === null)) ||
               !Number.isSafeInteger(Number(source.taxAmountCents))) {
             throw new ReceivablesError('Books has not returned the authoritative tax allocation for this source invoice line.', 409, 'ORIGINAL_INVOICE_TAX_ALLOCATION_UNAVAILABLE');
           }
