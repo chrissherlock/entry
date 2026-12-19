@@ -374,7 +374,7 @@ does not yet support. It:
 4. installs Linux runtime dependencies in a separate, explicitly bounded step;
 5. downloads Chromium only on a cache miss, with its own explicit timeout;
 6. verifies the browser installation with `playwright install --list`;
-7. runs `npm run test:e2e) with CI safeguards and a four-minute job-step bound;
+7. runs `npm run test:e2e` with CI safeguards and a four-minute job-step bound;
 8. uploads diagnostics even if an earlier step fails.
 
 The dependency-install step has a six-minute GitHub Actions step limit and a
