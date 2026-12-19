@@ -7,10 +7,10 @@ const SENSITIVE_KEY = /(secret|password|token|authorization|cookie|credential|co
 
 function redactString(value, maxLength = 2000) {
   return String(value ?? '').slice(0, maxLength)
-    .replace(/\\bBearer\\s+[^\\s,;]+/gi, 'Bearer [REDACTED]')
-    .replace(/\\bcatinv_\\d+_[A-Za-z0-9_-]{20,}\\b/g, REDACTED)
-    .replace(/\\bent_[A-Za-z0-9-]+_[A-Za-z0-9_-]{20,}\\b/g, REDACTED)
-    .replace(/\\b(password|secret|token|authorization|cookie)\\s*[:=]\\s*("[^"]*"|'[^']*'|[^\\s,;]+)/gi, '$1=[REDACTED]');
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
+    .replace(/\bcatinv_\d+_[A-Za-z0-9_-]{20,}\b/g, REDACTED)
+    .replace(/\bent_[A-Za-z0-9-]+_[A-Za-z0-9_-]{20,}\b/g, REDACTED)
+    .replace(/\b(password|secret|token|authorization|cookie)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[REDACTED]');
 }
 
 function sanitise(value, key = '', depth = 0) {
