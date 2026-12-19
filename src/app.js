@@ -203,7 +203,7 @@ export function createApp(dbOrCatalog, options = {}) {
       req.path === '/api/v1/catalog/systems/restore' ||
       req.path === '/api/v1/system-settings/logo' ||
       /^\/api\/v1\/reconciliations\/\d+\/import(?:\/|$)/.test(req.path) ||
-      req.path === '/api/v1/statements/import-csv'
+      req.path === '/treasury/api/v1/statements/import-csv'
     ) {
       next();
       return;
