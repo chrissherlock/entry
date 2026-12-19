@@ -36,13 +36,20 @@ test('Treasury statement import persists source lines and bank transactions atom
       csvText: csvTextForAssertion,
     });
     assert.equal(imported.rowCount, 2);
-    assert.equal(imported.createdTransactionIds.length, 2);
+    assert.equal(imported.matchedTransactionIds.length, 0);
+    assert.equal(imported.unmatchedStatementLineIds.length, 2);
     assert.equal(db.prepare('SELECT file_content AS fileContent FROM treasury_statement_imports WHERE id = ?').get(imported.importId).fileContent, csvTextForAssertion);
     assert.equal(service.listStatementImports({ accountId: account.id }).length, 1);
     const lines = service.listStatementLines({ importId: imported.importId, accountId: account.id });
     assert.equal(lines.length, 2);
-    assert.equal(lines[0].status, 'MATCHED');
-    assert.ok(lines[0].transactionId > 0);
+    assert.equal(lines[0].status, 'UNMATCHED');
+    assert.equal(lines[0].transactionId, null);
+    assert.equal(service.getAccount(account.id).ledgerBalanceCents, 0);
+    service.createTransactionFromStatementLine({ statementLineId: lines[0].statementLineId, createdBy: 'user:operator' });
+    service.createTransactionFromStatementLine({ statementLineId: lines[1].statementLineId, createdBy: 'user:operator' });
+    const resolvedLines = service.listStatementLines({ importId: imported.importId, accountId: account.id });
+    assert.ok(resolvedLines.every((line) => line.status === 'MATCHED' && line.transactionId > 0));
+    assert.ok(resolvedLines.every((line) => line.matchedBy === 'user:operator' && line.matchedAt));
     const updated = service.getAccount(account.id);
     assert.equal(updated.ledgerBalanceCents, 11000);
     assert.equal(updated.clearedBalanceCents, 11000);
@@ -189,6 +196,8 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
       ]),
     });
     const line = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(line.status, 'UNMATCHED');
+    const created = service.createTransactionFromStatementLine({ statementLineId: line.statementLineId, createdBy: 'user:treasury.operator' });
     const first = service.settleReceivablesReceipt({
       statementLineId: line.statementLineId,
       sourceArReceiptEventId: 45,
@@ -206,6 +215,7 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
     assert.equal(payload.statementLineId, line.statementLineId);
     assert.equal(payload.bankGlAccountId, 1200);
     assert.equal(payload.amountCents, 7800);
+    assert.equal(created.transactionId, line.transactionId === null ? created.transactionId : line.transactionId);
     assert.match(payload.statementFileSha256, /^[a-f0-9]{64}$/);
     const pendingLine = service.listStatementLines({ importId: imported.importId })[0];
     assert.equal(pendingLine.status, 'SETTLEMENT_PENDING');
@@ -238,6 +248,7 @@ test('Treasury cannot emit an AR settlement without a mapped bank GL control acc
       ]),
     });
     const line = service.listStatementLines({ importId: imported.importId })[0];
+    service.createTransactionFromStatementLine({ statementLineId: line.statementLineId, createdBy: 'user:treasury.operator' });
     assert.throws(
       () => service.settleReceivablesReceipt({
         statementLineId: line.statementLineId,
