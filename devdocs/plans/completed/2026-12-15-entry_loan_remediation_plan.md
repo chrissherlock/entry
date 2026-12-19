@@ -1,7 +1,7 @@
 # Entry.Loan Remediation Plan (SAP TRM / FS-CML & Oracle ERP Gap Closure)
 
 <!-- lifecycle-metadata -->
-> **Status:** `Completed`
+> **Status:** `Implemented`
 > **Owner:** entry.loan
 > **Updated:** 2026-12-15
 > **Roadmap Stage:** Remediation Wave 1 (All Phases 1–6 Complete; Tier 3 Retail Origination/Collections Explicitly Deferred)
