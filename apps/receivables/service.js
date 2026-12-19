@@ -1084,7 +1084,11 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     if (!taxSnapshot || !taxSnapshot.isActive || !['both', 'sales'].includes(String(taxSnapshot.appliesTo || '').toLowerCase())) {
       throw new ReceivablesError('The late-fee policy tax code is not valid on the assessment date.', 409, 'LATE_FEE_TAX_CODE_INVALID');
     }
-    const tax = Number((BigInt(fee) * BigInt(Number(taxSnapshot.rateBps)) + 5000n) / 10000n);
+    const taxRateBps = Number(taxSnapshot.rateBps);
+    if (!Number.isSafeInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
+      throw new ReceivablesError('The late-fee policy tax code returned an invalid effective rate.', 409, 'LATE_FEE_TAX_CODE_INVALID');
+    }
+    const tax = Number((BigInt(fee) * BigInt(taxRateBps) + 5000n) / 10000n);
     const number = documentNumber || `LF-${String(invoiceId).padStart(8, '0')}-${period.replace('-', '')}-P${policy.id}`;
     return createAdjustmentDocument({
       ledgerId, invoiceId, documentType: 'LATE_FEE', documentNumber: number,
