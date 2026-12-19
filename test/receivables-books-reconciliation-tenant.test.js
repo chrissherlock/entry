@@ -206,8 +206,12 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(postedInvoice.postingStatus, 'POSTED');
 
         const originalLines = db.prepare(
-          'SELECT id, line_total_cents AS lineTotalCents, tax_amount_cents AS taxAmountCents FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
+          'SELECT id, line_total_cents AS lineTotalCents, tax_amount_cents AS taxAmountCents, ' +
+          'tax_rate_bps AS taxRateBps, tax_code_version_id AS taxCodeVersionId ' +
+          'FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
         ).all(invoice.invoice.id);
+        assert.equal(Number(originalLines[0].taxRateBps), 1000, 'Delayed posting must preserve the invoice-date 10% rate');
+        assert.ok(Number(originalLines[0].taxCodeVersionId) > 0, 'Receivables must retain the authoritative Books tax-code version ID');
         const creditTaxableCents = Math.floor(taxableSubtotalCents / 2);
         const creditGstFreeCents = Math.floor(gstFreeSubtotalCents / 2);
         const creditTaxCents = Math.round(Number(originalLines[0].taxAmountCents) * creditTaxableCents / Number(originalLines[0].lineTotalCents));
