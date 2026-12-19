@@ -165,6 +165,10 @@ test('Treasury statement import rejects invalid dates, currency and malformed CS
       () => parseTreasuryStatementCsv('external_ref,posted_date'),
       (err) => err instanceof TreasuryStatementCsvError && err.code === 'STATEMENT_CSV_EMPTY'
     );
+    assert.throws(
+      () => service.importStatementCsv({ accountId: account.id, csvText: 'external_ref,posted_date' }),
+      (err) => err instanceof TreasuryError && err.code === 'STATEMENT_CSV_EMPTY' && err.status === 422
+    );
     assert.equal(service.listStatementImports({ accountId: account.id }).length, 0);
   } finally {
     db.close();
