@@ -85,7 +85,9 @@ async function dispatchSharedOutboxInContext(
   if (!erpBooksBaseUrl) {
     throw new Error(`erpBooksBaseUrl is required to dispatch ${sourceSystem} outbox events.`);
   }
-  const cols = ensureLeaseColumns(db, tableName, leaseTokenColumn || '${leaseTokenColumn || 'lease_token'}', leaseExpiresAtColumn || '${leaseExpiresAtColumn || 'lease_expires_at'}');
+  const claimTokenColumn = leaseTokenColumn || 'lease_token';
+  const claimExpiryColumn = leaseExpiresAtColumn || 'lease_expires_at';
+  const cols = ensureLeaseColumns(db, tableName, claimTokenColumn, claimExpiryColumn);
   const hasNextRetry = cols.has('next_retry_at');
   const hasEntityId = cols.has('entity_id');
   const hasLedgerId = cols.has('ledger_id');
@@ -107,10 +109,10 @@ async function dispatchSharedOutboxInContext(
   const retryClause = hasNextRetry ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)" : "status IN ('pending', 'failed')";
   const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
   const claimed = withTransaction(db, () => {
-    const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} AND (${leaseTokenColumn || 'lease_token'} IS NULL OR ${leaseExpiresAtColumn || 'lease_expires_at'} IS NULL OR ${leaseExpiresAtColumn || 'lease_expires_at'} <= ?) ORDER BY id ASC LIMIT ?`).all(
+    const candidates = db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
       ...(hasNextRetry ? [nowIso] : []), ...(filterLedger ? [requestedLedgerId] : []), nowIso, maxRows);
     const owned = [];
-    const claimStmt = db.prepare(`UPDATE ${tableName} SET ${leaseTokenColumn || 'lease_token'} = ?, ${leaseExpiresAtColumn || 'lease_expires_at'} = ? WHERE id = ? AND ${whereRetry} AND (${leaseTokenColumn || 'lease_token'} IS NULL OR ${leaseExpiresAtColumn || 'lease_expires_at'} IS NULL OR ${leaseExpiresAtColumn || 'lease_expires_at'} <= ?)`);
+    const claimStmt = db.prepare(`UPDATE ${tableName} SET ${claimTokenColumn} = ?, ${claimExpiryColumn} = ? WHERE id = ? AND ${whereRetry} AND (${claimTokenColumn} IS NULL OR ${claimExpiryColumn} IS NULL OR ${claimExpiryColumn} <= ?)`);
     for (const row of candidates) {
       const token = crypto.randomUUID();
       const params = [token, leaseExpiresAt, row.id, ...(hasNextRetry ? [nowIso] : []), ...(filterLedger ? [requestedLedgerId] : []), nowIso];
@@ -145,9 +147,9 @@ async function dispatchSharedOutboxInContext(
         if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-        setParts.push('${leaseTokenColumn || 'lease_token'} = NULL', '${leaseExpiresAtColumn || 'lease_expires_at'} = NULL');
+        setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
         params.push(evt.id, evt._leaseToken);
-        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${leaseTokenColumn || 'lease_token'} = ?`).run(...params);
+        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
         if (Number(update.changes || 0) === 1 && typeof onDeadLetter === 'function') onDeadLetter(evt, null, parseErr);
         return Number(update.changes || 0);
       });
@@ -211,9 +213,9 @@ async function dispatchSharedOutboxInContext(
         if (hasPostedAt) { setParts.push('posted_at = ?'); params.push(postedAt); }
         if (hasNextRetry) { setParts.push('next_retry_at = NULL'); }
         if (hasLastError) { setParts.push("last_error = ''"); }
-        setParts.push('${leaseTokenColumn || 'lease_token'} = NULL', '${leaseExpiresAtColumn || 'lease_expires_at'} = NULL');
+        setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
         params.push(evt.id, evt._leaseToken);
-        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${leaseTokenColumn || 'lease_token'} = ?`).run(...params);
+        const update = db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
         if (Number(update.changes || 0) === 1 && typeof onPosted === 'function') onPosted(evt, payload, body);
         return Number(update.changes || 0);
       });
@@ -243,9 +245,9 @@ async function dispatchSharedOutboxInContext(
           if (hasLastError) { setParts.push('last_error = ?'); params.push(String(err?.message || err).slice(0, 500)); }
           if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
           if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
-          setParts.push('${leaseTokenColumn || 'lease_token'} = NULL', '${leaseExpiresAtColumn || 'lease_expires_at'} = NULL');
+          setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
           params.push(evt.id, evt._leaseToken);
-          return db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${leaseTokenColumn || 'lease_token'} = ?`).run(...params);
+          return db.prepare(`UPDATE ${tableName} SET ${setParts.join(', ')} WHERE id = ? AND ${claimTokenColumn} = ?`).run(...params);
         };
         let deadLettered = false;
         let update;
