@@ -216,6 +216,14 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       domainRole: '',
       operationalRole: 'viewer',
     },
+    {
+      // Deliberately combine preparation and approval authority to exercise
+      // the server-side self-approval prohibition through the real browser.
+      key: 'selfApproval',
+      username: 'playwright.selfapproval',
+      domainRole: 'ar_billing_clerk',
+      operationalRole: 'owner',
+    },
   ];
 
   const principals = {};
