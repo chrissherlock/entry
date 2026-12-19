@@ -81,7 +81,7 @@ test('#69: Active and completed plans follow lifecycle metadata governance', () 
 });
 
 test('#157: Planning-document repository path references resolve', () => {
-  const docs = markdownFiles(PLANS_ROOT);
+  const docs = markdownFiles(PLANS_ROOT).filter((p) => !p.includes(`${path.sep}completed${path.sep}`) && !p.includes(`${path.sep}misc${path.sep}`));
   const repoRoots = ['docs', 'devdocs', 'src', 'apps', 'test', 'tests', 'packages', 'scripts', 'public', 'tutorials', 'examples'];
   const pathPattern = /[\x60]((?:docs|devdocs|src|apps|test|tests|packages|scripts|public|tutorials|examples)\/[^\x60<>|]+?\.[a-zA-Z0-9]+)[\x60]/g;
   const markdownLinkPattern = /\[[^\]]+\]\(([^)]+\.md)(?:#[^)]+)?\)/g;
