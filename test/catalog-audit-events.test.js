@@ -42,6 +42,7 @@ test('catalog audit events capture request context and redact secrets recursivel
     }, () => audit.record({
       actor: 'catalog-admin:alice', action: 'catalog.read_token_create',
       details: { scope: 'catalog.systems.read', token: 'catinv_1_supersecret',
+        message: 'Authorization: Bearer catinv_1_supersecret',
         nested: { password: 'do-not-store' } },
     }));
     const event = audit.list().events[0];
@@ -51,6 +52,7 @@ test('catalog audit events capture request context and redact secrets recursivel
     assert.equal(event.details.token, '[REDACTED]');
     assert.equal(event.details.nested.password, '[REDACTED]');
     assert.doesNotMatch(JSON.stringify(event), /supersecret|do-not-store/);
+    assert.match(event.details.message, /Bearer \\[REDACTED\\]/);
   } finally { db.close(); }
 });
 
