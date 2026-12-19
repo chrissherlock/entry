@@ -55,8 +55,11 @@ function canonicalizeValue(value) {
   return value;
 }
 
-function computeRequestHash(body) {
-  const serialized = JSON.stringify(canonicalizeValue(body ?? null));
+function computeRequestHash(body, requestContext = null) {
+  const serialized = JSON.stringify(canonicalizeValue({
+    body: body ?? null,
+    requestContext: requestContext ?? null,
+  }));
   return crypto.createHash('sha256').update(serialized).digest('hex');
 }
 
@@ -104,6 +107,8 @@ export function createIdempotencyMiddleware({
   resolveDb,
   resolveActor,
   ttlMs = DEFAULT_TTL_MS,
+  retainExpiredKeys = false,
+  resolveRequestContext = null,
 } = {}) {
   return async function enforceIdempotency(req, res, next) {
     if (req.method.toUpperCase() !== 'POST') {
@@ -147,7 +152,12 @@ export function createIdempotencyMiddleware({
       : `user:${actor.id}`;
     const method = 'POST';
     const routePath = req.path;
-    const requestHash = computeRequestHash(req.body);
+    // Bind caller-selected routing context (such as X-Entity-ID) to the
+    // payload fingerprint. It must not create a fresh idempotency namespace.
+    const requestContext = typeof resolveRequestContext === 'function'
+      ? resolveRequestContext(req)
+      : null;
+    const requestHash = computeRequestHash(req.body, requestContext);
     const releaseQueue = await acquireDatabaseTransactionQueue(db);
     let tx = null;
     let queueReleased = false;
@@ -163,11 +173,19 @@ export function createIdempotencyMiddleware({
       // the transaction; otherwise concurrent retries can both miss it.
       tx = beginManagedTx(db);
       const nowIso = utcNowIso();
-      db.prepare('DELETE FROM idempotency_keys WHERE expires_at <= ?').run(nowIso);
+      if (retainExpiredKeys) {
+        // Expire cached response bodies, but preserve the key/hash tombstone
+        // indefinitely so a delayed retry can never execute the operation again.
+        db.prepare(
+          "UPDATE idempotency_keys SET response_json = 'null' WHERE expires_at <= ? AND response_json <> 'null'"
+        ).run(nowIso);
+      } else {
+        db.prepare('DELETE FROM idempotency_keys WHERE expires_at <= ?').run(nowIso);
+      }
 
       const existing = db
         .prepare(
-          `SELECT request_hash AS requestHash, status_code AS statusCode, response_json AS responseJson
+          `SELECT request_hash AS requestHash, status_code AS statusCode, response_json AS responseJson, expires_at AS expiresAt
            FROM idempotency_keys
            WHERE scope_actor = ? AND method = ? AND path = ? AND idempotency_key = ?`
         )
@@ -179,6 +197,13 @@ export function createIdempotencyMiddleware({
         if (existing.requestHash !== requestHash) {
           res.status(422).json({
             error: 'Idempotency-Key was already used with a different request payload.',
+          });
+          return;
+        }
+        if (retainExpiredKeys && existing.expiresAt <= nowIso) {
+          res.status(409).json({
+            error: 'The original idempotency response has expired; the operation was not executed again.',
+            code: 'IDEMPOTENCY_RESULT_EXPIRED',
           });
           return;
         }
