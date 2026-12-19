@@ -276,7 +276,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
     const sourceLines = db.prepare(
       'SELECT id, line_number AS lineNumber, description, line_total_cents AS lineTotalCents, tax_code AS taxCode, ' +
-      'tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps, tax_amount_cents AS taxAmountCents ' +
+      'tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId, tax_rate_bps AS taxRateBps, ' +
+      'tax_applies_to AS taxAppliesTo, tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory, tax_amount_cents AS taxAmountCents ' +
       'FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id'
     ).all(Number(invoice.id));
     const lines = sourceLines.map((line) => {
@@ -299,7 +300,11 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         lineTotalCents: Number(line.lineTotalCents),
         taxCode: String(line.taxCode || '').trim(),
         taxCodeId: line.taxCodeId === null ? null : Number(line.taxCodeId),
+        taxCodeVersionId: line.taxCodeVersionId === null ? null : Number(line.taxCodeVersionId),
         taxRateBps: line.taxRateBps === null ? null : Number(line.taxRateBps),
+        taxAppliesTo: line.taxAppliesTo || null,
+        taxIsRecoverable: line.taxIsRecoverable === null ? null : Boolean(line.taxIsRecoverable),
+        taxReportCategory: line.taxReportCategory || null,
         taxAmountCents: Number(line.taxAmountCents || 0),
         creditedTaxCents: Number(db.prepare(`SELECT COALESCE(SUM(cl.tax_amount_cents), 0) AS cents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO' AND cm.status NOT IN ('REJECTED', 'VOID') AND cl.source_line_id = ?`).get(ledger, Number(invoice.id), Number(line.id)).cents || 0),
         creditedCents,
@@ -525,7 +530,9 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         const originalLines = db.prepare(`
           SELECT id, line_number AS lineNumber, description,
                  line_total_cents AS lineTotalCents, tax_code AS taxCode,
-                 tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps,
+                 tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+                 tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
+                 tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory,
                  tax_amount_cents AS taxAmountCents
           FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
         `).all(Number(original.id));
@@ -575,7 +582,11 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             amountCents,
             taxCode: String(source.taxCode).trim(),
             taxCodeId: Number(source.taxCodeId),
+            taxCodeVersionId: source.taxCodeVersionId === null ? null : Number(source.taxCodeVersionId),
             taxRateBps: Number(source.taxRateBps),
+            taxAppliesTo: source.taxAppliesTo || 'sales',
+            taxIsRecoverable: source.taxIsRecoverable === null ? true : Boolean(source.taxIsRecoverable),
+            taxReportCategory: source.taxReportCategory || 'standard',
             taxAmountCents: taxDeltaCents,
           };
         });
@@ -635,13 +646,15 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           INSERT INTO ar_invoice_lines (
             invoice_id, line_number, description, quantity_milli,
             unit_price_cents, line_total_cents, tax_code, source_line_id,
-            tax_code_id, tax_rate_bps, tax_amount_cents
-          ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?)
+            tax_code_id, tax_code_version_id, tax_rate_bps, tax_applies_to,
+            tax_is_recoverable, tax_report_category, tax_amount_cents
+          ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const line of memoLines) {
           insertMemoLine.run(memoId, line.lineNumber, line.description,
             line.amountCents, line.amountCents, line.taxCode, line.sourceLineId,
-            line.taxCodeId, line.taxRateBps, line.taxAmountCents);
+            line.taxCodeId, line.taxCodeVersionId, line.taxRateBps, line.taxAppliesTo,
+            line.taxIsRecoverable ? 1 : 0, line.taxReportCategory, line.taxAmountCents);
         }
         return {
           creditMemo: listInvoices(ledgerId, { customerId: original.customerId }).find((row) => row.id === memoId),
@@ -1218,7 +1231,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Credit memo is no longer awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       const memoLines = db.prepare(`
         SELECT line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode,
-               source_line_id AS sourceLineId
+               source_line_id AS sourceLineId, tax_code_id AS taxCodeId,
+               tax_code_version_id AS taxCodeVersionId, tax_rate_bps AS taxRateBps,
+               tax_applies_to AS taxAppliesTo, tax_is_recoverable AS taxIsRecoverable,
+               tax_report_category AS taxReportCategory
         FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
       `).all(Number(memo.id));
       if (memoLines.length === 0 || memoLines.some((line) => !String(line.taxCode || '').trim())) {
@@ -1234,6 +1250,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           lineNumber: Number(line.lineNumber),
           amountCents: Number(line.amountCents),
           taxCode: String(line.taxCode).trim(),
+          taxCodeId: Number(line.taxCodeId),
+          taxCodeVersionId: line.taxCodeVersionId === null ? null : Number(line.taxCodeVersionId),
+          taxRateBps: Number(line.taxRateBps),
+          taxAppliesTo: line.taxAppliesTo || 'sales',
+          taxIsRecoverable: Boolean(line.taxIsRecoverable),
+          taxReportCategory: line.taxReportCategory || 'standard',
         })),
         invoiceId: Number(memo.id),
         originalInvoiceId: Number(memo.originalInvoiceId),
@@ -1492,18 +1514,20 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       onPosted: (_evt, payload, body) => {
         if (Array.isArray(body?.lineTaxAllocations) && payload?.invoiceId) {
           const updateInvoiceLineTax = db.prepare(`
-            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, tax_amount_cents = ?
             WHERE invoice_id = ? AND id = ?
           `);
           const updateCreditLineTax = db.prepare(`
-            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_code_version_id = ?, tax_rate_bps = ?, tax_applies_to = ?, tax_is_recoverable = ?, tax_report_category = ?, tax_amount_cents = ?
             WHERE invoice_id = ? AND source_line_id = ?
           `);
           for (const allocation of body.lineTaxAllocations) {
             const sourceLineId = Number(allocation.sourceLineId);
             if (!Number.isSafeInteger(sourceLineId) || sourceLineId <= 0) continue;
             const update = payload.invoiceType === 'CREDIT_MEMO' ? updateCreditLineTax : updateInvoiceLineTax;
-            update.run(Number(allocation.taxCodeId), Number(allocation.taxRateBps),
+            update.run(Number(allocation.taxCodeId), allocation.taxCodeVersionId === null ? null : Number(allocation.taxCodeVersionId),
+              Number(allocation.taxRateBps), String(allocation.appliesTo || 'sales'),
+              allocation.isRecoverable ? 1 : 0, String(allocation.reportCategory || 'standard'),
               Number(allocation.taxAmountCents), Number(payload.invoiceId), sourceLineId);
           }
         }
