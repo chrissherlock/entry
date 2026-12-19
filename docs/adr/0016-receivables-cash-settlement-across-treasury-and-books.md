@@ -1,0 +1,91 @@
+# ADR-0016: Receivables Cash Settlement Across Treasury and Books
+
+- **Status:** Accepted & Implementing
+- **Date:** 2026-12-19
+- **Tracks:** Issue [#132](https://github.com/chrissherlock/entry/issues/132)
+- **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md), [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md)
+
+## Context
+
+Receivables recognises a customer receipt by posting:
+
+- Debit the AR-owned **AR Cash Clearing** control account.
+- Credit the AR-owned **Unapplied Customer Cash** control liability.
+
+That entry recognises the customer's payment obligation as received by the subledger, but it does not prove that the money has reached a bank account. Treasury owns bank accounts, bank transactions, statement provenance and cleared/value-dated balances. Books owns the general ledger and GL bank reconciliation.
+
+The current implementation leaves these records disconnected. Treasury's generic `TREASURY_TRANSFER_SETTLED` event cannot safely represent settlement of an AR receipt. Posting a Treasury-originated event directly to the AR-owned clearing account would also violate ADR-0006's control-account ownership guard. That guard must not be weakened.
+
+## Decision
+
+### 1. Preserve the three authorities
+
+- **Receivables** owns the receipt, its customer allocation lifecycle and the original `AR_CASH_RECEIVED` event.
+- **Treasury** owns the bank account, bank transaction, bank-side evidence, cleared status and Treasury outbox event.
+- **Books** owns the settlement journal, the cross-module control-account validation, idempotency/settlement register and GL reconciliation.
+
+A Treasury settlement is not a second AR receipt and must not change the receipt's unapplied-cash liability. It clears the AR Cash Clearing asset against the bank asset.
+
+### 2. Use a dedicated trusted settlement event
+
+Treasury emits `TREASURY_AR_RECEIPT_SETTLED` only for a cleared positive bank receipt explicitly linked to an already-posted AR receipt.
+
+The event identifies:
+
+- The Books `ledger_events_inbox.id` for the original `AR_CASH_RECEIVED` event.
+- The Treasury transaction ID and Treasury account ID.
+- The mapped Treasury bank GL account ID (read from Treasury's persisted account mapping, never accepted as an arbitrary GL account supplied by the caller).
+- The exact integer-cent amount, effective date and currency.
+- The Treasury module instance identity and normal tenant/entity/ledger context supplied by the signed outbox dispatch.
+
+The Treasury producer must be verified by the existing module-dispatch signature. Generic `TREASURY_TRANSFER_SETTLED` remains reserved for actual Treasury-to-Treasury transfers; it must not be used as an AR settlement shortcut.
+
+### 3. Books validates the source receipt and both control-account roles
+
+Before posting, Books must verify all of the following inside the same database transaction that records the settlement:
+
+1. The referenced Books inbox event exists, is `AR_CASH_RECEIVED`, was emitted by `entry.books.ar`, and belongs to the same entity and ledger.
+2. Its journal is still the authoritative source receipt journal and contains the expected debit to an active AR-owned cash-clearing asset and credit to an active AR-owned unapplied-cash liability.
+3. The settlement amount exactly equals the original receipt amount for this initial one-to-one settlement path.
+4. The mapped bank GL account is an active Treasury-owned cash/bank asset control account in the same ledger. If its owner is pinned to a module instance, the signed Treasury module GUID must match.
+5. The AR clearing account is derived from the source receipt journal; the Treasury caller cannot choose or substitute it.
+6. The Treasury account currency and event currency match the ledger's functional currency. FX/net settlement is not inferred or silently converted.
+
+The resulting journal is exactly:
+
+| Account | Debit | Credit |
+| :--- | ---: | ---: |
+| Treasury bank GL control account | receipt amount | — |
+| AR Cash Clearing control account | — | receipt amount |
+
+### 4. Add a narrowly scoped cross-module posting channel
+
+ADR-0006's normal `SUBLEDGER_API` rule remains unchanged: a producer may post only to its own control accounts.
+
+Books may use a dedicated internal `CROSS_MODULE_SETTLEMENT` channel for this event only. It must accept exactly the two validated control-account lines above, with the Treasury bank account debited and the source receipt's AR Cash Clearing account credited. It must reject additional control-account lines, reversed direction, mismatched owners, mismatched module GUIDs, non-control accounts, wrong account roles, or any call without the internally constructed settlement contract.
+
+This channel is not a general cross-module posting permission and is not selectable through an HTTP request or event payload.
+
+### 5. Make settlement atomic and idempotent
+
+Books records a settlement register entry and its journal in the same transaction. Enforce uniqueness for both the source AR receipt event and the Treasury transaction identity (including tenant/entity, ledger and Treasury module instance). Replays with the same idempotency key and payload return the original result; attempts to settle an already-settled receipt or reuse a Treasury transaction for another receipt fail with a stable non-retryable diagnostic.
+
+The Treasury outbox row and transaction are marked posted only after Books acknowledges the journal. A timeout after Books commits is safe to retry through the same idempotency key.
+
+### 6. Keep settlement distinct from bank reconciliation
+
+This event records the bank-side settlement of an AR receipt. It does not itself finalise a bank statement reconciliation. Treasury continues to own statement import, transaction identity and bank evidence; Books continues to own GL bank reconciliation matches and locked reconciliation snapshots as specified in ADR-0008.
+
+### 7. Initial scope and explicit exclusions
+
+The first vertical slice supports one cleared Treasury bank transaction settling one posted AR receipt for the exact full amount in the ledger's functional currency. It does not net multiple receipts into one deposit, split one receipt across multiple bank transactions, infer merchant fees, or perform FX conversion. Those cases require explicit allocation/fee/FX contracts and must fail closed rather than being approximated.
+
+Returned deposits and corrections must use linked compensating settlement events/journals; neither module may manually edit or delete the original receipt or settlement journal.
+
+## Consequences
+
+- The AR cash-clearing balance falls only when Treasury has recognised a corresponding cleared bank receipt and Books has posted the settlement journal.
+- The AR unapplied-cash liability remains outstanding until Receivables applies or otherwise resolves the receipt.
+- Treasury cannot post arbitrary journals into AR control accounts, and AR cannot mutate Treasury bank accounts.
+- Control-account tie-out can distinguish an outstanding AR receipt awaiting bank settlement from a posted Treasury settlement.
+- The initial 1:1 scope is deliberately narrow; batching, partial settlement, fees, returns and FX require separately specified accounting behaviour.
