@@ -340,6 +340,7 @@ export function createApp(dbOrCatalog, options = {}) {
     if (bearer) {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
       if (isMultiDb && requestPath === '/api/v1/catalog/database-inventory' && bearer.startsWith('catinv_')) {
+        res.setHeader('Cache-Control', 'no-store');
         const credential = catalog.authenticateCatalogReadToken(bearer);
         if (!credential) {
           catalog.recordCatalogInventoryAccess({ allowed: false });
