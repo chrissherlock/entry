@@ -203,7 +203,7 @@ Automated service and API regression coverage includes:
 - Multiple debit memos and monthly late fees against one source invoice, with a rejected adjustment that does not change the source balance.
 - Mixed taxable and GST-free debit-memo lines, persisted quantity/unit-price detail and integer-cent quantity extension rounding.
 - Maker/checker rejection of self-approval and self-rejection for adjustments, credit memos and write-offs.
-- Partial credit memo posting, receipt posting and partial cash application, and write-off posting.
+- Multiple partial credit memos, multiple posted receipts and partial cash applications, and multiple approved write-offs against the same source invoice.
 - Pending adjustment commitments versus acknowledged source-invoice balance, and exclusion of unapplied receipt cash from AR exposure.
 - As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent.
 - API capability and role-gate checks: billing clerks cannot create policy versions or approve adjustments; approvers cannot prepare debit memos or assess fees.
