@@ -81,6 +81,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
       },
     });
     assert.equal(acctRes.status, 201);
+    assert.equal(acctRes.data.account.bookId, sys.slug);
     const offsetAcctId = acctRes.data.account.id;
 
     const statementHeaders = 'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description';
