@@ -64,7 +64,17 @@ export function createCatalogRouter(deps) {
               outcome === 'failure' ? 'HTTP_SERVER_ERROR' : '',
             requestId: context.requestId, sourceIp: context.sourceIp,
             userAgent: context.userAgent,
-            details: { method: req.method, statusCode: res.statusCode },
+            details: {
+              method: req.method,
+              statusCode: res.statusCode,
+              ...(routePath.includes('audit-events') ? { filters: {
+                actor: req.query.actor || '',
+                action: req.query.action || '',
+                outcome: req.query.outcome || '',
+                from: req.query.from || '',
+                to: req.query.to || '',
+              } } : {}),
+            },
           });
         } catch (error) {
           // The response has completed; preserve it but surface audit-storage failures.
