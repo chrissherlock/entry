@@ -490,7 +490,18 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   // Re-assessing the same invoice/policy period must not compound the fee.
   await assessmentForm.locator('[name="documentNumber"]').fill('PW-AR-187-LF-DUPLICATE');
+  const duplicateResponsePromise = page.waitForResponse((response) =>
+    response.url().includes('/late-fees/assess') && response.request().method() === 'POST');
   await assessmentForm.getByRole('button', { name: 'Assess and submit for approval' }).click();
+  const duplicateResponse = await duplicateResponsePromise;
+  const duplicateResponseBody = await duplicateResponse.json();
+  const duplicateRequestBody = duplicateResponse.request().postDataJSON();
+  const duplicateReplayHeader = duplicateResponse.headers()['idempotent-replayed'] || null;
+  expect(duplicateResponseBody, JSON.stringify({
+    status: duplicateResponse.status(),
+    requestBody: duplicateRequestBody,
+    replayed: duplicateReplayHeader,
+  })).toMatchObject({ outboxStatus: 'existing_assessment' });
   await expect(page.locator('#lateFeeAssessmentStatus')).toContainText('already exists');
   const afterDuplicate = await api('get', '/receivables/api/v1/adjustments?documentType=LATE_FEE', preparerAgain.cookie);
   expect(afterDuplicate.body.adjustments.filter((item) => item.sourceInvoiceNumber === invoiceNumber)).toHaveLength(1);
