@@ -376,17 +376,19 @@ export function createTreasuryService(db) {
     const clauses = ['import_id = ?'];
     const params = [Number(importId)];
     if (accountId) { clauses.push('account_id = ?'); params.push(Number(accountId)); }
-    return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
+    return db.prepare('SELECT id AS statementLineId, import_id AS importId, account_id AS accountId, line_number AS lineNumber, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, transaction_id AS transactionId, status, settlement_requested_by AS settlementRequestedBy, settlement_requested_at AS settlementRequestedAt FROM treasury_statement_lines WHERE ' + clauses.join(' AND ') + ' ORDER BY line_number ASC').all(...params);
   }
 
 
-  function settleReceivablesReceipt({ statementLineId, sourceArReceiptEventId, entityId = 'default', ledgerId = 1 } = {}) {
+  function settleReceivablesReceipt({ statementLineId, sourceArReceiptEventId, entityId = 'default', ledgerId = 1, settlementRequestedBy = 'system' } = {}) {
     const lineId = Number(statementLineId);
     const sourceEventId = Number(sourceArReceiptEventId);
     const cleanLedgerId = Number(ledgerId);
     if (!Number.isSafeInteger(lineId) || lineId <= 0 || !Number.isSafeInteger(sourceEventId) || sourceEventId <= 0) {
       throw new TreasuryError('A valid statementLineId and sourceArReceiptEventId are required.', 400, 'AR_SETTLEMENT_REFERENCE_REQUIRED');
     }
+    const requestedBy = String(settlementRequestedBy || '').trim().slice(0, 120);
+    if (!requestedBy) throw new TreasuryError('Settlement request actor is required.', 400, 'AR_SETTLEMENT_ACTOR_REQUIRED');
     if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0 || !String(entityId || '').trim()) {
       throw new TreasuryError('A valid entity and ledger context are required for AR settlement.', 400, 'AR_SETTLEMENT_CONTEXT_REQUIRED');
     }
@@ -441,7 +443,7 @@ export function createTreasuryService(db) {
           currency: line.currency,
         },
       });
-      db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLEMENT_PENDING', source_ar_receipt_event_id = ?, settlement_outbox_id = ? WHERE id = ? AND status = 'MATCHED' AND source_ar_receipt_event_id IS NULL").run(sourceEventId, Number(outboxEvent.outboxEventId), lineId);
+      db.prepare("UPDATE treasury_statement_lines SET status = 'SETTLEMENT_PENDING', source_ar_receipt_event_id = ?, settlement_outbox_id = ?, settlement_requested_by = ?, settlement_requested_at = ? WHERE id = ? AND status = 'MATCHED' AND source_ar_receipt_event_id IS NULL").run(sourceEventId, Number(outboxEvent.outboxEventId), requestedBy, utcNowIso(), lineId);
       return { statementLineId: lineId, sourceArReceiptEventId: sourceEventId, outboxEvent, idempotentReplay: false };
     });
   }
