@@ -2,7 +2,7 @@
 
 Entry is an **API-first accounting platform and financial system of record** at the centre of an extensible ERP ecosystem.
 
-## Phased ERP Execution Roadmap (Tracked on GitHub Issues `#1`–`#29`)
+## Phased ERP Execution Roadmap (live status is maintained in the [GitHub issue tracker](https://github.com/chrissherlock/entry/issues))
 
 - **Phase 0 — Bugs, Concurrency Safety & Operational Hygiene (Complete):**
   - [x] Fix P0–P2 bugs (`96ea877`): `#6` (novated lease schedule 500), `#8` & `#9` (atomic approval/rejection), `#26` (inventory concurrency), `#1` & `#2` (immutable actor timezone on audit & journal entries), `#3` (Audit Trail Migrations filter), `#5` (edit novated lease vehicles + diff-based audit logging in `39bdb9f`), `#10` (MIT license metadata).
