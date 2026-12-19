@@ -18,6 +18,7 @@ export function createCatalogRouter(deps) {
     auth,
     tutorial,
     requireCatalogAuth,
+    requireCatalogInventoryAuth,
     clearSessionCookie,
     LedgerError,
     DEFAULT_ACCOUNTS,
