@@ -337,6 +337,17 @@ test('Treasury explicitly matches an unmatched statement line to an existing tra
     const transaction = db.prepare('SELECT external_ref AS externalRef, clearing_status AS clearingStatus FROM treasury_transactions WHERE id = ?').get(pending.transactionId);
     assert.equal(transaction.externalRef, 'bank-match-manual-01');
     assert.equal(transaction.clearingStatus, 'CLEARED');
+    const decisions = db.prepare(
+      'SELECT decision, transaction_id AS transactionId, match_method AS matchMethod FROM treasury_statement_matches WHERE statement_line_id = ? ORDER BY id'
+    ).all(line.statementLineId);
+    assert.equal(decisions.length, 1);
+    assert.deepEqual(decisions[0], {
+      decision: 'MATCH',
+      transactionId: pending.transactionId,
+      matchMethod: 'MANUAL',
+    });
+    assert.equal(resolved.reconciliationItemStatus, 'MATCHED');
+    assert.ok(resolved.latestMatchDecisionId > 0);
   } finally {
     db.close();
   }
