@@ -19,6 +19,12 @@ async function postJson(url, cookie, body, idempotencyKey = null) {
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'fetch', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) }, body: JSON.stringify(body) });
 }
 
+function adjustmentsLateFeePeriods(db, firstId, secondId) {
+  return [firstId, secondId].map((id) => db.prepare(
+    'SELECT assessment_period AS period FROM ar_invoices WHERE id = ? AND invoice_type = \'LATE_FEE\''
+  ).get(Number(id))?.period || null);
+}
+
 test('Books AR tie-out resolves each tenant Receivables database and module GUID', async () => {
   const issueDate = new Date().toISOString().slice(0, 10);
   const dateAfter = (days) => {
@@ -302,8 +308,9 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
           documentNumber: 'AR-RECON-' + tenant.suffix + '-LF-002',
           actor: 'ar.preparer',
         });
-        assert.notEqual(lateFeeOne.adjustment.assessmentPeriod, lateFeeTwo.adjustment.assessmentPeriod,
-          'Monthly recurrence must allow one assessment in each distinct month');
+        const lateFeePeriods = adjustmentsLateFeePeriods(db, lateFeeOne.adjustment.id, lateFeeTwo.adjustment.id);
+        assert.notEqual(lateFeePeriods[0], lateFeePeriods[1],
+          'Monthly recurrence must persist separate assessment periods for distinct months');
         assert.equal(lateFeeOne.adjustment.totalCents, 500);
         assert.equal(lateFeeTwo.adjustment.totalCents, 500);
 
