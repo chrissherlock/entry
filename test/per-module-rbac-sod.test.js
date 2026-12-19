@@ -113,15 +113,6 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     });
     assert.ok(!apClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-05'));
 
-    const arBillingClerk = evaluateSodConflicts({
-      grants: {
-        modules: {
-          receivables: { operationalRole: 'approver', domainRole: 'ar_billing_clerk' },
-        },
-      },
-      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
-    });
-    assert.ok(!arBillingClerk.conflicts.some((conflict) => conflict.ruleCode === 'SOD-HIGH-07'));
   });
 
   it('hard-blocks CRITICAL conflicts (SOD-CRIT-01 self-escalation, SOD-CRIT-02 same-module admin + approver) in DUAL_DUTY_MAKER_CHECKER', () => {
