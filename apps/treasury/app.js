@@ -110,7 +110,7 @@ export function createTreasuryApp({
         );
       }
       const account = ctx.service.createAccount({
-        bookId: req.context?.activeBookId || req.body?.bookId || 'default',
+        bookId: req.context?.activeBookId || 'default',
         name: req.body?.name,
         accountNumberMasked: req.body?.accountNumberMasked,
         profileType: req.body?.profileType,
@@ -140,8 +140,8 @@ export function createTreasuryApp({
         externalRef: req.body?.externalRef,
         counterpartyName: req.body?.counterpartyName,
         description: req.body?.description,
-        entityId: req.context?.activeEntityId || req.body?.entityId || 'default',
-        ledgerId: req.ctx?.ledger?.id || req.body?.ledgerId || 1,
+        entityId: req.context?.activeEntityId || 'default',
+        ledgerId: Number(req.context?.activeLedgerId || req.ctx?.ledger?.id || 1),
       });
       res.status(201).json(result);
     } catch (err) {
