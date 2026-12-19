@@ -104,3 +104,121 @@ test('Layer 2 Slice 2: Treasury outbox dispatches posted events and dead-letters
     db.close();
   }
 });
+
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+async function waitForSignal(promise, label) {
+  let timer;
+  try {
+    await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}.`)), 2000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function createPendingFeeOutbox(db, svc) {
+  const account = svc.createAccount({ name: 'Claim Test Bank' });
+  svc.recordTransaction({
+    accountId: account.id,
+    txnType: 'FEE',
+    amountCents: -1500,
+    postedDate: '2026-12-10',
+    clearingStatus: 'CLEARED',
+    allowCleared: true,
+    emitOutboxEvent: true,
+    description: 'Claim test fee',
+  });
+}
+
+
+test('Treasury outbox atomically claims an event so concurrent dispatchers cannot both deliver it', async () => {
+  const db = openTreasuryDatabase(':memory:');
+  const svc = createTreasuryService(db);
+  try {
+    createPendingFeeOutbox(db, svc);
+    const entered = deferred();
+    const release = deferred();
+    let calls = 0;
+    const slowFetch = async () => {
+      calls += 1;
+      entered.resolve();
+      await release.promise;
+      return { ok: true, status: 201, json: async () => ({ journalEntryId: 901 }) };
+    };
+
+    const firstPromise = dispatchTreasuryOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: slowFetch,
+    });
+    await waitForSignal(entered.promise, 'first Treasury outbox delivery');
+
+    const second = await dispatchTreasuryOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => {
+        calls += 1;
+        return { ok: true, status: 201, json: async () => ({ journalEntryId: 902 }) };
+      },
+    });
+    assert.equal(second.processed, 0);
+    assert.equal(calls, 1);
+
+    release.resolve();
+    const first = await firstPromise;
+    assert.equal(first.postedCount, 1);
+    assert.equal(calls, 1);
+    const row = db.prepare('SELECT status, journal_entry_id AS journalEntryId, claim_token AS claimToken FROM treasury_events_outbox').get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.journalEntryId, 901);
+    assert.equal(row.claimToken, null);
+  } finally {
+    db.close();
+  }
+});
+
+test('Treasury outbox stale failure cannot overwrite a newer successful acknowledgement', async () => {
+  const db = openTreasuryDatabase(':memory:');
+  const svc = createTreasuryService(db);
+  try {
+    createPendingFeeOutbox(db, svc);
+    const entered = deferred();
+    const release = deferred();
+    const firstPromise = dispatchTreasuryOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      claimLeaseMs: 60000,
+      fetchImpl: async () => {
+        entered.resolve();
+        await release.promise;
+        return { ok: false, status: 503, json: async () => ({ error: 'late network failure' }) };
+      },
+    });
+    await waitForSignal(entered.promise, 'first Treasury outbox delivery');
+
+    db.prepare("UPDATE treasury_events_outbox SET claim_expires_at = '2000-01-01T00:00:00.000Z'").run();
+    const second = await dispatchTreasuryOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ journalEntryId: 903 }) }),
+    });
+    assert.equal(second.postedCount, 1);
+
+    release.resolve();
+    const first = await firstPromise;
+    assert.equal(first.results[0].status, 'claim_lost');
+    const row = db.prepare('SELECT status, journal_entry_id AS journalEntryId, attempts, claim_token AS claimToken FROM treasury_events_outbox').get();
+    assert.equal(row.status, 'posted');
+    assert.equal(row.journalEntryId, 903);
+    assert.equal(row.attempts, 1);
+    assert.equal(row.claimToken, null);
+  } finally {
+    db.close();
+  }
+});
