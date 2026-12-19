@@ -83,7 +83,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       const gstFreeSubtotalCents = tenant.amountCents - taxableSubtotalCents - invoiceTaxCents;
       const invoiceNumber = 'AR-RECON-' + tenant.suffix + '-001';
       const ir = await postJson(base + '/receivables/api/v1/invoices', cookie, {
-        customerId: customer.customer.id, invoiceNumber, issueDate,
+        customerId: customer.customer.id, invoiceNumber, issueDate, dueDate: dateAfter(1),
         taxCents: invoiceTaxCents,
         lines: [
           { description: 'Taxable goods ' + tenant.suffix, quantityMilli: 1000, unitPriceCents: taxableSubtotalCents, taxCode: 'GST' },
@@ -108,7 +108,22 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
       // the classic lost-ack window: Books commits the journal, but the first
       // response is lost before the satellite can mark its outbox row posted.
       const db = openReceivablesDatabase(path.join(dir, 'apps', 'receivables', tenant.system.slug + '.db'));
-      const receivables = createReceivablesService(db);
+      const taxVersions = new Map(taxPreset.taxConfig.codes.map((code) => [code.code, code]));
+      const receivables = createReceivablesService(db, {
+        getTaxCodeVersion: (_ledgerId, code) => {
+          const taxCode = taxVersions.get(code);
+          if (!taxCode) return null;
+          return {
+            taxCodeId: taxCode.id,
+            versionId: taxCode.versionId,
+            rateBps: taxCode.rateBps,
+            appliesTo: taxCode.appliesTo,
+            isActive: taxCode.isActive,
+            isRecoverable: taxCode.isRecoverable,
+            reportCategory: taxCode.reportCategory,
+          };
+        },
+      });
       try {
         const accountsResponse = await fetch(base + '/api/v1/accounts', { headers: { Cookie: cookie } });
         const accounts = await accountsResponse.json();
