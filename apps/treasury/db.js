@@ -166,6 +166,8 @@ export function ensureTreasurySchema(db) {
       journal_entry_id    INTEGER,
       settlement_requested_by TEXT,
       settlement_requested_at TEXT,
+      matched_by          TEXT,
+      matched_at          TEXT,
       created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (account_id, external_ref),
       UNIQUE (transaction_id)
@@ -189,6 +191,8 @@ export function ensureTreasurySchema(db) {
   }
   if (!statementLineColumns.has('settlement_requested_by')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN settlement_requested_by TEXT;');
   if (!statementLineColumns.has('settlement_requested_at')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN settlement_requested_at TEXT;');
+  if (!statementLineColumns.has('matched_by')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN matched_by TEXT;');
+  if (!statementLineColumns.has('matched_at')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN matched_at TEXT;');
 
   const statementImportColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_imports)').all().map((column) => column.name));
   if (!statementImportColumns.has('file_content')) {
