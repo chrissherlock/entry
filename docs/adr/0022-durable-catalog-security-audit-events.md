@@ -8,7 +8,7 @@
 
 ## Context
 
-ADR-0021 establishes a privileged Catalog database inventory and a narrowly scoped read credential. The inventory and its credential lifecycle are security-sensitive, but the pre-existing Catalog audit log is a compatibility-oriented operational log: it does not provide a complete structured record of authentication and authorization outcomes, immutable event history, integrity verification, searchable audit access, or complete export.
+ADR-0021 establishes a privileged Catalog database inventory and a narrowly scoped read credential. The inventory and its credential lifecycle are security-sensitive, and the pre-existing alpha audit table is being replaced outright because it lacks structured authentication and authorization outcomes, immutable event history, integrity verification, searchable audit access, and complete export.
 
 Catalog administrators need to establish who accessed or changed Catalog resources, how they authenticated, what action was attempted, whether it succeeded, and which request it belonged to. The audit trail must not become a route for leaking bearer secrets or tenant data. Audit access itself is privileged and must also be recorded.
 
@@ -16,10 +16,10 @@ Catalog administrators need to establish who accessed or changed Catalog resourc
 
 ### Dedicated event store
 
-- Store structured Catalog audit events in the Catalog database, separate from tenant databases and the legacy catalog_audit_logs compatibility table.
+- Store structured Catalog audit events in the Catalog database, separate from tenant databases. The structured event stream is the sole Catalog audit source of truth.
 - Each event contains a monotonic ID, UTC timestamp, actor identity, authentication method, action, target, outcome, reason code, request ID, source IP, user-agent, sanitised details, previous hash and event hash.
 - Outcomes are success, denied or failure. Unauthenticated principals are represented explicitly; raw credentials are never actor identifiers.
-- Existing legacy audit rows remain available to current Catalog UI/API consumers. Existing Catalog mutation audit writes also append a corresponding structured event.
+- Existing Catalog audit rows are migrated into structured events on startup, preserving their actor, action, target, details and timestamp; the legacy table is then dropped. All Catalog mutation audit writes append only structured events.
 
 ### Immutability and integrity
 
