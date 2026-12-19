@@ -1,5 +1,15 @@
 # Entry — Local Double-Entry Bookkeeping
 
+[![Node.js tests](https://img.shields.io/github/actions/workflow/status/chrissherlock/entry/ci.yml?branch=main&job=Node.js%20test%20suite&label=Node.js%20tests)](https://github.com/chrissherlock/entry/actions/workflows/ci.yml)
+[![Playwright](https://img.shields.io/github/actions/workflow/status/chrissherlock/entry/ci.yml?branch=main&job=Playwright%20browser%20acceptance%20smoke%20tests&label=Playwright)](https://github.com/chrissherlock/entry/actions/workflows/ci.yml)
+[![Alpha](https://img.shields.io/badge/status-alpha-orange)](https://github.com/chrissherlock/entry)
+[![License](https://img.shields.io/github/license/chrissherlock/entry)](https://github.com/chrissherlock/entry/blob/main/LICENSE.md)
+[![Open issues](https://img.shields.io/github/issues/chrissherlock/entry)](https://github.com/chrissherlock/entry/issues)
+[![Pull requests](https://img.shields.io/github/issues-pr/chrissherlock/entry)](https://github.com/chrissherlock/entry/pulls)
+[![Contributors](https://img.shields.io/github/contributors/chrissherlock/entry)](https://github.com/chrissherlock/entry/graphs/contributors)
+[![Last commit](https://img.shields.io/github/last-commit/chrissherlock/entry/main)](https://github.com/chrissherlock/entry/commits/main)
+[![Commit activity](https://img.shields.io/github/commit-activity/m/chrissherlock/entry)](https://github.com/chrissherlock/entry/commits/main)
+
 **Entry** is a calm, self-hosted, **API-first double-entry bookkeeping platform and financial system of record** built with Node.js, Express 5, and built-in SQLite (`node:sqlite`). It is approachable enough for someone learning personal or small-business accountancy from scratch while providing fixture-verified double-entry financial reporting, Dual-Duty internal controls, ERP-style **DEV → TEST → PROD** change management, and an OpenAPI 3.1 integration platform.
 
 ![Entry Operational Duty Dashboard](docs/screenshots/02-operational-dashboard.png)
