@@ -2,8 +2,10 @@
 
 - **Status:** Accepted & Implementing
 - **Date:** 2026-12-19
-- **Tracks:** Treasury/Receivables settlement implementation in [PR #196](https://github.com/chrissherlock/entry/pull/196)
-- **Related:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md)
+- **Originating implementation:** [PR #196](https://github.com/chrissherlock/entry/pull/196) (merged; introduced Treasury's adoption of the shared dispatcher).
+- **Current reliability implementation:** [PR #205](https://github.com/chrissherlock/entry/pull/205) (open; implements the reliability and trust-boundary requirements below).
+- **Tracked issues:** [#198](https://github.com/chrissherlock/entry/issues/198) acknowledgement validation; [#199](https://github.com/chrissherlock/entry/issues/199) per-aggregate ordering; [#200](https://github.com/chrissherlock/entry/issues/200) just-in-time claims and lease safety; [#201](https://github.com/chrissherlock/entry/issues/201) durable attempt accounting; [#202](https://github.com/chrissherlock/entry/issues/202) status/lease lifecycle semantics; [#203](https://github.com/chrissherlock/entry/issues/203) timeout, clock and jitter policy; [#204](https://github.com/chrissherlock/entry/issues/204) trusted headers and accounting context.
+- **Related ADRs:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md).
 
 ## Context
 
