@@ -1,6 +1,6 @@
 # ADR-0019: Receivables Debit Memos and Late Fees Are Source-Invoice Adjustments
 
-- **Status:** Accepted & Implemented (API, service, Books posting and initial workbench screens; end-to-end UI verification remains open)
+- **Status:** Accepted & Implemented (API, service, Books posting, workbench, browser workflow acceptance and live Books reconciliation; keyboard/focus acceptance remains open)
 - **Date:** 2026-12-20
 - **Tracks:** [Issue #187](https://github.com/chrissherlock/entry/issues/187)
 - **Related:** [ADR-0006](0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0010](0010-transactional-outbox-and-financial-event-delivery-lifecycle.md), [ADR-0013](0013-line-level-tax-classification-for-receivables.md), [ADR-0015](0015-effective-dated-tax-code-provenance.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
@@ -189,14 +189,14 @@ A retryable delivery failure leaves the adjustment pending posting and eligible 
 - A source invoice has one authoritative operational balance regardless of how many debit memos, late fees, credits, payments or write-offs affect it.
 - Adjustment documents remain independently identifiable and auditable without becoming independently collectible balances.
 - Aging, exposure and Books control reconciliation share a common source-invoice identity and can be tested for cent-level agreement.
-- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. PR #207 adds the debit-memo composer, late-fee policy/assessment workspace, adjustment detail and approval/rejection queue. Browser-driven acceptance remains a separate release gate: source-level and HTTP tests do not prove the interactive journeys, focus behaviour or rendered permission states.
+- The API, schema, Books event validation/posting rules, approval workflow, audit trail, exposure/aging/control-balance projection and service/Books regression tests are implemented. PR #207 adds the debit-memo composer, late-fee policy/assessment workspace, adjustment detail and approval/rejection queue. PRs #218 and #224 add real-browser acceptance for debit-memo preparation, maker/checker approval, late-fee policy/assessment, Books acknowledgement, rejection and role-specific visibility. PR #225 extends the real-Books integration scenario through partial/full cash applications and partial/final write-offs, then verifies the per-tenant Books AR control tie-out to the cent. These merged tests establish the core interactive and accounting paths; they do not by themselves establish keyboard-only/focus-order acceptance.
 - Late-fee policy configuration is an explicit domain dependency; no ad hoc fee calculation is permitted.
 - The source invoice remains the sole balance-bearing aggregate. The adjustment document's zero balance is a database-enforced invariant, not a UI convention.
 
 
 ## Verification and acceptance status
 
-The workbench implementation is tracked in [PR #207](https://github.com/chrissherlock/entry/pull/207); issue [#187](https://github.com/chrissherlock/entry/issues/187) remains open until the complete acceptance contract is evidenced.
+The workbench implementation is tracked in [PR #207](https://github.com/chrissherlock/entry/pull/207). Browser workflow evidence is in [PR #218](https://github.com/chrissherlock/entry/pull/218) and [PR #224](https://github.com/chrissherlock/entry/pull/224); live Books reconciliation evidence, including cash applications and write-offs, is in [PR #225](https://github.com/chrissherlock/entry/pull/225). Issue [#187](https://github.com/chrissherlock/entry/issues/187) remains open only for the remaining acceptance items identified below.
 
 Automated service and API regression coverage includes:
 
@@ -205,7 +205,7 @@ Automated service and API regression coverage includes:
 - Maker/checker rejection of self-approval and self-rejection for adjustments, credit memos and write-offs.
 - Multiple partial credit memos, multiple posted receipts and partial cash applications, and multiple approved write-offs against the same source invoice.
 - Pending adjustment commitments versus acknowledged source-invoice balance, and exclusion of unapplied receipt cash from AR exposure.
-- As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent. The service regression uses a deterministic Books acknowledgement stub; Books posting-rule tests separately verify balanced debit-memo and late-fee journals. A full live cross-service tie-out of this multi-adjustment scenario against the Books AR control account is not yet evidenced.
+- As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent. PR #225 also exercises the combined multi-adjustment scenario against the actual Books API, inspects persisted journals for invoices, debit memos, late fees, credits, cash receipt/application, bad-debt provision and write-offs, and verifies each tenant's final Books AR control balance equals the Receivables source-invoice projection with zero variance.
 - API capability and role-gate checks: billing clerks cannot create policy versions or approve adjustments; approvers cannot prepare debit memos or assess fees.
 
-These tests establish the service/API and accounting projection behaviour. They are not browser-driven acceptance evidence. The interactive browser journeys still require verification for source-invoice selection, validation feedback, policy version creation, fee assessment/review, approval detail, rejection reason handling, keyboard/focus behaviour and visibility under each role. Do not close #187 or describe the UI as fully accepted until that evidence is recorded.
+The browser workflow tests establish source-invoice selection, debit-memo composition/review, late-fee policy creation and assessment, independent approval, rejection reason handling, Books acknowledgement and role-specific visibility. The remaining UI acceptance item is an explicit keyboard-only/focus-order review of the adjustment workspace and its forms (including visible focus, logical tab order, focus handling when opening/closing review and rejection panels, and keyboard operation of the approval queue). Do not close #187 or describe the UI as fully accepted until that final accessibility evidence is recorded.
