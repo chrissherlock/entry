@@ -899,6 +899,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   /* ---------------- Catalog-scoped read-only API credentials ---------------- */
 
+  function withCatalogTransaction(callback) {
+    catalogDb.exec('BEGIN IMMEDIATE;');
+    try {
+      const result = callback();
+      catalogDb.exec('COMMIT;');
+      return result;
+    } catch (error) {
+      try { catalogDb.exec('ROLLBACK;'); } catch { /* preserve the original failure */ }
+      throw error;
+    }
+  }
+
   function createCatalogReadToken({ name, expiresInDays = 90 } = {}, actor) {
     const cleanName = String(name || '').trim();
     if (!cleanName || cleanName.length > 100) {
@@ -914,7 +926,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const secret = crypto.randomBytes(32).toString('base64url');
     const now = utcNowIso();
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-    const id = catalogDb.transaction(() => {
+    const id = withCatalogTransaction(() => {
       const info = catalogDb.prepare(
         `INSERT INTO catalog_read_tokens
           (name, token_hash, scope, expires_at, created_by_user_id, created_by_username, created_at)
@@ -925,7 +937,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         scope: 'catalog.systems.read', expiresAt,
       });
       return createdId;
-    })();
+    });
     return {
       token: `catinv_${id}_${secret}`,
       credential: {
@@ -948,7 +960,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!Number.isInteger(tokenId) || tokenId <= 0) {
       throw new LedgerError('Invalid catalog token ID.', 400);
     }
-    return catalogDb.transaction(() => {
+    return withCatalogTransaction(() => {
       const row = catalogDb.prepare(
         'SELECT id, name, revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
       ).get(tokenId);
@@ -965,7 +977,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
       ).get(tokenId).revokedAt;
       return { id: Number(row.id), name: row.name, revokedAt };
-    })();
+    });
   }
 
   function authenticateCatalogReadToken(rawToken) {
