@@ -214,8 +214,8 @@ export function createTreasuryService(db) {
     const cleanValue = String(valueDate || cleanPosted).slice(0, 10);
     const cleanType = String(txnType || 'RECEIPT').toUpperCase();
     const cleanStatus = String(clearingStatus || 'PENDING').toUpperCase();
-    if (cleanStatus === 'CLEARED' && !allowCleared) {
-      throw new TreasuryError('A transaction cannot be marked CLEARED without imported bank statement evidence.', 403, 'BANK_EVIDENCE_REQUIRED');
+    if (cleanStatus !== 'PENDING' && !allowCleared) {
+      throw new TreasuryError('A caller cannot assert a bank clearing state; only imported statement evidence can move a transaction out of PENDING.', 403, 'BANK_EVIDENCE_REQUIRED');
     }
     if (emitOutboxEvent && !allowCleared) {
       throw new TreasuryError('Treasury bank events can only be emitted from trusted, bank-evidenced workflows.', 403, 'BANK_EVIDENCE_REQUIRED');
