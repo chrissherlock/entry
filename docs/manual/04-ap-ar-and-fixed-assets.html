@@ -118,7 +118,7 @@
 
 <p>Accounts Receivable records amounts customers owe the business. In Entry.ERP, the Receivables satellite manages customer and invoice operations, while <strong>Entry.Books remains the financial system of record</strong> for journals, posting rules, fiscal periods and general-ledger balances.</p>
 
-<p>Open <strong>Receivables</strong> from the ERP workspace. The current satellite workbench exposes a customer list and invoice list, with summary counts for customers, invoices, invoices awaiting Books posting and the operational open-AR amount.</p>
+<p>Open <strong>Receivables</strong> from the ERP workspace. The Receivables workbench provides customer and invoice management, a source-linked credit-memo composer, and an adjustment workspace for debit memos, late-fee policies and assessments, and adjustment approvals. The workbench is opened from the Receivables module in the main Entry workspace.</p>
 
 <h3 id="4-2-1-customers-issuing-invoices">4.2.1 Customers &amp; Issuing Invoices</h3>
 
@@ -133,7 +133,7 @@
 
 <h3 id="4-2-2-current-workbench-boundary">4.2.2 Current Workbench Boundary</h3>
 
-<p>The current satellite workbench exposes customer and invoice management, including the dedicated credit-memo composer described below. It does not yet expose receipt capture or cash application, an aging report, customer statements, a reconciliation screen, or a full collections workbench. Debit-memo creation, late-fee policy administration and late-fee assessment are available through the Receivables API but do not yet have workbench screens. Both document types adjust an existing posted invoice; neither is a separate collectible balance. Some workflows have service/API foundations, but an API capability should not be mistaken for a user-facing workflow.</p>
+<p>The Receivables workbench exposes customer and invoice management, a credit-memo composer, and an adjustment workspace. The adjustment workspace supports debit-memo preparation against a selected posted invoice, versioned late-fee policy management, server-calculated late-fee assessment, and an approval queue with rejection reasons and document detail. Preparation, policy administration and approval controls are shown according to server-derived module capabilities; every mutation is independently authorised by the API. Both adjustment types remain attached to their source invoice and never become separate collectible balances. Receipt capture/application, aging, customer statements, reconciliation and the broader collections workbench remain follow-on UI scope under issue #169.</p>
 
 <h3 id="4-2-3-creating-a-credit-memo">4.2.3 Creating a Credit Memo</h3>
 
