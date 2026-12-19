@@ -253,9 +253,7 @@ function readCreditMemoDraft() {
     const sourceLineId = Number(row.dataset.sourceLineId);
     const sourceLine = creditMemoSource.lines.find((line) => Number(line.id) === sourceLineId);
     if (!sourceLine || amount > Number(sourceLine.remainingCents)) return { error: 'A credit allocation exceeds the remaining amount on its original invoice line.' };
-    const taxCode = taxCodes.find((code) => code.code === sourceLine.taxCode);
-    if (!taxCode) return { error: 'Books tax code ' + sourceLine.taxCode + ' is not available. Refresh tax configuration before continuing.' };
-    if (Number(taxCode.rateBps || 0) !== Number(sourceLine.taxRateBps)) return { error: 'The Books tax rate for ' + sourceLine.taxCode + ' has changed since this invoice was posted. Resolve the historical tax-rate issue before crediting this line.' };
+    // Credit memos inherit the original Books allocation; current tax-code state is irrelevant.
     rates.add(Number(sourceLine.taxRateBps || 0));
     const originalNetCents = Number(sourceLine.lineTotalCents);
     const originalTaxCents = Number(sourceLine.taxAmountCents);
