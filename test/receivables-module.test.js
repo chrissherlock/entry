@@ -1547,6 +1547,68 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     service.approveWriteOff(1, secondWriteOff.id, 'finance.approver');
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
 
+    const fullCreditInvoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'ADJ-RECON-FULL-CREDIT',
+      issueDate: '2026-12-19', dueDate: '2026-12-20',
+      lines: [{ description: 'Fully credited service', quantityMilli: 1000, unitPriceCents: 1000, taxCode: 'GST_FREE' }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const fullCreditMemo = service.createCreditMemo({
+      invoiceId: fullCreditInvoice.invoice.id, creditMemoNumber: 'ADJ-RECON-FULL-CM',
+      memoDate: '2026-12-20', reason: 'Full reversal',
+      subtotalCents: 1000, taxCents: 0,
+      lines: creditAllocations(db, fullCreditInvoice.invoice.id, 1000), actor: 'billing.preparer',
+    });
+    service.approveCreditMemo(1, fullCreditMemo.creditMemo.id, 'finance.approver');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-FULL-CREDIT' })[0].balanceCents, 0);
+
+    const fullCashInvoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'ADJ-RECON-FULL-CASH',
+      issueDate: '2026-12-19', dueDate: '2026-12-20',
+      lines: [{ description: 'Fully settled service', quantityMilli: 1000, unitPriceCents: 2000, taxCode: 'GST_FREE' }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const fullCashReceipt = service.recordReceipt({
+      customerId: customer.id, receiptDate: '2026-12-19', method: 'EFT',
+      reference: 'ADJ-RECON-FULL-CASH-RECEIPT', totalCents: 2000,
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    service.applyReceipt({
+      receiptId: fullCashReceipt.receipt.id, applicationDate: '2026-12-20',
+      allocations: [{ invoiceId: fullCashInvoice.invoice.id, appliedCents: 2000 }], actor: 'cash.applier',
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-FULL-CASH' })[0].balanceCents, 0);
+
+    const fullWriteOffInvoice = service.createInvoice({
+      customerId: customer.id, invoiceNumber: 'ADJ-RECON-FULL-WRITEOFF',
+      issueDate: '2026-12-19', dueDate: '2026-12-20',
+      lines: [{ description: 'Fully written-off service', quantityMilli: 1000, unitPriceCents: 3000, taxCode: 'GST_FREE' }],
+    });
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    const fullWriteOff = service.createWriteOff({
+      invoiceId: fullWriteOffInvoice.invoice.id, amountCents: 3000,
+      reason: 'Full approved write-off', actor: 'billing.preparer',
+    });
+    service.approveWriteOff(1, fullWriteOff.id, 'finance.approver');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-FULL-WRITEOFF' })[0].balanceCents, 0);
+
+    const failedAdjustment = service.createDebitMemo({
+      invoiceId: sourceId, debitMemoNumber: 'ADJ-RECON-DM-FAILED',
+      memoDate: '2026-12-20', reason: 'Posting must fail without changing source balance',
+      lines: [{ description: 'Failed posting', quantityMilli: 1000, unitPriceCents: 300, taxCode: 'GST_FREE' }],
+      actor: 'billing.preparer',
+    });
+    service.approveAdjustment(1, failedAdjustment.adjustment.id, 'finance.approver');
+    await service.dispatchReceivablesOutbox({
+      erpBooksBaseUrl: 'http://books.local',
+      fetchImpl: async () => ({ ok: false, status: 422, json: async () => ({ error: 'Books rejected test event' }) }),
+    });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-DM-FAILED' })[0].postingStatus, 'FAILED');
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 4634);
+
     const source = service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0];
     assert.equal(source.balanceCents, 4634);
     assert.equal(source.status, 'PARTIAL');
