@@ -61,7 +61,7 @@ test('catalog read-token create and revoke operations roll back if their audit r
 
   catalog.catalogDb.exec(`
     CREATE TRIGGER reject_catalog_token_create_audit
-    BEFORE INSERT ON catalog_audit_logs
+    BEFORE INSERT ON catalog_audit_events
     WHEN NEW.action = 'catalog.read_token_create'
     BEGIN SELECT RAISE(ABORT, 'simulated audit write failure'); END;
   `);
@@ -75,7 +75,7 @@ test('catalog read-token create and revoke operations roll back if their audit r
   const issued = catalog.createCatalogReadToken({ name: 'Revoke rollback' }, admin);
   catalog.catalogDb.exec(`
     CREATE TRIGGER reject_catalog_token_revoke_audit
-    BEFORE INSERT ON catalog_audit_logs
+    BEFORE INSERT ON catalog_audit_events
     WHEN NEW.action = 'catalog.read_token_revoke'
     BEGIN SELECT RAISE(ABORT, 'simulated audit write failure'); END;
   `);
@@ -272,13 +272,13 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   });
   assert.equal(tokenCannotMutateCatalog.status, 401);
 
-  const audit = catalog.listCatalogAuditLogs(200);
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'erp-user:tenant-admin'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'anonymous'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'unverified-bearer'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === `tenant-token:${system.slug}`));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === 'catalog-admin:catalog-admin'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === `token:${issued.credential.id}`));
+  const audit = catalog.listCatalogAuditEvents({ limit: 200 }).events;
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'erp-user:tenant-admin'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'anonymous'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'unverified-bearer'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === `tenant-token:${system.slug}`));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === 'catalog-admin:catalog-admin'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === `catalog-token:${issued.credential.id}`));
   assert.equal(JSON.stringify(audit).includes(issued.token), false);
 });
 
@@ -410,7 +410,7 @@ test('Catalog read-token mutations roll back when structured audit append fails'
     username: 'catalog-admin', displayName: 'Catalog Admin',
     password: 'A-strong-test-password-123',
   }, 'test');
-  const beforeLegacy = catalog.listCatalogAuditLogs(500).length;
+  const beforeEvents = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
   const beforeStructured = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
   catalog.catalogDb.exec(`
     CREATE TRIGGER reject_structured_catalog_token_audit
@@ -423,6 +423,6 @@ test('Catalog read-token mutations roll back when structured audit append fails'
     /simulated structured audit failure/
   );
   assert.equal(catalog.listCatalogReadTokens().length, 0);
-  assert.equal(catalog.listCatalogAuditLogs(500).length, beforeLegacy);
+  assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeEvents);
   assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeStructured);
 });
