@@ -97,6 +97,12 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     });
     assert.equal(openingImport.status, 201);
     const openingLineId = openingImport.data.import.statementLineIds[0];
+    const forgedLedgerSelection = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + openingLineId + '/create-transaction', {
+      cookie,
+      body: { ledgerId: 999999 },
+    });
+    assert.equal(forgedLedgerSelection.status, 403);
+    assert.equal(forgedLedgerSelection.data.code, 'LEDGER_ERROR');
     const openingTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + openingLineId + '/create-transaction', { cookie, body: {} });
     assert.equal(openingTransaction.status, 201);
 
@@ -116,6 +122,12 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     const feeTransaction = await reqJson(base, 'POST', '/treasury/api/v1/statements/lines/' + feeLineId + '/create-transaction', { cookie, body: {} });
     assert.equal(feeTransaction.status, 201);
     assert.ok(feeTransaction.data.transaction.outboxEvent?.outboxEventId > 0);
+    const treasuryDb = app.erpApps.treasuryApp.getTreasuryContextForSlug(sys.slug).treasuryDb;
+    const feeOutboxContext = treasuryDb.prepare(
+      'SELECT entity_id AS entityId, ledger_id AS ledgerId FROM treasury_events_outbox WHERE id = ?'
+    ).get(feeTransaction.data.transaction.outboxEvent.outboxEventId);
+    assert.equal(feeOutboxContext.entityId, sys.erpGuid);
+    assert.equal(feeOutboxContext.ledgerId, 1);
 
     // Dispatch Entry.Treasury outbox -> live Entry.Books POST /api/v1/ledger-events!
     const trDispatch = await reqJson(base, 'POST', '/treasury/api/v1/outbox/dispatch', {
