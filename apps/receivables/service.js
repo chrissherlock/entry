@@ -486,6 +486,16 @@ export function createReceivablesService(db) {
               !Number.isSafeInteger(Number(source.taxAmountCents))) {
             throw new ReceivablesError('Books has not returned the authoritative tax allocation for this source invoice line.', 409, 'ORIGINAL_INVOICE_TAX_ALLOCATION_UNAVAILABLE');
           }
+          const pendingCredit = db.prepare(`
+            SELECT COUNT(*) AS count
+            FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id
+            WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
+              AND cm.status NOT IN ('REJECTED', 'VOID') AND cm.posting_status <> 'POSTED'
+              AND cl.source_line_id = ?
+          `).get(Number(ledgerId || 1), Number(original.id), sourceLineId);
+          if (Number(pendingCredit.count) > 0) {
+            throw new ReceivablesError('A credit memo for this source invoice line is still awaiting Books posting. Complete or reject it before preparing another credit.', 409, 'CREDIT_MEMO_SOURCE_LINE_PENDING');
+          }
           const previousCredits = db.prepare('SELECT COALESCE(SUM(cl.line_total_cents), 0) AS netCents, COALESCE(SUM(cl.tax_amount_cents), 0) AS taxCents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = \'CREDIT_MEMO\' AND cm.status NOT IN (\'REJECTED\', \'VOID\') AND cl.source_line_id = ?').get(Number(ledgerId || 1), Number(original.id), sourceLineId);
           const previouslyCreditedCents = Number(previousCredits.netCents || 0);
           const previouslyCreditedTaxCents = Number(previousCredits.taxCents || 0);
