@@ -912,8 +912,9 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     `).get(ledger, Number(adjustmentId));
     if (!adjustment) throw new ReceivablesError('Adjustment document not found.', 404, 'ADJUSTMENT_NOT_FOUND');
     const lines = db.prepare(`
-      SELECT id, line_number AS lineNumber, description, line_total_cents AS amountCents,
-        tax_code AS taxCode, tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
+      SELECT id, line_number AS lineNumber, description,
+        quantity_milli AS quantityMilli, unit_price_cents AS unitPriceCents,
+        line_total_cents AS amountCents, tax_code AS taxCode, tax_code_id AS taxCodeId, tax_code_version_id AS taxCodeVersionId,
         tax_rate_bps AS taxRateBps, tax_applies_to AS taxAppliesTo,
         tax_is_recoverable AS taxIsRecoverable, tax_report_category AS taxReportCategory,
         tax_amount_cents AS taxAmountCents
