@@ -172,6 +172,9 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     );
     const stateCode = createdCfg.codes.find((c) => c.code === 'TX825');
     assert.ok(stateCode && stateCode.rateBps === 825);
+    assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(-1)), null,
+      'A newly configured tax code must not be treated as historically effective before its first version');
+    assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(0)).rateBps, 825);
 
     const usQ1 = us.tax.createTaxedTransaction(
       1,
@@ -196,6 +199,8 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.equal(taxHistory.length, 2);
     assert.equal(taxHistory[0].effectiveFrom, dateAfter(1));
     assert.equal(taxHistory[0].rateBps, 1000);
+    assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(0)).rateBps, 825);
+    assert.equal(us.tax.getTaxCodeVersion(1, 'TX825', dateAfter(1)).rateBps, 1000);
     assert.equal(taxHistory[1].effectiveFrom, dateAfter(0));
     assert.equal(taxHistory[1].rateBps, 825);
     assert.throws(
