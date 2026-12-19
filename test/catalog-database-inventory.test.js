@@ -277,5 +277,7 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'anonymous'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'unverified-bearer'));
   assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === `tenant-token:${system.slug}`));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === 'catalog-admin:catalog-admin'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === `token:${issued.credential.id}`));
   assert.doesNotMatch(JSON.stringify(audit), new RegExp(issued.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
