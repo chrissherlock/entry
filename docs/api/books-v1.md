@@ -103,11 +103,11 @@ Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp
 
 ### Receivables tax posting contract (ADR-0013)
 
-`AR_INVOICE_POSTED` and `AR_CREDIT_MEMO_POSTED` events from `entry.books.ar` require a non-empty `lines` array. Each line must include a non-negative safe-integer `amountCents` and a non-empty `taxCode`. The sum of line amounts must equal `subtotalCents`; the event's `subtotalCents` is a reconciliation total, not a taxable-base declaration.
+`AR_INVOICE_POSTED` and `AR_CREDIT_MEMO_POSTED` events from `entry.books.ar` require `invoiceId` and a non-empty `lines` array. Each line must include a unique positive `sourceLineId`, a unique positive `lineNumber`, a non-negative safe-integer `amountCents`, and a non-empty `taxCode`. Credit memos must also include `originalInvoiceId`; their `sourceLineId` values must identify lines on that original invoice. The sum of line amounts must equal `subtotalCents`; the event's `subtotalCents` is a reconciliation total, not a taxable-base declaration.
 
-Books resolves each tax code against the active target ledger. A code must exist, be active, and have `applies_to` equal to `sales` or `both`. Books derives the taxable subtotal from its configured tax-code rates, validates the configured posting-rule rate against positive-rate line codes, and calculates/validates tax using integer cents. Caller-supplied taxable subtotals are not trusted. Missing or invalid line breakdowns are rejected; no invoice-wide compatibility fallback exists.
+Books resolves each tax code against the active target ledger. A code must exist, be active, and have `applies_to` equal to `sales` or `both`. Books derives the taxable subtotal from its configured tax-code rates, validates the configured posting-rule rate against positive-rate line codes, and calculates/validates tax using integer cents. Caller-supplied taxable subtotals are not trusted. For an invoice, Books allocates the validated tax deterministically to each source line (largest remainder, stable line-number tie-break), persists the source line, tax-code ID, effective rate, net and tax cents, and returns those allocations as `lineTaxAllocations`. The allocation result is persisted with the inbox event and returned unchanged on idempotent replay. Missing or invalid line breakdowns are rejected; no invoice-wide compatibility fallback exists.
 
-The original code identity is retained for reporting. Zero-rate codes such as `GST_FREE`, `INPUT_TAXED` and `BAS_EXCL` remain distinct classifications. Credit memo line classifications must be inherited from the original persisted invoice lines by Receivables; Books validates the resulting event independently.
+The original code identity and rate snapshot are retained for reporting. Zero-rate codes such as `GST_FREE`, `INPUT_TAXED` and `BAS_EXCL` remain distinct classifications. For each credit memo line, Books loads the original source-line allocation, verifies the tax-code identity and rate, and computes the tax reversal as the change in rounded cumulative tax on the source line. It updates cumulative credited net/tax in the same transaction as the credit journal. Thus multiple partial credits sum exactly to the original source-line tax, regardless of how the credit amounts are split. A missing original allocation, over-credit, or mismatched tax classification is rejected. A rate change since the invoice was posted is rejected pending the effective-dated tax provenance work in issue #182.
 
 Example mixed invoice event payload (illustrative; IDs and other envelope fields omitted):
 
@@ -115,13 +115,14 @@ Example mixed invoice event payload (illustrative; IDs and other envelope fields
 {
   "eventType": "AR_INVOICE_POSTED",
   "payload": {
+    "invoiceId": 123,
     "subtotalCents": 15000,
     "taxCents": 1000,
     "amountCents": 16000,
     "taxTreatment": "TAX_EXCLUSIVE",
     "lines": [
-      { "lineNumber": 1, "amountCents": 10000, "taxCode": "GST" },
-      { "lineNumber": 2, "amountCents": 5000, "taxCode": "GST_FREE" }
+      { "sourceLineId": 1001, "lineNumber": 1, "amountCents": 10000, "taxCode": "GST" },
+      { "sourceLineId": 1002, "lineNumber": 2, "amountCents": 5000, "taxCode": "GST_FREE" }
     ]
   }
 }
@@ -142,8 +143,8 @@ A credit-memo event uses the same line breakdown, but each line's tax code is in
     "amountCents": 8000,
     "taxTreatment": "TAX_EXCLUSIVE",
     "lines": [
-      { "lineNumber": 1, "amountCents": 5000, "taxCode": "GST" },
-      { "lineNumber": 2, "amountCents": 2500, "taxCode": "GST_FREE" }
+      { "sourceLineId": 1001, "lineNumber": 1, "amountCents": 5000, "taxCode": "GST" },
+      { "sourceLineId": 1002, "lineNumber": 2, "amountCents": 2500, "taxCode": "GST_FREE" }
     ]
   }
 }

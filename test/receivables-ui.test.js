@@ -32,6 +32,9 @@ test('credit memo composer uses persisted source-line allocations and inherited 
   assert.match(appSource, /amountCents: line\.amountCents/);
   assert.match(appSource, /approvalStatus/);
   assert.match(appSource, /availableToCreditCents/);
+  assert.match(appSource, /cumulativeTaxCents/);
+  assert.match(appSource, /creditedTaxCents/);
+  assert.match(appSource, /pendingCredit/);
   assert.match(appSource, /CREDIT_MEMO_EXCEEDS_BALANCE|available invoice balance/);
   assert.doesNotMatch(pageSource, /data-credit-line-field="taxCode"/,
     'Credit memo tax classifications must not be editable in the browser');

@@ -275,7 +275,8 @@ export function createReceivablesService(db) {
     if (!invoice) throw new ReceivablesError('Original invoice not found.', 404, 'INVOICE_NOT_FOUND');
 
     const sourceLines = db.prepare(
-      'SELECT id, line_number AS lineNumber, description, line_total_cents AS lineTotalCents, tax_code AS taxCode ' +
+      'SELECT id, line_number AS lineNumber, description, line_total_cents AS lineTotalCents, tax_code AS taxCode, ' +
+      'tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps, tax_amount_cents AS taxAmountCents ' +
       'FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id'
     ).all(Number(invoice.id));
     const lines = sourceLines.map((line) => {
@@ -286,12 +287,23 @@ export function createReceivablesService(db) {
         'AND cm.status NOT IN (\'REJECTED\', \'VOID\') AND cl.source_line_id = ?'
       ).get(ledger, Number(invoice.id), Number(line.id));
       const creditedCents = Number(credited.cents || 0);
+      const pendingCredit = db.prepare(`
+        SELECT COUNT(*) AS count FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id
+        WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
+          AND cm.status NOT IN ('REJECTED', 'VOID') AND cm.posting_status <> 'POSTED'
+          AND cl.source_line_id = ?
+      `).get(ledger, Number(invoice.id), Number(line.id));
       return {
         id: Number(line.id), lineNumber: Number(line.lineNumber),
         description: String(line.description || ''),
         lineTotalCents: Number(line.lineTotalCents),
         taxCode: String(line.taxCode || '').trim(),
+        taxCodeId: line.taxCodeId === null ? null : Number(line.taxCodeId),
+        taxRateBps: line.taxRateBps === null ? null : Number(line.taxRateBps),
+        taxAmountCents: Number(line.taxAmountCents || 0),
+        creditedTaxCents: Number(db.prepare(`SELECT COALESCE(SUM(cl.tax_amount_cents), 0) AS cents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO' AND cm.status NOT IN ('REJECTED', 'VOID') AND cl.source_line_id = ?`).get(ledger, Number(invoice.id), Number(line.id)).cents || 0),
         creditedCents,
+        pendingCredit: Number(pendingCredit.count) > 0,
         remainingCents: Math.max(0, Number(line.lineTotalCents) - creditedCents),
       };
     });
@@ -306,6 +318,8 @@ export function createReceivablesService(db) {
       unavailableReason = 'The original invoice has no persisted invoice lines to credit.';
     } else if (lines.some((line) => !line.taxCode)) {
       unavailableReason = 'The original invoice is missing a complete persisted tax-code breakdown.';
+    } else if (lines.some((line) => line.taxCodeId === null || line.taxRateBps === null)) {
+      unavailableReason = 'Books has not returned the authoritative tax allocation for every original invoice line.';
     } else if (lines.every((line) => line.remainingCents <= 0)) {
       unavailableReason = 'All original invoice line amounts have already been credited.';
     } else if (availableToCreditCents <= 0) {
@@ -388,6 +402,7 @@ export function createReceivablesService(db) {
           String(description || '').trim().slice(0, 500), String(actor || '').slice(0, 120)
         );
         const invoiceId = Number(info.lastInsertRowid);
+        const postedLines = [];
         const insertLine = db.prepare(`
           INSERT INTO ar_invoice_lines (
             invoice_id, line_number, sku, description, quantity_milli,
@@ -395,15 +410,17 @@ export function createReceivablesService(db) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const line of cleanLines) {
-          insertLine.run(invoiceId, line.lineNumber, line.sku, line.description, line.quantityMilli,
+          const inserted = insertLine.run(invoiceId, line.lineNumber, line.sku, line.description, line.quantityMilli,
             line.unitPriceCents, line.lineTotalCents, line.taxCode, line.revenueAccountCode);
+          postedLines.push({ ...line, sourceLineId: Number(inserted.lastInsertRowid) });
         }
         const payload = {
           amountCents: total,
           subtotalCents: subtotal,
           taxCents: tax,
           taxTreatment: 'TAX_EXCLUSIVE',
-          lines: cleanLines.map((line) => ({
+          lines: postedLines.map((line) => ({
+            sourceLineId: line.sourceLineId,
             lineNumber: line.lineNumber,
             amountCents: line.lineTotalCents,
             taxCode: line.taxCode,
@@ -433,7 +450,7 @@ export function createReceivablesService(db) {
 
   function createCreditMemo({
     ledgerId = 1, invoiceId, creditMemoNumber, memoDate,
-    reason, subtotalCents = null, taxCents = 0, lines: creditLines = [],
+    reason, subtotalCents = null, taxCents = null, lines: creditLines = [],
     entityId = 'default', requestId = '', actor = '',
   } = {}) {
     const number = String(creditMemoNumber || '').trim().toUpperCase().slice(0, 60);
@@ -442,7 +459,7 @@ export function createReceivablesService(db) {
         const original = db.prepare(`
           SELECT id, customer_id AS customerId, invoice_number AS invoiceNumber,
                  issue_date AS issueDate, balance_cents AS balanceCents,
-                 status, posting_status AS postingStatus
+                 tax_cents AS taxCents, status, posting_status AS postingStatus
           FROM ar_invoices
           WHERE ledger_id = ? AND id = ? AND invoice_type = 'INVOICE'
         `).get(Number(ledgerId || 1), Number(invoiceId));
@@ -455,7 +472,9 @@ export function createReceivablesService(db) {
         }
         const originalLines = db.prepare(`
           SELECT id, line_number AS lineNumber, description,
-                 line_total_cents AS lineTotalCents, tax_code AS taxCode
+                 line_total_cents AS lineTotalCents, tax_code AS taxCode,
+                 tax_code_id AS taxCodeId, tax_rate_bps AS taxRateBps,
+                 tax_amount_cents AS taxAmountCents
           FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
         `).all(Number(original.id));
         if (originalLines.length === 0 || originalLines.some((line) => !String(line.taxCode || '').trim())) {
@@ -470,18 +489,32 @@ export function createReceivablesService(db) {
           if (!source) throw new ReceivablesError(`Credit memo line ${index + 1} does not belong to the original invoice.`, 400, 'INVALID_CREDIT_MEMO_SOURCE_LINE');
           const amountCents = nonNegativeCents(line.amountCents, `lines[${index}].amountCents`);
           if (amountCents <= 0) throw new ReceivablesError(`Credit memo line ${index + 1} amount must be greater than zero.`, 400, 'INVALID_CREDIT_MEMO_LINE_AMOUNT');
-          const previouslyCredited = db.prepare(`
-            SELECT COALESCE(SUM(cl.line_total_cents), 0) AS cents
-            FROM ar_invoice_lines cl
-            JOIN ar_invoices cm ON cm.id = cl.invoice_id
-            WHERE cm.ledger_id = ? AND cm.related_invoice_id = ?
-              AND cm.invoice_type = 'CREDIT_MEMO'
-              AND cm.status NOT IN ('REJECTED', 'VOID')
+          if ((Number(original.taxCents) > 0 && (source.taxCodeId === null || source.taxRateBps === null)) ||
+              !Number.isSafeInteger(Number(source.taxAmountCents))) {
+            throw new ReceivablesError('Books has not returned the authoritative tax allocation for this source invoice line.', 409, 'ORIGINAL_INVOICE_TAX_ALLOCATION_UNAVAILABLE');
+          }
+          const pendingCredit = db.prepare(`
+            SELECT COUNT(*) AS count
+            FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id
+            WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = 'CREDIT_MEMO'
+              AND cm.status NOT IN ('REJECTED', 'VOID') AND cm.posting_status <> 'POSTED'
               AND cl.source_line_id = ?
           `).get(Number(ledgerId || 1), Number(original.id), sourceLineId);
-          const remaining = Number(source.lineTotalCents) - Number(previouslyCredited.cents || 0);
+          if (Number(pendingCredit.count) > 0) {
+            throw new ReceivablesError('A credit memo for this source invoice line is still awaiting Books posting. Complete or reject it before preparing another credit.', 409, 'CREDIT_MEMO_SOURCE_LINE_PENDING');
+          }
+          const previousCredits = db.prepare('SELECT COALESCE(SUM(cl.line_total_cents), 0) AS netCents, COALESCE(SUM(cl.tax_amount_cents), 0) AS taxCents FROM ar_invoice_lines cl JOIN ar_invoices cm ON cm.id = cl.invoice_id WHERE cm.ledger_id = ? AND cm.related_invoice_id = ? AND cm.invoice_type = \'CREDIT_MEMO\' AND cm.status NOT IN (\'REJECTED\', \'VOID\') AND cl.source_line_id = ?').get(Number(ledgerId || 1), Number(original.id), sourceLineId);
+          const previouslyCreditedCents = Number(previousCredits.netCents || 0);
+          const previouslyCreditedTaxCents = Number(previousCredits.taxCents || 0);
+          const remaining = Number(source.lineTotalCents) - previouslyCreditedCents;
           if (amountCents > remaining) {
             throw new ReceivablesError(`Credit memo line ${index + 1} exceeds the uncredited amount of its original invoice line.`, 400, 'CREDIT_MEMO_LINE_EXCEEDS_REMAINING');
+          }
+          const cumulativeNetCents = previouslyCreditedCents + amountCents;
+          const cumulativeTaxCents = Number((BigInt(source.taxAmountCents) * BigInt(cumulativeNetCents) * 2n + BigInt(source.lineTotalCents)) / (2n * BigInt(source.lineTotalCents)));
+          const taxDeltaCents = cumulativeTaxCents - previouslyCreditedTaxCents;
+          if (!Number.isSafeInteger(taxDeltaCents) || taxDeltaCents < 0 || cumulativeTaxCents > Number(source.taxAmountCents)) {
+            throw new ReceivablesError('Cumulative source-line tax reversal is inconsistent with the original invoice allocation.', 409, 'CREDIT_MEMO_TAX_ALLOCATION_INVALID');
           }
           return {
             sourceLineId,
@@ -489,6 +522,9 @@ export function createReceivablesService(db) {
             description: source.description,
             amountCents,
             taxCode: String(source.taxCode).trim(),
+            taxCodeId: Number(source.taxCodeId),
+            taxRateBps: Number(source.taxRateBps),
+            taxAmountCents: taxDeltaCents,
           };
         });
         const allocatedSourceIds = memoLines.map((line) => line.sourceLineId);
@@ -510,7 +546,13 @@ export function createReceivablesService(db) {
         if (date < original.issueDate) {
           throw new ReceivablesError('Credit memo date cannot be earlier than the original invoice date.', 400, 'INVALID_MEMO_DATE');
         }
-        const tax = nonNegativeCents(taxCents, 'taxCents');
+        const expectedTaxCents = memoLines.reduce((sum, line) => sum + line.taxAmountCents, 0);
+        if (!Number.isSafeInteger(expectedTaxCents)) throw new ReceivablesError('Credit memo tax exceeds the supported integer-cent range.', 400, 'AMOUNT_OVERFLOW');
+        const suppliedTaxCents = taxCents === null || taxCents === undefined ? expectedTaxCents : nonNegativeCents(taxCents, 'taxCents');
+        if (suppliedTaxCents !== expectedTaxCents) {
+          throw new ReceivablesError('Credit memo tax must equal the cumulative source-line tax reversal.', 422, 'CREDIT_MEMO_TAX_MISMATCH', { expectedTaxCents, suppliedTaxCents });
+        }
+        const tax = expectedTaxCents;
         const reservedCents = getPendingInvoiceReservations(ledgerId, original.id);
         const availableToCredit = Number(original.balanceCents) - reservedCents;
         const subtotal = allocatedSubtotal;
@@ -540,12 +582,14 @@ export function createReceivablesService(db) {
         const insertMemoLine = db.prepare(`
           INSERT INTO ar_invoice_lines (
             invoice_id, line_number, description, quantity_milli,
-            unit_price_cents, line_total_cents, tax_code, source_line_id
-          ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?)
+            unit_price_cents, line_total_cents, tax_code, source_line_id,
+            tax_code_id, tax_rate_bps, tax_amount_cents
+          ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const line of memoLines) {
           insertMemoLine.run(memoId, line.lineNumber, line.description,
-            line.amountCents, line.amountCents, line.taxCode, line.sourceLineId);
+            line.amountCents, line.amountCents, line.taxCode, line.sourceLineId,
+            line.taxCodeId, line.taxRateBps, line.taxAmountCents);
         }
         return {
           creditMemo: listInvoices(ledgerId, { customerId: original.customerId }).find((row) => row.id === memoId),
@@ -1121,7 +1165,8 @@ export function createReceivablesService(db) {
         WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), utcNowIso(), ledger, Number(memoId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Credit memo is no longer awaiting approval.', 409, 'CREDIT_MEMO_NOT_PENDING');
       const memoLines = db.prepare(`
-        SELECT line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode
+        SELECT line_number AS lineNumber, line_total_cents AS amountCents, tax_code AS taxCode,
+               source_line_id AS sourceLineId
         FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number, id
       `).all(Number(memo.id));
       if (memoLines.length === 0 || memoLines.some((line) => !String(line.taxCode || '').trim())) {
@@ -1133,6 +1178,7 @@ export function createReceivablesService(db) {
         taxCents: Number(memo.taxCents),
         taxTreatment: 'TAX_EXCLUSIVE',
         lines: memoLines.map((line) => ({
+          sourceLineId: Number(line.sourceLineId),
           lineNumber: Number(line.lineNumber),
           amountCents: Number(line.amountCents),
           taxCode: String(line.taxCode).trim(),
@@ -1392,6 +1438,23 @@ export function createReceivablesService(db) {
         }
       },
       onPosted: (_evt, payload, body) => {
+        if (Array.isArray(body?.lineTaxAllocations) && payload?.invoiceId) {
+          const updateInvoiceLineTax = db.prepare(`
+            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+            WHERE invoice_id = ? AND id = ?
+          `);
+          const updateCreditLineTax = db.prepare(`
+            UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ?
+            WHERE invoice_id = ? AND source_line_id = ?
+          `);
+          for (const allocation of body.lineTaxAllocations) {
+            const sourceLineId = Number(allocation.sourceLineId);
+            if (!Number.isSafeInteger(sourceLineId) || sourceLineId <= 0) continue;
+            const update = payload.invoiceType === 'CREDIT_MEMO' ? updateCreditLineTax : updateInvoiceLineTax;
+            update.run(Number(allocation.taxCodeId), Number(allocation.taxRateBps),
+              Number(allocation.taxAmountCents), Number(payload.invoiceId), sourceLineId);
+          }
+        }
         if (_evt.event_type === 'AR_CASH_RECEIVED' && payload?.receiptId) {
           db.prepare(`
             UPDATE ar_receipts SET posting_status = 'POSTED', gl_event_id = ?, journal_entry_id = ?

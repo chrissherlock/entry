@@ -83,9 +83,10 @@ test('Receivables invoices calculate integer-cent totals and queue Books events 
     const payload = JSON.parse(outbox[0].payload_json);
     assert.equal(payload.amountCents, 16500);
     assert.equal(payload.subtotalCents + payload.taxCents, payload.amountCents);
+    const sourceLineIds = db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number').all(created.invoice.id).map((line) => Number(line.id));
     assert.deepEqual(payload.lines, [
-      { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
-      { lineNumber: 2, amountCents: 5000, taxCode: 'GST' },
+      { sourceLineId: sourceLineIds[0], lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+      { sourceLineId: sourceLineIds[1], lineNumber: 2, amountCents: 5000, taxCode: 'GST' },
     ]);
     assert.throws(
       () => service.createInvoice({
@@ -131,8 +132,8 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
     assert.equal(invoiceEvent.amountCents, 16000);
     assert.equal(invoiceEvent.taxTreatment, 'TAX_EXCLUSIVE');
     assert.deepEqual(invoiceEvent.lines, [
-      { lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
-      { lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
+      { sourceLineId: Number(db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? AND line_number = 1').get(created.invoice.id).id), lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
+      { sourceLineId: Number(db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? AND line_number = 2').get(created.invoice.id).id), lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
     ]);
 
     db.prepare("UPDATE ar_invoices SET status = 'OPEN', posting_status = 'POSTED' WHERE id = ?")
@@ -140,6 +141,10 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
     const originalLines = db.prepare(
       'SELECT id, tax_code AS taxCode FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
     ).all(created.invoice.id);
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ? WHERE id = ?')
+      .run(1, 1000, 1000, Number(originalLines[0].id));
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = ?, tax_rate_bps = ?, tax_amount_cents = ? WHERE id = ?')
+      .run(2, 0, 0, Number(originalLines[1].id));
     const creditMemo = service.createCreditMemo({
       invoiceId: created.invoice.id,
       creditMemoNumber: 'MIXED-TAX-CM-1',
@@ -162,9 +167,10 @@ test('Receivables mixed-tax invoices and credit memos preserve persisted line ta
     assert.equal(creditEvent.amountCents, 8000);
     assert.equal(creditEvent.taxTreatment, 'TAX_EXCLUSIVE');
     assert.deepEqual(creditEvent.lines, [
-      { lineNumber: 1, amountCents: 5000, taxCode: 'GST' },
-      { lineNumber: 2, amountCents: 2500, taxCode: 'GST_FREE' },
+      { sourceLineId: Number(originalLines[0].id), lineNumber: 1, amountCents: 5000, taxCode: 'GST' },
+      { sourceLineId: Number(originalLines[1].id), lineNumber: 2, amountCents: 2500, taxCode: 'GST_FREE' },
     ]);
+    db.prepare("UPDATE ar_invoices SET posting_status = 'POSTED', status = 'PAID' WHERE id = ?").run(creditMemo.creditMemo.id);
     assert.throws(
       () => service.createCreditMemo({
         invoiceId: created.invoice.id,
@@ -984,6 +990,9 @@ test('credit memo source exposes eligibility, per-line remaining amounts and pen
 
     db.prepare("UPDATE ar_invoices SET status = 'OPEN', posting_status = 'POSTED' WHERE id = ?")
       .run(created.invoice.id);
+    const sourceTaxLines = db.prepare('SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number').all(created.invoice.id);
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = 1, tax_rate_bps = 1000, tax_amount_cents = 1000 WHERE id = ?').run(sourceTaxLines[0].id);
+    db.prepare('UPDATE ar_invoice_lines SET tax_code_id = 2, tax_rate_bps = 0, tax_amount_cents = 0 WHERE id = ?').run(sourceTaxLines[1].id);
     const source = service.getCreditMemoSource(1, created.invoice.id);
     assert.equal(source.eligible, true);
     assert.equal(source.availableToCreditCents, 16000);
