@@ -1,7 +1,7 @@
 # Module Specification: `Entry.Payables` (`entry.payables`)
 
 > **Document Level:** Level 4 (Canonical Module Specification)
-> **Canonical Module Key:** `entry.payables` (`payables`)
+ > **Canonical Producer / Ownership Key:** `entry.books.ap` (`entry.payables` is a compatibility alias)
 > **Codebase Path:** `apps/payables/`
 > **Governing ADRs:** [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
 
