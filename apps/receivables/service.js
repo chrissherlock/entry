@@ -1043,10 +1043,17 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     }
     const cleanLines = lines.map((line, index) => {
       const description = String(line?.description || '').trim().slice(0, 500);
-      const amountCents = nonNegativeCents(line?.amountCents, `lines[${index}].amountCents`);
+      const quantityMilli = line?.quantityMilli === undefined ? 1000 : Number(line.quantityMilli);
+      const unitPriceCents = line?.unitPriceCents === undefined
+        ? nonNegativeCents(line?.amountCents, `lines[${index}].amountCents`)
+        : nonNegativeCents(line.unitPriceCents, `lines[${index}].unitPriceCents`);
+      if (!Number.isSafeInteger(quantityMilli) || quantityMilli <= 0 || unitPriceCents <= 0) {
+        throw new ReceivablesError(`Adjustment line ${index + 1} requires a positive quantity, unit price and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
+      }
+      const amountCents = Number((BigInt(quantityMilli) * BigInt(unitPriceCents) + 500n) / 1000n);
       const taxCode = String(line?.taxCode || '').trim().slice(0, 40);
-      if (!description || amountCents <= 0 || !taxCode) {
-        throw new ReceivablesError(`Adjustment line ${index + 1} requires a description, positive amount and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
+      if (!description || !Number.isSafeInteger(amountCents) || amountCents <= 0 || !taxCode) {
+        throw new ReceivablesError(`Adjustment line ${index + 1} requires a description, positive extended amount and tax code.`, 400, 'INVALID_ADJUSTMENT_LINE');
       }
       let snapshot;
       try { snapshot = getTaxCodeVersion?.(ledger, taxCode, date); }
@@ -1056,7 +1063,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         throw new ReceivablesError(`Tax code "${taxCode}" has no valid effective version for the adjustment date.`, 409, 'TAX_CODE_NOT_VALID_ON_DATE');
       }
       return {
-        lineNumber: index + 1, description, amountCents, taxCode,
+        lineNumber: index + 1, description, quantityMilli, unitPriceCents, amountCents, taxCode,
         taxCodeId: Number(snapshot.taxCodeId), taxCodeVersionId: Number(snapshot.versionId),
         taxRateBps: Number(snapshot.rateBps), taxAppliesTo: snapshot.appliesTo,
         taxIsRecoverable: Boolean(snapshot.isRecoverable),
@@ -1146,10 +1153,10 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           invoice_id, line_number, description, quantity_milli, unit_price_cents,
           line_total_cents, tax_code, tax_code_id, tax_code_version_id, tax_rate_bps,
           tax_applies_to, tax_is_recoverable, tax_report_category
-        ) VALUES (?, ?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const line of cleanLines) {
-        insertLine.run(adjustmentId, line.lineNumber, line.description, line.amountCents,
+        insertLine.run(adjustmentId, line.lineNumber, line.description, line.quantityMilli, line.unitPriceCents,
           line.amountCents, line.taxCode, line.taxCodeId, line.taxCodeVersionId,
           line.taxRateBps, line.taxAppliesTo, line.taxIsRecoverable ? 1 : 0,
           line.taxReportCategory);
