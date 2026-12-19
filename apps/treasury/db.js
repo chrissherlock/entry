@@ -164,6 +164,8 @@ export function ensureTreasurySchema(db) {
       source_ar_receipt_event_id INTEGER UNIQUE,
       settlement_outbox_id INTEGER UNIQUE,
       journal_entry_id    INTEGER,
+      settlement_requested_by TEXT,
+      settlement_requested_at TEXT,
       created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (account_id, external_ref),
       UNIQUE (transaction_id)
@@ -180,6 +182,10 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
   `);
+
+  const statementLineColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_lines)').all().map((column) => column.name));
+  if (!statementLineColumns.has('settlement_requested_by')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN settlement_requested_by TEXT;');
+  if (!statementLineColumns.has('settlement_requested_at')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN settlement_requested_at TEXT;');
 
   const statementImportColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_imports)').all().map((column) => column.name));
   if (!statementImportColumns.has('file_content')) {
