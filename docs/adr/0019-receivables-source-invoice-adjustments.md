@@ -205,7 +205,7 @@ Automated service and API regression coverage includes:
 - Maker/checker rejection of self-approval and self-rejection for adjustments, credit memos and write-offs.
 - Multiple partial credit memos, multiple posted receipts and partial cash applications, and multiple approved write-offs against the same source invoice.
 - Pending adjustment commitments versus acknowledged source-invoice balance, and exclusion of unapplied receipt cash from AR exposure.
-- As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent.
+- As-of aging and reconstructed Books control balance before and after later postings; the source-invoice subledger, aging and control reconstruction are asserted to the cent. The service regression uses a deterministic Books acknowledgement stub; Books posting-rule tests separately verify balanced debit-memo and late-fee journals. A full live cross-service tie-out of this multi-adjustment scenario against the Books AR control account is not yet evidenced.
 - API capability and role-gate checks: billing clerks cannot create policy versions or approve adjustments; approvers cannot prepare debit memos or assess fees.
 
 These tests establish the service/API and accounting projection behaviour. They are not browser-driven acceptance evidence. The interactive browser journeys still require verification for source-invoice selection, validation feedback, policy version creation, fee assessment/review, approval detail, rejection reason handling, keyboard/focus behaviour and visibility under each role. Do not close #187 or describe the UI as fully accepted until that evidence is recorded.
