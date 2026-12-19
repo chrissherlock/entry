@@ -40,7 +40,7 @@ test('Layer 2 Slice 1: Three-tier balances (Ledger, Cleared, Float) and value-da
       csvText: [
         'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
         'BANK-SWEEP-001,2026-11-05,2026-11-04,1000000,AUD,TRANSFER_IN,"Employer","Paycheck sweep"',
-      ].join('\\n'),
+      ].join('\n'),
     });
     const statementLine = svc.listStatementLines({ importId: statement.importId })[0];
     svc.createTransactionFromStatementLine({
