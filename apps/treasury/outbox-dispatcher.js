@@ -34,19 +34,44 @@ export async function dispatchTreasuryOutbox(
     throw new Error('erpBooksBaseUrl is required to dispatch Entry.Treasury outbox events.');
   }
   const nowIso = utcNowIso();
-  const rows = db
-    .prepare(`
+  const leaseMs = Math.max(1000, Number(claimLeaseMs) || 5 * 60 * 1000);
+  const claimExpiresAt = new Date(Date.parse(nowIso) + leaseMs).toISOString();
+  const rows = withTransaction(db, () => {
+    const candidates = db.prepare(`
+      SELECT id
+      FROM treasury_events_outbox
+      WHERE status IN ('pending', 'failed')
+        AND (next_retry_at IS NULL OR next_retry_at <= ?)
+        AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
+      ORDER BY id ASC
+      LIMIT ?
+    `).all(nowIso, nowIso, Math.min(100, Math.max(1, Number(limit || 25))));
+    const claim = db.prepare(`
+      UPDATE treasury_events_outbox
+      SET claim_token = ?, claim_expires_at = ?
+      WHERE id = ?
+        AND status IN ('pending', 'failed')
+        AND (next_retry_at IS NULL OR next_retry_at <= ?)
+        AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at <= ?)
+    `);
+    const selectClaimed = db.prepare(`
       SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType,
              aggregate_id AS aggregateId, entity_id AS entityId, ledger_id AS ledgerId,
              effective_date AS effectiveDate, external_ref AS externalRef,
              description, payload_json AS payloadJson, attempts
       FROM treasury_events_outbox
-      WHERE status IN ('pending', 'failed')
-        AND (next_retry_at IS NULL OR next_retry_at <= ?)
-      ORDER BY id ASC
-      LIMIT ?
-    `)
-    .all(nowIso, Math.min(100, Math.max(1, Number(limit || 25))));
+      WHERE id = ? AND claim_token = ?
+    `);
+    const claimed = [];
+    for (const candidate of candidates) {
+      const claimToken = crypto.randomBytes(16).toString('hex');
+      const result = claim.run(claimToken, claimExpiresAt, Number(candidate.id), nowIso, nowIso);
+      if (Number(result.changes || 0) !== 1) continue;
+      const row = selectClaimed.get(Number(candidate.id), claimToken);
+      if (row) claimed.push({ ...row, claimToken });
+    }
+    return claimed;
+  });
 
   const endpoint = `${String(erpBooksBaseUrl).replace(/\/+$/, '')}/api/v1/ledger-events`;
   const results = [];
@@ -101,13 +126,15 @@ export async function dispatchTreasuryOutbox(
       }
 
       const postedAt = utcNowIso();
-      withTransaction(db, () => {
-        db.prepare(`
+      const acknowledged = withTransaction(db, () => {
+        const claimed = db.prepare(`
           UPDATE treasury_events_outbox
           SET status = 'posted', attempts = attempts + 1, next_retry_at = NULL,
-              last_error = '', request_id = ?, journal_entry_id = ?, posted_at = ?
-          WHERE id = ?
-        `).run(requestId, Number(body.journalEntryId || 0), postedAt, evt.id);
+              last_error = '', request_id = ?, journal_entry_id = ?, posted_at = ?,
+              claim_token = NULL, claim_expires_at = NULL
+          WHERE id = ? AND claim_token = ?
+        `).run(requestId, Number(body.journalEntryId || 0), postedAt, evt.id, evt.claimToken);
+        if (Number(claimed.changes || 0) !== 1) return false;
 
         if (payload.transactionId) {
           db.prepare(`
@@ -127,7 +154,18 @@ export async function dispatchTreasuryOutbox(
             throw new Error('Books acknowledged AR settlement but Treasury could not atomically mark the matching statement line settled.');
           }
         }
+        return true;
       });
+
+      if (!acknowledged) {
+        results.push({
+          outboxEventId: Number(evt.id),
+          eventType: evt.eventType,
+          status: 'claim_lost',
+          requestId,
+        });
+        continue;
+      }
 
       results.push({
         outboxEventId: Number(evt.id),
@@ -143,20 +181,22 @@ export async function dispatchTreasuryOutbox(
       const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
       const nextRetryAt = isDeadLetter ? null : new Date(Date.now() + backoffSec * 1000).toISOString();
 
-      withTransaction(db, () => {
-        db.prepare(`
+      const recordedFailure = withTransaction(db, () => {
+        const update = db.prepare(`
           UPDATE treasury_events_outbox
-          SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?, request_id = ?
-          WHERE id = ?
-        `).run(nextStatus, isDeadLetter ? 99 : nextAttempts, nextRetryAt, String(err?.message || err).slice(0, 500), requestId, evt.id);
+          SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?, request_id = ?,
+              claim_token = NULL, claim_expires_at = NULL
+          WHERE id = ? AND claim_token = ?
+        `).run(nextStatus, isDeadLetter ? 99 : nextAttempts, nextRetryAt, String(err?.message || err).slice(0, 500), requestId, evt.id, evt.claimToken);
+        return Number(update.changes || 0) === 1;
       });
 
       results.push({
         outboxEventId: Number(evt.id),
         eventType: evt.eventType,
-        status: nextStatus,
+        status: recordedFailure ? nextStatus : 'claim_lost',
         code: err?.code || null,
-        error: String(err?.message || err),
+        ...(recordedFailure ? { error: String(err?.message || err) } : {}),
         requestId,
       });
     }
