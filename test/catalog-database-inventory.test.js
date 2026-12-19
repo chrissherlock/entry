@@ -387,7 +387,7 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
 
   const exported = await request('/api/v1/catalog/audit-events/export', { headers: { Cookie: cookie } });
   assert.equal(exported.status, 200);
-  assert.match(exported.headers.get('content-type') || '', /application\\/x-ndjson/);
+  assert.match(exported.headers.get('content-type') || '', /application\/x-ndjson/);
   const lines = (await exported.text()).trim().split('\\n').filter(Boolean);
   assert.ok(lines.length >= firstPayload.events.length);
   assert.ok(lines.every((line) => JSON.parse(line).eventHash));
