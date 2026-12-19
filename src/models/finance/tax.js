@@ -507,6 +507,33 @@ export function createTaxEngine(db, ledger) {
     return includeInactive ? rows : rows.filter((c) => c.isActive);
   }
 
+  function listTaxCodeVersions(ledgerId, taxCodeId) {
+    const active = ledger.resolveLedger(ledgerId);
+    const taxCode = db.prepare(
+      'SELECT id, code FROM tax_codes WHERE id = ? AND ledger_id = ?'
+    ).get(Number(taxCodeId), active.id);
+    if (!taxCode) throw new LedgerError('Tax code not found.', 404, 'TAX_CODE_NOT_FOUND');
+    return db.prepare(`
+      SELECT id AS versionId, effective_from AS effectiveFrom, rate_bps AS rateBps,
+             applies_to AS appliesTo, is_recoverable AS isRecoverable,
+             report_category AS reportCategory, is_active AS isActive,
+             provenance, created_at AS createdAt
+      FROM tax_code_versions
+      WHERE ledger_id = ? AND tax_code_id = ?
+      ORDER BY effective_from DESC, id DESC
+    `).all(active.id, Number(taxCode.id)).map((row) => ({
+      versionId: Number(row.versionId),
+      effectiveFrom: row.effectiveFrom,
+      rateBps: Number(row.rateBps),
+      appliesTo: row.appliesTo,
+      isRecoverable: Boolean(row.isRecoverable),
+      reportCategory: row.reportCategory,
+      isActive: Boolean(row.isActive),
+      provenance: row.provenance,
+      createdAt: row.createdAt,
+    }));
+  }
+
   function listJurisdictionPresets() {
     return Object.values(TAX_JURISDICTION_PRESETS).map((p) => ({
       code: p.code,
@@ -1324,6 +1351,7 @@ export function createTaxEngine(db, ledger) {
     getTaxConfig,
     getSettings,
     listTaxCodes,
+    listTaxCodeVersions,
     getTaxCodeVersion,
     listJurisdictionPresets,
     applyJurisdictionPreset,
