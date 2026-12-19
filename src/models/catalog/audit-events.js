@@ -5,11 +5,19 @@ const contextStore = new AsyncLocalStorage();
 const REDACTED = '[REDACTED]';
 const SENSITIVE_KEY = /(secret|password|token|authorization|cookie|credential|connection.?string|private.?key|hash)/i;
 
+function redactString(value, maxLength = 2000) {
+  return String(value ?? '').slice(0, maxLength)
+    .replace(/\\bBearer\\s+[^\\s,;]+/gi, 'Bearer [REDACTED]')
+    .replace(/\\bcatinv_\\d+_[A-Za-z0-9_-]{20,}\\b/g, REDACTED)
+    .replace(/\\bent_[A-Za-z0-9-]+_[A-Za-z0-9_-]{20,}\\b/g, REDACTED)
+    .replace(/\\b(password|secret|token|authorization|cookie)\\s*[:=]\\s*("[^"]*"|'[^']*'|[^\\s,;]+)/gi, '$1=[REDACTED]');
+}
+
 function sanitise(value, key = '', depth = 0) {
   if (SENSITIVE_KEY.test(key)) return REDACTED;
   if (depth > 8) return '[TRUNCATED]';
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value ?? null;
-  if (typeof value === 'string') return value.slice(0, 2000);
+  if (typeof value === 'string') return redactString(value, 2000);
   if (Array.isArray(value)) return value.slice(0, 100).map((item) => sanitise(item, '', depth + 1));
   if (typeof value !== 'object') return String(value).slice(0, 200);
   return Object.fromEntries(Object.entries(value).slice(0, 100).map(([k, v]) => [k, sanitise(v, k, depth + 1)]));
@@ -69,16 +77,16 @@ export function createCatalogAuditEvents(db) {
       const payload = {
         eventVersion: 1,
         actorId: String(event.actorId || ''),
-        actor: String(event.actor || 'unknown').slice(0, 160),
-        authMethod: String(event.authMethod || context.authMethod || 'unknown').slice(0, 40),
-        action: String(event.action || 'catalog.unknown').slice(0, 160),
-        targetType: String(event.targetType || '').slice(0, 80),
-        targetId: String(event.targetId || '').slice(0, 160),
+        actor: redactString(event.actor || 'unknown', 160),
+        authMethod: redactString(event.authMethod || context.authMethod || 'unknown', 40),
+        action: redactString(event.action || 'catalog.unknown', 160),
+        targetType: redactString(event.targetType || '', 80),
+        targetId: redactString(event.targetId || '', 160),
         outcome: ['success', 'denied', 'failure'].includes(event.outcome) ? event.outcome : 'success',
-        reasonCode: String(event.reasonCode || '').slice(0, 120),
-        requestId: String(event.requestId || context.requestId || '').slice(0, 160),
-        sourceIp: String(event.sourceIp || context.sourceIp || '').slice(0, 80),
-        userAgent: String(event.userAgent || context.userAgent || '').slice(0, 500),
+        reasonCode: redactString(event.reasonCode || '', 120),
+        requestId: redactString(event.requestId || context.requestId || '', 160),
+        sourceIp: redactString(event.sourceIp || context.sourceIp || '', 80),
+        userAgent: redactString(event.userAgent || context.userAgent || '', 500),
         details,
         occurredAt,
         previousHash,
