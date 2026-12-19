@@ -1042,7 +1042,13 @@ export function createLedgerEventsService(db, ledger) {
                     JOIN tax_code_versions v ON v.tax_code_id = tc.id AND v.ledger_id = tc.ledger_id
                     WHERE tc.ledger_id = ? AND tc.code = ? COLLATE NOCASE
                       AND v.id = ? AND v.effective_from <= ?
-                  `).get(resolvedLedger.id, taxCode, Number(line.taxCodeVersionId), validDate)
+                      AND v.id = (
+                        SELECT latest.id FROM tax_code_versions latest
+                        WHERE latest.ledger_id = tc.ledger_id AND latest.tax_code_id = tc.id
+                          AND latest.effective_from <= ?
+                        ORDER BY latest.effective_from DESC, latest.id DESC LIMIT 1
+                      )
+                  `).get(resolvedLedger.id, taxCode, Number(line.taxCodeVersionId), validDate, validDate)
                   : db.prepare(`
                     SELECT tc.id, tc.code, v.id AS versionId, v.rate_bps AS rateBps,
                            v.applies_to AS appliesTo, v.is_recoverable AS isRecoverable,
