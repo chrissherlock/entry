@@ -23,6 +23,26 @@
     - **`treasury`:** `cash_handler`, `bank_reconciler`
     - **`payables`:** `ap_clerk`, `ap_approver`
     - **`receivables`:** `ar_billing_clerk`, `ar_cash_applier`, `credit_analyst`, `collections_specialist`, `ar_approver`
+
+Specialist roles refine, but never independently create, operational authority. The grant validator enforces this compatibility matrix at the persistence boundary:
+
+| Module | Specialist domain role | Permitted operational tier(s) |
+| :--- | :--- | :--- |
+| `books` | `journal_preparer` | `operator` |
+| `books` | `journal_approver` | `approver` |
+| `books` | `control_overrider` | `approver`, `owner` |
+| `treasury` | `cash_handler` | `operator` |
+| `treasury` | `bank_reconciler` | `approver` |
+| `payables` | `ap_clerk` | `operator` |
+| `payables` | `ap_approver` | `approver` |
+| `receivables` | `ar_billing_clerk` | `operator` |
+| `receivables` | `ar_cash_applier` | `operator` |
+| `receivables` | `credit_analyst` | `operator`, `approver` |
+| `receivables` | `collections_specialist` | `operator` |
+| `receivables` | `ar_approver` | `approver` |
+
+A non-empty specialist role is invalid with `none` or `viewer`, and invalid with any active tier not listed above. A grant update that changes a tier but omits `domainRole` is validated against the existing domain role; callers must explicitly clear the specialist role when changing to an incompatible tier. This prevents contradictory grants from being silently normalized into a different grant.
+
 - **Entry.Books Settings → Users** displays a read-only summary of the user's Entry.Books baseline role and links directly to **Entry.ERP Administration (`/erp/settings`)** for per-module role and SoD conflict management.
 
 ### 2. Job Role Templates & Legacy Global Role Migration
