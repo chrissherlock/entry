@@ -121,6 +121,88 @@
       </section>
     </section>
   </main>
+    <section class="panel" id="adjustmentsWorkbench" aria-labelledby="adjustmentsHeading">
+      <div class="panel-heading">
+        <div><p class="eyebrow">RECEIVABLES WORKBENCH</p><h2 id="adjustmentsHeading">Invoice adjustments</h2></div>
+        <button id="refreshAdjustmentsButton" type="button" class="secondary">Refresh work queue</button>
+      </div>
+      <div class="workbench-tabs" role="tablist" aria-label="Receivables workbench">
+        <button type="button" class="workbench-tab active" role="tab" aria-selected="true" data-workbench-tab="adjustments">Adjustments</button>
+        <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-workbench-tab="policies">Late-fee policies</button>
+        <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-workbench-tab="approvals">Approval queue <span id="adjustmentApprovalCount" class="tab-count">—</span></button>
+      </div>
+      <div id="adjustmentsPanel" class="workbench-panel" role="tabpanel">
+        <div class="workbench-toolbar">
+          <p class="hint">Adjustments remain linked to their source invoice. They do not create a second collectible balance.</p>
+          <label class="compact-field">Document type
+            <select id="adjustmentTypeFilter"><option value="">All adjustments</option><option value="DEBIT_MEMO">Debit memos</option><option value="LATE_FEE">Late fees</option></select>
+          </label>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Document</th><th>Source invoice</th><th>Customer</th><th>Date</th><th>Amount</th><th>Approval</th><th>Books</th><th></th></tr></thead>
+          <tbody id="adjustmentsTable"><tr><td colspan="8">Loading…</td></tr></tbody>
+        </table></div>
+        <section id="adjustmentComposer" class="detail-drawer hidden" aria-labelledby="adjustmentComposerHeading">
+          <div class="panel-heading">
+            <div><p class="eyebrow">PREPARE ADJUSTMENT</p><h3 id="adjustmentComposerHeading">New debit memo</h3></div>
+            <button id="closeAdjustmentComposer" type="button" class="secondary">Close</button>
+          </div>
+          <div class="drawer-body">
+            <label>Posted source invoice<select id="adjustmentSourceInvoice"><option value="">Select a posted open invoice</option></select></label>
+            <div id="adjustmentSourceSummary" class="source-summary" aria-live="polite">Choose a source invoice to inspect its customer, balance and persisted lines.</div>
+            <form id="debitMemoForm" class="form-grid hidden">
+              <label>Debit-memo number<input name="debitMemoNumber" required maxlength="60" autocomplete="off"></label>
+              <label>Memo date<input name="memoDate" type="date" required></label>
+              <label class="wide-field">Reason<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+              <div class="wide-field">
+                <div class="invoice-lines-heading"><strong>Adjustment lines</strong><button id="addAdjustmentLine" type="button" class="secondary">Add line</button></div>
+                <div id="adjustmentLines" class="invoice-lines"></div>
+              </div>
+              <p id="adjustmentTaxWarning" class="hint wide-field" role="status" aria-live="polite"></p>
+              <div class="invoice-totals wide-field"><span>Subtotal <strong id="adjustmentSubtotal">—</strong></span><span>Tax <strong id="adjustmentTax">—</strong></span><span>Total <strong id="adjustmentTotal">—</strong></span></div>
+              <div class="form-actions wide-field"><button type="submit" id="submitDebitMemoButton" disabled>Submit for approval</button></div>
+              <p class="hint wide-field">Tax codes and effective tax versions are validated by Books. Submission creates a pending adjustment; the source invoice balance changes only after approval and Books acknowledgement.</p>
+            </form>
+          </div>
+        </section>
+      </div>
+      <div id="policiesPanel" class="workbench-panel hidden" role="tabpanel">
+        <div class="workbench-toolbar"><p class="hint">Policies are versioned. Changes create a new version and do not rewrite previously assessed fees.</p></div>
+        <form id="lateFeePolicyForm" class="form-grid">
+          <label>Policy code<input name="policyCode" required maxlength="40" placeholder="STANDARD_LATE_FEE"></label>
+          <label>Calculation<select name="calculationType"><option value="FIXED">Fixed amount</option><option value="RATE">Percentage of outstanding balance</option></select></label>
+          <label>Recurrence<select name="recurrence"><option value="ONCE">Once per invoice</option><option value="MONTHLY">Monthly</option></select></label>
+          <label>Overdue threshold (days)<input name="overdueDays" type="number" min="0" max="3650" step="1" value="30" required></label>
+          <label id="policyFixedField">Fixed fee (cents)<input name="fixedFeeCents" type="number" min="1" step="1" value="1000"></label>
+          <label id="policyRateField" class="hidden">Rate (basis points)<input name="rateBps" type="number" min="1" max="10000" step="1" value="100"></label>
+          <label>Maximum fee (cents, optional)<input name="maxFeeCents" type="number" min="1" step="1"></label>
+          <label>Sales tax code<select name="taxCode" id="lateFeePolicyTaxCode" required><option value="">Loading Books tax codes…</option></select></label>
+          <div class="form-actions"><button type="submit">Create policy version</button></div>
+        </form>
+        <div class="table-wrap"><table><thead><tr><th>Policy</th><th>Version</th><th>Calculation</th><th>Threshold</th><th>Recurrence</th><th>Cap</th><th>Tax</th><th>Status</th></tr></thead><tbody id="lateFeePoliciesTable"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
+        <section class="assessment-panel">
+          <h3>Assess a late fee</h3>
+          <p class="hint">Choose a posted source invoice and active policy. The server calculates eligibility, fee amount, cap and tax; the browser never submits a fee amount.</p>
+          <form id="lateFeeAssessmentForm" class="form-grid">
+            <label>Source invoice<select name="invoiceId" id="lateFeeSourceInvoice" required><option value="">Select invoice</option></select></label>
+            <label>Active policy<select name="policyCode" id="lateFeePolicySelect" required><option value="">Select policy</option></select></label>
+            <label>Assessment date<input name="assessmentDate" type="date" required></label>
+            <label>Document number<input name="documentNumber" required maxlength="60"></label>
+            <div class="form-actions"><button type="submit" id="assessLateFeeButton">Assess and submit for approval</button></div>
+            <p id="lateFeeAssessmentStatus" class="hint" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+      </div>
+      <div id="approvalsPanel" class="workbench-panel hidden" role="tabpanel">
+        <p class="hint">Approvers cannot approve or reject their own adjustments. Rejection requires a recorded reason. Approval queues the trusted Books posting event; it does not directly change the source invoice balance.</p>
+        <div class="table-wrap"><table><thead><tr><th>Adjustment</th><th>Source invoice</th><th>Customer</th><th>Prepared by</th><th>Amount</th><th>Prepared</th><th>Actions</th></tr></thead><tbody id="adjustmentApprovalsTable"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+      </div>
+      <section id="adjustmentDetailDrawer" class="detail-drawer hidden" aria-labelledby="adjustmentDetailHeading">
+        <div class="panel-heading"><div><p class="eyebrow">DOCUMENT DETAIL</p><h3 id="adjustmentDetailHeading">Adjustment</h3></div><button id="closeAdjustmentDetail" type="button" class="secondary">Close</button></div>
+        <div class="drawer-body" id="adjustmentDetailBody"></div>
+      </section>
+      <p id="workbenchMessage" class="message" role="status" aria-live="polite"></p>
+    </section>
   <footer>Entry.Books remains the financial system of record. Receivables operational balances are not authoritative GL balances.</footer>
 </body>
 </html>
