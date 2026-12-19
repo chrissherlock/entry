@@ -149,6 +149,7 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
     const entered = deferred();
     const release = deferred();
     let calls = 0;
+    let firstPromise;
     const slowFetch = async () => {
       calls += 1;
       entered.resolve();
@@ -156,7 +157,7 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
       return { ok: true, status: 201, json: async () => ({ journalEntryId: 901 }) };
     };
 
-    const firstPromise = dispatchTreasuryOutbox(db, {
+    firstPromise = dispatchTreasuryOutbox(db, {
       erpBooksBaseUrl: 'http://books.local',
       fetchImpl: slowFetch,
     });
@@ -181,6 +182,8 @@ test('Treasury outbox atomically claims an event so concurrent dispatchers canno
     assert.equal(row.journalEntryId, 901);
     assert.equal(row.claimToken, null);
   } finally {
+    release.resolve();
+    if (firstPromise) await firstPromise.catch(() => {});
     db.close();
   }
 });
@@ -192,7 +195,8 @@ test('Treasury outbox stale failure cannot overwrite a newer successful acknowle
     createPendingFeeOutbox(db, svc);
     const entered = deferred();
     const release = deferred();
-    const firstPromise = dispatchTreasuryOutbox(db, {
+    let firstPromise;
+    firstPromise = dispatchTreasuryOutbox(db, {
       erpBooksBaseUrl: 'http://books.local',
       claimLeaseMs: 60000,
       fetchImpl: async () => {
@@ -219,6 +223,8 @@ test('Treasury outbox stale failure cannot overwrite a newer successful acknowle
     assert.equal(row.attempts, 1);
     assert.equal(row.claimToken, null);
   } finally {
+    release.resolve();
+    if (firstPromise) await firstPromise.catch(() => {});
     db.close();
   }
 });
