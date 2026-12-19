@@ -249,79 +249,330 @@ See [Section 5](#5-request-tracing-browser-to-server) for how to use the identif
 
 ---
 
-## 5. Request tracing: browser to server
+## 5. HTTP request tracing: the primary investigation workflow
 
-Entry has server-side request tracing and browser-to-server correlation. Understand the distinction between the identifiers before searching.
+**For an API-backed failure, start with the HTTP trace before changing code, permissions, configuration or accounting data.** The trace gives you the server's ordered account of the request and the work it instrumented. It helps identify the failing boundary; the owning subsystem's records still establish what committed.
 
-### The three identifiers
+Entry's tracing facility is not just a log search. It provides a structured execution timeline with server-resolved tenant/ledger/actor context, nested spans, error outcomes and cross-service correlation. Use it as the first diagnostic tool for requests that reached the server.
 
-| Identifier | Created by | Purpose |
+### 5.1 Understand the identifiers before searching
+
+There are three distinct identifiers in the browser-to-server flow:
+
+| Identifier | Origin | What to use it for |
 |---|---|---|
-| `clientTraceId` | Browser API client | Identifies the browser-side request attempt and is sent as an upstream correlation hint. |
-| `serverTraceId` / `traceId` | Entry server | Authoritative local trace key returned in the response `X-Trace-Id` header. |
-| `requestId` | Entry server | HTTP request correlation ID returned in `X-Request-Id` and used in conventional logs. |
+| `clientTraceId` | Entry browser API client | Identifies the browser's request attempt and links it to the server trace as upstream correlation. |
+| `serverTraceId` (also called `traceId`) | Entry server tracing middleware | **The authoritative key for retrieving the server trace.** |
+| `requestId` | Entry server HTTP middleware | Correlates the HTTP request with request/application log entries. |
 
-The browser sends its correlation value in `X-Trace-Id`. Entry validates it and stores it as `upstreamTraceId`; Entry then creates its own local trace ID and returns that server-owned value in the response `X-Trace-Id`. The request ID remains separate.
+For same-origin `/api/v1/*` calls made through `public/api-client.js`, the browser sends its correlation ID in `X-Trace-Id`. The server validates it, stores it as `upstreamTraceId`, creates a separate local trace ID and returns that local ID in the response `X-Trace-Id` header. The response also returns `X-Request-Id`.
 
-**Use the server trace ID to retrieve the trace.** Do not search the local trace store using the browser ID as if it were the server's trace key.
+**Do not use the browser's clientTraceId as the trace-store lookup key.** Use the response's serverTraceId. The corresponding server trace records the browser value as `upstreamTraceId`.
 
-### Find identifiers in the UI
+### 5.2 Capture identifiers from the browser
 
-- Use the global error banner's **Copy Error Details** action when available.
-- The copied details include the client and server trace identifiers and request ID where the response provided them.
-- An `EntryApiError` also exposes the identifiers for code paths that handle the API error directly.
+When the UI displays an error banner, use **Copy Error Details** first. It includes the client trace ID, server trace ID and request ID when the request received a response.
 
-### Find identifiers in the browser diagnostics ring
+You can also inspect the browser's bounded in-memory request diagnostics:
 
 ```js
-const records = window.entryGetRequestDiagnostics();
-console.table(records);
+const diagnostics = window.entryGetRequestDiagnostics();
+console.table(diagnostics);
 ```
 
-A response-backed record includes the client trace ID, server trace ID, request ID, method, path and HTTP status. An error record can be inspected alongside the UI's copied error details.
+To inspect the most recent request in more detail:
 
-A `network_error` record means the browser did not receive an HTTP response. It has a browser correlation ID, but no response-backed server trace ID or request ID. Start with browser networking, DNS, TLS, proxy and server availability.
-
-### Retrieve a server trace
-
-The diagnostic API is permission-controlled. It requires the applicable diagnostic access (including `audit.view`) or Admin Duty, and tenant-scoped access is enforced by the server.
-
-Search:
-
-```text
-GET /api/v1/erp/diagnostics/traces?requestId=<request-id>&traceId=<server-trace-id>&limit=50
+```js
+const diagnostics = window.entryGetRequestDiagnostics();
+console.log(diagnostics.at(-1));
 ```
 
-Retrieve the trace:
+A response-backed record contains the method, path, outcome/status and correlation identifiers. The ring retains at most the latest 100 records in the current page context; it is not a durable log and is lost on reload/navigation that destroys the page context.
 
-```text
+In DevTools → **Network**, select the failed request and inspect its response headers:
+
+- `X-Trace-Id`: server-owned local trace ID; use this for trace lookup.
+- `X-Request-Id`: request ID; use this to search request logs or the trace index.
+
+The request's outgoing `X-Trace-Id` is the browser correlation ID. Do not confuse it with the response header of the same name: Entry deliberately replaces the incoming hint with its own local trace identity in the response.
+
+### 5.3 Capture identifiers with curl or another HTTP client
+
+For a request you can reproduce outside the browser, preserve the response headers and body separately:
+
+```bash
+# Set these in your shell environment using your deployment's normal
+# secret-handling process. Do not put tokens directly in shared scripts.
+: "${ENTRY_BASE_URL:?Set ENTRY_BASE_URL}"
+: "${ENTRY_TOKEN:?Set ENTRY_TOKEN}"
+
+curl --silent --show-error \
+  --dump-header response.headers \
+  --output response.body \
+  --write-out 'HTTP %{http_code}\n' \
+  -H "Authorization: Bearer ${ENTRY_TOKEN}" \
+  -H 'Accept: application/json' \
+  "${ENTRY_BASE_URL}/api/v1/your-endpoint"
+
+# Read only the correlation headers from the saved response.
+grep -iE '^X-(Trace|Request)-Id:' response.headers
+```
+
+For a mutating request, use the exact method, body and idempotency key of the original logical operation. Do not create a new operation simply to reproduce an uncertain financial commit. Prefer a safe read-only request or a controlled test environment.
+
+If the response was received, record the response's `X-Trace-Id` as `SERVER_TRACE_ID` and its `X-Request-Id` as `REQUEST_ID`. If no response was received, you may have only a client-side correlation ID; see [Network failures with no server trace](#network-failures-with-no-server-trace).
+
+### 5.4 Retrieve the trace through the diagnostic API
+
+You need an authenticated account with `audit.view` or Admin Duty. Tenant-scoped users can only see traces belonging to their resolved tenant. Catalog administrators may have cross-tenant diagnostic access according to their role. A trace belonging to another tenant is returned as not found.
+
+Set the server trace ID captured from the response:
+
+```bash
+: "${SERVER_TRACE_ID:?Set SERVER_TRACE_ID from the response X-Trace-Id}"
+```
+
+Search by trace ID:
+
+```http
+GET /api/v1/erp/diagnostics/traces?traceId=<server-trace-id>&limit=50
+```
+
+Retrieve the complete retained trace aggregate:
+
+```http
 GET /api/v1/erp/diagnostics/traces/<server-trace-id>
 ```
 
-Export the trace and related traces:
+Search can also use `requestId`, `ledgerId` and `module`. The server enforces tenant scope and caps `limit` at 200. For example:
 
-```text
-GET /api/v1/erp/diagnostics/traces/<server-trace-id>/export
+```http
+GET /api/v1/erp/diagnostics/traces?requestId=<request-id>&limit=50
+GET /api/v1/erp/diagnostics/traces?ledgerId=<ledger-id>&module=entry.receivables&limit=50
 ```
 
-The search endpoint also supports filters such as `ledgerId` and `module`; the server enforces tenant scope and caps the result limit. See [the canonical request tracing reference](docs/request-tracing.md) for the response schema and current contract.
+Equivalent curl commands:
 
-### Trace interpretation
+```bash
+# Search by the authoritative server trace ID.
+curl --fail --silent --show-error \
+  -H "Authorization: Bearer ${ENTRY_TOKEN}" \
+  -H 'Accept: application/json' \
+  "${ENTRY_BASE_URL}/api/v1/erp/diagnostics/traces?traceId=${SERVER_TRACE_ID}&limit=50" \
+  -o trace-search.json
 
-1. Confirm the trace's tenant, logical database, ledger, actor, duty and module context.
-2. Read events in sequence and timestamp order.
-3. Find the earliest failed operation or unexpectedly slow span.
-4. Follow `spanId` and `parentSpanId` to understand nested work.
-5. For downstream work, inspect the related trace's `upstreamTraceId`.
-6. Verify the conclusion against the owning subsystem's records.
+# Retrieve the trace detail.
+curl --fail --silent --show-error \
+  -H "Authorization: Bearer ${ENTRY_TOKEN}" \
+  -H 'Accept: application/json' \
+  "${ENTRY_BASE_URL}/api/v1/erp/diagnostics/traces/${SERVER_TRACE_ID}" \
+  -o trace.json
+```
 
-Trace data is diagnostic telemetry, not the accounting ledger or immutable audit trail. A completed trace does not prove a journal committed. A missing event does not prove that work did not happen: events can be absent because work was not instrumented, telemetry was bounded or dropped, or the process terminated before persistence.
+The detail response wraps the trace aggregate in a `trace` property. The aggregate includes `traceId`, `upstreamTraceId`, `requestId`, timestamps, server-resolved context and retained ordered events.
 
-### Security and privacy
+### 5.5 Export the trace and linked downstream traces
 
-Client-provided correlation IDs are untrusted metadata. They do not select a tenant, actor, ledger or permission. Server-side trace retrieval continues to enforce authorisation and tenant isolation. Do not weaken those controls to make a trace visible.
+Use the export endpoint when the investigation crosses service boundaries or needs to be shared with another authorised investigator:
 
-Do not paste unredacted trace exports, browser headers, cookies, tokens, customer data or financial payloads into public issues or external services.
+```bash
+curl --fail --silent --show-error \
+  -H "Authorization: Bearer ${ENTRY_TOKEN}" \
+  -H 'Accept: application/json' \
+  "${ENTRY_BASE_URL}/api/v1/erp/diagnostics/traces/${SERVER_TRACE_ID}/export" \
+  -o trace-bundle.json
+```
+
+The JSON bundle has format `entry.request-trace-bundle`, version 1. It contains the selected trace, up to 20 related traces linked by upstream trace ID, an export timestamp and an explicit storage-loss limitation. The export uses the same `audit.view`/Admin Duty and tenant-isolation checks as trace detail retrieval and is sent with `Cache-Control: no-store`.
+
+Review the bundle before sharing it. Trace sanitisation is a safeguard, not permission to disclose operational or customer information.
+
+### 5.6 Read the trace timeline systematically
+
+A trace is an ordered event collection. A span is represented by paired `span.started` and `span.completed` events sharing a `spanId`; `parentSpanId` identifies the parent operation. There is no separate span table.
+
+Work through the trace in this order:
+
+1. **Confirm the context.** Check tenant, logical database, ledger, actor, duty and module. These are server-resolved values, not values to infer from the browser form. A null field can mean the context had not yet been resolved or was not applicable.
+2. **Find the HTTP boundary.** Look for `http.request.started`, authentication/context-resolution events and the eventual HTTP completion/failure event.
+3. **Locate the earliest meaningful failure.** Find the first error outcome, rejection event or unexpected long-running span. Later failures may be consequences.
+4. **Follow the parent/child chain.** Match `spanId` values and inspect `parentSpanId` to understand which operation called the failing work.
+5. **Inspect the preceding successful steps.** Establish how far execution progressed and which boundary it reached.
+6. **Follow downstream correlation.** If an event was delivered to another service, retrieve its related trace and inspect that service's local timeline.
+7. **Verify the business outcome independently.** Check the source record, outbox event, ledger event, journal and audit trail as appropriate.
+
+Useful event names in the current instrumentation include:
+
+| Event / operation family | What it helps establish |
+|---|---|
+| `http.request.started` / `http.request.completed` | Inbound HTTP lifecycle and completion. |
+| `tenant.context.resolved` | Trusted tenant/system context was resolved. |
+| `database.transaction.started`, commit, rollback or begin failure | Transaction boundary and outcome. |
+| `posting_rule.matched` | Posting-rule resolution reached a matching rule. |
+| `ledger.journal.created` | Journal creation was recorded by the posting path. |
+| `outbox.delivery.completed` | A delivery attempt completed; inspect its outcome and related response details. |
+| Retry scheduling / terminal dead-letter events | Whether the dispatcher will retry or has stopped automatic delivery. |
+
+These names are examples from current instrumentation, not a promise that every request emits every event. Consult the canonical [request tracing technical reference](docs/request-tracing.md) for the event model and instrumentation coverage.
+
+### 5.7 Follow work across module, outbox and Books
+
+Entry's services create their own local trace IDs. A downstream service records the caller's local trace ID as its `upstreamTraceId`; it does not reuse the caller's trace ID as its own trace-store key.
+
+For an operational workflow that ultimately posts to Books, investigate the chain:
+
+```text
+Browser request
+  clientTraceId
+      |
+      v
+Owning module HTTP request
+  server trace A
+      |
+      v
+Module operation / transaction
+      |
+      v
+Outbox event creation
+      |
+      v
+Outbox dispatcher and delivery attempt
+      |
+      | outbound X-Trace-Id carries trace A
+      v
+Entry.Books HTTP request
+  server trace B
+  upstreamTraceId = trace A
+      |
+      v
+Ledger-event validation
+      |
+      v
+Posting-rule and control-account checks
+      |
+      v
+Journal creation or explicit rejection
+```
+
+Use the trace export for trace A to retrieve linked downstream traces where available. Inspect trace B's own events for the actual Books-side outcome. The originating trace may show that delivery was attempted; only the Books trace and authoritative Books records can establish whether the event was accepted and posted.
+
+When the downstream trace is not included in the export:
+
+- Confirm the originating trace ID was propagated on the outbound request.
+- Search the downstream service's trace diagnostics using its own diagnostic access and the upstream correlation value where supported by its operational UI/API.
+- Compare timestamps, event IDs and safe request identifiers.
+- Check whether the downstream trace is outside retention, belongs to a different tenant scope or was not persisted.
+
+Do not assume that absence from one export means the downstream service was never called.
+
+### 5.8 Worked investigation patterns
+
+#### A. Browser receives HTTP 500
+
+1. Copy the error banner details.
+2. Record `serverTraceId` and `requestId`; retain `clientTraceId` for correlation.
+3. Retrieve the server trace by `serverTraceId`.
+4. Find the first failed span/event and inspect its parent and preceding events.
+5. Search the server error log by `requestId` for the exception/stack.
+6. Identify the owning module or shared service and verify the corresponding source record/transaction state.
+7. Reproduce with a regression test after the cause is established.
+
+Do not start by assuming the last controller named in the stack is the root cause. The trace may show the request was rejected earlier by middleware or failed in a downstream service.
+
+#### B. Request is rejected by permissions
+
+Inspect authentication, actor/duty resolution, tenant and ledger context, then the permission/authorisation rejection event or HTTP error. Confirm which principal made the request and which operation was attempted.
+
+If no trace was created, check whether the request reached the tracing middleware and whether the caller can access diagnostics. Do not grant broad permissions to make the request pass. Establish the exact missing permission or duty and whether the architecture expects this actor to perform the operation at all.
+
+#### C. Receivables operation succeeds but journal creation fails
+
+Follow the Receivables request trace through the operational transaction and event/outbox creation. Then follow the outbound delivery to Books using the related downstream trace.
+
+Determine which of these boundaries failed:
+
+- Receivables did not commit the source operation.
+- The source operation committed but no financial event/outbox record was created.
+- The outbox event exists but dispatch did not run or failed.
+- Books received the event but rejected authorisation, account ownership, period, validation or posting-rule checks.
+- Books accepted the event but journal creation or a later invariant failed.
+
+Inspect the corresponding source record, outbox state, Books ledger event, journal and audit history. A billing/operational user should not automatically be granted direct Books journal permissions to work around a failure in the trusted module posting path.
+
+#### D. Outbox event is pending, failed or dead-lettered
+
+Start with the trace for the operation that created the event, then inspect the dispatch attempt trace/events. Compare event ID, attempt count, last error, retry schedule and downstream response.
+
+- **Pending with no dispatch attempt:** investigate dispatcher scheduling/availability and whether the event is eligible.
+- **Repeated transient delivery errors:** investigate connectivity, target readiness and timeouts.
+- **Deterministic Books rejection:** correct the underlying mapping, permission, period or domain configuration; repeated retries will not fix it.
+- **Dead-lettered:** follow the owning module's documented recovery procedure after the cause is corrected.
+
+Before dispatch/replay, verify whether Books may already have committed the event and confirm the original idempotency identity is preserved.
+
+#### E. Books rejects a ledger event
+
+Retrieve the Books-side trace, not only the originating module trace. Inspect event validation, posting-rule resolution, control-account ownership, account resolution and the explicit rejection code.
+
+Then verify the source event, ledger, period, account mapping and control-account owner in Books. Treat a rejection as a domain result unless the trace and code establish an authorisation defect. Do not bypass the control or edit the posted ledger directly.
+
+#### F. Browser reports a network failure and there is no server trace
+
+The browser diagnostics ring can record `outcome: "network_error"` with a client trace ID but no server trace ID or request ID. This is intentional: no HTTP response was received, so the client must not invent server identifiers.
+
+Investigate:
+
+- Browser Network panel details (DNS, connection, TLS, CORS, proxy, blocked request and timing).
+- Whether `/livez` responds from the same browser/network path.
+- Reverse proxy/load balancer logs and upstream health.
+- Server logs around the timestamp to establish whether the request reached the process.
+- Whether the browser request was same-origin and passed through Entry's shared API client.
+
+If the server received the request but the connection closed before the response, a server trace may still exist. Search by timestamp, request path, actor/context and available request logs; the browser simply did not receive its server trace ID.
+
+A form validation failure that prevents `fetch` from running is different again: it has no HTTP request and therefore no server trace.
+
+#### G. HTTP request succeeds but the accounting result is wrong or missing
+
+A 2xx response and successful trace spans establish only that the instrumented operations completed according to their local outcomes. They do not prove the accounting result is correct.
+
+Verify the source transaction, event payload identity, Books ledger event, journal lines, currency precision, debit/credit totals, accounting period, dimensions and audit trail. Use the trace to identify which code path ran; use the accounting records and invariants to establish correctness.
+
+#### H. Request is slow or appears to hang
+
+Compare span durations and identify the longest operation. Distinguish time spent in application code, SQLite transactions, outbound HTTP delivery and external dependencies. Check whether the HTTP request is waiting synchronously for work that should be asynchronous.
+
+If a span has a start but no completion, consider process termination, missing instrumentation, queue/storage loss or an interrupted request. Do not assume the operation is still running solely because the completion event is absent.
+
+### 5.9 Trace retention, missing events and limits
+
+Tracing is deliberately best-effort and bounded so diagnostics cannot block accounting work.
+
+- The durable trace writer is asynchronous. The HTTP request path enqueues events rather than waiting for SQLite writes.
+- The bounded queue can drop new diagnostic events when full.
+- Graceful shutdown drains queued writes; forced process termination can lose queued events.
+- Events per trace and total retained traces are bounded; retention pruning can remove old traces.
+- The in-process cache is bounded and is not a durable archive.
+- A downstream service has its own local trace store and retention policy.
+
+Therefore, a missing trace or event is not proof that a request or business operation did not occur. Correlate traces with HTTP logs, outbox state, source records, Books ledger events, journals and the audit trail.
+
+### 5.10 Safe sharing and incident notes
+
+When escalating an investigation, provide:
+
+- Server trace ID, request ID and client trace ID where available.
+- Approximate timestamp and timezone.
+- HTTP method, path, status and structured error code.
+- Affected module, tenant/system and ledger using non-sensitive identifiers.
+- Earliest failed event/span, parent span and relevant preceding events.
+- Related downstream trace IDs and their outcomes.
+- Whether source record, outbox event, Books ledger event and journal exist.
+- What was verified and what remains a hypothesis.
+
+Diagnostic APIs require the relevant permissions and enforce tenant scope. Do not weaken those controls. Review exports and logs before sharing; redact credentials, tokens, cookies, customer details and financial payloads.
+
+For the canonical response schema, storage/retention settings and instrumentation details, see [docs/request-tracing.md](docs/request-tracing.md). For the broader operational model and examples, see [docs/operations/request-tracing-guide.md](docs/operations/request-tracing-guide.md).
 
 ---
 
