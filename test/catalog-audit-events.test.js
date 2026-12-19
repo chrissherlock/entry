@@ -52,7 +52,7 @@ test('catalog audit events capture request context and redact secrets recursivel
     assert.equal(event.details.token, '[REDACTED]');
     assert.equal(event.details.nested.password, '[REDACTED]');
     assert.doesNotMatch(JSON.stringify(event), /supersecret|do-not-store/);
-    assert.match(event.details.message, /Bearer \\[REDACTED\\]/);
+    assert.equal(event.details.message, 'Authorization: Bearer [REDACTED]');
   } finally { db.close(); }
 });
 
