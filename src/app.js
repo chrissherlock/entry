@@ -518,11 +518,16 @@ export function createApp(dbOrCatalog, options = {}) {
   }
 
   function requireCatalogInventoryAuth(req, res, next) {
+    res.setHeader('Cache-Control', 'no-store');
     if (!isMultiDb) {
       res.status(404).json({ error: 'Catalog inventory is only available in multi-database mode.' });
       return;
     }
     if (!req.catalogUser && req.catalogReadToken?.scope !== 'catalog.systems.read') {
+      catalog.recordCatalogInventoryAccess({
+        allowed: false,
+        actor: req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+      });
       res.status(403).json({
         error: 'Catalog Administrator authentication or catalog.systems.read bearer scope required.',
         code: 'CATALOG_INVENTORY_FORBIDDEN',
