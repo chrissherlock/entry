@@ -347,3 +347,19 @@ idempotency checks or accounting controls.
 - [API documentation](https://github.com/chrissherlock/entry/tree/main/docs/api) — authentication and API contracts.
 
 This guide describes operational use. The technical reference owns implementation and API details; ADR-0014 owns the architectural rationale and invariants.
+
+## Browser request diagnostics and server trace IDs
+
+For same-origin Entry API calls, `public/api-client.js` generates a browser correlation ID and sends it as `X-Trace-Id`. Entry validates that value, records it as the trace's `upstreamTraceId`, and returns a different, server-owned local trace ID in the response `X-Trace-Id` header. The response also includes the distinct `X-Request-Id` header.
+
+The browser API client retains the latest 100 request diagnostic records in memory. Inspect them in the browser console with:
+
+```js
+window.entryGetRequestDiagnostics()
+```
+
+Each response-backed record includes `clientTraceId`, `serverTraceId` (also named `traceId`), `requestId`, method, path and HTTP status. `EntryApiError` exposes the same identifiers when an API call rejects. The global error banner's **Copy Error Details** output includes both trace identifiers and the request ID.
+
+Use `serverTraceId` to retrieve the authoritative Entry trace at `/diagnostics/traces` or through `GET /api/v1/erp/diagnostics/traces/{traceId}`. The browser ID is stored by Entry as `upstreamTraceId`, not as the local trace key. Client-supplied values cannot select a tenant, actor, ledger or grant permission; diagnostic endpoints continue to enforce server-side authorisation and tenant isolation.
+
+If the browser records `outcome: "network_error"`, it has a browser correlation ID but no response-backed server trace ID or request ID. This means no HTTP response was received; investigate browser/network diagnostics first. A client-side form validation failure that prevents the request from being sent does not appear in this API request ring and has no server trace.
