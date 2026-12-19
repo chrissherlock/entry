@@ -274,6 +274,7 @@ export function ensureLedgerEventsSchema(db) {
       treasury_transaction_id INTEGER NOT NULL,
       treasury_account_id INTEGER NOT NULL,
       statement_import_id INTEGER NOT NULL,
+      statement_file_sha256 TEXT NOT NULL,
       statement_line_id INTEGER NOT NULL,
       bank_gl_account_id INTEGER NOT NULL,
       amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
@@ -287,6 +288,10 @@ export function ensureLedgerEventsSchema(db) {
     );
   `);
 
+  const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
+  if (!settlementColumns.has('statement_file_sha256')) {
+    db.exec("ALTER TABLE treasury_ar_receipt_settlements ADD COLUMN statement_file_sha256 TEXT NOT NULL DEFAULT '';");
+  }
   const allocationColumns = new Set(db.prepare('PRAGMA table_info(ar_invoice_tax_allocations)').all().map((column) => column.name));
   for (const [column, declaration] of [
     ['tax_code_version_id', 'INTEGER'],
@@ -347,13 +352,14 @@ export function createLedgerEventsService(db, ledger) {
     const treasuryTransactionId = Number(payload.treasuryTransactionId || payload.transactionId);
     const treasuryAccountId = Number(payload.treasuryAccountId);
     const statementImportId = Number(payload.statementImportId);
+    const statementFileSha256 = String(payload.statementFileSha256 || '').trim().toLowerCase();
     const statementLineId = Number(payload.statementLineId);
     const bankGlAccountId = Number(payload.bankGlAccountId);
     const amountCents = Number(payload.amountCents);
     const currency = String(payload.currency || '').trim().toUpperCase();
     const requiredIds = [sourceEventId, treasuryTransactionId, treasuryAccountId, statementImportId, statementLineId, bankGlAccountId];
     if (!sourceModuleGuid || requiredIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
-        !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+        !/^[a-f0-9]{64}$/.test(statementFileSha256) || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
       throw new LedgerError('Treasury AR settlement requires a verified module instance, source receipt event, statement provenance, bank account and positive integer-cent amount.', 400, 'TREASURY_AR_SETTLEMENT_PAYLOAD_INVALID', { nonRetryable: true });
     }
     if (!currency || currency !== String(resolvedLedger.currency || '').toUpperCase()) {
@@ -407,6 +413,7 @@ export function createLedgerEventsService(db, ledger) {
       treasuryTransactionId,
       treasuryAccountId,
       statementImportId,
+      statementFileSha256,
       statementLineId,
       bankGlAccountId,
       currency,
