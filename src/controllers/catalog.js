@@ -102,13 +102,6 @@ export function createCatalogRouter(deps) {
       environment: req.query.environment,
       archived: req.query.archived,
     });
-    catalog.recordCatalogInventoryAccess({
-      allowed: true,
-      credentialId: req.catalogReadToken?.id ?? null,
-      actor: req.catalogUser
-        ? `catalog-admin:${req.catalogUser.username}`
-        : `token:${req.catalogReadToken.id}`,
-    });
     res.setHeader('Cache-Control', 'no-store');
     res.json(inventory);
   });
