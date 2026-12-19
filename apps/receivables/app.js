@@ -371,7 +371,7 @@ export function createReceivablesApp({
       const result = service.recordReceipt({
         ...(req.body || {}),
         ledgerId: ledgerIdFor(req),
-        entityId: req.headers['x-entity-id'] || 'default',
+        entityId: String(req.headers['x-entity-id'] || 'default').trim().slice(0, 80) || 'default',
         requestId: req.requestId || '',
         actor: auditActorFor(req),
         traceId: auditTraceId(),
