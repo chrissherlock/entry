@@ -360,7 +360,7 @@ export function createTreasuryService(db) {
         if (lineStatus === 'UNMATCHED') unmatchedStatementLineIds.push(Number(lineInfo.lastInsertRowid));
       }
 
-      recomputeAccountBalances(accountId);
+      if (matchedTransactionIds.length) recomputeAccountBalances(accountId);
       return { importId, accountId: Number(accountId), accountName: acct.name, fileName: cleanFileName, fileSha256, rowCount: rows.length, matchedTransactionIds, unmatchedStatementLineIds, statementLineIds };
     });
   }
