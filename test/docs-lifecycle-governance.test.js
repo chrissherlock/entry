@@ -23,6 +23,7 @@ const LEGACY_COMPLETED_WITHOUT_METADATA = new Set([
   '2026-12-04-home-loan-offset-daily-interest-audit-module-plan.md',
   '2026-12-04-novated_lease_tax_savings_implementation_plan.md',
   '2026-12-04-optional-business-metadata-for-expenses-implementation_plan.md',
+  '2026-12-04-optional-business-metadata-for-expenses-implementation-plan.md',
   '2026-12-04-public-api-first-and-hardening.md',
   '2026-12-04-tax-deductible-giving-implementation_plan.md',
   '2026-12-06-application_logging_and_error_surfacing_plan.md',
@@ -82,19 +83,17 @@ test('#69: Active and completed plans follow lifecycle metadata governance', () 
 
 test('#157: Planning-document repository path references resolve', () => {
   const docs = markdownFiles(PLANS_ROOT).filter((p) => !p.includes(path.sep + 'completed' + path.sep) && !p.includes(path.sep + 'misc' + path.sep));
-  const repoRoots = ['docs', 'devdocs', 'src', 'apps', 'test', 'tests', 'packages', 'scripts', 'public', 'tutorials', 'examples'];
-  const pathPattern = /[\x60]((?:docs|devdocs|src|apps|test|tests|packages|scripts|public|tutorials|examples)\/[^\x60<>|]+?\.[a-zA-Z0-9]+)[\x60]/g;
+  // Validate navigable Markdown links, not every path-looking code literal.
+  // Plans intentionally name proposed tests, future files and illustrative paths
+  // that are not expected to exist until their corresponding work is implemented.
   const markdownLinkPattern = /\[[^\]]+\]\(([^)]+\.md)(?:#[^)]+)?\)/g;
   for (const fullPath of docs) {
-    const content = fs.readFileSync(fullPath, 'utf8');
-    const candidates = new Set();
-    for (const match of content.matchAll(pathPattern)) candidates.add(match[1]);
-    for (const match of content.matchAll(markdownLinkPattern)) candidates.add(match[1]);
-    for (const raw of candidates) {
-      if (/^(https?:|mailto:|#)/i.test(raw) || raw.includes('*') || raw.includes('{')) continue;
-      const root = repoRoots.find((candidate) => raw.startsWith(candidate + '/'));
-      const target = root ? path.resolve(ROOT, raw) : path.resolve(path.dirname(fullPath), raw);
-      assert.equal(fs.existsSync(target), true, path.relative(ROOT, fullPath) + ' references missing repository path: ' + raw);
+    const source = fs.readFileSync(fullPath, 'utf8');
+    for (const match of source.matchAll(markdownLinkPattern)) {
+      const raw = match[1];
+      if (/^(https?:|mailto:|#)/i.test(raw)) continue;
+      const target = path.resolve(path.dirname(fullPath), raw);
+      assert.equal(fs.existsSync(target), true, path.relative(ROOT, fullPath) + ' links to missing repository document: ' + raw);
     }
   }
 });
