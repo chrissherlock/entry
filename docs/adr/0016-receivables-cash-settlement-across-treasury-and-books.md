@@ -14,7 +14,7 @@ Receivables recognises a customer receipt by posting:
 
 That entry recognises the customer's payment obligation as received by the subledger, but it does not prove that the money has reached a bank account. Treasury owns bank accounts, bank transactions, statement provenance and cleared/value-dated balances. Books owns the general ledger and GL bank reconciliation.
 
-The current implementation leaves these records disconnected. Treasury's generic `TREASURY_TRANSFER_SETTLED` event cannot safely represent settlement of an AR receipt. Posting a Treasury-originated event directly to the AR-owned clearing account would also violate ADR-0006's control-account ownership guard. That guard must not be weakened.
+The current implementation leaves these records disconnected. Treasury's generic `TREASURY_TRANSFER_SETTLED` event cannot safely represent settlement of an AR receipt. Posting a Treasury-originated event directly to the AR-owned clearing account would also violate ADR-0006's control-account ownership guard. That guard must not be weakened. The first supported CSV statement-import path now persists file and row provenance, rejects duplicate/overlapping bank references, and links statement lines to Treasury transactions. It is an operator-uploaded bank statement format, not a live bank connector or cryptographic proof of source download.
 
 ## Decision
 
@@ -30,7 +30,7 @@ A Treasury settlement is not a second AR receipt and must not change the receipt
 
 Treasury emits `TREASURY_AR_RECEIPT_SETTLED` only for a cleared positive bank receipt explicitly linked to an already-posted AR receipt.
 
-The event may be emitted only after Treasury has matched the bank transaction to an imported statement line (or an authenticated bank-feed item) with immutable source provenance. A caller-supplied `clearingStatus: 'CLEARED'`, free-text reference, or manually entered transaction is not sufficient evidence by itself. The current Treasury schema has no statement-line/import model, so that evidence path is a prerequisite to enabling this event; the settlement command must fail closed until it exists.
+The event may be emitted only after Treasury has matched the bank transaction to an imported statement line (or an authenticated bank-feed item) with immutable source provenance. A caller-supplied `clearingStatus: 'CLEARED'`, free-text reference, or manually entered transaction is not sufficient evidence by itself. The CSV import and match path is specified in [the Treasury bank statement import guide](../operations/treasury-bank-statement-import.md); the settlement command requires a line persisted by that path and fails closed otherwise.
 
 The event identifies:
 
