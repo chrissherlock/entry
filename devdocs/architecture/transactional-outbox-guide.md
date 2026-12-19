@@ -141,3 +141,98 @@ Every dispatch to `POST /api/v1/ledger-events` carries:
 - **Books Ledger-Events Inbox:** `src/models/accounting/ledger-events.js`, `src/controllers/ledger-events.js`
 - **Books Outbound Webhook Outbox:** `src/models/integrations/outbox.js`
 - **Automated Tests:** `test/outbox-rejection-replay.test.js`, `test/master-plan-unification.test.js`, `test/control-account-enforcement.test.js`
+
+
+---
+
+## 9. Current shared delivery contract (normative)
+
+This section supersedes earlier examples in this guide that describe a persisted `leased` status or imply that any HTTP 2xx is sufficient to mark an event posted. See [ADR-0010](../../docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) for the lifecycle decision and [ADR-0018](../../docs/adr/0018-shared-outbox-delivery-infrastructure.md) for the shared engine contract.
+
+### 9.1 What the guarantee actually means
+
+Entry does not promise exactly-once HTTP delivery. The dispatcher provides at-least-once delivery: a request may be repeated after timeout, process crash or lost response.
+
+Effectively-once accounting effects are achieved end-to-end:
+- the source transaction and outbox row commit atomically;
+- the same immutable idempotency key and payload are used for every retry;
+- Books commits the journal and inbox result atomically;
+- Books returns the original journal result on duplicate delivery;
+- the source validates the response and atomically records its acknowledgement plus its domain callback.
+
+A transport success without a valid accounting result is not a successful posting.
+
+### 9.2 Current source-side lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: Producer transaction commits
+    pending --> pending: Claim metadata acquired; attempt counted
+    failed --> failed: Retry becomes eligible; claim acquired
+    pending --> posted: Valid Books journal acknowledgement
+    failed --> posted: Valid Books journal acknowledgement
+    pending --> failed: Transient or unknown result
+    failed --> failed: Retry scheduled
+    pending --> dead_letter: Permanent rejection / attempts exhausted
+    failed --> dead_letter: Permanent rejection / attempts exhausted
+    pending --> replayed: Authorized replay workflow
+    failed --> replayed: Authorized replay workflow
+    dead_letter --> replayed: Operator remediation
+    dead_letter --> corrected: Linked correction created
+    replayed --> pending: Replay queued
+    posted --> [*]
+    corrected --> [*]
+```
+
+Persisted status and lease ownership are separate. `pending` or `failed` with a non-null claim token and future expiry means a worker currently owns the event. There is no required `leased` status. Expired leases may be reclaimed, but all result updates are fenced by the claim token.
+
+### 9.3 Ordering and just-in-time leases
+
+The shared engine guarantees ordering per aggregate. It will not send a later event while an earlier event for that aggregate remains unresolved. This includes earlier events waiting for retry or in dead-letter. Independent aggregates can progress separately.
+
+A worker scans candidate IDs without leasing the entire batch. It acquires a single event's lease immediately before dispatch. Consequently, a slow request cannot consume the lease time of later events that are merely waiting in the candidate list.
+
+```mermaid
+sequenceDiagram
+    participant W1 as Worker A
+    participant DB as Module SQLite
+    participant W2 as Worker B
+    participant B as Entry.Books
+
+    W1->>DB: Claim aggregate X sequence 10
+    W1->>B: Send event 10 (request held)
+    W2->>DB: Try aggregate X sequence 11
+    DB-->>W2: Blocked by unresolved predecessor 10
+    W2->>DB: Claim independent aggregate Y event 4
+    W2->>B: Send aggregate Y event 4
+    B-->>W1: Journal result for event 10
+    W1->>DB: Fenced acknowledgement + local projection commit
+    Note over DB,W2: Event 11 becomes eligible on the next scan.
+```
+
+The ordering identity is the producer's stable `aggregate_id` plus its outbox insertion order. Producers must create causally related events in the same local database and preserve aggregate identity across the lifecycle. If a producer cannot provide this key, serialize its delivery until an explicit ordering key is designed.
+
+### 9.4 Acknowledgement, attempts and retry
+
+For journal-producing events, Books must return a JSON object containing a positive safe-integer `journalEntryId`. Malformed JSON, empty response, missing ID or invalid ID is treated as an unknown/retryable acknowledgement failure. The source must not mark the event posted or call `onPosted`.
+
+An attempt is durably counted when the event is claimed for actual delivery. A crash after that point consumes the attempt because Books may have committed. The retry reuses the same key, allowing Books to return the original journal. A claim that is blocked or never acquired does not consume an attempt.
+
+HTTP requests have bounded timeouts. Retry delays use bounded exponential backoff with jitter. The clock and random source are injectable so tests can verify exact boundaries without sleeping.
+
+### 9.5 Header and accounting-context rules
+
+Supplemental `authHeaders` may not override reserved delivery headers (case-insensitive): `Content-Type`, `Idempotency-Key`, `X-Request-Id`, `X-Trace-Id`, `X-Entity-Id`, `X-Ledger-Id`, `X-Entry-Module-Auth`, and `X-Module-Guid`. The shared engine creates trusted headers after supplemental headers. Entity and positive ledger context must be explicitly supplied by the event or trusted worker context; the shared engine does not invent ledger 1.
+
+### 9.6 Operator diagnostics and recovery
+
+For an event, operators should be able to answer:
+- Which producer and aggregate emitted it?
+- How many actual delivery attempts began?
+- Is there a valid active claim, or has its lease expired?
+- What was the last request ID and error classification?
+- Did Books commit? If so, what is the authoritative journal ID?
+- Is the event blocked behind an earlier aggregate event?
+- Is the event retryable, dead-lettered, replayed or superseded by a correction?
+
+A timeout after Books commit is not evidence that Books failed. Never change the idempotency key to force a retry. Resolve permanent accounting rejections through the documented replay/correction workflow.
