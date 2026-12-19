@@ -10,7 +10,7 @@ function redactString(value, maxLength = 2000) {
     .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
     .replace(/\bcatinv_\d+_[A-Za-z0-9_-]{20,}\b/g, REDACTED)
     .replace(/\bent_[A-Za-z0-9-]+_[A-Za-z0-9_-]{20,}\b/g, REDACTED)
-    .replace(/\b(password|secret|token|authorization|cookie)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[REDACTED]');
+    .replace(/(?<![A-Za-z0-9_.-])(password|secret|token|authorization|cookie)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[REDACTED]');
 }
 
 function sanitise(value, key = '', depth = 0) {
