@@ -1012,24 +1012,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .filter((system) => !query ||
         `${system.name} ${system.slug}`.toLowerCase().includes(query))
       .map((system) => {
+        const inspection = inspectErpModuleDatabases(system.id);
         const databases = [{
           kind: 'books',
           name: 'Entry.Books',
-          status: 'registered',
+          status: inspection.modules.find((m) => m.moduleType === 'books')?.provisioned ? 'provisioned' : 'missing',
+          sizeBytes: inspection.modules.find((m) => m.moduleType === 'books')?.sizeBytes || 0,
           authoritative: true,
-        }];
-        databases.push({
+        }, {
           kind: 'erp-governance',
           name: 'ERP Governance',
-          status: system.erpGuid ? 'registered' : 'not-provisioned',
+          status: inspection.erpDb.provisioned ? 'provisioned' : 'missing',
+          sizeBytes: inspection.erpDb.sizeBytes,
           authoritative: false,
-        });
-        for (const module of system.modules || []) {
+        }];
+        for (const module of inspection.modules.filter((m) => m.moduleType !== 'books')) {
           databases.push({
             kind: 'module',
             module: module.moduleType,
             name: module.displayName,
-            status: module.status || 'unknown',
+            status: module.provisioned ? 'provisioned' : 'not-provisioned',
+            sizeBytes: module.sizeBytes,
             authoritative: false,
           });
         }
@@ -1047,7 +1050,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           databases,
         };
       });
-    return { systems, total: systems.length, generatedAt: utcNowIso() };
+    return {
+      systems,
+      totalSystems: systems.length,
+      totalDatabases: systems.reduce((total, system) => total + system.databases.length, 0),
+      generatedAt: utcNowIso(),
+    };
   }
 
   /* ---------------- Catalog Admin Authentication ---------------- */
