@@ -81,6 +81,15 @@ export function createReceivablesApp({
     if (err instanceof UntrustedServiceUrlError) {
       return res.status(400).json({ error: err.message, code: 'UNTRUSTED_BOOKS_URL', requestId: req.requestId || null });
     }
+    // Keep internal failures diagnosable without exposing implementation details to API clients.
+    console.error('[Entry.Receivables] Unhandled request error', {
+      requestId: req.requestId || null,
+      method: req.method,
+      path: req.originalUrl || req.url,
+      name: err?.name || 'Error',
+      message: err?.message || String(err),
+      stack: err?.stack || null,
+    });
     return res.status(500).json({
       error: 'Internal receivables error.',
       requestId: req.requestId || null,
@@ -607,7 +616,9 @@ export function createReceivablesApp({
       // In catalog mode this comes from the system's registered module record;
       // single-database mode may legitimately have no module GUID.
       const moduleGuid = moduleRow?.moduleGuid || null;
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      // Preserve the initiating principal for attribution and ledger scope.
+      // Books separately verifies the first-party module HMAC before posting.
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const result = await getContext(req).service.dispatchReceivablesOutbox({

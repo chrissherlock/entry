@@ -467,11 +467,21 @@ function populateAdjustmentInvoicePickers(invoices) {
   const eligible = invoices.filter((invoice) => invoice.invoiceType === 'INVOICE' &&
     invoice.postingStatus === 'POSTED' && ['OPEN', 'PARTIAL'].includes(invoice.status) &&
     Number(invoice.balanceCents) > 0);
+  const selectedAdjustmentInvoiceId = $('adjustmentSourceInvoice').value;
+  const selectedLateFeeInvoiceId = $('lateFeeSourceInvoice').value;
   const options = '<option value="">Select a posted open invoice</option>' + eligible.map((invoice) =>
     '<option value="' + Number(invoice.id) + '">' + escapeHtml(invoice.invoiceNumber) + ' — ' +
     escapeHtml(invoice.customerName) + ' · ' + cents(invoice.balanceCents) + '</option>').join('');
   $('adjustmentSourceInvoice').innerHTML = options;
   $('lateFeeSourceInvoice').innerHTML = options.replace('Select a posted open invoice', 'Select invoice');
+  // Refreshing invoice data rebuilds these option lists. Preserve the user's
+  // source selection when it remains eligible; otherwise leave it unselected.
+  if (eligible.some((invoice) => String(invoice.id) === selectedAdjustmentInvoiceId)) {
+    $('adjustmentSourceInvoice').value = selectedAdjustmentInvoiceId;
+  }
+  if (eligible.some((invoice) => String(invoice.id) === selectedLateFeeInvoiceId)) {
+    $('lateFeeSourceInvoice').value = selectedLateFeeInvoiceId;
+  }
 }
 
 async function openAdjustmentComposer(invoiceId = '') {
@@ -673,6 +683,7 @@ async function loadAdjustments() {
 }
 
 async function loadLateFeePolicies() {
+  const selectedPolicyCode = $('lateFeePolicySelect').value;
   const result = await request('/late-fee-policies');
   const policies = result.policies || [];
   $('lateFeePoliciesTable').innerHTML = policies.length ? policies.map((policy) =>
@@ -688,6 +699,9 @@ async function loadLateFeePolicies() {
   $('lateFeePolicySelect').innerHTML = '<option value="">Select active policy</option>' + active.map((policy) =>
     '<option value="' + escapeHtml(policy.policyCode) + '">' + escapeHtml(policy.policyCode) +
     ' · v' + Number(policy.version) + '</option>').join('');
+  if (active.some((policy) => policy.policyCode === selectedPolicyCode)) {
+    $('lateFeePolicySelect').value = selectedPolicyCode;
+  }
 }
 
 async function loadAdjustmentApprovals() {
