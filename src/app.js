@@ -593,15 +593,6 @@ export function createApp(dbOrCatalog, options = {}) {
       });
       return;
     }
-    // Commit the access event before the inventory handler can return data.
-    // For bearer credentials, update last-used metadata in the same transaction.
-    catalog.recordCatalogInventoryAccess({
-      allowed: true,
-      credentialId: req.catalogReadToken?.id ?? null,
-      actor: req.catalogReadToken?.id
-        ? `catalog-token:${req.catalogReadToken.id}`
-        : req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` : 'unknown',
-    });
     next();
   }
 
