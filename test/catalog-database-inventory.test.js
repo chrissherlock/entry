@@ -397,3 +397,32 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
   assert.ok(events.events.some((event) => event.requestId === 'audit-http-req-1'));
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
+
+
+test('Catalog read-token mutations roll back when structured audit append fails', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-rollback-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const admin = catalog.createCatalogAdmin({
+    username: 'catalog-admin', displayName: 'Catalog Admin',
+    password: 'A-strong-test-password-123',
+  }, 'test');
+  const beforeLegacy = catalog.listCatalogAuditLogs(500).length;
+  const beforeStructured = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_structured_catalog_token_audit
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.read_token_create'
+    BEGIN SELECT RAISE(ABORT, 'simulated structured audit failure'); END;
+  `);
+  assert.throws(
+    () => catalog.createCatalogReadToken({ name: 'Must roll back' }, admin),
+    /simulated structured audit failure/
+  );
+  assert.equal(catalog.listCatalogReadTokens().length, 0);
+  assert.equal(catalog.listCatalogAuditLogs(500).length, beforeLegacy);
+  assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeStructured);
+});
