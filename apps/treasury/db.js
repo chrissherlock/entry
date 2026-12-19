@@ -184,6 +184,9 @@ export function ensureTreasurySchema(db) {
   `);
 
   const statementLineColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_lines)').all().map((column) => column.name));
+  if (statementLineColumns.has('raw_line_sha256') && !statementLineColumns.has('parsed_record_sha256')) {
+    db.exec('ALTER TABLE treasury_statement_lines RENAME COLUMN raw_line_sha256 TO parsed_record_sha256;');
+  }
   if (!statementLineColumns.has('settlement_requested_by')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN settlement_requested_by TEXT;');
   if (!statementLineColumns.has('settlement_requested_at')) db.exec('ALTER TABLE treasury_statement_lines ADD COLUMN settlement_requested_at TEXT;');
 
