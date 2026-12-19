@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 
@@ -61,7 +62,7 @@ test('catalog read-token create and revoke operations roll back if their audit r
 
   catalog.catalogDb.exec(`
     CREATE TRIGGER reject_catalog_token_create_audit
-    BEFORE INSERT ON catalog_audit_logs
+    BEFORE INSERT ON catalog_audit_events
     WHEN NEW.action = 'catalog.read_token_create'
     BEGIN SELECT RAISE(ABORT, 'simulated audit write failure'); END;
   `);
@@ -75,7 +76,7 @@ test('catalog read-token create and revoke operations roll back if their audit r
   const issued = catalog.createCatalogReadToken({ name: 'Revoke rollback' }, admin);
   catalog.catalogDb.exec(`
     CREATE TRIGGER reject_catalog_token_revoke_audit
-    BEFORE INSERT ON catalog_audit_logs
+    BEFORE INSERT ON catalog_audit_events
     WHEN NEW.action = 'catalog.read_token_revoke'
     BEGIN SELECT RAISE(ABORT, 'simulated audit write failure'); END;
   `);
@@ -272,13 +273,13 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
   });
   assert.equal(tokenCannotMutateCatalog.status, 401);
 
-  const audit = catalog.listCatalogAuditLogs(200);
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'erp-user:tenant-admin'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'anonymous'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === 'unverified-bearer'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actorUsername === `tenant-token:${system.slug}`));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === 'catalog-admin:catalog-admin'));
-  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actorUsername === `token:${issued.credential.id}`));
+  const audit = catalog.listCatalogAuditEvents({ limit: 200 }).events;
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'erp-user:tenant-admin'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'anonymous'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === 'unverified-bearer'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_access_denied' && entry.actor === `tenant-token:${system.slug}`));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === 'catalog-admin:catalog-admin'));
+  assert.ok(audit.some((entry) => entry.action === 'catalog.inventory_read' && entry.actor === `catalog-token:${issued.credential.id}`));
   assert.equal(JSON.stringify(audit).includes(issued.token), false);
 });
 
@@ -330,4 +331,146 @@ test('catalog inventory represents archived and tutorial systems and filters the
   assert.equal(activeOnly.systems.some((system) => system.slug === tutorial.slug), true);
   const developmentOnly = catalog.listCatalogDatabaseInventory({ environment: 'dev' });
   assert.deepEqual(developmentOnly.systems.map((system) => system.slug), [tutorial.slug]);
+});
+
+
+test('Catalog Admin audit API records reads, supports filters, exports all events and verifies integrity', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-http-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const password = 'A-strong-test-password-123';
+  catalog.createCatalogAdmin({
+    username: 'audit-admin', displayName: 'Audit Admin', password,
+  }, 'test');
+  const session = catalog.loginCatalogAdmin({ username: 'audit-admin', password }).token;
+  const issued = catalog.createCatalogReadToken({ name: 'audit-export-test' }, {
+    id: catalog.listCatalogAdmins()[0].id, username: 'audit-admin',
+  });
+  const app = createApp(catalog);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const baseURL = `http://127.0.0.1:${server.address().port}`;
+  const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
+  const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
+  t.after(async () => {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const inventory = await request('/api/v1/catalog/database-inventory', {
+    headers: { Authorization: `Bearer ${issued.token}`, 'X-Request-Id': 'audit-http-req-1' },
+  });
+  assert.equal(inventory.status, 200);
+
+  const denied = await request('/api/v1/catalog/audit-events');
+  assert.equal(denied.status, 401);
+
+  const firstRead = await request('/api/v1/catalog/audit-events?limit=100', { headers: { Cookie: cookie } });
+  assert.equal(firstRead.status, 200);
+  const firstPayload = await firstRead.json();
+  assert.ok(firstPayload.events.some((event) => event.action === 'catalog.inventory_read' &&
+    event.actor === `catalog-token:${issued.credential.id}`));
+  assert.ok(firstPayload.events.some((event) => event.action === 'catalog.authorization_denied' &&
+    event.reasonCode === 'CATALOG_ADMIN_REQUIRED'));
+
+  const secondRead = await request('/api/v1/catalog/audit-events?outcome=denied', { headers: { Cookie: cookie } });
+  assert.equal(secondRead.status, 200);
+  const deniedEvents = await secondRead.json();
+  assert.ok(deniedEvents.events.every((event) => event.outcome === 'denied'));
+
+  const integrity = await request('/api/v1/catalog/audit-events/integrity', { headers: { Cookie: cookie } });
+  assert.equal(integrity.status, 200);
+  assert.equal((await integrity.json()).valid, true);
+
+  const exported = await request('/api/v1/catalog/audit-events/export', { headers: { Cookie: cookie } });
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-type') || '', /application\/x-ndjson/);
+  const lines = (await exported.text()).trim().split('\n').filter(Boolean);
+  assert.ok(lines.length >= firstPayload.events.length);
+  assert.ok(lines.every((line) => JSON.parse(line).eventHash));
+  assert.equal(lines.join('').includes(issued.token), false);
+
+  const events = catalog.listCatalogAuditEvents({ limit: 500 });
+  assert.ok(events.events.some((event) => event.requestId === 'audit-http-req-1'));
+  assert.equal(catalog.verifyCatalogAuditChain().valid, true);
+});
+
+
+test('Catalog read-token mutations roll back when structured audit append fails', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-rollback-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const admin = catalog.createCatalogAdmin({
+    username: 'catalog-admin', displayName: 'Catalog Admin',
+    password: 'A-strong-test-password-123',
+  }, 'test');
+  const beforeEvents = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
+  const beforeStructured = catalog.listCatalogAuditEvents({ limit: 500 }).events.length;
+  catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_structured_catalog_token_audit
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.read_token_create'
+    BEGIN SELECT RAISE(ABORT, 'simulated structured audit failure'); END;
+  `);
+  assert.throws(
+    () => catalog.createCatalogReadToken({ name: 'Must roll back' }, admin),
+    /simulated structured audit failure/
+  );
+  assert.equal(catalog.listCatalogReadTokens().length, 0);
+  assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeEvents);
+  assert.equal(catalog.listCatalogAuditEvents({ limit: 500 }).events.length, beforeStructured);
+});
+
+
+test('alpha Catalog audit rows migrate into the structured stream and the legacy table is dropped', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-migration-'));
+  fs.mkdirSync(dataDir, { recursive: true });
+  const legacyDb = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+  legacyDb.exec(`
+    CREATE TABLE catalog_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_username TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_slug TEXT NOT NULL DEFAULT '',
+      target_label TEXT NOT NULL DEFAULT '',
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO catalog_audit_logs
+      (actor_username, action, target_slug, target_label, details_json, created_at)
+    VALUES
+      ('alice', 'system.create', 'northwind', 'Northwind', '{"source":"alpha"}', '2026-12-19T12:34:56.000Z'),
+      ('bob', 'catalog.authentication_denied', '', '', '{"reason":"bad-password"}', '2026-12-19T12:35:56.000Z');
+  `);
+  legacyDb.close();
+
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const legacyTable = catalog.catalogDb.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_audit_logs'"
+  ).get();
+  assert.equal(legacyTable, undefined);
+
+  const migrated = catalog.listCatalogAuditEvents({ limit: 20 }).events.reverse();
+  assert.equal(migrated.length, 2);
+  assert.equal(migrated[0].actor, 'alice');
+  assert.equal(migrated[0].action, 'system.create');
+  assert.equal(migrated[0].targetId, 'northwind');
+  assert.equal(migrated[0].occurredAt, '2026-12-19T12:34:56.000Z');
+  assert.equal(migrated[0].details.source, 'alpha');
+  assert.equal(migrated[1].actor, 'bob');
+  assert.equal(migrated[1].outcome, 'denied');
+  assert.equal(migrated[1].details.migratedFromLegacyAuditId, 2);
+  assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
