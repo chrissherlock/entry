@@ -139,6 +139,8 @@ export function ensureTreasurySchema(db) {
       file_name      TEXT NOT NULL,
       file_sha256    TEXT NOT NULL,
       file_content   TEXT NOT NULL,
+      source_format  TEXT NOT NULL DEFAULT 'CSV',
+      parser_version TEXT NOT NULL DEFAULT '1',
       imported_by    TEXT NOT NULL,
       row_count      INTEGER NOT NULL,
       imported_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -159,6 +161,7 @@ export function ensureTreasurySchema(db) {
       counterparty_name   TEXT NOT NULL DEFAULT '',
       description         TEXT NOT NULL DEFAULT '',
       parsed_record_sha256     TEXT NOT NULL,
+      raw_record_json     TEXT NOT NULL DEFAULT '{}',
       transaction_id      INTEGER REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
       status              TEXT NOT NULL DEFAULT 'MATCHED' CHECK (status IN ('UNMATCHED', 'MATCHED', 'SETTLEMENT_PENDING', 'SETTLED', 'REVERSED')),
       source_ar_receipt_event_id INTEGER UNIQUE,
@@ -180,6 +183,69 @@ export function ensureTreasurySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_treasury_statement_line_status
       ON treasury_statement_lines(account_id, status, value_date);
 
+    CREATE TABLE IF NOT EXISTS treasury_statement_matches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      statement_line_id INTEGER NOT NULL REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      decision TEXT NOT NULL CHECK (decision IN ('MATCH', 'UNMATCH', 'EXCLUDE')),
+      transaction_id INTEGER REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      match_method TEXT NOT NULL CHECK (match_method IN ('AUTO_REFERENCE', 'MANUAL', 'CREATE_FROM_LINE', 'OPERATOR_EXCLUSION')),
+      reason TEXT NOT NULL DEFAULT '',
+      actor TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      CHECK ((decision = 'MATCH' AND transaction_id IS NOT NULL) OR (decision != 'MATCH' AND transaction_id IS NULL))
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_statement_matches_line
+      ON treasury_statement_matches(statement_line_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_treasury_statement_matches_transaction
+      ON treasury_statement_matches(transaction_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS treasury_reconciliations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+      import_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_imports(id) ON DELETE RESTRICT,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'COMPLETED')),
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      completed_by TEXT,
+      completed_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS treasury_reconciliation_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      reconciliation_id INTEGER NOT NULL REFERENCES treasury_reconciliations(id) ON DELETE RESTRICT,
+      statement_line_id INTEGER NOT NULL UNIQUE REFERENCES treasury_statement_lines(id) ON DELETE RESTRICT,
+      transaction_id INTEGER REFERENCES treasury_transactions(id) ON DELETE RESTRICT,
+      latest_match_id INTEGER REFERENCES treasury_statement_matches(id) ON DELETE RESTRICT,
+      status TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK (status IN ('UNMATCHED', 'MATCHED', 'EXCLUDED')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_treasury_reconciliations_account
+      ON treasury_reconciliations(account_id, period_end DESC);
+    CREATE INDEX IF NOT EXISTS idx_treasury_reconciliation_items_status
+      ON treasury_reconciliation_items(reconciliation_id, status);
+
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_imports_no_update
+      BEFORE UPDATE ON treasury_statement_imports
+      BEGIN SELECT RAISE(ABORT, 'statement import evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_imports_no_delete
+      BEFORE DELETE ON treasury_statement_imports
+      BEGIN SELECT RAISE(ABORT, 'statement import evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_lines_evidence_immutable
+      BEFORE UPDATE OF import_id, account_id, line_number, external_ref, txn_type, amount_cents,
+        posted_date, value_date, currency, counterparty_name, description, parsed_record_sha256,
+        raw_record_json, created_at ON treasury_statement_lines
+      BEGIN SELECT RAISE(ABORT, 'statement line evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_lines_no_delete
+      BEFORE DELETE ON treasury_statement_lines
+      BEGIN SELECT RAISE(ABORT, 'statement line evidence is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_matches_no_update
+      BEFORE UPDATE ON treasury_statement_matches
+      BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_treasury_statement_matches_no_delete
+      BEFORE DELETE ON treasury_statement_matches
+      BEGIN SELECT RAISE(ABORT, 'statement match decisions are append-only'); END;
+
     CREATE INDEX IF NOT EXISTS idx_treasury_tx_acct_val ON treasury_transactions(account_id, value_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_daily_acct ON treasury_daily_balances(account_id, balance_date);
     CREATE INDEX IF NOT EXISTS idx_treasury_outbox_status ON treasury_events_outbox(status, next_retry_at);
@@ -198,6 +264,23 @@ export function ensureTreasurySchema(db) {
   if (!statementImportColumns.has('file_content')) {
     db.exec("ALTER TABLE treasury_statement_imports ADD COLUMN file_content TEXT NOT NULL DEFAULT '';");
   }
+  if (!statementImportColumns.has('source_format')) db.exec("ALTER TABLE treasury_statement_imports ADD COLUMN source_format TEXT NOT NULL DEFAULT 'CSV';");
+  if (!statementImportColumns.has('parser_version')) db.exec("ALTER TABLE treasury_statement_imports ADD COLUMN parser_version TEXT NOT NULL DEFAULT 'legacy';");
+  const migratedLineColumns = new Set(db.prepare('PRAGMA table_info(treasury_statement_lines)').all().map((column) => column.name));
+  if (!migratedLineColumns.has('raw_record_json')) db.exec("ALTER TABLE treasury_statement_lines ADD COLUMN raw_record_json TEXT NOT NULL DEFAULT '{}';");
+
+  db.exec(
+    "INSERT OR IGNORE INTO treasury_reconciliations (account_id, import_id, period_start, period_end, status, created_by, created_at) " +
+    "SELECT i.account_id, i.id, COALESCE((SELECT MIN(l.value_date) FROM treasury_statement_lines l WHERE l.import_id=i.id), substr(i.imported_at,1,10)), " +
+    "COALESCE((SELECT MAX(l.value_date) FROM treasury_statement_lines l WHERE l.import_id=i.id), substr(i.imported_at,1,10)), 'OPEN', i.imported_by, i.imported_at FROM treasury_statement_imports i;" +
+    "INSERT OR IGNORE INTO treasury_reconciliation_items (reconciliation_id, statement_line_id, transaction_id, status) " +
+    "SELECT r.id, l.id, l.transaction_id, CASE WHEN l.status IN ('MATCHED','SETTLEMENT_PENDING','SETTLED') THEN 'MATCHED' ELSE 'UNMATCHED' END " +
+    "FROM treasury_statement_lines l JOIN treasury_reconciliations r ON r.import_id=l.import_id;" +
+    "INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor, created_at) " +
+    "SELECT l.id, 'MATCH', l.transaction_id, 'AUTO_REFERENCE', COALESCE(NULLIF(l.matched_by,''),i.imported_by), COALESCE(l.matched_at,i.imported_at) " +
+    "FROM treasury_statement_lines l JOIN treasury_statement_imports i ON i.id=l.import_id WHERE l.transaction_id IS NOT NULL " +
+    "AND NOT EXISTS (SELECT 1 FROM treasury_statement_matches m WHERE m.statement_line_id=l.id);"
+  );
 }
 
 export function openTreasuryDatabase(dbPath = ':memory:') {
