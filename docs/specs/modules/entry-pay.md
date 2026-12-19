@@ -25,7 +25,10 @@
 
 ---
 
-## 4. Trusted Outbox Events & Recommended Posting Rules
+## 4. Payroll journal posting (implemented — direct Books journal)
+
+**Source-verified behaviour:** Entry.Pay does not currently emit the three outbox events shown in the legacy table below. `createPayrollRun` calls `ledger.createJournalEntry` directly and stores the resulting journal ID in the payroll run. The actual multi-line allocation is documented in the [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). The legacy event names below are planned/recommended only, not active producer contracts.
+
 | Event Type | Role Scope | Default Debit | Default Credit | Tax Treatment |
 | :--- | :---: | :--- | :--- | :--- |
 | `payroll.run_posted` | `*` | `5200` Wages & Salaries Expense | `2200` Payroll & PAYG Clearing | `NONE` |
