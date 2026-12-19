@@ -30,7 +30,8 @@ export function createTaxRouter(deps) {
   router.get('/tax/config', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const active = ledger.resolveLedger(ledgerId);
-    res.json({ taxConfig: tax.getTaxConfig(active.id) });
+    const effectiveDate = req.query?.effectiveDate ? String(req.query.effectiveDate) : null;
+    res.json({ taxConfig: tax.getTaxConfig(active.id, effectiveDate) });
   });
 
   router.get('/tax/codes/:id/versions', requireAuth, requirePermission('ledger.view'), (req, res) => {
