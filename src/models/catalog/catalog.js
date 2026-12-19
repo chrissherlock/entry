@@ -5,6 +5,7 @@
  */
 
 import crypto from 'node:crypto';
+import { createCatalogAuditEvents } from './audit-events.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -859,20 +860,45 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return getCatalogSettings();
   }
 
+  const auditEvents = createCatalogAuditEvents(catalogDb);
+
   function recordCatalogAudit(actorUsername, action, targetSlug = '', targetLabel = '', details = {}) {
-    catalogDb
-      .prepare(
+    const actor = String(actorUsername || 'catalog');
+    const eventAction = String(action || 'catalog.unknown');
+    const outcome = /denied|reject|fail|invalid/i.test(eventAction) ? 'denied' : 'success';
+    const write = () => {
+      catalogDb.prepare(
         `INSERT INTO catalog_audit_logs (actor_username, action, target_slug, target_label, details_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        String(actorUsername || 'catalog'),
-        String(action),
-        String(targetSlug || ''),
-        String(targetLabel || ''),
-        JSON.stringify(details || {}),
-        utcNowIso()
-      );
+      ).run(actor, eventAction, String(targetSlug || ''), String(targetLabel || ''),
+        JSON.stringify(details || {}), utcNowIso());
+      auditEvents.record({
+        actor, action: eventAction,
+        targetType: targetLabel ? 'catalog-resource' : 'catalog',
+        targetId: targetSlug, outcome, details,
+      });
+    };
+    if (catalogDb.isTransaction) {
+      write();
+    } else {
+      withCatalogTransaction(write);
+    }
+  }
+
+  function recordCatalogAuditEvent(event) {
+    return auditEvents.record(event);
+  }
+
+  function listCatalogAuditEvents(filters = {}) {
+    return auditEvents.list(filters);
+  }
+
+  function verifyCatalogAuditChain() {
+    return auditEvents.verify();
+  }
+
+  function withCatalogAuditContext(context, callback) {
+    return auditEvents.withContext(context, callback);
   }
 
   function listCatalogAuditLogs(limit = 50) {
@@ -4267,6 +4293,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     revokeCatalogReadToken,
     authenticateCatalogReadToken,
     recordCatalogInventoryAccess,
+    recordCatalogAuditEvent,
+    listCatalogAuditEvents,
+    verifyCatalogAuditChain,
+    withCatalogAuditContext,
     listCatalogDatabaseInventory,
     updateCatalogAdmin,
     setCatalogAdminDisabled,
