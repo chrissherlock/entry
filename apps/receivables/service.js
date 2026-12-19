@@ -292,7 +292,19 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
              ), 0)), 0) AS exposureCents,
              COUNT(*) AS openInvoiceCount
       FROM ar_invoices i JOIN customer_group g ON g.id = i.customer_id
-      WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE' AND i.status IN ('OPEN', 'PARTIAL', 'PENDING_POSTING')
+      WHERE i.ledger_id = ? AND i.invoice_type = 'INVOICE'
+        AND (
+          i.status IN ('OPEN', 'PARTIAL', 'PENDING_POSTING')
+          OR EXISTS (
+            SELECT 1 FROM ar_invoices pending_adjustment
+            WHERE pending_adjustment.ledger_id = i.ledger_id
+              AND pending_adjustment.related_invoice_id = i.id
+              AND pending_adjustment.invoice_type IN ('DEBIT_MEMO', 'LATE_FEE')
+              AND pending_adjustment.posting_status = 'PENDING'
+              AND pending_adjustment.status = 'PENDING_POSTING'
+              AND pending_adjustment.approval_status = 'APPROVED'
+          )
+        )
     `).get(Number(ledgerId || 1), Number(customerId), Number(ledgerId || 1), Number(ledgerId || 1));
     return {
       customerId: customer.id,
