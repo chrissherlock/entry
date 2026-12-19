@@ -197,7 +197,8 @@ function renderInvoices(invoices) {
   $('invoicesTable').innerHTML = invoices.length ? invoices.map((invoice) => {
     const action = invoice.invoiceType === 'INVOICE'
       ? '<button type="button" class="secondary credit-memo-action" data-credit-memo="' + Number(invoice.id) + '">Credit memo</button> ' +
-        (invoice.postingStatus === 'POSTED' && ['OPEN', 'PARTIAL'].includes(invoice.status) && Number(invoice.balanceCents) > 0
+        (workbenchCapabilities.canPrepareAdjustments && invoice.postingStatus === 'POSTED' &&
+          ['OPEN', 'PARTIAL'].includes(invoice.status) && Number(invoice.balanceCents) > 0
           ? '<button type="button" class="secondary" data-debit-memo="' + Number(invoice.id) + '">Debit memo</button>'
           : '')
       : '—';
@@ -443,6 +444,7 @@ function closeCreditMemoComposer() {
 let adjustmentSource = null;
 let adjustmentSubmitting = false;
 let workbenchTaxCodes = [];
+let workbenchCapabilities = {};
 
 function workbenchMessage(message, isError = false) {
   const node = $('workbenchMessage');
@@ -703,23 +705,23 @@ async function decideAdjustment(id, approve) {
 }
 
 async function refreshWorkbench() {
-  const results = await Promise.allSettled([
-    loadAdjustments(),
-    loadLateFeePolicies(),
-    loadAdjustmentApprovals(),
-    loadAdjustmentTaxCodes(new Date().toISOString().slice(0, 10)),
-  ]);
-  if (results[0].status === 'rejected') workbenchMessage(results[0].reason.message, true);
-  if (results[1].status === 'rejected') {
-    if (results[1].reason.status === 403) {
-      document.querySelector('[data-workbench-tab="policies"]').classList.add('hidden');
-      $('lateFeePolicyForm').classList.add('hidden');
-      $('lateFeeAssessmentForm').classList.add('hidden');
-    } else workbenchMessage(results[1].reason.message, true);
+  try {
+    workbenchCapabilities = await request('/workbench/capabilities');
+  } catch (error) {
+    workbenchCapabilities = {};
+    workbenchMessage('Workbench permissions could not be loaded: ' + error.message, true);
   }
-  if (results[2].status === 'rejected') {
-    if (results[2].reason.status === 403) document.querySelector('[data-workbench-tab="approvals"]').classList.add('hidden');
-    else workbenchMessage(results[2].reason.message, true);
+  $('lateFeePolicyForm').classList.toggle('hidden', !workbenchCapabilities.canManageLateFeePolicies);
+  $('lateFeeAssessmentForm').classList.toggle('hidden', !workbenchCapabilities.canAssessLateFees);
+  document.querySelector('[data-workbench-tab="approvals"]').classList.toggle('hidden', !workbenchCapabilities.canApproveAdjustments);
+  document.querySelector('[data-workbench-tab="policies"]').classList.toggle('hidden',
+    !workbenchCapabilities.canManageLateFeePolicies && !workbenchCapabilities.canAssessLateFees);
+  const tasks = [loadAdjustments(), loadAdjustmentTaxCodes(new Date().toISOString().slice(0, 10))];
+  if (workbenchCapabilities.canManageLateFeePolicies || workbenchCapabilities.canAssessLateFees) tasks.push(loadLateFeePolicies());
+  if (workbenchCapabilities.canApproveAdjustments) tasks.push(loadAdjustmentApprovals());
+  const results = await Promise.allSettled(tasks);
+  for (const result of results) {
+    if (result.status === 'rejected') workbenchMessage(result.reason.message, true);
   }
 }
 
