@@ -1480,6 +1480,11 @@ test('multiple source-invoice adjustments reconcile with partial credits, cash a
     assert.equal(service.getCreditExposure(1, customer.id).exposureCents, 13134);
     await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
     assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 13134);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ar_events_outbox WHERE event_type IN ('AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED')").get().n, 4,
+      'the rejected adjustment must not enqueue a Books posting event');
+    await service.dispatchReceivablesOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl });
+    assert.equal(service.listInvoices(1, { invoiceNumber: 'ADJ-RECON-INV-1' })[0].balanceCents, 13134,
+      'a replay with no pending events must not change the source invoice balance');
 
     const creditMemo = service.createCreditMemo({
       invoiceId: sourceId, creditMemoNumber: 'ADJ-RECON-CM-1',
