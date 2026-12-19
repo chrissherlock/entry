@@ -188,11 +188,11 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         assert.equal(postedInvoice.postingStatus, 'POSTED');
 
         const originalLines = db.prepare(
-          'SELECT id FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
+          'SELECT id, line_total_cents AS lineTotalCents, tax_amount_cents AS taxAmountCents FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_number'
         ).all(invoice.invoice.id);
         const creditTaxableCents = Math.floor(taxableSubtotalCents / 2);
         const creditGstFreeCents = Math.floor(gstFreeSubtotalCents / 2);
-        const creditTaxCents = Math.round(creditTaxableCents / 10);
+        const creditTaxCents = Math.round(Number(originalLines[0].taxAmountCents) * creditTaxableCents / Number(originalLines[0].lineTotalCents));
         const creditSubtotalCents = creditTaxableCents + creditGstFreeCents;
         const creditGrossCents = creditSubtotalCents + creditTaxCents;
         const memo = receivables.createCreditMemo({
@@ -224,6 +224,81 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
         const postedMemo = receivables.listInvoices(1, { customerId: customer.customer.id })
           .find((row) => row.invoiceNumber === memo.creditMemo.invoiceNumber);
         assert.equal(postedMemo.postingStatus, 'POSTED');
+
+        // The second partial credit must reverse the remaining source-line tax,
+        // not independently round the remaining net amount at the current rate.
+        const remainingTaxableCents = Number(originalLines[0].lineTotalCents) - creditTaxableCents;
+        const remainingGstFreeCents = Number(originalLines[1].lineTotalCents) - creditGstFreeCents;
+        const remainingTaxCents = Number(originalLines[0].taxAmountCents) - creditTaxCents;
+        const secondMemo = receivables.createCreditMemo({
+          invoiceId: invoice.invoice.id,
+          creditMemoNumber: 'AR-RECON-' + tenant.suffix + '-CM-002',
+          memoDate: '2026-12-12',
+          reason: 'Complete the remaining source-line credit',
+          lines: [
+            { originalLineId: Number(originalLines[0].id), amountCents: remainingTaxableCents },
+            { originalLineId: Number(originalLines[1].id), amountCents: remainingGstFreeCents },
+          ],
+          actor: 'ar.preparer',
+        });
+        assert.equal(secondMemo.creditMemo.taxCents, remainingTaxCents);
+        receivables.approveCreditMemo(1, secondMemo.creditMemo.id, 'ar.approver');
+        const secondCreditDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(secondCreditDispatch.posted, 1);
+        const postedSecondMemo = receivables.listInvoices(1, { customerId: customer.customer.id })
+          .find((row) => row.invoiceNumber === secondMemo.creditMemo.invoiceNumber);
+        assert.equal(postedSecondMemo.postingStatus, 'POSTED');
+        assert.equal(creditTaxCents + postedSecondMemo.taxCents, invoiceTaxCents);
+
+        // Penny-level regression: 5 cents at 10% produces 1 cent of original tax.
+        // A 2-cent partial credit rounds to 0; the remaining 3-cent credit must
+        // reverse the final cent. Independent per-credit rounding loses it.
+        const pennyInvoice = receivables.createInvoice({
+          customerId: customer.customer.id,
+          invoiceNumber: 'AR-PENNY-' + tenant.suffix,
+          issueDate: '2026-12-13',
+          taxCents: 1,
+          lines: [{ description: 'Five-cent taxable item', quantityMilli: 1000, unitPriceCents: 5, taxCode: 'GST' }],
+        });
+        const pennyInvoiceDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(pennyInvoiceDispatch.posted, 1);
+        const pennySourceLine = db.prepare('SELECT id, tax_amount_cents AS taxAmountCents FROM ar_invoice_lines WHERE invoice_id = ?').get(pennyInvoice.invoice.id);
+        assert.equal(pennySourceLine.taxAmountCents, 1);
+        const firstPennyCredit = receivables.createCreditMemo({
+          invoiceId: pennyInvoice.invoice.id, creditMemoNumber: 'AR-PENNY-' + tenant.suffix + '-CM-1',
+          memoDate: '2026-12-14', reason: 'First partial penny credit',
+          lines: [{ originalLineId: Number(pennySourceLine.id), amountCents: 2 }], actor: 'ar.preparer',
+        });
+        assert.equal(firstPennyCredit.creditMemo.taxCents, 0);
+        receivables.approveCreditMemo(1, firstPennyCredit.creditMemo.id, 'ar.approver');
+        const firstPennyDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(firstPennyDispatch.posted, 1);
+        const secondPennyCredit = receivables.createCreditMemo({
+          invoiceId: pennyInvoice.invoice.id, creditMemoNumber: 'AR-PENNY-' + tenant.suffix + '-CM-2',
+          memoDate: '2026-12-15', reason: 'Final partial penny credit',
+          lines: [{ originalLineId: Number(pennySourceLine.id), amountCents: 3 }], actor: 'ar.preparer',
+        });
+        assert.equal(secondPennyCredit.creditMemo.taxCents, 1);
+        receivables.approveCreditMemo(1, secondPennyCredit.creditMemo.id, 'ar.approver');
+        const secondPennyDispatch = await receivables.dispatchReceivablesOutbox({
+          erpBooksBaseUrl: base, moduleGuid: tenant.moduleGuid, ledgerId: 1,
+          authHeaders: { Cookie: cookie },
+          fetchImpl: async (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } }),
+        });
+        assert.equal(secondPennyDispatch.posted, 1);
+        assert.equal(firstPennyCredit.creditMemo.taxCents + secondPennyCredit.creditMemo.taxCents, 1);
 
         const journalsResponse = await fetch(base + '/api/v1/journal-entries', { headers: { Cookie: cookie } });
         const journals = await journalsResponse.json();
