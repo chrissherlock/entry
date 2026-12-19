@@ -572,9 +572,12 @@ function readAdjustmentDraft() {
       !Number.isSafeInteger(line.amountCents) || line.amountCents <= 0 || !line.taxCode)) {
     return { error: 'Complete every adjustment line with a positive quantity, unit price and Books tax code.' };
   }
+  const rates = [...new Set(lines.map((line) => line.rateBps).filter((rate) => rate > 0))];
+  if (rates.length > 1) return { error: 'Use one positive Books tax rate per debit memo. Zero-rate classifications may still be mixed with it.' };
   const subtotalCents = lines.reduce((sum, line) => sum + line.amountCents, 0);
-  const taxCents = lines.reduce((sum, line) =>
-    sum + Number((BigInt(line.amountCents) * BigInt(line.rateBps) + 5000n) / 10000n), 0);
+  const taxableSubtotalCents = lines.reduce((sum, line) => sum + (line.rateBps > 0 ? line.amountCents : 0), 0);
+  const taxCents = rates.length
+    ? Number((BigInt(taxableSubtotalCents) * BigInt(rates[0]) + 5000n) / 10000n) : 0;
   if (!Number.isSafeInteger(subtotalCents) || !Number.isSafeInteger(taxCents) ||
       !Number.isSafeInteger(subtotalCents + taxCents)) return { error: 'Adjustment total exceeds the supported integer-cent range.' };
   const form = $('debitMemoForm');
