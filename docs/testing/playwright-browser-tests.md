@@ -3,6 +3,7 @@
 - **Status:** Active infrastructure; initial smoke coverage only
 - **Tracked by:** [Issue #208](https://github.com/chrissherlock/entry/issues/208)
 - **Implementation:** [PR #209](https://github.com/chrissherlock/entry/pull/209)
+- **Architecture decision:** [ADR-0020 — Browser Acceptance Testing and Accounting Verification](../adr/0020-browser-acceptance-testing-and-accounting-verification.md) (Proposed)
 - **Audience:** Entry contributors, reviewers, CI maintainers and anyone preparing browser-level acceptance evidence
 
 ## 1. Purpose
