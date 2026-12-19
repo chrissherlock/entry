@@ -65,3 +65,19 @@ test('Deterministic overlap fingerprinting deduplicates re-imported date ranges 
   assert.equal(r2.importedCount, 1);
   assert.equal(r2.unique[0].description, 'Sushi Bar');
 });
+
+test('Books reconciliation CSV keeps quoted multiline narration in one transaction', () => {
+  const csv = [
+    'Date,Description,Amount',
+    '15/08/2026,"Cafe payment',
+    'reference: INV-42",-12.50',
+  ].join('\n');
+
+  const parsed = parseBankStatement(csv, { dateFormat: 'DMY', accountId: 10 });
+  assert.equal(parsed.format, 'csv');
+  assert.equal(parsed.transactions.length, 1);
+  assert.equal(parsed.transactions[0].date, '2026-08-15');
+  assert.equal(parsed.transactions[0].amountCents, -1250);
+  assert.equal(parsed.transactions[0].description, 'Cafe payment\nreference: INV-42');
+});
+
