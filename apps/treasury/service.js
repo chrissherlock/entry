@@ -461,10 +461,7 @@ export function createTreasuryService(db) {
       db.prepare("UPDATE treasury_transactions SET external_ref = CASE WHEN external_ref IS NULL OR external_ref = '' THEN ? ELSE external_ref END, clearing_status = 'CLEARED', reconciliation_status = CASE WHEN reconciliation_status = 'POSTED' THEN 'POSTED' ELSE 'MATCHED' END WHERE id = ?").run(line.externalRef, txId);
       const decision = db.prepare("INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'MANUAL', ?)").run(lineId, txId, actor);
       const decisionId = Number(decision.lastInsertRowid);
-      const decision = db.prepare("INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'CREATE_FROM_LINE', ?)").run(lineId, txId, actor);
-      const decisionId = Number(decision.lastInsertRowid);
       const updated = db.prepare("UPDATE treasury_statement_lines SET transaction_id = ?, status = 'MATCHED', matched_by = ?, matched_at = ? WHERE id = ? AND status = 'UNMATCHED' AND transaction_id IS NULL").run(txId, actor, utcNowIso(), lineId);
-      db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
       db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
       if (Number(updated.changes || 0) !== 1) throw new TreasuryError('Statement line changed while it was being matched; retry after refreshing it.', 409, 'STATEMENT_LINE_MATCH_CONFLICT');
       recomputeAccountBalances(line.accountId);
@@ -495,6 +492,9 @@ export function createTreasuryService(db) {
       const txId = Number(txInfo.lastInsertRowid);
       const updated = db.prepare("UPDATE treasury_statement_lines SET transaction_id = ?, status = 'MATCHED', matched_by = ?, matched_at = ? WHERE id = ? AND status = 'UNMATCHED' AND transaction_id IS NULL").run(txId, actor, utcNowIso(), lineId);
       if (Number(updated.changes || 0) !== 1) throw new TreasuryError('Statement line changed while its Treasury transaction was being created.', 409, 'STATEMENT_LINE_MATCH_CONFLICT');
+      const decision = db.prepare("INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'CREATE_FROM_LINE', ?)").run(lineId, txId, actor);
+      const decisionId = Number(decision.lastInsertRowid);
+      db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
       recomputeAccountBalances(line.accountId);
       const outboxEvent = enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
       return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', createdBy: actor, outboxEvent };
