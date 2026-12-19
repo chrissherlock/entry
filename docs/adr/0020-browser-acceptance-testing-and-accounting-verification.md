@@ -41,11 +41,38 @@ The initial implementation uses one worker and no retries. Parallel execution ma
 
 ### 3. Authentication and authorization remain server-authoritative
 
-Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning, if required, must be explicitly test-only, restricted to isolated test runtime and impossible to enable in production.
+Browser acceptance must use real server-recognised principals and the normal permission model. Test-principal provisioning must use the normal first-run setup, Catalog administration, system user and authentication APIs against the runner-owned disposable data directory. It must not add a test-only authentication route, write identity tables directly, mint synthetic sessions or disable authorization. Per-run passwords are cryptographically random, held in worker memory and excluded from logs and artifacts; the one-time setup token is read from its owner-only file and consumed by normal first-run setup.
 
 Tests must not introduce a production authentication bypass, trust caller-supplied actor identity, disable permission checks, or use UI visibility as proof of authorization. Separation-of-duties tests must attempt the forbidden operation at the HTTP boundary as well as inspect the UI.
 
 Secrets and real customer or financial data must not be committed or leaked into logs, traces, screenshots, video or CI artifacts.
+
+### 3.1 Deterministic fixture provisioning
+
+The initial fixture uses the production first-run setup contract and authenticated
+administration APIs rather than test-only identity shortcuts:
+
+1. Confirm that the runner's fresh catalog requires first-run setup.
+2. Read the one-time setup token from the isolated data directory and submit it
+   to `POST /api/v1/auth/setup`.
+3. Use the resulting Catalog Administrator session to create a disposable ERP
+   with Receivables enabled and a system administrator.
+4. Sign in to the ERP using Admin Duty and create distinct preparer, approver
+   and read-only users through `POST /api/v1/users`, assigning their module
+   grants through the normal ERP grant model.
+5. Authenticate each principal through the ordinary operator login endpoint
+   and verify its identity and denied administrative access.
+
+Passwords are generated from cryptographically secure random bytes for each
+runner. They remain in fixture memory and are never written to logs or
+diagnostic artifacts. The fixture is worker-scoped while the runner uses one
+worker and one isolated catalog. Parallel workers require separate data
+directories and independent fixture instances.
+
+This deliberately tests the real authentication and permission path without
+creating a production bypass. The fixture currently establishes identity and
+tenant state only; it does not yet create Receivables documents or prove Books
+posting.
 
 ### 4. Financial acceptance requires the real Books boundary
 
