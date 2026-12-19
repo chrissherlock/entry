@@ -618,7 +618,7 @@ export function createReceivablesApp({
       const moduleGuid = moduleRow?.moduleGuid || null;
       // Preserve the initiating principal for attribution and ledger scope.
       // Books separately verifies the first-party module HMAC before posting.
-      const authHeaders = { 'X-Requested-With': 'fetch' };
+      const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const result = await getContext(req).service.dispatchReceivablesOutbox({
