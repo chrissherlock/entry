@@ -160,9 +160,16 @@
               </div>
               <p id="adjustmentTaxWarning" class="hint wide-field" role="status" aria-live="polite"></p>
               <div class="invoice-totals wide-field"><span>Subtotal <strong id="adjustmentSubtotal">—</strong></span><span>Tax <strong id="adjustmentTax">—</strong></span><span>Total <strong id="adjustmentTotal">—</strong></span></div>
-              <div class="form-actions wide-field"><button type="submit" id="submitDebitMemoButton" disabled>Submit for approval</button></div>
+              <div class="form-actions wide-field"><button type="button" id="reviewDebitMemoButton" disabled>Review debit memo</button></div>
               <p class="hint wide-field">Tax codes and effective tax versions are validated by Books. Submission creates a pending adjustment; the source invoice balance changes only after approval and Books acknowledgement.</p>
             </form>
+            <section id="debitMemoReview" class="detail-drawer hidden" aria-labelledby="debitMemoReviewHeading">
+              <div class="drawer-body">
+                <h3 id="debitMemoReviewHeading">Review debit memo</h3>
+                <div id="debitMemoReviewBody"></div>
+                <div class="form-actions"><button type="button" class="secondary" id="editDebitMemoButton">Back to edit</button><button type="button" id="confirmDebitMemoButton">Confirm and submit for approval</button></div>
+              </div>
+            </section>
           </div>
         </section>
       </div>
