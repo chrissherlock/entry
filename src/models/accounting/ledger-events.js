@@ -932,7 +932,8 @@ export function createLedgerEventsService(db, ledger) {
         /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i
           .test(`${account.code} ${account.name}`);
       const isAllowance = (account) =>
-        account.type === 'asset' && account.isContra &&
+        account.type === 'asset' && account.isContra && account.isControlAccount &&
+        account.ownerModuleKey === 'entry.books.ar' &&
         /allowance for doubtful|bad debt allowance/i.test(`${account.code} ${account.name}`);
 
       switch (rawType) {
