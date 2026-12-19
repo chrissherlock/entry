@@ -25,17 +25,19 @@ test('Treasury statement import persists source lines and bank transactions atom
   const service = createTreasuryService(db);
   try {
     const account = service.createAccount({ bookId: 'book_csv', name: 'Operating Bank', currency: 'AUD' });
+    const csvTextForAssertion = csv([
+        'bank-001,2026-12-01,2026-12-01,12500,AUD,RECEIPT,"ACME Pty Ltd","Customer receipt"',
+        'bank-002,2026-12-02,2026-12-02,-1500,AUD,FEE,"Bank","Monthly fee"',
+      ]);
     const imported = service.importStatementCsv({
       accountId: account.id,
       fileName: 'december.csv',
       importedBy: 'treasury.operator',
-      csvText: csv([
-        'bank-001,2026-12-01,2026-12-01,12500,AUD,RECEIPT,"ACME Pty Ltd","Customer receipt"',
-        'bank-002,2026-12-02,2026-12-02,-1500,AUD,FEE,"Bank","Monthly fee"',
-      ]),
+      csvText: csvTextForAssertion,
     });
     assert.equal(imported.rowCount, 2);
     assert.equal(imported.createdTransactionIds.length, 2);
+    assert.equal(db.prepare('SELECT file_content AS fileContent FROM treasury_statement_imports WHERE id = ?').get(imported.importId).fileContent, csvTextForAssertion);
     assert.equal(service.listStatementImports({ accountId: account.id }).length, 1);
     const lines = service.listStatementLines({ importId: imported.importId, accountId: account.id });
     assert.equal(lines.length, 2);
