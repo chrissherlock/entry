@@ -21,7 +21,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (24)
+### Accounting, Books and ledger (23)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
@@ -42,7 +42,6 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `posting-rule-presets.test.js`
-- `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
@@ -209,7 +208,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Books migrations (1)
 
-- `test/migrations/backup-restore/system-multidb-backup-restore.test.js`
+- `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`
 
 ### Backup and recovery (1)
 
