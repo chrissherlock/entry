@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createAuth } from '../src/models/auth/auth.js';
-import { createApp } from '../src/app.js';
-
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createAuth } from '../../../src/models/auth/auth.js';
+import { createApp } from '../../../src/app.js';
 test('Optional Business / Merchant Metadata: normalization, merchant suggestions, and expenses-by-business aggregation', async () => {
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },

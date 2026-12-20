@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
-import { withTransaction } from '../src/models/ledger/db.js';
-import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
-import { createStandaloneLeasingApp } from '../apps/leasing/app.js';
-import { openLeasingDatabase } from '../apps/leasing/db.js';
-
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
+import { withTransaction } from '../../../src/models/ledger/db.js';
+import { openIdentityDatabase, createSharedIdentity } from '../../../packages/shared-identity/index.js';
+import { createStandaloneLeasingApp } from '../../../apps/leasing/app.js';
+import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Config/Provisioning/Diagnostics, and Standalone erp.leasing -> erp.books API Outbox', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-plan-'));
   const identitySecret = 'test-shared-identity-secret-2026';
