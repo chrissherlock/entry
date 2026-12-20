@@ -41,9 +41,9 @@ describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () =>
       assert.equal(invRules, 4);
 
       // 2. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty seeds all enabled modules non-destructively
-        app = createApp(catalog, { erpDataDir: tmpDir });
-        server = await startHttpServer(app);
-        const base = server.baseUrl;
+      app = createApp(catalog, { erpDataDir: tmpDir });
+      server = await startHttpServer(app);
+      const base = server.baseUrl;
       const loginRes = await fetch(`${base}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
