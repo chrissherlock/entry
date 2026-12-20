@@ -229,3 +229,16 @@ A second capture on the same combined code state [profile run #39](https://githu
 The second profile's slowest files were Receivables Books reconciliation (9.69 s), Receivables tenant lifecycle (8.15 s), request-tracing auth (5.32 s), API hardening (4.96 s), satellite roles/core RBAC (4.92 s), Posting Rules Engine (4.62 s), and request trace store (3.94 s). In the Books reconciliation test, sampled self CPU was led by `ensurePhase10EnterpriseModulesSchema` (2.11 s), `scryptSync` (1.14 s), `createDatabase` (0.54 s), `runInTransaction` (0.45 s), and trace-store worker (0.38 s). In Receivables tenant lifecycle, the leading costs were `createDatabase` (1.41 s), `scryptSync` (0.70 s), `ensureLoanAuditSchema` (0.69 s), `ensurePhase10EnterpriseModulesSchema` (0.55 s), `ensureReceivablesSchema` (0.43 s), and `ensureNovatedLeaseSchema` (0.38 s).
 
 Next investigation: trace the call counts and repeated schema work inside `createDatabase`/catalog setup for these two Receivables tests, starting with `ensurePhase10EnterpriseModulesSchema`. Preserve migration execution, tenant isolation and security hashing; do not add a global schema cache unless it is keyed to the exact live database connection and invalidation semantics are clear.
+
+
+## Phase 10 schema transaction result — 2026-12-20
+
+[PR #325](https://github.com/chrissherlock/entry/pull/325) is merged as `9474bf20ba6d94ae55526b4d473a9ac70967e9cd`. The Phase 10 enterprise-module DDL and ALTER sequence now runs inside the existing transaction helper, avoiding separate autocommit writes and preserving nested savepoint behaviour.
+
+Four regression tests cover successful commit, partial-DDL rollback, success inside a caller transaction, and failure inside a caller transaction without losing the caller's prior work.
+
+Two full-suite profile runs on the PR head passed 487/487 with 273 V8 profiles each. Harness durations were **30.690 s** and **33.945 s**. The Phase 10 initializer no longer appeared among the top self-CPU functions in either capture. In Receivables tenant lifecycle, `createDatabase` self CPU was 275 ms and 347 ms, compared with 1.41 s in the immediately preceding profile. In Books reconciliation it was 162 ms and 215 ms. These are profile comparisons across different hosted-runner captures, not a controlled end-to-end benchmark.
+
+Post-merge [main CI run #50612743974](https://github.com/chrissherlock/entry/actions/runs/50612743974) passed **487/487 Node tests**, Playwright and Receipt OCR. Standard Node test-runner duration was **32.545 s**.
+
+The next schema-related functions to inspect are `ensureAuthTables`, `ensurePhase8ContactsAndAPSchema`, and `ensurePhase7FixedAssetsAndSchedulesSchema`, which appear in the latest Receivables test profiles. Before applying the same transaction approach, inspect their callers, existing transaction state and migration boundaries. Preserve authentication and all schema migration semantics.
