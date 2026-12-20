@@ -4,19 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import {
-  getSchemaVersion,
-  listAppliedMigrations,
-  runMigrations,
-  SchemaVersionError,
-} from '../../../src/models/shared/migrations.js';
-import {
-  evaluateCompatibilityMatrix,
-  MODULE_MANIFESTS,
-  satisfiesSemverRange,
-} from '../../../src/models/shared/compatibility.js';
-import { createCatalog, createZipBuffer } from '../../../src/models/catalog/catalog.js';
-import { createApp } from '../../../src/app.js';
+import { getSchemaVersion, listAppliedMigrations, runMigrations, SchemaVersionError } from '../../../src/models/shared/migrations.js';
 
 test('Multi-Database Versioning: forward migration v1 -> v2 with pre-migration backup, dryRun, SCHEMA_NEWER_THAN_APP, and SCHEMA_TOO_OLD', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-mig-test-'));

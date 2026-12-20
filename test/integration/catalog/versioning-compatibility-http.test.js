@@ -3,18 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import {
-  getSchemaVersion,
-  listAppliedMigrations,
-  runMigrations,
-  SchemaVersionError,
-} from '../../../src/models/shared/migrations.js';
-import {
-  evaluateCompatibilityMatrix,
-  MODULE_MANIFESTS,
-  satisfiesSemverRange,
-} from '../../../src/models/shared/compatibility.js';
+import { evaluateCompatibilityMatrix, MODULE_MANIFESTS, satisfiesSemverRange } from '../../../src/models/shared/compatibility.js';
 import { createCatalog, createZipBuffer } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
 
