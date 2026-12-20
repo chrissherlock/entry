@@ -306,3 +306,18 @@ The workflow pins Node through `.nvmrc` (`v26.13.1`) and uses `actions/setup-nod
 
 
 The detailed step log identifies the source of most of that setup time: the hosted runner did not have Node 26.13.1 in its toolcache, so `setup-node` downloaded and extracted the pinned Node archive, then added it to the toolcache. The npm cache itself was a hit (about 3.6 MB restored). The log does not support treating all 6.31 seconds as npm-cache overhead. The sensible default is to retain the exact Node pin and cache; replacing this with an unpinned runner Node would trade away reproducibility for a small setup saving.
+
+## Books migration-path phase timings
+
+The full-suite profiling command now enables opt-in schema migration timings and writes:
+
+- `.artifacts/unit-test-profile/schema-migration-timings.jsonl` — one structured event per Books migration version and schema initializer invocation.
+- `.artifacts/unit-test-profile/schema-migration-summary.md` — per-event and per-phase median, p95 and mean timings within that capture.
+
+Set `ENTRY_SCHEMA_MIGRATION_TIMINGS=1` to enable the instrumentation outside the full profiling command. Optionally set `ENTRY_SCHEMA_MIGRATION_TIMING_FILE` to write JSONL to a file; otherwise records are emitted to the console. The instrumentation is disabled in normal application and test runs.
+
+The migration runner records checksum calculation, transaction/savepoint setup, migration execution, migration-record insertion, commit/savepoint release, and the `PRAGMA user_version` update separately for each Books migration version. The v2 control-account migration separates account/journal column inspection, column DDL, trigger DDL, index DDL, backfill SELECT, and the JavaScript backfill/update loop. The v3 posting-rules migration separates table and index DDL.
+
+`ensureAuthTables` records role-table DDL and predefined-role upserts separately, aggregates schema metadata inspection, distinguishes schema DDL from other schema/control SQL, and reports the legacy role-schema compatibility migration separately. Initial administrator password hashing and setup-token hashing are also separate phases so they are not mistaken for SQLite schema cost. No password material or user data is written to timing records.
+
+The instrumentation is diagnostic only: it does not alter migration ordering, SQL statements, transaction boundaries, password-hashing parameters, or migration coverage. Compare multiple full-suite captures; do not draw conclusions from a single run.
