@@ -5,18 +5,25 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 import { createAccountingCommands } from '../../../src/models/accounting/commands.js';
 
-function setupBooks() {
+function setupBooks(t) {
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
   });
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    db.close();
+  };
+  t.after(cleanup);
   const ledger = createLedger(db);
   const eventsSvc = createLedgerEventsService(db, ledger);
   const commandsSvc = createAccountingCommands(db, { ledger });
-  return { db, ledger, eventsSvc, commandsSvc };
+  return { db, ledger, eventsSvc, commandsSvc, cleanup };
 }
 
-test('#67: Arbitrary raw posting lines are rejected on both ledger-events and ordinary accounting commands', () => {
-  const { db, commandsSvc } = setupBooks();
+test('#67: Arbitrary raw posting lines are rejected on both ledger-events and ordinary accounting commands', (t) => {
+  const { db, commandsSvc, cleanup } = setupBooks(t);
   try {
     assert.throws(
       () =>
@@ -40,12 +47,12 @@ test('#67: Arbitrary raw posting lines are rejected on both ledger-events and or
       /does not accept arbitrary posting lines/i
     );
   } finally {
-    db.close();
+    cleanup();
   }
 });
 
-test('#67: Trusted event posting converges on Books validation, idempotency, period locks, and durable rejections', () => {
-  const { db, ledger, eventsSvc } = setupBooks();
+test('#67: Trusted event posting converges on Books validation, idempotency, period locks, and durable rejections', (t) => {
+  const { db, ledger, eventsSvc, cleanup } = setupBooks(t);
   try {
     // 1. Rejected untrusted event is durably recorded in ledger_events_rejections
     assert.throws(
@@ -122,6 +129,6 @@ test('#67: Trusted event posting converges on Books validation, idempotency, per
     assert.equal(lockedRejections[0].errorCode, 'PERIOD_LOCKED');
     assert.equal(lockedRejections[0].httpStatus, 423);
   } finally {
-    db.close();
+    cleanup();
   }
 });
