@@ -96,6 +96,17 @@ Never weaken an exact accounting assertion simply to make a test pass. Investiga
 - Ensure cleanup runs on both success and failure. Check for open handles, timers, listeners, servers, workers and temporary files.
 - Test concurrency with controlled coordination and assertions about final durable state, not arbitrary sleeps.
 
+### Fixture acquisition and cleanup
+
+For Node.js integration fixtures, make ownership failure-safe from the moment the lowest-level resource is acquired:
+
+1. Acquire a database, temporary directory, server or worker, then register its cleanup immediately—before schema setup, seed data, service construction or other work that can throw.
+2. If a helper creates a database and then seeds it or constructs services, pass the Node test context into the helper and register `t.after()` inside the helper immediately after opening the database. Registering cleanup only after the helper returns is too late if setup fails part-way through.
+3. If both `t.after()` and an explicit `finally` call the same cleanup, make the cleanup idempotent.
+4. When a test owns dependent resources, close them in reverse dependency order. Make cleanup independent: a server-close or app-close error must not prevent database closure or temporary-directory removal. Use nested `finally` blocks or a cleanup runner that attempts every close and reports failures.
+5. For HTTP fixtures, wait for the server's `listening` event before reading its address, use an ephemeral port or the shared readiness-aware helper, and await server shutdown. Do not read `server.address()` immediately after `listen()` or leave `server.close()` unawaited.
+6. Remove temporary directories in a `finally` that still runs if closing the database or another resource fails.
+
 A fixture/helper is appropriate when it removes incidental setup while leaving the behaviour and ownership visible. Do not hide the invariant, authorization context or lifecycle under test behind a large opaque fixture.
 
 ## 6. API, security and cross-module evidence
@@ -112,7 +123,7 @@ For cross-module workflows, test the durable lifecycle, not only the happy-path 
 6. rejection, retry/backoff and terminal failure handling;
 7. reconciliation, audit correlation and recovery.
 
-Where a failure can occur between stores or services, test the observable state on both sides and prove that recovery does not duplicate financial effects.
+Where a failure can occur between stores or services, test the observable state on both sides and prove that recovery does not duplicate financial effects. A dispatcher test with an injected or simulated consumer acknowledgement proves the dispatcher's state machine only; pair it with Books-side inbox persistence and a real cross-module workflow when those hand-off boundaries are part of the change.
 
 Security tests should exercise both the policy and the actual enforcement boundary. Include negative tests for wrong tenant, wrong module, wrong role/duty, revoked/disabled identity, privilege escalation and attempts to bypass the intended path when applicable. Do not treat a UI-hidden control as authorization.
 
