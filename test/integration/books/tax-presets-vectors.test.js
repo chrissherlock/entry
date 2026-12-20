@@ -1,13 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dateAfter } from '../../helpers/dates.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
-
-function dateAfter(days) {
-  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 function setupLedgerAccounts(ledger) {
   const accounts = ledger.listAccounts(1);
