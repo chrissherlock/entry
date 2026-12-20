@@ -155,7 +155,10 @@ test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extingui
     });
     assert.equal(nonSub.isSubstantialModification, false);
     assert.equal(nonSub.accountingTreatment, 'NON_SUBSTANTIAL_MODIFICATION');
-    assert.ok(nonSub.pvDeltaPct < 0.10);
+    // Independent PV at original 6% EIR: $1,004,700.52 vs $1,000,000 carrying value.
+    assert.equal(nonSub.newPvAtOrigEirCents, 100_470_052);
+    assert.equal(nonSub.pvDeltaPct, 0.004701);
+    assert.equal(nonSub.pnlGainLossCents, -470_052);
     const afterA = db.prepare('SELECT original_eir_annual FROM loan_tranches WHERE id = ?').get(tA.tranche.id);
     assert.equal(afterA.original_eir_annual, origEirA, 'Non-substantial modification must retain original EIR');
 
@@ -179,8 +182,11 @@ test('Entry.Loan Remediation §3.3: AASB 9.3.3.2 10% modification test (extingui
     });
     assert.equal(sub.isSubstantialModification, true);
     assert.equal(sub.accountingTreatment, 'EXTINGUISHMENT');
-    assert.ok(sub.pvDeltaPct >= 0.10);
-    assert.ok(sub.feeWriteoffCents > 0);
+    // Independent original-EIR PV for the 14% bullet refinancing is $1,330,977.82.
+    assert.equal(sub.newPvAtOrigEirCents, 133_097_782);
+    assert.equal(sub.pvDeltaPct, 0.353078);
+    assert.equal(sub.feeWriteoffCents, 1_633_337);
+    assert.equal(sub.pnlGainLossCents, -2_633_337);
 
     // Tranche C: Early full payoff with break cost & remaining unamortized fee write-off
     const tC = svc.drawTranche(fac.id, {

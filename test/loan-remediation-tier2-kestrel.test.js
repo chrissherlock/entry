@@ -108,7 +108,10 @@ test('Entry.Loan Remediation §8 Kestrel Scenarios: Covenants, IRS Hedge Sensiti
       closingFxRate: 1.55,
       functionalCurrency: 'AUD',
     });
-    assert.ok(fx.unrealizedFxGainLossCents < 0, 'Strengthening foreign currency increases liability -> unrealized FX loss');
+    assert.equal(fx.foreignPrincipalCents, 1_500_000_000);
+    assert.equal(fx.carryingFunctionalCents, 2_250_000_000);
+    assert.equal(fx.remeasuredFunctionalCents, 2_325_000_000);
+    assert.equal(fx.unrealizedFxGainLossCents, -75_000_000, 'Strengthening foreign currency creates the exact $750,000 FX loss');
 
     // 5. Book-to-Tax Borrowing-Cost Workpaper (ITAA 1997 s 25-25) & Intercompany Elimination
     const taxWp = computeBorrowingCostTaxWorkpaper(db, { periodMonths: 12, taxRate: 0.30 });

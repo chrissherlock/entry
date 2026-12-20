@@ -161,11 +161,11 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `entry-leasing-module.test.js`
 - `leasing-remediation-phase6-kestrel.test.js`
 - `leasing-remediation-tier1.test.js`
-- `leasing-remediation-tier2.test.js`
+- `leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
 - `loan-audit.test.js`
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
 - `loan-remediation-tier1.test.js`
-- `loan-remediation-tier2-kestrel.test.js`
+- `loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
 - `novated-lease.test.js`
 - `novated-midterm-onboarding.test.js`
 - `novated-schedule-fixes.test.js`
@@ -445,7 +445,7 @@ These suites form a plausible end-to-end trace chain, but each protects a differ
 
 The reviewed Lease/novated-lease tests cover different concerns:
 
-- `leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures. Wave 0.5 now asserts the exact restoration PV, day-one ROU journal lines and independent current/non-current reclassification amounts.
+- `leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures. Wave 0.5 asserts exact restoration PV, day-one ROU journal lines, current/non-current reclassification, scope reduction, term extension, CPI remeasurement and early-termination outputs.
 - `leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
 - `commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
 - `entry-leasing-module.test.js` (4 / 70): module RBAC/SoD, accounting and operational guardrails, novated packaging lifecycle, legacy migration and spoofing/entity-boundary protection.
@@ -468,7 +468,7 @@ The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-le
 
 ### 11.3 Loan suites
 
-- `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure. Wave 0.5 now asserts the independent ACT/365 commitment fee and exact amortizing-loan current/non-current amounts.
+- `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure. Wave 0.5 asserts exact ACT/365 fee, loan reclassification and AASB 9 non-substantial/substantial modification PV and write-off amounts.
 - `loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
 - `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.

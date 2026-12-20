@@ -174,6 +174,15 @@ test('ERP.Leasing Remediation §3.2: 4-type versioned modification engine preser
     assert.equal(scopeMod.historicalRowCount, 12, 'First 12 historical periods remain untouched');
     assert.equal(scopeMod.prospectiveSchedule.length, 24);
     assert.equal(scopeMod.revisedMonthlyPaymentCents, 70_000);
+    // Independent PV and derecognition vector: liability $22,562.89, ROU $21,914.06;
+    // revised PV of 24 × $700 at 7.5% is $15,555.70.
+    assert.equal(scopeMod.priorLiabilityCents, 2_256_289);
+    assert.equal(scopeMod.priorRouAssetCents, 2_191_406);
+    assert.equal(scopeMod.newLiabilityCents, 1_555_570);
+    assert.equal(scopeMod.newRouAssetCents, 1_510_152);
+    assert.equal(scopeMod.pnlGainLossCents, 19_465);
+    assert.equal(scopeMod.prospectiveSchedule[0].interestExpenseCents, 9_722);
+    assert.equal(scopeMod.prospectiveSchedule[0].closingLiabilityCents, 1_495_292);
     // Verify historical rows (periods 1..12) still active in version 1, future rows (13..36) active in version 2
     const activeHist = db
       .prepare("SELECT COUNT(*) AS cnt FROM lease_accounting_schedules WHERE contract_id = ? AND schedule_version = 1 AND is_active = 1 AND period_date < '2027-07-01'")
@@ -191,7 +200,13 @@ test('ERP.Leasing Remediation §3.2: 4-type versioned modification engine preser
     });
     assert.equal(extMod.scheduleVersion, 3);
     assert.equal(extMod.prospectiveSchedule.length, 36);
-    assert.ok(extMod.newLiabilityCents > extMod.priorLiabilityCents);
+    // Independent PV: 36 × $750 at 7% = $24,289.85; prior liability $8,068.47.
+    assert.equal(extMod.priorLiabilityCents, 806_847);
+    assert.equal(extMod.priorRouAssetCents, 755_076);
+    assert.equal(extMod.newLiabilityCents, 2_428_985);
+    assert.equal(extMod.newRouAssetCents, 2_377_214);
+    assert.equal(extMod.prospectiveSchedule[0].interestExpenseCents, 14_169);
+    assert.equal(extMod.prospectiveSchedule[0].closingLiabilityCents, 2_368_154);
 
     // 3. Batch CPI Escalation (AASB 16.42(b): MUST preserve original discount rate 6% even if revisedIbrAnnual passed)
     const cCpi = core.createContract({
@@ -214,6 +229,11 @@ test('ERP.Leasing Remediation §3.2: 4-type versioned modification engine preser
     assert.equal(batchRes.processedCount, 1);
     assert.equal(batchRes.results[0].appliedDiscountRateAnnual, 0.055, 'CPI escalation must retain original 5.5% discount rate');
     assert.equal(batchRes.results[0].revisedMonthlyPaymentCents, 208_000);
+    // CPI retains 5.5% IBR: prior liability $45,355.94, revised PV $47,170.18.
+    assert.equal(batchRes.results[0].priorLiabilityCents, 4_535_594);
+    assert.equal(batchRes.results[0].priorRouAssetCents, 4_415_607);
+    assert.equal(batchRes.results[0].newLiabilityCents, 4_717_018);
+    assert.equal(batchRes.results[0].newRouAssetCents, 4_597_031);
 
     // 4. Early Termination (derecognizes remaining RoU and Liability, posts net gain/loss, sets contract terminated)
     const termMod = ent.applyLeaseModification(cCpi.id, {
@@ -225,6 +245,9 @@ test('ERP.Leasing Remediation §3.2: 4-type versioned modification engine preser
     assert.equal(termMod.contractStatus, 'terminated_early');
     assert.equal(termMod.newLiabilityCents, 0);
     assert.equal(termMod.newRouAssetCents, 0);
+    assert.equal(termMod.priorLiabilityCents, 3_585_843);
+    assert.equal(termMod.priorRouAssetCents, 3_447_773);
+    assert.equal(termMod.pnlGainLossCents, 88_070);
     assert.equal(
       termMod.pnlGainLossCents,
       termMod.priorLiabilityCents - termMod.priorRouAssetCents - 50_000
