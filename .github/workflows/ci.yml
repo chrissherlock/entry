@@ -18,44 +18,53 @@ concurrency:
 
 jobs:
   test:
-    name: Node.js test suite
-    runs-on: ubuntu-latest
+    name: Node.js test suite (shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      # The pinned Node version is already in the hosted runner tool cache.
+      # Select it directly rather than spending several seconds bootstrapping
+      # it through setup-node on every independent shard.
+      - name: Select preinstalled pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          "$node_bin/node" --version
+          "$node_bin/npm" --version
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run shared outbox tests in isolation
-        run: node --test test/shared-outbox-and-stock-dispatch.test.js
-
-      - name: Run Receivables module regression tests in isolation
-        run: node --test test/receivables-module.test.js
-
       # Validate the shared request-tracing fixture repeatedly before the full suite.
-      # The separate opt-in profiling workflow then captures the full suite on this same commit.
+      # Keep this targeted regression check on one shard so matrix expansion does not multiply it.
       - name: Repeat request tracing auth tests in isolation
-        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'perf/unit-test-profiling-request-tracing-fixture' }}
+        if: ${{ matrix.shard == 1 && github.event_name == 'pull_request' && github.head_ref == 'perf/unit-test-profiling-request-tracing-fixture' }}
         run: |
           for attempt in 1 2 3; do
             echo "Isolated request tracing run ${attempt}/3"
             node --test test/request-tracing-auth.test.js
           done
 
-      - name: Run complete test suite
+      - name: Run complete test suite shard
         id: full-test
-        run: npm test
+        run: npm test -- --test-shard=${{ matrix.shard }}/3
 
       # Per-file diagnostics are expensive and repeat the full suite. Run them
-      # only after a failed full run, to isolate cross-file or environment issues.
-      - name: Diagnose test files independently after suite failure
+      # only after a failed shard, to isolate cross-file or environment issues.
+      - name: Diagnose test files independently after shard failure
         if: ${{ failure() && steps.full-test.outcome == 'failure' }}
         run: bash scripts/ci-diagnose-test-files.sh
 
@@ -63,63 +72,132 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: isolated-test-diagnostics
+          name: isolated-test-diagnostics-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/entry-test-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
 
-  receipt-ocr:
-    name: Receipt OCR system integration
-    runs-on: ubuntu-latest
+  pdf-text:
+    name: PDF receipt text extraction integration
+    runs-on: ubuntu-24.04
     steps:
+      # Start the system dependency installation immediately so it overlaps
+      # repository checkout and Node selection instead of following them.
+      - name: Install Poppler PDF utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends poppler-utils
+
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install PDF and OCR engines
+      - name: Select preinstalled pinned Node.js
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes poppler-utils tesseract-ocr
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          "$node_bin/node" --version
+          "$node_bin/npm" --version
 
+      # This test exercises the embedded PDF text layer via pdftotext.
+      # Tesseract is not invoked by this fixture; scanned-image OCR needs its
+      # own engine-specific test.
       - name: Install dependencies
         run: npm ci
 
-      - name: Run real-PDF OCR integration test
-        run: node --test --test-name-pattern='local OCR engine' test/integration/books/receipt-ocr.test.js
+      - name: Run PDF text extraction integration suite
+        run: npm run test:pdf-text
 
   browser-e2e:
     name: Playwright browser acceptance smoke tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # This official image contains the browser binaries and Linux dependencies
-    # for Playwright 1.57.0. Pin the image and npm package to the same version
-    # so CI does not need to download Chromium from the browser CDN at runtime.
-    container:
-      image: mcr.microsoft.com/playwright:v1.57.0-noble
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up repository Node.js version
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      - name: Select preinstalled pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+          "$node_bin/node" --version
+          "$node_bin/npm" --version
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify preinstalled Playwright browser
+      # Playwright 1.57's installer downloads this archive successfully but
+      # hangs in its bundled zip extractor on the hosted runner. Extract the
+      # exact pinned Playwright build with Python's standard-library zipfile,
+      # then create the marker Playwright itself uses to recognise the install.
+      - name: Install Playwright video encoder
+        env:
+          DEBUG: pw:install
         run: |
-          node --version
-          npx playwright --version
-          npx playwright install --list
-          node --input-type=module -e "import { chromium } from 'playwright'; const browser = await chromium.launch({ headless: true }); console.log('Chromium launched:', await browser.version()); await browser.close();"
+          set -euo pipefail
+          install_dir="$HOME/.cache/ms-playwright/ffmpeg-1011"
+          archive="$(mktemp --suffix=.zip)"
+          trap 'rm -f "$archive"' EXIT
+
+          mkdir -p "$(dirname "$install_dir")"
+          rm -rf "$install_dir"
+          mkdir -p "$install_dir"
+
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip" \
+            --output "$archive"
+
+          python3 - "$archive" "$install_dir" <<'PY'
+          import sys
+          import zipfile
+
+          archive_path, install_dir = sys.argv[1:]
+          with zipfile.ZipFile(archive_path) as archive:
+              names = archive.namelist()
+              if "ffmpeg-linux" not in names:
+                  raise SystemExit(f"Expected ffmpeg-linux at archive root; found: {names}")
+              bad_member = archive.testzip()
+              if bad_member:
+                  raise SystemExit(f"Corrupt ZIP member: {bad_member}")
+              print("Verified FFmpeg archive members:", names)
+              archive.extractall(install_dir)
+          PY
+
+          chmod 755 "$install_dir/ffmpeg-linux"
+          touch "$install_dir/INSTALLATION_COMPLETE"
+          "$install_dir/ffmpeg-linux" -version
+
+      - name: Inspect Playwright browser cache
+        if: always()
+        run: |
+          echo "Playwright cache directory:"
+          ls -lah ~/.cache/ms-playwright/ || true
+          echo "FFmpeg executable:"
+          ls -lah ~/.cache/ms-playwright/ffmpeg-1011/ || true
+
+      # The browser acceptance suite itself launches Chrome and exercises
+      # Playwright video capture (the smoke specs use the default video policy).
+      # Keep cheap provisioning checks here; avoid a second browser startup and
+      # duplicate recording before the real tests.
+      - name: Verify preinstalled Google Chrome and Playwright video encoder
+        run: |
+          test -x "$(command -v google-chrome)"
+          ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
+          test -x "$ffmpeg"
+          "$ffmpeg" -version | head -n 1
 
       - name: Run browser acceptance tests
         timeout-minutes: 4

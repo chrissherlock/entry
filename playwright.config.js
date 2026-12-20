@@ -35,6 +35,8 @@ export default defineConfig({
     baseURL,
     entryDataDir: dataDir,
     browserName: 'chromium',
+    // Use the Google Chrome binary preinstalled on GitHub's ubuntu-24.04 runner.
+    channel: 'chrome',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
