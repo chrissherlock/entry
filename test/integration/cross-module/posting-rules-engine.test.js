@@ -32,21 +32,23 @@ import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher
 const today = '2026-12-10';
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
-  const catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
-    disableTraceStore: true,
-    taxOptions: { now: () => `${today}T00:00:00.000Z` },
-  });
-  const sys = catalog.createSystem({
-    name: 'Posting Rules ERP',
-    enabledModules: ['leases', 'loans', 'receivables'],
-    initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
-  });
-  const app = createApp(catalog, { dataDir: tmpDir });
-  const srv = await startHttpServer(app);
+  let catalog = null;
+  let srv = null;
   let treasuryDb = null;
 
   try {
+    catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+      disableTraceStore: true,
+      taxOptions: { now: () => `${today}T00:00:00.000Z` },
+    });
+    const sys = catalog.createSystem({
+      name: 'Posting Rules ERP',
+      enabledModules: ['leases', 'loans', 'receivables'],
+      initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    const app = createApp(catalog, { dataDir: tmpDir });
+    srv = await startHttpServer(app);
     // 1. Login in Admin Duty & create Operational Owner
     const adminLogin = await reqJson(srv.baseUrl, 'POST', '/api/v1/auth/login', {
       body: { username: 'admin', password: 'AdminPassword123!', systemSlug: sys.slug, duty: 'admin' },
@@ -1173,9 +1175,18 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(deleteRes.status, 200);
     assert.equal(deleteRes.data.deleted, true);
   } finally {
-    if (treasuryDb) treasuryDb.close();
-    await srv.close();
-    await catalog.closeAll();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      treasuryDb?.close();
+    } finally {
+      try {
+        await srv?.close();
+      } finally {
+        try {
+          await catalog?.closeAll();
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+      }
+    }
   }
 });
