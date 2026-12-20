@@ -1,30 +1,85 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-# Run every test file in its own Node process. This distinguishes a file that
-# leaves the event loop alive from a hang caused only by cross-file concurrency.
-diagnostics_dir="$(mktemp -d)"
+# Run every top-level test file in its own Node process. This distinguishes a
+# file that leaves the event loop alive from a hang caused by cross-file state.
+# Keep a machine-readable duration summary on every run and retain logs on
+# failure so CI can upload the evidence after the job exits.
+diagnostics_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/entry-test-diagnostics"
+rm -rf "$diagnostics_dir"
+mkdir -p "$diagnostics_dir"
 export DIAGNOSTICS_DIR="$diagnostics_dir"
-trap 'rm -rf "$diagnostics_dir"' EXIT
 
 find test -maxdepth 1 -type f -name '*.test.js' -print0 |
   xargs -0 -r -P 4 -n 1 bash -c '
     file="$1"
-    log_file="$DIAGNOSTICS_DIR/$(basename "$file").log"
+    name="$(basename "$file")"
+    log_file="$DIAGNOSTICS_DIR/$name.log"
+    result_file="$DIAGNOSTICS_DIR/$name.result"
+    start_ns="$(date +%s%N)"
+
     timeout --signal=TERM --kill-after=5s 90s \
       node --test --test-reporter=spec "$file" >"$log_file" 2>&1
     result=$?
 
+    end_ns="$(date +%s%N)"
+    duration_ms=$(((end_ns - start_ns) / 1000000))
+
     if [ "$result" -eq 0 ]; then
-      printf "PASS %s\n" "$file"
+      printf "PASS\t0\t%s\t%s\n" "$duration_ms" "$file" >"$result_file"
+      printf "PASS %s (%sms)\n" "$file" "$duration_ms"
       exit 0
     fi
 
     if [ "$result" -eq 124 ] || [ "$result" -eq 137 ]; then
-      printf "::error file=%s::Test file exceeded the 90-second diagnostic limit.\n" "$file"
+      status="TIMEOUT"
+      printf "::error file=%s::Test file exceeded the 90-second diagnostic limit (%sms).\n" "$file" "$duration_ms"
     else
-      printf "::error file=%s::Isolated test file exited with status %s.\n" "$file" "$result"
+      status="FAIL"
+      printf "::error file=%s::Isolated test file exited with status %s (%sms).\n" "$file" "$result" "$duration_ms"
     fi
+
+    printf "%s\t%s\t%s\t%s\n" "$status" "$result" "$duration_ms" "$file" >"$result_file"
     cat "$log_file"
     exit 1
   ' _
+
+diagnostic_status=$?
+summary_file="$diagnostics_dir/summary.tsv"
+printf "status\texit_code\tduration_ms\ttest_file\n" >"$summary_file"
+
+for result_file in "$diagnostics_dir"/*.result; do
+  [ -f "$result_file" ] || continue
+  cat "$result_file" >>"$summary_file"
+done
+
+tab="$(printf '\t')"
+sorted_summary="$diagnostics_dir/summary-sorted.tsv"
+printf "\nPer-file diagnostic summary (longest first):\n"
+{
+  head -n 1 "$summary_file"
+  tail -n +2 "$summary_file" | sort -t "$tab" -k3,3nr
+} >"$sorted_summary"
+cat "$sorted_summary"
+
+read -r passed failed timed_out < <(
+  awk -F '\t' '
+    NR > 1 {
+      if ($1 == "PASS") passed++
+      else if ($1 == "TIMEOUT") timed_out++
+      else failed++
+    }
+    END { printf "%d %d %d\n", passed, failed, timed_out }
+  ' "$summary_file"
+)
+
+printf "\nDiagnostic totals: %s passed, %s failed, %s timed out.\n" "$passed" "$failed" "$timed_out"
+printf "Diagnostic summary: %s\n" "$summary_file"
+
+if [ "$diagnostic_status" -eq 0 ]; then
+  rm -f "$diagnostics_dir"/*.log
+else
+  printf "Failure logs retained in: %s\n" "$diagnostics_dir"
+fi
+
+exit "$diagnostic_status"

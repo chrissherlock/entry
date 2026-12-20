@@ -1,0 +1,111 @@
+# Test invariant matrix
+
+**Status:** Initial working matrix for issue #243  
+**Baseline:** `main` at the test-suite inventory review; 138 Node test files  
+**Purpose:** Map important system invariants to the test(s) that currently demonstrate them, the enforcement boundary, and remaining verification work.
+
+This is a living map, not a coverage percentage report. A listed test name is evidence that a scenario is asserted; it does not by itself prove that every relevant branch or failure mode is covered. Rows marked **verify** require a direct source-to-test trace before the matrix is treated as complete.
+
+## 1. Accounting and Books
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| Journal commands reject arbitrary caller-supplied posting lines and validate tax, period and permissions before mutation. | Books accounting command/API | `accounting-commands.test.js`; `command-vs-event-boundary.test.js` | Service + HTTP/integration | Reviewed. Preserve the distinction between user commands and trusted module events. |
+| Journal entries remain balanced in integer cents and invalid persisted ledger state is detectable. | Ledger integrity and persistence | `accounting-integrity.test.js`; `accounting-correctness-suite.test.js` | Unit/integration | Reviewed. Exact source-to-test mapping still to verify. |
+| Journal mutation is prevented after posting; reversals are explicit. | Books DB triggers and reversal commands | `accounting-integrity.test.js`; `accounting-math-and-immutability.test.js`; `period-lock-reversal-commands.test.js` | DB + service | Reviewed. Compare trigger and service-level guarantees; both may be necessary. |
+| Posting rules enforce module ownership, specificity, control-account constraints and deterministic preview/posting. | Posting-rules engine and Books event consumer | `posting-rules-engine.test.js`; `posting-rule-presets.test.js`; `control-account-enforcement.test.js` | API + integration | Reviewed. Preset seeding is a separate provisioning invariant. |
+| Period locks prevent mutation and rejected posting is durable/recoverable. | Books period-lock and outbox paths | `accounting-commands.test.js`; `period-lock-reversal-commands.test.js`; `outbox-rejection-replay.test.js` | Service + integration | Reviewed. Map exact non-retryable rejection semantics next. |
+| Trusted module-posting authority cannot be spoofed by the initiating actor or another module. | Trusted producer identity and ledger-event ingress | `command-vs-event-boundary.test.js`; `ledger-event-idempotency-tracing.test.js`; `receivables-ledger-events.test.js` | Security + integration | Reviewed. Preserve negative cross-module and unknown-source cases. |
+| Control accounts have canonical module owners and overrides require dual-duty/authority controls. | Books control-account policy and SoD | `control-account-enforcement.test.js`; `ledger-immutability-control-guards.test.js` | DB + service | Reviewed. Source-to-test trace pending. |
+| Functional-currency balances retain transaction-currency and FX provenance. | Books journal-line schema/API | `journal-line-transaction-currency.test.js`; `fx-phase1.test.js` | Persistence + service | Reviewed. |
+| Reporting dimensions and cash-flow statements reconcile to ledger balances. | Books reporting/dimensions | `books-reporting-extensions.test.js` | Service | Filename/content reviewed; detailed branch audit pending. |
+
+## 2. Security, identity and governance
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| Unknown, missing or inactive actors fail closed; module grants do not silently widen. | Permission resolution / RBAC | `per-module-rbac-sod.test.js`; `sod-and-rbac-hardening.test.js`; `satellite-roles-and-core-rbac.test.js` | Policy + HTTP | Reviewed. Keep policy, router and satellite boundary proofs distinct. |
+| SoD conflicts, dual-duty rules and waivers are validated and audited. | SoD policy and module authorization | `per-module-rbac-sod.test.js`; `erp-guid-and-sod-architecture.test.js`; `commercial-rbac-and-accounting.test.js` | Policy + integration | Reviewed. |
+| Disabled modules and ungranted users cannot reach protected module APIs; client actor spoofing is rejected. | Module router and actor context | `security-issue-71-module-access-and-sod.test.js`; `satellite-roles-and-core-rbac.test.js` | HTTP | Reviewed. |
+| Service tokens are scoped, expiring, revocable and attributed to their principal. | Auth middleware and service-token store | `integrations.test.js`; `api-v1-hardening.test.js`; `treasury-app-context.test.js` | HTTP + integration | Reviewed. Verify coverage across every satellite route group. |
+| Password policy, lockout and first-run setup prevent default/insecure administrative access. | Auth service and initial setup middleware | `auth-hardening.test.js`; `phase0-hardening.test.js` | Service + HTTP | Reviewed. |
+| CSP and response headers constrain script execution and embedding. | Security headers middleware and frontend asset policy | `csp-hardening.test.js`; `api-v1-hardening.test.js` | Middleware + source checks | Reviewed. Browser-level CSP behavior should be checked. |
+| File paths, archive entries, filenames and CSV cells cannot trigger traversal or injection. | File/parser boundary | `file-parser-hardening.test.js` | Unit | Reviewed. |
+| Server-to-server destinations cannot be supplied or overridden by untrusted clients. | Trusted service URL resolver and satellite dispatchers | `ssrf-url-hardening.test.js` | Unit + HTTP | Reviewed. |
+| Audit records are append-only, tamper-evident, redacted and transactionally coupled to sensitive mutations. | Core/catalog audit stores and mutation transactions | `core-audit.test.js`; `catalog-audit-events.test.js`; `catalog-database-inventory.test.js` | DB + service + HTTP | Reviewed. Distinguish Core audit and Catalog audit streams. |
+
+## 3. Core, onboarding and tenant lifecycle
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| Core schema is bounded and versioned; audit triggers are append-only. | Core database schema | `core-db-schema.test.js` | DB | Reviewed. |
+| One party can hold multiple roles without duplicate identity records. | Core party service | `core-parties.test.js` | Service | Reviewed. |
+| Evidence provenance and research-to-verified state are preserved. | Core reference-data/evidence service | `core-reference-data.test.js` | Service | Reviewed. |
+| Idempotent requests replay only when payload identity matches. | Core idempotency service and API middleware | `core-idempotency.test.js`; `api-v1-hardening.test.js` | Service + HTTP | Reviewed. Shared concept, separate Core/API boundaries. |
+| Onboarding discovery and readiness gates preserve normalized amounts and explicit confidence states. | Core onboarding service | `core-onboarding-discovery.test.js`; `core-onboarding-sufficiency.test.js` | Service | Reviewed. |
+| Cutover is atomic, posts opening balances and linked true-ups, and records known gaps/refinement work. | Core onboarding cutover + Books integration | `core-onboarding-cutover.test.js`; `layer1-dual-ui-onboarding-integration.test.js` | Service + end-to-end | Reviewed. |
+| A readiness score cannot substitute for verified opening balances; overrides require explicit permission, reason and audit. | Books cutover controls | `cutover-controls.test.js` | Service | Reviewed. Do not collapse into Core onboarding test. |
+| Tenant databases, module enablement and deletion/recreation do not leak state across tenants. | Catalog and module database lifecycle | `receivables-tenant-lifecycle.test.js`; `multidb-lifecycle-backup-cleanup.test.js`; `catalog-database-inventory.test.js` | Integration | Partially reviewed; verify tenant lifecycle coverage across all modules. |
+
+## 4. Module posting and cross-module integration
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| A module emits a valid business event and Books independently validates the resulting journal. | Module outbox producer + Books consumer | `layer2-treasury-loan-lease-integration.test.js`; `layer3-commercial-payroll-stock-tax-integration.test.js`; `layer4-projects-investments-assets-integration.test.js` | Cross-module | Reviewed. Issue #135 covers strengthening intermediate transitions. |
+| Layer 1 onboarding produces a real Books opening journal and true-up. | Core + Books APIs | `layer1-dual-ui-onboarding-integration.test.js` | End-to-end | Reviewed. |
+| Shared outbox claims are exclusive, stale workers are fenced and retry/dead-letter state is consistent. | Shared outbox dispatcher | `shared-outbox-and-stock-dispatch.test.js` | Concurrency/integration | Reviewed. |
+| Financial replay after timeout cannot duplicate a posting; permanent rejection has controlled recovery. | Books outbox and posting idempotency | `outbox-rejection-replay.test.js` | Integration | Reviewed. |
+| Webhook event publication is transactionally coupled to source mutation and delivery can be retried safely. | Webhook outbox | `outbox-webhooks.test.js` | Integration | Reviewed. |
+| Treasury bank statement evidence is immutable; matches/unmatches are append-only decisions. | Treasury statement import/reconciliation | `treasury-statement-import.test.js` | Service + DB | Reviewed. |
+| Lease migration is idempotent and maps legacy novated data without losing schedule/deed details. | Canonical Leasing migration | `canonical-lease-consolidation.test.js`; `entry-leasing-module.test.js` | Migration | Same migrator is exercised from two legacy source DB origins (old Lease app DB and Books DB); keep both migration paths. |
+| Cross-module trace context and external references remain correlated through asynchronous processing. | Request tracing and module integration | `integration-observability.test.js`; `request-tracing.test.js`; `ledger-event-context-tracing.test.js` | Integration | Reviewed. |
+
+## 5. Tax, FX and specialist accounting
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| Cash-basis GST follows payment allocations across periods without losing cents; accrual basis follows document dates. | Tax/BAS calculation engine | `cash-gst-and-bas-adjustments.test.js`; `bas-snapshots-and-cash-gst.test.js` | Calculation + persistence | Shared `cash-gst-engine.js` primitives tested directly and through ledger-backed `bas-snapshots.js` adapter; preserve both layers. |
+| Lodged BAS snapshots remain immutable and post-lodgement adjustments are separately recorded. | BAS snapshot/adjustment persistence | `bas-snapshots-and-cash-gst.test.js`; `cash-gst-and-bas-adjustments.test.js` | Persistence | Same snapshot/adjustment primitives, but pure-engine and durable adapter assertions; compare exact repeated primitive assertions only. |
+| Tax jurisdiction rates are dated, rounded deterministically and reversible. | Tax preset engine | `tax-presets-vectors.test.js` | Calculation | Reviewed. |
+| FX conversions use exact integer/BigInt rounding; realized/unrealized FX and consolidation journals balance. | FX engine and Books ledger | `fx-phase1.test.js`; `fx-revaluation-and-consolidation.test.js`; `journal-line-transaction-currency.test.js` | Calculation + integration | Reviewed. |
+| Loan interest accrual, facility headroom and remeasurement remain exact and auditable. | Loan engine and Books integration | `loan-interest-audit-engine.test.js`; `loan-remediation-tier1.test.js`; `loan-remediation-tier2-kestrel.test.js` | Calculation + integration | Reviewed. |
+| Lease accounting preserves schedule conservation, classification, modifications and sublease/FX treatment. | Leasing accounting engine | `leasing-remediation-tier1.test.js`; `leasing-remediation-tier2.test.js`; `commercial-leasing-workflow.test.js` | Calculation + integration | Reviewed. |
+| Payroll, Stock, Projects, Investments and Assets use exact values and enforce their domain posting constraints. | Specialist module services | `payroll-gross-to-net.test.js`; `stock-consumables-engine.test.js`; `projects-wbs-job-costing.test.js`; `investments-stage1-mvp.test.js`; `assets-register-depreciation.test.js` | Service | Initial review; broaden source-level mapping. |
+
+## 6. UI, browser and developer diagnostics
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| UI presentation preferences never grant permissions or unlock unsupported workflows. | UI profile and capability boundary | `book-context-vs-ui-profile.test.js`; `dual-ui-profile.test.js`; `system-ui-and-entity-conversion.test.js` | Service + source/UI | Reviewed. Verify browser-level behavior. |
+| Workbench shell exposes accessible navigation and responsive controls. | Shared shell and satellite pages | `frontend-shell-workbenches-a11y.test.js`; `ui-responsive-and-layout.test.js` | Source/UI + layout | Reviewed. Issue #154 is the broader browser accessibility acceptance scope. |
+| Browser request IDs correlate with server trace/request IDs without masking network failures. | API client and request tracing middleware | `api-client-tracing.test.js`; `request-tracing.test.js` | Client + middleware | Reviewed. |
+| Diagnostics access is tenant-scoped and exported traces are sanitized. | Trace search/export API | `request-tracing-auth.test.js`; `request-trace-store.test.js` | API + persistence | Reviewed. |
+| Tutorial flow, scroll state and visual controls remain usable. | Tutorial UI | `tutorial-copy-and-flow.test.js`; `tutorial-scroll-stability.test.js`; `tutorial-spotlight-selectors.test.js`; `tutorial-account-lockout.test.js`; `tutorial-admin-password-confirm.test.js` | Source/UI + browser | Partially reviewed. |
+| Legacy operational APIs are deprecated, write-frozen, archived and retired only after parity/readiness gates. | Legacy middleware and table-retirement services | `legacy-operational-retirement.test.js`; `legacy-operational-retirement-stage4.test.js`; `legacy-retirement-readiness.test.js` | Middleware + DB | Reviewed; stages are distinct safety gates. |
+
+## 7. Known gaps and next verification
+
+1. Complete the content-level review of all 138 Node test files, including assertion semantics and actual imports—not only filenames/test titles.
+2. For each matrix row, identify the exact production function/router/constraint that enforces the invariant and verify the test would fail if that enforcement were removed.
+3. Add links from rows to the relevant issue/acceptance criteria, especially #129 (cross-module contracts), #135 (business transitions), #140 (module acceptance), and #154 (browser accessibility).
+4. Add the missing test-layer labels (unit, service integration, HTTP, browser, source/architecture) to the inventory.
+5. Measure per-file CI duration and preserve diagnostic failure logs before changing test execution groups.
+6. Do not set a global coverage percentage threshold until critical invariants and their test evidence are mapped and a baseline is measured.
+
+## 8. Consolidation guardrails
+
+- A shared business term is not proof of duplicate coverage.
+- Two tests of different implementations may be intentional migration/compatibility coverage.
+- Preserve negative, failure, recovery, concurrency, tenant-isolation and exact-cent assertions.
+- Keep module-local tests and cross-module acceptance tests distinct.
+- Extract shared fixture builders only when they reduce setup duplication without obscuring the invariant under test.
+- Every removal or assertion reduction must identify the surviving test that proves the same invariant and demonstrate equivalent failure sensitivity.
+
+
+### Legacy Books and operational compatibility paths
+
+| Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+|---|---|---|---|---|
+| Legacy Books ledger remains balanced, atomic and immutable while migration/retirement is in progress. | `src/models/ledger/ledger.js` and legacy Books database | `ledger.test.js` (foundational and journal tests); `accounting-integrity.test.js`; `period-lock-reversal-commands.test.js` | Legacy service + DB | `ledger.test.js` extraction planned. Preserve legacy-path tests until retirement criteria are met. |
+| Legacy AP/AR, inventory, payroll and asset workflows remain behaviorally stable during migration to canonical modules. | `src/models/operations/*` legacy services | `ledger.test.js` Phase 7–10 scenarios; newer `apps/payables`, `apps/receivables`, `apps/stock`, `apps/payroll` module suites | Legacy integration + module tests | Similar business capabilities do not establish duplicate implementation coverage. Confirm legacy read/write support and retirement stage before removing. |
+| Legacy routes are deprecated/write-frozen and legacy tables are archived/dropped only after parity and safety checks. | Legacy route guard, parity inspector and table retirement service | `legacy-operational-retirement.test.js`; `legacy-operational-retirement-stage4.test.js`; `legacy-retirement-readiness.test.js` | Middleware + DB lifecycle | Reviewed. |
