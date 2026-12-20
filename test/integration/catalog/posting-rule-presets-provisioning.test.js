@@ -15,35 +15,35 @@ describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () =>
     let server = null;
     try {
       catalog = createCatalog(tmpDir, {
-      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
-    });
+        initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+      });
 
-    const sys = catalog.createSystem(
-      {
-        name: 'Preset ERP',
-        currency: 'AUD',
-        environment: 'prod',
-        initialAdmin: {
-          username: 'erp.admin',
-          givenName: 'Alex',
-          familyName: 'Admin',
-          password: 'ErpAdminPassword123!',
-          adminRole: 'admin',
+      const sys = catalog.createSystem(
+        {
+          name: 'Preset ERP',
+          currency: 'AUD',
+          environment: 'prod',
+          initialAdmin: {
+            username: 'erp.admin',
+            givenName: 'Alex',
+            familyName: 'Admin',
+            password: 'ErpAdminPassword123!',
+            adminRole: 'admin',
+          },
         },
-      },
-      'sysadmin'
-    );
+        'sysadmin'
+      );
 
-    const ctx = catalog.getSystemContext(sys.slug);
-    // 1. Enabling/provisioning Entry.Investments automatically creates standard accounts & seeds 4 investment.* rules
-    catalog.provisionErpModules(sys.id, ['investments'], 'sysadmin');
-    const invRules = ctx.db.prepare("SELECT COUNT(*) AS c FROM posting_rules WHERE module_key = 'entry.investments'").get().c;
-    assert.equal(invRules, 4);
+      const ctx = catalog.getSystemContext(sys.slug);
+      // 1. Enabling/provisioning Entry.Investments automatically creates standard accounts & seeds 4 investment.* rules
+      catalog.provisionErpModules(sys.id, ['investments'], 'sysadmin');
+      const invRules = ctx.db.prepare("SELECT COUNT(*) AS c FROM posting_rules WHERE module_key = 'entry.investments'").get().c;
+      assert.equal(invRules, 4);
 
-    // 2. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty seeds all enabled modules non-destructively
-      app = createApp(catalog, { erpDataDir: tmpDir });
-      server = await startHttpServer(app);
-      const base = server.baseUrl;
+      // 2. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty seeds all enabled modules non-destructively
+        app = createApp(catalog, { erpDataDir: tmpDir });
+        server = await startHttpServer(app);
+        const base = server.baseUrl;
       const loginRes = await fetch(`${base}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
