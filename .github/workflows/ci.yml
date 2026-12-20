@@ -56,8 +56,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  ocr:
-    name: OCR integration suite
+  pdf-text:
+    name: PDF receipt text extraction integration
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -69,35 +69,19 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Cache both package indexes and downloaded .deb archives. The OCR test
-      # still runs against the real Poppler/Tesseract executables; only their
-      # repeat provisioning cost is reduced on subsequent hosted-runner jobs.
-      - name: Cache OCR system packages
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/entry-ocr-apt-cache
-          key: ocr-apt-ubuntu-24.04-${{ runner.arch }}-v1
-
-      - name: Install PDF and OCR engines
-        env:
-          APT_CACHE_DIR: ${{ runner.temp }}/entry-ocr-apt-cache
+      # This test exercises the embedded PDF text layer via pdftotext.
+      # Tesseract is not invoked by this fixture and is deliberately not
+      # installed here; scanned-image OCR needs its own engine-specific test.
+      - name: Install Poppler PDF utilities
         run: |
-          mkdir -p "$APT_CACHE_DIR/archives/partial" "$APT_CACHE_DIR/lists/partial"
-          sudo apt-get \
-            -o "Dir::Cache::archives=$APT_CACHE_DIR/archives" \
-            -o "Dir::State::lists=$APT_CACHE_DIR/lists" \
-            update
-          sudo apt-get \
-            -o "Dir::Cache::archives=$APT_CACHE_DIR/archives" \
-            -o "Dir::State::lists=$APT_CACHE_DIR/lists" \
-            -o APT::Keep-Downloaded-Packages=true \
-            install --yes --no-install-recommends poppler-utils tesseract-ocr
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends poppler-utils
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run OCR test suite
-        run: npm run test:ocr
+      - name: Run PDF text extraction integration suite
+        run: npm run test:pdf-text
 
   browser-e2e:
     name: Playwright browser acceptance smoke tests
