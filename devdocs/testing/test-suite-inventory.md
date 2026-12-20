@@ -40,7 +40,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/legacy-dual-duty-auth-and-sod.test.js`
 - `test/integration/books/bas-snapshots-and-cash-gst.test.js`
 - `test/integration/books/tax-deductible-giving.test.js`
-- `test/integration/books/tax-engine-jurisdictions.test.js`
+- `test/integration/books/tax-engine-jurisdictions.test.js` — Wave 0.5 adds exact inclusive/exclusive half-cent and small-amount GST rounding boundaries.
 - `test/integration/books/tax-presets-vectors.test.js`
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
@@ -538,7 +538,7 @@ The Stage 4 test invokes the same guard factory but configures the final route-d
 The tax/BAS tests share concepts but use different engines and persistence models:
 
 - `test/integration/books/bas-snapshots-and-cash-gst.test.js` exercises the ledger-backed `bas-snapshots.js` worksheet/persistence adapter, which calls the shared `cash-gst-engine.js` calculation and snapshot primitives; it tests worksheet generation, immutable SHA-256 lodged snapshots and append-only persisted adjustments.
-- `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and post-lodgement adjustments.
+- `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and post-lodgement adjustments. Wave 0.5 adds a tiny multi-payment 7-cent invoice vector proving cumulative GST rounding and exact final-payment residual.
 - `test/integration/books/tax-presets-vectors.test.js` tests jurisdiction presets, effective-date vectors, rounding and reversal.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js` tests loan redraw classification and locked-period workpaper behavior.
 - `test/integration/books/tax-deductible-giving.test.js` tests DGR donations, refunds, receipts and reporting.
