@@ -152,10 +152,10 @@ jobs:
       # duplicate recording before the real tests.
       - name: Verify preinstalled Google Chrome and Playwright video encoder
         run: |
-          node --version
-          npx playwright --version
-          command -v google-chrome
-          google-chrome --version
+          # The acceptance suite launches the browser itself. Check that the
+          # expected executables are present without paying for a second Chrome
+          # process or duplicating version output already available in setup logs.
+          test -x "$(command -v google-chrome)"
           ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
           test -x "$ffmpeg"
           "$ffmpeg" -version | head -n 1
