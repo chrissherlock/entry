@@ -189,3 +189,43 @@ This setup time is outside the `npm test` duration and outside the test-profiler
 On PR #321 head `430f7e79e26782bdf188ce30780fa75ef0f20d9e`, the full suite passed 481/481 with eight workers. The profiling harness took 37.288 seconds and captured 271 CPU profiles. The largest file wall times were Receivables Books reconciliation (9.48 s), Receivables tenant lifecycle (9.05 s), satellite roles/core RBAC (6.11 s), security issue #71 module access/SoD (5.79 s), API hardening (5.01 s), and SoD/RBAC hardening (4.95 s).
 
 The new catalog inventory scenarios and satellite scenarios are independently scheduled files. The former catalog inventory file has been decomposed into ten isolated scenario files; the former satellite-app file into three. Each extracted test body was checked byte-for-byte against its source. The next investigation should target the two large Receivables integration tests, using the profile's function-level breakdown before changing any setup or fixture semantics.
+
+
+## Combined post-merge validation — 2026-12-20
+
+The following measured changes are now on `main`:
+
+- [PR #321](https://github.com/chrissherlock/entry/pull/321), commit `fd85b28ffd662bdd582160cf1cf2070817b7d7f0`: split the independent catalog lifecycle, catalog inventory and ERP satellite scenarios into separate test files. Test bodies were preserved byte-for-byte.
+- [PR #322](https://github.com/chrissherlock/entry/pull/322), commit `19ac5b390732d609ae69763bd73fc0ec9719f6c6`: batch the default ISO-4217 currency seed into one multi-row statement.
+- [PR #323](https://github.com/chrissherlock/entry/pull/323), commit `06f3c11c871ca77fb55e2e25055e957b250479e3`: trim and recount trace events once per affected trace per worker batch.
+
+The combined post-merge required CI run [#50611182330](https://github.com/chrissherlock/entry/actions/runs/50611182330) passed **483/483 Node.js tests**, Playwright browser acceptance and Receipt OCR. Standard Node test-runner duration was 36.835 seconds.
+
+A fresh full-suite profile of this combined main-branch state is being captured separately so the effects of all three merged changes can be assessed together. Do not infer the combined speedup by adding individual profile deltas; hosted-runner variance and interactions between parallel test files make that invalid.
+
+
+### Combined post-merge profile result
+
+The combined main state was profiled on PR #324's documentation-only branch (same application/test code as main):
+- 483/483 tests passed; zero failures/skips.
+- 273 V8 CPU profiles captured.
+- Profiling harness wall time: **43.639 s**.
+- Standard Node CI on the same code: **24.954 s**; the immediately preceding main push CI measured 36.835 s. This spread is further evidence that hosted-runner conditions materially affect wall time.
+
+The former catalog lifecycle/inventory/satellite serial files are no longer dominant. The largest remaining files are now:
+1. Receivables Books reconciliation: 7.94 s wall time, 9.19 s sampled active CPU.
+2. Receivables tenant lifecycle: 6.78 s wall time, 7.55 s sampled active CPU.
+3. Posting Rules Engine: 6.26 s wall time, 8.04 s sampled active CPU.
+4. API hardening: 5.50 s wall time.
+5. Books legacy user settings/time context: 5.43 s wall time.
+
+The Books AR reconciliation profile's leading self-CPU functions are `scryptSync` (1.39 s), `runInTransaction` (0.55 s), trace-store worker (0.40 s), `ensureReceivablesSchema` (0.30 s), and `createDatabase` (0.28 s). The Receivables tenant lifecycle profile is led by `scryptSync` (1.00 s), `ensureReceivablesSchema` (0.50 s), `ensurePhase10EnterpriseModulesSchema` (0.45 s), and `createDatabase` (0.41 s). Password hashing strength remains non-negotiable.
+
+The trace-store worker's sampled CPU in the Books AR test is now around 0.40 s in the combined profile, consistent with the separate worker-batching comparisons. The next candidate to inspect is the Posting Rules Engine test and its fixture/migration/trace activity; avoid splitting dependent accounting assertions or reducing coverage.
+
+
+A second capture on the same combined code state [profile run #39](https://github.com/chrissherlock/entry/actions/runs/50611542031) also passed 483/483 and captured 273 CPU profiles. Its harness wall time was **38.111 s**; the paired standard CI run [#50611542013](https://github.com/chrissherlock/entry/actions/runs/50611542013) passed all required jobs and measured **37.177 s** for the Node suite. The first capture on the same state measured 43.639 s in the profile harness and 24.954 s in standard CI, so the spread remains substantial.
+
+The second profile's slowest files were Receivables Books reconciliation (9.69 s), Receivables tenant lifecycle (8.15 s), request-tracing auth (5.32 s), API hardening (4.96 s), satellite roles/core RBAC (4.92 s), Posting Rules Engine (4.62 s), and request trace store (3.94 s). In the Books reconciliation test, sampled self CPU was led by `ensurePhase10EnterpriseModulesSchema` (2.11 s), `scryptSync` (1.14 s), `createDatabase` (0.54 s), `runInTransaction` (0.45 s), and trace-store worker (0.38 s). In Receivables tenant lifecycle, the leading costs were `createDatabase` (1.41 s), `scryptSync` (0.70 s), `ensureLoanAuditSchema` (0.69 s), `ensurePhase10EnterpriseModulesSchema` (0.55 s), `ensureReceivablesSchema` (0.43 s), and `ensureNovatedLeaseSchema` (0.38 s).
+
+Next investigation: trace the call counts and repeated schema work inside `createDatabase`/catalog setup for these two Receivables tests, starting with `ensurePhase10EnterpriseModulesSchema`. Preserve migration execution, tenant isolation and security hashing; do not add a global schema cache unless it is keyed to the exact live database connection and invalidation semantics are clear.
