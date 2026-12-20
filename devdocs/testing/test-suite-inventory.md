@@ -21,7 +21,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (23)
+### Accounting, Books and ledger (24)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
@@ -29,6 +29,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/books/ledger-integrity.test.js`
 - `test/unit/books/posting-rule-tax-split.test.js`
 - `test/integration/books/ledger-immutability-triggers.test.js`
+- `test/integration/books/openapi-contract-workflow.test.js`
 - `test/integration/books/books-period-lock-code.test.js`
 - `books-reporting-extensions.test.js`
 - `commercial-rbac-and-accounting.test.js`
@@ -66,7 +67,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (18)
+### Outbox, events and integration contracts (17)
 
 - `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
@@ -81,7 +82,6 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/integration/cross-module/investments-posting.test.js`
 - `test/integration/cross-module/posting-rules-engine.test.js`
 - `loan-outbox-reconciliation.test.js`
-- `openapi-contract.test.js`
 - `outbox-rejection-replay.test.js`
 - `outbox-webhooks.test.js`
 - `shared-outbox-and-stock-dispatch.test.js`
@@ -206,6 +206,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/architecture/docs-governance/docs-lifecycle-governance.test.js`
 - `entry-erp-satellite-apps.test.js`
 
+
+### API contracts (1)
+
+- `test/contracts/api/openapi-spec.test.js`
 
 ### Books migrations (1)
 
@@ -549,7 +553,7 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `catalog-database-inventory.test.js` | 12 tests / 108; scoped read tokens, transactional audit rollback, enabled/provisioned state, inventory filters, HTTP authorization, archive/tutorial representation, audit export and migration. | Catalog inventory/admin API and structured audit integration. |
 | `readiness.test.js` | 1 / 23; multi-database ready/degraded/unready states, system targeting and safe diagnostics. | Runtime readiness API. |
 | `runtime.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
-| `openapi-contract.test.js` | 1 / 20; OpenAPI 3.1 schema and served contract plus API integration. | API contract. |
+| `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | 2 tests / 20 assertions; static OpenAPI 3.1 schema/required-path validation (10) and live spec parity, `/meta`, authenticated accounts/command posting workflow (10). | Static API contract proof is separate from HTTP/API integration and real Books posting. |
 | `test/architecture/module-registry/module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
 | `module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
 | `test/architecture/domain-ownership/domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
