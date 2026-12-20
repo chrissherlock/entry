@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createApp } from '../src/app.js';
-import { createIdempotencyMiddleware } from '../src/middleware/idempotency.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createApp } from '../../../src/app.js';
+import { createIdempotencyMiddleware } from '../../../src/middleware/idempotency.js';
 
 const ADMIN_CREDENTIALS = { username: 'admin', password: 'admin' };
 const OPERATOR_CREDENTIALS = { username: 'admin', password: 'admin', duty: 'operator' };

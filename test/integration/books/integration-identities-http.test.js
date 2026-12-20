@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createApp } from '../src/app.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createApp } from '../../../src/app.js';
 
 test('#20 Integration Identities: distinct principals, scope/ledger denial, self-escalation prevention, rotation, revocation, expiry, and audit attribution', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });

@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
-import { SESSION_COOKIE_NAME } from '../src/models/auth/auth.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
+import { SESSION_COOKIE_NAME } from '../../../src/models/auth/auth.js';
 
 async function startServer(app) {
   const server = app.listen(0, '127.0.0.1');
