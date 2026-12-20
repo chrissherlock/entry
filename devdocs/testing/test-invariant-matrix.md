@@ -32,6 +32,7 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 ## 2. Security, identity and governance
 
 | Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
+| User administration is restricted to administrators; disabled users lose active sessions; changes are audited without exposing passwords; the last active administrator cannot be disabled or demoted. | Core identity/user-management HTTP API | `test/integration/core/user-management-api.test.js` | HTTP/API integration | Preserves create/update/disable/enable, role guards, session revocation, audit redaction and UTC audit timestamps. |
 |---|---|---|---|---|
 | Unknown, missing or inactive actors fail closed; module grants do not silently widen. | Permission resolution / RBAC | `per-module-rbac-sod.test.js`; `sod-and-rbac-hardening.test.js`; `satellite-roles-and-core-rbac.test.js` | Policy + HTTP | Reviewed. Keep policy, router and satellite boundary proofs distinct. |
 | SoD conflicts, dual-duty rules and waivers are validated and audited. | SoD policy and module authorization | `per-module-rbac-sod.test.js`; `erp-guid-and-sod-architecture.test.js`; `commercial-rbac-and-accounting.test.js`; `test/integration/books/legacy-dual-duty-auth-and-sod.test.js` | Policy + integration | Keep current ERP module SoD policy distinct from the legacy Books dual-duty auth implementation. |
