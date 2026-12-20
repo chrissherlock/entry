@@ -4,8 +4,8 @@
   "description": "",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js",
-    "dev": "node --watch src/index.js",
+    "start": "bash scripts/run-entry.sh",
+    "dev": "NODE_ENV=development ENTRY_RELEASE_CHANNEL=alpha ENTRY_ALLOW_DESTRUCTIVE_RESET=1 node --watch src/index.js",
     "app:start": "bash scripts/entry-ctl.sh start",
     "app:stop": "bash scripts/entry-ctl.sh stop",
     "app:restart": "bash scripts/entry-ctl.sh restart",
@@ -20,7 +20,13 @@
     "test:profile:cpu": "bash scripts/profile-slow-test-cpu.sh",
     "test:profile:full": "bash scripts/profile-full-node-tests.sh",
     "dev:reset": "bash scripts/dev-reset.sh",
-    "test:reset": "node --test test/alpha-development-reset.test.js"
+    "mode:dev": "bash scripts/set-runtime-mode.sh development",
+    "mode:production": "bash scripts/set-runtime-mode.sh production",
+    "mode:status": "bash scripts/set-runtime-mode.sh status",
+    "test:mode": "node --test test/dev-reset-and-runtime-mode.test.js",
+    "test:reset": "node --test test/alpha-development-reset.test.js",
+    "help": "node scripts/help.js",
+    "test:help": "node --test --test-name-pattern='npm help' test/dev-reset-and-runtime-mode.test.js"
   },
   "keywords": [],
   "author": "",
