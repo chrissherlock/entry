@@ -392,7 +392,8 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
     const isDebitMemoSubmit = (request) =>
       request.method() === 'POST' &&
-      /\/receivables\/api\/v1\/invoices\/[^/]+\/debit-memos(?:\\?|$)/.test(request.url());
+      request.url().includes('/receivables/api/v1/invoices/') &&
+      request.url().split('?')[0].endsWith('/debit-memos');
     let submitRequestStartedAt = null;
     const onSubmitRequest = (request) => {
       if (isDebitMemoSubmit(request)) submitRequestStartedAt = performance.now();
