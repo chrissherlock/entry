@@ -14,81 +14,25 @@ test('default currency seeding is complete, idempotent, and preserves existing r
     const seededCodes = db.prepare('SELECT code FROM currencies ORDER BY code').all().map((row) => row.code);
     assert.deepEqual(seededCodes, expectedCodes);
 
-    db.prepare("UPDATE currencies SET name = 'Australian Dollar (customised)', symbol = 'AU").run();
+    db.prepare("UPDATE currencies SET name = 'Australian Dollar (customised)', symbol = 'AU$', minor_units = 3, is_active = 0 WHERE code = 'AUD'").run();
     db.prepare("DELETE FROM currencies WHERE code = 'USD'").run();
 
     seedDefaultCurrencies(db);
 
-    const rows = db.prepare('SELECT code, name, is_active FROM currencies ORDER BY code').all();
+    const rows = db.prepare('SELECT code, name, symbol, minor_units AS minorUnits, is_active AS isActive FROM currencies ORDER BY code').all();
     assert.deepEqual(rows.map((row) => row.code), expectedCodes);
     assert.equal(rows.length, ISO_4217_CURRENCIES.length);
     assert.deepEqual(
       rows.find((row) => row.code === 'AUD'),
-      { code: 'AUD', name: 'Australian Dollar (customised)', symbol: 'AU,
+      { code: 'AUD', name: 'Australian Dollar (customised)', symbol: 'AU$', minorUnits: 3, isActive: 0 },
       'existing currency configuration must not be overwritten'
     );
     assert.deepEqual(
       rows.find((row) => row.code === 'USD'),
-      { code: 'USD', name: 'US Dollar', is_active: 1 },
+      { code: 'USD', name: 'US Dollar', symbol: '$', minorUnits: 2, isActive: 1 },
       'a missing default currency must be restored'
     );
   } finally {
     db.close();
   }
-});
-, minor_units = 3, is_active = 0 WHERE code = 'AUD'").run();
-    db.prepare("DELETE FROM currencies WHERE code = 'USD'").run();
-
-    seedDefaultCurrencies(db);
-
-    const rows = db.prepare('SELECT code, name, is_active FROM currencies ORDER BY code').all();
-    assert.deepEqual(rows.map((row) => row.code), expectedCodes);
-    assert.equal(rows.length, ISO_4217_CURRENCIES.length);
-    assert.deepEqual(
-      rows.find((row) => row.code === 'AUD'),
-      { code: 'AUD', name: 'Australian Dollar (customised)', is_active: 0 },
-      'existing currency configuration must not be overwritten'
-    );
-    assert.deepEqual(
-      rows.find((row) => row.code === 'USD'),
-      { code: 'USD', name: 'US Dollar', is_active: 1 },
-      'a missing default currency must be restored'
-    );
-  } finally {
-    db.close();
-  }
-});
-, minor_units: 3, is_active: 0 },
-      'existing currency configuration must not be overwritten'
-    );
-    assert.deepEqual(
-      rows.find((row) => row.code === 'USD'),
-      { code: 'USD', name: 'US Dollar', is_active: 1 },
-      'a missing default currency must be restored'
-    );
-  } finally {
-    db.close();
-  }
-});
-, minor_units = 3, is_active = 0 WHERE code = 'AUD'").run();
-    db.prepare("DELETE FROM currencies WHERE code = 'USD'").run();
-
-    seedDefaultCurrencies(db);
-
-    const rows = db.prepare('SELECT code, name, is_active FROM currencies ORDER BY code').all();
-    assert.deepEqual(rows.map((row) => row.code), expectedCodes);
-    assert.equal(rows.length, ISO_4217_CURRENCIES.length);
-    assert.deepEqual(
-      rows.find((row) => row.code === 'AUD'),
-      { code: 'AUD', name: 'Australian Dollar (customised)', is_active: 0 },
-      'existing currency configuration must not be overwritten'
-    );
-    assert.deepEqual(
-      rows.find((row) => row.code === 'USD'),
-      { code: 'USD', name: 'US Dollar', is_active: 1 },
-      'a missing default currency must be restored'
-    );
-  } finally {
-    db.close();
-  }
-});
+}
