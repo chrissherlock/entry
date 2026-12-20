@@ -146,37 +146,19 @@ jobs:
           echo "FFmpeg executable:"
           ls -lah ~/.cache/ms-playwright/ffmpeg-1011/ || true
 
-      - name: Verify preinstalled Google Chrome and video recording
+      # The browser acceptance suite itself launches Chrome and exercises
+      # Playwright video capture (the smoke specs use the default video policy).
+      # Keep cheap provisioning checks here; avoid a second browser startup and
+      # duplicate recording before the real tests.
+      - name: Verify preinstalled Google Chrome and Playwright video encoder
         run: |
           node --version
           npx playwright --version
           command -v google-chrome
           google-chrome --version
-          node --input-type=module <<'NODE'
-          import { chromium } from 'playwright';
-          import { mkdtemp, rm, stat } from 'node:fs/promises';
-          import os from 'node:os';
-          import path from 'node:path';
-
-          const videoDir = await mkdtemp(path.join(os.tmpdir(), 'entry-playwright-video-'));
-          let browser;
-          try {
-            browser = await chromium.launch({ channel: 'chrome', headless: true });
-            console.log('Preinstalled Google Chrome launched:', await browser.version());
-            const context = await browser.newContext({ recordVideo: { dir: videoDir } });
-            const page = await context.newPage();
-            await page.setContent('<html><body>Playwright video smoke test</body></html>');
-            const videoRecording = page.video();
-            await context.close();
-            const videoPath = await videoRecording.path();
-            const video = await stat(videoPath);
-            if (video.size === 0) throw new Error('Playwright produced an empty video file.');
-            console.log('Video recording verified:', path.basename(videoPath), video.size, 'bytes');
-          } finally {
-            await browser?.close();
-            await rm(videoDir, { recursive: true, force: true });
-          }
-          NODE
+          ffmpeg="$HOME/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux"
+          test -x "$ffmpeg"
+          "$ffmpeg" -version | head -n 1
 
       - name: Run browser acceptance tests
         timeout-minutes: 4
