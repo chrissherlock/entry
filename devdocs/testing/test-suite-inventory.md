@@ -21,13 +21,14 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (21)
+### Accounting, Books and ledger (22)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
-- `accounting-integrity.test.js`
+- `test/unit/books/accounting-integrity-primitives.test.js`
+- `test/integration/books/ledger-integrity.test.js`
 - `accounting-math-and-immutability.test.js`
-- `books-period-lock-code.test.js`
+- `test/integration/books/books-period-lock-code.test.js`
 - `books-reporting-extensions.test.js`
 - `commercial-rbac-and-accounting.test.js`
 - `control-account-enforcement.test.js`
@@ -36,9 +37,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `leasing-accounting-profiles.test.js`
 - `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
-- `ledger-immutability-control-guards.test.js`
+- `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
-- `period-lock-reversal-commands.test.js`
+- `test/integration/books/period-lock-reversal-commands.test.js`
 - `posting-rule-presets.test.js`
 - `posting-rules-engine.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
@@ -293,12 +294,12 @@ A second pass inspected the complete test titles and assertion structure in the 
 | File | Observed scope | Review conclusion |
 |---|---|---|
 | `accounting-commands.test.js` | 2 tests / 22 assertion calls; command validation, arbitrary-line rejection, tax/period/permission rejection, atomicity, HTTP contracts and idempotent replay. | Command boundary and HTTP contract. |
-| `accounting-integrity.test.js` | 3 tests / 18 assertion calls; balanced integer-cent lines, immutable journal mutation rules, and detection of injected ledger corruption. | Integrity helper and persisted-ledger verification. |
+| `test/unit/books/accounting-integrity-primitives.test.js` + `test/integration/books/ledger-integrity.test.js` | 2 pure tests / 10 assertion calls plus 1 disk-backed integration test / 8 assertion calls; balanced integer-cent lines, immutable mutation rules, and detection of injected ledger corruption. | Pure integrity primitives separated from persisted-ledger verification. |
 | `accounting-math-and-immutability.test.js` | 5 tests / 18 assertion calls; focused loan, investment, tax, payroll precision regressions and SQLite journal immutability triggers. | Cross-module precision regression collection; title is broader than its actual contents. |
 | `accounting-correctness-suite.test.js` | 5 tests / 25 assertion calls; declared accounting vectors, AU GST splits, AASB 16 schedule conservation, reversal/period-lock/settlement and a 50-value integer-cent property loop. | Scenario/vector correctness suite. |
 | `posting-rules-engine.test.js` | 2 tests / 164 assertion calls; migration, CRUD/RBAC, control-account ownership, specificity, tax split, preview and real ledger-event posting/rejection. | Broad posting-rules API and integration boundary. |
 | `posting-rule-presets.test.js` | 17 assertion calls; module posting-rule preset seeding. | Narrow provisioning/defaults boundary. |
-| `ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused regression for a distinct ledger operation. |
+| `test/integration/books/ledger-immutability-control-guards.test.js` | 1 test / 9 assertion calls; opening-balance reversal and control-account guards. | Focused Books database integration regression for a distinct ledger operation. |
 
 The large `ledger.test.js` is a significant architectural outlier: approximately 249 KB, 1,167 assertion calls and 50-plus top-level tests. It spans foundational ledger behavior, authentication and settings, reporting, OCR/files, bank reconciliation, budgeting, fixed assets, AP/AR, inventory, payroll, tutorials, multi-database catalog and deployment controls. It also contains the historical Phase 8/9/10 end-to-end scenarios. This is a strong candidate for **incremental extraction by domain and test layer**, not wholesale consolidation or deletion. Its broad coverage is valuable, but its size makes ownership, failure localization and targeted execution harder.
 
