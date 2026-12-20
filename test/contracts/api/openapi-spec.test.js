@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SPEC_PATH = path.resolve(__dirname, '..', '..', '..', 'docs', 'openapi', 'v1.json');
 
-test('OpenAPI v1.json declares a valid OpenAPI 3.1 document, required schemas, security scheme and route definitions', async () => {
+test('OpenAPI v1.json declares OpenAPI 3.1 and includes required schemas, security scheme and route definitions', async () => {
   const spec = JSON.parse(fs.readFileSync(SPEC_PATH, 'utf8'));
   assert.equal(spec.openapi, '3.1.0');
   assert.ok(spec.info?.title && spec.info?.version);
