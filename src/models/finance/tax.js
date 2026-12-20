@@ -700,7 +700,7 @@ export function createTaxEngine(db, ledger, { now = utcNowIso } = {}) {
             is_default_purchases = excluded.is_default_purchases,
             is_active = 1`
         );
-        const now = now();
+        const nowTimestamp = now();
         for (const c of preset.codes) {
           upsertCode.run(
             active.id,
@@ -712,7 +712,7 @@ export function createTaxEngine(db, ledger, { now = utcNowIso } = {}) {
             c.reportCategory,
             c.isDefaultSales ? 1 : 0,
             c.isDefaultPurchases ? 1 : 0,
-            now
+            nowTimestamp
           );
           const taxCodeRow = db.prepare('SELECT id FROM tax_codes WHERE ledger_id = ? AND code = ? COLLATE NOCASE').get(active.id, c.code);
           const latestVersion = db.prepare('SELECT rate_bps AS rateBps, applies_to AS appliesTo, is_recoverable AS isRecoverable, report_category AS reportCategory, is_active AS isActive, provenance FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC, id DESC LIMIT 1').get(Number(taxCodeRow.id));
@@ -841,7 +841,7 @@ export function createTaxEngine(db, ledger, { now = utcNowIso } = {}) {
     const cleanApplies = ['both', 'sales', 'purchases'].includes(appliesTo) ? appliesTo : 'both';
 
     try {
-      const now = now();
+      const nowTimestamp = now();
       runInTransaction(db, () => {
         const inserted = db.prepare(
           `INSERT INTO tax_codes (
@@ -851,12 +851,12 @@ export function createTaxEngine(db, ledger, { now = utcNowIso } = {}) {
         ).run(
           active.id, cleanCode, cleanName, rateBps, cleanApplies,
           isRecoverable ? 1 : 0, String(reportCategory || 'standard'),
-          isDefaultSales ? 1 : 0, isDefaultPurchases ? 1 : 0, now
+          isDefaultSales ? 1 : 0, isDefaultPurchases ? 1 : 0, nowTimestamp
         );
         insertTaxCodeVersion(Number(inserted.lastInsertRowid), active.id, {
           rateBps, appliesTo: cleanApplies, isRecoverable,
           reportCategory: String(reportCategory || 'standard'), isActive: true,
-        }, now.slice(0, 10));
+        }, nowTimestamp.slice(0, 10));
       });
     } catch (err) {
       if (String(err?.message).includes('UNIQUE constraint failed')) {
