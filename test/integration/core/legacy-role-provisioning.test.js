@@ -46,6 +46,7 @@ test('Books-to-ERP provisioning grants only explicitly mapped module authority',
   try {
     catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
+      disableTraceStore: true,
     });
     // These are real system-admin creation paths. The ERP-admin flag is retained,
     // but neither IAM role may inherit operational or module-admin authority.

@@ -33,7 +33,7 @@ test('Books AR tie-out resolves each tenant Receivables database and module GUID
     return date.toISOString().slice(0, 10);
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ar-recon-tenants-'));
-  const catalog = createCatalog(dir, { initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' } });
+  const catalog = createCatalog(dir, { initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' }, disableTraceStore: true });
   const modules = ['leases', 'loans', 'stock', 'payroll', 'receivables'];
   const tenants = [];
   for (const [suffix, amountCents] of [['A', 12500], ['B', 38750]]) {
