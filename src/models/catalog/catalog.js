@@ -74,7 +74,7 @@ import {
   ERP_MODULE_TYPES,
   openErpDatabase,
 } from '../erp/erp-db.js';
-import { runMigrations, getSchemaVersion } from '../shared/migrations.js';
+import { getSchemaVersion } from '../shared/migrations.js';
 import { createTraceStore } from '../diagnostics/trace-store.js';
 import {
   APP_VERSION,
