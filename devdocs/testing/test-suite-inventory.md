@@ -389,15 +389,15 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
 - `canonical-lease-consolidation.test.js` (3 / 26): canonical module registration/compatibility and legacy novated database migration.
 
-### 11.2 A concrete overlap: the legacy novated migration helper
+### 11.2 Shared novated migrator, distinct legacy database origins
 
-Both `canonical-lease-consolidation.test.js` and `entry-leasing-module.test.js` import and call the same `migrateLegacyNovatedToLeasing` helper from `apps/leasing/migrate-novated.js`. Both assert migration idempotence and migrated contract presence. They are therefore testing the same migration implementation and repeat some setup/contract-level assertions.
+Both `canonical-lease-consolidation.test.js` and `entry-leasing-module.test.js` import and call the same `migrateLegacyNovatedToLeasing` helper from `apps/leasing/migrate-novated.js`, but their source databases are different. The canonical consolidation test uses `openLeaseDatabase()` from `apps/leases/db.js` (the old dedicated Lease module database); the module test uses `createDatabase()` from `src/models/ledger/db.js` (the original Books database, which installs the legacy novated schema through `ensureNovatedLeaseSchema`). Both legacy origins contain the old novated tables, but they represent separate real migration entry points. The repeated idempotence checks are therefore not sufficient evidence of duplicate coverage.
 
 However, the assertions are not wholly interchangeable:
 - The canonical consolidation test proves module registration/compatibility and a basic legacy-to-canonical database migration.
 - The module test verifies the richer NOVATED arrangement mapping, including schedule/transaction counts and migrated deed details.
 
-**Consolidation candidate:** extract a shared migration fixture/builder and keep one authoritative set of core idempotence assertions, while retaining the richer schema-mapping assertions and the separate module registration/compatibility assertions. Before removing any assertion, compare the complete bodies and ensure the surviving test still proves source preservation, target mapping, repeat-run behavior and no duplicate writes. This is the first concrete repeated-helper/overlapping-assertion candidate identified in the review, but it is not a reason to merge the two entire test files.
+**Decision: retain both migration tests.** They exercise the same migrator from two different legacy database origins. The module test additionally verifies schedules, transactions, residual value and pool-balance mapping; the canonical test verifies the separate legacy app database path, role and migration marker. Do not consolidate their fixtures or remove either idempotence check unless a future migration architecture explicitly retires one source database.
 
 The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-lease.js` engine, while the newer module tests exercise `apps/leasing`. Similar novated business terms therefore span different implementations and should be treated as legacy compatibility coverage until the retirement boundary is confirmed.
 
@@ -412,7 +412,7 @@ The loan tests span calculations, facility accounting, operational tools and Boo
 
 ### 11.4 Action
 
-Treat the shared novated migration helper as a small, test-fixture/assertion consolidation candidate. First compare exact assertions and fixture setup, then make a minimal change that leaves all migration outcomes covered. Do not combine Tier 1/Tier 2 or Lease/Loan suites merely because they share accounting standards or historical remediation naming.
+Retain the two novated migration tests because they cover separate legacy source database origins, despite sharing the migrator. Do not combine Tier 1/Tier 2 or Lease/Loan suites merely because they share accounting standards or historical remediation naming.
 
 
 ## 12. Deeper content review — Core, onboarding, integrations and retirement
@@ -492,7 +492,7 @@ FX is similarly layered: `fx-phase1.test.js` covers money parsing, BigInt roundi
 
 | Candidate | Evidence | Decision |
 |---|---|---|
-| Novated Lease migration setup | Two suites call the same `migrateLegacyNovatedToLeasing` helper; one has richer NOVATED mapping assertions. | **Proceed with a small fixture/setup consolidation** after exact assertion comparison; retain distinct module compatibility and mapping coverage. |
+| Novated Lease migration setup | Two suites call the same migrator, but one reads the legacy `apps/leases` database and the other reads the legacy Books database with the same old novated schema installed by `ensureNovatedLeaseSchema`. | **Keep both tests.** They prove two supported migration origins, not duplicate fixtures. |
 | `ledger.test.js` | Very large cross-domain legacy suite. | **Plan staged extraction**, not deletion. First map test bodies to current module ownership and legacy support status. |
 | BAS snapshot behavior | Similar lodged-snapshot immutability/adjustment concepts but different legacy/new tax engines. | **Do not merge yet.** Resolve engine ownership/migration first. |
 | Core onboarding/cutover | Same lifecycle but Core service, Books control and full HTTP journey boundaries. | **Keep separate.** Cross-link in invariant matrix. |
