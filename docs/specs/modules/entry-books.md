@@ -14,7 +14,7 @@
 ---
 
 ## 2. Storage & Database Schema
-- **Database:** `data/systems/<slug>.db` (`books.db`, schema v3, forward-only migrations with pre-migration backups)
+- **Database:** `data/systems/<slug>.db` (`books.db`, schema v6, forward-only migrations with pre-migration backups)
 - **Companion Identity/Governance DB:** `data/erps/<erp_guid>/erp.db` (`erp_settings`, `user_erp_grants`, `user_module_grants`, `sod_conflict_waivers`, `user_ui_preferences`, `erp_audit_logs`)
 - **Core Tables:** `ledgers`, `accounts` (with `is_control_account`, `owner_module_key`, `owner_module_guid`, `allow_manual_override`), `journal_entries` (with `source_channel`, `source_module_key`, `override_category`, `override_reason`, `override_authorized_by`), `journal_lines`, `posting_rules`, `ledger_events_inbox`, `ledger_events_rejections`, `fiscal_periods`, `tax_codes`, `tax_code_versions`, `contacts`, `bills`, `invoices`, `attachments`, `users`, `roles`, `api_tokens`, `audit_logs`, `event_outbox`.
 
