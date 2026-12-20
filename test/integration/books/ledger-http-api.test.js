@@ -1,15 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { extractCookieHeader } from '../../helpers/http.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createApp } from '../../../src/app.js';
-
-function extractCookieHeader(res) {
-  const setCookie = res.headers.get('set-cookie');
-  assert.ok(setCookie, 'Expected Set-Cookie header');
-  assert.match(setCookie, /HttpOnly/i);
-  assert.match(setCookie, /SameSite=Lax/i);
-  return setCookie.split(';')[0];
-}
 
 test('Express API serves state, accounts, and opening balances end-to-end', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
