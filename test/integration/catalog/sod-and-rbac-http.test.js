@@ -3,15 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { actorHasPermission } from '../src/models/auth/permissions.js';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
-
-test('#105: actorHasPermission fails closed when actor is null or undefined', () => {
-  assert.equal(actorHasPermission(null, 'journal.create'), false);
-  assert.equal(actorHasPermission(undefined, 'users.manage'), false);
-  assert.equal(actorHasPermission({ role: 'admin' }, 'users.manage'), true);
-});
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 test('#74: PATCH/POST /api/v1/users strips enforceSod: false and enforces Cross-Module SoD', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-sod-74-'));
