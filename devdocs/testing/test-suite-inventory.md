@@ -601,3 +601,34 @@ The per-file diagnostic script and CI workflow now include a proposed measuremen
 - `devdocs/developer-quality-and-diagnostics.md` is updated in the same PR.
 
 The existing focused outbox/Receivables runs, per-file isolation stage and full `npm test` run are unchanged. No execution group has been removed. We will use several successful CI runs to establish per-file runtime distributions and then decide whether the focused duplicate executions provide enough early diagnostic value to justify their cost.
+
+
+## 19. Staged extraction plan for `ledger.test.js`
+
+A full title/import scan confirms that `ledger.test.js` contains **56 top-level tests across 6,689 lines**. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
+
+The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
+
+| Slice | Current test range | Proposed destination | Reason / guardrail |
+|---|---|---|---|
+| A. Ledger core and database lifecycle | Lines 64–663; tests 1–9 | `ledger-core-and-database.test.js` | Money parsing, opening balances, account lifecycle, journal balance/void, multi-system isolation and v1 migration. Keep database migration coverage explicit. |
+| B. Authentication, users and preferences | Lines 664–1690; tests 10–20 | `ledger-auth-and-user-settings.test.js` (or two files if setup differs) | Authentication, admin user management, timezone, regional settings, inherited preferences, self-service and audit. Preserve password redaction and actor attribution. |
+| C. Periods and legacy RBAC | Lines 1691–2110; tests 21–22 | `ledger-periods-and-legacy-rbac.test.js` | Period close and older role/SoD implementation. Keep separate from current ERP module RBAC suites because they exercise the legacy Books auth model. |
+| D. Account registers, expenses, attachments and OCR | Lines 2111–2821; tests 23–28 | `ledger-register-expenses-and-receipts.test.js` | Account register, itemized expenses, hierarchy, attachment safety and OCR. Preserve real PDF OCR test and its system dependency. |
+| E. Legacy operational phases | Lines 2822–4994; tests 29–38 | Several domain suites: `legacy-ledger-taxonomy.test.js`, `legacy-ledger-reporting.test.js`, `legacy-ledger-reconciliation.test.js`, `legacy-ledger-budgets-periods-assets.test.js`, `legacy-ledger-payables-receivables.test.js`, `legacy-ledger-inventory-payroll.test.js` | The Phase 1–10 scenarios exercise `src/models/operations/*` and the older ledger-integrated model. Do not delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
+| F. User system access and tutorial flows | Lines 4995–5221; tests 39–40 | `legacy-system-access.test.js` and `tutorial-curriculum.test.js` | Keep user/system selection distinct from tutorial curriculum. |
+| G. Catalog migration, backup, restore and deployment | Lines 5222–5325 and 5644–5722 and 6177–6674; tests 41, 43, 49, 52–55 | `catalog-lifecycle-and-deployment.test.js` | Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
+| H. Legacy tax engine and reporting | Lines 5326–5643; test 42 | `legacy-tax-engine.test.js` | Australian GST/BAS, UK VAT, US sales tax and settlement in the old ledger model. Compare with modern tax module tests without assuming same implementation. |
+| I. Tutorial DSL, theme and accessibility | Lines 5723–6176 and 6320–6366 and 6675–end; tests 44–48, 50–51, 56 | `tutorial-dsl-and-ui.test.js`, `legacy-ui-accessibility.test.js`, `catalog-audit-attribution.test.js` | Keep tutorial DSL, UI preferences/accessibility, dual-duty audit and multi-tutorial discovery in focused suites. Avoid coupling browser/source checks to ledger model tests. |
+
+### Extraction controls
+
+1. Before moving any block, record the exact test title, source imports, fixture setup/teardown, environment assumptions and all assertions.
+2. Extract one slice per PR. Initially move test bodies unchanged; only adjust imports and shared fixture wiring.
+3. Run the extracted file independently and the full suite. Compare assertion counts and test names before/after.
+4. If fixture duplication becomes obvious, extract a helper only after the test bodies are independently runnable. Do not build a large generic test harness.
+5. Preserve historical/legacy tests until the associated API/database retirement criteria are satisfied and migration paths are covered.
+6. Keep browser acceptance separate from source/markup tests and Node service tests.
+7. Update this inventory and the invariant matrix in each extraction PR.
+
+**First extraction recommendation:** start with Slice F (system access/tutorial split) or Slice G (Catalog lifecycle), because the test groups have relatively clear domain boundaries. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
