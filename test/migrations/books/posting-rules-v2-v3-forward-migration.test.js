@@ -71,7 +71,7 @@ function makeV5Copy(dbPath, label) {
       DELETE FROM schema_migrations WHERE version >= 6;
       PRAGMA user_version = 5;
     `);
-    return { ledgerId, entryId: Number(entry.lastInsertRowid), accountId, missingTaxCodeId: Number(missingVersionCode.lastInsertRowid) };
+    return { ledgerId, entryId: Number(entry.lastInsertRowid), accountId, taxCodeId: Number(taxCode.lastInsertRowid), missingTaxCodeId: Number(missingVersionCode.lastInsertRowid) };
   } finally {
     db.close();
   }
@@ -98,8 +98,15 @@ for (const label of ['personal', 'tutorial']) {
           Number(upgraded.prepare('SELECT debit_cents FROM journal_lines WHERE entry_id = ?').get(fixture.entryId).debit_cents),
           12345
         );
-        const versions = upgraded.prepare(
+        const preservedVersions = upgraded.prepare(
           'SELECT effective_from, provenance FROM tax_code_versions WHERE tax_code_id = ?'
+        ).all(fixture.taxCodeId);
+        assert.equal(preservedVersions.length, 1);
+        assert.equal(preservedVersions[0].effectiveFrom, undefined);
+        assert.equal(preservedVersions[0].provenance, 'configured');
+
+        const versions = upgraded.prepare(
+          'SELECT effective_from AS effectiveFrom, provenance FROM tax_code_versions WHERE tax_code_id = ?'
         ).all(fixture.missingTaxCodeId);
         assert.equal(versions.length, 1);
         assert.equal(versions[0].provenance, 'legacy_baseline_unknown');
