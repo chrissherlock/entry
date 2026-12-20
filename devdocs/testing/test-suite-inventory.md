@@ -62,7 +62,6 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `test/unit/modules/leasing/leasing-accounting.test.js`
 - `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
@@ -660,7 +659,7 @@ The remaining specialist tests include some older issue-numbered and phase-numbe
 
 Additional files reviewed after the preceding section:
 
-- `test/unit/modules/leasing/leasing-accounting-profiles.test.js` (3 tests / 18 assertion calls): supported/deferred lease structures, estimated residual safeguards and jurisdiction/effective-date exemption thresholds.
+- `test/unit/modules/leasing/leasing-accounting.test.js` (3 tests / 18 assertion calls): supported/deferred lease structures, estimated residual safeguards and jurisdiction/effective-date exemption thresholds.
 - `leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
 - `loan-audit.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
 - `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
