@@ -141,21 +141,21 @@ test('Wave 0.5 payroll: casual loading, OTE, PAYG/HELP, payroll tax, leave and p
   // OTE excludes overtime: 10001 + 2500 + 333 = 12834.
   assert.equal(res.grossEarningsCents, 13834);
   assert.equal(res.oteCents, 12834);
-  assert.equal(res.taxableGrossCents, 12834 - 1000);
+  assert.equal(res.taxableGrossCents, 12834);
 
-  // PAYG raw = round(11834 × 15%) = 1775 cents, then nearest whole dollar = 1800 cents.
+  // PAYG raw = round(12834 × 15%) = 1925 cents, then nearest whole dollar = 1900 cents.
   // HELP is separately withheld at 100 cents.
-  assert.equal(res.paygWithheldCents, 1800);
+  assert.equal(res.paygWithheldCents, 1900);
   assert.equal(res.helpWithholdingCents, 100);
-  assert.equal(res.totalStatutoryWithholdingCents, 1900);
+  assert.equal(res.totalStatutoryWithholdingCents, 2000);
 
-  // Disposable = 11834 - 1900 = 9934. Child support takes 5000 first;
-  // union is capped at 1934 to preserve the $30.00 net floor.
+  // Disposable = 12834 - 2000 = 10834. Child support takes 5000 first;
+  // union is capped at 2834 to preserve the $30.00 net floor.
   assert.deepEqual(res.appliedPostTax, [
     { code: 'CHILD_SUPPORT', priorityRank: 1, requestedCents: 5000, appliedCents: 5000, shortfallCents: 0 },
-    { code: 'UNION', priorityRank: 20, requestedCents: 7000, appliedCents: 1934, shortfallCents: 5066 },
+    { code: 'UNION', priorityRank: 20, requestedCents: 7000, appliedCents: 2834, shortfallCents: 4166 },
   ]);
-  assert.equal(res.totalPostTaxCents, 6934);
+  assert.equal(res.totalPostTaxCents, 7834);
   assert.equal(res.netPayCents, 3000);
 
   // Super = round(12834 × 12%) = 1540. Payroll tax = round((13834 + 1540) × 5%) = 769.
@@ -173,9 +173,9 @@ test('Wave 0.5 payroll: casual loading, OTE, PAYG/HELP, payroll tax, leave and p
     { role: 'PAYROLL_TAX_EXPENSE', side: 'DEBIT', amountCents: 769 },
     { role: 'LEAVE_ACCRUAL_EXPENSE', side: 'DEBIT', amountCents: 9739 },
     { role: 'NET_PAY_CLEARING', side: 'CREDIT', amountCents: 3000 },
-    { role: 'PAYG_WITHHOLDING_PAYABLE', side: 'CREDIT', amountCents: 1900 },
+    { role: 'PAYG_WITHHOLDING_PAYABLE', side: 'CREDIT', amountCents: 2000 },
     { role: 'PRETAX_PACKAGING_CLEARING', side: 'CREDIT', amountCents: 1000 },
-    { role: 'POSTTAX_DEDUCTION_CLEARING', side: 'CREDIT', amountCents: 6934 },
+    { role: 'POSTTAX_DEDUCTION_CLEARING', side: 'CREDIT', amountCents: 7834 },
     { role: 'SUPER_PAYABLE', side: 'CREDIT', amountCents: 1540 },
     { role: 'PAYROLL_TAX_PAYABLE', side: 'CREDIT', amountCents: 769 },
     { role: 'LEAVE_PROVISION_LIABILITY', side: 'CREDIT', amountCents: 9739 },
