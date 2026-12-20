@@ -1175,6 +1175,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
   } finally {
     if (treasuryDb) treasuryDb.close();
     await srv.close();
+    await app.closeAll();
     await catalog.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
