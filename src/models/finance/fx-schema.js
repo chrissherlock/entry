@@ -37,13 +37,17 @@ export const ISO_4217_CURRENCIES = Object.freeze([
 ]);
 
 export function seedDefaultCurrencies(db) {
-  const insertStmt = db.prepare(`
+  const values = ISO_4217_CURRENCIES.map(() => '(?, ?, ?, ?, 1)').join(', ');
+  const params = ISO_4217_CURRENCIES.flatMap((currency) => [
+    currency.code,
+    currency.name,
+    currency.symbol,
+    currency.minorUnits,
+  ]);
+  db.prepare(`
     INSERT OR IGNORE INTO currencies (code, name, symbol, minor_units, is_active)
-    VALUES (?, ?, ?, ?, 1)
-  `);
-  for (const curr of ISO_4217_CURRENCIES) {
-    insertStmt.run(curr.code, curr.name, curr.symbol, curr.minorUnits);
-  }
+    VALUES ${values}
+  `).run(...params);
 }
 
 export function ensureFxSchema(db) {
