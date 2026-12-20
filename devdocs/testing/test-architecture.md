@@ -95,7 +95,7 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 
 ## 5. CI and diagnostics
 
-- `npm test` runs the Node suite with up to twelve test files concurrently. The real-PDF OCR system test is excluded by its exact test-name pattern and runs as a separate required `receipt-ocr` job, because Poppler/Tesseract installation is expensive and only that test needs those system tools.
+- `npm test` runs the Node suite with up to eight test files concurrently. The real-PDF OCR system test is excluded by its exact test-name pattern and runs as a separate required `receipt-ocr` job, because Poppler/Tesseract installation is expensive and only that test needs those system tools.
 - Playwright remains a separate browser acceptance job.
 - `scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/` and runs each file in its own process with an explicit timeout and per-file result.
 - Diagnostic log/result paths preserve each test's relative path to avoid collisions between equal basenames in different domain directories.
