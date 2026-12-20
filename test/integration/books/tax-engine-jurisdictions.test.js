@@ -1,15 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dateAfter } from '../../helpers/dates.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { calculateTaxBreakdown, createTaxEngine } from '../../../src/models/finance/tax.js';
-
-function dateAfter(days) {
-  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 test('International Tax Engine supports Australian GST/BAS, UK VAT, US Sales Tax, Custom Codes, and Settlement', () => {
   // Exact integer-cent tax breakdown helper

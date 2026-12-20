@@ -6,36 +6,15 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { startHttpServer, reqJson } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { createApp } from '../src/app.js';
 
-function startServer(app) {
-  return new Promise((resolve) => {
-    const server = http.createServer(app);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({
-        baseUrl: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
-    });
-  });
-}
 
-async function reqJson(baseUrl, method, urlPath, { headers = {}, body = null } = {}) {
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', ...headers },
-    body: body !== null ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  return { status: res.status, headers: res.headers, data };
-}
 
 test('Issue #54: Commercial lease contracts persist financial/GL terms, support editing, post real journals to Entry.Books, and reverse cleanly', async () => {
   // 1. UI contract: no hardcoded "$1,000" stub, NOV-MIG-* routes to /leases/
@@ -54,7 +33,7 @@ test('Issue #54: Commercial lease contracts persist financial/GL terms, support 
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
   });
   const app = createApp(catalog, { dataDir: tmpDir, disableRateLimit: true, disableAuthLockout: true });
-  const srv = await startServer(app);
+  const srv = await startHttpServer(app);
 
   try {
     const adminLogin = await reqJson(srv.baseUrl, 'POST', '/api/v1/auth/login', {

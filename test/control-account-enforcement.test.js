@@ -14,10 +14,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { startHttpServer, reqJson } from './helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 
 import { createDatabase } from '../src/models/ledger/db.js';
@@ -41,33 +41,7 @@ import { createLeasingService } from '../apps/leasing/service.js';
 import { createLeasingEnterpriseService } from '../apps/leasing/enterprise-service.js';
 import { dispatchLeasingOutbox } from '../apps/leasing/outbox-dispatcher.js';
 
-function startServer(app) {
-  return new Promise((resolve) => {
-    const server = http.createServer(app);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({
-        server,
-        baseUrl: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
-    });
-  });
-}
 
-async function reqJson(baseUrl, method, urlPath, { headers = {}, body = null } = {}) {
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch',
-      ...headers,
-    },
-    body: body !== null ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  return { status: res.status, headers: res.headers, data };
-}
 
 test('Phase 6.1: books.db v1 -> v2 forward migration, pre-migration backup, DB integrity trigger, and forward-compatibility guard', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ctrl-mig-'));
@@ -173,7 +147,7 @@ test('Phase 6.2-6.6: Full End-to-End Control Account Enforcement, Ownership, Rev
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
   });
   const app = createApp(catalog, { dataDir: tmpDir });
-  const srv = await startServer(app);
+  const srv = await startHttpServer(app);
 
   try {
     // 1. Login as initialAdmin in Admin Duty (governance), then create an Owner (operational) & Bookkeeper (operator)
