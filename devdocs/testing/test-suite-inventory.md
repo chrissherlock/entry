@@ -199,14 +199,14 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 - `assets-register-depreciation.test.js` — Wave 0.5 adds exact residual-value schedules, straight-line rounding/final-period cap, diminishing-value residual cap and post-depreciation disposal loss/outbox vectors.
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
-- `test/integration/modules/projects/job-costing-time-entry.test.js`
+- `test/integration/modules/projects/job-costing-time-entry.test.js` — Wave 0.5 adds exact fractional-hour cost/billable rounding assertions.
 - `expense-business-metadata.test.js`
 - `fx-phase1.test.js`
 - `fx-revaluation-and-consolidation.test.js`
 - `test/unit/modules/investments/investment-precision-boundary.test.js`
 - `investments-stage1-mvp.test.js`
 - `issue-29-projects-profitability-forecast.test.js`
-- `projects-wbs-job-costing.test.js`
+- `projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
 - `shared-dimensions.test.js`
 
 ### Legacy Books operational workflows (1)

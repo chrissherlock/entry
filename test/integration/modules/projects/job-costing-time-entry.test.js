@@ -24,3 +24,30 @@ test('Issue #111: job-costing time entry uses exact integer BigInt math without 
     db.close();
   }
 });
+
+
+test('Wave 0.5 projects: fractional-hour labour and billable values round independently to exact cents', () => {
+  const db = openProjectsDatabase(':memory:');
+  ensureJobCostingSchema(db);
+  const projects = createProjectsService(db);
+  const service = createJobCostingService(db);
+  try {
+    const project = projects.createProject({ projectCode: 'W05-TIME', name: 'Fractional-hour precision' });
+    // 0.333333 hours is stored to 333,333 micro-hours. Applying rates independently:
+    // round(333333 × 10001 / 1000000) = 3334 cents cost;
+    // round(333333 × 15001 / 1000000) = 5000 cents billable.
+    const entry = service.recordTimeEntry({
+      projectId: project.id,
+      workerName: 'Precision Test',
+      workDate: '2026-12-01',
+      hours: 0.333333,
+      costRateCents: 10001,
+      billableRateCents: 15001,
+    });
+    assert.equal(entry.cost_total_cents, 3334);
+    assert.equal(entry.billable_total_cents, 5000);
+    assert.equal(entry.billing_status, 'UNBILLED');
+  } finally {
+    db.close();
+  }
+});
