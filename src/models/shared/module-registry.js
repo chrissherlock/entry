@@ -366,7 +366,7 @@ const MODULE_GOVERNANCE = Object.freeze({
     apiVersion: 'v1',
     databasePath: 'data/apps/payables/<slug>.db',
     dependencies: Object.freeze(['entry.books']),
-    shell: Object.freeze({ order: 6,  key: 'payables', subtitle: 'Supplier Master, Purchase Orders, 3-Way Matching & Payment Batches', path: '/payables', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
+    shell: Object.freeze({ order: 6, name: 'Entry.Payables', key: 'payables', subtitle: 'Supplier Master, Purchase Orders, 3-Way Matching & Payment Batches', path: '/payables', category: 'operational_app', storageMode: 'isolated-sqlite-db' }),
     availabilityStatus: 'mounted',
     moduleSpecPath: 'docs/specs/modules/entry-payables.md',
     runtimeMountPath: '/payables',
