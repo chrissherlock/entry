@@ -3,37 +3,6 @@ import assert from 'node:assert/strict';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 import { createLeasingService } from '../apps/leasing/service.js';
 import { createLeasingEnterpriseService } from '../apps/leasing/enterprise-service.js';
-import { computeInitialRouValuation, computeCurrentNonCurrentSplit } from '../apps/leasing/accounting-engine.js';
-
-test('ERP.Leasing Remediation §3.3: AASB 16.24 complete initial RoU formula and balanced Day-1 journal', () => {
-  const val = computeInitialRouValuation({
-    pvLeasePaymentsCents: 3_000_000, // $30,000 PV lease liability
-    discountRateAnnual: 0.06,
-    termMonths: 36,
-    conditions: [
-      { conditionType: 'INITIAL_DIRECT_COST', amountCents: 150_000, sourceModule: 'PAYABLES', sourceRef: 'BILL-101' },
-      { conditionType: 'PREPAID_RENT', amountCents: 100_000, sourceModule: 'TREASURY', sourceRef: 'TX-202' },
-      { conditionType: 'LEASE_INCENTIVE', amountCents: 200_000, sourceModule: 'TREASURY', sourceRef: 'TX-203' },
-      // Future make-good cost of $250,000 discounted at 6% over 36 months -> PV = round(250000 / (1.005^36)) = 208911
-      { conditionType: 'RESTORATION_PROVISION', amountCents: 250_000, isFutureValue: true, sourceModule: 'MANUAL' },
-    ],
-  });
-
-  // Independent discounted restoration value: $2,500.00 / 1.005^36 = $2,089.11.
-  assert.equal(val.restorationProvisionPvCents, 208_911);
-  assert.equal(val.initialRouAssetCents, 3_258_911);
-  assert.deepEqual(val.initialJournal.lines, [
-    { role: 'ROU_ASSET', side: 'DEBIT', amountCents: 3_258_911 },
-    { role: 'LEASE_INCENTIVE_RECEIVABLE_OR_CASH', side: 'DEBIT', amountCents: 200_000 },
-    { role: 'LEASE_LIABILITY', side: 'CREDIT', amountCents: 3_000_000 },
-    { role: 'INITIAL_DIRECT_COSTS_PAYABLE_OR_CASH', side: 'CREDIT', amountCents: 150_000 },
-    { role: 'PREPAID_RENT_OR_CASH', side: 'CREDIT', amountCents: 100_000 },
-    { role: 'RESTORATION_PROVISION_LIABILITY', side: 'CREDIT', amountCents: 208_911 },
-  ]);
-  assert.equal(val.initialJournal.balanced, true, 'Day-1 capitalization journal must balance across all 5 components');
-  assert.equal(val.initialJournal.totalDebitsCents, 3_458_911);
-  assert.equal(val.initialJournal.totalCreditsCents, 3_458_911);
-});
 
 test('ERP.Leasing Remediation §3.3: persisted initial condition lines feed classifyContract and preserve bi-temporal schedule versions', () => {
   const db = openLeasingDatabase(':memory:');
@@ -114,7 +83,7 @@ test('ERP.Leasing Remediation §3.1: Current vs. Non-Current reclassification su
       monthlyPaymentCents: 100_000,
     });
     db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(contract.id);
-    const c1 = ent.classifyContract(contract.id, {
+    ent.classifyContract(contract.id, {
       termMonths: 36,
       monthlyPaymentCents: 100_000,
       discountRateAnnual: 0.06,
@@ -136,10 +105,6 @@ test('ERP.Leasing Remediation §3.1: Current vs. Non-Current reclassification su
     assert.equal(reclass.autoReverseDate, '2027-07-01');
     assert.ok(reclass.outboxEvent?.id);
 
-    // Pure function check: at 2028-06-30 (only 12 months remaining), 100% is Current and $0 is Non-Current
-    const finalYearSplit = computeCurrentNonCurrentSplit(c1.schedule, '2028-06-30');
-    assert.equal(finalYearSplit.currentLiabilityCents, finalYearSplit.carryingLiabilityCents);
-    assert.equal(finalYearSplit.nonCurrentLiabilityCents, 0);
   } finally {
     db.close();
   }

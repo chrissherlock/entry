@@ -62,7 +62,6 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `test/unit/modules/leasing/leasing-accounting-profiles.test.js`
 - `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
@@ -173,7 +172,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
-### Lease and Loan (14)
+### Lease and Loan (16)
 
 - `canonical-lease-consolidation.test.js`
 - `commercial-leasing-workflow.test.js`
@@ -183,7 +182,9 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `leasing-remediation-tier1.test.js`
 - `leasing-remediation-tier2.test.js` — exact finance-sublease net-investment/gain and AASB 121 lease FX remeasurement amounts added in Wave 0.5.
 - `loan-audit.test.js`
+- `test/unit/modules/loans/loan-audit-engine.test.js` — pure daily loan-balance timeline, interest, schedule and statement reconciliation calculations.
 - `test/unit/modules/loans/loan-interest-audit-engine.test.js`
+- `test/unit/modules/leasing/leasing-accounting.test.js` — pure Leasing profile, AASB 16 initial valuation, lease schedule conservation and current/non-current calculation tests.
 - `loan-remediation-tier1.test.js`
 - `loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
 - `novated-lease.test.js`
@@ -204,12 +205,13 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js`
 
-### Payroll, Stock and Tax (7)
+### Payroll, Stock and Tax (8)
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js` — Wave 0.5 adds exact casual-loading/OTE, PAYG/HELP, priority garnishment, protected-floor, super, payroll-tax, leave and full journal vectors; ATO tax-table and remittance workflows remain outside this calculator. — the gross-to-net worked example now independently asserts accrued leave hours/value and every synthesized GL line (wages, PAYG, packaging, deductions, super and leave liability), not merely the balanced flag.
 - `test/unit/shared/shared-csv.test.js`
 - `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js`
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
+- `test/unit/modules/stock/consumables-conversion.test.js` — pure pack-to-unit conversion and exact micro-cent unit-cost calculation.
 - `stock-consumables-engine.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
 - `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
@@ -229,6 +231,21 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
 - `shared-dimensions.test.js`
 
+#### Wave 2 satellite-module placement review — 2026-12-21
+
+Reviewed the existing module unit suites and the remaining mixed/root-level specialist suites against the two-axis layer/owner model:
+
+- **Leasing:** pure profile policy, initial ROU valuation, AASB 16 schedule measurement/conservation and current/non-current calculation now live in `test/unit/modules/leasing/leasing-accounting.test.js`. Persisted initial-condition capture, schedule versioning/reclassification, modifications, sublease, FX and operational workflows remain in database/service integration suites.
+- **Loans:** `loan-audit-engine.test.js` and `loan-interest-audit-engine.test.js` are pure calculation suites owned by Loans. Facility headroom, persisted classification, AASB 9 modification, covenants, FX, outbox and Books posting remain integration evidence.
+- **Payroll:** `payroll-gross-to-net.test.js` is the deterministic payroll calculation/state-policy suite; pay-run persistence, statutory remittance and Books posting are not claimed by it.
+- **Stock:** `consumables-conversion.test.js` is pure pack/unit conversion. FEFO, stock balances, warehouse transfers and landed-cost vectors exercise SQLite schema/state and remain module database integration.
+- **Tax:** cash-GST/BAS calculation and loan-redraw deductibility are pure unit suites; the persisted redraw workpaper remains integration. Books jurisdictional tax-engine tests are separately owned by Books, not the satellite Tax module.
+- **Treasury:** CSV normalization is pure parser coverage; statement import, matching, reconciliation, balance and outbox workflows use SQLite/service state and remain integration.
+- **Investments:** precision-boundary parsing, settlement and allocation are pure unit coverage; FIFO service lifecycle and Investments→Books posting remain database/cross-module integration.
+- **Assets and Projects:** the reviewed depreciation/disposal and WBS/job-costing cases invoke their SQLite-backed module services; keep them at integration boundaries rather than extracting their service behavior into unit suites.
+
+No additional pure cases were found in the reviewed satellite root suites beyond the Leasing cases extracted in this batch and the existing domain-owned unit suites listed above. This is a placement review, not a reduction of integration coverage or a claim that all specialist product capabilities exist.
+ 
 ### Legacy Books operational workflows (1)
 
 - `test/legacy/books/phase1-10-operational-workflows.test.js` — ten end-to-end Phase 1–10 legacy Books acceptance workflows, intentionally retained intact pending module-by-module retirement mapping.
@@ -659,7 +676,7 @@ The remaining specialist tests include some older issue-numbered and phase-numbe
 
 Additional files reviewed after the preceding section:
 
-- `test/unit/modules/leasing/leasing-accounting-profiles.test.js` (3 tests / 18 assertion calls): supported/deferred lease structures, estimated residual safeguards and jurisdiction/effective-date exemption thresholds.
+- `test/unit/modules/leasing/leasing-accounting.test.js` (6 tests): supported/deferred lease structures, estimated residual safeguards, jurisdiction/effective-date exemption thresholds, initial ROU valuation, AASB 16 schedule conservation and current/non-current split.
 - `leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
 - `loan-audit.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
 - `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
