@@ -255,7 +255,7 @@ No additional pure cases were found in the reviewed satellite root suites beyond
 - `test/integration/core/tutorial-curriculum.test.js`
 - `cutover-controls.test.js`
 - `issue-27-commercial-lifecycle.test.js`
-- `issue-28-multi-location-inventory.test.js`
+- `test/integration/modules/stock/multi-location-warehouse-workflow.test.js`
 - `legacy-operational-retirement-stage4.test.js`
 - `legacy-operational-retirement.test.js`
 - `master-plan-unification.test.js`
@@ -679,7 +679,7 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 
 - Investments: `test/unit/modules/investments/investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `test/integration/modules/investments/investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
 - Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `commercial-rbac-and-accounting.test.js` covers endpoint role gates and delivered-quantity invoice/credit-note accounting. These are service lifecycle versus security/accounting checks.
-- Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `test/integration/modules/stock/stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
+- Stock: `test/integration/modules/stock/multi-location-warehouse-workflow.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `test/integration/modules/stock/stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
 - Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
 - Assets: `test/integration/modules/assets/assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `test/integration/modules/assets/asset-disposal-outbox.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
 - Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `test/integration/modules/payables/p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
@@ -701,7 +701,7 @@ Additional files reviewed after the preceding section:
 - Tutorial tests for account lockout, Admin Duty password confirmation and spotlight selectors each cover a distinct tutorial control/security/selector behavior.
 - `entry-erp-satellite-apps.test.js` (3 / 70): isolated satellite databases, lossless migration, financial authority, app entitlements and Catalog Admin module governance.
 - `entry-erp-leases.test.js` (1 / 18): Leasing shell extraction, isolated database, lossless migration and Entry DB write isolation. It overlaps migration vocabulary with the canonical migration tests but exercises ERP shell/database isolation.
-- `issue-28-multi-location-inventory.test.js` (1 / 16): Stock UoM, value-neutral transfers, landed cost, reasoned adjustments and reorder alerts.
+- `test/integration/modules/stock/multi-location-warehouse-workflow.test.js` (1 / 16): Stock UoM, value-neutral transfers, landed cost, reasoned adjustments and reorder alerts.
 
 ### Confirmed parser integration
 
