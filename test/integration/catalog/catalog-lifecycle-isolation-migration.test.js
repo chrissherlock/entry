@@ -9,11 +9,14 @@ import { createAuth } from '../../../src/models/auth/auth.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 
-test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog admin, backup, archive, delete, and lossless legacy migration', () => {
+test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog admin, backup, archive, delete, and lossless legacy migration', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-test-'));
+  let cat = null;
+  let legacyDb = null;
+  let migratedCat = null;
   try {
     // 1. Test fresh Catalog with 2 separate SQLite databases
-    const cat = createCatalog(tmpDir, { seedDefaultAdmin: true });
+    cat = createCatalog(tmpDir, { seedDefaultAdmin: true });
     const catLogin = cat.loginCatalogAdmin({ username: 'admin', password: 'admin' });
     assert.equal(catLogin.user.role, 'catalog_admin');
 
@@ -72,13 +75,11 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
     cat.deleteSystem(cafeSys.id, catLogin.user.username);
     assert.equal(fs.existsSync(path.join(cat.systemsDir, cafeSys.dbFilename)), false);
 
-    cat.closeAll();
-
     // 2. Test lossless automatic migration from a legacy single ledger.db
     const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-test-'));
     try {
       const legacyPath = path.join(migDir, 'ledger.db');
-      const legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
+      legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
       const legacyAuth = createAuth(legacyDb);
       const legacyLedger = createLedger(legacyDb);
       const legacyAdmin = legacyAuth.listUsers()[0];
@@ -88,10 +89,8 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       });
       const second = legacyLedger.createLedgerSystem({ name: 'Side Hustle', currency: 'AUD' }, legacyAdmin);
       assert.ok(second.id);
-      legacyDb.close();
-
       // Run migration
-      const migratedCat = openOrMigrateCatalog(migDir);
+      migratedCat = openOrMigrateCatalog(migDir);
       // Backup created
       assert.ok(fs.existsSync(path.join(migDir, 'ledger.db.pre-split.bak')));
       // Existing admin password carried over into catalog_users
@@ -106,11 +105,13 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       for (const s of migratedSystems) {
         assert.ok(fs.existsSync(path.join(migratedCat.systemsDir, s.dbFilename)));
       }
-      migratedCat.closeAll();
     } finally {
+      await migratedCat?.closeAll();
+      legacyDb?.close();
       fs.rmSync(migDir, { recursive: true, force: true });
     }
   } finally {
+    await cat?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
