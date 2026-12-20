@@ -4,8 +4,9 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
-test('period locking blocks backdated mutations and year-end close rolls net income/loss into Retained Earnings', () => {
+test('period locking blocks backdated mutations and year-end close rolls net income/loss into Retained Earnings', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
   const auth = createAuth(db);
   const ledger = createLedger(db);
 
@@ -197,6 +198,4 @@ test('period locking blocks backdated mutations and year-end close rolls net inc
   const retained2 = summary2.accounts.find((a) => a.code === '3200');
   assert.equal(retained2.balanceCents, 500000);
   assert.equal(ledger.listFiscalCloses(sys.id).length, 2);
-
-  db.close();
 });
