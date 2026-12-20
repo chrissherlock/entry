@@ -53,20 +53,21 @@ for result_file in "$diagnostics_dir"/*.result; do
   cat "$result_file" >>"$summary_file"
 done
 
+tab="$(printf '\t')"
 printf "\nPer-file diagnostic summary (longest first):\n"
 {
   head -n 1 "$summary_file"
-  tail -n +2 "$summary_file" | sort -t "$(printf '\\t')" -k3,3nr
-} | column -t -s "$(printf '\\t')" 2>/dev/null || cat "$summary_file"
+  tail -n +2 "$summary_file" | sort -t "$tab" -k3,3nr
+} | column -t -s "$tab" 2>/dev/null || cat "$summary_file"
 
 read -r passed failed timed_out < <(
-  awk -F '\\t' '
+  awk -F '\t' '
     NR > 1 {
       if ($1 == "PASS") passed++
       else if ($1 == "TIMEOUT") timed_out++
       else failed++
     }
-    END { printf "%d %d %d\\n", passed, failed, timed_out }
+    END { printf "%d %d %d\n", passed, failed, timed_out }
   ' "$summary_file"
 )
 
