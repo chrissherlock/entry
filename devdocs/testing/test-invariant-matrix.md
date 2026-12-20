@@ -1,5 +1,7 @@
 # Test invariant matrix
 
+For the worked formulas, rounding conventions and current capability boundaries behind the specialist calculation evidence, see the [Specialist Calculation Reference](specialist-calculation-reference.md).
+
 **Status:** Initial working matrix for issue #243  
 **Baseline:** `main` at the test-suite inventory review; 138 Node test files  
 **Purpose:** Map important system invariants to the test(s) that currently demonstrate them, the enforcement boundary, and remaining verification work.
