@@ -12,7 +12,7 @@ permissions:
 jobs:
   profile:
     name: Profile Node.js unit-test timings
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/unit-test-profiling') || startsWith(github.head_ref, 'perf/catalog-lifecycle') || startsWith(github.head_ref, 'perf/bulk-currency') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/unit-test-profiling') || startsWith(github.head_ref, 'perf/catalog-lifecycle') || startsWith(github.head_ref, 'perf/bulk-currency') || startsWith(github.head_ref, 'perf/batch-trace-store') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
