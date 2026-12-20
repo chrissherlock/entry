@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 async function startServer(app) {
   return new Promise((resolve) => {
