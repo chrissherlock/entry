@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openInvestmentsDatabase } from '../apps/investments/db.js';
-import { createInvestmentsService, InvestmentsError } from '../apps/investments/service.js';
+import { openInvestmentsDatabase } from '../../../../apps/investments/db.js';
+import { createInvestmentsService, InvestmentsError } from '../../../../apps/investments/service.js';
 
 test('Layer 4 Slice 2: Stage 1 MVP buy -> FIFO partial sell conserves exact cents and ties out control balance', () => {
   const db = openInvestmentsDatabase(':memory:');

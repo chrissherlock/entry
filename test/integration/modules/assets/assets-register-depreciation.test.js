@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openAssetsDatabase } from '../apps/assets/db.js';
-import { createAssetsService } from '../apps/assets/service.js';
+import { openAssetsDatabase } from '../../../../apps/assets/db.js';
+import { createAssetsService } from '../../../../apps/assets/service.js';
 
 test('Layer 4 Slice 3: Straight-Line and Diminishing Value depreciation + disposal gain/loss in exact integer cents', () => {
   const db = openAssetsDatabase(':memory:');

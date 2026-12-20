@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openProjectsDatabase } from '../apps/projects/db.js';
-import { createProjectsService, ProjectsError } from '../apps/projects/service.js';
+import { openProjectsDatabase } from '../../../../apps/projects/db.js';
+import { createProjectsService, ProjectsError } from '../../../../apps/projects/service.js';
 
 test('Layer 4 Slice 1: Hybrid CapEx/OpEx project enforces AASB 138 capitalization gate and auto-expenses abnormal rework', () => {
   const db = openProjectsDatabase(':memory:');
