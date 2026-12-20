@@ -12,8 +12,6 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
-import { runMigrations } from '../shared/migrations.js';
-import { APP_VERSION } from '../shared/compatibility.js';
 import {
   ENTITY_TYPES,
   BOOK_PURPOSES,
@@ -205,14 +203,6 @@ export function openErpDatabase(erpDbPath) {
       db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
     }
   }
-
-  runMigrations(db, {
-    dbName: 'erp',
-    dbPath: erpDbPath,
-    appVersion: APP_VERSION,
-    minSupported: 1,
-    migrations: [{ version: 1, name: 'baseline_erp_schema', up: () => {} }],
-  });
 
   return db;
 }
