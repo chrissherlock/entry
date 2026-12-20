@@ -6,6 +6,8 @@
 - **GitHub Issue:** `#68`
 - **Machine-Readable Source:** `ERP_MODULE_OWNERSHIP_MATRIX` in `src/models/shared/domain-ownership.js`
 
+The canonical module registry in `src/models/shared/module-registry.js` owns module identity, package/database/API metadata, runtime availability and dependencies. The shell catalogue is generated from that registry; this matrix remains the authoritative domain ownership and accounting-boundary reference, not a competing lifecycle catalogue.
+
 ---
 
 ## 1. Guiding Principle
