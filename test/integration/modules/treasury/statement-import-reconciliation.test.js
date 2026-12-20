@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openTreasuryDatabase } from '../apps/treasury/db.js';
-import { createTreasuryService, TreasuryError } from '../apps/treasury/service.js';
-import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from '../apps/treasury/statement-csv.js';
+import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
+import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
+import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from '../../../../apps/treasury/statement-csv.js';
 
 function csv(rows) {
   return [
