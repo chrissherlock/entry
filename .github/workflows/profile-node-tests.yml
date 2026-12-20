@@ -27,6 +27,9 @@ jobs:
         run: npm ci
       - name: Run opt-in Node.js test timing profile
         run: npm run test:profile
+      - name: Capture V8 CPU profiles for the slowest test files
+        run: npm run test:profile:cpu
+
       - name: Upload test profiling report
         if: always()
         uses: actions/upload-artifact@v6
