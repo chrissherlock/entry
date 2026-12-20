@@ -37,7 +37,7 @@ test('ERP.Leasing Remediation §3.3: persisted initial condition lines feed clas
     const conds = ent.listInitialConditions(contract.id);
     assert.equal(conds.length, 2);
 
-    ent.classifyContract(contract.id, {
+    const c1 = ent.classifyContract(contract.id, {
       termMonths: 36,
       monthlyPaymentCents: 100_000,
       discountRateAnnual: 0.06,
@@ -83,7 +83,7 @@ test('ERP.Leasing Remediation §3.1: Current vs. Non-Current reclassification su
       monthlyPaymentCents: 100_000,
     });
     db.prepare("UPDATE lease_contracts SET status = 'active' WHERE id = ?").run(contract.id);
-    const c1 = ent.classifyContract(contract.id, {
+    ent.classifyContract(contract.id, {
       termMonths: 36,
       monthlyPaymentCents: 100_000,
       discountRateAnnual: 0.06,
