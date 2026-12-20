@@ -374,3 +374,17 @@ Do not perform a wholesale split. First decide whether the long-term test archit
 or a deliberate combination.
 
 The current best candidate is a hybrid: domain-owned files for new module behavior, separate integration/contract suites for cross-boundary workflows, and a clearly named legacy Books compatibility suite for still-supported old models/routes. The exact split of ledger.test.js should follow that decision, not drive it.
+
+### 15.3 Cross-generation parity finding — Assets depreciation replay
+
+A concrete behavioural difference emerged when comparing the legacy Books Assets implementation with the extracted Entry.Assets service:
+
+- Legacy Books Phase 7 test (ledger.test.js, lines 4,277–4,284) calls postMonthlyDepreciation twice for the same period and expects the second call to post zero rows.
+- Legacy implementation (src/models/operations/assets.js, around lines 344–367) checks whether an asset already has a depreciation run for the target period before inserting.
+- Extracted module implementation (apps/assets/service.js, lines 118–169) calculates and inserts a new run every time. Its outbox idempotency key includes the newly generated run ID, so a second request for the same asset/date generates a different key.
+- Extracted schema (apps/assets/db.js, lines 36–43) has no unique constraint on (asset_id, period_date).
+- Current module test (assets-register-depreciation.test.js) invokes each depreciation method once per asset/date and therefore does not detect replay.
+
+**Assessment:** this is more than duplicated test coverage. The old implementation has an explicit same-period idempotency invariant that the new module does not currently demonstrate and appears not to enforce. A repeated POST to /assets/:id/depreciate with the same periodDate can increment accumulated depreciation and enqueue a second ASSET_DEPRECIATION_POSTED event.
+
+**Disposition for #243:** record as a high-priority candidate functional regression and add a test requirement to the Assets invariant map. Before raising/fixing it, confirm whether the module intentionally permits multiple depreciation adjustments within one calendar date; if not, the acceptance test should assert that a replay returns the original run/no-op result and creates no second outbox event. Do not “fix” this by merely making the outbox key collide after the accumulated NBV has already been mutated; the run record, accumulated balance and event must be idempotent atomically.
