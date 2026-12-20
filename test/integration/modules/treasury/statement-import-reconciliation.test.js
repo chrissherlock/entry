@@ -13,9 +13,10 @@ function csv(rows) {
 
 
 test('Treasury statement import retains unmatched evidence without changing balances', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ bookId: 'book_csv', name: 'Operating Bank', currency: 'AUD' });
     const csvTextForAssertion = csv([
         'bank-001,2026-12-01,2026-12-01,12500,AUD,RECEIPT,"ACME Pty Ltd","Customer receipt"',
@@ -73,14 +74,15 @@ test('Treasury statement import retains unmatched evidence without changing bala
     );
     assert.equal(service.listStatementImports({ accountId: account.id }).length, 1);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 test('Treasury statement import matches an existing operational transaction and clears it', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Operating Bank' });
     const pending = service.recordTransaction({
       accountId: account.id,
@@ -108,14 +110,15 @@ test('Treasury statement import matches an existing operational transaction and 
     assert.equal(stored.clearingStatus, 'CLEARED');
     assert.equal(stored.reconciliationStatus, 'MATCHED');
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 test('Treasury statement import rejects conflicts and rolls back the entire batch', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Operating Bank' });
     service.recordTransaction({
       accountId: account.id,
@@ -141,14 +144,15 @@ test('Treasury statement import rejects conflicts and rolls back the entire batc
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_statement_lines').get().n, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_transactions').get().n, 1);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 test('Treasury statement import rejects invalid dates, currency and malformed CSV', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'AUD Bank', currency: 'AUD' });
     assert.throws(
       () => service.importStatementCsv({ accountId: account.id, csvText: csv([
@@ -182,15 +186,16 @@ test('Treasury statement import rejects invalid dates, currency and malformed CS
     );
     assert.equal(service.listStatementImports({ accountId: account.id }).length, 0);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 
 test('Treasury AR settlement requires imported bank evidence and enqueues a provenance-linked event', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Mapped Operating Bank', currency: 'AUD', glAccountId: 1200 });
     const imported = service.importStatementCsv({
       accountId: account.id,
@@ -240,14 +245,15 @@ test('Treasury AR settlement requires imported bank evidence and enqueues a prov
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.outboxEvent.outboxEventId, first.outboxEvent.outboxEventId);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 test('Treasury cannot emit an AR settlement without a mapped bank GL control account', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Unmapped Bank', currency: 'AUD' });
     const imported = service.importStatementCsv({
       accountId: account.id,
@@ -270,15 +276,16 @@ test('Treasury cannot emit an AR settlement without a mapped bank GL control acc
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
     assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'MATCHED');
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 
 test('Treasury explicitly matches an unmatched statement line to an existing transaction', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Operating Bank', currency: 'AUD' });
     const pending = service.recordTransaction({
       accountId: account.id,
@@ -337,15 +344,16 @@ test('Treasury explicitly matches an unmatched statement line to an existing tra
     assert.equal(resolved.reconciliationItemStatus, 'MATCHED');
     assert.ok(resolved.latestMatchDecisionId > 0);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 
 test('Treasury requires matching rather than creating a duplicate when a reference appears after import', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Operating Bank', currency: 'AUD' });
     const imported = service.importStatementCsv({
       accountId: account.id,
@@ -376,15 +384,16 @@ test('Treasury requires matching rather than creating a duplicate when a referen
     assert.equal(matched.status, 'MATCHED');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_transactions WHERE account_id = ? AND external_ref = ?').get(account.id, 'late-reference-01').n, 1);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 
 test('Treasury operational transaction API service cannot assert clearance or emit bank events without evidence', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Operating Bank', currency: 'AUD' });
     assert.throws(
       () => service.recordTransaction({
@@ -409,15 +418,16 @@ test('Treasury operational transaction API service cannot assert clearance or em
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_transactions').get().n, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_events_outbox').get().n, 0);
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 
 test('Treasury statement evidence is immutable and reconciliation decisions are append-only', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Provenance Bank', currency: 'AUD' });
     const imported = service.importStatementCsv({
       accountId: account.id,
@@ -468,14 +478,15 @@ test('Treasury statement evidence is immutable and reconciliation decisions are 
       /statement match decisions are append-only/
     );
   } finally {
-    db.close();
+    db?.close();
   }
 });
 
 test('Treasury manual match and unmatch append decisions without rewriting statement evidence', () => {
-  const db = openTreasuryDatabase(':memory:');
-  const service = createTreasuryService(db);
+  let db = null;
   try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
     const account = service.createAccount({ name: 'Decision History Bank', currency: 'AUD' });
     const pending = service.recordTransaction({
       accountId: account.id, txnType: 'RECEIPT', amountCents: 7600,
@@ -504,6 +515,6 @@ test('Treasury manual match and unmatch append decisions without rewriting state
     assert.equal(db.prepare('SELECT external_ref AS ref, description FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).ref, 'decision-001');
     assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'UNMATCHED');
   } finally {
-    db.close();
+    db?.close();
   }
 });

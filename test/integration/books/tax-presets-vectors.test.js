@@ -111,9 +111,11 @@ test('#15 Tax Presets AU GST/BAS: inclusive/exclusive calculation, rounding, rev
 });
 
 test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date rate-change immutability', () => {
-  const dbUk = createDatabase(':memory:', { seedDefaultAdmin: true });
-  const dbUs = createDatabase(':memory:', { seedDefaultAdmin: true });
+  let dbUk = null;
+  let dbUs = null;
   try {
+    dbUk = createDatabase(':memory:', { seedDefaultAdmin: true });
+    dbUs = createDatabase(':memory:', { seedDefaultAdmin: true });
     const admin = { id: 1, username: 'admin', role: 'admin', activeDuty: 'operator' };
 
     // UK VAT (20% inclusive + 5% exclusive)
@@ -242,7 +244,10 @@ test('#15 Tax Presets UK VAT & US Sales Tax: dated vectors and effective-date ra
     assert.equal(q1Report.summary.taxCollectedCents, 825);
     assert.equal(q2Report.summary.taxCollectedCents, 1000);
   } finally {
-    dbUk.close();
-    dbUs.close();
+    try {
+      dbUk?.close();
+    } finally {
+      dbUs?.close();
+    }
   }
 });
