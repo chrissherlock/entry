@@ -361,3 +361,8 @@ Entry applies an aggregation of marginal gains approach to the complete test fee
 The normative practice is documented in [Aggregation of marginal gains for Entry testing](testing/aggregation-of-marginal-gains.md). In particular, material CI or test-tooling changes must record a measurable hypothesis, baseline, changed boundary, before/after timings, cache state, preserved coverage/diagnostics and the decision to retain, revise or revert. Keep failed experiments as learning records.
 
 For CI, distinguish end-to-end workflow time, critical path, individual job/step time and test-process time. Do not add parallel job durations or infer total workflow time from a single test command. The active 40-second end-to-end target and experiment history are tracked in [#290](https://github.com/chrissherlock/entry/issues/290).
+
+
+### CPU and browser performance profiling
+
+For measured application-workflow latency that request traces and timings do not explain, follow the [Application Performance Profiling Guide](testing/performance-profiling.md). It defines separate Node.js server and Chromium CPU flamegraphs, a browser performance timeline, a correlated network waterfall, raw-profile retention and CI artifact/privacy requirements. Implementation is tracked in [#310](https://github.com/chrissherlock/entry/issues/310); this is separate from the CI wall-clock objective in [#290](https://github.com/chrissherlock/entry/issues/290).
