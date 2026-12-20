@@ -16,6 +16,7 @@ import { ensureFxSchema } from '../finance/fx-schema.js';
 import { ensureLoanAuditSchema } from '../finance/loan-audit-schema.js';
 import { ensureNovatedLeaseSchema } from '../finance/novated-lease-schema.js';
 import { getSchemaVersion, runMigrations } from '../shared/migrations.js';
+import { createSchemaTiming } from '../shared/schema-timing.js';
 import { APP_VERSION } from '../shared/compatibility.js';
 import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
