@@ -291,3 +291,15 @@ The interleaved benchmark [run #50616043845](https://github.com/chrissherlock/en
 | 12 | 23.524, 23.889, 22.755 s | **23.524 s** |
 
 Eight workers were fastest by 0.313 s versus 12 workers (about 1.3%). Four workers were about 1.6 s slower. The measured differences are small, but there is no robust benefit to increasing to 12, so **retain the existing eight-worker default**. These are timing-harness wall times on one runner; standard CI still shows environment variation.
+
+
+## CI setup overhead observation — 2026-12-21
+
+The post-merge main CI run [#50616710898](https://github.com/chrissherlock/entry/actions/runs/50616710898) passed all 500 Node tests, Playwright browser acceptance and Receipt OCR.
+
+The Node job log shows:
+- `actions/setup-node@v7` step: approximately **6.31 seconds** (from 11:02:49.952 to 11:02:56.267 UTC).
+- `npm test` test-runner duration: **37.130 seconds**.
+- The 6.31-second setup is CI orchestration overhead, not part of the Node test-runner duration. It is worth tracking separately, but it should not be mixed into the 4/8/12 worker benchmark, which deliberately measures the suite after setup and dependency installation.
+
+The workflow pins Node through `.nvmrc` (`v26.13.1`) and uses `actions/setup-node` to enforce that version and configure npm caching. Do not remove this pin or assume the runner's preinstalled Node is compatible. Before changing setup, compare the action's detailed timing and verify the exact Node version, npm cache behaviour and all three CI jobs. Since jobs run in parallel, the 6.31 seconds is not an additional 6.31 seconds multiplied by three in overall workflow wall time.
