@@ -17,8 +17,6 @@ import { createReceivables } from '../src/models/operations/receivables.js';
 import { createApprovals, detectSodWarnings } from '../src/models/operations/approvals.js';
 import { createInventory } from '../src/models/operations/inventory.js';
 import { createPayroll } from '../src/models/operations/payroll.js';
-import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/models/ocr/ocr.js';
-import { parseReceiptOcr } from '../src/models/ocr/receipt-parser.js';
 
 
 
