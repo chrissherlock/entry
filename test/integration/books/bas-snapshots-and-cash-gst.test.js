@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dateAfter } from '../../helpers/dates.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createTaxEngine } from '../../../src/models/finance/tax.js';
@@ -10,12 +11,6 @@ import {
   recordBasAdjustment,
   listBasAdjustments,
 } from '../../../src/models/finance/bas-snapshots.js';
-
-function dateAfter(days) {
-  const date = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 test('Cash-Basis vs. Accrual BAS Worksheet & Immutable SHA-256 Lodged BAS Snapshots', () => {
   const periodStart = dateAfter(0);
