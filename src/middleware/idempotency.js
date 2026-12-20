@@ -256,7 +256,7 @@ export function createIdempotencyMiddleware({
         return origJson(payload);
       }
       if (statusCode >= 400) {
-        if (req.path === '/ledger-events') {
+        if (routePath === '/ledger-events') {
           // The Books event service writes durable rejection evidence before
           // returning a client error. Commit that evidence and the cached HTTP
           // idempotency response together; rolling back here would erase it.
