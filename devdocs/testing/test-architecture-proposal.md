@@ -16,7 +16,7 @@ This proposal follows the first-pass audit of all 138 Node test files and the fo
 
 ## 2. Proposed repository layout
 
-`@text
+```text
 test/
   helpers/
     http-server.js
@@ -82,7 +82,7 @@ tests/
   browser/
     fixtures/
     *.spec.js
-`@
+```
 
 This is a proposed destination, not a prescribed one-test-per-file structure. A test can remain in a cohesive domain suite when its setup and assertions belong together. The inventory should record the exact layer and owner even when a file is not moved.
 
@@ -136,13 +136,13 @@ The inventory should include an owner field such as books-core, entry.assets, en
 
 Ten files repeat near-identical startServer(app) functions using either app.listen or http.createServer(app). A shared helper should standardize the returned object:
 
-`@js
+```js
 const server = await startTestServer(app);
 t.after(async () => {
   await server.close();
 });
 // server.baseUrl
-`@
+```
 
 The helper should own only listener startup and listener closure. It must not implicitly close a Catalog, database, worker or application-specific resource; each test owns cleanup ordering for those resources.
 
