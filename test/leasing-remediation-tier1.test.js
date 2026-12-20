@@ -19,14 +19,20 @@ test('ERP.Leasing Remediation §3.3: AASB 16.24 complete initial RoU formula and
     ],
   });
 
-  const expectedRestorationPv = Math.round(250_000 / Math.pow(1 + 0.06 / 12, 36));
-  assert.equal(val.restorationProvisionPvCents, expectedRestorationPv);
-  assert.equal(
-    val.initialRouAssetCents,
-    3_000_000 + 150_000 + 100_000 - 200_000 + expectedRestorationPv
-  );
+  // Independent discounted restoration value: $2,500.00 / 1.005^36 = $2,089.11.
+  assert.equal(val.restorationProvisionPvCents, 208_911);
+  assert.equal(val.initialRouAssetCents, 3_258_911);
+  assert.deepEqual(val.initialJournal.lines, [
+    { role: 'ROU_ASSET', side: 'DEBIT', amountCents: 3_258_911 },
+    { role: 'LEASE_INCENTIVE_RECEIVABLE_OR_CASH', side: 'DEBIT', amountCents: 200_000 },
+    { role: 'LEASE_LIABILITY', side: 'CREDIT', amountCents: 3_000_000 },
+    { role: 'INITIAL_DIRECT_COSTS_PAYABLE_OR_CASH', side: 'CREDIT', amountCents: 150_000 },
+    { role: 'PREPAID_RENT_OR_CASH', side: 'CREDIT', amountCents: 100_000 },
+    { role: 'RESTORATION_PROVISION_LIABILITY', side: 'CREDIT', amountCents: 208_911 },
+  ]);
   assert.equal(val.initialJournal.balanced, true, 'Day-1 capitalization journal must balance across all 5 components');
-  assert.equal(val.initialJournal.totalDebitsCents, val.initialJournal.totalCreditsCents);
+  assert.equal(val.initialJournal.totalDebitsCents, 3_458_911);
+  assert.equal(val.initialJournal.totalCreditsCents, 3_458_911);
 });
 
 test('ERP.Leasing Remediation §3.3: persisted initial condition lines feed classifyContract and preserve bi-temporal schedule versions', () => {
@@ -118,6 +124,11 @@ test('ERP.Leasing Remediation §3.1: Current vs. Non-Current reclassification su
     // At 2027-06-30 (after 12 periods, 24 remaining): Current = sum of principal in months 13..24, Non-Current = months 25..36
     const reclass = ent.reclassifyLeaseLiabilities({ asOfDate: '2027-06-30' });
     assert.equal(reclass.contractCount, 1);
+    // Independently amortized 36 × $1,000 at 0.5% monthly: after 12 payments,
+    // carrying liability is $22,562.89; principal due in the next 12 months is $10,943.95.
+    assert.equal(reclass.totalCarryingCents, 2_256_289);
+    assert.equal(reclass.totalCurrentCents, 1_094_395);
+    assert.equal(reclass.totalNonCurrentCents, 1_161_894);
     assert.equal(reclass.netLiabilityImpactCents, 0);
     assert.equal(reclass.totalCurrentCents + reclass.totalNonCurrentCents, reclass.totalCarryingCents);
     assert.ok(reclass.totalCurrentCents > 0);
