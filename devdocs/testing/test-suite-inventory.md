@@ -21,9 +21,12 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (37)
+### Accounting, Books and ledger (40)
 
 - `test/unit/books/amount-parsing.test.js`
+- `test/integration/books/legacy-account-register-and-expense.test.js`
+- `test/integration/books/legacy-period-lock-and-year-end-close.test.js`
+- `test/integration/books/legacy-role-management-and-sod.test.js`
 - `test/integration/books/legacy-accounting-context-and-permissions.test.js`
 - `test/integration/books/legacy-auth-user-api.test.js`
 - `test/integration/books/legacy-user-settings-and-time-context.test.js`
@@ -654,7 +657,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After six extractions (Slices F, G, H, I, A and B, PRs #266, #268, #270, #271, #272 and #273), `ledger.test.js` contains **18 top-level tests across 3,402 lines** (down from 56 tests / 6,689 lines). Thirty-eight tests and 686 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`. It imports the ledger, auth, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll and OCR helpers. This is not one cohesive test suite.
+After seven extractions (Slices F, G, H, I, A, B and C, PRs #266, #268, #270, #271, #272, #273 and #274), `ledger.test.js` contains **13 top-level tests across 2,680 lines** (down from 56 tests / 6,689 lines). Forty-three tests and 809 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`. It imports the ledger, auth, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll and OCR helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -662,7 +665,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 |---|---|---|---|
 | A. Ledger core and database lifecycle | Pre-extraction tests 1–9 | `test/unit/books/amount-parsing.test.js`; `test/integration/books/ledger-core-lifecycle.test.js`; `test/integration/books/ledger-http-api.test.js`; `test/migrations/books/legacy-single-ledger-v1-upgrade.test.js` | **Extracted in PR #272.** Money parsing, opening balances, account lifecycle, journal balance/void, multi-system isolation, HTTP acceptance and v1 migration are separated by layer. |
 | B. Authentication, users and preferences | Pre-extraction tests 10–20 | `test/integration/books/legacy-auth-user-api.test.js`; `test/integration/books/legacy-user-settings-and-time-context.test.js`; `test/integration/books/legacy-accounting-context-and-permissions.test.js` | **Extracted in PR #273.** Keep HTTP auth/admin management separate from persisted user/time preferences and accounting transaction/permission behavior. |
-| C. Periods and legacy RBAC | Lines 1691–2110; tests 21–22 | `ledger-periods-and-legacy-rbac.test.js` | Period close and older role/SoD implementation. Keep separate from current ERP module RBAC suites because they exercise the legacy Books auth model. |
+| C. Periods, legacy RBAC and account register | Pre-extraction tests 1–5 remaining after Slices A/B | `test/integration/books/legacy-period-lock-and-year-end-close.test.js`; `test/integration/books/legacy-role-management-and-sod.test.js`; `test/integration/books/legacy-account-register-and-expense.test.js` | **Extracted in PR #274.** Keeps period close, legacy role/SoD, account register, itemized expenses and hierarchical subaccounts in Books service integration suites; distinct from current ERP module RBAC. |
 | D. Account registers, expenses, attachments and OCR | Lines 2111–2821; tests 23–28 | `ledger-register-expenses-and-receipts.test.js` | Account register, itemized expenses, hierarchy, attachment safety and OCR. Preserve real PDF OCR test and its system dependency. |
 | E. Legacy operational phases | Lines 2822–4994; tests 29–38 | Several domain suites: `legacy-ledger-taxonomy.test.js`, `legacy-ledger-reporting.test.js`, `legacy-ledger-reconciliation.test.js`, `legacy-ledger-budgets-periods-assets.test.js`, `legacy-ledger-payables-receivables.test.js`, `legacy-ledger-inventory-payroll.test.js` | The Phase 1–10 scenarios exercise `src/models/operations/*` and the older ledger-integrated model. Do not delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
 | F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
@@ -682,7 +685,7 @@ The Slice H review confirmed that `src/models/finance/tax.js` is still wired by 
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**Next extraction recommendation:** audit Slice B (authentication, user management and preferences) at assertion and fixture level. Keep legacy Books authorization distinct from current ERP module RBAC, and do not extract helpers until database/session ownership and teardown semantics are shown to be equivalent. Keep the Phase 8–10 operational scenarios intact until their relationship to the canonical module retirement plan is confirmed.
+**Next extraction recommendation:** audit Slice D (receipt attachments and OCR) by separating binary persistence/authorization, parser behavior and local OCR-engine dependencies. Then move the Phase 1–10 operational workflows intact into `test/legacy/books/` rather than splitting them until their relationship to the canonical module retirement plan is confirmed.
 
 
 ## 20. First measured CI runtime baseline
