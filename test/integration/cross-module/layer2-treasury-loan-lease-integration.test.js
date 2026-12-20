@@ -27,37 +27,38 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
   let server = null;
   try {
     catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
-  });
-  const sys = catalog.createSystem(
-    {
-      name: 'Wave 2 Capital & Liquidity',
-      slug: 'wave2-int',
-      environment: 'prod',
-      enabledModules: ['leases', 'loans', 'treasury'],
-      adminUser: {
-        username: 'admin.w2',
-        givenName: 'Admin',
-        familyName: 'W2',
-        password: 'AdminPassword123!',
-        adminRole: 'admin',
+      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    });
+    const sys = catalog.createSystem(
+      {
+        name: 'Wave 2 Capital & Liquidity',
+        slug: 'wave2-int',
+        environment: 'prod',
+        enabledModules: ['leases', 'loans', 'treasury'],
+        adminUser: {
+          username: 'admin.w2',
+          givenName: 'Admin',
+          familyName: 'W2',
+          password: 'AdminPassword123!',
+          adminRole: 'admin',
+        },
       },
-    },
-    'sysadmin'
-  );
-  const ctx = catalog.getSystemContext(sys.slug);
-  ctx.auth.createUser({
-    username: 'ops.w2',
-    givenName: 'Chris',
-    familyName: 'W2',
-    password: 'OpsPassword123!',
-    role: 'owner',
-    allSystemsAccess: true,
-  });
+      'sysadmin'
+    );
+    const ctx = catalog.getSystemContext(sys.slug);
+    ctx.auth.createUser({
+      username: 'ops.w2',
+      givenName: 'Chris',
+      familyName: 'W2',
+      password: 'OpsPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+    });
 
     app = createApp(catalog, { erpDataDir: tmpDir });
     server = await startHttpServer(app);
     const base = server.baseUrl;
+
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -195,21 +196,21 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(lsRecon.data.moduleKey, 'entry.lease');
   } finally {
     try {
-              await server?.close();
-            } finally {
-              try {
-                        app?.erpApps?.treasuryApp?.closeAll?.();
-                      } finally {
-                        try {
-                                  app?.erpApps?.closeIdentityDb?.();
-                                } finally {
-                                  try {
-                                            await catalog?.closeAll();
-                                          } finally {
-                                            fs.rmSync(tmpDir, { recursive: true, force: true });
-                                          }
-                                }
-                      }
-            }
+      await server?.close();
+    } finally {
+      try {
+        await app?.erpApps?.treasuryApp?.closeAll?.();
+      } finally {
+        try {
+          app?.erpApps?.closeIdentityDb?.();
+        } finally {
+          try {
+            await catalog?.closeAll();
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+        }
+      }
+    }
   }
 });
