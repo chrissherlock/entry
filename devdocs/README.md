@@ -62,6 +62,10 @@ Every planning document under `devdocs/plans/` (and superseded historical drafts
 The [aggregation of marginal gains for testing](testing/aggregation-of-marginal-gains.md) is the engineering principle for continuously improving test quality, feedback speed, reliability and diagnostics through small, measured changes. It complements the [Developer Quality & Diagnostics Handbook](developer-quality-and-diagnostics.md) and the detailed [testing methodology](testing/test-methodology.md).
 
 
+### Calculation references
+
+- [Specialist Calculation Reference](testing/specialist-calculation-reference.md) — implemented tax/GST, payroll, stock, asset, project and investment calculations, rounding/allocation rules, worked examples, test evidence and capability limits.
+
 ### Test profiling
 
 - [Node.js Unit-Test Profiling](testing/node-test-profiling.md) — opt-in per-test/per-file timings, full-suite V8 CPU profiles, flamegraphs and CPU timelines.
