@@ -21,7 +21,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (23)
+### Accounting, Books and ledger (24)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
@@ -42,7 +42,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `posting-rule-presets.test.js`
-- `posting-rules-engine.test.js`
+- `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
@@ -67,7 +67,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (17)
+### Outbox, events and integration contracts (18)
 
 - `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
@@ -80,6 +80,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `layer3-commercial-payroll-stock-tax-integration.test.js`
 - `layer4-projects-investments-assets-integration.test.js`
 - `test/integration/cross-module/investments-posting.test.js`
+- `test/integration/cross-module/posting-rules-engine.test.js`
 - `loan-outbox-reconciliation.test.js`
 - `openapi-contract.test.js`
 - `outbox-rejection-replay.test.js`
@@ -205,6 +206,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/architecture/docs-governance/docs-lifecycle-governance.test.js`
 - `entry-erp-satellite-apps.test.js`
 
+
+### Books migrations (1)
+
+- `test/migrations/backup-restore/system-multidb-backup-restore.test.js`
 
 ### Backup and recovery (1)
 
