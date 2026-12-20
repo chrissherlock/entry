@@ -18,25 +18,29 @@ All three are required. The reset command also requires `--include-prod`, and in
 
 **Never set these flags on a real production installation.** A production deployment must use `NODE_ENV=production` and must not enable `ENTRY_ALLOW_DESTRUCTIVE_RESET`.
 
+## Select development mode first
+
+Before resetting, select local development mode:
+
+```bash
+npm run mode:dev
+```
+
+This writes the local-only `.entry-runtime-mode` flag and enables the required alpha development environment. The reset wrapper reads that flag automatically. If the mode is absent or set to production, reset is refused. See [Runtime Mode](runtime-mode.md) for switching back to non-development mode and checking the current setting.
+
 ## Reset everything
 
 Stop Entry and run:
 
 ```bash
-ENTRY_RELEASE_CHANNEL=alpha \
-NODE_ENV=development \
-ENTRY_ALLOW_DESTRUCTIVE_RESET=1 \
 npm run dev:reset -- --include-prod
 ```
 
-The command stops the managed Entry process, checks the configured data directory, inspects the Catalog for PROD-stage systems, and asks for confirmation before deleting anything.
+The command reads the selected runtime mode, stops the managed Entry process, checks the configured data directory, inspects the Catalog for PROD-stage systems, and asks for confirmation before deleting anything.
 
 For an automated local development workflow, add `--yes`:
 
 ```bash
-ENTRY_RELEASE_CHANNEL=alpha \
-NODE_ENV=development \
-ENTRY_ALLOW_DESTRUCTIVE_RESET=1 \
 npm run dev:reset -- --include-prod --yes
 ```
 
