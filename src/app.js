@@ -104,7 +104,7 @@ export function createApp(dbOrCatalog, options = {}) {
     const t0 = process.hrtime.bigint();
     const isCatalogRevoke = process.env.ENTRY_CATALOG_REQUEST_TIMINGS === '1' &&
       req.method === 'DELETE' &&
-      /^\\/api\\/v1\\/catalog\\/read-tokens\\/[^/?]+(?:\\?.*)?$/.test(req.originalUrl || req.url || '');
+      /^\/api\/v1\/catalog\/read-tokens\/[^/?]+(?:\?.*)?$/.test(req.originalUrl || req.url || '');
     if (isCatalogRevoke) {
       req.catalogRevokeTiming = { startedAt: performance.now(), phases: {} };
       req.catalogRevokeTiming.mark = (name) => {
