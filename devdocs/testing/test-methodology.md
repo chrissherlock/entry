@@ -181,7 +181,60 @@ npm run test:e2e
 
 Use the focused command for diagnosis and fast feedback, not as a replacement for the full suite. Run only the commands relevant to the change during iteration, then complete the required verification before merge. The PR CI gates remain authoritative for the latest commit.
 
-## 10. Pull-request evidence checklist
+## 10. Test execution time and performance budget
+
+Test runtime is part of the test suite's engineering budget. A change is not performance-neutral merely because its tests pass. Required verification must remain within the repository's agreed feedback-time objectives, and material regressions must be visible before they accumulate.
+
+### Routine evidence — every PR
+
+- Use the elapsed durations already reported by required CI jobs and test commands. Do not run CPU profiling or isolated per-file diagnostics on every successful PR: those are diagnostic tools, not the routine performance gate.
+- For every PR that changes production code, tests, fixtures, test helpers, test discovery, worker/shard configuration or CI orchestration, inspect and record the latest run's required-job durations and end-to-end workflow duration.
+- Compare like with like: same workflow/job boundary, comparable runner and cache conditions, and the same test scope. Record test counts or shard membership when those change.
+- Treat a skipped timing/profiling job as **not measured**, never as evidence that runtime was preserved.
+- Keep the full required Node, receipt/PDF integration and Playwright acceptance checks required. Runtime objectives do not authorize skipped coverage, weakened assertions, non-blocking checks or hidden retries.
+
+### Budgets and regression triggers
+
+The current end-to-end objective is **40 seconds or less for the complete required CI workflow**, as tracked in [#290](https://github.com/chrissherlock/entry/issues/290) and defined in [Aggregation of marginal gains](aggregation-of-marginal-gains.md). This is a workflow-level budget, not a per-test or Node-only allowance. The target remains an objective until sustained evidence establishes it; a run above 40 seconds must be reported as over budget, not presented as compliant.
+
+For routine regression detection:
+
+1. Compare each required job and test-execution step against the recent baseline for that same boundary. Use the median of at least three comparable successful runs where available; retain the range and note cold/warm cache and runner differences.
+2. Investigate a repeatable increase of **both at least 10% and at least 3 seconds** in a required job or test-execution step. Also investigate any single change that clearly adds a new serial step or moves work onto the critical path, even if the percentage threshold is not met.
+3. If fewer than three comparable runs exist, record the result as provisional. Do not claim a sustained regression or improvement from one noisy run.
+4. Distinguish workflow scheduling/queue delay from job execution and test-process time. A workflow exceeding 40 seconds does not, by itself, prove that the code or tests regressed; identify the job and step responsible.
+5. If a baseline is already over budget, do not normalize further growth as acceptable. Record the over-budget state and avoid worsening it without an explicit, measured trade-off.
+
+These thresholds are investigation triggers, not permission to ignore smaller cumulative costs. Repeated small increases should be considered together, consistent with the aggregation-of-marginal-gains principle.
+
+### When profiling is required
+
+Use profiling proportionately:
+
+- **Routine PR:** CI timing evidence is sufficient; no CPU flamegraph is required.
+- **Observed or suspected runtime regression:** profile the slow job/test boundary to identify where time is spent before attempting an optimization.
+- **Test infrastructure changes:** measure before/after when changing test discovery, fixtures, database setup, concurrency, sharding, caching, CI dependencies or browser provisioning.
+- **Performance optimization:** retain comparable before/after measurements and the relevant diagnostic artifacts.
+- **Unexplained variability or resource contention:** use isolated per-file diagnostics, repeated runs or worker comparisons as appropriate.
+
+A profiling workflow being optional or skipped does not waive the routine timing review. If the required CI run does not expose enough timing detail to assess a relevant change, record that evidence gap and add the smallest appropriate measurement rather than assuming no regression.
+
+### PR reporting
+
+For relevant PRs, record a compact performance result alongside functional CI evidence:
+
+```text
+Performance evidence:
+  Required workflow duration:
+  Required job/test durations:
+  Comparison baseline (run links; median/range where available):
+  Budget status: within target / over target / provisional / not comparable
+  Regression investigation or profiling: not needed / performed / follow-up issue
+```
+
+A PR may be functionally green while its performance status is over budget or unmeasured. Report those dimensions separately. Do not mark a performance-related acceptance criterion complete without the corresponding measurement.
+
+## 11. Pull-request evidence checklist
 
 A testing-related or behaviour-changing PR should make it possible for a reviewer to answer:
 
@@ -199,12 +252,13 @@ A testing-related or behaviour-changing PR should make it possible for a reviewe
 
 A reviewer should be able to trace each important invariant from requirement → production enforcement → test evidence. If that trace is missing, the test plan is incomplete.
 
-## 11. Relationship to the other testing documents
+## 12. Relationship to the other testing documents
 
 - [test-architecture.md](test-architecture.md): classification, ownership, target layout and consolidation rules.
 - [test-suite-inventory.md](test-suite-inventory.md): what suites exist, where they live and how they are classified.
 - [test-invariant-matrix.md](test-invariant-matrix.md): which invariants are enforced and which tests provide evidence.
-- [developer-quality-and-diagnostics.md](../developer-quality-and-diagnostics.md): tools used to detect, diagnose and prevent defects.
+- [developer-quality-and-diagnostics.md](../developer-quality-and-diagnostics.md): tools used to detect, diagnose and prevent defects, including profiling and CI timing evidence.
+- [aggregation-of-marginal-gains.md](aggregation-of-marginal-gains.md): performance objectives, comparable measurements and optimization experiments.
 - [TROUBLESHOOTING.md](../../TROUBLESHOOTING.md): operational instructions for running and diagnosing tests and CI.
 
 Keep these documents complementary: methodology explains how to test; architecture explains where tests belong; inventory and matrix record actual evidence; diagnostics documents tools and workflows.
