@@ -89,6 +89,9 @@ test('Database-Per-System Catalog: separate SQLite DBs, isolated users, catalog 
       });
       const second = legacyLedger.createLedgerSystem({ name: 'Side Hustle', currency: 'AUD' }, legacyAdmin);
       assert.ok(second.id);
+      legacyDb.close();
+      legacyDb = null;
+
       // Run migration
       migratedCat = openOrMigrateCatalog(migDir);
       // Backup created
