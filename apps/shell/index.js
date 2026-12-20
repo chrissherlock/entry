@@ -23,6 +23,7 @@ const SHARED_UI_DIR = path.resolve(__dirname, '..', '..', 'packages', 'shared-ui
 export const DEFAULT_ERP_APPS = Object.freeze(
   Object.values(CANONICAL_MODULE_REGISTRY)
     .filter((module) => module.shell)
+    .sort((a, b) => a.shell.order - b.shell.order)
     .map((module) => Object.freeze({
       key: module.shell.key,
       name: module.displayName,
