@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 async function reqJson(base, method, urlPath, { cookie = '', body = null } = {}) {
   const headers = { 'X-Requested-With': 'fetch' };
@@ -21,40 +22,43 @@ async function reqJson(base, method, urlPath, { cookie = '', body = null } = {})
 
 test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cutover & Linked True-Up into Entry.Books', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-layer1-'));
-  const catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
-  });
-  const sys = catalog.createSystem(
-    {
-      name: 'Layer 1 Household & Biz',
-      slug: 'layer1-int',
-      environment: 'prod',
-      enabledModules: ['leases', 'loans'],
-      adminUser: {
-        username: 'admin.l1',
-        givenName: 'Admin',
-        familyName: 'L1',
-        password: 'AdminPassword123!',
-        adminRole: 'admin',
-      },
-    },
-    'sysadmin'
-  );
-  const ctx = catalog.getSystemContext(sys.slug);
-  ctx.auth.createUser({
-    username: 'ops.l1',
-    givenName: 'Chris',
-    familyName: 'Sherlock',
-    password: 'OpsPassword123!',
-    role: 'owner',
-    allSystemsAccess: true,
-  });
-
-  const app = createApp(catalog, { erpDataDir: tmpDir });
-  const server = app.listen(0);
-  const base = `http://127.0.0.1:${server.address().port}`;
-
+  let catalog = null;
+  let app = null;
+  let server = null;
   try {
+    catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    });
+    const sys = catalog.createSystem(
+      {
+        name: 'Layer 1 Household & Biz',
+        slug: 'layer1-int',
+        environment: 'prod',
+        enabledModules: ['leases', 'loans'],
+        adminUser: {
+          username: 'admin.l1',
+          givenName: 'Admin',
+          familyName: 'L1',
+          password: 'AdminPassword123!',
+          adminRole: 'admin',
+        },
+      },
+      'sysadmin'
+    );
+    const ctx = catalog.getSystemContext(sys.slug);
+    ctx.auth.createUser({
+      username: 'ops.l1',
+      givenName: 'Chris',
+      familyName: 'Sherlock',
+      password: 'OpsPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+    });
+
+    app = createApp(catalog, { erpDataDir: tmpDir });
+    server = await startHttpServer(app);
+    const base = server.baseUrl;
+
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -180,9 +184,18 @@ test('Layer 1 Integration: Dual-UI Shell Preferences + End-to-End Onboarding Cut
     assert.equal(auditVerify.status, 200);
     assert.equal(auditVerify.data.valid, true);
   } finally {
-    server.close();
-    app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      await server?.close();
+    } finally {
+      try {
+        app?.erpApps?.closeIdentityDb?.();
+      } finally {
+        try {
+          await catalog?.closeAll();
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+      }
+    }
   }
 });

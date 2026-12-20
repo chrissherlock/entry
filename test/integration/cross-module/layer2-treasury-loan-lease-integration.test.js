@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 async function reqJson(base, method, urlPath, { cookie = '', body = null, headers: extraHeaders = {} } = {}) {
   const headers = { 'X-Requested-With': 'fetch', ...extraHeaders };
@@ -21,40 +22,43 @@ async function reqJson(base, method, urlPath, { cookie = '', body = null, header
 
 test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan interest audit -> Entry.Books outbox & control-reconciliation 1.1', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-layer2-'));
-  const catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
-  });
-  const sys = catalog.createSystem(
-    {
-      name: 'Wave 2 Capital & Liquidity',
-      slug: 'wave2-int',
-      environment: 'prod',
-      enabledModules: ['leases', 'loans', 'treasury'],
-      adminUser: {
-        username: 'admin.w2',
-        givenName: 'Admin',
-        familyName: 'W2',
-        password: 'AdminPassword123!',
-        adminRole: 'admin',
-      },
-    },
-    'sysadmin'
-  );
-  const ctx = catalog.getSystemContext(sys.slug);
-  ctx.auth.createUser({
-    username: 'ops.w2',
-    givenName: 'Chris',
-    familyName: 'W2',
-    password: 'OpsPassword123!',
-    role: 'owner',
-    allSystemsAccess: true,
-  });
-
-  const app = createApp(catalog, { erpDataDir: tmpDir });
-  const server = app.listen(0);
-  const base = `http://127.0.0.1:${server.address().port}`;
-
+  let catalog = null;
+  let app = null;
+  let server = null;
   try {
+    catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    });
+    const sys = catalog.createSystem(
+      {
+        name: 'Wave 2 Capital & Liquidity',
+        slug: 'wave2-int',
+        environment: 'prod',
+        enabledModules: ['leases', 'loans', 'treasury'],
+        adminUser: {
+          username: 'admin.w2',
+          givenName: 'Admin',
+          familyName: 'W2',
+          password: 'AdminPassword123!',
+          adminRole: 'admin',
+        },
+      },
+      'sysadmin'
+    );
+    const ctx = catalog.getSystemContext(sys.slug);
+    ctx.auth.createUser({
+      username: 'ops.w2',
+      givenName: 'Chris',
+      familyName: 'W2',
+      password: 'OpsPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+    });
+
+    app = createApp(catalog, { erpDataDir: tmpDir });
+    server = await startHttpServer(app);
+    const base = server.baseUrl;
+
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -191,10 +195,22 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(lsRecon.status, 200);
     assert.equal(lsRecon.data.moduleKey, 'entry.lease');
   } finally {
-    server.close();
-    app.erpApps.treasuryApp.closeAll();
-    app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.erpApps?.treasuryApp?.closeAll?.();
+      } finally {
+        try {
+          app?.erpApps?.closeIdentityDb?.();
+        } finally {
+          try {
+            await catalog?.closeAll();
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+        }
+      }
+    }
   }
 });

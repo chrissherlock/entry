@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 async function reqJson(base, method, urlPath, { cookie = '', body = null, headers: extra = {} } = {}) {
   const headers = { 'X-Requested-With': 'fetch', ...extra };
@@ -21,40 +22,43 @@ async function reqJson(base, method, urlPath, { cookie = '', body = null, header
 
 test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Consumables, and Tax Redraw Review Pack', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-layer3-'));
-  const catalog = createCatalog(tmpDir, {
-    initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
-  });
-  const sys = catalog.createSystem(
-    {
-      name: 'Layer 3 Commercial Ops',
-      slug: 'layer3-int',
-      environment: 'prod',
-      enabledModules: ['leases', 'loans', 'stock', 'payroll', 'payables', 'tax'],
-      adminUser: {
-        username: 'admin.l3',
-        givenName: 'Admin',
-        familyName: 'L3',
-        password: 'AdminPassword123!',
-        adminRole: 'admin',
-      },
-    },
-    'sysadmin'
-  );
-  const ctx = catalog.getSystemContext(sys.slug);
-  ctx.auth.createUser({
-    username: 'ops.l3',
-    givenName: 'Chris',
-    familyName: 'L3',
-    password: 'OpsPassword123!',
-    role: 'owner',
-    allSystemsAccess: true,
-  });
-
-  const app = createApp(catalog, { erpDataDir: tmpDir });
-  const server = app.listen(0);
-  const base = `http://127.0.0.1:${server.address().port}`;
-
+  let catalog = null;
+  let app = null;
+  let server = null;
   try {
+    catalog = createCatalog(tmpDir, {
+      initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
+    });
+    const sys = catalog.createSystem(
+      {
+        name: 'Layer 3 Commercial Ops',
+        slug: 'layer3-int',
+        environment: 'prod',
+        enabledModules: ['leases', 'loans', 'stock', 'payroll', 'payables', 'tax'],
+        adminUser: {
+          username: 'admin.l3',
+          givenName: 'Admin',
+          familyName: 'L3',
+          password: 'AdminPassword123!',
+          adminRole: 'admin',
+        },
+      },
+      'sysadmin'
+    );
+    const ctx = catalog.getSystemContext(sys.slug);
+    ctx.auth.createUser({
+      username: 'ops.l3',
+      givenName: 'Chris',
+      familyName: 'L3',
+      password: 'OpsPassword123!',
+      role: 'owner',
+      allSystemsAccess: true,
+    });
+
+    app = createApp(catalog, { erpDataDir: tmpDir });
+    server = await startHttpServer(app);
+    const base = server.baseUrl;
+
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -188,11 +192,26 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(blocked.status, 423);
     assert.equal(blocked.data.code, 'TAX_PERIOD_LOCKED');
   } finally {
-    server.close();
-    app.erpApps.payablesApp.closeAll();
-    app.erpApps.taxApp.closeAll();
-    app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      await server?.close();
+    } finally {
+      try {
+        await app?.erpApps?.payablesApp?.closeAll?.();
+      } finally {
+        try {
+          await app?.erpApps?.taxApp?.closeAll?.();
+        } finally {
+          try {
+            app?.erpApps?.closeIdentityDb?.();
+          } finally {
+            try {
+              await catalog?.closeAll();
+            } finally {
+              fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+          }
+        }
+      }
+    }
   }
 });
