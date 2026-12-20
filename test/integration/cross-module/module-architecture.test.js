@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createApp } from '../src/app.js';
-import { runSamplePosSync } from '../examples/sample-pos-module.mjs';
-
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createApp } from '../../../src/app.js';
+import { runSamplePosSync } from '../../../examples/sample-pos-module.mjs';
 test('#23 Hybrid Module Architecture: registers external module, posts via sample POS integration, and preserves financial history when module is disabled', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });

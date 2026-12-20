@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createAuth } from '../src/models/auth/auth.js';
-import { createApp } from '../src/app.js';
+import { createDatabase } from '../../../../src/models/ledger/db.js';
+import { createAuth } from '../../../../src/models/auth/auth.js';
+import { createApp } from '../../../../src/app.js';
 
 describe('Issue #29: Projects Job Costing, Dimensional Profitability & Rolling Cash-Flow Forecast', () => {
   it('serves GET /api/v1/reports/dimensional-profitability and GET /api/v1/reports/rolling-cashflow-forecast', async () => {

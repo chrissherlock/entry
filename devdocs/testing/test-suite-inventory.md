@@ -154,12 +154,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-reference-data.test.js`
 - `test/architecture/domain-ownership/domain-ownership-boundaries.test.js`
 - `legacy-retirement-readiness.test.js`
-- `module-architecture.test.js`
+- `test/integration/cross-module/module-architecture.test.js`
 - `module-lifecycle-governance.test.js`
 - `test/architecture/module-registry/module-registry.test.js`
 - `test/integration/runtime/readiness-api.test.js`
 - `runtime.test.js`
-- `versioning-compatibility.test.js`
+- `test/migrations/shared/schema-versioning.test.js`; `test/integration/catalog/versioning-compatibility-http.test.js`
 
 ### Receivables and Payables (9)
 
@@ -175,7 +175,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 ### Lease and Loan (17)
 
-- `canonical-lease-consolidation.test.js`
+- `test/unit/shared/canonical-leasing-registration.test.js`; `test/integration/catalog/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`
 - `test/integration/cross-module/commercial-leasing-workflow.test.js`
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js`
 - `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`
@@ -226,12 +226,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/assets/assets-register-depreciation.test.js` — Wave 0.5 adds exact residual-value schedules, straight-line rounding/final-period cap, diminishing-value residual cap and post-depreciation disposal loss/outbox vectors.
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
 - `test/integration/modules/projects/job-costing-time-entry.test.js` — Wave 0.5 adds exact fractional-hour cost/billable rounding assertions.
-- `expense-business-metadata.test.js`
+- `test/integration/books/expense-business-metadata.test.js`
 - `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`
 - `fx-revaluation-and-consolidation.test.js`
 - `test/unit/modules/investments/investment-precision-boundary.test.js`
 - `test/integration/modules/investments/investments-stage1-mvp.test.js` — Wave 0.5 adds exact FIFO multi-lot partial disposal, fee-inclusive cost basis, proceeds split, residual basis, fractional-unit FX settlement and realized-gain vectors.
-- `issue-29-projects-profitability-forecast.test.js` — retains the HTTP report boundary.
+- `test/integration/modules/projects/projects-profitability-http.test.js` — retains the HTTP report boundary.
 - `test/integration/modules/projects/projects-profitability-service.test.js` — persisted project quote, time/expense, WIP billing and exact margin service case.
 - `test/integration/modules/projects/projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
 - `test/integration/books/shared-dimensions.test.js`
@@ -262,7 +262,7 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 - `issue-27-commercial-lifecycle.test.js`
 - `legacy-operational-retirement-stage4.test.js`
 - `legacy-operational-retirement.test.js`
-- `master-plan-unification.test.js`
+- `test/integration/cross-module/master-plan-unification.test.js`
 
 ### UI, browser and tutorials (9)
 
@@ -324,7 +324,7 @@ Reviewed `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catal
 Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `test/integration/catalog/request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
 
 ### Lease and Loan
-Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). The canonical consolidation suite covers identity, compatibility and migration. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
+Reviewed `test/integration/modules/leasing/leasing-remediation-tier1.test.js`, `test/integration/modules/leasing/leasing-remediation-tier2.test.js` and `test/unit/shared/canonical-leasing-registration.test.js`; `test/integration/catalog/canonical-leasing-compatibility-http.test.js`; `test/migrations/modules/leasing/canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). Canonical Leasing registration is a unit/config test, provisioning/deprecation is a Catalog HTTP test, and old Lease database import is a separate migration test. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
 
 ### Cross-module integration
 Reviewed `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`, `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` and `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`. These are broad cross-module scenarios. Their purpose is not interchangeable with module unit tests. Issue #135 specifically records missing assertions for some intermediate business transitions. That is a test-strengthening gap, not proof that the Layer suites should be merged or removed.
@@ -516,11 +516,13 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/integration/cross-module/entry-erp-leases-extraction.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
 - `novated-lease.test.js` (6 / 52): legacy novated-lease engine calculations, schedules, tax, GST/pool reconciliation, service persistence and audit diffs.
 - `novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
-- `canonical-lease-consolidation.test.js` (3 / 26): canonical module registration/compatibility and legacy novated database migration.
+- `test/unit/shared/canonical-leasing-registration.test.js` (1 / 5): canonical Entry.Lease registration points to `/leasing`.
+- `test/integration/catalog/canonical-leasing-compatibility-http.test.js` (1 / 16): Catalog provisioning, diagnostics and `/leases` deprecation compatibility adapter.
+- `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` (1 / 5): lossless idempotent migration from the old Lease app database.
 
 ### 11.2 Shared novated migrator, distinct legacy database origins
 
-Both `canonical-lease-consolidation.test.js` and `test/migrations/modules/leasing/novated-lease-import.test.js` import and call the same `migrateLegacyNovatedToLeasing` helper from `apps/leasing/migrate-novated.js`, but their source databases are different. The canonical consolidation test uses `openLeaseDatabase()` from `apps/leases/db.js` (the old dedicated Lease module database); the migration test in `test/migrations/modules/leasing/novated-lease-import.test.js` uses `createDatabase()` from `src/models/ledger/db.js` (the original Books database, which installs the legacy novated schema through `ensureNovatedLeaseSchema`). Both legacy origins contain the old novated tables, but they represent separate real migration entry points. The repeated idempotence checks are therefore not sufficient evidence of duplicate coverage.
+The migration tests `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` and `test/migrations/modules/leasing/novated-lease-import.test.js` import and call the same `migrateLegacyNovatedToLeasing` helper from `apps/leasing/migrate-novated.js`, but their source databases are different. The canonical consolidation test uses `openLeaseDatabase()` from `apps/leases/db.js` (the old dedicated Lease module database); the migration test in `test/migrations/modules/leasing/novated-lease-import.test.js` uses `createDatabase()` from `src/models/ledger/db.js` (the original Books database, which installs the legacy novated schema through `ensureNovatedLeaseSchema`). Both legacy origins contain the old novated tables, but they represent separate real migration entry points. The repeated idempotence checks are therefore not sufficient evidence of duplicate coverage.
 
 However, the assertions are not wholly interchangeable:
 - The canonical consolidation test proves module registration/compatibility and a basic legacy-to-canonical database migration.
@@ -656,11 +658,12 @@ The matrix is explicitly provisional. Rows distinguish reviewed test evidence fr
 | `runtime.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
 | `test/contracts/api/openapi-spec.test.js`; `test/integration/books/openapi-contract-workflow.test.js` | 2 tests / 53 assertions; selected OpenAPI 3.1 document/schema/security/route checks (10; not a full OpenAPI validator) and live spec parity, public/protected endpoint behavior, authenticated command outcome, idempotent replay/mismatch, durable command log, exact trial-balance lines/totals and independent ledger-summary balance (43). | Static API contract proof is separate from HTTP/API integration. The live workflow now verifies the documented command contract through persistence and reporting; full OpenAPI schema validation remains a separate gap. |
 | `test/architecture/module-registry/module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
-| `module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
+| `test/integration/cross-module/module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
 | `test/architecture/domain-ownership/domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
 | `test/architecture/docs-governance/docs-lifecycle-governance.test.js` | 3 / 14; authoritative roadmap links and plan metadata/supersession validity. | Repository documentation governance, not product runtime. |
 | `test/contracts/manifests/compatibility-matrix-drift.test.js` | 1 / 10; compatibility matrix, OpenAPI, Books docs and live schema version drift. | Cross-artifact compatibility contract, including runtime Books schema version. |
-| `versioning-compatibility.test.js` | 2 / 24; multi-database forward migration, pre-migration backup, dry run and version guards. | Schema lifecycle/restore boundary. |
+| `test/migrations/shared/schema-versioning.test.js` | 1 test / 12 assertion calls; multi-database forward migration, pre-migration backup, dry run and schema version guards. | Shared schema migration boundary. |
+| `test/integration/catalog/versioning-compatibility-http.test.js` | 1 test / 12 assertion calls; compatibility matrix, Catalog diagnostics API and backup/restore version guards. | Catalog HTTP/API integration. |
 
 These audit suites have a shared hash-chain concept but different authoritative stores and transaction owners (ledger, Core and Catalog). Do not combine their test fixtures or infer that one chain implementation proves the others. A future shared hash primitive could be considered only after the production storage contracts and failure semantics are compared.
 
@@ -677,7 +680,7 @@ These are layered parser responsibilities, but a potential migration/convergence
 - `gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals and period boundaries.
 - `books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
 - `test/integration/books/shared-dimensions.test.js` exercises project/location/external references through the HTTP API, dimensional reporting and historical interpretability after archival.
-- `expense-business-metadata.test.js` covers optional merchant/business normalization, suggestions and aggregation.
+- `test/integration/books/expense-business-metadata.test.js` covers optional merchant/business normalization, suggestions and aggregation.
 
 These overlap in reporting outputs only at a broad level. GAAP fixture correctness, dimensional filtering and shared-dimension lifecycle are separate guarantees.
 
@@ -686,7 +689,7 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 - Investments: `test/unit/modules/investments/investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `test/integration/modules/investments/investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
 - Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `test/integration/books/commercial-rbac-http.test.js` covers endpoint role gates, while `test/legacy/books/commercial-lifecycle-accounting.test.js` covers delivered-quantity invoice/credit-note accounting. These are route security versus service accounting checks.
 - Stock: `test/integration/modules/stock/multi-location-warehouse-workflow.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `test/integration/modules/stock/stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `test/integration/modules/stock/warehouse-landed-cost.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
-- Projects: `test/integration/modules/projects/projects-profitability-service.test.js` covers persisted quotes, billable time/expenses, WIP billing and exact project margin; `issue-29-projects-profitability-forecast.test.js` retains the HTTP report boundary; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
+- Projects: `test/integration/modules/projects/projects-profitability-service.test.js` covers persisted quotes, billable time/expenses, WIP billing and exact project margin; `test/integration/modules/projects/projects-profitability-http.test.js` retains the HTTP report boundary; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
 - Assets: `test/integration/modules/assets/assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `test/integration/modules/assets/asset-disposal-outbox.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
 - Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `test/integration/modules/payables/p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
 - Novated schedules: `test/integration/books/novated-schedule-http.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
@@ -859,6 +862,15 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/integration/books/expense-business-metadata.test.js` | HTTP/API + database integration | Books expense and merchant metadata | Optional merchant/business normalization; suggestions; aggregation; persisted metadata | Books expense routes and metadata service in `src/app.js` | **Relocated in Wave 4.** One real HTTP workflow and 30 assertion calls; original title/assertions preserved. |
+| `test/integration/modules/projects/projects-profitability-http.test.js` | HTTP/API + database integration | Projects profitability reporting | HTTP report boundary for persisted project profitability and forecast outputs | Projects report routes and reporting service | **Relocated in Wave 4.** One real HTTP test and 10 assertion calls; original title/assertions preserved. The persisted profitability service test remains separately owned by Projects. |
+| `test/integration/cross-module/module-architecture.test.js` | Cross-module integration | External module registration and financial authority | External module lifecycle; sample POS posting; history preservation after disable | Module registry, sample POS adapter and Books ledger | **Relocated in Wave 4.** One integration test and 9 assertion calls; original title/assertions preserved. |
+| `test/integration/cross-module/master-plan-unification.test.js` | Cross-module HTTP/API + database integration | ERP shell, identity, Catalog, Leasing and Books | Per-system context; isolated identity; nested transactions; Leasing outbox to Books posting; provisioning/diagnostics | ERP shell routes, Catalog/identity stores, Leasing outbox and Books ledger-event API | **Relocated in Wave 4.** One end-to-end workflow and 41 assertion calls; original title/assertions preserved. |
+| `test/migrations/shared/schema-versioning.test.js` | Migration | Shared schema versioning | Multi-database forward migration; pre-migration backup; dry run; too-new/too-old schema guards | Shared migration runner and schema-version registry | **Split in Wave 4.** One migration test and 12 assertion calls; original title/assertions preserved. |
+| `test/integration/catalog/versioning-compatibility-http.test.js` | HTTP/API + database integration | Catalog compatibility and backup/restore diagnostics | Compatibility matrix; diagnostics API; backup/restore version guards | Catalog diagnostics and backup/restore routes | **Split in Wave 4.** One real HTTP test and 12 assertion calls; original title/assertions preserved. |
+| `test/unit/shared/canonical-leasing-registration.test.js` | Unit | ERP shell module registration | Exactly one canonical Entry.Lease app points to `/leasing` | `DEFAULT_ERP_APPS` in `apps/shell/index.js` | **Split in Wave 4.** One deterministic test and 5 assertion calls; original title/assertions preserved. |
+| `test/integration/catalog/canonical-leasing-compatibility-http.test.js` | HTTP/API + database integration | Catalog canonical Leasing provisioning and compatibility | Provisioning; diagnostics; `/leases` deprecation adapter | Catalog module registry, diagnostics and compatibility routes | **Split in Wave 4.** One real HTTP test and 16 assertion calls; original title/assertions preserved. |
+| `test/migrations/modules/leasing/canonical-lease-consolidation.test.js` | Migration | Leasing import from old Lease app database | Lossless, idempotent import of legacy novated data from old Lease DB | `migrateLegacyNovatedToLeasing()` and `openLeaseDatabase()` | **Split in Wave 4.** One migration test and 5 assertion calls; distinct from the Books database migration origin. |
 | `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` | HTTP/API + database integration | Catalog per-app user entitlements | Restricted app access; 403 denial; filtered ERP app listing; audited grants | ERP app listing and entitlement routes in `src/app.js`; Catalog grants and app-access middleware | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. |
 | `test/integration/catalog/discovery-onboarding-wizard-rbac.test.js` | HTTP/API + database integration | Catalog discovery and onboarding | Filter Discovery by ERP database module grants; block unauthorized module writes/cutover; allow post-cutover calibration | Discovery/onboarding routes and Catalog module-grant middleware in `src/app.js` | **Relocated in Wave 4.** One real HTTP test and 18 assertion calls; original title/assertions preserved. |
 | `test/integration/cross-module/security-issue-71-module-access-and-sod.test.js` | Cross-module HTTP/API integration | Satellite module access and server-side SoD governance | Disabled-module denial; ungranted-user denial; actor spoofing rejection; Treasury governance mode enforcement | Shared `requireAppAccess` middleware, satellite routers and server-side governance checks | **Relocated in Wave 4.** One real HTTP test and 19 assertion calls; original title/assertions preserved. It covers selected router boundaries, not every permission combination. |
