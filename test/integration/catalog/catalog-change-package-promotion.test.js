@@ -7,8 +7,9 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-'));
-  const catalog = createCatalog(tmpDir);
+  let catalog = null;
   try {
+    catalog = createCatalog(tmpDir);
     const prod = catalog.createSystem({ name: 'Books PROD', currency: 'AUD', environment: 'prod', provisionModulesNow: false });
     const testSys = catalog.createSystem({ name: 'Books TEST', currency: 'AUD', environment: 'test', provisionModulesNow: false });
     const devSys = catalog.createSystem({ name: 'Books DEV', currency: 'AUD', environment: 'dev', provisionModulesNow: false });
@@ -122,7 +123,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       )
     );
   } finally {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

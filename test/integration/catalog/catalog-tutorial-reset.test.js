@@ -7,8 +7,9 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Catalog resetTutorialSystems deletes only tutorial databases and preserves real business systems', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-'));
-  const catalog = createCatalog(tmpDir);
+  let catalog = null;
   try {
+    catalog = createCatalog(tmpDir);
     const realSys = catalog.createSystem({
       name: 'My Real Business',
       currency: 'AUD',
@@ -40,7 +41,7 @@ test('Catalog resetTutorialSystems deletes only tutorial databases and preserves
     assert.equal(catalog.getSystemById(tutSys.id), null);
     assert.ok(catalog.getSystemById(realSys.id));
   } finally {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
