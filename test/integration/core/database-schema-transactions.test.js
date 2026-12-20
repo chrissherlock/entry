@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureLeasingSchema } from '../../apps/leasing/db.js';
-import { ensureLoanAppSchema } from '../../apps/loans/db.js';
-import { ensureReceivablesSchema } from '../../apps/receivables/db.js';
-import { ensureLoanAuditSchema } from '../../src/models/finance/loan-audit-schema.js';
-import { ensurePhase10EnterpriseModulesSchema, ensureEnterpriseModuleSchemas } from '../../src/models/ledger/db.js';
+import { ensureLeasingSchema } from '../../../apps/leasing/db.js';
+import { ensureLoanAppSchema } from '../../../apps/loans/db.js';
+import { ensureReceivablesSchema } from '../../../apps/receivables/db.js';
+import { ensureLoanAuditSchema } from '../../../src/models/finance/loan-audit-schema.js';
+import { ensurePhase10EnterpriseModulesSchema, ensureEnterpriseModuleSchemas } from '../../../src/models/ledger/db.js';
 
 const schemaInitialisers = [
   {

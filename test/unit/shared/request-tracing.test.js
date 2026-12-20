@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { createTraceStore } from '../src/models/diagnostics/trace-store.js';
-import { createRequestTracing, getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../src/middleware/request-tracing.js';
+import {
+  createRequestTracing,
+  getCurrentTraceContext,
+  recordCurrentTraceEvent,
+} from '../../../src/middleware/request-tracing.js';
+import { resolveRequestLedger } from '../../../src/controllers/ledger-events.js';
 
 function runRequest(tracing, { requestId = 'req_test', traceId = 'a'.repeat(32) } = {}, callback = () => {}) {
   const req = { requestId, headers: { 'x-trace-id': traceId }, method: 'GET', path: '/api/v1/example' };
@@ -168,53 +169,6 @@ test('trace storage failures never interrupt request work and retain bounded loc
   assert.ok(tracing.getTrace(traceId).events.some((event) => event.event === 'business.operation.completed'));
 });
 
-
-test('worker-backed traces remain immediately searchable before durable writes flush', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-live-cache-'));
-  const store = createTraceStore({ dbPath: path.join(dataDir, 'traces.db') });
-  t.after(async () => {
-    await store.close();
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  const tracing = createRequestTracing({ store });
-  const { res, traceId } = runRequest(tracing, { requestId: 'req-live-cache' }, () => {
-    tracing.setContext({ tenantSlug: 'tenant-live', module: 'entry.books' });
-    tracing.record('diagnostics.live-cache.check', { visible: true });
-  });
-  res.emit('finish');
-
-  assert.equal(tracing.search({ tenantSlug: 'tenant-live' })[0].traceId, traceId);
-  const liveTrace = tracing.getTrace(traceId);
-  assert.ok(liveTrace.events.some((event) => event.event === 'diagnostics.live-cache.check'));
-
-  await store.flush();
-  assert.equal(store.getTrace(traceId).events.length, liveTrace.events.length);
-});
-
-test('detached background work creates a durable trace when no HTTP context exists', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-detached-trace-'));
-  const store = createTraceStore({ dbPath: path.join(dataDir, 'traces.db') });
-  t.after(async () => {
-    await store.close();
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
-  const tracing = createRequestTracing({ store });
-  let observedTraceId = null;
-  await runWithTraceContext(tracing, null, async () => {
-    observedTraceId = tracing.currentContext().traceId;
-    assert.match(observedTraceId, /^[a-f0-9]{32}$/);
-    tracing.record('background.job.completed', { outcome: 'ok', processedCount: 2 });
-  });
-  await store.flush();
-  const trace = store.getTrace(observedTraceId);
-  assert.ok(trace);
-  assert.ok(trace.events.some((event) => event.event === 'background.operation.started'));
-  assert.ok(trace.events.some((event) => event.event === 'background.job.completed' && event.processedCount === 2));
-});
-
-
-
 test('span context is restored after an asynchronous operation throws', async () => {
   const tracing = createRequestTracing();
   let rootSpanId;
@@ -242,3 +196,93 @@ test('span context is restored after an asynchronous operation throws', async ()
   assert.equal(completed.code, 'EXPECTED_FAILURE');
   assert.equal(afterFailure.spanId, rootSpanId);
 });
+
+test('ledger-event controller refuses to reuse a request ledger bound to another database', () => {
+  const databaseA = { name: 'tenant-a' };
+  const databaseB = { name: 'tenant-b' };
+  const ledgerA = { database: databaseA };
+  let factoryCalls = 0;
+
+  const selected = resolveRequestLedger(
+    databaseB,
+    { db: databaseA, ledger: ledgerA },
+    (database) => {
+      factoryCalls += 1;
+      return { database };
+    }
+  );
+
+  assert.equal(factoryCalls, 1, 'mismatched request context must use a database-local ledger');
+  assert.equal(selected.database, databaseB);
+  assert.notEqual(selected, ledgerA);
+});
+
+test('ledger-event controller reuses a request ledger only when its database handle is identical', () => {
+  const database = { name: 'tenant-a' };
+  const ledger = { database };
+  let factoryCalls = 0;
+
+  const selected = resolveRequestLedger(
+    database,
+    { db: database, ledger },
+    () => {
+      factoryCalls += 1;
+      return {};
+    }
+  );
+
+  assert.equal(selected, ledger);
+  assert.equal(factoryCalls, 0);
+});
+
+test('account update, read-back and ledger posting retain one trace context and expose a mismatched database binding', () => {
+  const tracing = createRequestTracing();
+  const req = { requestId: 'req-context-regression', headers: {}, method: 'POST', path: '/api/v1/ledger-events' };
+  const res = new EventEmitter();
+  res.headers = {};
+  res.setHeader = (key, value) => { res.headers[key] = value; };
+  let traceId;
+  tracing.middleware(req, res, () => {
+    traceId = res.headers['X-Trace-Id'];
+    tracing.setContext({ tenantSlug: 'tenant-a', databaseId: 'tenant:tenant-a', ledgerId: 7, module: 'entry.books' });
+    tracing.record('account.update.completed', { accountId: 91, databaseBinding: 'tenant:tenant-a' });
+    tracing.record('account.readback.completed', { accountId: 91, databaseBinding: 'tenant:tenant-a' });
+
+    const databaseA = { tenant: 'tenant-a' };
+    const databaseB = { tenant: 'tenant-b' };
+    const wrongTenantLedger = { database: databaseB };
+    const selectedLedger = resolveRequestLedger(
+      databaseA,
+      { db: databaseB, ledger: wrongTenantLedger },
+      (database) => ({ database })
+    );
+    assert.equal(selectedLedger.database, databaseA);
+    assert.notEqual(selectedLedger, wrongTenantLedger);
+
+    tracing.record('ledger_event.execution_context.resolved', {
+      requestDatabaseMatched: false,
+      requestLedgerBoundToDatabase: false,
+      ledgerResolution: 'database_local_fallback',
+      ledgerId: 7,
+    });
+    tracing.record('ledger_event.posted', { eventType: 'AR_INVOICE_POSTED', journalEntryId: 501 });
+  });
+  res.emit('finish');
+
+  const trace = tracing.getTrace(traceId);
+  const events = trace.events.filter((event) => [
+    'account.update.completed',
+    'account.readback.completed',
+    'ledger_event.execution_context.resolved',
+    'ledger_event.posted',
+  ].includes(event.event));
+  assert.equal(events.length, 4);
+  assert.ok(events.every((event) => event.traceId === traceId));
+  assert.ok(events.every((event) => event.context.tenantSlug === 'tenant-a'));
+  assert.ok(events.every((event) => event.context.databaseId === 'tenant:tenant-a'));
+  assert.ok(events.every((event) => String(event.context.ledgerId) === '7'));
+  const mismatch = events.find((event) => event.event === 'ledger_event.execution_context.resolved');
+  assert.equal(mismatch.requestDatabaseMatched, false);
+  assert.equal(mismatch.ledgerResolution, 'database_local_fallback');
+});
+

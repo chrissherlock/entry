@@ -24,7 +24,7 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (44)
+### Accounting, Books and ledger (42)
 
 
 
@@ -62,14 +62,12 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `control-account-enforcement.test.js`
 - `gaap-reporting-spec.test.js`
 - `journal-line-transaction-currency.test.js`
-- `ledger-event-context-tracing.test.js`
 - `ledger-event-idempotency-tracing.test.js`
 - `test/integration/books/ledger-immutability-control-guards.test.js`
 - `ledger.test.js`
 - `test/integration/books/period-lock-reversal-commands.test.js`
 - `test/integration/books/posting-rule-presets-database.test.js`
 - `receivables-books-reconciliation-tenant.test.js`
-- `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
 
 
@@ -129,14 +127,15 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `shared-outbox-and-stock-dispatch.test.js`
 - `treasury-outbox-forecast.test.js`
 
-### Request tracing and diagnostics (4)
+### Request tracing and diagnostics (5)
 
 - `api-client-tracing.test.js`
 - `request-trace-store.test.js`
 - `request-tracing-ui.test.js`
-- `request-tracing.test.js`
+- `test/unit/shared/request-tracing.test.js` — in-memory request-context, trace ID, redaction, retention and span behavior.
+- `test/integration/core/request-tracing-store.test.js` — worker-backed durable trace storage and detached background persistence.
 
-### Core, catalog and module architecture (21)
+### Core, catalog and module architecture (22)
 
 - `test/integration/core/user-theme-preferences.test.js`
 - `test/integration/catalog/catalog-lifecycle-deployment.test.js`
@@ -145,6 +144,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/posting-rule-presets-provisioning.test.js`
 - `test/integration/core/core-audit.test.js`
 - `test/integration/core/core-db-schema.test.js`
+- `test/integration/core/database-schema-transactions.test.js` — real SQLite DDL commit/rollback and nested savepoint behavior across Books and satellite schemas.
 - `test/integration/core/core-governance.test.js`
 - `test/integration/core/core-idempotency.test.js`
 - `test/integration/core/core-onboarding-cutover.test.js`
@@ -203,7 +203,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 - `test/unit/shared/tutorial-dsl-and-discovery.test.js`
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
-- `test/unit/shared/trusted-event-producer-boundary.test.js`
+- `test/unit/shared/trusted-event-producer-boundary.test.js` — includes Books recognition of the Receivables event namespace and cross-module producer authorization.
 
 ### Payroll, Stock and Tax (8)
 
@@ -317,7 +317,7 @@ These observations come from inspecting representative test files in the main ri
 Reviewed `per-module-rbac-sod.test.js`, `sod-and-rbac-hardening.test.js` and `satellite-roles-and-core-rbac.test.js`. The larger per-module suite exercises specialist-role compatibility, cross-module SoD conflicts, waiver constraints and HTTP integration. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates. Map assertions to permission layers before consolidation.
 
 ### Request tracing
-Reviewed `request-tracing.test.js`, `request-tracing-auth.test.js` and `request-tracing-ui.test.js`. The core suite exercises async correlation, tenant-scoped search, retention, propagation, redaction and storage failure behaviour. The auth suite covers access isolation and trace export permissions. The UI suite is a small source/markup integration check. These appear to represent distinct layers (engine, authorization/API, UI), although source-level coupling in the UI test should be assessed.
+Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
 
 ### Lease and Loan
 Reviewed `leasing-remediation-tier1.test.js`, `leasing-remediation-tier2.test.js` and `canonical-lease-consolidation.test.js`. Tier 1 and Tier 2 cover materially different accounting and operational behaviours (initial recognition/reclassification/modification/disclosures versus asset routing, subleases and FX/IBR). The canonical consolidation suite covers identity, compatibility and migration. The phase/tier filenames are historical, but the tests are not demonstrated duplicates.
@@ -387,7 +387,7 @@ A second pass inspected the complete test titles and assertion structure in the 
 | `receivables-books-reconciliation-tenant.test.js` | 1 test / 132 assertion calls; resolves each tenant's Receivables database and module GUID and verifies Books AR tie-out. | Separate cross-database/tenant reconciliation boundary. |
 | `receivables-adjustments-workbench.test.js` | 3 tests / 35 assertion calls; source-level/workbench, API capability and role-gated write checks. | UI/workbench contract, not a duplicate of service accounting tests. |
 | `receivables-http.test.js` | 2 tests / 71 assertion calls; HTTP role gates, Books queueing and audit attribution. | HTTP/API boundary. |
-| `receivables-ledger-events.test.js` | 1 test / 4 assertion calls; first-party producer namespace trust. | Narrow Books authorization boundary. |
+| `test/unit/shared/trusted-event-producer-boundary.test.js` | Shared event-producer authorization policy, including canonical Receivables namespace ownership and rejection of unsigned/cross-namespace producers. | Shared platform policy boundary. |
 | `receivables-migration.test.js` | 4 tests / 87 assertion calls; dry-run/idempotent legacy migration, destination-ledger scope, deriving balances from posted movements and rehearsal/rollback. | Migration safety; keep separate. |
 | `receivables-tenant-lifecycle.test.js` | 1 test / 33 assertion calls; tenant isolation, module enable/disable, deletion/recreation and per-tenant outboxes. | Tenant lifecycle; keep separate. |
 
@@ -461,12 +461,14 @@ The reviewed files contain several tests that mention the same broad topics (mod
 
 | File | Observed scope | Review conclusion |
 |---|---|---|
-| `request-tracing.test.js` | 10 tests / 54 assertion calls; async correlation, tenant-scoped search, retention, ID validation, W3C parent correlation, redaction, storage failure, worker-backed visibility and span restoration. | Middleware/runtime behavior. |
+| `test/unit/shared/request-tracing.test.js` | 11 in-memory unit/component tests covering async correlation, tenant-scoped search, retention, ID validation, W3C parent correlation, redaction, storage-failure fallback, span restoration and Books ledger-context binding. | Shared tracing and request-context component behavior. |
+| `test/integration/core/request-tracing-store.test.js` | 2 tests covering worker-backed visibility and detached background persistence. | Durable trace-store integration. |
+| `test/integration/core/database-schema-transactions.test.js` | 24 tests covering real SQLite DDL commit/rollback, nested savepoints and caller-owned transaction preservation across module schemas. | Shared database integration. |
 | `request-trace-store.test.js` | 8 tests / 36 assertion calls; persistence across store instances, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention and schema migration. | Persistence and storage lifecycle. |
 | `request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
 | `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
 | `request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
-| `ledger-event-context-tracing.test.js` | 3 tests / 14 assertion calls; request-bound ledger/database identity and trace-context continuity through account update/read-back/posting. | Ledger-event controller integration. |
+
 | `ledger-event-idempotency-tracing.test.js` | 2 tests / 20 assertion calls; idempotent replay versus payload conflict and signed first-party event enforcement. | Ledger-event trust/idempotency boundary, not a general trace-store test. |
 
 These suites form a plausible end-to-end trace chain, but each protects a different failure boundary. They should be cross-linked in the invariant matrix rather than combined into a single large test file. The UI test is source-coupled; assess whether it verifies meaningful rendered behavior or only implementation strings before changing it.
