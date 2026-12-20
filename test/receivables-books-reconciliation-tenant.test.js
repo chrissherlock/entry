@@ -26,7 +26,7 @@ function adjustmentsLateFeePeriods(db, firstId, secondId) {
 }
 
 test('Books AR tie-out resolves each tenant Receivables database and module GUID', async () => {
-  const issueDate = new Date().toISOString().slice(0, 10);
+  const issueDate = '2026-12-01';
   const dateAfter = (days) => {
     const date = new Date(`${issueDate}T00:00:00.000Z`);
     date.setUTCDate(date.getUTCDate() + days);
