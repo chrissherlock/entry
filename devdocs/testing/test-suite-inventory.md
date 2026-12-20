@@ -67,7 +67,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Outbox, events and integration contracts (16)
 
-- `catalog-audit-events.test.js`
+- `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
 - `contracts-manifests-transactions.test.js`
 - `core-api-integration.test.js`
@@ -91,9 +91,10 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `request-tracing-ui.test.js`
 - `request-tracing.test.js`
 
-### Core, catalog and module architecture (19)
+### Core, catalog and module architecture (20)
 
-- `catalog-database-inventory.test.js`
+- `test/integration/catalog/database-inventory.test.js`
+- `test/integration/catalog/http-inventory-and-audit.test.js`
 - `compatibility-matrix-drift.test.js`
 - `core-audit.test.js`
 - `core-db-schema.test.js`
