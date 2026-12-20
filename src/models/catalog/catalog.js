@@ -5,6 +5,7 @@
  */
 
 import crypto from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -885,7 +886,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function recordCatalogEvent(actorUsername, action, targetSlug = '', targetLabel = '', details = {}) {
+  function recordCatalogEvent(actorUsername, action, targetSlug = '', targetLabel = '', details = {}, options = undefined) {
     const eventAction = String(action || 'catalog.unknown');
     return auditEvents.record({
       actor: String(actorUsername || 'catalog'),
@@ -894,7 +895,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       targetId: targetSlug,
       outcome: /denied|reject|fail|invalid/i.test(eventAction) ? 'denied' : 'success',
       details: targetLabel ? { ...(details || {}), targetLabel: String(targetLabel) } : (details || {}),
-    });
+    }, options);
   }
 
   function recordCatalogAuditEvent(event) {
@@ -977,24 +978,50 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (!Number.isInteger(tokenId) || tokenId <= 0) {
       throw new LedgerError('Invalid catalog token ID.', 400);
     }
-    return withCatalogTransaction(() => {
-      const row = catalogDb.prepare(
+    // Opt-in, phase-level diagnostics for the measured browser DELETE path.
+    // Timings are emitted only when explicitly enabled; no credential material is logged.
+    const timingsEnabled = process.env.ENTRY_CATALOG_SQL_TIMINGS === '1';
+    const phases = {};
+    const measure = (name, operation) => {
+      if (!timingsEnabled) return operation();
+      const started = performance.now();
+      try { return operation(); }
+      finally { phases[name] = Number((performance.now() - started).toFixed(3)); }
+    };
+    const totalStarted = timingsEnabled ? performance.now() : 0;
+    try {
+      measure('transactionAcquisitionMs', () => catalogDb.exec('BEGIN IMMEDIATE;'));
+      const row = measure('tokenLookupMs', () => catalogDb.prepare(
         'SELECT id, name, revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
-      ).get(tokenId);
+      ).get(tokenId));
       if (!row) throw new LedgerError('Catalog read token not found.', 404);
       if (!row.revokedAt) {
         const now = utcNowIso();
-        catalogDb.prepare('UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
-          .run(now, tokenId);
+        measure('tokenUpdateMs', () => catalogDb.prepare(
+          'UPDATE catalog_read_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL'
+        ).run(now, tokenId));
         recordCatalogEvent(actor?.username || 'catalog', 'catalog.read_token_revoke', String(tokenId), row.name, {
           scope: 'catalog.systems.read',
-        });
+        }, timingsEnabled ? {
+          onTiming: (name, elapsedMs) => { phases[name] = elapsedMs; },
+        } : undefined);
       }
-      const revokedAt = catalogDb.prepare(
+      const revokedAt = measure('revocationReadbackMs', () => catalogDb.prepare(
         'SELECT revoked_at AS revokedAt FROM catalog_read_tokens WHERE id = ?'
-      ).get(tokenId).revokedAt;
+      ).get(tokenId).revokedAt);
+      measure('transactionCommitMs', () => catalogDb.exec('COMMIT;'));
       return { id: Number(row.id), name: row.name, revokedAt };
-    });
+    } catch (error) {
+      try { catalogDb.exec('ROLLBACK;'); } catch { /* preserve original failure */ }
+      throw error;
+    } finally {
+      if (timingsEnabled) {
+        phases.totalTransactionMs = Number((performance.now() - totalStarted).toFixed(3));
+        console.info('[catalog-sql-timing] read-token-revoke', JSON.stringify({
+          tokenId, phases,
+        }));
+      }
+    }
   }
 
   function authenticateCatalogReadToken(rawToken) {

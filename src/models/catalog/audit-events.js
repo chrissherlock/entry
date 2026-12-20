@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const contextStore = new AsyncLocalStorage();
@@ -66,13 +67,20 @@ export function createCatalogAuditEvents(db) {
       BEGIN SELECT RAISE(ABORT, 'catalog audit events are append-only'); END;
   `);
 
-  function record(event = {}) {
+  function record(event = {}, options = undefined) {
     const context = contextStore.getStore() || {};
     const details = sanitise(event.details || {});
+    const onTiming = typeof options?.onTiming === 'function' ? options.onTiming : null;
+    const timed = (name, operation) => {
+      if (!onTiming) return operation();
+      const started = performance.now();
+      try { return operation(); }
+      finally { onTiming(name, Number((performance.now() - started).toFixed(3))); }
+    };
     const write = () => {
-      const previousHash = String(db.prepare(
+      const previousHash = timed('auditChainHeadLookupMs', () => String(db.prepare(
         'SELECT event_hash AS hash FROM catalog_audit_events ORDER BY id DESC LIMIT 1'
-      ).get()?.hash || '0'.repeat(64));
+      ).get()?.hash || '0'.repeat(64)));
       const occurredAt = String(event.occurredAt || new Date().toISOString());
       const payload = {
         eventVersion: 1,
@@ -91,8 +99,9 @@ export function createCatalogAuditEvents(db) {
         occurredAt,
         previousHash,
       };
-      const eventHash = crypto.createHash('sha256').update(previousHash + stableJson(payload)).digest('hex');
-      const result = db.prepare(`
+      const eventHash = timed('auditPayloadAndHashMs', () =>
+        crypto.createHash('sha256').update(previousHash + stableJson(payload)).digest('hex'));
+      const result = timed('auditEventInsertMs', () => db.prepare(`
         INSERT INTO catalog_audit_events
           (event_version, actor_id, actor, auth_method, action, target_type, target_id,
            outcome, reason_code, request_id, source_ip, user_agent, details_json,
@@ -103,7 +112,7 @@ export function createCatalogAuditEvents(db) {
         payload.action, payload.targetType, payload.targetId, payload.outcome,
         payload.reasonCode, payload.requestId, payload.sourceIp, payload.userAgent,
         JSON.stringify(details), occurredAt, previousHash, eventHash
-      );
+      ));
       return { id: Number(result.lastInsertRowid), eventHash };
     };
     if (db.isTransaction) return write();

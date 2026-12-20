@@ -191,11 +191,80 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   await expect(uiTokenRow).toContainText('catalog.systems.read');
   const revokeButton = uiTokenRow.locator('[data-revoke-catalog-token]');
   const uiTokenId = await revokeButton.getAttribute('data-revoke-catalog-token');
+  await measureUiStage('catalog.read-token-revoke.scroll-into-view', async () => {
+    await revokeButton.scrollIntoViewIfNeeded();
+  });
   await measureUiStage('catalog.read-token-revoke', async () => {
-    page.once('dialog', (dialog) => dialog.accept());
-    await revokeButton.click();
-    await expect(uiTokenRow).toContainText('Revoked');
-    await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+    await measureUiStage('catalog.read-token-revoke.delete-roundtrip', async () => {
+      const deleteUrl = `/api/v1/catalog/read-tokens/${uiTokenId}`;
+      const buttonState = await revokeButton.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        const style = getComputedStyle(button);
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hitTarget = document.elementFromPoint(x, y);
+        const panel = button.closest('.panel');
+        return {
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+          disabled: button.disabled,
+          pointerEvents: style.pointerEvents,
+          visibility: style.visibility,
+          opacity: style.opacity,
+          transitionDuration: style.transitionDuration,
+          animationNames: button.getAnimations().map((animation) => animation.constructor.name),
+          panelClass: panel?.className || null,
+          panelHidden: panel?.classList.contains('hidden') ?? null,
+          hitTarget: hitTarget ? {
+            tagName: hitTarget.tagName,
+            id: hitTarget.id || null,
+            className: typeof hitTarget.className === 'string' ? hitTarget.className : null,
+            isButton: hitTarget === button,
+          } : null,
+        };
+      });
+      const actionabilityStartedAt = performance.now();
+      await revokeButton.click({ trial: true });
+      const actionabilityTrialMs = performance.now() - actionabilityStartedAt;
+      const timing = { startedAt: performance.now(), actionabilityTrialMs };
+      const isRevokeRequest = (request) =>
+        request.method() === 'DELETE' && request.url().includes(deleteUrl);
+      const deleteResponse = page.waitForResponse((response) =>
+        response.request().method() === 'DELETE' &&
+        response.url().includes(deleteUrl));
+      const onRequest = (request) => {
+        if (isRevokeRequest(request)) timing.requestStartedAt = performance.now();
+      };
+      page.on('request', onRequest);
+      page.once('dialog', async (dialog) => {
+        timing.dialogOpenedAt = performance.now();
+        await dialog.accept();
+        timing.dialogAcceptResolvedAt = performance.now();
+      });
+      const click = revokeButton.click().then(() => {
+        timing.clickResolvedAt = performance.now();
+      });
+      const response = await deleteResponse;
+      timing.responseReceivedAt = performance.now();
+      await click;
+      page.off('request', onRequest);
+      expect(response.status()).toBe(200);
+      console.log('[e2e-timing] catalog token revoke actionability', JSON.stringify({
+        actionabilityTrialMs,
+        buttonState,
+      }));
+      console.log('[e2e-timing] catalog token revoke browser phases', JSON.stringify({
+        dialogOpenDelayMs: timing.dialogOpenedAt - timing.startedAt,
+        dialogAcceptMs: timing.dialogAcceptResolvedAt - timing.dialogOpenedAt,
+        requestAfterDialogAcceptMs: timing.requestStartedAt - timing.dialogAcceptResolvedAt,
+        responseRoundTripMs: timing.responseReceivedAt - timing.requestStartedAt,
+        clickTotalMs: timing.clickResolvedAt - timing.startedAt,
+      }));
+    });
+
+    await measureUiStage('catalog.read-token-revoke.inventory-refresh', async () => {
+      await expect(uiTokenRow).toContainText('Revoked');
+      await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+    });
   });
 
   const revokedTokenInventory = await request.get(new URL('/api/v1/catalog/database-inventory', baseURL).toString(), {

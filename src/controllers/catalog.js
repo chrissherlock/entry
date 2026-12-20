@@ -43,6 +43,7 @@ export function createCatalogRouter(deps) {
     };
     catalog.withCatalogAuditContext(context, () => {
       res.once('finish', () => {
+        const outcomeAuditStarted = req.catalogRevokeTiming ? performance.now() : 0;
         try {
           const routePath = String(req.route?.path || req.path || '').slice(0, 240);
           const action = routePath.includes('database-inventory') ? 'catalog.inventory_request_completed' :
@@ -76,6 +77,12 @@ export function createCatalogRouter(deps) {
               } } : {}),
             },
           });
+          if (req.catalogRevokeTiming) {
+            console.info('[catalog-request-audit-timing] read-token-revoke', JSON.stringify({
+              requestId: req.requestId,
+              auditAppendMs: Number((performance.now() - outcomeAuditStarted).toFixed(3)),
+            }));
+          }
         } catch (error) {
           // The response has completed; preserve it but surface audit-storage failures.
           console.error('[catalog-audit] failed to append request outcome:', error?.message || 'unknown error');
@@ -128,9 +135,17 @@ export function createCatalogRouter(deps) {
   });
 
   router.delete('/catalog/read-tokens/:id', requireCatalogAuth, (req, res) => {
+    req.catalogRevokeTiming?.mark('deleteHandlerEntered');
     res.setHeader('Cache-Control', 'no-store');
+    const modelStarted = req.catalogRevokeTiming ? performance.now() : 0;
     const credential = catalog.revokeCatalogReadToken(req.params.id, req.catalogUser);
+    if (req.catalogRevokeTiming) {
+      req.catalogRevokeTiming.phases.modelCallMs =
+        Number((performance.now() - modelStarted).toFixed(3));
+      req.catalogRevokeTiming.mark('modelReturned');
+    }
     res.json({ credential });
+    req.catalogRevokeTiming?.mark('responseJsonCalled');
   });
 
   router.get('/catalog/audit-events', requireCatalogAuth, (req, res) => {

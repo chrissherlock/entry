@@ -58,6 +58,28 @@ test('catalog audit events capture request context, preserve safe actor identifi
   } finally { db.close(); }
 });
 
+test('catalog audit append exposes opt-in internal phase timings without changing event contents', () => {
+  const { db, audit } = fixture();
+  try {
+    const timings = {};
+    const result = audit.record({
+      actor: 'catalog-admin:alice', action: 'catalog.read_token_revoke',
+      targetType: 'catalog-resource', targetId: '7', outcome: 'success',
+      details: { scope: 'catalog.systems.read' },
+    }, { onTiming: (name, elapsedMs) => { timings[name] = elapsedMs; } });
+    assert.ok(result.eventHash);
+    assert.deepEqual(Object.keys(timings).sort(), [
+      'auditChainHeadLookupMs', 'auditEventInsertMs', 'auditPayloadAndHashMs',
+    ]);
+    for (const elapsedMs of Object.values(timings)) {
+      assert.ok(Number.isFinite(elapsedMs));
+      assert.ok(elapsedMs >= 0);
+    }
+    assert.equal(audit.list().events[0].action, 'catalog.read_token_revoke');
+    assert.deepEqual(audit.verify().valid, true);
+  } finally { db.close(); }
+});
+
 test('catalog audit event search filters and cursor pagination are deterministic', () => {
   const { db, audit } = fixture();
   try {
