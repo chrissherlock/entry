@@ -65,3 +65,8 @@ The [aggregation of marginal gains for testing](testing/aggregation-of-marginal-
 ### Test profiling
 
 - [Node.js Unit-Test Profiling](testing/node-test-profiling.md) — opt-in per-test/per-file timings, full-suite V8 CPU profiles, flamegraphs and CPU timelines.
+
+
+### Application performance profiling
+
+- [Application Performance Profiling Guide](testing/performance-profiling.md) — Node.js and Chromium CPU profiles, browser timeline, request waterfall and profiling artifact requirements.
