@@ -146,7 +146,7 @@ This pass traced module-local tests to imported production services and compared
 
 1. Asset depreciation replay: no test proves the same asset/period cannot be depreciated twice. Current schema lacks a unique (asset_id, period_date) constraint, and service logic appears to create a new run/outbox event per call. Confirm intended semantics.
 2. Payroll workflow integration: verify whether the new 7-step gross-to-net calculator and pay-run SoD state machine are intended to govern persisted payroll runs. Current POST /runs delegates to the legacy operations payroll service; the calculator/transition endpoints are separate and the payroll_runs schema has no workflow state or approver fields. Track the complete payroll lifecycle under existing #131 and its minimum acceptance scenario under #140.
-3. Payables exception/recovery: current module test covers match/hold and outbox creation; verify invoice correction, approval and retry/recovery in the wider app lifecycle.
+3. Payables exception/recovery: current module test covers match/hold and outbox creation; the Layer 3 test proves only successful dispatch. Module-specific rejection/correction/replay and acknowledgement projection are missing from the reviewed tests; tracked under #129/#140.
 4. Stock consumable valuation/recovery: focused test checks conversion, purchase/consumption value, alerts and outbox row count. Verify FIFO/batch depletion, waste/spoilage, stocktake adjustment and outbox replay coverage.
 5. Projects/Assets event semantics: Layer 4 confirms dispatch counts but does not fully assert each posted journal's debit/credit roles, amount and source provenance. Compare with #129 and #135 before adding tests.
 
