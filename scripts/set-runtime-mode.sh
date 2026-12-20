@@ -11,6 +11,10 @@ case "$MODE" in
   status)
     CURRENT=production
     [[ -f "$MODE_FILE" ]] && CURRENT="$(tr -d '[:space:]' < "$MODE_FILE")"
+    case "$CURRENT" in
+      development|production) ;;
+      *) echo "Invalid runtime mode in $MODE_FILE: $CURRENT" >&2; exit 1 ;;
+    esac
     echo "Entry runtime mode: $CURRENT"
     if [[ "$CURRENT" == development ]]; then
       echo "NODE_ENV=development"
