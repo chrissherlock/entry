@@ -173,7 +173,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `receivables-ui.test.js`
 - `statement-parsers-and-fingerprinting.test.js`
 
-### Lease and Loan (22)
+### Lease and Loan (17)
 
 - `canonical-lease-consolidation.test.js`
 - `commercial-leasing-workflow.test.js`
