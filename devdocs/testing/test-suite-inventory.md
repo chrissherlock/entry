@@ -21,9 +21,12 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (34)
+### Accounting, Books and ledger (37)
 
 - `test/unit/books/amount-parsing.test.js`
+- `test/integration/books/legacy-accounting-context-and-permissions.test.js`
+- `test/integration/books/legacy-auth-user-api.test.js`
+- `test/integration/books/legacy-user-settings-and-time-context.test.js`
 - `test/integration/books/ledger-core-lifecycle.test.js`
 - `test/integration/books/ledger-http-api.test.js`
 - `test/integration/books/legacy-dual-duty-auth-and-sod.test.js`
@@ -651,7 +654,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After five extractions (Slices F, G, H, I and A, PRs #266, #268, #270, #271 and #272), `ledger.test.js` contains **29 top-level tests across 4,424 lines** (down from 56 tests / 6,689 lines). Twenty-seven tests and 483 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The shared cookie assertion helper is in `test/helpers/http.js` so both remaining legacy HTTP tests and the extracted Books API tests use one implementation. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
+After six extractions (Slices F, G, H, I, A and B, PRs #266, #268, #270, #271, #272 and #273), `ledger.test.js` contains **18 top-level tests across 3,402 lines** (down from 56 tests / 6,689 lines). Thirty-eight tests and 686 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The three shared HTTP-cookie assertions live once in `test/helpers/http.js`; identical UTC date-offset helpers are centralized in `test/helpers/dates.js`. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -761,4 +764,5 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 
 | Helper | Call sites | Contract / ownership |
 |---|---|---|
-| `test/helpers/http.js` — `extractCookieHeader(response)` | `test/ledger.test.js`; `test/integration/books/ledger-http-api.test.js` | Requires a `Set-Cookie` header with `HttpOnly` and `SameSite=Lax`, then returns the cookie pair. It does not create/close servers, databases or sessions. Extracted because the exact assertion behavior is shared by both suites; the three assertion call sites remain defined once. |
+| `test/helpers/http.js` — `extractCookieHeader(response)` | `test/integration/books/ledger-http-api.test.js`; `test/integration/books/legacy-auth-user-api.test.js` | Requires a `Set-Cookie` header with `HttpOnly` and `SameSite=Lax`, then returns the cookie pair. It does not create/close servers, databases or sessions. Extracted because the exact assertion behavior is shared by both suites; the three assertion call sites remain defined once. |
+| `test/helpers/dates.js` — `dateAfter(days)` | `test/integration/books/bas-snapshots-and-cash-gst.test.js`; `test/integration/books/tax-presets-vectors.test.js` | Identical pure UTC date arithmetic previously duplicated in three suites; returns a date-only ISO string after applying a UTC day offset. It owns no state, timers or database lifecycle. |
