@@ -303,3 +303,6 @@ The Node job log shows:
 - The 6.31-second setup is CI orchestration overhead, not part of the Node test-runner duration. It is worth tracking separately, but it should not be mixed into the 4/8/12 worker benchmark, which deliberately measures the suite after setup and dependency installation.
 
 The workflow pins Node through `.nvmrc` (`v26.13.1`) and uses `actions/setup-node` to enforce that version and configure npm caching. Do not remove this pin or assume the runner's preinstalled Node is compatible. Before changing setup, compare the action's detailed timing and verify the exact Node version, npm cache behaviour and all three CI jobs. Since jobs run in parallel, the 6.31 seconds is not an additional 6.31 seconds multiplied by three in overall workflow wall time.
+
+
+The detailed step log identifies the source of most of that setup time: the hosted runner did not have Node 26.13.1 in its toolcache, so `setup-node` downloaded and extracted the pinned Node archive, then added it to the toolcache. The npm cache itself was a hit (about 3.6 MB restored). The log does not support treating all 6.31 seconds as npm-cache overhead. The sensible default is to retain the exact Node pin and cache; replacing this with an unpinned runner Node would trade away reproducibility for a small setup saving.
