@@ -162,10 +162,46 @@ test('admin user management supports creating, modifying, disabling/enabling use
     assert.equal(userLoginRes.status, 200);
     const userCookie = extractCookieHeader(userLoginRes);
 
+    const userHeaders = {
+      'Content-Type': 'application/json',
+      Cookie: userCookie,
+      'X-Requested-With': 'XMLHttpRequest',
+    };
     const forbiddenRes = await fetch(`${base}/api/v1/users`, {
       headers: { Cookie: userCookie },
     });
     assert.equal(forbiddenRes.status, 403);
+
+    // The same non-admin actor must be denied on mutation routes, not only list/read routes.
+    const forbiddenCreateRes = await fetch(`${base}/api/v1/users`, {
+      method: 'POST',
+      headers: userHeaders,
+      body: JSON.stringify({
+        username: 'unauthorized',
+        password: 'Ledger-Pass-91!',
+        role: 'user',
+      }),
+    });
+    assert.equal(forbiddenCreateRes.status, 403);
+
+    const forbiddenUpdateRes = await fetch(`${base}/api/v1/users/${createdUser.id}`, {
+      method: 'PATCH',
+      headers: userHeaders,
+      body: JSON.stringify({ username: 'compromised' }),
+    });
+    assert.equal(forbiddenUpdateRes.status, 403);
+
+    // Denied requests must not create another user or change the existing target.
+    const usersAfterDeniedMutationsRes = await fetch(`${base}/api/v1/users`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(usersAfterDeniedMutationsRes.status, 200);
+    const usersAfterDeniedMutations = await usersAfterDeniedMutationsRes.json();
+    assert.equal(usersAfterDeniedMutations.users.length, 2);
+    assert.equal(
+      usersAfterDeniedMutations.users.some((user) => user.username === 'compromised'),
+      false
+    );
 
     // Admin modifies user's displayName, username, and password
     const editRes = await fetch(`${base}/api/v1/users/${createdUser.id}`, {
