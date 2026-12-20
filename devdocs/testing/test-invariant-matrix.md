@@ -519,3 +519,16 @@ The highest-overlap security files were compared by test names, assertion counts
 - discovery-onboarding-wizard-rbac.test.js: one scenario / 18 assertions; grant-filtered discovery and protected onboarding/cutover/calibration.
 
 The files share actors, grants and SoD concepts but do not repeat the same enforcement boundary. The broad Wave 1/Wave 3 tests are harder to localize and their issue-based names obscure ownership; that is a maintainability problem, not evidence that their assertions are disposable. Any future extraction should preserve each route/role denial and audit assertion exactly.
+
+### 18.4 Lease/Loan assertion comparison
+
+The Lease/Loan suites were compared by imported services and test scenarios:
+
+- canonical-lease-consolidation.test.js proves canonical module registration, compatibility/deprecation wiring and migration from the old dedicated Entry.Lease DB.
+- entry-leasing-module.test.js proves standalone module RBAC/SoD, AASB 16/ASC 842 and novated deed workflows, spoofing/entity isolation, and migration from the original Books DB. It calls the same migrateLegacyNovatedToLeasing helper but exercises a different source database and richer legacy Books mapping. The shared function does not make the source fixtures equivalent.
+- entry-erp-leases.test.js proves Catalog portal mounting, isolated DB creation, automatic migration and write isolation in the composed ERP runtime. This is a third boundary, not another copy of the same migration unit test.
+- leasing-remediation-tier1/2 and leasing-remediation-phase6-kestrel cover accounting measurement, classification, modifications, subleases, FX, IBR, disclosure and enterprise workflow. Their tiers represent distinct standards/invariants.
+- novated-lease.test.js exercises the legacy Books novated engine/service; novated-midterm-onboarding.test.js adds residual estimate and opening-balance/reversal; novated-schedule-fixes.test.js tests the newer Catalog UI schedule editor and audit diffs. These are not interchangeable.
+- Loan remediation tier1/2 cover corporate facility and Kestrel workflows; loan-interest-audit-engine covers accrual/statement/counterfactual calculations; loan-outbox-reconciliation covers producer authority, delivery and control reconciliation. loan-audit.test.js is the separate legacy Books loan audit engine.
+
+**Decision:** preserve the suites. A future fixture helper could share the migration source-data builder only if the two legacy database schemas are kept explicit and each test retains its own migration boundary assertions. Do not combine the old Books and old Lease database migrations into one generic fixture that obscures provenance.
