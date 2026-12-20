@@ -33,8 +33,6 @@ import {
 import {
   listAvailableTutorials,
 } from '../src/models/tutorials/tutorial-mazo.js';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { openOrMigrateCatalog } from '../src/models/catalog/migrate-to-catalog.js';
 import { extractTextFromReceiptBuffer, reconstructVisualRows } from '../src/models/ocr/ocr.js';
 import { parseReceiptOcr } from '../src/models/ocr/receipt-parser.js';
 import {
