@@ -176,3 +176,16 @@ Before extraction, the single file took 20.99 seconds in full-suite profile run 
 Both full-suite captures passed 481/481 with no failures or skips; profiling harness elapsed time was 28.41 s and 29.80 s. Required CI passed Node.js (481/481), Playwright and Receipt OCR; repeated Node.js CI also passed 481/481. Standard Node.js runner times were 32.24 s and 37.69 s, so absolute wall time remains subject to runner variation.
 
 The next measured hotspots are Receivables Books reconciliation, Receivables tenant lifecycle, ERP satellite apps, posting-rules engine and catalog database inventory. Keep test assertions and isolation intact when investigating them.
+
+
+## CI bootstrap overhead: Node.js setup — 2026-12-20
+
+The Node.js CI job has a separate runner-bootstrap cost before test execution. In [CI run #50609025688](https://github.com/chrissherlock/entry/actions/runs/50609025688), the `Set up Node.js` step took approximately **4.74 seconds** (09:44:17.174–09:44:21.913 UTC). The runner did not already have the exact `.nvmrc` version, Node **26.13.1**, in its tool cache, so `actions/setup-node@v7` downloaded and extracted that release, added it to the tool cache, and restored the npm cache. The following `npm ci` took about **0.71 seconds**.
+
+This setup time is outside the `npm test` duration and outside the test-profiler's measured suite wall time. Keep it visible as CI overhead when comparing end-to-end workflow duration with the 30-second test-suite target. Do not remove version pinning or silently use a different Node version to save these seconds. A custom cache of the Node toolchain would need a measured A/B result before adopting it; the current setup is already a small part of the overall workflow.
+
+### Latest post-extraction profile
+
+On PR #321 head `430f7e79e26782bdf188ce30780fa75ef0f20d9e`, the full suite passed 481/481 with eight workers. The profiling harness took 37.288 seconds and captured 271 CPU profiles. The largest file wall times were Receivables Books reconciliation (9.48 s), Receivables tenant lifecycle (9.05 s), satellite roles/core RBAC (6.11 s), security issue #71 module access/SoD (5.79 s), API hardening (5.01 s), and SoD/RBAC hardening (4.95 s).
+
+The new catalog inventory scenarios and satellite scenarios are independently scheduled files. The former catalog inventory file has been decomposed into ten isolated scenario files; the former satellite-app file into three. Each extracted test body was checked byte-for-byte against its source. The next investigation should target the two large Receivables integration tests, using the profile's function-level breakdown before changing any setup or fixture semantics.
