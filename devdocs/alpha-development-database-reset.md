@@ -33,20 +33,14 @@ This writes the local-only `.entry-runtime-mode` flag and enables the required a
 Stop Entry and run:
 
 ```bash
-ENTRY_RELEASE_CHANNEL=alpha \
-NODE_ENV=development \
-ENTRY_ALLOW_DESTRUCTIVE_RESET=1 \
 npm run dev:reset -- --include-prod
 ```
 
-The command stops the managed Entry process, checks the configured data directory, inspects the Catalog for PROD-stage systems, and asks for confirmation before deleting anything.
+The command reads the selected runtime mode, stops the managed Entry process, checks the configured data directory, inspects the Catalog for PROD-stage systems, and asks for confirmation before deleting anything.
 
 For an automated local development workflow, add `--yes`:
 
 ```bash
-ENTRY_RELEASE_CHANNEL=alpha \
-NODE_ENV=development \
-ENTRY_ALLOW_DESTRUCTIVE_RESET=1 \
 npm run dev:reset -- --include-prod --yes
 ```
 
