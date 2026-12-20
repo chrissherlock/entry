@@ -420,17 +420,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   fs.mkdirSync(systemsDir, { recursive: true });
   let traceStore = null;
-  try {
-    traceStore = createTraceStore({
-      dbPath: path.join(resolvedDataDir, 'traces.db'),
-      maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
-      retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
-      maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
-      maxQueuedEvents: Number(process.env.ENTRY_TRACE_MAX_QUEUED_EVENTS) || 5_000,
-    });
-  } catch {
-    // Diagnostics storage is optional: failure must never prevent accounting startup.
-    console.warn('[diagnostics] Durable trace storage unavailable; using in-memory tracing.');
+  if (options.disableTraceStore !== true) {
+    try {
+      traceStore = createTraceStore({
+        dbPath: path.join(resolvedDataDir, 'traces.db'),
+        maxTraces: Number(process.env.ENTRY_TRACE_STORE_MAX_TRACES) || 10_000,
+        retentionDays: Number(process.env.ENTRY_TRACE_RETENTION_DAYS) || 30,
+        maxEventsPerTrace: Number(process.env.ENTRY_TRACE_MAX_EVENTS) || 250,
+        maxQueuedEvents: Number(process.env.ENTRY_TRACE_MAX_QUEUED_EVENTS) || 5_000,
+      });
+    } catch {
+      // Diagnostics storage is optional: failure must never prevent accounting startup.
+      console.warn('[diagnostics] Durable trace storage unavailable; using in-memory tracing.');
+    }
   }
 
   const catalogDb = new DatabaseSync(catalogDbPath);
