@@ -6,10 +6,25 @@ import {
 } from './fixtures/entry-environment.js';
 
 const test = base.extend({
+  page: async ({ page }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);
+    await use(page);
+    console.log('[e2e-timing] page fixture released', JSON.stringify({
+      title: testInfo.title,
+      fixtureLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: page.context().pages().length,
+    }));
+  },
   entryEnvironment: [async ({}, use, workerInfo) => {
     const baseURL = workerInfo.project.use.baseURL;
     const dataDir = workerInfo.project.use.entryDataDir;
+    const startedAt = performance.now();
     const environment = await provisionEntryEnvironment({ baseURL, dataDir });
+    console.log('[e2e-timing] entryEnvironment fixture ready', JSON.stringify({
+      elapsedMs: Math.round(performance.now() - startedAt),
+      systemSlug: environment.system.slug,
+    }));
     await use(environment);
   }, { scope: 'worker' }],
 });
