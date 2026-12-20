@@ -12,6 +12,7 @@ test('Phase 11: assertBalancedLines enforces integer-cent and double-entry invar
   ]);
   assert.equal(ok.totalDebitCents, 12550);
   assert.equal(ok.totalCreditCents, 12550);
+  assert.equal(ok.lineCount, 2);
 
   assert.throws(
     () => assertBalancedLines([{ debitCents: 10.5, creditCents: 0 }, { debitCents: 0, creditCents: 10.5 }]),
@@ -42,5 +43,33 @@ test('Phase 11: assertImmutableEntryMutationAllowed blocks edits and double-void
   assert.throws(
     () => assertImmutableEntryMutationAllowed({ id: 11, entryType: 'reversal' }, 'void'),
     /Reversing entries/i
+  );
+});
+
+
+test('assertBalancedLines rejects aggregate totals that exceed exact JavaScript integer precision', () => {
+  const maxSafeCents = Number.MAX_SAFE_INTEGER;
+
+  // These mathematically unequal totals both round to 2^53 as JavaScript Numbers:
+  // maxSafeCents + 1 and maxSafeCents + 2. They must never be accepted as balanced.
+  assert.equal(maxSafeCents + 1, maxSafeCents + 2);
+  assert.throws(
+    () => assertBalancedLines([
+      { debitCents: maxSafeCents, creditCents: 0 },
+      { debitCents: 1, creditCents: 0 },
+      { debitCents: 0, creditCents: maxSafeCents },
+      { debitCents: 0, creditCents: 2 },
+    ]),
+    /debit total exceeds the safe integer range/i,
+  );
+
+  assert.throws(
+    () => assertBalancedLines([
+      { debitCents: maxSafeCents, creditCents: 0 },
+      { debitCents: 0, creditCents: maxSafeCents },
+      { debitCents: 0, creditCents: 1 },
+      { debitCents: 0, creditCents: 1 },
+    ]),
+    /credit total exceeds the safe integer range/i,
   );
 });
