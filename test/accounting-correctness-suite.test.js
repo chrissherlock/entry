@@ -307,11 +307,14 @@ test('#59 [PROPERTY-INVARIANT]: Integer-cent conservation holds with zero roundi
       const cashLine = lines.find((line) => line.accountId === accounts.cash);
       // Independent integer half-up oracle for inclusive GST: gross × 1,000 / 11,000.
       const expectedGstCents = Number((BigInt(amountCents) * 1000n + 5500n) / 11000n);
+      // The production preview omits zero-value lines, so sub-cent GST must be absent rather than a $0.00 row.
+      const actualGstCents = gstLine ? decimalAmountToCents(gstLine.debit) : 0;
       assert.equal(decimalAmountToCents(expenseLine.debit), amountCents - expectedGstCents);
-      assert.equal(decimalAmountToCents(gstLine.debit), expectedGstCents);
+      assert.equal(actualGstCents, expectedGstCents);
+      assert.equal(Boolean(gstLine), expectedGstCents > 0);
       assert.equal(decimalAmountToCents(cashLine.credit), amountCents);
       assert.equal(
-        decimalAmountToCents(expenseLine.debit) + decimalAmountToCents(gstLine.debit),
+        decimalAmountToCents(expenseLine.debit) + actualGstCents,
         decimalAmountToCents(cashLine.credit),
         `GST-inclusive allocation must conserve gross amountCents (${amountCents})`
       );
