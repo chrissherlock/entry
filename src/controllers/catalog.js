@@ -128,9 +128,17 @@ export function createCatalogRouter(deps) {
   });
 
   router.delete('/catalog/read-tokens/:id', requireCatalogAuth, (req, res) => {
+    req.catalogRevokeTiming?.mark('deleteHandlerEntered');
     res.setHeader('Cache-Control', 'no-store');
+    const modelStarted = req.catalogRevokeTiming ? performance.now() : 0;
     const credential = catalog.revokeCatalogReadToken(req.params.id, req.catalogUser);
+    if (req.catalogRevokeTiming) {
+      req.catalogRevokeTiming.phases.modelCallMs =
+        Number((performance.now() - modelStarted).toFixed(3));
+      req.catalogRevokeTiming.mark('modelReturned');
+    }
     res.json({ credential });
+    req.catalogRevokeTiming?.mark('responseJsonCalled');
   });
 
   router.get('/catalog/audit-events', requireCatalogAuth, (req, res) => {
