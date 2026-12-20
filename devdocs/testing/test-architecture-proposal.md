@@ -194,6 +194,8 @@ Critical accounting, authorization, idempotency, outbox, audit, migration and re
 - The first ledger.test.js review shows 56 tests across core Books, reports/OCR, accounting phases, legacy operational models, Catalog, tutorial, UI and deployment. Do not split it wholesale. Confirm the legacy support/retirement state and choose slices that align with the final ownership model.
 - The ten repeated HTTP startup helpers are a genuine low-risk fixture candidate, but should be migrated only after the helper contract and target location are agreed.
 - Asset depreciation replay is tracked as a separate high-priority finding in #247.
+- Loan's generic HTTP outbox enqueue/dispatch routes appear to expose trusted event production to ordinary module operators; tracked as #248.
+- Payables adapter conformance and rejection/replay remain under #129; Payroll's persisted run/state/outbox lifecycle remains under #131; Stock satellite sale/count coverage remains under #140.
 - The inventory and invariant matrix are the source of truth for the remaining assertion-level review.
 
 ## 10. Decisions required before implementation
