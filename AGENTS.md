@@ -34,6 +34,19 @@ These rules are mandatory for all coding, UI, API, and documentation work in thi
 - **No duplicated accounting or direct DB writes:** External or satellite applications must submit business intent/events over versioned `/api/v1/*` APIs (`POST /api/v1/accounting/commands` or `POST /api/v1/ledger-events`) with `Idempotency-Key`, `X-Module-Guid`, and correlation IDs and consume committed facts from the transactional outbox—never write directly to Entry's SQLite databases or duplicate Entry's accounting/tax rules.
 - **Control Account Integrity (`ADR-0006`):** Control accounts (`is_control_account = 1`, owned by a module such as `entry.lease`) must never be casually mutated via manual UI/import postings or cross-module API calls. Respect `validateControlAccountLines`, `assertReversalOrigin`, Admin Duty configuration locks, and `books:control_account_override` governance on all ledger mutations.
 
+### Module ownership and extraction review (ADR-0008)
+
+Before adding a module or moving a capability between Books and a satellite, apply the capability-placement criteria in [ADR-0008](docs/adr/0008-cross-module-domain-ownership-matrix.md) and update the canonical ownership matrix. The proposal/PR must identify:
+
+- the exact operational records and state transitions owned by the capability;
+- why it is Books-native, satellite-owned, or a shared platform service (a separate UI, route, database, or team is not sufficient justification);
+- one canonical writer, canonical module ID and compatibility aliases, plus read-only consumers;
+- the Books accounting-policy/journal owner, control-account relationship and command/event/API boundary;
+- reconciliation, correction/reversal, audit and retention responsibilities;
+- cross-store transaction/failure semantics and, for extraction/reintegration, migration, cutover, rollback and legacy-retirement evidence.
+
+Never let a satellite write Books tables or maintain an authoritative GL balance. Where a workflow crosses the boundary, make the hand-off explicit and test idempotency, rejection, retry and correction behaviour.
+
 ## 6. Incremental Development, Atomic Commits & Layered Testing Cadence (Strict Rule)
 - **Small, testable units of work → Unit tests:** Break feature and module work into small, single-responsibility commits (e.g., schema/migration, pure calculation/validation helper, repository/service method). Every small commit must include fast, isolated unit tests (`node --test`, `:memory:` SQLite or pure functions) verifying its invariants and edge cases before moving to the next unit.
 - **Larger feature slices → Integration tests:** As small units compose into a working feature slice (e.g., service + HTTP controller + auth/idempotency + persistence), add integration tests exercising the slice end-to-end across routes, permissions, and SQLite.

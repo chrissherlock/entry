@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   DOMAIN_OWNERSHIP_MATRIX,
   ERP_MODULE_OWNERSHIP_MATRIX,
@@ -95,7 +96,27 @@ test('#68: ERP_MODULE_OWNERSHIP_MATRIX covers all 11 ERP domains with complete 7
     assert.ok(entry.correctionAndRetention.length > 10);
     assert.ok(entry.governanceAndBoundaries.length > 10);
     assert.ok(
-      ['books_native', 'extracted_module', 'books_native_to_planned_module', 'planned_module'].includes(entry.deploymentModel)
+      ['books_native', 'extracted_module', 'books_native_to_planned_module', 'planned_module', 'hybrid_module'].includes(entry.deploymentModel)
     );
   }
+});
+
+
+test('#127: Books and satellite placement criteria are documented and Payables ownership is explicitly split', () => {
+  const adr = readFileSync(new URL('../docs/adr/0008-cross-module-domain-ownership-matrix.md', import.meta.url), 'utf8');
+  const matrixDoc = readFileSync(new URL('../docs/specs/erp-module-ownership-matrix.md', import.meta.url), 'utf8');
+  const contributorRules = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+
+  assert.match(adr, /Capability placement criteria/);
+  assert.match(adr, /Required ownership assessment for new or changed capabilities/);
+  assert.match(adr, /One writer per record family and transition/);
+  assert.match(adr, /No satellite may write directly to Books tables/);
+  assert.ok(matrixDoc.includes('Hybrid: Payables operational app + Books AP subledger'));
+  assert.ok(matrixDoc.includes('`entry.books.ap` (`entry.payables` compatibility alias)'));
+  assert.ok(contributorRules.includes('Module ownership and extraction review (ADR-0008)'));
+
+  const payables = ERP_MODULE_OWNERSHIP_MATRIX.payables_procurement;
+  assert.equal(payables.deploymentModel, 'hybrid_module');
+  assert.equal(payables.operationalOwner, 'entry.books.ap');
+  assert.equal(payables.accountingOwner, 'entry.books');
 });

@@ -10,7 +10,7 @@ Each specification documents module boundaries, storage, APIs, accounting respon
 | 2 | **Entry.Lease** | `entry.lease` (`leases`) | Layer 2 | [entry-lease.md](entry-lease.md) |
 | 3 | **Entry.Loan** | `entry.loan` (`loans`) | Layer 2 | [entry-loan.md](entry-loan.md) |
 | 4 | **Entry.Treasury** | `entry.treasury` (`treasury`) | Layer 2 | [entry-treasury.md](entry-treasury.md) |
-| 5 | **Entry.Payables** | `entry.payables` (`payables`) | Layer 3 | [entry-payables.md](entry-payables.md) |
+| 5 | **Entry.Payables** | `entry.books.ap` (`entry.payables` compatibility alias) | Layer 3 | [entry-payables.md](entry-payables.md) |
 | 6 | **Entry.Pay** | `entry.pay` (`payroll`) | Layer 3 | [entry-pay.md](entry-pay.md) |
 | 7 | **Entry.Stock** | `entry.stock` (`stock`) | Layer 3 | [entry-stock.md](entry-stock.md) |
 | 8 | **Entry.Tax** | `entry.tax` (`tax`) | Layer 3 | [entry-tax.md](entry-tax.md) |
