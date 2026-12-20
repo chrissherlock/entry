@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { computeControlAccountTieOut } from '../src/models/ledger/control-accounts.js';
-import { createLedgerEventsService } from '../src/models/accounting/ledger-events.js';
-import { openInvestmentsDatabase } from '../apps/investments/db.js';
-import { createInvestmentsService } from '../apps/investments/service.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { computeControlAccountTieOut } from '../../../src/models/ledger/control-accounts.js';
+import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
+import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
+import { createInvestmentsService } from '../../../apps/investments/service.js';
 
 test('#78: computeControlAccountTieOut uses + pendingOutboxNetCents for TIMING_DIFFERENCE', async () => {
   const db = createDatabase(':memory:');
