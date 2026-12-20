@@ -20,6 +20,8 @@ This does not mean adding a dependency after every failed test. First use the ev
 Apply this workflow to:
 
 - Unit, integration, accounting-correctness and browser-test failures.
+
+For **test design and test-layer selection**, use the normative [Entry testing methodology](testing/test-methodology.md) and the [test-suite architecture](testing/test-architecture.md). This handbook remains the companion for selecting diagnostic tools, investigating failures and improving prevention/detection; it does not replace the methodology.
 - CI failures, flaky tests, timeouts and test-environment/provisioning failures.
 - Runtime regressions, incorrect accounting outcomes and permission failures.
 - API-contract, database migration, outbox and cross-module integration defects.

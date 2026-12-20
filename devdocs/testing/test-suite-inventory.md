@@ -21,11 +21,10 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (41)
-
-
+### Accounting, Books and ledger (42)
 
 - `test/unit/books/amount-parsing.test.js`
+- `test/unit/books/money-and-fx-precision.test.js`
 - `test/integration/books/receipt-attachments.test.js`
 - `test/integration/books/receipt-ocr.test.js`
 - `test/integration/books/legacy-account-register-and-expense.test.js`
@@ -70,7 +69,6 @@ The categories below are **filename-derived navigation groups**, not verified ow
 ### Authorization, identity and SoD (19)
 
 - `test/integration/core/system-access-permissions.test.js`
-- `test/integration/books/legacy-auth-user-api.test.js`
 - `api-v1-hardening.test.js`
 - `auth-hardening.test.js`
 - `csp-hardening.test.js`
@@ -778,3 +776,15 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 |---|---|---|
 | `test/helpers/http.js` — `extractCookieHeader(response)` | `test/integration/books/ledger-http-api.test.js`; `test/integration/books/legacy-auth-user-api.test.js` | Requires a `Set-Cookie` header with `HttpOnly` and `SameSite=Lax`, then returns the cookie pair. It does not create/close servers, databases or sessions. Extracted because the exact assertion behavior is shared by both suites; the three assertion call sites remain defined once. |
 | `test/helpers/dates.js` — `dateAfter(days)` | `test/integration/books/bas-snapshots-and-cash-gst.test.js`; `test/integration/books/tax-presets-vectors.test.js` | Identical pure UTC date arithmetic previously duplicated in three suites; returns a date-only ISO string after applying a UTC day offset. It owns no state, timers or database lifecycle. |
+
+
+## 22. Methodology adoption pilot — verified suite classification
+
+The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
+
+| Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+|---|---|---|---|---|---|
+| `test/unit/books/money-and-fx-precision.test.js` | Unit | Shared Books financial primitives | Currency minor units; strict decimal parsing/formatting; same-currency arithmetic; FX rate scaling; half-to-even rounding; sign handling | `src/models/ledger/money.js`, `src/models/ledger/accounting-helpers.js`, `src/models/finance/fx.js` | **Pilot reviewed against test methodology.** Pure calculation/parser contract with hand-derived expected values and positive/negative/tie cases. Does not prove database persistence, journal posting, or FX revaluation/consolidation workflows; retain separate integration evidence. |
+| `test/unit/books/amount-parsing.test.js` | Unit | Legacy Books amount parser | Decimal parsing; fixed two-decimal conversion; invalid precision/input; negative values | `parseAmountToCents()` in `src/models/ledger/ledger.js` | **Pilot reviewed against test methodology.** This is a legacy fixed-cent parser contract, not the currency-aware minor-unit contract. Do not treat it as evidence for 0- or 3-decimal currencies. |
+
+For every newly created or relocated suite, record its test layer, domain owner and invariant tags here, and update the invariant matrix when the suite provides evidence for a system invariant. Where a suite proves only a helper contract, state explicitly which higher-level persistence, API or cross-module behaviour it does not prove.
