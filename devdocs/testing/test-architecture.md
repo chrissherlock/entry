@@ -39,6 +39,8 @@ test/
   integration/
     books/
     modules/
+    core/          # shared platform / Entry.Core persistence and services
+    catalog/       # shared platform / tenant and module registry lifecycle
     cross-module/
   contracts/
     api/
@@ -66,7 +68,7 @@ tests/
     *.spec.js
 ```
 
-This is a hybrid layout: the top-level directories communicate test responsibility; nested directories make domain ownership discoverable. Browser acceptance remains in Playwright's existing `tests/browser/` tree.
+This is a hybrid layout: the top-level directories communicate test responsibility; nested directories make domain ownership discoverable. Core and Catalog are shared-platform domains, so their database/service suites live in dedicated integration subdirectories rather than being misclassified as Books or satellite-module tests. Browser acceptance remains in Playwright's existing `tests/browser/` tree.
 
 ## 3. Non-negotiable consolidation rules
 

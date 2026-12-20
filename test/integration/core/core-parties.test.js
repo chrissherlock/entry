@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase } from '../src/models/core/db.js';
-import { createCoreGovernanceService } from '../src/models/core/governance.js';
-import { createCorePartiesService } from '../src/models/core/parties.js';
+import { openCoreDatabase } from '../../../src/models/core/db.js';
+import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
+import { createCorePartiesService } from '../../../src/models/core/parties.js';
 
 test('entry.core Domain C (Spec Test 2): single canonical party_id supports SUPPLIER + CUSTOMER roles and verified payment rail without duplication', () => {
   const db = openCoreDatabase(':memory:');

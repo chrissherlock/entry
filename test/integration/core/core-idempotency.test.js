@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase } from '../src/models/core/db.js';
-import { createCoreGovernanceService } from '../src/models/core/governance.js';
-import { createCoreIdempotencyService } from '../src/models/core/idempotency.js';
+import { openCoreDatabase } from '../../../src/models/core/db.js';
+import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
+import { createCoreIdempotencyService } from '../../../src/models/core/idempotency.js';
 
 test('entry.core Domain B: executeIdempotent replays matching payloads without re-executing and rejects payload mismatches with 422', () => {
   const db = openCoreDatabase(':memory:');

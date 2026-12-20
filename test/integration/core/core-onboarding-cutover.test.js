@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase, createEntryCoreService } from '../src/models/core/index.js';
+import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
 
 test('Layer 1 Slice 4: Atomic Starter Cutover enforces Sufficiency Gate, supports Known-Gaps override, seeds Refinement Queue, and posts linked true-up', () => {
   const db = openCoreDatabase(':memory:');

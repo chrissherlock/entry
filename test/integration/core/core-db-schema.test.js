@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase } from '../src/models/core/db.js';
+import { openCoreDatabase } from '../../../src/models/core/db.js';
 
 test('entry.core schema: creates all 11 bounded-domain tables, bumps user_version=1, and enforces append-only audit triggers', () => {
   const db = openCoreDatabase(':memory:');

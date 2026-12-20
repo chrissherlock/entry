@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase, createEntryCoreService } from '../src/models/core/index.js';
-import { createOnboardingService } from '../src/models/core/onboarding.js';
+import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
+import { createOnboardingService } from '../../../src/models/core/onboarding.js';
 
 function setupCore() {
   const db = openCoreDatabase(':memory:');

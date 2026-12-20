@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase } from '../src/models/core/db.js';
-import { createCoreGovernanceService } from '../src/models/core/governance.js';
+import { openCoreDatabase } from '../../../src/models/core/db.js';
+import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
 
 test('entry.core Domain A (Spec Test 1): MULTI_USER_SOD blocks self-approval, SOLE_TRADER sets selfAttested=true, PERSONAL_BOOK allows cleanly', () => {
   const db = openCoreDatabase(':memory:');

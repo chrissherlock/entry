@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase } from '../src/models/core/db.js';
-import { createCoreGovernanceService } from '../src/models/core/governance.js';
+import { openCoreDatabase } from '../../../src/models/core/db.js';
+import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
 import {
   computeScaledIntegerFxConversion,
   createCoreReferenceDataService,
-} from '../src/models/core/reference-data.js';
+} from '../../../src/models/core/reference-data.js';
 
 test('entry.core Domain D (Spec Tests 4, 5, 6): Evidence Vault provenance, exact integer FX conversion, and baseline NEEDS_RESEARCH -> VERIFIED lifecycle', () => {
   const db = openCoreDatabase(':memory:');

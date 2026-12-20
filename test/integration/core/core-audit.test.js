@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCoreDatabase } from '../src/models/core/db.js';
-import { createCoreGovernanceService } from '../src/models/core/governance.js';
-import { createCoreAuditService } from '../src/models/core/audit.js';
+import { openCoreDatabase } from '../../../src/models/core/db.js';
+import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
+import { createCoreAuditService } from '../../../src/models/core/audit.js';
 
 test('entry.core Domain E: appendAuditEntry builds tamper-evident SHA-256 hash chain verified by verifyAuditChain', () => {
   const db = openCoreDatabase(':memory:');
