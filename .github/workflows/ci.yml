@@ -30,11 +30,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - name: Install system OCR dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes poppler-utils tesseract-ocr
-
       - name: Install dependencies
         run: npm ci
 
@@ -44,11 +39,15 @@ jobs:
       - name: Run Receivables module regression tests in isolation
         run: node --test test/receivables-module.test.js
 
-      - name: Diagnose test files independently
-        run: bash scripts/ci-diagnose-test-files.sh
-
       - name: Run complete test suite
+        id: full-test
         run: npm test
+
+      # Per-file diagnostics are expensive and repeat the full suite. Run them
+      # only after a failed full run, to isolate cross-file or environment issues.
+      - name: Diagnose test files independently after suite failure
+        if: ${{ failure() && steps.full-test.outcome == 'failure' }}
+        run: bash scripts/ci-diagnose-test-files.sh
 
       - name: Upload isolated test diagnostics
         if: always()
@@ -58,6 +57,30 @@ jobs:
           path: ${{ runner.temp }}/entry-test-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
+
+  receipt-ocr:
+    name: Receipt OCR system integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install PDF and OCR engines
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils tesseract-ocr
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run real-PDF OCR integration test
+        run: node --test --test-name-pattern='local OCR engine' test/integration/books/receipt-ocr.test.js
 
   browser-e2e:
     name: Playwright browser acceptance smoke tests

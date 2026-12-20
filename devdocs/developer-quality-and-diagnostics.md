@@ -45,13 +45,13 @@ The following reflects the current package scripts, CI workflow and documentatio
 
 | Capability | Current implementation | Best use |
 |---|---|---|
-| Native Node test runner | Node's built-in `node:test`; `npm test` runs `node --test`. | Unit, model, service and integration tests. |
+| Native Node test runner | Node's built-in `node:test`; `npm test` runs the complete Node suite with eight test files concurrently, excluding only the real-PDF OCR system test by its exact test-name pattern. That test runs in the separate required `receipt-ocr` job. | Unit, model, service and integration tests. |
 | Focused test execution | `node --test test/<file>.test.js`. | Fast feedback for a specific subsystem. |
 | Accounting correctness | `npm run test:accounting`. | Accounting invariants and correctness regression suite. |
 | Compatibility drift | `npm run check:compatibility`. | Detect compatibility-matrix drift. |
-| Per-file isolation diagnostics | `scripts/ci-diagnose-test-files.sh`. | Runs top-level `test/*.test.js` files in separate Node processes (up to four in parallel), with a 90-second per-file timeout; records per-file elapsed milliseconds and a TSV summary, prints the longest-running files, and retains logs when any isolated test fails. |
+| Per-file isolation diagnostics | `scripts/ci-diagnose-test-files.sh`. | Discovers `*.test.js` recursively beneath `test/` and runs each file in a separate Node process (up to four in parallel), with a 90-second per-file timeout. It excludes the separately executed real-PDF OCR system test, records per-file elapsed milliseconds and a TSV summary, prints the longest-running files, and retains logs when any isolated test fails. |
 | Documentation lifecycle governance | `test/docs-lifecycle-governance.test.js`. | Checks planning-document status metadata, ownership/update fields, supersession links and relative Markdown document links; reports violations across all checked files in one failure. |
-| Full CI test job | `.github/workflows/ci.yml`. | Runs focused outbox and Receivables suites, per-file diagnostics, then the full `npm test` suite. Uploads the isolated diagnostic summary and retained logs as the `isolated-test-diagnostics` artifact (14-day retention). |
+| Full CI test job | `.github/workflows/ci.yml`. | Runs focused outbox and Receivables suites, then the full `npm test` suite. Per-file diagnostics run only after a full-suite failure. Uploads the isolated diagnostic summary and retained logs as the `isolated-test-diagnostics` artifact (14-day retention). The separate required `receipt-ocr` job installs Poppler/Tesseract and runs the real-PDF OCR integration test. |
 | Browser acceptance | Playwright 1.57.0; `npm run test:e2e`. | Browser-level workflow and UI regressions. |
 | Browser failure evidence | Playwright trace, screenshot and video retained on failure; CI uploads `test-results/`, `playwright-report/` and `.artifacts/playwright/`. | Inspect action sequence, DOM state, network activity, screenshots and video. |
 
@@ -143,7 +143,7 @@ When a test fails, establish whether it is testing the intended application beha
 Inspect:
 
 - Node version and dependency lockfile; use `npm ci`.
-- Required OS packages (the CI workflow installs Poppler and Tesseract).
+- Required OS packages (the dedicated CI OCR job installs Poppler and Tesseract; the main Node suite does not require them).
 - Environment variables, ports, working directory and filesystem permissions.
 - Database mode, schema migrations, tenant/system provisioning and fixture ownership.
 - Cleanup paths, leaked handles, timers, workers, servers and SQLite connections.
@@ -298,7 +298,7 @@ When a workflow fails:
 
 ### Observed CI timing baseline — 2026-12-20
 
-Measured from seven successful PR CI runs on the same repository workflow. Durations are seconds; the per-file diagnostic and full Node suite run sequentially.
+The first seven rows establish the original successful-run baseline; #288 is the latest pre-change sample. Durations are seconds; the per-file diagnostic and full Node suite run sequentially.
 
 | PR | Per-file diagnostics | Complete Node suite | Node job total | Playwright browser smoke |
 |---|---:|---:|---:|---:|
@@ -309,6 +309,7 @@ Measured from seven successful PR CI runs on the same repository workflow. Durat
 | [#278](https://github.com/chrissherlock/entry/actions/runs/50574016451) | 49 | 46 | 131 | 10 |
 | [#280](https://github.com/chrissherlock/entry/actions/runs/50574743923) | 46 | 44 | 121 | 10 |
 | [#283](https://github.com/chrissherlock/entry/actions/runs/50575252073) | 32 | 29 | 85 | 13 |
+| [#288](https://github.com/chrissherlock/entry/actions/runs/50576983381) | ~37 | 36 | — | — |
 
 **Observed medians and ranges:**
 
@@ -317,12 +318,14 @@ Measured from seven successful PR CI runs on the same repository workflow. Durat
 - Node job overall: **109 s median** (85–131 s), including setup, OCR dependencies, install and other isolated checks.
 - Playwright browser smoke: **10 s median** (10–13 s).
 
-The per-file diagnostic pass costs approximately the same as the complete Node suite, but provides file-level failure isolation before the full run. This has already paid for itself:
+The per-file diagnostic pass costs approximately the same as the complete Node suite, but provides file-level failure isolation. This has already paid for itself:
 
 - The first #272 attempt found a missing export from the new shared HTTP helper; 167 isolated files passed and the two importing suites failed to load. The full suite was skipped until the export was fixed.
 - The first #273 attempt found a missing `LedgerError` import in the extracted login suite; 171 isolated files passed and the affected suite failed to load. The full suite was skipped until the import was fixed.
 
-Both fixes were followed by successful Node and Playwright runs. **Decision:** retain one sequential per-file diagnostic pass before the complete Node suite. The measurements do not justify parallelising it or adding another repeated full-suite pass; the current sequence gives useful isolation at a similar cost to the full run.
+Both fixes were followed by successful Node and Playwright runs. The #288 timing capture measured 179 test files with four diagnostic workers: 149.2 seconds of aggregate per-file execution, or approximately 37.3 seconds of balanced four-worker work. The complete Node suite took 36.1 seconds (471 tests across 11 suites). A longest-processing-time balance across six workers estimated approximately 24.9 seconds of test execution, before runner overhead. However, the subsequent six-way Node test-runner CI sample completed in 37.47 seconds, so that estimate did not predict observed end-to-end suite time.
+
+**Updated decision:** run the authoritative complete suite once on successful CI and run isolated per-file diagnostics only after a full-suite failure. The real-PDF receipt OCR test remains required but runs in its own job with Poppler/Tesseract, so the main Node job no longer installs those system packages. A controlled, same-runner sweep on PR #289 executed all 470 Node tests successfully at each setting: concurrency 2 = 57.53 s; 4 = 37.24 s; 6 = 34.97 s; 8 = 34.49 s; 12 = 34.73 s. Eight workers were marginally fastest in this single ordered pass; the difference from six and twelve is small, so this is a pragmatic setting rather than proof of a universal optimum. The 48.83 s result in the preceding 12-worker run was not reproduced (the controlled 12-worker pass took 34.73 s), demonstrating material run-to-run variability. PR #289 now uses eight workers; verify the ordinary single-suite CI run and overall workflow before merging. The OCR test remains a separate required check, and no test coverage has been removed.
 
 ## 8. Gaps and incremental recommendations
 
