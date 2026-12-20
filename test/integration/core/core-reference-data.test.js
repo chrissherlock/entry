@@ -11,11 +11,11 @@ test('entry.core Domain D (Spec Tests 4, 5, 6): Evidence Vault provenance, exact
   let db = null;
   try {
     db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
-  const auditRecords = [];
-  const ref = createCoreReferenceDataService(db, {
-    auditService: { appendAuditEntry: (entry) => auditRecords.push(entry) },
-  });
+    const gov = createCoreGovernanceService(db);
+    const auditRecords = [];
+    const ref = createCoreReferenceDataService(db, {
+      auditService: { appendAuditEntry: (entry) => auditRecords.push(entry) },
+    });
 
     gov.createBook({ bookId: 'book_01', name: 'Test Book', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
 
