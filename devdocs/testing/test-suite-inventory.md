@@ -649,9 +649,9 @@ The first completed run with the timing instrumentation is [CI run 50562238770](
 |---|---:|
 | Median | 486.5 ms |
 | Mean | 1,218.6 ms |
-| 95th percentile | 3,408 ms |
+| 95th percentile (linear interpolation) | 3,479 ms |
 | Slowest file | `ledger.test.js` — 27,250 ms |
 
 The next slowest files were `request-tracing-auth.test.js` (8,975 ms), `receivables-http.test.js` (5,635 ms), `receivables-tenant-lifecycle.test.js` (4,910 ms) and `catalog-database-inventory.test.js` (4,527 ms).
 
-These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
+The percentile uses linear interpolation. These are single-run timings under concurrent CI load and include Node process startup. They are a first baseline, not stable performance budgets. Repeat the measurement across several CI runs before changing test execution groups. The focused outbox/Receivables checks and the final full-suite run remain unchanged.
