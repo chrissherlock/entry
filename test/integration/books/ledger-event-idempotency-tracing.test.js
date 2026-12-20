@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createLedger } from '../src/models/ledger/ledger.js';
-import { createLedgerEventsRouter } from '../src/controllers/ledger-events.js';
-import { signModuleDispatchHeader } from '../packages/shared-config/index.js';
-import { createRequestTracing } from '../src/middleware/request-tracing.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createLedgerEventsRouter } from '../../../src/controllers/ledger-events.js';
+import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
+import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 
 test('ledger-event HTTP controller distinguishes an idempotent replay from a payload conflict', async (t) => {
   const db = createDatabase(':memory:', {

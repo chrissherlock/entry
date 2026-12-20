@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../src/models/ledger/db.js';
-import { createApp } from '../src/app.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createApp } from '../../../src/app.js';
 
 test('#25 Integration Observability: end-to-end correlation tracing, external-reference reconciliation, and operational metrics', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
