@@ -55,3 +55,8 @@ Every planning document under `devdocs/plans/` (and superseded historical drafts
 - **Never delete useful historical decisions** — mark replaced drafts `Status: Superseded` with an explicit `Superseded By:` link.
 - **When a plan is delivered**, move it to `devdocs/plans/completed/` and record delivered scope, commits/tests, and any remaining limitations.
 - Automated enforcement runs in `test/docs-lifecycle-governance.test.js`.
+
+
+## Test quality and continuous improvement
+
+The [aggregation of marginal gains for testing](testing/aggregation-of-marginal-gains.md) is the engineering principle for continuously improving test quality, feedback speed, reliability and diagnostics through small, measured changes. It complements the [Developer Quality & Diagnostics Handbook](developer-quality-and-diagnostics.md) and the detailed [testing methodology](testing/test-methodology.md).

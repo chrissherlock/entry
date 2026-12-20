@@ -352,3 +352,12 @@ When CI, test tooling, scripts, trace APIs, artifact retention or security scann
 5. Keep this handbook focused on developer quality workflows; do not duplicate the detailed API or trace schema.
 
 The goal is a living map of what Entry can actually detect and diagnose today—and a clear, evidence-driven path for improving it.
+
+
+## Continuous improvement through marginal gains
+
+Entry applies an aggregation of marginal gains approach to the complete test feedback system. The goal is to make trustworthy evidence faster to obtain and easier to diagnose without reducing coverage or weakening required checks.
+
+The normative practice is documented in [Aggregation of marginal gains for Entry testing](testing/aggregation-of-marginal-gains.md). In particular, material CI or test-tooling changes must record a measurable hypothesis, baseline, changed boundary, before/after timings, cache state, preserved coverage/diagnostics and the decision to retain, revise or revert. Keep failed experiments as learning records.
+
+For CI, distinguish end-to-end workflow time, critical path, individual job/step time and test-process time. Do not add parallel job durations or infer total workflow time from a single test command. The active 40-second end-to-end target and experiment history are tracked in [#290](https://github.com/chrissherlock/entry/issues/290).
