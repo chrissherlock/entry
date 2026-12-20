@@ -42,3 +42,84 @@ test('Layer 4 Slice 3: Straight-Line and Diminishing Value depreciation + dispos
     db.close();
   }
 });
+
+
+test('Wave 0.5 assets: independent residual-value, depreciation-rounding and disposal vectors', () => {
+  const db = openAssetsDatabase(':memory:');
+  const svc = createAssetsService(db);
+  try {
+    // Straight-line: (1,001 - 101) / 7 = 128.571... cents.
+    // Half-up monthly rounding gives 129 for six periods; the final period is capped at 126
+    // so cumulative depreciation is exactly the 900-cent depreciable base.
+    const { asset: straightLine } = svc.capitalizeAsset({
+      assetCode: 'SL-ROUND',
+      name: 'Rounding boundary asset',
+      costCents: 1001,
+      residualValueCents: 101,
+      usefulLifeMonths: 7,
+      depreciationMethod: 'STRAIGHT_LINE',
+    });
+    const slAmounts = [];
+    for (const periodDate of [
+      '2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30',
+      '2026-05-31', '2026-06-30', '2026-07-31',
+    ]) {
+      slAmounts.push(svc.runMonthlyDepreciation({ assetId: straightLine.id, periodDate }).depreciationCents);
+    }
+    assert.deepEqual(slAmounts, [129, 129, 129, 129, 129, 129, 126]);
+    assert.equal(slAmounts.reduce((sum, amount) => sum + amount, 0), 900);
+    assert.equal(svc.getAsset(straightLine.id).netBookValueCents, 101);
+
+    // 200% diminishing value: round-half-up(NBV * 2 / 3), capped at remaining depreciable
+    // value above the $1.01 residual: 667, then 223, then cap the last 74 to 10 cents.
+    const { asset: diminishing } = svc.capitalizeAsset({
+      assetCode: 'DV-RESIDUAL',
+      name: 'Diminishing value residual test',
+      costCents: 1001,
+      residualValueCents: 101,
+      usefulLifeMonths: 3,
+      depreciationMethod: 'DIMINISHING_VALUE',
+    });
+    const dvAmounts = [];
+    for (const periodDate of ['2026-01-31', '2026-02-28', '2026-03-31']) {
+      dvAmounts.push(svc.runMonthlyDepreciation({ assetId: diminishing.id, periodDate }).depreciationCents);
+    }
+    assert.deepEqual(dvAmounts, [667, 223, 10]);
+    assert.equal(dvAmounts.reduce((sum, amount) => sum + amount, 0), 900);
+    assert.equal(svc.getAsset(diminishing.id).netBookValueCents, 101);
+    assert.equal(svc.runMonthlyDepreciation({ assetId: diminishing.id, periodDate: '2026-04-30' }).depreciationCents, 0);
+
+    // Five months × $250 depreciation leaves $8,750 NBV; disposal for $8,000 creates
+    // an independently calculated $750 loss, including the exact outbox payload.
+    const { asset: disposedAsset } = svc.capitalizeAsset({
+      assetCode: 'DISPOSAL-AFTER-DEP',
+      name: 'Asset disposed after five periods',
+      costCents: 1_000_000,
+      residualValueCents: 100_000,
+      usefulLifeMonths: 36,
+      depreciationMethod: 'STRAIGHT_LINE',
+    });
+    for (const periodDate of [
+      '2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31',
+    ]) {
+      assert.equal(svc.runMonthlyDepreciation({ assetId: disposedAsset.id, periodDate }).depreciationCents, 25_000);
+    }
+    const disposal = svc.disposeAsset({
+      assetId: disposedAsset.id,
+      disposedDate: '2026-06-15',
+      proceedsCents: 800_000,
+    });
+    assert.equal(disposal.netBookValueAtDisposalCents, 875_000);
+    assert.equal(disposal.gainLossCents, -75_000);
+    const event = db.prepare('SELECT payload_json FROM asset_events_outbox WHERE id = ?').get(disposal.outboxEvent.outboxEventId);
+    assert.deepEqual(JSON.parse(event.payload_json), {
+      assetId: disposedAsset.id,
+      proceedsCents: 800_000,
+      netBookValueCents: 875_000,
+      gainLossCents: -75_000,
+      amountCents: 875_000,
+    });
+  } finally {
+    db.close();
+  }
+});
