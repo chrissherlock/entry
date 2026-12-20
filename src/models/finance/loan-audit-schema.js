@@ -4,6 +4,7 @@
  */
 
 function runSchemaTransaction(db, fn) {
+  // Keep schema DDL atomic while isolating nested initialisation to a savepoint.
   const nested = Boolean(db.isTransaction);
   const savepoint = 'sp_ensure_loan_audit_schema';
   db.exec(nested ? `SAVEPOINT ${savepoint};` : 'BEGIN IMMEDIATE;');
