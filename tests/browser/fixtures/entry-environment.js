@@ -77,7 +77,9 @@ export async function getCurrentPrincipal(baseURL, cookie) {
   return jsonRequest(baseURL, '/api/v1/auth/me', { cookie });
 }
 
-export async function provisionEntryEnvironment({ baseURL, dataDir }) {\n  const fixtureStartedAt = performance.now();\n  provisioningRequestMetrics.clear();
+export async function provisionEntryEnvironment({ baseURL, dataDir }) {
+  const fixtureStartedAt = performance.now();
+  provisioningRequestMetrics.clear();\n  const fixtureStartedAt = performance.now();\n  provisioningRequestMetrics.clear();
   if (!baseURL || !dataDir) {
     throw new Error('Playwright fixture provisioning requires baseURL and ENTRY_E2E_DATA_DIR.');
   }
@@ -328,6 +330,17 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {\n  const
     }
   }
 
+  const fixtureElapsedMs = performance.now() - fixtureStartedAt;
+  const requestBreakdown = [...provisioningRequestMetrics.entries()]
+    .map(([route, metric]) => ({ route, count: metric.count,
+      totalMs: Math.round(metric.totalMs), maxMs: Math.round(metric.maxMs) }))
+    .sort((a, b) => b.totalMs - a.totalMs);
+  console.log('[e2e-timing] entryEnvironment provisioning', JSON.stringify({
+    totalMs: Math.round(fixtureElapsedMs),
+    requestCount: requestBreakdown.reduce((total, item) => total + item.count, 0),
+    requestTotalMs: Math.round(requestBreakdown.reduce((total, item) => total + item.totalMs, 0)),
+    requests: requestBreakdown,
+  }));
   return {
     baseURL,
     system: { id: system.id, slug: system.slug, name: system.name },
