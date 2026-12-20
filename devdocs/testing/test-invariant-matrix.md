@@ -555,3 +555,21 @@ Inspection of the actual app composition found an important distinction that fil
 3. Keep legacy Books tests until the associated route/data retirement is complete. A test of the same service against a different database and app context is not redundant; it proves migration and authority isolation.
 
 These are module acceptance and ownership questions already in #140/#125. They are recorded here so the test-suite consolidation work does not mistakenly remove or misclassify the legacy/satellite boundary evidence.
+
+## 20. Test resource lifecycle audit — HTTP fixtures
+
+A repository-wide code search identified 28 Node test files using app.listen(0) and six using http.createServer(app). The reviewed set includes RBAC/security, module extraction, cross-module integration, Treasury/Receivables, tutorial, Lease, posting-rule and tracing suites.
+
+- The 28 app.listen(0) files use finally cleanup, t.after cleanup, or app/runtime closeAll teardown; the two tracing/HTTP cases that do not use a local finally register t.after.
+- The six http.createServer(app) files close their ephemeral server in finally and remove their temp directories.
+- No fixed-port listener (for example, listen(3000)) was found in the search.
+- Multi-server integration fixtures close module DB caches and Catalog resources in addition to the HTTP listener.
+- The ten local startServer(app) helpers are still repeated mechanical code, but this review did not find an obvious open-server leak among those helpers.
+
+This is a positive finding: the HTTP test suite generally uses ephemeral ports and explicit teardown. The proposed shared helper is primarily about consistency and reduced boilerplate, not a response to widespread leaked servers.
+
+### Remaining resource-lifecycle concern
+
+ledger.test.js creates 47 databases and closes them on the success path, with 13 try/finally blocks. Its eight file-backed temporary-directory scenarios all use finally cleanup, but many in-memory DB cases close explicitly at the end rather than registering t.after/finally. A failed assertion can therefore skip close() and any auto-created attachment-directory cleanup. Because the file is run in its own process, this is less likely to contaminate other files, but the cleanup contract is still weaker than the rest of the integration suite.
+
+When the legacy Books suite is reorganized, add test-level cleanup hooks without changing test behavior. Do not turn this into a broad mechanical rewrite before the target architecture is agreed.
