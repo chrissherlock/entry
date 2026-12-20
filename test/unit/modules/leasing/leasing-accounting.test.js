@@ -220,5 +220,10 @@ test('AASB 16 current/non-current split classifies all principal due in the next
   assert.equal(split.currentLiabilityCents, split.carryingLiabilityCents);
   assert.equal(split.nonCurrentLiabilityCents, 0);
   assert.equal(split.autoReverseDate, '2028-07-01');
+
+  const empty = computeCurrentNonCurrentSplit([], '2028-06-30');
+  assert.equal(empty.carryingLiabilityCents, 0);
+  assert.equal(empty.currentLiabilityCents, 0);
+  assert.equal(empty.nonCurrentLiabilityCents, 0);
 });
 
