@@ -242,3 +242,14 @@ Two full-suite profile runs on the PR head passed 487/487 with 273 V8 profiles e
 Post-merge [main CI run #50612743974](https://github.com/chrissherlock/entry/actions/runs/50612743974) passed **487/487 Node tests**, Playwright and Receipt OCR. Standard Node test-runner duration was **32.545 s**.
 
 The next schema-related functions to inspect are `ensureAuthTables`, `ensurePhase8ContactsAndAPSchema`, and `ensurePhase7FixedAssetsAndSchedulesSchema`, which appear in the latest Receivables test profiles. Before applying the same transaction approach, inspect their callers, existing transaction state and migration boundaries. Preserve authentication and all schema migration semantics.
+
+
+## Grouped Phase 7–10 schema transaction result — 2026-12-20
+
+[PR #326](https://github.com/chrissherlock/entry/pull/326) merged as `46299041727bb0aac904b5dd7a8103a9c56ecdfa`. Phase 7, 8, 9 and 10 schema initialisation now runs inside one transaction, with Phase 10 retaining its nested savepoint. Four tests cover successful setup, rollback across earlier phases when Phase 8 fails, caller transaction preservation, and nested failure preserving caller work.
+
+Two full-suite profile captures on the PR head passed 491/491 with 273 V8 profiles each. Harness wall times were **35.636 s** and **45.592 s**. The individual Phase 7–10 schema initialiser functions no longer appeared among the top self-CPU functions in either Receivables test. This supports reduced DDL/autocommit overhead, but the wall-time range remains runner-dependent.
+
+Post-merge [main CI run #50613606151](https://github.com/chrissherlock/entry/actions/runs/50613606151) passed **491/491 Node tests**, Playwright and Receipt OCR. Standard Node test-runner duration was **37.047 s**.
+
+The next schema-related hotspots in the Receivables tests are `ensureReceivablesSchema`, `ensureLoanAuditSchema`, and `applyLeasingSchema`. Inspect their DDL, callers, and existing transaction boundaries before deciding whether they can safely share the same transactional pattern. Keep authentication hashing cost unchanged.
