@@ -273,3 +273,8 @@ Post-merge [main CI run #50614508258](https://github.com/chrissherlock/entry/act
 The three main Receivables/Posting Rules tests no longer show durable trace-store creation or worker processing among their top self-CPU functions in the two latest captures. Remaining costs are password hashing, transaction handling, migrations and database creation.
 
 Three CI repeats on the PR head passed 500/500 with Playwright and Receipt OCR; Node durations were 50.283 s, 23.586 s and 36.445 s. Three profile harness durations were 37.890 s, 25.862 s and 29.215 s. The post-merge [main CI run #50615827794](https://github.com/chrissherlock/entry/actions/runs/50615827794) passed 500/500 and both browser/OCR jobs; Node duration was 32.300 s. These measurements show a possible improvement in trace-heavy tests, but runner variance still prevents a consistent sub-30-second claim.
+
+
+## Rechecking worker concurrency after the test-suite restructuring
+
+The original 4/8/12-worker benchmark predates the catalog scenario extraction, batched currency seeding, trace-store batch maintenance, and optional durable trace-store fixtures. The opt-in benchmark workflow now also supports PRs whose branch starts with `perf/concurrency-recheck`, allowing the same interleaved 4/8/12 experiment to be repeated against the current 500-test suite.
