@@ -22,16 +22,18 @@ test('default currency seeding is complete, idempotent, and preserves existing r
     const rows = db.prepare('SELECT code, name, symbol, minor_units AS minorUnits, is_active AS isActive FROM currencies ORDER BY code').all();
     assert.deepEqual(rows.map((row) => row.code), expectedCodes);
     assert.equal(rows.length, ISO_4217_CURRENCIES.length);
-    assert.deepEqual(
-      rows.find((row) => row.code === 'AUD'),
-      { code: 'AUD', name: 'Australian Dollar (customised)', symbol: 'AU$', minorUnits: 3, isActive: 0 },
-      'existing currency configuration must not be overwritten'
-    );
-    assert.deepEqual(
-      rows.find((row) => row.code === 'USD'),
-      { code: 'USD', name: 'US Dollar', symbol: '$', minorUnits: 2, isActive: 1 },
-      'a missing default currency must be restored'
-    );
+
+    const customised = rows.find((row) => row.code === 'AUD');
+    assert.equal(customised.name, 'Australian Dollar (customised)');
+    assert.equal(customised.symbol, 'AU$');
+    assert.equal(customised.minorUnits, 3);
+    assert.equal(customised.isActive, 0);
+
+    const restored = rows.find((row) => row.code === 'USD');
+    assert.equal(restored.name, 'US Dollar');
+    assert.equal(restored.symbol, '$');
+    assert.equal(restored.minorUnits, 2);
+    assert.equal(restored.isActive, 1);
   } finally {
     db.close();
   }
