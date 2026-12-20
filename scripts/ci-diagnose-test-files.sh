@@ -79,7 +79,6 @@ printf '\nDiagnostic totals: %s passed, %s failed, %s timed out.\n' "$passed" "$
 printf "Diagnostic summary: %s\n" "$summary_file"
 
 if [ "$diagnostic_status" -eq 0 ]; then
-  rm -rf "$diagnostics_dir/logs"
   find "$diagnostics_dir" -type f -name '*.log' -delete
 else
   printf "Failure logs retained in: %s\n" "$diagnostics_dir"
