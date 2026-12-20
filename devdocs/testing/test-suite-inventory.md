@@ -197,7 +197,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 
 ### Assets, Projects and Investments (11)
 
-- `assets-register-depreciation.test.js`
+- `assets-register-depreciation.test.js` — Wave 0.5 adds exact residual-value schedules, straight-line rounding/final-period cap, diminishing-value residual cap and post-depreciation disposal loss/outbox vectors.
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
 - `test/integration/modules/projects/job-costing-time-entry.test.js`
 - `expense-business-metadata.test.js`
