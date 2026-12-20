@@ -3,51 +3,129 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { getSchemaVersion, listAppliedMigrations, runMigrations } from '../../../src/models/shared/migrations.js';
-import { applyPostingRulesMigrationV3 } from '../../../src/models/accounting/posting-rules.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { getSchemaVersion } from '../../../src/models/shared/migrations.js';
 
-test('Posting Rules v2 -> v3 forward migration creates posting_rules table and pre-v3 backup', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-mig-'));
-  const dbPath = path.join(tmpDir, 'books.db');
+function makeV5Copy(dbPath, label) {
+  const db = createDatabase(dbPath);
   try {
-    const v2Db = new DatabaseSync(dbPath);
-    v2Db.exec(`
-      CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT);
-      PRAGMA user_version = 2;
-    `);
-    v2Db.close();
+    const ledgerId = Number(db.prepare('SELECT id FROM ledgers ORDER BY id LIMIT 1').get().id);
+    const accountId = Number(db.prepare(
+      'SELECT id FROM accounts WHERE ledger_id = ? ORDER BY id LIMIT 1'
+    ).get(ledgerId).id);
+    const entry = db.prepare(
+      'INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type) VALUES (?, ?, ?, ?)'
+    ).run(ledgerId, '2026-01-01', `${label} preserved journal`, 'standard');
+    db.prepare(
+      'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, 12345, 0, ?)'
+    ).run(Number(entry.lastInsertRowid), accountId, `${label} preserved line`);
 
-    const db = new DatabaseSync(dbPath);
-    try {
-      const res = runMigrations(db, {
-        dbName: 'books',
-        dbPath,
-        appVersion: '1.2.0',
-        minSupported: 1,
-        migrations: [
-          { version: 1, name: 'baseline_books_schema', up: () => {} },
-          { version: 2, name: 'add_control_account_enforcement', up: () => {} },
-          {
-            version: 3,
-            name: 'add_posting_rules_engine',
-            up: (d) => applyPostingRulesMigrationV3(d),
-          },
-        ],
-      });
-      assert.equal(res.migrated, true);
-      assert.equal(getSchemaVersion(db), 3);
-      assert.ok(res.backupPath && fs.existsSync(res.backupPath));
-      const applied = listAppliedMigrations(db);
-      assert.ok(applied.some((m) => m.version === 3 && m.name === 'add_posting_rules_engine'));
-      const tbl = db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'posting_rules'")
-        .get();
-      assert.ok(tbl);
-    } finally {
-      db.close();
-    }
+    const taxCode = db.prepare(`
+      INSERT INTO tax_codes (ledger_id, code, name, rate_bps, applies_to, is_recoverable, report_category)
+      VALUES (?, ?, ?, 1000, 'both', 1, 'standard')
+    `).run(ledgerId, `${label}_GST`, `${label} GST`);
+    db.prepare(`
+      INSERT INTO tax_code_versions (
+        ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
+        is_recoverable, report_category, is_active, provenance
+      ) VALUES (?, ?, '2026-01-01', 1000, 'both', 1, 'standard', 1, 'configured')
+    `).run(ledgerId, Number(taxCode.lastInsertRowid));
+
+    const missingVersionCode = db.prepare(`
+      INSERT INTO tax_codes (ledger_id, code, name, rate_bps, applies_to, is_recoverable, report_category)
+      VALUES (?, ?, ?, 500, 'purchases', 1, 'standard')
+    `).run(ledgerId, `${label}_NO_VERSION`, `${label} code awaiting baseline`);
+
+    // Recreate the relevant v5 shape: pre-v2/v3/v4 Books objects are absent.
+    db.exec(`
+      DROP TRIGGER IF EXISTS trg_accounts_control_owner_insert;
+      DROP TRIGGER IF EXISTS trg_accounts_control_owner_update;
+      DROP TRIGGER IF EXISTS trg_journal_entries_immutable_core;
+      DROP TRIGGER IF EXISTS trg_journal_lines_immutable_core;
+      DROP INDEX IF EXISTS idx_accounts_control;
+      DROP INDEX IF EXISTS idx_journal_entries_source;
+      DROP INDEX IF EXISTS idx_journal_entries_override;
+      DROP INDEX IF EXISTS idx_posting_rules_lookup;
+      DROP TABLE posting_rules;
+
+      ALTER TABLE accounts DROP COLUMN allow_manual_override;
+      ALTER TABLE accounts DROP COLUMN owner_module_guid;
+      ALTER TABLE accounts DROP COLUMN owner_module_key;
+      ALTER TABLE accounts DROP COLUMN is_control_account;
+
+      ALTER TABLE journal_entries DROP COLUMN override_authorized_at;
+      ALTER TABLE journal_entries DROP COLUMN override_authorized_by;
+      ALTER TABLE journal_entries DROP COLUMN override_reason;
+      ALTER TABLE journal_entries DROP COLUMN override_category;
+      ALTER TABLE journal_entries DROP COLUMN source_module_guid;
+      ALTER TABLE journal_entries DROP COLUMN source_module_key;
+      ALTER TABLE journal_entries DROP COLUMN source_channel;
+
+      ALTER TABLE journal_lines DROP COLUMN fx_rounding_cents;
+      ALTER TABLE journal_lines DROP COLUMN fx_rate_source;
+      ALTER TABLE journal_lines DROP COLUMN fx_rate_date;
+      ALTER TABLE journal_lines DROP COLUMN fx_rate;
+      ALTER TABLE journal_lines DROP COLUMN tx_amount_cents;
+      ALTER TABLE journal_lines DROP COLUMN tx_currency;
+
+      DELETE FROM schema_migrations WHERE version >= 6;
+      PRAGMA user_version = 5;
+    `);
+    return { ledgerId, entryId: Number(entry.lastInsertRowid), accountId, missingTaxCodeId: Number(missingVersionCode.lastInsertRowid) };
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    db.close();
   }
-});
+}
+
+for (const label of ['personal', 'tutorial']) {
+  test(`one-off v5-to-v6 Books upgrade preserves ${label} database data`, () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-${label}-v6-`));
+    const dbPath = path.join(tmpDir, 'books.db');
+    try {
+      const fixture = makeV5Copy(dbPath, label);
+      const upgraded = createDatabase(dbPath);
+      try {
+        assert.equal(getSchemaVersion(upgraded), 6);
+        assert.equal(
+          upgraded.prepare('SELECT description FROM journal_entries WHERE id = ?').get(fixture.entryId).description,
+          `${label} preserved journal`
+        );
+        assert.equal(
+          upgraded.prepare('SELECT memo, debit_cents FROM journal_lines WHERE entry_id = ?').get(fixture.entryId).memo,
+          `${label} preserved line`
+        );
+        assert.equal(
+          Number(upgraded.prepare('SELECT debit_cents FROM journal_lines WHERE entry_id = ?').get(fixture.entryId).debit_cents),
+          12345
+        );
+        const versions = upgraded.prepare(
+          'SELECT effective_from, provenance FROM tax_code_versions WHERE tax_code_id = ?'
+        ).all(fixture.missingTaxCodeId);
+        assert.equal(versions.length, 1);
+        assert.equal(versions[0].provenance, 'legacy_baseline_unknown');
+        assert.equal(
+          upgraded.prepare('PRAGMA foreign_key_check').all().length,
+          0
+        );
+        assert.ok(fs.existsSync(`${dbPath}.pre-v6.bak`));
+      } finally {
+        upgraded.close();
+      }
+
+      // A second open must be a no-op; the one-off conversion is idempotent.
+      const reopened = createDatabase(dbPath);
+      try {
+        assert.equal(getSchemaVersion(reopened), 6);
+        assert.equal(
+          reopened.prepare('SELECT COUNT(*) AS count FROM tax_code_versions WHERE tax_code_id = ?')
+            .get(fixture.missingTaxCodeId).count,
+          1
+        );
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+}
