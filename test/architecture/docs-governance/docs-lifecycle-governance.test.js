@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const PLANS_ROOT = path.join(ROOT, 'devdocs', 'plans');
 const ALLOWED_STATUSES = new Set(['Proposed', 'Approved', 'In Progress', 'Implemented', 'Superseded']);
 const LEGACY_COMPLETED_WITHOUT_METADATA = new Set([

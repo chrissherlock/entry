@@ -7,8 +7,8 @@ import {
   DomainOwnershipError,
   assertDomainWriteAuthority,
   canModuleReadDomain,
-} from '../src/models/shared/domain-ownership.js';
-import { CANONICAL_MODULE_REGISTRY } from '../src/models/shared/module-registry.js';
+} from '../../../src/models/shared/domain-ownership.js';
+import { CANONICAL_MODULE_REGISTRY } from '../../../src/models/shared/module-registry.js';
 
 test('#56: Every domain in DOMAIN_OWNERSHIP_MATRIX has exactly one canonical authoritative owner', () => {
   const entries = Object.values(DOMAIN_OWNERSHIP_MATRIX);
@@ -103,9 +103,9 @@ test('#68: ERP_MODULE_OWNERSHIP_MATRIX covers all 11 ERP domains with complete 7
 
 
 test('#127: Books and satellite placement criteria are documented and Payables ownership is explicitly split', () => {
-  const adr = readFileSync(new URL('../docs/adr/0008-cross-module-domain-ownership-matrix.md', import.meta.url), 'utf8');
-  const matrixDoc = readFileSync(new URL('../docs/specs/erp-module-ownership-matrix.md', import.meta.url), 'utf8');
-  const contributorRules = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  const adr = readFileSync(new URL('../../../docs/adr/0008-cross-module-domain-ownership-matrix.md', import.meta.url), 'utf8');
+  const matrixDoc = readFileSync(new URL('../../../docs/specs/erp-module-ownership-matrix.md', import.meta.url), 'utf8');
+  const contributorRules = readFileSync(new URL('../../../AGENTS.md', import.meta.url), 'utf8');
 
   assert.match(adr, /Capability placement criteria/);
   assert.match(adr, /Required ownership assessment for new or changed capabilities/);

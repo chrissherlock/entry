@@ -8,12 +8,12 @@ import {
   listCanonicalModules,
   getModuleDisplayName,
   isLegacyModuleAlias,
-} from '../src/models/shared/module-registry.js';
+} from '../../../src/models/shared/module-registry.js';
 import {
   normalizeOwnerModuleKey,
   getOwnerModuleLabel,
-} from '../src/models/ledger/control-accounts.js';
-import { normalizeRuleModuleKey } from '../src/models/accounting/posting-rules.js';
+} from '../../../src/models/ledger/control-accounts.js';
+import { normalizeRuleModuleKey } from '../../../src/models/accounting/posting-rules.js';
 
 test('#55: Canonical module registry resolves all documented legacy aliases to immutable canonical IDs', () => {
   const cases = [

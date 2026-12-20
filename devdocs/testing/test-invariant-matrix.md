@@ -34,6 +34,10 @@ This is a living map, not a coverage percentage report. A listed test name is ev
 | Server-to-server destinations cannot be supplied or overridden by untrusted clients. | Trusted service URL resolver and satellite dispatchers | `ssrf-url-hardening.test.js` | Unit + HTTP | Reviewed. |
 | Audit records are append-only, tamper-evident, redacted and transactionally coupled to sensitive mutations. | Core/catalog audit stores and mutation transactions | `core-audit.test.js`; `catalog-audit-events.test.js`; `catalog-database-inventory.test.js` | DB + service + HTTP | Reviewed. Distinguish Core audit and Catalog audit streams. |
 
+| Canonical module identifiers accept only documented aliases and reject unknown/ambiguous identities. | Shared module registry and normalization adapters | `test/architecture/module-registry/module-registry.test.js` | Architecture/policy | Reviewed; registry identity is a cross-domain invariant, distinct from router authorization. |
+| Each operational domain has one authoritative writer, with Books retaining accounting ownership and documented placement rules. | Domain ownership matrix and write-authority policy | `test/architecture/domain-ownership/domain-ownership-boundaries.test.js` | Architecture/governance | Reviewed; preserves both policy behavior and ADR/specification alignment assertions. |
+| Planning documents identify the authoritative roadmap and conform to lifecycle metadata and valid supersession links. | Repository documentation governance | `test/architecture/docs-governance/docs-lifecycle-governance.test.js` | Architecture/governance | Reviewed; repository governance rather than runtime product behavior. |
+
 ## 3. Core, onboarding and tenant lifecycle
 
 | Invariant | Enforcement boundary | Current test evidence | Layer | Review status / notes |
