@@ -125,10 +125,11 @@ test('#125: ERP shell catalogue is generated from canonical registry identity an
   const shellModules = REGISTRY.filter((entry) => entry.shell);
   assert.equal(shellModules.length, 12, 'All 12 canonical module specifications must appear in the ERP shell');
   assert.equal(DEFAULT_ERP_APPS.length, shellModules.length);
+  assert.deepEqual(shellModules.map((entry) => entry.shell.order), [...shellModules.map((entry) => entry.shell.order)].sort((a, b) => a - b));
   for (const entry of shellModules) {
     const app = DEFAULT_ERP_APPS.find((candidate) => candidate.key === entry.shell.key);
     assert.ok(app, `${entry.id} is missing from the ERP shell catalogue`);
-    assert.equal(app.name, entry.displayName);
+    assert.equal(app.name, entry.shell.name || entry.displayName);
     assert.equal(app.path, entry.shell.path);
     assert.equal(app.status, entry.availabilityStatus === 'mounted' ? 'active' : 'planned');
     assert.equal(app.storageMode, entry.shell.storageMode);
@@ -142,4 +143,13 @@ test('#125: Payables identity reflects its hybrid operational and Books accounti
   assert.equal(payables.runtimeMountPath, '/payables');
   assert.equal(payables.operationalApiNamespace, '/payables/api/v1');
   assert.equal(payables.apiNamespace, '/api/v1/ap');
+  const lease = CANONICAL_MODULE_REGISTRY['entry.lease'];
+  assert.deepEqual(lease.legacyPackagePaths, ['apps/leases']);
+  assert.deepEqual(lease.legacyRuntimeMountPaths, ['/leases']);
+  for (const legacyPath of lease.legacyPackagePaths) {
+    assert.ok(fs.existsSync(path.join(ROOT, legacyPath)), `Missing declared legacy package ${legacyPath}`);
+  }
+  for (const legacyRoute of lease.legacyRuntimeMountPaths) {
+    assert.ok(APP_SOURCE.includes(`'${legacyRoute}'`), `Missing declared legacy runtime route ${legacyRoute}`);
+  }
 });
