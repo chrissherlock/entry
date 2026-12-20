@@ -588,3 +588,16 @@ The Books reconciliation CSV path already imports and uses `packages/shared-csv/
 
 The BAS implementation review corrected an earlier provisional assumption: `bas-snapshots.js` imports `computeGstTaxPoints`, `createLodgedBasSnapshot` and `recordPostLodgementAdjustment` from `cash-gst-engine.js`. The two BAS test files therefore share the same underlying primitives. Their distinction is pure engine behavior versus the ledger-backed worksheet and persistence adapter. This is a more precise consolidation target than a legacy-versus-new-engine migration: retain adapter-level persistence assertions and compare repeated primitive assertions individually.
 
+
+
+## 18. CI diagnostic improvement submitted
+
+The per-file diagnostic script and CI workflow now include a proposed measurement improvement in PR #245:
+
+- Each isolated test file records elapsed milliseconds, status and exit code.
+- A machine-readable `summary.tsv` and a longest-first `summary-sorted.tsv` are produced.
+- Logs are removed after a completely successful isolated run, but retained when any test fails or times out.
+- CI uploads the summary and retained logs as `isolated-test-diagnostics` for 14 days.
+- `devdocs/developer-quality-and-diagnostics.md` is updated in the same PR.
+
+The existing focused outbox/Receivables runs, per-file isolation stage and full `npm test` run are unchanged. No execution group has been removed. We will use several successful CI runs to establish per-file runtime distributions and then decide whether the focused duplicate executions provide enough early diagnostic value to justify their cost.
