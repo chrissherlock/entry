@@ -31,6 +31,8 @@ const EXCLUDED_PATHS = new Set([
   '/auth/register',
   '/auth/setup',
   '/auth/me/password',
+  // Books ledger-events owns its domain idempotency and durable rejection transactions.
+  '/ledger-events',
 ]);
 const PRINTABLE_ASCII_RE = /^[\x20-\x7E]{1,255}$/;
 
