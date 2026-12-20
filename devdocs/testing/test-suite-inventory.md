@@ -332,3 +332,259 @@ Consequences:
 3. Design a staged extraction plan for `ledger.test.js`, beginning with clear domain boundaries and preserving all existing assertions.
 4. Add runtime reporting to `ci-diagnose-test-files.sh` and retain useful failure evidence; measure before modifying repeated CI execution.
 5. Build the invariant-to-test matrix before proposing any deletion or merge. In particular, keep the separate Receivables tenant, migration, Books tie-out and HTTP proofs visible.
+
+
+## 10. Deeper content review — RBAC/SoD and request tracing
+
+### 10.1 RBAC and SoD: broad architecture coverage plus focused hardening regressions
+
+The reviewed files contain several tests that mention the same broad topics (module grants, actor permissions, SoD, tenant guards), but the test titles and assertions show different boundaries and historical regression targets.
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `per-module-rbac-sod.test.js` | 12 tests / 85 assertion calls; job-role templates, specialist-role tier compatibility, inactive grants, conflict detection, owner-tier protection, legacy-role mapping, waiver validation/lifecycle and HTTP preview/enforcement. | Main policy/SoD model and HTTP suite. |
+| `sod-and-rbac-hardening.test.js` | 2 tests / 7 assertion calls; null/undefined actor fail-closed behavior and prevention of user API bypass of SoD enforcement. | Focused fail-closed regression checks. |
+| `satellite-roles-and-core-rbac.test.js` | 1 test / 11 assertion calls; satellite operational/domain role enforcement and Core actor/RBAC/tenant guards. | Satellite/Core boundary. |
+| `security-issue-71-module-access-and-sod.test.js` | 1 test / 19 assertion calls; disabled-module and ungranted-user denial across newer routers, actor spoofing and server-side Treasury governance mode. | Cross-router module-access boundary. |
+| `wave1-auth-hardening.test.js` | 1 test / 15 assertion calls; grouped authentication hardening regressions. | Historical issue bundle; inspect its exact assertions before considering extraction. |
+| `wave3-security-hardening.test.js` | 1 test / 8 assertion calls; satellite CSRF, diagnostics RBAC, accounting-command RBAC and posting-rule admin scoping. | Cross-cutting endpoint security regression bundle. |
+| `erp-guid-and-sod-architecture.test.js` | 1 test / 55 assertion calls; ERP identity, module registry/database migration, request ERP context and three-tier dual-duty SoD. | Foundational architecture and tenant/ERP isolation. |
+
+**Potential consolidation concern:** the one-test historical wave bundles and broad issue-specific security tests make it difficult to see which invariant each assertion protects. They should be decomposed only where an assertion has a clear independent owner and the extracted test can retain the same setup and negative-path coverage. The current evidence does not establish duplicate tests: similar terms are used at different layers (permission model, router authorization, satellite boundary, ERP identity and historical regression). A future matrix should map each test to a precise invariant and source enforcement point before any movement.
+
+### 10.2 Request tracing: propagation, persistence, authorization and UI are separate layers
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `request-tracing.test.js` | 10 tests / 54 assertion calls; async correlation, tenant-scoped search, retention, ID validation, W3C parent correlation, redaction, storage failure, worker-backed visibility and span restoration. | Middleware/runtime behavior. |
+| `request-trace-store.test.js` | 8 tests / 36 assertion calls; persistence across store instances, pruning, event caps, retention, bounded worker queue, downstream lookup, correlation retention and schema migration. | Persistence and storage lifecycle. |
+| `request-tracing-auth.test.js` | 8 tests / 28 assertion calls; catalog-admin versus tenant isolation, unauthenticated access, sanitized export and audit permission. | API authorization and tenant isolation. |
+| `api-client-tracing.test.js` | 5 tests / 29 assertion calls; browser client correlation ID, server trace/request IDs, network-only errors and concurrent request correlation. | Browser-to-server correlation boundary. |
+| `request-tracing-ui.test.js` | 1 test / 8 assertion calls; diagnostics UI filters, timeline and protected API integration. | UI wiring and source/markup contract. |
+| `ledger-event-context-tracing.test.js` | 3 tests / 14 assertion calls; request-bound ledger/database identity and trace-context continuity through account update/read-back/posting. | Ledger-event controller integration. |
+| `ledger-event-idempotency-tracing.test.js` | 2 tests / 20 assertion calls; idempotent replay versus payload conflict and signed first-party event enforcement. | Ledger-event trust/idempotency boundary, not a general trace-store test. |
+
+These suites form a plausible end-to-end trace chain, but each protects a different failure boundary. They should be cross-linked in the invariant matrix rather than combined into a single large test file. The UI test is source-coupled; assess whether it verifies meaningful rendered behavior or only implementation strings before changing it.
+
+### 10.3 Revised findings
+
+- No exact duplicate test has been demonstrated in the RBAC/SoD or tracing clusters reviewed here.
+- Historical issue/wave bundles may be candidates for decomposition and clearer test naming, but moving tests is not itself a consolidation win.
+- The tracing cluster has a useful layered shape (client → middleware/runtime → storage → authorization/UI → ledger-event integration). Preserve that separation while making the end-to-end invariant links explicit.
+- The RBAC cluster should be mapped by enforcement layer and actor context, not grouped solely by shared words such as `role`, `permission` or `SoD`.
+
+
+## 11. Deeper content review — Lease and Loan
+
+### 11.1 Lease suites: separate accounting tiers, with a repeated migration setup
+
+The reviewed Lease/novated-lease tests cover different concerns:
+
+- `leasing-remediation-tier1.test.js` (5 tests / 46 assertion calls): AASB 16 initial right-of-use recognition, persisted schedule classification/versioning, current/non-current reclassification, contract modification and statutory disclosures.
+- `leasing-remediation-tier2.test.js` (3 / 26): ROU asset capitalization/retirement, finance and operating subleases, FX remeasurement, IBR curve, simulation and critical-date alerts.
+- `commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
+- `entry-leasing-module.test.js` (4 / 70): module RBAC/SoD, accounting and operational guardrails, novated packaging lifecycle, legacy migration and spoofing/entity-boundary protection.
+- `entry-erp-leases.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
+- `novated-lease.test.js` (6 / 52): legacy novated-lease engine calculations, schedules, tax, GST/pool reconciliation, service persistence and audit diffs.
+- `novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
+- `canonical-lease-consolidation.test.js` (3 / 26): canonical module registration/compatibility and legacy novated database migration.
+
+### 11.2 A concrete overlap: the legacy novated migration helper
+
+Both `canonical-lease-consolidation.test.js` and `entry-leasing-module.test.js` import and call the same `migrateLegacyNovatedToLeasing` helper from `apps/leasing/migrate-novated.js`. Both assert migration idempotence and migrated contract presence. They are therefore testing the same migration implementation and repeat some setup/contract-level assertions.
+
+However, the assertions are not wholly interchangeable:
+- The canonical consolidation test proves module registration/compatibility and a basic legacy-to-canonical database migration.
+- The module test verifies the richer NOVATED arrangement mapping, including schedule/transaction counts and migrated deed details.
+
+**Consolidation candidate:** extract a shared migration fixture/builder and keep one authoritative set of core idempotence assertions, while retaining the richer schema-mapping assertions and the separate module registration/compatibility assertions. Before removing any assertion, compare the complete bodies and ensure the surviving test still proves source preservation, target mapping, repeat-run behavior and no duplicate writes. This is the first concrete repeated-helper/overlapping-assertion candidate identified in the review, but it is not a reason to merge the two entire test files.
+
+The older `novated-lease.test.js` uses the legacy `src/models/finance/novated-lease.js` engine, while the newer module tests exercise `apps/leasing`. Similar novated business terms therefore span different implementations and should be treated as legacy compatibility coverage until the retirement boundary is confirmed.
+
+### 11.3 Loan suites
+
+- `loan-remediation-tier1.test.js` (4 / 39): revolving facility headroom, syndicate splits, commitment fees, current/non-current reclassification, covenant breach, modification/extinguishment and disclosure.
+- `loan-remediation-tier2-kestrel.test.js` (2 / 25): covenants, hedge sensitivity, collateral, FX/intercompany elimination and operational refinance/reset/period-end tools.
+- `loan-interest-audit-engine.test.js` (3 / 14): micro-cent daily accrual, statement variance classification and counterfactual repayment simulation.
+- `loan-outbox-reconciliation.test.js` (2 / 16): loan interest event dispatch, producer ownership rejection, dead-letter/retry and control reconciliation.
+
+The loan tests span calculations, facility accounting, operational tools and Books integration. There is no demonstrated duplicate suite in this sample. The interest-accrual edge case in `accounting-math-and-immutability.test.js` is a focused cross-module precision regression, not a replacement for the Loan engine/audit scenarios.
+
+### 11.4 Action
+
+Treat the shared novated migration helper as a small, test-fixture/assertion consolidation candidate. First compare exact assertions and fixture setup, then make a minimal change that leaves all migration outcomes covered. Do not combine Tier 1/Tier 2 or Lease/Loan suites merely because they share accounting standards or historical remediation naming.
+
+
+## 12. Deeper content review — Core, onboarding, integrations and retirement
+
+### 12.1 Core bounded-domain tests
+
+The Core suites are mostly intentionally split by service boundary:
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `core-api-integration.test.js` | 1 test / 25 assertions; six Core specification acceptance paths over the HTTP API. | Core HTTP integration. |
+| `core-db-schema.test.js` | 1 / 4; bounded-domain schema, user_version and append-only audit triggers. | Schema contract. |
+| `core-governance.test.js` | 1 / 8; multi-user SoD, sole-trader self-attestation and personal-book governance. | Governance service. |
+| `core-idempotency.test.js` | 1 / 7; replay matching payloads, reject mismatches. | Idempotency service. |
+| `core-parties.test.js` | 1 / 8; one canonical party with multiple roles and verified payment rail. | Party master. |
+| `core-reference-data.test.js` | 1 / 13; evidence provenance, exact FX conversion and research-to-verified lifecycle. | Reference/evidence service. |
+| `core-audit.test.js` | 1 / 5; SHA-256 audit chain append and verification. | Core audit service. |
+| `core-onboarding-discovery.test.js` | 3 / 24; frequency normalization, sinking-fund reserve math, dual-profile question packs and discovery state transitions. | Onboarding discovery service. |
+| `core-onboarding-sufficiency.test.js` | 2 / 21; staging ingestion, calibration, sufficiency gate and business owner-drawings. | Onboarding readiness service. |
+| `core-onboarding-cutover.test.js` | 1 / 19; atomic cutover, known-gaps override, opening journal, refinement queue and linked true-up. | Onboarding cutover service. |
+
+The Core tests share the same database/service family but assert different bounded-domain invariants. Their separation is a useful architecture signal, not needless fragmentation.
+
+### 12.2 Onboarding overlap: same lifecycle, different enforcement layer
+
+Three tests touch cutover:
+
+- `core-onboarding-cutover.test.js` tests the Core onboarding service's atomic cutover and linked Books true-up.
+- `cutover-controls.test.js` tests Books cutover authority: verified opening balances, provisional loan/lease treatment, explicit override permission, reason and audit.
+- `layer1-dual-ui-onboarding-integration.test.js` exercises the HTTP journey from UI preferences through discovery, staging, cutover and a real Books journal.
+
+They overlap in lifecycle vocabulary but not in the same implementation boundary. Keep all three. The invariant matrix should link their shared lifecycle while naming the different guarantees.
+
+### 12.3 Cross-module integration tests
+
+The four `layerN-*-integration.test.js` files are each one deliberately broad end-to-end scenario:
+
+- Layer 1: dual UI, Core onboarding and Books opening/true-up.
+- Layer 2: Treasury offset feed, Loan interest audit and Books outbox/control reconciliation.
+- Layer 3: Payables, Books, Payroll, Stock and Tax.
+- Layer 4: Projects, Investments, Assets and Books.
+
+These are cross-module acceptance paths. They should not replace module-local tests. Issue #135 remains the place to strengthen missing intermediate business-transition assertions inside these paths; consolidation must not reduce their end-to-end assertions.
+
+The separate `integrations.test.js` covers service-token identities, scopes, revocation, expiry and audit attribution. `integration-observability.test.js` covers cross-service correlation, external-reference reconciliation and operational metrics. These are platform integration contracts, not duplicates of the four business-domain journeys.
+
+### 12.4 Legacy operational retirement: same lifecycle, different stage guarantees
+
+- `legacy-operational-retirement.test.js` tests RFC 8594 deprecation headers and write-freeze behavior for legacy route prefixes.
+- `legacy-operational-retirement-stage4.test.js` tests SHA-256 archive export, drop preconditions, dry-run, transactional table removal and the final `disableRoutes` 410 guard.
+- `legacy-retirement-readiness.test.js` tests the parity inspector's readiness decision with empty and non-empty legacy tables.
+
+The Stage 4 test invokes the same guard factory but configures the final route-disable mode and expects the final retirement response; the earlier test covers deprecation and write-freeze modes. This is not an exact duplicate. Keep the stages separate because they represent separate operational safety gates.
+
+### 12.5 Tax, BAS and FX: conceptual overlap versus implementation overlap
+
+The tax/BAS tests share concepts but use different engines and persistence models:
+
+- `bas-snapshots-and-cash-gst.test.js` exercises the ledger-backed `bas-snapshots.js` worksheet/persistence adapter, which calls the shared `cash-gst-engine.js` calculation and snapshot primitives; it tests worksheet generation, immutable SHA-256 lodged snapshots and append-only persisted adjustments.
+- `cash-gst-and-bas-adjustments.test.js` uses `cash-gst-engine.js` to test payment-date allocation across periods, partial-payment cent conservation, mixed taxable/GST-free allocations, refunds/bad debt and post-lodgement adjustments.
+- `tax-presets-vectors.test.js` tests jurisdiction presets, effective-date vectors, rounding and reversal.
+- `tax-redraw-workpaper.test.js` tests loan redraw classification and locked-period workpaper behavior.
+- `tax-deductible-giving.test.js` tests DGR donations, refunds, receipts and reporting.
+
+The BAS tests share the same underlying `cash-gst-engine.js` primitives, but exercise different layers: the focused test validates pure calculation/allocation and snapshot primitives, while the ledger-backed test validates the Books worksheet/persistence adapter and durable adjustment records. This is a real assertion-overlap candidate at the snapshot/hash/adjustment primitive level, but the wrapper test must retain proof of persisted ledger-facing behavior. Compare exact assertions before deciding whether any primitive-level assertion can be removed; do not merge the suites wholesale.
+
+FX is similarly layered: `fx-phase1.test.js` covers money parsing, BigInt rounding, rate service and HTTP/RBAC; `fx-revaluation-and-consolidation.test.js` covers realized/unrealized FX and multi-entity eliminations; `journal-line-transaction-currency.test.js` covers persisted transaction-currency provenance. These are complementary layers.
+
+### 12.6 Other reviewed boundaries
+
+- Treasury: statement import and immutable evidence, value-dated balances/virtual savings buckets, outbox dispatch and service-token attribution are separate.
+- Security: API token/idempotency, authentication/password policy, CSP, parser/path safety, SSRF and initial setup are distinct threat surfaces. The historical phase bundles are candidates for clearer names and invariant links, not presumed duplicates.
+- UI: workbench/a11y shell checks, UI-profile authorization separation, responsive layout and tutorial behavior cover different surfaces. Several are source/markup assertions; they should be identified as such in the matrix and complemented by browser behavior where meaningful.
+- Commercial lifecycle, posting-rule presets, control-account enforcement and command/event boundaries are distinct accounting/authorization invariants, even where they all reject invalid postings.
+
+## 13. Consolidation decisions after this pass
+
+| Candidate | Evidence | Decision |
+|---|---|---|
+| Novated Lease migration setup | Two suites call the same `migrateLegacyNovatedToLeasing` helper; one has richer NOVATED mapping assertions. | **Proceed with a small fixture/setup consolidation** after exact assertion comparison; retain distinct module compatibility and mapping coverage. |
+| `ledger.test.js` | Very large cross-domain legacy suite. | **Plan staged extraction**, not deletion. First map test bodies to current module ownership and legacy support status. |
+| BAS snapshot behavior | Similar lodged-snapshot immutability/adjustment concepts but different legacy/new tax engines. | **Do not merge yet.** Resolve engine ownership/migration first. |
+| Core onboarding/cutover | Same lifecycle but Core service, Books control and full HTTP journey boundaries. | **Keep separate.** Cross-link in invariant matrix. |
+| Layer 1–4 integration | Broad end-to-end business journeys plus module-local suites. | **Keep separate.** Use to identify cross-module transition gaps (#135). |
+| Legacy retirement | Deprecation, write-freeze, archive/drop, final route retirement and readiness checks. | **Keep separate.** Different irreversible lifecycle gates. |
+| RBAC and tracing clusters | Similar terms but different enforcement/storage/client layers. | **Keep separate.** Improve naming and invariant mapping. |
+
+No test or assertion has been removed, moved or weakened in this review.
+
+## 14. Remaining review work
+
+This is still not a complete assertion-level audit of all 138 Node files. The next pass should cover the remaining domain and platform suites, then validate every row of the invariant matrix against the actual source enforcement point. Only after that should we implement the small novated migration fixture consolidation and begin staged `ledger.test.js` extraction.
+
+
+## 15. Invariant matrix
+
+The first working invariant-to-test map is now maintained separately at `devdocs/testing/test-invariant-matrix.md`. It maps reviewed accounting, security, Core/onboarding, integration, specialist-module, UI and diagnostics invariants to their current test evidence and enforcement boundaries.
+
+The matrix is explicitly provisional. Rows distinguish reviewed test evidence from source-level enforcement verification still required. It is not a coverage percentage claim and must be completed against all 138 test files before any broad test removal or global coverage gate is considered.
+
+
+## 16. Deeper content review — platform contracts, parsers, reporting and specialist modules
+
+### 16.1 Platform and architecture contracts
+
+| File | Observed scope | Review conclusion |
+|---|---|---|
+| `audit-chain-and-export.test.js` | 2 tests / 11 assertion calls; ledger audit-chain sealing/tamper detection and auditor export bundle/hash. | Ledger audit/reporting path; distinct from Core and Catalog audit stores. |
+| `catalog-audit-events.test.js` | 5 tests / 24; append-only hash chain, request context/redaction, cursor search, tamper detection and transaction participation. | Catalog audit store. |
+| `catalog-database-inventory.test.js` | 12 tests / 108; scoped read tokens, transactional audit rollback, enabled/provisioned state, inventory filters, HTTP authorization, archive/tutorial representation, audit export and migration. | Catalog inventory/admin API and structured audit integration. |
+| `readiness.test.js` | 1 / 23; multi-database ready/degraded/unready states, system targeting and safe diagnostics. | Runtime readiness API. |
+| `runtime.test.js` | 8 / 63; production config validation, readiness, graceful shutdown, health endpoints and cleanup timeouts. | Runtime lifecycle/config. |
+| `openapi-contract.test.js` | 1 / 20; OpenAPI 3.1 schema and served contract plus API integration. | API contract. |
+| `module-registry.test.js` | 3 / 23; canonical aliases, rejection of unknown/ambiguous IDs and third-party integration identities. | Registry identity contract. |
+| `module-architecture.test.js` | 1 / 9; external module registration, sample POS posting and preservation of history on disable. | Extension lifecycle integration. |
+| `domain-ownership-boundaries.test.js` | 5 / 42; canonical owner, read/write authority and Books/satellite placement criteria. | Architecture/source-level contract. |
+| `docs-lifecycle-governance.test.js` | 3 / 14; authoritative roadmap links and plan metadata/supersession validity. | Repository documentation governance, not product runtime. |
+| `compatibility-matrix-drift.test.js` | 1 / 10; compatibility matrix, OpenAPI, Books docs and live schema version drift. | Cross-artifact compatibility contract. |
+| `versioning-compatibility.test.js` | 2 / 24; multi-database forward migration, pre-migration backup, dry run and version guards. | Schema lifecycle/restore boundary. |
+
+These audit suites have a shared hash-chain concept but different authoritative stores and transaction owners (ledger, Core and Catalog). Do not combine their test fixtures or infer that one chain implementation proves the others. A future shared hash primitive could be considered only after the production storage contracts and failure semantics are compared.
+
+### 16.2 CSV and bank statement parsing
+
+- `shared-csv.test.js` tests the reusable `packages/shared-csv` tokenizer: quoted delimiters, escaped quotes, embedded newlines and physical line ranges, BOM/CRLF, malformed quotes, NUL bytes and input-size limits.
+- `statement-parsers-and-fingerprinting.test.js` tests QIF and SWIFT MT940 parsing, deterministic overlap fingerprints and a Books reconciliation CSV with quoted multiline narration.
+- `treasury-statement-import.test.js` tests the Treasury-specific CSV import and reconciliation/evidence lifecycle.
+
+These are layered parser responsibilities, but a potential migration/convergence opportunity exists: confirm whether the Books reconciliation CSV parser uses the shared tokenizer or retains its own CSV parsing logic. If it duplicates tokenization, route it through the shared package while retaining Books-specific parsing/fingerprinting assertions. Do not remove the QIF/MT940 or Treasury evidence tests.
+
+### 16.3 Reporting and shared dimensions
+
+- `gaap-reporting-spec.test.js` uses independently calculated fixture totals to verify trial balance, income statement and reporting across accruals, reversals and period boundaries.
+- `books-reporting-extensions.test.js` covers dimensional P&L/balance-sheet filtering, direct cash-flow reconciliation and multi-scenario budgets.
+- `shared-dimensions.test.js` exercises project/location/external references through the HTTP API, dimensional reporting and historical interpretability after archival.
+- `expense-business-metadata.test.js` covers optional merchant/business normalization, suggestions and aggregation.
+
+These overlap in reporting outputs only at a broad level. GAAP fixture correctness, dimensional filtering and shared-dimension lifecycle are separate guarantees.
+
+### 16.4 Specialist modules and legacy accounting paths
+
+- Investments: `investment-precision-boundary.test.js` tests BigInt parsing/rounding, fractional-share FX posting, multi-lot proceeds and portfolio tie-out; `investments-stage1-mvp.test.js` tests the module-local FIFO buy/partial-sell flow; `tieout-and-investments-accounting.test.js` exercises the older ledger-integrated investments path. Similar FIFO and cost-basis terms span different code paths; verify supported legacy status before consolidation.
+- Commercial: `issue-27-commercial-lifecycle.test.js` covers Sales and Purchase lifecycles through partial delivery/receipt, GL invoice, credit note and three-way match; `commercial-rbac-and-accounting.test.js` covers endpoint role gates and delivered-quantity invoice/credit-note accounting. These are service lifecycle versus security/accounting checks.
+- Stock: `issue-28-multi-location-inventory.test.js` covers UoM, inter-location transfer, landed cost, adjustments and reorder alerts; `stock-consumables-engine.test.js` covers consumable micro-cent conversion and alerts; `contracts-manifests-transactions.test.js` adds negative stock value and largest-remainder landed-cost assertions. There is domain overlap around landed-cost allocation; compare implementations and ensure the test remains attached to the authoritative Stock engine.
+- Projects: `issue-29-projects-profitability-forecast.test.js` covers quotes, billable time, WIP and profitability HTTP reports; `projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations. These are workflow/report API versus project-accounting engine tests.
+- Assets: `assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `contracts-manifests-transactions.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
+- Payroll/Payables: `payroll-gross-to-net.test.js` covers payroll calculations/state gates; `payables-p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
+- Novated schedules: `novated-schedule-fixes.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
+
+### 16.5 Review caution
+
+The remaining specialist tests include some older issue-numbered and phase-numbered suites. Their names describe when they were introduced, not necessarily their current architectural owner. Any future file move should follow the imported implementation and runtime path, not the historical issue title.
+
+
+## 17. Final platform and specialist checks from this pass
+
+Additional files reviewed after the preceding section:
+
+- `leasing-accounting-profiles.test.js` (3 tests / 18 assertion calls): supported/deferred lease structures, estimated residual safeguards and jurisdiction/effective-date exemption thresholds.
+- `leasing-remediation-phase6-kestrel.test.js` (2 / 23): Kestrel lease scenario, deferred tax, batch period-end and operational tools. Complements Tier 1/Tier 2 accounting tests.
+- `loan-audit.test.js` (7 / 48): offset ratio, cap behavior, effective-date rates, leap-year day count, business-day cutoff, variance classification and persisted loan schedule/service. The later interest-audit engine suite covers a different engine/API generation; check supported status before consolidation.
+- `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
+- Tutorial tests for account lockout, Admin Duty password confirmation and spotlight selectors each cover a distinct tutorial control/security/selector behavior.
+- `entry-erp-satellite-apps.test.js` (3 / 70): isolated satellite databases, lossless migration, financial authority, app entitlements and Catalog Admin module governance.
+- `entry-erp-leases.test.js` (1 / 18): Leasing shell extraction, isolated database, lossless migration and Entry DB write isolation. It overlaps migration vocabulary with the canonical migration tests but exercises ERP shell/database isolation.
+- `issue-28-multi-location-inventory.test.js` (1 / 16): Stock UoM, value-neutral transfers, landed cost, reasoned adjustments and reorder alerts.
+
+### Confirmed parser integration
+
+The Books reconciliation CSV path already imports and uses `packages/shared-csv/index.js` (`parseCsvRecords`). The statement-parser suite's line-based parsing is for QIF/MT940; it is not a duplicate CSV tokenizer. Therefore no parser consolidation is currently indicated here. Retain both the shared tokenizer unit tests and the Books reconciliation parser/fingerprinting tests.
+
+### Updated BAS overlap conclusion
+
+The BAS implementation review corrected an earlier provisional assumption: `bas-snapshots.js` imports `computeGstTaxPoints`, `createLodgedBasSnapshot` and `recordPostLodgementAdjustment` from `cash-gst-engine.js`. The two BAS test files therefore share the same underlying primitives. Their distinction is pure engine behavior versus the ledger-backed worksheet and persistence adapter. This is a more precise consolidation target than a legacy-versus-new-engine migration: retain adapter-level persistence assertions and compare repeated primitive assertions individually.
+
