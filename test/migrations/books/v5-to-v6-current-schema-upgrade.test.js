@@ -115,6 +115,19 @@ for (const label of ['personal', 'tutorial']) {
           0
         );
         assert.ok(fs.existsSync(`${dbPath}.pre-v6.bak`));
+        const backup = new (await import('node:sqlite')).DatabaseSync(`${dbPath}.pre-v6.bak`);
+        try {
+          const backupAccounts = new Set(
+            backup.prepare('PRAGMA table_info(accounts)').all().map((row) => row.name)
+          );
+          assert.equal(backupAccounts.has('is_control_account'), false);
+          assert.equal(
+            backup.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'posting_rules'").get(),
+            undefined
+          );
+        } finally {
+          backup.close();
+        }
       } finally {
         upgraded.close();
       }
