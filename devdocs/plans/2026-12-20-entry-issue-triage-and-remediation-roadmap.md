@@ -77,11 +77,12 @@ Recommended order:
 Recommended order:
 
 1. **#143** was completed in PR #237; its inactive-tier and specialist-role validation is a prerequisite now satisfied.
-2. **#145 — Reconcile legacy flat permissions with ADR-0012 module grants.** Define one authoritative effective-permission calculation and explicit compatibility/migration behaviour.
-3. **#133 — Capability-level authorization matrix.** Build on the unified permission model; cover read/create/amend/submit/approve/execute/post/reverse/reconcile/export/admin and sensitive-data visibility across all modules.
-4. **#158 — TOTP MFA and privileged-action step-up.** Depends on stable identity/session and privileged-action boundaries from #128/#133. Include recovery, replay protection, rate limiting and auditable enrolment/reset.
-5. **#178 — External-support trace redaction.** Build on the existing correlated trace/export facility; default to fail-closed allowlisted fields and test against credentials, identifiers, financial data and infrastructure details.
-6. **#185 — Receivables actor attribution.** Add durable actor and before/after audit records for receipts, applications and credit-hold changes. This is a financial audit requirement, not a substitute for request tracing.
+2. **#285 — Fail-closed ERP role provisioning (P0).** Remove the caller-side inferred operational-role fallback so missing module mappings remain `none`; preserve ERP/IAM administration separately from module authority. This was discovered by testing the effective Catalog → Books → ERP provisioning boundary after the pure mapper fix in #142.
+3. **#145 — Reconcile legacy flat permissions with ADR-0012 module grants.** Define one authoritative effective-permission calculation and explicit compatibility/migration behaviour, consuming the effective-grant seeding correction in #285.
+4. **#133 — Capability-level authorization matrix.** Build on the unified permission model; cover read/create/amend/submit/approve/execute/post/reverse/reconcile/export/admin and sensitive-data visibility across all modules.
+5. **#158 — TOTP MFA and privileged-action step-up.** Depends on stable identity/session and privileged-action boundaries from #128/#133. Include recovery, replay protection, rate limiting and auditable enrolment/reset.
+6. **#178 — External-support trace redaction.** Build on the existing correlated trace/export facility; default to fail-closed allowlisted fields and test against credentials, identifiers, financial data and infrastructure details.
+7. **#185 — Receivables actor attribution.** Add durable actor and before/after audit records for receipts, applications and credit-hold changes. This is a financial audit requirement, not a substitute for request tracing.
 
 **Exit:** Effective permissions are unambiguous; SoD and privileged actions are enforced server-side; sensitive operations have durable human/system attribution; external diagnostics have a separately tested privacy boundary.
 
