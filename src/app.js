@@ -102,7 +102,26 @@ export function createApp(dbOrCatalog, options = {}) {
     req.requestId = requestId;
     res.setHeader('X-Request-Id', requestId);
     const t0 = process.hrtime.bigint();
-    res.on('finish', () => systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6));
+    const isCatalogRevoke = process.env.ENTRY_CATALOG_REQUEST_TIMINGS === '1' &&
+      req.method === 'DELETE' &&
+      /^\\/api\\/v1\\/catalog\\/read-tokens\\/[^/?]+(?:\\?.*)?$/.test(req.originalUrl || req.url || '');
+    if (isCatalogRevoke) {
+      req.catalogRevokeTiming = { startedAt: performance.now(), phases: {} };
+      req.catalogRevokeTiming.mark = (name) => {
+        req.catalogRevokeTiming.phases[name] = Number((performance.now() - req.catalogRevokeTiming.startedAt).toFixed(3));
+      };
+    }
+    res.on('finish', () => {
+      if (isCatalogRevoke) {
+        req.catalogRevokeTiming.mark('responseFinished');
+        console.info('[catalog-request-timing] read-token-revoke', JSON.stringify({
+          requestId: req.requestId,
+          statusCode: res.statusCode,
+          phases: req.catalogRevokeTiming.phases,
+        }));
+      }
+      systemLogger.recordHttpRequest(req, res, Number(process.hrtime.bigint() - t0) / 1e6);
+    });
     next();
   });
   app.use(requestTracing.middleware);
@@ -451,7 +470,13 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     const parsed = parseScopedCookie(raw);
     if (parsed.mode === 'catalog' && parsed.token) {
+      const authStarted = req.catalogRevokeTiming ? performance.now() : 0;
       const catUser = catalog.getCatalogSessionUser(parsed.token);
+      if (req.catalogRevokeTiming) {
+        req.catalogRevokeTiming.phases.catalogSessionLookupMs =
+          Number((performance.now() - authStarted).toFixed(3));
+        req.catalogRevokeTiming.mark('sessionResolved');
+      }
       if (catUser) {
         req.catalogUser = catUser;
         req.sessionMode = 'catalog';
@@ -546,6 +571,7 @@ export function createApp(dbOrCatalog, options = {}) {
   }
 
   function requireCatalogAuth(req, res, next) {
+    req.catalogRevokeTiming?.mark('catalogAuthorizationEntered');
     if (!isMultiDb) {
       res.status(404).json({ error: 'Catalog administration is only available in multi-database mode.' });
       return;
