@@ -5,7 +5,17 @@ import {
   provisionEntryEnvironment,
 } from './fixtures/entry-environment.js';
 
-const test = base.extend({\n  page: async ({ page }, use, testInfo) => {\n    const acquiredAt = performance.now();\n    console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);\n    await use(page);\n    console.log('[e2e-timing] page fixture released', JSON.stringify({\n      title: testInfo.title,\n      fixtureLifetimeMs: Math.round(performance.now() - acquiredAt),\n      pageCount: page.context().pages().length,\n    }));\n  },
+const test = base.extend({
+  page: async ({ page }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);
+    await use(page);
+    console.log('[e2e-timing] page fixture released', JSON.stringify({
+      title: testInfo.title,
+      fixtureLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: page.context().pages().length,
+    }));
+  },
   entryEnvironment: [async ({}, use, workerInfo) => {
     const baseURL = workerInfo.project.use.baseURL;
     const dataDir = workerInfo.project.use.entryDataDir;
