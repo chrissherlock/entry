@@ -5,11 +5,48 @@ import {
   provisionEntryEnvironment,
 } from './fixtures/entry-environment.js';
 
+async function measureUiStage(label, operation) {
+  const startedAt = performance.now();
+  try {
+    return await operation();
+  } finally {
+    console.log('[e2e-timing] UI stage', JSON.stringify({
+      stage: label,
+      elapsedMs: Math.round(performance.now() - startedAt),
+    }));
+  }
+}
+
 const test = base.extend({
+  context: async ({ context }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] browser context acquired: ${testInfo.title}`);
+    await use(context);
+    console.log('[e2e-timing] browser context released', JSON.stringify({
+      title: testInfo.title,
+      contextLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: context.pages().length,
+    }));
+  },
+  page: async ({ page }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);
+    await use(page);
+    console.log('[e2e-timing] page fixture released', JSON.stringify({
+      title: testInfo.title,
+      fixtureLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: page.context().pages().length,
+    }));
+  },
   entryEnvironment: [async ({}, use, workerInfo) => {
     const baseURL = workerInfo.project.use.baseURL;
     const dataDir = workerInfo.project.use.entryDataDir;
+    const startedAt = performance.now();
     const environment = await provisionEntryEnvironment({ baseURL, dataDir });
+    console.log('[e2e-timing] entryEnvironment fixture ready', JSON.stringify({
+      elapsedMs: Math.round(performance.now() - startedAt),
+      systemSlug: environment.system.slug,
+    }));
     await use(environment);
   }, { scope: 'worker' }],
 });
@@ -79,10 +116,12 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
     url: baseURL,
   }]);
 
-  await page.goto('/systems');
-  await expect(page.locator('#systems-page-view')).toBeVisible();
-  await page.getByRole('tab', { name: /Database Inventory & API Access/ }).click();
-  await expect(page.locator('#catalog-inventory-tbody')).toContainText(system.name);
+  await measureUiStage('catalog.navigation-and-inventory-render', async () => {
+    await page.goto('/systems');
+    await expect(page.locator('#systems-page-view')).toBeVisible();
+    await page.getByRole('tab', { name: /Database Inventory & API Access/ }).click();
+    await expect(page.locator('#catalog-inventory-tbody')).toContainText(system.name);
+  });
   await expect(page.locator('#catalog-inventory-tbody')).toContainText('Entry.Books');
   await expect(page.locator('#catalog-inventory-tbody')).toContainText('ERP Governance');
 
@@ -133,10 +172,12 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   const tokenListBody = JSON.stringify(await tokenList.json());
   expect(tokenListBody.includes(catalogReadToken.token)).toBe(false);
 
-  await page.locator('#catalog-read-token-name').fill('UI acceptance token');
-  await page.locator('#catalog-read-token-expiry').selectOption('30');
-  await page.getByRole('button', { name: 'Create read token' }).click();
-  await expect(page.locator('#catalog-read-token-secret')).toBeVisible();
+  await measureUiStage('catalog.read-token-create', async () => {
+    await page.locator('#catalog-read-token-name').fill('UI acceptance token');
+    await page.locator('#catalog-read-token-expiry').selectOption('30');
+    await page.getByRole('button', { name: 'Create read token' }).click();
+    await expect(page.locator('#catalog-read-token-secret')).toBeVisible();
+  });
   const uiToken = (await page.locator('#catalog-read-token-value').textContent()).trim();
   expect(uiToken.startsWith('catinv_')).toBe(true);
   expect(uiToken.length).toBeGreaterThan(50);
@@ -150,10 +191,12 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   await expect(uiTokenRow).toContainText('catalog.systems.read');
   const revokeButton = uiTokenRow.locator('[data-revoke-catalog-token]');
   const uiTokenId = await revokeButton.getAttribute('data-revoke-catalog-token');
-  page.once('dialog', (dialog) => dialog.accept());
-  await revokeButton.click();
-  await expect(uiTokenRow).toContainText('Revoked');
-  await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+  await measureUiStage('catalog.read-token-revoke', async () => {
+    page.once('dialog', (dialog) => dialog.accept());
+    await revokeButton.click();
+    await expect(uiTokenRow).toContainText('Revoked');
+    await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+  });
 
   const revokedTokenInventory = await request.get(new URL('/api/v1/catalog/database-inventory', baseURL).toString(), {
     headers: { Authorization: `Bearer ${uiToken}` },
@@ -219,20 +262,23 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   }
 
   async function usePrincipal(principal) {
-    const session = await loginPrincipal(baseURL, principal);
-    await page.context().clearCookies();
-    await page.context().addCookies([{
-      name: 'entry_session',
-      value: decodeURIComponent(session.cookie.split('=', 2)[1]),
-      url: baseURL,
-    }]);
-    await page.goto('/receivables/');
-    await expect(page).toHaveTitle(/Entry\.Receivables/);
-    await expect(page.locator('#adjustmentsWorkbench')).toBeVisible();
-    return session;
+    return measureUiStage('receivables.principal-login-and-workbench-navigation', async () => {  
+      const session = await loginPrincipal(baseURL, principal);
+      await page.context().clearCookies();
+      await page.context().addCookies([{
+        name: 'entry_session',
+        value: decodeURIComponent(session.cookie.split('=', 2)[1]),
+        url: baseURL,
+      }]);
+      await page.goto('/receivables/');
+      await expect(page).toHaveTitle(/Entry\.Receivables/);
+      await expect(page.locator('#adjustmentsWorkbench')).toBeVisible();
+      return session;
+    
+    });
   }
 
-  async function createDebitMemo(session, number) {
+  async function createDebitMemoWorkflow(session, number) {
     const invoiceRow = page.locator('#invoicesTable tr').filter({ hasText: invoiceNumber });
     await expect(invoiceRow).toBeVisible();
     const launchButton = invoiceRow.getByRole('button', { name: 'Debit memo' });
@@ -277,6 +323,11 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
     expect(adjustment.sourceInvoiceNumber).toBe(invoiceNumber);
     expect(adjustment.approvalStatus).toBe('PENDING_APPROVAL');
     return adjustment;
+  }
+
+  async function createDebitMemo(session, number) {
+    return measureUiStage('receivables.debit-memo-create-review-submit', () =>
+      createDebitMemoWorkflow(session, number));
   }
 
   // Configure the disposable ledger through Books' normal Admin Duty API;
@@ -498,8 +549,10 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await assessmentForm.locator('[name="policyCode"]').selectOption('PW_AR_187_ONCE');
   await assessmentForm.locator('[name="assessmentDate"]').fill(assessmentDate);
   await assessmentForm.locator('[name="documentNumber"]').fill(lateFeeNumber);
-  await assessmentForm.getByRole('button', { name: 'Assess and submit for approval' }).click();
-  await expect(page.locator('#lateFeeAssessmentStatus')).toContainText('assessed and submitted for approval');
+  await measureUiStage('receivables.late-fee-assessment-submit', async () => {
+    await assessmentForm.getByRole('button', { name: 'Assess and submit for approval' }).click();
+    await expect(page.locator('#lateFeeAssessmentStatus')).toContainText('assessed and submitted for approval');
+  });
   const lateFeeResult = await api('get', '/receivables/api/v1/adjustments', preparerAgain.cookie);
   const lateFee = lateFeeResult.body.adjustments.find((item) => item.documentNumber === lateFeeNumber);
   expect(lateFee).toBeTruthy();
