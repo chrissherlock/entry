@@ -306,3 +306,18 @@ The workflow pins Node through `.nvmrc` (`v26.13.1`) and uses `actions/setup-nod
 
 
 The detailed step log identifies the source of most of that setup time: the hosted runner did not have Node 26.13.1 in its toolcache, so `setup-node` downloaded and extracted the pinned Node archive, then added it to the toolcache. The npm cache itself was a hit (about 3.6 MB restored). The log does not support treating all 6.31 seconds as npm-cache overhead. The sensible default is to retain the exact Node pin and cache; replacing this with an unpinned runner Node would trade away reproducibility for a small setup saving.
+
+## Books migration-path phase timings
+
+The full-suite profiling command enables opt-in schema migration timings and writes:
+
+- `.artifacts/unit-test-profile/schema-migration-timings.jsonl` — structured timing events.
+- `.artifacts/unit-test-profile/schema-migration-summary.md` — median, p95 and mean totals and phase timings for each event group.
+
+Set `ENTRY_SCHEMA_MIGRATION_TIMINGS=1` to enable instrumentation outside the full profiling command. Optionally set `ENTRY_SCHEMA_MIGRATION_TIMING_FILE` to write JSONL to a file; otherwise records are emitted to the console. Instrumentation is disabled in normal application and test runs.
+
+The Books migration runner records checksum calculation, transaction/savepoint setup, migration execution, migration-record insertion, commit/savepoint release, and the `PRAGMA user_version` update for each pending migration version. The v2 control-account migration records account and journal column inspection, column DDL, trigger DDL, index DDL, and the backfill SELECT. The v3 posting-rules migration separates table and index DDL.
+
+Authentication schema setup records its total duration, while role seeding is broken down into roles-table DDL, statement preparation, and predefined-role upserts. The legacy role-schema compatibility migration is also timed separately within authentication setup. No password material or account/user data is written to timing records.
+
+The instrumentation is diagnostic only: it does not intentionally alter migration ordering, SQL statements, transaction boundaries, password-hashing parameters, or migration coverage. Compare multiple full-suite captures; do not draw conclusions from a single run.

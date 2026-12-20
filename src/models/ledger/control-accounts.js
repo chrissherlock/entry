@@ -12,6 +12,7 @@
  */
 
 import { actorHasPermission } from '../auth/permissions.js';
+import { createSchemaTiming } from '../shared/schema-timing.js';
 import {
   CANONICAL_MODULE_REGISTRY,
   resolveCanonicalModuleId,
@@ -194,26 +195,34 @@ export function inferControlAccountRole(account) {
  * historical posted journals.
  */
 export function applyControlAccountMigrationV2(db) {
-  const accCols = new Set(db.prepare('PRAGMA table_info(accounts)').all().map((c) => c.name));
+  const timing = createSchemaTiming('applyControlAccountMigrationV2', { dbName: 'books', version: 2 });
+  const execTimed = (sql) => {
+    const phase = /CREATE\s+TRIGGER/i.test(sql) ? 'triggerDdlMs'
+      : /CREATE\s+INDEX/i.test(sql) ? 'indexDdlMs'
+        : /ALTER\s+TABLE/i.test(sql) ? 'columnDdlMs' : 'otherDdlMs';
+    return timing.measure(phase, () => db.exec(sql));
+  };
+  try {
+  const accCols = new Set(timing.measure('accountsColumnInspectionMs', () => db.prepare('PRAGMA table_info(accounts)').all()).map((c) => c.name));
   if (!accCols.has('is_control_account')) {
-    db.exec(
+    execTimed(
       'ALTER TABLE accounts ADD COLUMN is_control_account INTEGER NOT NULL DEFAULT 0 CHECK (is_control_account IN (0, 1));'
     );
   }
   if (!accCols.has('owner_module_key')) {
-    db.exec('ALTER TABLE accounts ADD COLUMN owner_module_key TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE accounts ADD COLUMN owner_module_key TEXT DEFAULT NULL;');
   }
   if (!accCols.has('owner_module_guid')) {
-    db.exec('ALTER TABLE accounts ADD COLUMN owner_module_guid TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE accounts ADD COLUMN owner_module_guid TEXT DEFAULT NULL;');
   }
   if (!accCols.has('allow_manual_override')) {
-    db.exec(
+    execTimed(
       'ALTER TABLE accounts ADD COLUMN allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1));'
     );
   }
 
   // Enforce CHECK (is_control_account = 0 OR owner_module_key IS NOT NULL) at the DB layer
-  db.exec(`
+  execTimed(`
     CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_insert
     BEFORE INSERT ON accounts
     WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
@@ -240,11 +249,11 @@ export function applyControlAccountMigrationV2(db) {
     END;
   `);
 
-  const hasJournalLines = Boolean(
+  const hasJournalLines = Boolean(timing.measure('journalLinesTableInspectionMs', () =>
     db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'journal_lines'").get()
-  );
+  ));
   if (hasJournalLines) {
-    db.exec(`
+    execTimed(`
       CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
       BEFORE UPDATE ON journal_lines
       WHEN OLD.entry_id != NEW.entry_id
@@ -257,30 +266,30 @@ export function applyControlAccountMigrationV2(db) {
     `);
   }
 
-  const jeCols = new Set(db.prepare('PRAGMA table_info(journal_entries)').all().map((c) => c.name));
+  const jeCols = new Set(timing.measure('journalEntriesColumnInspectionMs', () => db.prepare('PRAGMA table_info(journal_entries)').all()).map((c) => c.name));
   if (!jeCols.has('source_channel')) {
-    db.exec("ALTER TABLE journal_entries ADD COLUMN source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI';");
+    execTimed("ALTER TABLE journal_entries ADD COLUMN source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI';");
   }
   if (!jeCols.has('source_module_key')) {
-    db.exec('ALTER TABLE journal_entries ADD COLUMN source_module_key TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE journal_entries ADD COLUMN source_module_key TEXT DEFAULT NULL;');
   }
   if (!jeCols.has('source_module_guid')) {
-    db.exec('ALTER TABLE journal_entries ADD COLUMN source_module_guid TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE journal_entries ADD COLUMN source_module_guid TEXT DEFAULT NULL;');
   }
   if (!jeCols.has('override_category')) {
-    db.exec('ALTER TABLE journal_entries ADD COLUMN override_category TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE journal_entries ADD COLUMN override_category TEXT DEFAULT NULL;');
   }
   if (!jeCols.has('override_reason')) {
-    db.exec('ALTER TABLE journal_entries ADD COLUMN override_reason TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE journal_entries ADD COLUMN override_reason TEXT DEFAULT NULL;');
   }
   if (!jeCols.has('override_authorized_by')) {
-    db.exec('ALTER TABLE journal_entries ADD COLUMN override_authorized_by TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE journal_entries ADD COLUMN override_authorized_by TEXT DEFAULT NULL;');
   }
   if (!jeCols.has('override_authorized_at')) {
-    db.exec('ALTER TABLE journal_entries ADD COLUMN override_authorized_at TEXT DEFAULT NULL;');
+    execTimed('ALTER TABLE journal_entries ADD COLUMN override_authorized_at TEXT DEFAULT NULL;');
   }
 
-  db.exec(`
+  execTimed(`
     CREATE INDEX IF NOT EXISTS idx_accounts_control
       ON accounts(ledger_id, is_control_account, owner_module_key);
     CREATE INDEX IF NOT EXISTS idx_journal_entries_source
@@ -291,9 +300,9 @@ export function applyControlAccountMigrationV2(db) {
 
   // Safe backfill: flag active entry.lease control accounts in existing books
   // without mutating any historical posted journal entries.
-  const activeAccounts = db
+  const activeAccounts = timing.measure('backfillSelectMs', () => db
     .prepare('SELECT id, code, name, type, is_control_account FROM accounts WHERE is_active = 1')
-    .all();
+    .all());
   const leasePatterns = MODULE_CONTROL_ACCOUNT_PATTERNS['entry.lease'];
   const flagStmt = db.prepare(
     `UPDATE accounts
@@ -307,6 +316,9 @@ export function applyControlAccountMigrationV2(db) {
     if (matched) {
       flagStmt.run(acc.id);
     }
+  }
+  } finally {
+    timing.emit();
   }
 }
 

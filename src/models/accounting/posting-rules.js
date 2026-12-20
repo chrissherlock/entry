@@ -18,6 +18,7 @@ import {
   normalizeOwnerModuleKey,
 } from '../ledger/control-accounts.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
+import { createSchemaTiming } from '../shared/schema-timing.js';
 
 export const POSTING_RULE_ERROR_CODES = Object.freeze({
   UNMAPPED_EVENT_TYPE: 'UNMAPPED_EVENT_TYPE',
@@ -76,31 +77,37 @@ export function normalizeTaxTreatment(raw) {
  * lookup indexes.
  */
 export function applyPostingRulesMigrationV3(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS posting_rules (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ledger_id INTEGER NOT NULL,
-      module_key TEXT NOT NULL,
-      event_type TEXT NOT NULL,
-      role_scope TEXT NOT NULL DEFAULT '*',
-      tax_treatment TEXT NOT NULL DEFAULT 'NONE',
-      debit_account_id INTEGER NOT NULL REFERENCES accounts(id),
-      credit_account_id INTEGER NOT NULL REFERENCES accounts(id),
-      tax_account_id INTEGER DEFAULT NULL REFERENCES accounts(id),
-      tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
-      description_template TEXT NOT NULL DEFAULT '',
-      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-      priority INTEGER NOT NULL DEFAULT 100,
-      created_by TEXT DEFAULT NULL,
-      updated_by TEXT DEFAULT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_posting_rules_lookup
-      ON posting_rules(ledger_id, is_active, event_type, module_key);
-  `);
+  const timing = createSchemaTiming('applyPostingRulesMigrationV3', { dbName: 'books', version: 3 });
+  try {
+    timing.measure('tableDdlMs', () => db.exec(`
+      CREATE TABLE IF NOT EXISTS posting_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        module_key TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        role_scope TEXT NOT NULL DEFAULT '*',
+        tax_treatment TEXT NOT NULL DEFAULT 'NONE',
+        debit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+        credit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+        tax_account_id INTEGER DEFAULT NULL REFERENCES accounts(id),
+        tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
+        description_template TEXT NOT NULL DEFAULT '',
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        priority INTEGER NOT NULL DEFAULT 100,
+        created_by TEXT DEFAULT NULL,
+        updated_by TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)
+      );
+    `));
+    timing.measure('indexDdlMs', () => db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_posting_rules_lookup
+        ON posting_rules(ledger_id, is_active, event_type, module_key);
+    `));
+  } finally {
+    timing.emit();
+  }
 }
 
 function renderDescriptionTemplate(template, vars = {}) {
