@@ -155,3 +155,24 @@ The absolute timings shifted substantially between the two benchmark invocations
 **Decision: retain the existing 8-worker default.** There is no robust evidence that increasing to 12 workers materially improves runtime. Do not increase concurrency simply to chase a single sub-30-second sample. All measurements are timing-harness wall time, not a guarantee of the standard GitHub CI duration.
 
 Reports: [initial grouped benchmark](https://github.com/chrissherlock/entry/actions/runs/50606722783) and [interleaved confirmation benchmark](https://github.com/chrissherlock/entry/actions/runs/50607430218).
+
+
+## Catalog lifecycle scenario extraction — 2026-12-20
+
+[PR #321](https://github.com/chrissherlock/entry/pull/321) extracts the seven independent top-level tests formerly in `test/integration/catalog/catalog-lifecycle-deployment.test.js` into separate files. Node schedules test files across workers, but top-level tests within one file were serial. Each original scenario already owned its own temporary directory and catalog/database. The extracted test bodies were verified byte-for-byte against the original; only imports were narrowed.
+
+Before extraction, the single file took 20.99 seconds in full-suite profile run #21. After extraction, two full-suite captures showed these per-file durations:
+
+| Scenario | Capture 1 | Capture 2 |
+|---|---:|---:|
+| Pipeline provisioning | 2.69 s | 2.76 s |
+| Legacy isolation/migration | 2.12 s | 2.56 s |
+| Environment cloning | 1.40 s | 1.43 s |
+| Master admin duties | 1.31 s | 1.22 s |
+| Change package promotion | 1.26 s | 1.58 s |
+| Backup/restore | 0.96 s | 1.33 s |
+| Tutorial reset | 0.95 s | 1.06 s |
+
+Both full-suite captures passed 481/481 with no failures or skips; profiling harness elapsed time was 28.41 s and 29.80 s. Required CI passed Node.js (481/481), Playwright and Receipt OCR; repeated Node.js CI also passed 481/481. Standard Node.js runner times were 32.24 s and 37.69 s, so absolute wall time remains subject to runner variation.
+
+The next measured hotspots are Receivables Books reconciliation, Receivables tenant lifecycle, ERP satellite apps, posting-rules engine and catalog database inventory. Keep test assertions and isolation intact when investigating them.
