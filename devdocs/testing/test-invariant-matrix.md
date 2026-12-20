@@ -388,3 +388,20 @@ A concrete behavioural difference emerged when comparing the legacy Books Assets
 **Assessment:** this is more than duplicated test coverage. The old implementation has an explicit same-period idempotency invariant that the new module does not currently demonstrate and appears not to enforce. A repeated POST to /assets/:id/depreciate with the same periodDate can increment accumulated depreciation and enqueue a second ASSET_DEPRECIATION_POSTED event.
 
 **Disposition for #243:** record as a high-priority candidate functional regression and add a test requirement to the Assets invariant map. Before raising/fixing it, confirm whether the module intentionally permits multiple depreciation adjustments within one calendar date; if not, the acceptance test should assert that a replay returns the original run/no-op result and creates no second outbox event. Do not “fix” this by merely making the outbox key collide after the accumulated NBV has already been mutated; the run record, accumulated balance and event must be idempotent atomically.
+
+## 16. Confirmed fixture duplication — ephemeral HTTP server setup
+
+A code-level search found ten Node test files with a locally defined startServer(app) helper:
+
+- app.listen variant: api-v1-hardening.test.js, auth-hardening.test.js, request-tracing-auth.test.js and wave3-security-hardening.test.js.
+- http.createServer(app) variant: novated-schedule-fixes.test.js, tutorial-account-lockout.test.js, commercial-leasing-workflow.test.js, tutorial-admin-password-confirm.test.js, control-account-enforcement.test.js and posting-rules-engine.test.js.
+
+All bind to 127.0.0.1 on an ephemeral port and return a base URL. The two variants differ mainly in construction/waiting and return shape:
+- some return { server, baseUrl } and close the server at the test end;
+- others return { server?, baseUrl, close } and await the close callback;
+- request-tracing-auth registers cleanup with t.after;
+- other test files have inline server startup and custom teardown.
+
+**Assessment:** this is genuine repeated fixture logic, unlike the business-invariant overlaps. A shared test helper could standardize startup, expose { server, baseUrl, close }, and support automatic t.after cleanup. It should not silently own app/catalog/database cleanup, because those resources differ per test. The migration should preserve each test's host binding, error handling and cleanup ordering.
+
+**Not yet implemented:** the target test architecture should first define the location and contract of shared test helpers. Then migrate these ten tests in a dedicated mechanical PR and run each file independently plus the full Node suite. Avoid creating a broad fixture framework for the many tests whose setup is materially different.
