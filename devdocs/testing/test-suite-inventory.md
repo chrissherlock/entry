@@ -677,3 +677,156 @@ This is a complete filename-to-invariant first pass, not a completed assertion-l
 - The first CI run with timing diagnostics completed in 119 seconds overall. This is not enough evidence to justify test-suite splitting for performance; prioritize ownership and failure localization.
 
 - Loan's public generic outbox enqueue route appears to allow ordinary module operators to create caller-selected trusted events; this is tracked as [#248](https://github.com/chrissherlock/entry/issues/248). The related Payables/Loan producer conformance and Payroll lifecycle gaps are cross-referenced to #129 and #131 rather than duplicated.
+
+## 22. File-level ownership and execution registry
+
+The table below assigns a provisional primary owner and layer to every Node test file. Detailed invariant and production-source mapping is in the referenced matrix section. “Mixed” is deliberate where a file spans multiple layers; do not infer a single test type from its filename.
+
+| File | Primary owner | Primary layer | Purpose / detailed mapping | Execution group |
+|---|---|---|---|---|
+| `accounting-commands.test.js` | Books core | Mixed service / DB integration | accounting commands; see matrix §1 | Node PR: isolated + full npm test |
+| `accounting-correctness-suite.test.js` | Books core | Mixed service / DB integration | accounting correctness suite; see matrix §1 | Node PR: isolated + full npm test |
+| `accounting-integrity.test.js` | Books core | Mixed service / DB integration | accounting integrity; see matrix §1 | Node PR: isolated + full npm test |
+| `accounting-math-and-immutability.test.js` | Books core | Mixed service / DB integration | accounting math and immutability; see matrix §1 | Node PR: isolated + full npm test |
+| `api-client-tracing.test.js` | Shared diagnostics | Tracing middleware / client / DB | api client tracing; see matrix §6 | Node PR: isolated + full npm test |
+| `api-v1-hardening.test.js` | Shared security / ERP | HTTP security / policy | api v1 hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `assets-register-depreciation.test.js` | Entry.Assets | Module service / DB | assets register depreciation; see matrix §5 | Node PR: isolated + full npm test |
+| `audit-chain-and-export.test.js` | Books core | Mixed service / DB integration | audit chain and export; see matrix §14 | Node PR: isolated + full npm test |
+| `auth-hardening.test.js` | Shared security / ERP | HTTP security / policy | auth hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `bank-rules-and-transfers.test.js` | Books core | Mixed service / DB integration | bank rules and transfers; see matrix §9 | Node PR: isolated + full npm test |
+| `bas-snapshots-and-cash-gst.test.js` | Books core | Mixed service / DB integration | bas snapshots and cash gst; see matrix §5 | Node PR: isolated + full npm test |
+| `book-context-vs-ui-profile.test.js` | UI / tutorials | UI source / VM contract | book context vs ui profile; see matrix §6 | Node PR: isolated + full npm test |
+| `books-period-lock-code.test.js` | Books core | Mixed service / DB integration | books period lock code; see matrix §14 | Node PR: isolated + full npm test |
+| `books-reporting-extensions.test.js` | Books core | Mixed service / DB integration | books reporting extensions; see matrix §1 | Node PR: isolated + full npm test |
+| `canonical-lease-consolidation.test.js` | Shared platform / mixed | Mixed service / DB integration | canonical lease consolidation; see matrix §4 | Node PR: isolated + full npm test |
+| `cash-gst-and-bas-adjustments.test.js` | Books core | Unit / service calculation | cash gst and bas adjustments; see matrix §5 | Node PR: isolated + full npm test |
+| `catalog-audit-events.test.js` | Catalog | Mixed service / DB integration | catalog audit events; see matrix §2 | Node PR: isolated + full npm test |
+| `catalog-database-inventory.test.js` | Catalog | HTTP / API integration | catalog database inventory; see matrix §2 | Node PR: isolated + full npm test |
+| `command-vs-event-boundary.test.js` | Shared platform / mixed | Mixed service / DB integration | command vs event boundary; see matrix §1 | Node PR: isolated + full npm test |
+| `commercial-leasing-workflow.test.js` | Entry.Lease | Module service / DB | commercial leasing workflow; see matrix §5 | Node PR: isolated + full npm test |
+| `commercial-rbac-and-accounting.test.js` | Books Commercial | Mixed service / DB integration | commercial rbac and accounting; see matrix §2 | Node PR: isolated + full npm test |
+| `compatibility-matrix-drift.test.js` | Shared architecture / contracts | Architecture / contract | compatibility matrix drift; see matrix §12 | Node PR: isolated + full npm test |
+| `contracts-manifests-transactions.test.js` | Shared architecture / contracts | Architecture / contract | contracts manifests transactions; see matrix §12 | Node PR: isolated + full npm test |
+| `control-account-enforcement.test.js` | Books core | Mixed service / DB integration | control account enforcement; see matrix §1 | Node PR: isolated + full npm test |
+| `core-api-integration.test.js` | Entry.Core | HTTP / API integration | core api integration; see matrix §13 | Node PR: isolated + full npm test |
+| `core-audit.test.js` | Entry.Core | Core service / DB | core audit; see matrix §2 | Node PR: isolated + full npm test |
+| `core-db-schema.test.js` | Entry.Core | Core service / DB | core db schema; see matrix §3 | Node PR: isolated + full npm test |
+| `core-governance.test.js` | Entry.Core | Core service / DB | core governance; see matrix §13 | Node PR: isolated + full npm test |
+| `core-idempotency.test.js` | Entry.Core | Core service / DB | core idempotency; see matrix §3 | Node PR: isolated + full npm test |
+| `core-onboarding-cutover.test.js` | Entry.Core | Core service / DB | core onboarding cutover; see matrix §3 | Node PR: isolated + full npm test |
+| `core-onboarding-discovery.test.js` | Entry.Core | Core service / DB | core onboarding discovery; see matrix §3 | Node PR: isolated + full npm test |
+| `core-onboarding-sufficiency.test.js` | Entry.Core | Core service / DB | core onboarding sufficiency; see matrix §3 | Node PR: isolated + full npm test |
+| `core-parties.test.js` | Entry.Core | Core service / DB | core parties; see matrix §3 | Node PR: isolated + full npm test |
+| `core-reference-data.test.js` | Entry.Core | Core service / DB | core reference data; see matrix §3 | Node PR: isolated + full npm test |
+| `csp-hardening.test.js` | Shared security / ERP | HTTP security / policy | csp hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `cutover-controls.test.js` | Entry.Core | Mixed service / DB integration | cutover controls; see matrix §3 | Node PR: isolated + full npm test |
+| `discovery-onboarding-wizard-rbac.test.js` | Shared security / ERP | HTTP security / policy | discovery onboarding wizard rbac; see matrix §12 | Node PR: isolated + full npm test |
+| `docs-lifecycle-governance.test.js` | Shared architecture / contracts | Architecture / contract | docs lifecycle governance; see matrix §13 | Node PR: isolated + full npm test |
+| `domain-ownership-boundaries.test.js` | Shared architecture / contracts | Architecture / contract | domain ownership boundaries; see matrix §13 | Node PR: isolated + full npm test |
+| `dual-ui-profile.test.js` | UI / tutorials | UI source / VM contract | dual ui profile; see matrix §6 | Node PR: isolated + full npm test |
+| `entry-erp-leases.test.js` | Entry.Lease | Multi-DB / HTTP integration | entry erp leases; see matrix §14 | Node PR: isolated + full npm test |
+| `entry-erp-satellite-apps.test.js` | Catalog / satellite apps | Multi-DB / HTTP integration | entry erp satellite apps; see matrix §9 | Node PR: isolated + full npm test |
+| `entry-leasing-module.test.js` | Entry.Lease | Mixed service / DB integration | entry leasing module; see matrix §4 | Node PR: isolated + full npm test |
+| `erp-guid-and-sod-architecture.test.js` | Shared security / ERP | HTTP security / policy | erp guid and sod architecture; see matrix §2 | Node PR: isolated + full npm test |
+| `expense-business-metadata.test.js` | Books core | HTTP / API integration | expense business metadata; see matrix §10 | Node PR: isolated + full npm test |
+| `file-parser-hardening.test.js` | Shared security / ERP | Architecture / contract | file parser hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `frontend-shell-workbenches-a11y.test.js` | UI / tutorials | UI source / VM contract | frontend shell workbenches a11y; see matrix §6 | Node PR: isolated + full npm test |
+| `fx-phase1.test.js` | Books Finance / FX | Unit / service calculation | fx phase1; see matrix §1 | Node PR: isolated + full npm test |
+| `fx-revaluation-and-consolidation.test.js` | Books Finance / FX | Mixed service / DB integration | fx revaluation and consolidation; see matrix §5 | Node PR: isolated + full npm test |
+| `gaap-reporting-spec.test.js` | Books core | Mixed service / DB integration | gaap reporting spec; see matrix §10 | Node PR: isolated + full npm test |
+| `integration-observability.test.js` | Shared diagnostics | Tracing middleware / client / DB | integration observability; see matrix §4 | Node PR: isolated + full npm test |
+| `integrations.test.js` | Shared architecture / contracts | Mixed service / DB integration | integrations; see matrix §2 | Node PR: isolated + full npm test |
+| `investment-precision-boundary.test.js` | Entry.Investments / Books | Unit / service calculation | investment precision boundary; see matrix §10 | Node PR: isolated + full npm test |
+| `investments-stage1-mvp.test.js` | Entry.Investments / Books | Module service / DB | investments stage1 mvp; see matrix §5 | Node PR: isolated + full npm test |
+| `issue-27-commercial-lifecycle.test.js` | Books Commercial | Mixed service / DB integration | issue 27 commercial lifecycle; see matrix §14 | Node PR: isolated + full npm test |
+| `issue-28-multi-location-inventory.test.js` | Entry.Stock | Mixed service / DB integration | issue 28 multi location inventory; see matrix §9 | Node PR: isolated + full npm test |
+| `issue-29-projects-profitability-forecast.test.js` | Entry.Projects | Mixed service / DB integration | issue 29 projects profitability forecast; see matrix §9 | Node PR: isolated + full npm test |
+| `journal-line-transaction-currency.test.js` | Books core | Mixed service / DB integration | journal line transaction currency; see matrix §1 | Node PR: isolated + full npm test |
+| `layer1-dual-ui-onboarding-integration.test.js` | cross-module | Cross-module HTTP / outbox integration | layer1 dual ui onboarding integration; see matrix §3 | Node PR: isolated + full npm test |
+| `layer2-treasury-loan-lease-integration.test.js` | cross-module | Cross-module HTTP / outbox integration | layer2 treasury loan lease integration; see matrix §4 | Node PR: isolated + full npm test |
+| `layer3-commercial-payroll-stock-tax-integration.test.js` | cross-module | Cross-module HTTP / outbox integration | layer3 commercial payroll stock tax integration; see matrix §4 | Node PR: isolated + full npm test |
+| `layer4-projects-investments-assets-integration.test.js` | cross-module | Cross-module HTTP / outbox integration | layer4 projects investments assets integration; see matrix §4 | Node PR: isolated + full npm test |
+| `leasing-accounting-profiles.test.js` | Entry.Lease | Mixed service / DB integration | leasing accounting profiles; see matrix §14 | Node PR: isolated + full npm test |
+| `leasing-remediation-phase6-kestrel.test.js` | Entry.Lease | Module service / DB | leasing remediation phase6 kestrel; see matrix §14 | Node PR: isolated + full npm test |
+| `leasing-remediation-tier1.test.js` | Entry.Lease | Module service / DB | leasing remediation tier1; see matrix §5 | Node PR: isolated + full npm test |
+| `leasing-remediation-tier2.test.js` | Entry.Lease | Module service / DB | leasing remediation tier2; see matrix §5 | Node PR: isolated + full npm test |
+| `ledger-event-context-tracing.test.js` | Shared platform / mixed | Mixed service / DB integration | ledger event context tracing; see matrix §4 | Node PR: isolated + full npm test |
+| `ledger-event-idempotency-tracing.test.js` | Shared platform / mixed | Mixed service / DB integration | ledger event idempotency tracing; see matrix §1 | Node PR: isolated + full npm test |
+| `ledger-immutability-control-guards.test.js` | Books core | Mixed service / DB integration | ledger immutability control guards; see matrix §1 | Node PR: isolated + full npm test |
+| `ledger.test.js` | Books core | Mixed Books service, DB, HTTP, migration | ledger; see matrix §8 | Node PR: isolated + full npm test |
+| `legacy-operational-retirement-stage4.test.js` | Legacy / platform lifecycle | Migration / filesystem / DB | legacy operational retirement stage4; see matrix §6 | Node PR: isolated + full npm test |
+| `legacy-operational-retirement.test.js` | Legacy / platform lifecycle | Migration / filesystem / DB | legacy operational retirement; see matrix §6 | Node PR: isolated + full npm test |
+| `legacy-retirement-readiness.test.js` | Legacy / platform lifecycle | Mixed service / DB integration | legacy retirement readiness; see matrix §6 | Node PR: isolated + full npm test |
+| `loan-audit.test.js` | Entry.Loan | Mixed service / DB integration | loan audit; see matrix §14 | Node PR: isolated + full npm test |
+| `loan-interest-audit-engine.test.js` | Entry.Loan | Mixed service / DB integration | loan interest audit engine; see matrix §5 | Node PR: isolated + full npm test |
+| `loan-outbox-reconciliation.test.js` | Entry.Loan | Outbox / dispatch integration | loan outbox reconciliation; see matrix §14 | Node PR: isolated + full npm test |
+| `loan-remediation-tier1.test.js` | Entry.Loan | Module service / DB | loan remediation tier1; see matrix §5 | Node PR: isolated + full npm test |
+| `loan-remediation-tier2-kestrel.test.js` | Entry.Loan | Module service / DB | loan remediation tier2 kestrel; see matrix §5 | Node PR: isolated + full npm test |
+| `master-plan-unification.test.js` | Shared architecture / contracts | Multi-DB / HTTP integration | master plan unification; see matrix §13 | Node PR: isolated + full npm test |
+| `module-architecture.test.js` | Shared architecture / contracts | Architecture / contract | module architecture; see matrix §13 | Node PR: isolated + full npm test |
+| `module-lifecycle-governance.test.js` | Shared architecture / contracts | Architecture / contract | module lifecycle governance; see matrix §13 | Node PR: isolated + full npm test |
+| `module-registry.test.js` | Shared architecture / contracts | Architecture / contract | module registry; see matrix §13 | Node PR: isolated + full npm test |
+| `multidb-lifecycle-backup-cleanup.test.js` | Legacy / platform lifecycle | Migration / filesystem / DB | multidb lifecycle backup cleanup; see matrix §3 | Node PR: isolated + full npm test |
+| `novated-lease.test.js` | Entry.Lease | Module service / DB | novated lease; see matrix §14 | Node PR: isolated + full npm test |
+| `novated-midterm-onboarding.test.js` | Entry.Lease | Mixed service / DB integration | novated midterm onboarding; see matrix §14 | Node PR: isolated + full npm test |
+| `novated-schedule-fixes.test.js` | Entry.Lease | Mixed service / DB integration | novated schedule fixes; see matrix §14 | Node PR: isolated + full npm test |
+| `openapi-contract.test.js` | Shared architecture / contracts | Architecture / contract | openapi contract; see matrix §12 | Node PR: isolated + full npm test |
+| `outbox-rejection-replay.test.js` | Shared platform / mixed | Outbox / dispatch integration | outbox rejection replay; see matrix §1 | Node PR: isolated + full npm test |
+| `outbox-webhooks.test.js` | Shared platform / mixed | Outbox / dispatch integration | outbox webhooks; see matrix §4 | Node PR: isolated + full npm test |
+| `payables-p2p-matching.test.js` | Entry.Payables | Module service / DB | payables p2p matching; see matrix §9 | Node PR: isolated + full npm test |
+| `payroll-gross-to-net.test.js` | Entry.Pay | Unit / service calculation | payroll gross to net; see matrix §5 | Node PR: isolated + full npm test |
+| `per-module-rbac-sod.test.js` | Shared security / ERP | HTTP security / policy | per module rbac sod; see matrix §2 | Node PR: isolated + full npm test |
+| `period-lock-reversal-commands.test.js` | Books core | Mixed service / DB integration | period lock reversal commands; see matrix §1 | Node PR: isolated + full npm test |
+| `phase0-hardening.test.js` | Shared security / ERP | Mixed service / DB integration | phase0 hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `posting-rule-presets.test.js` | Books core | Mixed service / DB integration | posting rule presets; see matrix §1 | Node PR: isolated + full npm test |
+| `posting-rules-engine.test.js` | Books core | Mixed service / DB integration | posting rules engine; see matrix §1 | Node PR: isolated + full npm test |
+| `projects-wbs-job-costing.test.js` | Entry.Projects | Module service / DB | projects wbs job costing; see matrix §5 | Node PR: isolated + full npm test |
+| `readiness.test.js` | Platform runtime | Mixed service / DB integration | readiness; see matrix §6 | Node PR: isolated + full npm test |
+| `receivables-adjustments-workbench.test.js` | Entry.Receivables / Books | Mixed service / DB integration | receivables adjustments workbench; see matrix §14 | Node PR: isolated + full npm test |
+| `receivables-books-reconciliation-tenant.test.js` | Entry.Receivables / Books | Module service / DB | receivables books reconciliation tenant; see matrix §14 | Node PR: isolated + full npm test |
+| `receivables-http.test.js` | Entry.Receivables / Books | HTTP / API integration | receivables http; see matrix §14 | Node PR: isolated + full npm test |
+| `receivables-ledger-events.test.js` | Entry.Receivables / Books | Mixed service / DB integration | receivables ledger events; see matrix §1 | Node PR: isolated + full npm test |
+| `receivables-migration.test.js` | Entry.Receivables / Books | Migration / DB | receivables migration; see matrix §14 | Node PR: isolated + full npm test |
+| `receivables-module.test.js` | Entry.Receivables / Books | Module service / DB | receivables module; see matrix §14 | Node PR: isolated + full npm test |
+| `receivables-tenant-lifecycle.test.js` | Entry.Receivables / Books | Mixed service / DB integration | receivables tenant lifecycle; see matrix §3 | Node PR: isolated + full npm test |
+| `receivables-ui.test.js` | Entry.Receivables / Books | UI source / VM contract | receivables ui; see matrix §14 | Node PR: isolated + full npm test |
+| `request-trace-store.test.js` | Shared platform / mixed | Mixed service / DB integration | request trace store; see matrix §6 | Node PR: isolated + full npm test |
+| `request-tracing-auth.test.js` | Shared diagnostics | HTTP security / policy | request tracing auth; see matrix §6 | Node PR: isolated + full npm test |
+| `request-tracing-ui.test.js` | Shared diagnostics | Tracing middleware / client / DB | request tracing ui; see matrix §12 | Node PR: isolated + full npm test |
+| `request-tracing.test.js` | Shared diagnostics | Tracing middleware / client / DB | request tracing; see matrix §4 | Node PR: isolated + full npm test |
+| `runtime.test.js` | Platform runtime | Mixed service / DB integration | runtime; see matrix §14 | Node PR: isolated + full npm test |
+| `satellite-roles-and-core-rbac.test.js` | Shared security / ERP | HTTP security / policy | satellite roles and core rbac; see matrix §2 | Node PR: isolated + full npm test |
+| `security-issue-71-module-access-and-sod.test.js` | Shared security / ERP | HTTP security / policy | security issue 71 module access and sod; see matrix §2 | Node PR: isolated + full npm test |
+| `shared-csv.test.js` | Shared parser | Mixed service / DB integration | shared csv; see matrix §14 | Node PR: isolated + full npm test |
+| `shared-dimensions.test.js` | Books core | Mixed service / DB integration | shared dimensions; see matrix §14 | Node PR: isolated + full npm test |
+| `shared-outbox-and-stock-dispatch.test.js` | Shared platform / mixed | Outbox / dispatch integration | shared outbox and stock dispatch; see matrix §4 | Node PR: isolated + full npm test |
+| `sod-and-rbac-hardening.test.js` | Shared security / ERP | HTTP security / policy | sod and rbac hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `ssrf-url-hardening.test.js` | Shared security / ERP | HTTP security / policy | ssrf url hardening; see matrix §2 | Node PR: isolated + full npm test |
+| `statement-parsers-and-fingerprinting.test.js` | Books core | Mixed service / DB integration | statement parsers and fingerprinting; see matrix §9 | Node PR: isolated + full npm test |
+| `stock-consumables-engine.test.js` | Entry.Stock | Module service / DB | stock consumables engine; see matrix §5 | Node PR: isolated + full npm test |
+| `system-ui-and-entity-conversion.test.js` | UI / tutorials | UI source / VM contract | system ui and entity conversion; see matrix §6 | Node PR: isolated + full npm test |
+| `tax-deductible-giving.test.js` | Books core | HTTP / API integration | tax deductible giving; see matrix §10 | Node PR: isolated + full npm test |
+| `tax-presets-vectors.test.js` | Books core | Unit / service calculation | tax presets vectors; see matrix §5 | Node PR: isolated + full npm test |
+| `tax-redraw-workpaper.test.js` | Entry.Tax | Mixed service / DB integration | tax redraw workpaper; see matrix §9 | Node PR: isolated + full npm test |
+| `tieout-and-investments-accounting.test.js` | Entry.Investments / Books | Mixed service / DB integration | tieout and investments accounting; see matrix §10 | Node PR: isolated + full npm test |
+| `treasury-app-context.test.js` | Entry.Treasury | HTTP / API integration | treasury app context; see matrix §2 | Node PR: isolated + full npm test |
+| `treasury-balances.test.js` | Entry.Treasury | Module service / DB | treasury balances; see matrix §9 | Node PR: isolated + full npm test |
+| `treasury-outbox-forecast.test.js` | Entry.Treasury | Outbox / dispatch integration | treasury outbox forecast; see matrix §9 | Node PR: isolated + full npm test |
+| `treasury-statement-import.test.js` | Entry.Treasury | Module service / DB | treasury statement import; see matrix §4 | Node PR: isolated + full npm test |
+| `tutorial-account-lockout.test.js` | UI / tutorials | Mixed service / DB integration | tutorial account lockout; see matrix §6 | Node PR: isolated + full npm test |
+| `tutorial-admin-password-confirm.test.js` | UI / tutorials | Mixed service / DB integration | tutorial admin password confirm; see matrix §6 | Node PR: isolated + full npm test |
+| `tutorial-copy-and-flow.test.js` | UI / tutorials | UI source / VM contract | tutorial copy and flow; see matrix §6 | Node PR: isolated + full npm test |
+| `tutorial-scroll-stability.test.js` | UI / tutorials | UI source / VM contract | tutorial scroll stability; see matrix §6 | Node PR: isolated + full npm test |
+| `tutorial-spotlight-selectors.test.js` | UI / tutorials | UI source / VM contract | tutorial spotlight selectors; see matrix §6 | Node PR: isolated + full npm test |
+| `ui-responsive-and-layout.test.js` | UI / tutorials | UI source / VM contract | ui responsive and layout; see matrix §6 | Node PR: isolated + full npm test |
+| `versioning-compatibility.test.js` | Legacy / platform lifecycle | Migration / filesystem / DB | versioning compatibility; see matrix §14 | Node PR: isolated + full npm test |
+| `wave1-auth-hardening.test.js` | Shared security / ERP | HTTP security / policy | wave1 auth hardening; see matrix §12 | Node PR: isolated + full npm test |
+| `wave3-security-hardening.test.js` | Shared security / ERP | HTTP security / policy | wave3 security hardening; see matrix §14 | Node PR: isolated + full npm test |
+
+The two Playwright spec files run in the separate Playwright PR job; the fixture and global teardown files are Playwright support, not standalone test suites:
+- `tests/browser/entry-fixtures.spec.js` — Catalog read-token and Receivables workbench browser acceptance; owner: browser acceptance / Catalog + Receivables; layer: browser E2E; execution: Playwright PR job.
+- `tests/browser/entry-smoke.spec.js` — app readiness, navigation, title and skip-link smoke; owner: browser acceptance; layer: browser smoke; execution: Playwright PR job.
+- `tests/browser/fixtures/entry-environment.js` — isolated app/system/principal provisioning; owner: browser test infrastructure; layer: fixture; execution: Playwright fixture.
+- `tests/browser/global-teardown.js` — validated temp-data cleanup; owner: browser test infrastructure; layer: teardown; execution: Playwright teardown.
+
+This registry is a first-pass ownership map, not a declaration that the current directory layout is approved. Update owner/layer/execution when a source audit changes the classification.
