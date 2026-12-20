@@ -85,6 +85,19 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
     assert.equal(replay.eventId, posted.eventId);
     assert.equal(replay.journalEntryId, posted.journalEntryId);
 
+    // Reusing the domain idempotency key with a changed event payload is a conflict.
+    const conflictRes = await fetch(`${baseUrl}/ledger-events`, {
+      method: 'POST',
+      headers: signedHeaders,
+      body: JSON.stringify({
+        ...eventBody,
+        payload: { ...eventBody.payload, amountCents: 1600 },
+      }),
+    });
+    assert.equal(conflictRes.status, 409);
+    const conflict = await conflictRes.json();
+    assert.match(conflict.error, /already used with a different event payload/i);
+
     const typesRes = await fetch(`${baseUrl}/ledger-events/types`, {
       headers: { Cookie: cookie },
     });
