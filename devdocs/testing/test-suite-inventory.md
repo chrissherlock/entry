@@ -21,8 +21,11 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (31)
+### Accounting, Books and ledger (34)
 
+- `test/unit/books/amount-parsing.test.js`
+- `test/integration/books/ledger-core-lifecycle.test.js`
+- `test/integration/books/ledger-http-api.test.js`
 - `test/integration/books/legacy-dual-duty-auth-and-sod.test.js`
 - `test/integration/books/bas-snapshots-and-cash-gst.test.js`
 - `test/integration/books/tax-deductible-giving.test.js`
@@ -225,8 +228,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/contracts/manifests/module-manifest-openapi-events.test.js`
 - `test/contracts/manifests/compatibility-matrix-drift.test.js`
 
-### Books migrations (1)
+### Books migrations (2)
 
+- `test/migrations/books/legacy-single-ledger-v1-upgrade.test.js`
 - `test/migrations/books/posting-rules-v2-v3-forward-migration.test.js`
 
 ### Backup and recovery (1)
@@ -647,13 +651,13 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-After four extractions (Slices F, G, H and I, PRs #266, #268, #270 and #271), `ledger.test.js` contains **38 top-level tests across 5,015 lines** (down from 56 tests / 6,689 lines). Eighteen tests and 364 assertions now live in focused Core, Catalog, Books, shared-unit and accessibility suites. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
+After five extractions (Slices F, G, H, I and A, PRs #266, #268, #270, #271 and #272), `ledger.test.js` contains **29 top-level tests across 4,425 lines** (down from 56 tests / 6,689 lines). Twenty-seven tests and 483 assertions now live in focused Core, Catalog, Books, shared-unit, accessibility and migration suites. The shared cookie assertion helper is in `test/helpers/http.js` so both remaining legacy HTTP tests and the extracted Books API tests use one implementation. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, tutorials, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
 | Slice | Current test range | Proposed destination | Reason / guardrail |
 |---|---|---|---|
-| A. Ledger core and database lifecycle | Lines 64–663; tests 1–9 | `ledger-core-and-database.test.js` | Money parsing, opening balances, account lifecycle, journal balance/void, multi-system isolation and v1 migration. Keep database migration coverage explicit. |
+| A. Ledger core and database lifecycle | Pre-extraction tests 1–9 | `test/unit/books/amount-parsing.test.js`; `test/integration/books/ledger-core-lifecycle.test.js`; `test/integration/books/ledger-http-api.test.js`; `test/migrations/books/legacy-single-ledger-v1-upgrade.test.js` | **Extracted in PR #272.** Money parsing, opening balances, account lifecycle, journal balance/void, multi-system isolation, HTTP acceptance and v1 migration are separated by layer. |
 | B. Authentication, users and preferences | Lines 664–1690; tests 10–20 | `ledger-auth-and-user-settings.test.js` (or two files if setup differs) | Authentication, admin user management, timezone, regional settings, inherited preferences, self-service and audit. Preserve password redaction and actor attribution. |
 | C. Periods and legacy RBAC | Lines 1691–2110; tests 21–22 | `ledger-periods-and-legacy-rbac.test.js` | Period close and older role/SoD implementation. Keep separate from current ERP module RBAC suites because they exercise the legacy Books auth model. |
 | D. Account registers, expenses, attachments and OCR | Lines 2111–2821; tests 23–28 | `ledger-register-expenses-and-receipts.test.js` | Account register, itemized expenses, hierarchy, attachment safety and OCR. Preserve real PDF OCR test and its system dependency. |
@@ -675,7 +679,7 @@ The Slice H review confirmed that `src/models/finance/tax.js` is still wired by 
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**Next extraction recommendation:** audit Slice A (ledger core/database lifecycle) and Slice B (authentication/user settings) at assertion and fixture level before moving them. Split pure parsing, service/database and HTTP/API cases only where the actual boundary supports it. Keep the Phase 8–10 operational scenarios intact until their relationship to the canonical module retirement plan is confirmed.
+**Next extraction recommendation:** audit Slice B (authentication, user management and preferences) at assertion and fixture level. Keep legacy Books authorization distinct from current ERP module RBAC, and do not extract helpers until database/session ownership and teardown semantics are shown to be equivalent. Keep the Phase 8–10 operational scenarios intact until their relationship to the canonical module retirement plan is confirmed.
 
 
 ## 20. First measured CI runtime baseline
@@ -751,3 +755,10 @@ tests/
 The first implementation batch is tracked in [PR #249](https://github.com/chrissherlock/entry/pull/249). It relocates six deterministic calculation/policy/parser suites without changing test bodies or assertions and makes per-file CI diagnostics recurse through the new directory hierarchy. The baseline count remains 138 Node test files; relocation does not change the number of suites.
 
 Further moves must follow content-level classification. Mixed-layer suites are not to be moved wholesale merely because some test cases are unit-like.
+
+
+## 21. Shared test helpers
+
+| Helper | Call sites | Contract / ownership |
+|---|---|---|
+| `test/helpers/http.js` — `extractCookieHeader(response)` | `test/ledger.test.js`; `test/integration/books/ledger-http-api.test.js` | Requires a `Set-Cookie` header with `HttpOnly` and `SameSite=Lax`, then returns the cookie pair. It does not create/close servers, databases or sessions. Extracted because the exact assertion behavior is shared by both suites; the three assertion call sites remain defined once. |
