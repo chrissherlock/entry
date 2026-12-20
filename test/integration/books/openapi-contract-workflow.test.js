@@ -22,10 +22,10 @@ test('#19 OpenAPI Contract: live contract, authenticated command, idempotent rep
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
-  const ledger = createLedger(db);
+    const ledger = createLedger(db);
     app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
     server = await startHttpServer(app);
-  const baseUrl = `${server.baseUrl}/api/v1`;
+    const baseUrl = `${server.baseUrl}/api/v1`;
 
     // 1. The live OpenAPI endpoint must exactly match the checked-in contract.
     const liveSpecRes = await fetch(`${baseUrl}/openapi.json`);
