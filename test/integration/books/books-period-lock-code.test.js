@@ -8,9 +8,10 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 
 test('Layer 0: assertDateNotLocked returns deterministic 423 PERIOD_LOCKED with nonRetryable=true and closeFiscalYear tags SYSTEM_CLOSE', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-period-lock-'));
-  const db = createDatabase(path.join(tmpDir, 'books.db'));
-  const ledger = createLedger(db);
+  let db = null;
   try {
+    db = createDatabase(path.join(tmpDir, 'books.db'));
+    const ledger = createLedger(db);
     const cash = ledger.createAccount({ ledgerId: 1, code: '1001', name: 'Bank', type: 'asset', subtype: 'cash_bank' });
     const rev = ledger.createAccount({ ledgerId: 1, code: '4001', name: 'Sales', type: 'income', subtype: 'operating_revenue' });
 
@@ -43,7 +44,10 @@ test('Layer 0: assertDateNotLocked returns deterministic 423 PERIOD_LOCKED with 
       (err) => err.status === 423 && err.code === 'PERIOD_LOCKED' && err.details?.nonRetryable === true
     );
   } finally {
-    db.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      db?.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   }
 });

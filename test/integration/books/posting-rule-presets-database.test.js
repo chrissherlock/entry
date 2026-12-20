@@ -16,8 +16,13 @@ describe('Posting Rule Presets Engine — Database Integration Tests', () => {
   });
 
   afterEach(() => {
-    db?.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      db?.close();
+    } finally {
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+      db = null;
+      tmpDir = null;
+    }
   });
 
   it('seeds Personal (non-GST) posting rules non-destructively, creates missing standard accounts, and is idempotent on re-run', () => {
