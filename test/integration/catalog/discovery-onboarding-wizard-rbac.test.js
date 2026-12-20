@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 describe('Discovery & Onboarding Wizard — Per-Module RBAC & Calibration HTTP Tests', () => {
   it('filters Discovery items by erp.db module grants, blocks unauthorized module writes & cutover, and supports post-cutover module calibration', async () => {
@@ -229,3 +229,4 @@ describe('Discovery & Onboarding Wizard — Per-Module RBAC & Calibration HTTP T
     }
   });
 });
+

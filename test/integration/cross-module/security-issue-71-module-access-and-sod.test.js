@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side SoD / Governance Enforcement', () => {
   it('blocks disabled modules (403 MODULE_DISABLED) and ungranted users (403 APP_ACCESS_DENIED) across all 6 newer routers, blocks actor spoofing, and enforces server-side Treasury governanceMode', async () => {
@@ -244,3 +244,4 @@ describe('Security Issue #71 (P0): Module-Level requireAppAccess & Server-Side S
     }
   });
 });
+
