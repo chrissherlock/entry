@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { openCoreDatabase, createEntryCoreService } from '../src/models/core/index.js';
-import { createCoreRouter } from '../src/controllers/core.js';
+import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
+import { createCoreRouter } from '../../../src/controllers/core.js';
 
 async function withCoreServer(fn) {
   const db = openCoreDatabase(':memory:');

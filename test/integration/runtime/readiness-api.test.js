@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { evaluateReadiness } from '../src/runtime.js';
-import { createApp } from '../src/app.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { evaluateReadiness } from '../../../src/runtime.js';
+import { createApp } from '../../../src/app.js';
 
 test('#13 Readiness: multi-DB readiness distinguishes ready, per-system degraded, system-targeted unready, and catalog unavailable without leaking file paths', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-readyz-'));

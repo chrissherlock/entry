@@ -6,13 +6,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startHttpServer } from './helpers/http.js';
+import { startHttpServer } from '../../helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 
 test('Issue #30: Tutorial wizard demo re-enters Admin Duty password in #wiz-admin-password-confirm and provisions Matthew Admin Duty end to end', async () => {

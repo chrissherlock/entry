@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createReceivablesApp } from '../apps/receivables/app.js';
+import { createReceivablesApp } from '../../../../apps/receivables/app.js';
 
 test('Receivables HTTP API enforces role gates and queues invoices for Books posting', async () => {
   let role = 'ar_specialist';
