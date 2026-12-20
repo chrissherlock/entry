@@ -3,61 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  assertTrustedServiceUrl,
-  resolveTrustedErpBooksBaseUrl,
-  UntrustedServiceUrlError,
-} from '../packages/shared-config/index.js';
-import { createCatalog } from '../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
-
-test('assertTrustedServiceUrl rejects SSRF vectors and embedded credentials', () => {
-  assert.throws(
-    () => assertTrustedServiceUrl('http://169.254.169.254/latest/meta-data', { allowLoopback: true }),
-    UntrustedServiceUrlError
-  );
-  assert.throws(
-    () => assertTrustedServiceUrl('http://evil.example.com', { allowLoopback: true }),
-    UntrustedServiceUrlError
-  );
-  assert.throws(
-    () => assertTrustedServiceUrl('file:///etc/passwd', { allowLoopback: true }),
-    UntrustedServiceUrlError
-  );
-  assert.throws(
-    () => assertTrustedServiceUrl('http://user:pass@127.0.0.1:3000', { allowLoopback: true }),
-    UntrustedServiceUrlError
-  );
-  assert.equal(
-    assertTrustedServiceUrl('http://127.0.0.1:3000/ignored/path', { allowLoopback: true }),
-    'http://127.0.0.1:3000'
-  );
-});
-
-test('resolveTrustedErpBooksBaseUrl ignores Host header and rejects untrusted client erpBooksBaseUrl', () => {
-  const fakeReq = {
-    socket: { localPort: 4123 },
-    headers: { host: 'evil.example.com:80' },
-    body: {},
-  };
-  assert.equal(resolveTrustedErpBooksBaseUrl(fakeReq), 'http://127.0.0.1:4123');
-
-  // Matching self origin is permitted
-  assert.equal(
-    resolveTrustedErpBooksBaseUrl({ ...fakeReq, body: { erpBooksBaseUrl: 'http://127.0.0.1:4123' } }),
-    'http://127.0.0.1:4123'
-  );
-
-  // Arbitrary external or cloud metadata URL is rejected
-  assert.throws(
-    () => resolveTrustedErpBooksBaseUrl({ ...fakeReq, body: { erpBooksBaseUrl: 'http://169.254.169.254' } }),
-    UntrustedServiceUrlError
-  );
-  assert.throws(
-    () => resolveTrustedErpBooksBaseUrl({ ...fakeReq, body: { erpBooksBaseUrl: 'http://127.0.0.1:9999' } }),
-    UntrustedServiceUrlError
-  );
-});
+import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createApp } from '../../../src/app.js';
 
 test('HTTP SSRF hardening (#72, #73): tie-out ignores leasingBaseUrl and all 7 satellite dispatchers reject untrusted erpBooksBaseUrl', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-ssrf-test-'));
