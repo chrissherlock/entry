@@ -162,8 +162,8 @@ test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults,
     assert.equal(body.deductibleTotalCents, 25000);
     assert.equal(body.nonDeductibleTotalCents, 15000);
   } finally {
-    server.close();
-    app.erpApps?.closeIdentityDb?.();
+    await new Promise((resolve) => server.close(resolve));
+    await app.closeAll();
     db.close();
   }
 });
