@@ -79,13 +79,12 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
       headers: signedHeaders,
       body: JSON.stringify(eventBody),
     });
-    assert.equal(replayRes.status, 200);
+    assert.equal(replayRes.status, 201);
+    assert.equal(replayRes.headers.get('Idempotent-Replayed'), 'true');
     const replay = await replayRes.json();
-    assert.equal(replay.idempotentReplay, true);
-    assert.equal(replay.eventId, posted.eventId);
-    assert.equal(replay.journalEntryId, posted.journalEntryId);
+    assert.deepEqual(replay, posted);
 
-    // Reusing the domain idempotency key with a changed event payload is a conflict.
+    // Reusing the HTTP idempotency key with a changed request payload is rejected.
     const conflictRes = await fetch(`${baseUrl}/ledger-events`, {
       method: 'POST',
       headers: signedHeaders,
@@ -94,9 +93,9 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
         payload: { ...eventBody.payload, amountCents: 1600 },
       }),
     });
-    assert.equal(conflictRes.status, 409);
+    assert.equal(conflictRes.status, 422);
     const conflict = await conflictRes.json();
-    assert.match(conflict.error, /already used with a different event payload/i);
+    assert.match(conflict.error, /already used with a different request payload/i);
 
     const typesRes = await fetch(`${baseUrl}/ledger-events/types`, {
       headers: { Cookie: cookie },
