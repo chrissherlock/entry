@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTreasuryStatementCsv } from '../../../apps/treasury/statement-csv.js';
+import { parseTreasuryStatementCsv } from '../../../../apps/treasury/statement-csv.js';
 
 function csv(rows) {
   return [
