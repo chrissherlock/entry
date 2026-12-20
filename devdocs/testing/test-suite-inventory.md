@@ -192,7 +192,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
 - `stock-consumables-engine.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`
-- `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5.
+- `test/integration/modules/stock/stock-valuation-vectors.test.js` — independent value/quantity landed-cost allocation, partial transfer, symmetric write-off rounding and value conservation vectors added in Wave 0.5. Current warehouse balances do not provide FIFO/weighted-average cost layers or lower-of-cost-and-NRV write-down calculations.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
 
 ### Assets, Projects and Investments (11)
