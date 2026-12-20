@@ -253,3 +253,14 @@ Two full-suite profile captures on the PR head passed 491/491 with 273 V8 profil
 Post-merge [main CI run #50613606151](https://github.com/chrissherlock/entry/actions/runs/50613606151) passed **491/491 Node tests**, Playwright and Receipt OCR. Standard Node test-runner duration was **37.047 s**.
 
 The next schema-related hotspots in the Receivables tests are `ensureReceivablesSchema`, `ensureLoanAuditSchema`, and `applyLeasingSchema`. Inspect their DDL, callers, and existing transaction boundaries before deciding whether they can safely share the same transactional pattern. Keep authentication hashing cost unchanged.
+
+
+## Receivables and loan audit schema transaction result — 2026-12-20
+
+[PR #327](https://github.com/chrissherlock/entry/pull/327) merged as `d9d97342cdee7f0e7cd21415306ba7e587d06130`. Receivables and loan audit schema setup now use transaction/savepoint boundaries. The Receivables foreign-key PRAGMA remains outside the transaction, because SQLite ignores changes to `foreign_keys` while a transaction is active.
+
+Eight tests cover commit, rollback after a mid-batch DDL error, nested caller transaction success/failure, and Receivables foreign-key enablement.
+
+Three full-suite profile captures on the PR head passed 499/499 (273 V8 profiles each; harness durations 40.612 s, 40.925 s and 42.644 s). In all three captures, `ensureReceivablesSchema` and `ensureLoanAuditSchema` no longer appeared among the top self-CPU functions for the Receivables tests. Remaining work is now dominated by password hashing, catalog/database setup, migrations, transaction handling and trace-store activity.
+
+Post-merge [main CI run #50614508258](https://github.com/chrissherlock/entry/actions/runs/50614508258) passed **499/499 Node tests**, Playwright and Receipt OCR. Standard Node test-runner duration was **39.224 s**. This is a reminder that the runner's timing variance remains larger than some individual optimisation deltas; do not infer a regression from one slow run.
