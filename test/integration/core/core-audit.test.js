@@ -8,8 +8,8 @@ test('entry.core Domain E: appendAuditEntry builds tamper-evident SHA-256 hash c
   let db = null;
   try {
     db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
-  const audit = createCoreAuditService(db);
+    const gov = createCoreGovernanceService(db);
+    const audit = createCoreAuditService(db);
     gov.createBook({ bookId: 'book_01', name: 'Test', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
 
     const e1 = audit.appendAuditEntry({
