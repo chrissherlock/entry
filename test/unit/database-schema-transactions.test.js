@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureLeasingSchema } from '../../apps/leasing/db.js';
 import { ensureLoanAppSchema } from '../../apps/loans/db.js';
+import { ensureReceivablesSchema } from '../../apps/receivables/db.js';
+import { ensureLoanAuditSchema } from '../../src/models/finance/loan-audit-schema.js';
 import { ensurePhase10EnterpriseModulesSchema, ensureEnterpriseModuleSchemas } from '../../src/models/ledger/db.js';
 
 const schemaInitialisers = [
@@ -17,6 +19,19 @@ const schemaInitialisers = [
     ensure: ensureLoanAppSchema,
     failureMarker: 'CREATE TABLE IF NOT EXISTS loan_migrations',
     expectedTable: 'loan_migrations',
+  },
+  {
+    name: 'Receivables',
+    ensure: ensureReceivablesSchema,
+    failureMarker: 'CREATE TABLE IF NOT EXISTS ar_operational_audit',
+    expectedTable: 'ar_customers',
+    assertForeignKeys: true,
+  },
+  {
+    name: 'loan audit',
+    ensure: ensureLoanAuditSchema,
+    failureMarker: 'CREATE TABLE IF NOT EXISTS loan_facilities',
+    expectedTable: 'loan_facilities',
   },
 ];
 
@@ -60,6 +75,9 @@ for (const schema of schemaInitialisers) {
       schema.ensure(db);
       assert.equal(db.isTransaction, false, 'initialisation must finish its own transaction');
       assert.equal(tableExists(db, schema.expectedTable), true);
+      if (schema.assertForeignKeys) {
+        assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+      }
     } finally {
       db.close();
     }
