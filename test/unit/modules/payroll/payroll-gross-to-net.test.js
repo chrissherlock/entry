@@ -82,3 +82,16 @@ test('Layer 3 Slice 2: Pay-Run State Machine enforces SoD and Pre-Lock statutory
   });
   assert.equal(ok.approved, true);
 });
+
+test('Issue #112: payroll gross-to-net omits $0.00 GROSS_WAGES_EXPENSE line when grossEarningsCents is 0', () => {
+  const res = calculateEmployeePayLine({
+    workerId: 'W-ZERO',
+    workerName: 'Zero Hours',
+    ordinaryEarningsCents: 0,
+    overtimeEarningsCents: 0,
+    allowancesCents: 0,
+  });
+  assert.equal(res.grossEarningsCents, 0);
+  assert.equal(res.journalSynthesis.lines.some((l) => l.role === 'GROSS_WAGES_EXPENSE'), false);
+  assert.equal(res.journalSynthesis.totalDebitsCents, res.journalSynthesis.totalCreditsCents);
+});

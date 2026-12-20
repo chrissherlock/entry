@@ -21,13 +21,14 @@ The focused outbox and Receivables files are therefore executed again during the
 
 The categories below are **filename-derived navigation groups**, not verified ownership or test-layer assignments. A file can exercise more than one domain. The detailed review must inspect its test cases and fixtures before assigning a final owner or deciding whether coverage overlaps.
 
-### Accounting, Books and ledger (22)
+### Accounting, Books and ledger (23)
 
 - `accounting-commands.test.js`
 - `accounting-correctness-suite.test.js`
 - `test/unit/books/accounting-integrity-primitives.test.js`
 - `test/integration/books/ledger-integrity.test.js`
-- `accounting-math-and-immutability.test.js`
+- `test/unit/books/posting-rule-tax-split.test.js`
+- `test/integration/books/ledger-immutability-triggers.test.js`
 - `test/integration/books/books-period-lock-code.test.js`
 - `books-reporting-extensions.test.js`
 - `commercial-rbac-and-accounting.test.js`
@@ -66,7 +67,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `wave1-auth-hardening.test.js`
 - `wave3-security-hardening.test.js`
 
-### Outbox, events and integration contracts (16)
+### Outbox, events and integration contracts (17)
 
 - `test/integration/catalog/audit-events.test.js`
 - `command-vs-event-boundary.test.js`
@@ -78,6 +79,7 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `layer2-treasury-loan-lease-integration.test.js`
 - `layer3-commercial-payroll-stock-tax-integration.test.js`
 - `layer4-projects-investments-assets-integration.test.js`
+- `test/integration/cross-module/investments-posting.test.js`
 - `loan-outbox-reconciliation.test.js`
 - `openapi-contract.test.js`
 - `outbox-rejection-replay.test.js`
