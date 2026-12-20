@@ -26,7 +26,7 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
   'entry.core': Object.freeze({
     id: 'entry.core',
     displayName: 'Entry.Core',
-    packageName: 'src/models/core',
+    packageName: 'src/models',
     moduleType: 'core',
     apiNamespace: '/api/v1/core',
     eventNamespace: 'core',
@@ -47,7 +47,7 @@ const MODULE_IDENTITY_REGISTRY = Object.freeze({
   'entry.books': Object.freeze({
     id: 'entry.books',
     displayName: 'Entry.Books',
-    packageName: 'apps/books',
+    packageName: 'src/models/ledger',
     moduleType: 'books',
     apiNamespace: '/api/v1',
     eventNamespace: 'books',
@@ -488,10 +488,10 @@ const MODULE_GOVERNANCE = Object.freeze({
 
 export const CANONICAL_MODULE_REGISTRY = Object.freeze(
   Object.fromEntries(
-    Object.entries(MODULE_IDENTITY_REGISTRY).map(([id, entry]) => [
-      id,
-      Object.freeze({ ...entry, ...MODULE_GOVERNANCE[id] }),
-    ])
+    Object.entries(MODULE_IDENTITY_REGISTRY).map(([id, entry]) => {
+      const { lifecycleStatus: _legacyLifecycleStatus, ...identity } = entry;
+      return [id, Object.freeze({ ...identity, ...MODULE_GOVERNANCE[id] })];
+    })
   )
 );
 
