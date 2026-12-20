@@ -104,3 +104,38 @@ test('#57: Lodged BAS snapshot is immutable and post-lodgement changes create au
   assert.equal(adj.mutatesLodgedSnapshot, false);
   assert.equal(adj.netDeltaPayableCents, -1500);
 });
+
+
+test('Wave 0.5 tax: tiny multi-payment GST allocations conserve every cent across BAS periods', () => {
+  const documents = [{
+    id: 'ROUND-7',
+    direction: 'SALE',
+    kind: 'INVOICE',
+    documentDate: '2026-09-28',
+    totalCents: 7,
+    taxableCents: 4,
+    gstFreeCents: 0,
+    gstCents: 3,
+  }];
+  const payments = [
+    { id: 'P1', paymentDate: '2026-09-29', direction: 'RECEIPT', allocations: [{ documentId: 'ROUND-7', allocatedCents: 1 }] },
+    { id: 'P2', paymentDate: '2026-09-30', direction: 'RECEIPT', allocations: [{ documentId: 'ROUND-7', allocatedCents: 1 }] },
+    { id: 'P3', paymentDate: '2026-10-01', direction: 'RECEIPT', allocations: [{ documentId: 'ROUND-7', allocatedCents: 1 }] },
+    { id: 'P4', paymentDate: '2026-10-02', direction: 'RECEIPT', allocations: [{ documentId: 'ROUND-7', allocatedCents: 4 }] },
+  ];
+
+  // Independent cumulative proportional rounding: round(3/7)=0, round(6/7)=1,
+  // round(9/7)=1, and the final payment receives the exact remaining 2 GST cents.
+  const q1 = computeGstTaxPoints({
+    basis: 'CASH', periodStart: '2026-07-01', periodEnd: '2026-09-30', documents, payments,
+  });
+  const q2 = computeGstTaxPoints({
+    basis: 'CASH', periodStart: '2026-10-01', periodEnd: '2026-12-31', documents, payments,
+  });
+  assert.deepEqual(q1.taxPoints.map((point) => point.gstCents), [0, 1]);
+  assert.deepEqual(q2.taxPoints.map((point) => point.gstCents), [0, 2]);
+  assert.equal(q1.label1aGstCollectedCents, 1);
+  assert.equal(q2.label1aGstCollectedCents, 2);
+  assert.equal(q1.g1TotalSalesCents + q2.g1TotalSalesCents, 7);
+  assert.equal(q1.label1aGstCollectedCents + q2.label1aGstCollectedCents, 3);
+});
