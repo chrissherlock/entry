@@ -35,6 +35,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
     disableTraceStore: true,
+    taxOptions: { now: () => `${today}T00:00:00.000Z` },
   });
   const sys = catalog.createSystem({
     name: 'Posting Rules ERP',
@@ -338,14 +339,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(taxPreset.status, 200, JSON.stringify(taxPreset.data));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST' && code.rateBps === 1000));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST_FREE' && code.rateBps === 0));
-    // The preset creates its first tax-code versions at the injected/current
-    // application date. Pin those fixture versions to the fixed invoice date
-    // used by this integration scenario; this test is about posting rules,
-    // not the tax engine's wall-clock activation policy.
-    const booksContext = catalog.getSystemContext(sys.slug);
-    booksContext.db.prepare(
-      'UPDATE tax_code_versions SET effective_from = ? WHERE ledger_id = ?'
-    ).run(today, arControlCandidate.ledgerId);
+
 
     const mixedInvoiceKey = 'ar-mixed-tax-invoice-001';
     const mixedInvoice = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
