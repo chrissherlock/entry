@@ -54,11 +54,13 @@ for result_file in "$diagnostics_dir"/*.result; do
 done
 
 tab="$(printf '\t')"
+sorted_summary="$diagnostics_dir/summary-sorted.tsv"
 printf "\nPer-file diagnostic summary (longest first):\n"
 {
   head -n 1 "$summary_file"
   tail -n +2 "$summary_file" | sort -t "$tab" -k3,3nr
-} | column -t -s "$tab" 2>/dev/null || cat "$summary_file"
+} >"$sorted_summary"
+cat "$sorted_summary"
 
 read -r passed failed timed_out < <(
   awk -F '\t' '
