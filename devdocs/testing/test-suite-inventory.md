@@ -49,8 +49,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `receivables-ledger-events.test.js`
 - `tieout-and-investments-accounting.test.js`
 
-### Authorization, identity and SoD (17)
+### Authorization, identity and SoD (18)
 
+- `test/integration/core/system-access-permissions.test.js`
 - `api-v1-hardening.test.js`
 - `auth-hardening.test.js`
 - `csp-hardening.test.js`
@@ -183,8 +184,9 @@ The categories below are **filename-derived navigation groups**, not verified ow
 - `projects-wbs-job-costing.test.js`
 - `shared-dimensions.test.js`
 
-### Onboarding, migration and legacy (6)
+### Onboarding, migration and legacy (7)
 
+- `test/integration/core/tutorial-curriculum.test.js`
 - `cutover-controls.test.js`
 - `issue-27-commercial-lifecycle.test.js`
 - `issue-28-multi-location-inventory.test.js`
@@ -638,7 +640,7 @@ The existing focused outbox/Receivables runs, per-file isolation stage and full 
 
 ## 19. Staged extraction plan for `ledger.test.js`
 
-A full title/import scan confirms that `ledger.test.js` contains **56 top-level tests across 6,689 lines**. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
+After the first extraction (Slice F, PR #266), `ledger.test.js` contains **54 top-level tests across 6,462 lines** (down from 56 tests / 6,689 lines). The extracted 2 tests and 68 assertions now live in focused Core integration files. It imports the ledger, auth/audit, Express app, reports, reconciliation, budgets, recurring entries, periods, Assets, Payables, Receivables, approvals, Inventory, Payroll, Tax, tutorials, Catalog, OCR and time helpers. This is not one cohesive test suite.
 
 The extraction should preserve test bodies and assertions verbatim initially. The following is a proposed sequence based on current top-level test line ranges (line numbers are from the reviewed main revision and will shift as earlier tests move):
 
@@ -649,7 +651,7 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 | C. Periods and legacy RBAC | Lines 1691–2110; tests 21–22 | `ledger-periods-and-legacy-rbac.test.js` | Period close and older role/SoD implementation. Keep separate from current ERP module RBAC suites because they exercise the legacy Books auth model. |
 | D. Account registers, expenses, attachments and OCR | Lines 2111–2821; tests 23–28 | `ledger-register-expenses-and-receipts.test.js` | Account register, itemized expenses, hierarchy, attachment safety and OCR. Preserve real PDF OCR test and its system dependency. |
 | E. Legacy operational phases | Lines 2822–4994; tests 29–38 | Several domain suites: `legacy-ledger-taxonomy.test.js`, `legacy-ledger-reporting.test.js`, `legacy-ledger-reconciliation.test.js`, `legacy-ledger-budgets-periods-assets.test.js`, `legacy-ledger-payables-receivables.test.js`, `legacy-ledger-inventory-payroll.test.js` | The Phase 1–10 scenarios exercise `src/models/operations/*` and the older ledger-integrated model. Do not delete because newer `apps/*` modules have similar business names; first establish the supported legacy read/migration boundary and retirement acceptance. |
-| F. User system access and tutorial flows | Lines 4995–5221; tests 39–40 | `legacy-system-access.test.js` and `tutorial-curriculum.test.js` | Keep user/system selection distinct from tutorial curriculum. |
+| F. User system access and tutorial flows | Lines 4995–5221 in the pre-extraction baseline; tests 39–40 | `test/integration/core/system-access-permissions.test.js` and `test/integration/core/tutorial-curriculum.test.js` | **Extracted in PR #266.** Keep legacy Books user/system selection distinct from tutorial curriculum. |
 | G. Catalog migration, backup, restore and deployment | Lines 5222–5325 and 5644–5722 and 6177–6674; tests 41, 43, 49, 52–55 | `catalog-lifecycle-and-deployment.test.js` | Database-per-system migration, Catalog admin, backup/restore, tutorial reset, environments, signed change packages and provisioning pipeline. Preserve rollback, archive and real-system safety checks. |
 | H. Legacy tax engine and reporting | Lines 5326–5643; test 42 | `legacy-tax-engine.test.js` | Australian GST/BAS, UK VAT, US sales tax and settlement in the old ledger model. Compare with modern tax module tests without assuming same implementation. |
 | I. Tutorial DSL, theme and accessibility | Lines 5723–6176 and 6320–6366 and 6675–end; tests 44–48, 50–51, 56 | `tutorial-dsl-and-ui.test.js`, `legacy-ui-accessibility.test.js`, `catalog-audit-attribution.test.js` | Keep tutorial DSL, UI preferences/accessibility, dual-duty audit and multi-tutorial discovery in focused suites. Avoid coupling browser/source checks to ledger model tests. |
@@ -664,12 +666,12 @@ The extraction should preserve test bodies and assertions verbatim initially. Th
 6. Keep browser acceptance separate from source/markup tests and Node service tests.
 7. Update this inventory and the invariant matrix in each extraction PR.
 
-**First extraction recommendation:** start with Slice F (system access/tutorial split) or Slice G (Catalog lifecycle), because the test groups have relatively clear domain boundaries. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
+**Next extraction recommendation:** proceed with Slice G (Catalog lifecycle/deployment) only after inspecting its setup/teardown and backup/restore dependencies. Do not start by splitting the Phase 8–10 legacy operational workflows until their relationship to the canonical module retirement plan is confirmed.
 
 
 ## 20. First measured CI runtime baseline
 
-The first completed run with the timing instrumentation is [CI run 50562238770](https://github.com/chrissherlock/entry/actions/runs/50562238770). It completed successfully:
+The first completed run with the timing instrumentation is [CI run 50562238770](https://github.com/chrissherlock/entry/actions/runs/50562238770). It completed successfully and is the **pre-extraction baseline**:
 
 - 138/138 isolated Node test files passed.
 - The complete `npm test` suite passed.
