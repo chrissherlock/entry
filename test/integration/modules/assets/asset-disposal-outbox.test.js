@@ -4,9 +4,10 @@ import { openAssetsDatabase } from '../../../../apps/assets/db.js';
 import { createAssetsService } from '../../../../apps/assets/service.js';
 
 test('Issue #115: disposeAsset emits ASSET_DISPOSED outbox event atomically', () => {
-  const db = openAssetsDatabase(':memory:');
-  const svc = createAssetsService(db);
+  let db = null;
   try {
+    db = openAssetsDatabase(':memory:');
+    const svc = createAssetsService(db);
     const { asset } = svc.capitalizeAsset({
       name: 'MacBook Pro',
       costCents: 300000,
@@ -28,6 +29,6 @@ test('Issue #115: disposeAsset emits ASSET_DISPOSED outbox event atomically', ()
     assert.equal(payload.proceedsCents, 180000);
     assert.equal(payload.gainLossCents, -120000);
   } finally {
-    db.close();
+    db?.close();
   }
 });
