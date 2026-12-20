@@ -1,0 +1,37 @@
+name: Node.js test profiling
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    name: Profile Node.js unit-test timings
+    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/unit-test-profiling') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run opt-in Node.js test timing profile
+        run: npm run test:profile
+      - name: Upload test profiling report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: node-unit-test-profile-${{ github.run_number }}
+          path: .artifacts/unit-test-profile/
+          if-no-files-found: error
+          retention-days: 14
