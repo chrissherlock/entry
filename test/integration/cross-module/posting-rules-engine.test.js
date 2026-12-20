@@ -14,10 +14,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { startHttpServer, reqJson } from '../../helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
@@ -27,33 +27,7 @@ import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
 import { createTreasuryService } from '../../../apps/treasury/service.js';
 import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher.js';
 
-function startServer(app) {
-  return new Promise((resolve) => {
-    const server = http.createServer(app);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({
-        server,
-        baseUrl: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
-    });
-  });
-}
 
-async function reqJson(baseUrl, method, urlPath, { headers = {}, body = null } = {}) {
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch',
-      ...headers,
-    },
-    body: body !== null ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  return { status: res.status, headers: res.headers, data };
-}
 
 const today = new Date().toISOString().slice(0, 10);
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
@@ -67,7 +41,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
   });
   const app = createApp(catalog, { dataDir: tmpDir });
-  const srv = await startServer(app);
+  const srv = await startHttpServer(app);
   let treasuryDb = null;
 
   try {
