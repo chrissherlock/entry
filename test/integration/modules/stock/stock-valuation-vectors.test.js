@@ -3,20 +3,27 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureWarehouseSchema, createWarehouseEngine } from '../../../../apps/stock/warehouse-engine.js';
 
-function seededWarehouse() {
+function seededWarehouse(t) {
   const db = new DatabaseSync(':memory:');
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    db?.close();
+  };
+  t.after(cleanup);
   ensureWarehouseSchema(db);
   const engine = createWarehouseEngine(db);
   const location = engine.createLocation({ code: 'WH1', name: 'Main Warehouse' });
   engine.receiveAtLocation({ sku: 'SKU-A', locationId: location.id, qty: 1, totalCostCents: 900 });
   engine.receiveAtLocation({ sku: 'SKU-B', locationId: location.id, qty: 3, totalCostCents: 100 });
   engine.receiveAtLocation({ sku: 'SKU-C', locationId: location.id, qty: 2, totalCostCents: 300 });
-  return { db, engine, location };
+  return { db, engine, location, cleanup };
 }
 
-test('Wave 0.5 stock: landed cost uses independent value- and quantity-weighted largest-remainder vectors', () => {
+test('Wave 0.5 stock: landed cost uses independent value- and quantity-weighted largest-remainder vectors', (t) => {
   // Independent value weights 900:100:300 allocate 101 cents as 70:8:23.
-  const byValue = seededWarehouse();
+  const byValue = seededWarehouse(t);
   try {
     const result = byValue.engine.allocateLandedCost({
       totalCostCents: 101,
@@ -32,11 +39,11 @@ test('Wave 0.5 stock: landed cost uses independent value- and quantity-weighted 
       [970, 108, 323]
     );
   } finally {
-    byValue.db.close();
+    byValue.cleanup();
   }
 
   // Independent quantity weights 1:3:2 allocate 101 cents as 17:50:34.
-  const byQuantity = seededWarehouse();
+  const byQuantity = seededWarehouse(t);
   try {
     const result = byQuantity.engine.allocateLandedCost({
       totalCostCents: 101,
@@ -52,15 +59,16 @@ test('Wave 0.5 stock: landed cost uses independent value- and quantity-weighted 
       [917, 150, 334]
     );
   } finally {
-    byQuantity.db.close();
+    byQuantity.cleanup();
   }
 });
 
 test('Wave 0.5 stock: partial transfer and default quantity adjustment conserve independently rounded cents', () => {
-  const db = new DatabaseSync(':memory:');
-  ensureWarehouseSchema(db);
-  const engine = createWarehouseEngine(db);
+  let db = null;
   try {
+    db = new DatabaseSync(':memory:');
+    ensureWarehouseSchema(db);
+    const engine = createWarehouseEngine(db);
     const source = engine.createLocation({ code: 'SRC', name: 'Source' });
     const destination = engine.createLocation({ code: 'DST', name: 'Destination' });
     engine.receiveAtLocation({ sku: 'ODD-COST', locationId: source.id, qty: 3, totalCostCents: 1001 });
