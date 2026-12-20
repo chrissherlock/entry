@@ -99,6 +99,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Playwright video support
+        run: npx playwright install ffmpeg
+
       - name: Verify preinstalled Google Chrome
         run: |
           node --version
