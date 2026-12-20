@@ -8,11 +8,12 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('catalog read credentials are scoped, hashed, expiring and revocable', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-inventory-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
   t.after(async () => {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
 
   const admin = catalog.createCatalogAdmin({
     username: 'catalog-admin',
