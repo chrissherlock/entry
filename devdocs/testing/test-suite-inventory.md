@@ -97,12 +97,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `erp-guid-and-sod-architecture.test.js`
 - `test/unit/shared/file-parser-hardening.test.js`
 - `per-module-rbac-sod.test.js`
-- `phase0-hardening.test.js`
+- `test/integration/books/transaction-savepoints.test.js`; `test/unit/shared/system-logger-redaction.test.js`; `test/integration/books/first-run-setup.test.js`; `test/integration/catalog/first-run-setup.test.js`; `test/integration/books/first-run-setup-http.test.js`
 - `request-tracing-auth.test.js`
-- `satellite-roles-and-core-rbac.test.js`
+- `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`
 - `security-issue-71-module-access-and-sod.test.js`
 - `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js`
-- `ssrf-url-hardening.test.js`
+- `test/unit/shared/trusted-service-url.test.js`; `test/integration/cross-module/ssrf-url-hardening-http.test.js`
 - `tutorial-account-lockout.test.js`
 - `tutorial-admin-password-confirm.test.js`
 - `test/integration/catalog/wave1-auth-hardening.test.js`
@@ -177,7 +177,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 
 - `canonical-lease-consolidation.test.js`
 - `test/integration/cross-module/commercial-leasing-workflow.test.js`
-- `entry-erp-leases.test.js`
+- `test/integration/cross-module/entry-erp-leases-extraction.test.js`
 - `test/integration/modules/leasing/entry-leasing-module-http.test.js`; `test/migrations/modules/leasing/novated-lease-import.test.js`
 - `test/integration/modules/leasing/leasing-remediation-phase6-kestrel.test.js`
 - `test/integration/modules/leasing/leasing-remediation-tier1.test.js`
@@ -191,7 +191,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js` — exact foreign-currency debt remeasurement amounts added in Wave 0.5.
 - `novated-lease.test.js`
 - `novated-midterm-onboarding.test.js`
-- `novated-schedule-fixes.test.js`
+- `test/integration/books/novated-schedule-http.test.js`
 
 ### Treasury and banking (6)
 
@@ -318,7 +318,7 @@ The reviewed mixed satellite root suites now have pure Payables normalization/AP
 These observations come from inspecting representative test files in the main risk clusters. They are hypotheses for the full review, not grounds for deleting tests.
 
 ### Authorization and SoD
-Reviewed `per-module-rbac-sod.test.js`, `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` and `satellite-roles-and-core-rbac.test.js`. The larger per-module suite exercises specialist-role compatibility, cross-module SoD conflicts, waiver constraints and HTTP integration. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates. Map assertions to permission layers before consolidation.
+Reviewed `per-module-rbac-sod.test.js`, `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` and `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`. The larger per-module suite exercises specialist-role compatibility, cross-module SoD conflicts, waiver constraints and HTTP integration. The smaller hardening suites cover narrower fail-closed and satellite/core guard regressions. These are adjacent but not obviously duplicates. Map assertions to permission layers before consolidation.
 
 ### Request tracing
 Reviewed `test/unit/shared/request-tracing.test.js`, `test/integration/core/request-tracing-store.test.js`, `request-tracing-auth.test.js` and `request-tracing-ui.test.js`. In-memory correlation, tenant-scoped search, retention, ID validation, redaction, storage-failure fallback, span restoration and Books ledger-context binding are unit/component coverage. Worker-backed durable trace storage and detached background persistence remain database integration. The auth suite covers access isolation and trace export permissions; the UI suite is a small source/markup integration check. These are distinct layers (unit/component, database, authorization/API, UI).
@@ -469,7 +469,7 @@ The reviewed files contain several tests that mention the same broad topics (mod
 |---|---|---|
 | `per-module-rbac-sod.test.js` | 12 tests / 85 assertion calls; job-role templates, specialist-role tier compatibility, inactive grants, conflict detection, owner-tier protection, legacy-role mapping, waiver validation/lifecycle and HTTP preview/enforcement. | Main policy/SoD model and HTTP suite. |
 | `test/unit/shared/actor-permission-fail-closed.test.js`; `test/integration/catalog/sod-and-rbac-http.test.js` | 2 tests / 7 assertion calls; null/undefined actor fail-closed behavior and prevention of user API bypass of SoD enforcement. | Focused fail-closed regression checks. |
-| `satellite-roles-and-core-rbac.test.js` | 1 test / 11 assertion calls; satellite operational/domain role enforcement and Core actor/RBAC/tenant guards. | Satellite/Core boundary. |
+| `test/integration/cross-module/satellite-roles-and-core-rbac.test.js` | 1 test / 11 assertion calls; satellite operational/domain role enforcement and Core actor/RBAC/tenant guards. | Satellite/Core boundary. |
 | `security-issue-71-module-access-and-sod.test.js` | 1 test / 19 assertion calls; disabled-module and ungranted-user denial across newer routers, actor spoofing and server-side Treasury governance mode. | Cross-router module-access boundary. |
 | `test/integration/catalog/wave1-auth-hardening.test.js` | 1 test / 15 assertion calls; grouped authentication hardening regressions. | Historical issue bundle; inspect its exact assertions before considering extraction. |
 | `test/integration/cross-module/security-boundary-http.test.js` | 1 test / 8 assertion calls; satellite CSRF, diagnostics RBAC, accounting-command RBAC and posting-rule admin scoping. | Cross-cutting endpoint security regression bundle. |
@@ -512,7 +512,7 @@ The reviewed Lease/novated-lease tests cover different concerns:
 - `test/integration/cross-module/commercial-leasing-workflow.test.js` (1 / 29): commercial contract lifecycle and actual Books journal posting/reversal.
 - `test/integration/modules/leasing/entry-leasing-module-http.test.js` (3 / 61): module RBAC/SoD, accounting and operational route guardrails, and actor/entity spoofing protection.
 - `test/migrations/modules/leasing/novated-lease-import.test.js` (1 / 9): idempotent migration of legacy novated leases into the Leasing schema from the Books database origin.
-- `entry-erp-leases.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
+- `test/integration/cross-module/entry-erp-leases-extraction.test.js` (1 / 18): ERP shell extraction, isolated database, migration and Entry DB write isolation.
 - `novated-lease.test.js` (6 / 52): legacy novated-lease engine calculations, schedules, tax, GST/pool reconciliation, service persistence and audit diffs.
 - `novated-midterm-onboarding.test.js` (2 / 15): mid-term onboarding residual calculations and Books opening-balance/reversal behavior.
 - `canonical-lease-consolidation.test.js` (3 / 26): canonical module registration/compatibility and legacy novated database migration.
@@ -688,7 +688,7 @@ These overlap in reporting outputs only at a broad level. GAAP fixture correctne
 - Projects: `test/integration/modules/projects/projects-profitability-service.test.js` covers persisted quotes, billable time/expenses, WIP billing and exact project margin; `issue-29-projects-profitability-forecast.test.js` retains the HTTP report boundary; `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers CapEx/OpEx gates, WIP and EVM calculations; `test/integration/modules/projects/job-costing-time-entry.test.js` verifies exact-cent BigInt time-entry totals. These are workflow/report API versus project-accounting engine tests.
 - Assets: `test/integration/modules/assets/assets-register-depreciation.test.js` covers exact-cent depreciation and disposal; `test/integration/modules/assets/asset-disposal-outbox.test.js` checks atomic ASSET_DISPOSED event emission. Both are needed for module calculation and event integration.
 - Payroll/Payables: `test/unit/modules/payroll/payroll-gross-to-net.test.js` covers payroll calculations/state gates; `test/integration/modules/payables/p2p-matching.test.js` covers supplier normalization, duplicate invoice prevention, discount math, three-way match and payment SoD. No duplicate suite established.
-- Novated schedules: `novated-schedule-fixes.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
+- Novated schedules: `test/integration/books/novated-schedule-http.test.js` covers audited schedule create/edit/delete and UI representation. Keep distinct from the migration and accounting engine tests.
 
 ### 16.5 Review caution
 
@@ -705,7 +705,7 @@ Additional files reviewed after the preceding section:
 - `receivables-ui.test.js` (3 / 34): invoice/credit memo composer contracts and browser client idempotency-key retention. Separate from workbench markup and service lifecycle tests.
 - Tutorial tests for account lockout, Admin Duty password confirmation and spotlight selectors each cover a distinct tutorial control/security/selector behavior.
 - `entry-erp-satellite-apps.test.js` (3 / 70): isolated satellite databases, lossless migration, financial authority, app entitlements and Catalog Admin module governance.
-- `entry-erp-leases.test.js` (1 / 18): Leasing shell extraction, isolated database, lossless migration and Entry DB write isolation. It overlaps migration vocabulary with the canonical migration tests but exercises ERP shell/database isolation.
+- `test/integration/cross-module/entry-erp-leases-extraction.test.js` (1 / 18): Leasing shell extraction, isolated database, lossless migration and Entry DB write isolation. It overlaps migration vocabulary with the canonical migration tests but exercises ERP shell/database isolation.
 - `test/integration/modules/stock/multi-location-warehouse-workflow.test.js` (1 / 16): Stock UoM, value-neutral transfers, landed cost, reasoned adjustments and reorder alerts.
 
 ### Confirmed parser integration
@@ -844,8 +844,8 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 | Helper | Call sites | Contract / ownership |
 |---|---|---|
 | `test/helpers/http.js` — `extractCookieHeader(response)` | `test/integration/books/ledger-http-api.test.js`; `test/integration/books/legacy-auth-user-api.test.js` | Requires a `Set-Cookie` header with `HttpOnly` and `SameSite=Lax`, then returns the cookie pair. It does not create/close servers, databases or sessions. Extracted because the exact assertion behavior is shared by both suites; the three assertion call sites remain defined once. |
-| `test/helpers/http.js` — `startHttpServer(app)` | `test/novated-schedule-fixes.test.js`; `test/integration/catalog/tutorial-account-lockout.test.js`; `test/integration/cross-module/commercial-leasing-workflow.test.js`; `test/integration/catalog/tutorial-admin-password-confirm.test.js`; `test/integration/cross-module/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Starts a Node HTTP server on loopback with an ephemeral port and returns `{ server, baseUrl, close }`. The calling test still owns teardown and must call `close()` in its existing `finally` path; the helper does not hide resource lifetime. |
-| `test/helpers/http.js` — `reqJson(baseUrl, method, urlPath, options)` | `test/novated-schedule-fixes.test.js`; `test/integration/cross-module/commercial-leasing-workflow.test.js`; `test/integration/cross-module/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Sends JSON with `Content-Type` and `X-Requested-With`, merges caller headers, parses a JSON response (falling back to `{}`) and returns status/headers/data. It does not own authentication state or server lifecycle. |
+| `test/helpers/http.js` — `startHttpServer(app)` | `test/integration/books/novated-schedule-http.test.js`; `test/integration/catalog/tutorial-account-lockout.test.js`; `test/integration/cross-module/commercial-leasing-workflow.test.js`; `test/integration/catalog/tutorial-admin-password-confirm.test.js`; `test/integration/cross-module/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Starts a Node HTTP server on loopback with an ephemeral port and returns `{ server, baseUrl, close }`. The calling test still owns teardown and must call `close()` in its existing `finally` path; the helper does not hide resource lifetime. |
+| `test/helpers/http.js` — `reqJson(baseUrl, method, urlPath, options)` | `test/integration/books/novated-schedule-http.test.js`; `test/integration/cross-module/commercial-leasing-workflow.test.js`; `test/integration/cross-module/control-account-enforcement.test.js`; `test/integration/cross-module/posting-rules-engine.test.js` | Sends JSON with `Content-Type` and `X-Requested-With`, merges caller headers, parses a JSON response (falling back to `{}`) and returns status/headers/data. It does not own authentication state or server lifecycle. |
 | `test/helpers/dates.js` — `dateAfter(days)` | `test/integration/books/bas-snapshots-and-cash-gst.test.js`; `test/integration/books/tax-presets-vectors.test.js`; `test/integration/books/tax-engine-jurisdictions.test.js` | Identical pure UTC date arithmetic now shared by three Books suites; returns a date-only ISO string after applying a UTC day offset. It owns no state, timers or database lifecycle. |
 
 
@@ -858,6 +858,17 @@ Further moves must follow content-level classification. Mixed-layer suites are n
 The broad groups in Section 2 remain navigation aids; they are not a substitute for content-level classification. As each suite is reviewed or moved, add a verified record here using the architecture's two axes and the production enforcement point. Keep this register scoped to reviewed suites rather than assigning speculative metadata to the entire provisional inventory.
 
 | Suite | Test layer | Domain owner | Invariant / risk tags | Production enforcement point(s) | Review status / limits |
+| `test/integration/books/transaction-savepoints.test.js` | Database/service integration | Books transaction, reconciliation, recurring and periods services | Nested savepoints; inner rollback; outer transaction remains usable; atomic cross-service mutations | `runInTransaction()` / `withTransaction()` in `src/models/ledger/db.js` and Books services | **Split in Wave 4.** One database integration test and 6 assertion calls; original title/assertions preserved. |
+| `test/unit/shared/system-logger-redaction.test.js` | Unit | Shared system logger and diagnostics | Secret redaction; request ID preservation; cyclic-object sanitization; diagnostic bundle construction | `createSystemLogger()` in `src/middleware/logger.js` | **Split in Wave 4.** One deterministic test and 14 assertion calls; original title/assertions preserved. No database or HTTP behavior is claimed. |
+| `test/integration/books/first-run-setup.test.js` | Database/service integration | Books first-run authentication and setup | No default admin; setup-required state; one-time setup token; stored token hash and file permissions | `createDatabase()` and `createAuth()` in Books setup | **Split in Wave 4.** One database integration test and 14 assertion calls; original title/assertions preserved. |
+| `test/integration/catalog/first-run-setup.test.js` | Database/service integration | Catalog multi-database first-run provisioning | Catalog first-run setup; no insecure default identity; controlled `initialAdmin` provisioning | `createCatalog()` and per-system setup state | **Split in Wave 4.** One Catalog integration test and 8 assertion calls; original title/assertions preserved. |
+| `test/integration/books/first-run-setup-http.test.js` | HTTP/API + database integration | Books first-run setup and diagnostics API | First-run setup enforcement; request ID response; admin diagnostics; idempotent mutations | `createApp()` first-run middleware and Books API routes | **Split in Wave 4.** One real HTTP test and 17 assertion calls; original title/assertions preserved. |
+| `test/unit/shared/trusted-service-url.test.js` | Unit | Shared service URL trust policy | SSRF vector rejection; embedded credentials; Host-header independence; untrusted URL override rejection | `assertTrustedServiceUrl()` and `resolveTrustedErpBooksBaseUrl()` in `packages/shared-config/` | **Split in Wave 4.** Two deterministic policy tests and 9 assertion calls; original titles/assertions preserved. HTTP dispatcher behavior is separate. |
+| `test/integration/cross-module/ssrf-url-hardening-http.test.js` | Cross-module HTTP/API integration | Trusted Books destinations across satellite dispatchers | Tie-out ignores client `leasingBaseUrl`; all satellite dispatchers reject untrusted `erpBooksBaseUrl` | Catalog/Books API and satellite dispatch adapters using shared trusted URL policy | **Split in Wave 4.** One end-to-end HTTP test and 5 assertion calls; original title/assertions preserved. |
+| `test/integration/catalog/module-governance-http.test.js` | HTTP/API + database integration | Catalog module governance and diagnostics | Per-system module enable/disable; disabled module returns 403; debug logging behavior | Catalog module-governance routes and module access middleware in `src/app.js` | **Relocated in Wave 4.** One real HTTP test and 17 assertion calls; original title/assertions preserved. |
+| `test/integration/cross-module/satellite-roles-and-core-rbac.test.js` | Cross-module HTTP/API integration | Satellite operational/domain roles and Entry.Core API | Operational/domain role enforcement; Core actor, RBAC and tenant guards | Catalog role grants, satellite app access middleware and Core routes in `src/app.js` | **Relocated in Wave 4.** One real HTTP test and 11 assertion calls; original title/assertions preserved. |
+| `test/integration/books/novated-schedule-http.test.js` | HTTP/API + database integration | Legacy Books novated schedule workflow | Non-zero deduction validation; audited create/edit/delete diffs; human-readable labels; pay-cycle totals | Legacy Books novated schedule routes and UI representation in `src/app.js` | **Relocated in Wave 4.** One real HTTP workflow and 21 assertion calls; original title and assertions preserved. Keep distinct from Leasing migration and accounting-engine tests. |
+| `test/integration/cross-module/entry-erp-leases-extraction.test.js` | Cross-module HTTP/API + database integration | ERP shell, Catalog and Leasing database extraction | Portal routing; isolated Leasing database; automatic lossless migration; Books write isolation | ERP shell routes, Catalog tenant context and Leasing database extraction/migration | **Relocated in Wave 4.** One end-to-end workflow and 18 assertion calls; original title and assertions preserved. It proves the shell/extraction lifecycle, not a standalone migration-source equivalence test. |
 | `test/integration/books/control-account-schema.test.js` | Database integration | Books control-account schema and ownership constraints | Legacy control-account backfill; canonical ownership; database-level integrity | `applyControlAccountMigrationV2()` and control-account schema constraints in `src/models/ledger/control-accounts.js` | **Split in Wave 4.** One schema/database test and 4 assertion calls; original title/assertions preserved. This is separate from the composed Books/Leasing HTTP workflow. |
 | `test/integration/cross-module/control-account-enforcement.test.js` | Cross-module HTTP/API + database integration | Books control accounts, Leasing subledger and Catalog context | Manual-posting denial; trusted module ownership; outbox delivery; reversal guard; dual-duty override; exact subledger tie-out | Books control-account policy and ledger routes; Catalog tenant context; Leasing outbox and event producer; Books ledger-event ingress | **Split in Wave 4.** One end-to-end HTTP workflow and 70 assertion calls; original title/assertions preserved. It complements, rather than replaces, the schema-level test. |
 | `test/integration/modules/leasing/entry-leasing-module-http.test.js` | HTTP/API + database integration | Leasing module routes and operational guardrails | Role/SoD enforcement; AASB 16/ASC 842 workflow guards; actor and entity spoofing rejection | `createStandaloneLeasingApp()` routes in `apps/leasing/app.js` and Leasing service | **Split in Wave 4.** Three HTTP tests and 61 assertion calls; original titles/assertions preserved. Legacy novated data migration is now a separate migration suite. |
