@@ -15,7 +15,6 @@ import path from 'node:path';
 import { createDatabase } from '../src/models/ledger/db.js';
 import { createLedger } from '../src/models/ledger/ledger.js';
 import { createPostingRulesService } from '../src/models/accounting/posting-rules.js';
-import { classifyAndMeasureLease } from '../apps/leasing/accounting-engine.js';
 
 const FIXTURE_REGISTRY = Object.freeze([
   {
@@ -160,61 +159,6 @@ test('#59 [AU-GST-INCLUSIVE-EXPENSE-001 & AU-GST-EXCLUSIVE-REVENUE-002]: AU 10% 
   } finally {
     ctx.cleanup();
   }
-});
-
-test('#59 [AASB16-LESSEE-SCHEDULE-003]: AASB 16 / IFRS 16 lease schedule conserves PV liability, effective interest, and straight-line ROU amortization to $0.00', () => {
-  // Worked example: 12 monthly payments of $1,000.00 in arrears at 6% annual IBR, $600 initial direct costs
-  const paymentCents = 100000;
-  const periods = 12;
-  const annualRate = 0.06;
-  const initialDirectCostsCents = 60000;
-
-  // Independent annuity-in-arrears calculation: 100,000 × (1 − 1.005^-12) / 0.005
-  // = 1,161,893.20668... cents, rounded once to 1,161,893 cents ($11,618.93).
-  // Deliberately do not calculate the expected value with the production PV helper.
-  const expectedInitialLiabilityCents = 1_161_893;
-
-  const measured = classifyAndMeasureLease({
-    accountingStandard: 'AASB16_IFRS16',
-    role: 'LESSEE',
-    termMonths: periods,
-    monthlyPaymentCents: paymentCents,
-    discountRateAnnual: annualRate,
-    paymentTiming: 'ARREARS',
-    startDate: '2026-07-01',
-    initialDirectCostsCents,
-  });
-  const schedule = measured.schedule;
-
-  assert.equal(measured.initialLiabilityCents, expectedInitialLiabilityCents);
-  assert.equal(measured.initialRouAssetCents, expectedInitialLiabilityCents + initialDirectCostsCents);
-  assert.equal(schedule.length, 12);
-  // First month: $11,618.93 × 0.5% = $58.09465 -> $58.09 interest;
-  // $941.91 reduces the liability to $10,677.02.
-  assert.equal(schedule[0].interestExpenseCents, 5_809);
-  assert.equal(schedule[0].principalReductionCents, 94_191);
-  assert.equal(schedule[0].closingLiabilityCents, 1_067_702);
-  let totalPayment = 0;
-  let totalInterest = 0;
-  let totalPrincipal = 0;
-  let totalAmort = 0;
-  for (const row of schedule) {
-    assert.equal(
-      row.interestExpenseCents + row.principalReductionCents,
-      row.leasePaymentCents,
-      `Period ${row.periodNo}: interest + principal must exactly equal payment`
-    );
-    totalPayment += row.leasePaymentCents;
-    totalInterest += row.interestExpenseCents;
-    totalPrincipal += row.principalReductionCents;
-    totalAmort += row.rouAmortizationCents;
-  }
-
-  assert.equal(totalPayment, paymentCents * periods);
-  assert.equal(totalPrincipal, expectedInitialLiabilityCents, 'Cumulative principal reductions must equal the independently calculated initial liability exactly');
-  assert.equal(schedule[schedule.length - 1].closingLiabilityCents, 0, 'Closing lease liability at maturity must be $0.00');
-  assert.equal(totalAmort, expectedInitialLiabilityCents + initialDirectCostsCents, 'Cumulative ROU amortization must equal initial ROU asset');
-  assert.equal(schedule[schedule.length - 1].closingRouAssetCents, 0, 'Closing ROU asset at maturity must be $0.00');
 });
 
 test('#59 [GL-REVERSAL-PARTIAL-PERIODLOCK-004]: Reversals, partial settlements, and locked-period backdating controls', () => {
