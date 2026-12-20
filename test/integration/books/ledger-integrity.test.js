@@ -92,7 +92,7 @@ test('Phase 11: verifyLedgerIntegrity passes on valid books and detects injected
 });
 
 test('journal creation rolls back when aggregate cents exceed exact integer precision', (t) => {
-  const { db, ledger, cleanup } = createTempLedger();
+  const { db, ledger, cleanup } = createTempLedger(t);
   try {
     const accounts = ledger.listAccounts(1);
     const cash = accounts.find((a) => a.code === '1000');
