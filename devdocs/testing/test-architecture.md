@@ -95,7 +95,7 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 
 ## 5. CI and diagnostics
 
-- `npm test` remains the complete Node suite and runs up to six test files concurrently through Node's `--test-concurrency=6` option. This is a measured starting point, not a claim that every test is safe to parallelize without isolation.
+- `npm test` remains the complete Node suite and runs up to twelve test files concurrently through Node's `--test-concurrency=12` option. This is an experiment to test whether higher file-level concurrency improves wall time on the hosted runner; retain it only if CI measurements improve without exposing test-isolation defects.
 - Playwright remains a separate browser acceptance job.
 - `scripts/ci-diagnose-test-files.sh` discovers `*.test.js` recursively beneath `test/` and runs each file in its own process with an explicit timeout and per-file result.
 - Diagnostic log/result paths preserve each test's relative path to avoid collisions between equal basenames in different domain directories.
