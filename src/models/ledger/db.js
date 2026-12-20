@@ -2091,6 +2091,7 @@ function ensurePhase9ReceivablesSchema(db) {
 }
 
 export function ensurePhase10EnterpriseModulesSchema(db) {
+  // Group the multi-table DDL into one atomic write instead of autocommitting each statement.
   return runInTransaction(db, () => {
     const ledgerCols = new Set(db.prepare('PRAGMA table_info(ledgers)').all().map((c) => c.name));
     if (!ledgerCols.has('approval_enabled')) {
