@@ -95,3 +95,18 @@ test('approved reset recreates a blank default DEV system in the disposable data
     assert.equal(Number(settings.default_system_id), Number(systems[0].id));
   } finally { db.close(); }
 });
+
+
+test('reset refuses a symbolic-link data directory without deleting its target', (t) => {
+  const target = tmp();
+  t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(target, 'keep.txt'), 'safe');
+  const linkParent = tmp();
+  t.after(() => fs.rmSync(linkParent, { recursive: true, force: true }));
+  const link = path.join(linkParent, 'data-link');
+  fs.symlinkSync(target, link, 'dir');
+  const result = runReset(link, ['--include-prod', '--yes']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must not be a symbolic link/);
+  assert.equal(fs.readFileSync(path.join(target, 'keep.txt'), 'utf8'), 'safe');
+});
