@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { getSchemaVersion } from '../../../src/models/shared/migrations.js';
 
@@ -115,7 +116,7 @@ for (const label of ['personal', 'tutorial']) {
           0
         );
         assert.ok(fs.existsSync(`${dbPath}.pre-v6.bak`));
-        const backup = new (await import('node:sqlite')).DatabaseSync(`${dbPath}.pre-v6.bak`);
+        const backup = new DatabaseSync(`${dbPath}.pre-v6.bak`);
         try {
           const backupAccounts = new Set(
             backup.prepare('PRAGMA table_info(accounts)').all().map((row) => row.name)
