@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-test('WCAG 2.2 Level AAA compliance: >= 7:1 contrast in Light & Dark modes, 44px targets, skip links, breadcrumbs, and keyboard separator', () => {
+test('Static accessibility design-token and markup contracts: configured 7:1 contrast target, focus/target hooks, skip links, breadcrumbs, and keyboard separator semantics', () => {
   const css = fs.readFileSync(path.join(process.cwd(), 'public', 'styles.css'), 'utf8');
 
   const extractVars = (blockRegex) => {
@@ -55,19 +55,19 @@ test('WCAG 2.2 Level AAA compliance: >= 7:1 contrast in Light & Dark modes, 44px
       const ratio = contrast(fg, bg);
       assert.ok(
         ratio >= 7.0,
-        `${modeName} ${label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)}:1 is below WCAG 2.2 AAA 7.0:1`
+        `${modeName} ${label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)}:1 is below the configured 7.0:1 design-token contrast target`
       );
     }
   }
 
-  // AAA Focus Appearance (2.4.13), Focus Not Obscured (2.4.12), Target Size (2.5.5), Reduced Motion (2.3.3)
+  // Static CSS hook presence for focus visibility, target sizing, reduced motion and forced-colors support.
   assert.match(css, /scroll-padding-top:\s*96px/);
   assert.match(css, /outline:\s*3px solid var\(--focus-ring\)/);
   assert.match(css, /min-height:\s*44px/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(css, /@media\s*\(forced-colors:\s*active\)/);
 
-  // Landmarks, Skip Links (2.4.1), Breadcrumbs (2.4.8), and Keyboard Split Resizer (2.1.3 / 2.5.7)
+  // Static markup contracts for landmarks, skip links, breadcrumbs and keyboard split-resizer semantics.
   const pages = [
     { file: 'index.html', needsBreadcrumb: false },
     { file: 'settings.html', needsBreadcrumb: true },
