@@ -15,7 +15,7 @@ import path from 'node:path';
 import { createDatabase } from '../src/models/ledger/db.js';
 import { createLedger } from '../src/models/ledger/ledger.js';
 import { createPostingRulesService } from '../src/models/accounting/posting-rules.js';
-import { presentValueOfAnnuity, classifyAndMeasureLease } from '../apps/leasing/accounting-engine.js';
+import { classifyAndMeasureLease } from '../apps/leasing/accounting-engine.js';
 
 const FIXTURE_REGISTRY = Object.freeze([
   {
@@ -47,6 +47,14 @@ const FIXTURE_REGISTRY = Object.freeze([
     reviewer: 'Entry Accounting Review Board (AU)',
   },
 ]);
+
+
+function decimalAmountToCents(value) {
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  assert.ok(match, `Expected a decimal currency amount, received ${value}`);
+  const absoluteCents = BigInt(match[2]) * 100n + BigInt((match[3] ?? '').padEnd(2, '0'));
+  return Number(match[1] === '-' ? -absoluteCents : absoluteCents);
+}
 
 function setupBooksFixture() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-acct-gate-'));
@@ -161,9 +169,10 @@ test('#59 [AASB16-LESSEE-SCHEDULE-003]: AASB 16 / IFRS 16 lease schedule conserv
   const annualRate = 0.06;
   const initialDirectCostsCents = 60000;
 
-  const pvCents = presentValueOfAnnuity(paymentCents, annualRate / 12, periods, false);
-  // Exact textbook PV of 12 x $1,000 at 0.5%/month = $11,618.93 (1,161,893 cents)
-  assert.ok(Math.abs(pvCents - 1161893) <= 2, `Expected PV ~1161893 cents, got ${pvCents}`);
+  // Independent annuity-in-arrears calculation: 100,000 × (1 − 1.005^-12) / 0.005
+  // = 1,161,893.20668... cents, rounded once to 1,161,893 cents ($11,618.93).
+  // Deliberately do not calculate the expected value with the production PV helper.
+  const expectedInitialLiabilityCents = 1_161_893;
 
   const measured = classifyAndMeasureLease({
     accountingStandard: 'AASB16_IFRS16',
@@ -177,9 +186,14 @@ test('#59 [AASB16-LESSEE-SCHEDULE-003]: AASB 16 / IFRS 16 lease schedule conserv
   });
   const schedule = measured.schedule;
 
-  assert.equal(measured.initialLiabilityCents, pvCents);
-  assert.equal(measured.initialRouAssetCents, pvCents + initialDirectCostsCents);
+  assert.equal(measured.initialLiabilityCents, expectedInitialLiabilityCents);
+  assert.equal(measured.initialRouAssetCents, expectedInitialLiabilityCents + initialDirectCostsCents);
   assert.equal(schedule.length, 12);
+  // First month: $11,618.93 × 0.5% = $58.09465 -> $58.09 interest;
+  // $941.91 reduces the liability to $10,677.02.
+  assert.equal(schedule[0].interestExpenseCents, 5_809);
+  assert.equal(schedule[0].principalReductionCents, 94_191);
+  assert.equal(schedule[0].closingLiabilityCents, 1_067_702);
   let totalPayment = 0;
   let totalInterest = 0;
   let totalPrincipal = 0;
@@ -197,9 +211,9 @@ test('#59 [AASB16-LESSEE-SCHEDULE-003]: AASB 16 / IFRS 16 lease schedule conserv
   }
 
   assert.equal(totalPayment, paymentCents * periods);
-  assert.equal(totalPrincipal, pvCents, 'Cumulative principal reductions must equal initial lease liability exactly');
+  assert.equal(totalPrincipal, expectedInitialLiabilityCents, 'Cumulative principal reductions must equal the independently calculated initial liability exactly');
   assert.equal(schedule[schedule.length - 1].closingLiabilityCents, 0, 'Closing lease liability at maturity must be $0.00');
-  assert.equal(totalAmort, pvCents + initialDirectCostsCents, 'Cumulative ROU amortization must equal initial ROU asset');
+  assert.equal(totalAmort, expectedInitialLiabilityCents + initialDirectCostsCents, 'Cumulative ROU amortization must equal initial ROU asset');
   assert.equal(schedule[schedule.length - 1].closingRouAssetCents, 0, 'Closing ROU asset at maturity must be $0.00');
 });
 
@@ -270,9 +284,17 @@ test('#59 [PROPERTY-INVARIANT]: Integer-cent conservation holds with zero roundi
       taxRateBps: 1000,
     });
 
-    // Test 50 odd/awkward cent amounts (e.g., 1 cent, 3 cents, 11 cents, 9999 cents, 1234567 cents)
-    for (let k = 1; k <= 50; k += 1) {
-      const amountCents = k * 37 + (k % 11);
+    // Include tiny, rounding-boundary, awkward and large values.
+    // The previous generated range never reached 9,999 or 1,234,567 cents despite claiming to.
+    const amountsCents = [
+      1, 2, 3, 4, 5, 6, 9, 10, 11, 19, 20, 21, 49, 50, 51,
+      99, 100, 101, 109, 110, 111, 199, 200, 201, 499, 500, 501,
+      999, 1000, 1001, 9999, 10000, 10001, 1234567,
+      ...Array.from({ length: 16 }, (_, index) => (index + 1) * 7919 + 13),
+    ];
+    assert.equal(amountsCents.length, 50);
+
+    for (const amountCents of amountsCents) {
       const { lines } = rules.previewPostingRule({
         ledgerId,
         moduleKey: 'entry.lease',
@@ -280,11 +302,19 @@ test('#59 [PROPERTY-INVARIANT]: Integer-cent conservation holds with zero roundi
         amountCents,
         taxTreatment: 'TAX_INCLUSIVE',
       });
-      const sumDr = lines.reduce((s, l) => s + Math.round(Number(l.debit) * 100), 0);
-      const sumCr = lines.reduce((s, l) => s + Math.round(Number(l.credit) * 100), 0);
-      assert.equal(sumDr, amountCents, `Debit total must equal gross amountCents (${amountCents})`);
-      assert.equal(sumCr, amountCents, `Credit total must equal gross amountCents (${amountCents})`);
-      assert.equal(sumDr, sumCr, `Debits must equal credits for amountCents=${amountCents}`);
+      const expenseLine = lines.find((line) => line.accountId === accounts.leaseExpense);
+      const gstLine = lines.find((line) => line.accountId === accounts.gstPaid);
+      const cashLine = lines.find((line) => line.accountId === accounts.cash);
+      // Independent integer half-up oracle for inclusive GST: gross × 1,000 / 11,000.
+      const expectedGstCents = Number((BigInt(amountCents) * 1000n + 5500n) / 11000n);
+      assert.equal(decimalAmountToCents(expenseLine.debit), amountCents - expectedGstCents);
+      assert.equal(decimalAmountToCents(gstLine.debit), expectedGstCents);
+      assert.equal(decimalAmountToCents(cashLine.credit), amountCents);
+      assert.equal(
+        decimalAmountToCents(expenseLine.debit) + decimalAmountToCents(gstLine.debit),
+        decimalAmountToCents(cashLine.credit),
+        `GST-inclusive allocation must conserve gross amountCents (${amountCents})`
+      );
     }
   } finally {
     ctx.cleanup();
