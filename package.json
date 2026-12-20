@@ -23,7 +23,8 @@
     "mode:dev": "bash scripts/set-runtime-mode.sh development",
     "mode:production": "bash scripts/set-runtime-mode.sh production",
     "mode:status": "bash scripts/set-runtime-mode.sh status",
-    "test:mode": "node --test test/dev-reset-and-runtime-mode.test.js"
+    "test:mode": "node --test test/dev-reset-and-runtime-mode.test.js",
+    "test:reset": "node --test test/alpha-development-reset.test.js"
   },
   "keywords": [],
   "author": "",
