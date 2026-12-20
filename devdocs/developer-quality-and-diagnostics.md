@@ -79,6 +79,8 @@ Use the Node version pinned by `.nvmrc` and install dependencies with `npm ci` w
 
 **Per-file runtime evidence:** the isolation script writes `summary.tsv` under `$RUNNER_TEMP/entry-test-diagnostics` in GitHub Actions. Each row records status, exit code, elapsed milliseconds and test-file path. The summary is printed with the longest-running files first. When all isolated files pass, individual logs are removed but the summary remains; when any file fails or times out, logs are retained alongside the summary and uploaded by CI. The artifact is named `isolated-test-diagnostics` and retained for 14 days. This gives us a runtime baseline without changing the full-suite or focused-test semantics.
 
+**Initial measured baseline (20 December 2026):** CI run [50562238770](https://github.com/chrissherlock/entry/actions/runs/50562238770) completed successfully: all 138 isolated Node test files passed, the complete `npm test` suite passed, and the Playwright browser acceptance job passed. The diagnostic artifact was uploaded successfully. In the four-way isolated run, per-file durations had a 486.5 ms median, 1.22 s mean and 3.41 s 95th percentile; the slowest was `test/ledger.test.js` at 27.25 s, followed by `request-tracing-auth.test.js` at 8.98 s and `receivables-http.test.js` at 5.64 s. These are single-run wall-clock measurements under concurrent CI load, including process startup; repeat across several runs before treating them as stable budgets or changing execution groups.
+
 ### 2.2 Runtime diagnostics and request tracing
 
 Entry already has a multi-layer diagnostic system. Use the existing facilities before adding ad-hoc logging or a competing tracing package.
