@@ -15,18 +15,15 @@ Across Entry.ERP architecture plans, UI labels, API paths, and legacy integratio
    - Separate **canonical immutable module IDs** (`entry.<domain>`) from display names (`Entry.<Name>`), package paths, API namespaces, and event namespaces.
    - Maintain an explicit, collision-checked alias table mapping historical names to their canonical ID:
 
-| Canonical ID | Display Name | API Namespace | Event Namespace | Control Owner Key | Status | Legacy Aliases |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `entry.books` | Entry.Books | `/api/v1` | `books` | `entry.books` | `core` | `erp.books`, `books`, `entry`, `Entry.Books` |
-| `entry.books.ar` | Entry.Receivables | `/receivables/api/v1` | `AR` | `entry.books.ar` | `active` | `entry.receivables`, `Entry.Receivables`, `ar`, `receivables` |
-| `entry.books.ap` | Entry.Books (AP) | `/api/v1/ap` | `ap` | `entry.books.ap` | `active` | `entry.payables`, `Entry.Payables`, `ap`, `payables` |
-| `entry.lease` | Entry.Lease | `/leasing/api/v1` | `lease` | `entry.lease` | `active` | `entry.leasing`, `erp.lease`, `erp.leasing`, `leases`, `leasing`, `lease` |
-| `entry.loan` | Entry.Loan | `/loans/api/v1` | `loan` | `entry.loan` | `active` | `entry.loans`, `erp.loan`, `erp.loans`, `loans`, `loan` |
-| `entry.stock` | Entry.Stock | `/stock/api/v1` | `stock` | `entry.stock` | `active` | `entry.inventory`, `erp.stock`, `erp.inventory`, `Entry.Inventory`, `stock`, `inventory` |
-| `entry.pay` | Entry.Pay | `/payroll/api/v1` | `payroll` | `entry.pay` | `active` | `entry.payroll`, `erp.pay`, `erp.payroll`, `Entry.Payroll`, `payroll`, `pay` |
-| `entry.treasury` | Entry.Treasury | `/treasury/api/v1` | `treasury` | `entry.treasury` | `planned` | `erp.treasury`, `Entry.Treasury`, `treasury`, `banking` |
-| `entry.assets` | Entry.Assets | `/assets/api/v1` | `asset` | `entry.assets` | `planned` | `erp.assets`, `Entry.Assets`, `assets`, `fixed_assets` |
-| `entry.tax` | Entry.Tax | `/tax/api/v1` | `tax` | `entry.tax` | `planned` | `erp.tax`, `Entry.Tax`, `tax` |
+The registry contains canonical identity, compatibility aliases, deployment shape and the runtime/capability governance metadata. Its exported `CANONICAL_MODULE_REGISTRY` is the single machine-readable source for first-party module identity and lifecycle metadata; the table is not duplicated here because a manually maintained ADR snapshot drifted from the registry.
+
+Each first-party entry separates three independent dimensions:
+
+- **Availability** (`availabilityStatus`): `platform` for foundational services, `mounted` when the runtime mounts the module, `registered` when known to the platform but not mounted, and `deprecated` when only a compatibility surface remains. Availability is not a statement of feature completeness.
+- **Capability completeness** (`capabilityCompleteness.status`): `implemented`, `partial`, or `planned`. This is a conservative module-level summary. Workflow-level implementation claims and producer-versus-handler distinctions are maintained in the [accounting posting rules register](../specs/accounting-posting-rules-register.md).
+- **Verification** (`verification.status`): `verified` is permitted only with non-empty, source-controlled evidence references for the relevant end-to-end acceptance scope. A mounted route, a module specification, a closed issue or an isolated unit test is not sufficient. Until the complete module acceptance scope is evidenced, the value remains `unverified`.
+
+Every canonical module with a Level 4 specification declares its exact `moduleSpecPath`, package path and runtime mount. `entry.core` is an explicit platform exception and is not counted as one of the 12 operational/module specifications. The Payables identity `entry.books.ap` is hybrid: its operational application lives in `apps/payables`, while its Books AP accounting API remains under the Books authority.
 
 2. **Strict Resolution & Rejection of Unknown/Ambiguous Identifiers:**
    - `resolveCanonicalModuleId(raw, { allowWildcard, allowExternal, strict })` resolves legacy aliases to canonical IDs.
