@@ -114,3 +114,8 @@ The full capture writes events.jsonl, summary.json and summary.md; raw cpu/*.cpu
 The aggregate flamegraph measures sampled CPU work accumulated across processes. It is not elapsed wall time; parallel workers overlap. The CPU timeline preserves each process profile as a separate row and distinguishes active JavaScript/native samples from idle/event-loop waiting. File and test charts show wall-clock durations. Read these views together: a long test with little CPU activity is waiting or blocked, not necessarily doing excessive computation.
 
 The workflow uploads the complete report directory as a 14-day artifact. The artifact contains timing metadata and CPU profiles only; it does not capture test stdout/stderr, exception payloads, credentials, cookies or business request bodies.
+
+
+## CPU effort mapped back to test files
+
+The full profiler records PID/parent-PID metadata for each Node process. CPU profiles are attributed to the test file that owns the process; spawned helpers (such as syntax-check subprocesses) inherit the nearest parent test-file attribution. The artifact adds cpu-hotspots-by-test.md, cpu-hotspots-index.json and graphs/file-cpu-effort-chart.svg so aggregate CPU functions can be tied back to the tests that trigger them. Profiles without a matching test process remain grouped as unattributed runner work.
