@@ -2303,6 +2303,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         name TEXT NOT NULL,
         type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
         parent_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        is_control_account INTEGER NOT NULL DEFAULT 0 CHECK (is_control_account IN (0, 1)),
+        owner_module_key TEXT DEFAULT NULL,
+        owner_module_guid TEXT DEFAULT NULL,
+        allow_manual_override INTEGER NOT NULL DEFAULT 1 CHECK (allow_manual_override IN (0, 1)),
         is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE (ledger_id, code)
@@ -2323,6 +2327,13 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         reverses_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         voided_by_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         void_reason TEXT NOT NULL DEFAULT '',
+        source_channel TEXT NOT NULL DEFAULT 'MANUAL_UI',
+        source_module_key TEXT DEFAULT NULL,
+        source_module_guid TEXT DEFAULT NULL,
+        override_category TEXT DEFAULT NULL,
+        override_reason TEXT DEFAULT NULL,
+        override_authorized_by TEXT DEFAULT NULL,
+        override_authorized_at TEXT DEFAULT NULL,
         created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_by_username TEXT NOT NULL DEFAULT '',
         created_by_timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -2338,11 +2349,78 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         debit_cents INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
         credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
         memo TEXT NOT NULL DEFAULT '',
+        tx_currency TEXT DEFAULT NULL,
+        tx_amount_cents INTEGER DEFAULT NULL,
+        fx_rate REAL DEFAULT NULL,
+        fx_rate_date TEXT DEFAULT NULL,
+        fx_rate_source TEXT DEFAULT NULL,
+        fx_rounding_cents INTEGER DEFAULT NULL,
         CHECK (
           (debit_cents > 0 AND credit_cents = 0) OR
           (credit_cents > 0 AND debit_cents = 0)
         )
       );
+
+      CREATE TABLE IF NOT EXISTS posting_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        module_key TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        role_scope TEXT NOT NULL DEFAULT '*',
+        tax_treatment TEXT NOT NULL DEFAULT 'NONE',
+        debit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+        credit_account_id INTEGER NOT NULL REFERENCES accounts(id),
+        tax_account_id INTEGER DEFAULT NULL REFERENCES accounts(id),
+        tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps >= 0 AND tax_rate_bps <= 10000),
+        description_template TEXT NOT NULL DEFAULT '',
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        priority INTEGER NOT NULL DEFAULT 100,
+        created_by TEXT DEFAULT NULL,
+        updated_by TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(ledger_id, module_key, event_type, role_scope, tax_treatment)
+      );
+      CREATE INDEX IF NOT EXISTS idx_posting_rules_lookup
+        ON posting_rules(ledger_id, is_active, event_type, module_key);
+
+      CREATE INDEX IF NOT EXISTS idx_accounts_control
+        ON accounts(ledger_id, is_control_account, owner_module_key);
+      CREATE INDEX IF NOT EXISTS idx_journal_entries_source
+        ON journal_entries(ledger_id, source_channel, source_module_key);
+      CREATE INDEX IF NOT EXISTS idx_journal_entries_override
+        ON journal_entries(ledger_id, override_category);
+
+      CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_insert
+      BEFORE INSERT ON accounts
+      WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+      BEGIN
+        SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_accounts_control_owner_update
+      BEFORE UPDATE ON accounts
+      WHEN NEW.is_control_account = 1 AND (NEW.owner_module_key IS NULL OR TRIM(NEW.owner_module_key) = '')
+      BEGIN
+        SELECT RAISE(ABORT, 'Control accounts must specify a non-empty owner_module_key.');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_journal_entries_immutable_core
+      BEFORE UPDATE ON journal_entries
+      WHEN OLD.entry_date != NEW.entry_date
+        OR OLD.description != NEW.description
+        OR OLD.entry_type != NEW.entry_type
+        OR OLD.ledger_id != NEW.ledger_id
+      BEGIN
+        SELECT RAISE(ABORT, 'Posted journal entry core fields (date, description, type, ledger) are immutable.');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_journal_lines_immutable_core
+      BEFORE UPDATE ON journal_lines
+      WHEN OLD.entry_id != NEW.entry_id
+        OR OLD.account_id != NEW.account_id
+        OR OLD.debit_cents != NEW.debit_cents
+        OR OLD.credit_cents != NEW.credit_cents
+      BEGIN
+        SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
+      END;
     `);
     createIndexes(db);
   }
