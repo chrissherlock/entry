@@ -33,19 +33,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run sequential concurrency measurements
+      - name: Run interleaved concurrency measurements
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p .artifacts/concurrency
-          for workers in 4 8 12; do
-            for repetition in 1 2 3; do
-              echo "::group::Workers=${workers}, repetition=${repetition}"
-              ENTRY_TEST_PROFILE_CONCURRENCY="${workers}" \
-                ENTRY_TEST_PROFILE_DIR=".artifacts/concurrency/workers-${workers}-run-${repetition}" \
-                npm run test:profile
-              echo "::endgroup::"
-            done
+          # Rotate the worker-count order between rounds to reduce systematic
+          # warm-cache and run-order bias on the shared runner.
+          round=0
+          for workers in 4 8 12 8 12 4 12 4 8; do
+            round=$((round + 1))
+            echo "::group::Workers=${workers}, repetition=${round}"
+            ENTRY_TEST_PROFILE_CONCURRENCY="${workers}" \
+              ENTRY_TEST_PROFILE_DIR=".artifacts/concurrency/workers-${workers}-round-${round}" \
+              npm run test:profile
+            echo "::endgroup::"
           done
 
       - name: Upload concurrency benchmark reports
