@@ -225,7 +225,7 @@ export function createWarehouseEngine(db) {
         valueDeltaCents !== null && valueDeltaCents !== undefined
           ? Math.round(Number(valueDeltaCents))
           : bal.qty_base > 0
-            ? Math.round((bal.total_value_cents * qd) / bal.qty_base)
+            ? Math.sign(qd) * Math.round(Math.abs((bal.total_value_cents * qd) / bal.qty_base))
             : 0;
       if (bal.total_value_cents + vd < 0) {
         throw new WarehouseError('Adjustment would result in negative inventory value.', 409, 'NEGATIVE_STOCK_VALUE_FORBIDDEN');

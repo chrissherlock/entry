@@ -73,3 +73,74 @@ test('Layer 3 Slice 3: Shared Running Low & Expiring Soon alerts work for BUSINE
     db.close();
   }
 });
+
+test('Wave 0.5 stock: FEFO batch depletion uses independent micro-cent values and conserves the purchased cost', () => {
+  const db = openStockDatabase(':memory:');
+  const svc = createConsumablesService(db);
+  try {
+    const item = svc.createConsumableItem({
+      bookId: 'stock-vectors',
+      name: 'Three-unit packs',
+      packSizeUnits: 3,
+      unitName: 'unit',
+      packName: 'pack',
+    });
+    svc.recordPackPurchase({
+      itemId: item.id,
+      packs: 1,
+      totalCostCents: 100,
+      receivedDate: '2026-11-01',
+      expiryDate: '2026-11-30',
+      batchCode: 'EARLIER-EXPIRY',
+    });
+    svc.recordPackPurchase({
+      itemId: item.id,
+      packs: 1,
+      totalCostCents: 101,
+      receivedDate: '2026-11-02',
+      expiryDate: '2026-12-30',
+      batchCode: 'LATER-EXPIRY',
+    });
+
+    // Independently: $1.00 / 3 rounds to 333,333 micro-cents/unit;
+    // $1.01 / 3 rounds to 336,667 micro-cents/unit.
+    // FEFO consumes all three first-batch units plus one later-batch unit:
+    // round((3*333333 + 336667) / 10000) = 134 cents.
+    const first = svc.recordConsumptionOrWaste({
+      itemId: item.id,
+      units: 4,
+      movementDate: '2026-11-10',
+    });
+    assert.equal(first.valueCents, 134);
+    assert.equal(first.item.onHandUnits, 2);
+
+    const batches = db.prepare(
+      'SELECT batch_code, units_remaining FROM stock_batches WHERE consumable_item_id = ? ORDER BY id'
+    ).all(item.id);
+    assert.deepEqual(batches.map((b) => [b.batch_code, b.units_remaining]), [
+      ['EARLIER-EXPIRY', 0],
+      ['LATER-EXPIRY', 2],
+    ]);
+
+    // Remaining value is round(2*336667 / 10000) = 67 cents; 134 + 67 = 201 cents purchased.
+    const second = svc.recordConsumptionOrWaste({
+      itemId: item.id,
+      units: 2,
+      movementDate: '2026-11-11',
+    });
+    assert.equal(second.valueCents, 67);
+    assert.equal(second.item.onHandUnits, 0);
+
+    const movementTotal = db.prepare(
+      "SELECT SUM(value_cents) AS total FROM stock_consumable_movements WHERE consumable_item_id = ? AND movement_type IN ('CONSUME_OUT', 'WASTE_OR_SPOILAGE')"
+    ).get(item.id).total;
+    const purchaseTotal = db.prepare(
+      'SELECT SUM(total_cost_cents) AS total FROM stock_batches WHERE consumable_item_id = ?'
+    ).get(item.id).total;
+    assert.equal(movementTotal, 201);
+    assert.equal(purchaseTotal, 201);
+    assert.equal(first.valueCents + second.valueCents, purchaseTotal);
+  } finally {
+    db.close();
+  }
+});
