@@ -8,8 +8,8 @@ test('entry.core Domain B: executeIdempotent replays matching payloads without r
   let db = null;
   try {
     db = openCoreDatabase(':memory:');
-  const gov = createCoreGovernanceService(db);
-  const idem = createCoreIdempotencyService(db);
+    const gov = createCoreGovernanceService(db);
+    const idem = createCoreIdempotencyService(db);
     gov.createBook({ bookId: 'book_01', name: 'Test', baseCurrency: 'AUD', profileMode: 'MULTI_USER_SOD' });
     let execCount = 0;
 
