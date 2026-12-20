@@ -361,9 +361,12 @@ export function calculateTaxBreakdown({ amountCents, rateBps = 0, priceMode = 'i
   };
 }
 
-export function createTaxEngine(db, ledger) {
+export function createTaxEngine(db, ledger, { now = utcNowIso } = {}) {
+  if (typeof now !== 'function') {
+    throw new TypeError('Tax engine clock must be a function returning an ISO timestamp.');
+  }
   function insertTaxCodeVersion(taxCodeId, ledgerId, policy, effectiveFrom, provenance = 'configured') {
-    const date = String(effectiveFrom || utcNowIso().slice(0, 10)).trim();
+    const date = String(effectiveFrom || now().slice(0, 10)).trim();
     const parsedDate = new Date(`${date}T00:00:00.000Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
       throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
@@ -394,7 +397,7 @@ export function createTaxEngine(db, ledger) {
   }
 
   function nextTaxCodeEffectiveDate(taxCodeId) {
-    const today = utcNowIso().slice(0, 10);
+    const today = now().slice(0, 10);
     const latest = db.prepare(
       'SELECT effective_from AS effectiveFrom, provenance FROM tax_code_versions WHERE tax_code_id = ? ORDER BY effective_from DESC, id DESC LIMIT 1'
     ).get(Number(taxCodeId));
@@ -407,7 +410,7 @@ export function createTaxEngine(db, ledger) {
 
   function getTaxCodeVersion(ledgerId, code, effectiveDate) {
     const active = ledger.resolveLedger(ledgerId);
-    const date = String(effectiveDate || utcNowIso().slice(0, 10)).trim();
+    const date = String(effectiveDate || now().slice(0, 10)).trim();
     const parsedDate = new Date(`${date}T00:00:00.000Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
       throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
@@ -451,7 +454,7 @@ export function createTaxEngine(db, ledger) {
       defaultPriceMode: row?.defaultPriceMode || preset.defaultPriceMode,
       collectedAccountId: row?.collectedAccountId ? Number(row.collectedAccountId) : null,
       paidAccountId: row?.paidAccountId ? Number(row.paidAccountId) : null,
-      updatedAt: row?.updatedAt || utcNowIso(),
+      updatedAt: row?.updatedAt || now(),
     };
   }
 
@@ -492,7 +495,7 @@ export function createTaxEngine(db, ledger) {
 
   function listTaxCodes(ledgerId, { includeInactive = false, effectiveDate = null } = {}) {
     const active = ledger.resolveLedger(ledgerId);
-    const date = String(effectiveDate || utcNowIso().slice(0, 10)).trim();
+    const date = String(effectiveDate || now().slice(0, 10)).trim();
     const parsedDate = new Date(`${date}T00:00:00.000Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
       throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400, 'INVALID_TAX_EFFECTIVE_DATE');
@@ -666,7 +669,7 @@ export function createTaxEngine(db, ledger) {
         priceMode,
         collectedId,
         paidId,
-        utcNowIso()
+        now()
       );
 
       // Deactivate old preset codes that aren't in the new preset, then upsert new preset codes
@@ -697,7 +700,7 @@ export function createTaxEngine(db, ledger) {
             is_default_purchases = excluded.is_default_purchases,
             is_active = 1`
         );
-        const now = utcNowIso();
+        const now = now();
         for (const c of preset.codes) {
           upsertCode.run(
             active.id,
@@ -799,7 +802,7 @@ export function createTaxEngine(db, ledger) {
       next.defaultPriceMode,
       next.collectedAccountId,
       next.paidAccountId,
-      utcNowIso()
+      now()
     );
 
     return getTaxConfig(active.id);
@@ -838,7 +841,7 @@ export function createTaxEngine(db, ledger) {
     const cleanApplies = ['both', 'sales', 'purchases'].includes(appliesTo) ? appliesTo : 'both';
 
     try {
-      const now = utcNowIso();
+      const now = now();
       runInTransaction(db, () => {
         const inserted = db.prepare(
           `INSERT INTO tax_codes (
@@ -958,7 +961,7 @@ export function createTaxEngine(db, ledger) {
         ? priceMode
         : settings.defaultPriceMode;
     const effectiveTaxVersion = codeRow
-      ? getTaxCodeVersion(active.id, codeRow.code, entryDate || utcNowIso().slice(0, 10))
+      ? getTaxCodeVersion(active.id, codeRow.code, entryDate || now().slice(0, 10))
       : null;
     if (codeRow && (!effectiveTaxVersion || !effectiveTaxVersion.isActive)) {
       throw new LedgerError('Selected tax code is not active on the transaction date.', 409, 'TAX_CODE_NOT_VALID_ON_DATE');
@@ -1347,7 +1350,7 @@ export function createTaxEngine(db, ledger) {
 
     const entry = ledger.createJournalEntry(
       {
-        entryDate: settlementDate || endDate || utcNowIso().slice(0, 10),
+        entryDate: settlementDate || endDate || now().slice(0, 10),
         description:
           description.trim() ||
           `${settings.taxLabel} Settlement (${report.period.startDate} to ${report.period.endDate})`,
