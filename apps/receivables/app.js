@@ -26,6 +26,7 @@ export function createReceivablesApp({
   resolveEntryLedger = null,
   resolveEntryTax = null,
   idempotencyTtlMs,
+  idempotencyClock = () => new Date(),
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -180,6 +181,7 @@ export function createReceivablesApp({
     resolveDb: (req) => getContext(req).receivablesDb,
     ttlMs: idempotencyTtlMs,
     retainExpiredKeys: true,
+    clock: idempotencyClock,
     resolveRequestContext: (req) => ({
       // Entity selection changes the operation, but must not create a new
       // namespace that lets the same actor reuse a key to execute it twice.
