@@ -80,7 +80,7 @@ test('Frontend JS syntax guard: all public/*.js, packages/shared-ui/*.js, and sa
       try {
         new vm.SourceTextModule(fs.readFileSync(file, 'utf8'), { identifier: file });
       } catch (err) {
-        console.error(\`Syntax error in ${file}: ${err.message}\`);
+        console.error('Syntax error in ' + file + ': ' + err.message);
         process.exitCode = 1;
       }
     }
