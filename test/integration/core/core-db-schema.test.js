@@ -2,11 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openCoreDatabase } from '../../../src/models/core/db.js';
 
-test('entry.core schema: creates all 11 bounded-domain tables, bumps user_version=1, and enforces append-only audit triggers', () => {
+test('entry.core schema: creates all 11 bounded-domain tables without an empty migration ledger and enforces append-only audit triggers', () => {
   const db = openCoreDatabase(':memory:');
   try {
     const uv = Number(db.prepare('PRAGMA user_version').get().user_version);
-    assert.equal(uv, 1);
+    assert.equal(uv, 0, 'Core does not need a migration version until it has a real schema evolution');
+    assert.equal(
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get(),
+      undefined,
+      'Core should not create an empty schema_migrations table'
+    );
 
     const tables = new Set(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
