@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createDatabase } from '../../../src/models/ledger/db.js';
-import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
