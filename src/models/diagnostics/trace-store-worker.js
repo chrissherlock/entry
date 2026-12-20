@@ -85,8 +85,8 @@ parentPort.on('message', (message) => {
           );
           affectedTraces.set(traceId, eventLimit);
         }
-        // The batch is one SQLite transaction, so retention and aggregate counts
-        // can be reconciled once per trace after all its events have been inserted.
+        // The batch is one SQLite transaction, so readers cannot observe intermediate
+        // over-cap rows or counts; reconcile once per trace after all inserts.
         for (const [traceId, eventLimit] of affectedTraces) {
           trimEvents.run(traceId, traceId, eventLimit);
           updateEventCount.run(traceId, traceId);
