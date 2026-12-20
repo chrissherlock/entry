@@ -96,6 +96,10 @@ test('#125: availability, completeness and verification are independent, validat
   for (const entry of REGISTRY) {
     if (entry.moduleSpecPath) {
       assert.equal(entry.apiVersion, 'v1', `${entry.id} must declare its API version`);
+      assert.ok(CANONICAL_MODULE_REGISTRY[entry.operationalOwner], `${entry.id} has an unknown operational owner`);
+      assert.ok(CANONICAL_MODULE_REGISTRY[entry.accountingOwner], `${entry.id} has an unknown accounting owner`);
+      assert.ok(entry.deploymentModel, `${entry.id} must declare its deployment model`);
+
       assert.ok(entry.databasePath, `${entry.id} must declare its database location`);
       assert.ok(Array.isArray(entry.dependencies), `${entry.id} must declare dependencies`);
       for (const dependency of entry.dependencies) {
