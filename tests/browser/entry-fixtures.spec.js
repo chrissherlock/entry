@@ -194,7 +194,35 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   await measureUiStage('catalog.read-token-revoke', async () => {
     await measureUiStage('catalog.read-token-revoke.delete-roundtrip', async () => {
       const deleteUrl = `/api/v1/catalog/read-tokens/${uiTokenId}`;
-      const timing = { startedAt: performance.now() };
+      const buttonState = await revokeButton.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        const style = getComputedStyle(button);
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hitTarget = document.elementFromPoint(x, y);
+        const panel = button.closest('.panel');
+        return {
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+          disabled: button.disabled,
+          pointerEvents: style.pointerEvents,
+          visibility: style.visibility,
+          opacity: style.opacity,
+          transitionDuration: style.transitionDuration,
+          animationNames: button.getAnimations().map((animation) => animation.constructor.name),
+          panelClass: panel?.className || null,
+          panelHidden: panel?.classList.contains('hidden') ?? null,
+          hitTarget: hitTarget ? {
+            tagName: hitTarget.tagName,
+            id: hitTarget.id || null,
+            className: typeof hitTarget.className === 'string' ? hitTarget.className : null,
+            isButton: hitTarget === button,
+          } : null,
+        };
+      });
+      const actionabilityStartedAt = performance.now();
+      await revokeButton.click({ trial: true });
+      const actionabilityTrialMs = performance.now() - actionabilityStartedAt;
+      const timing = { startedAt: performance.now(), actionabilityTrialMs };
       const isRevokeRequest = (request) =>
         request.method() === 'DELETE' && request.url().includes(deleteUrl);
       const deleteResponse = page.waitForResponse((response) =>
@@ -217,6 +245,10 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
       await click;
       page.off('request', onRequest);
       expect(response.status()).toBe(200);
+      console.log('[e2e-timing] catalog token revoke actionability', JSON.stringify({
+        actionabilityTrialMs,
+        buttonState,
+      }));
       console.log('[e2e-timing] catalog token revoke browser phases', JSON.stringify({
         dialogOpenDelayMs: timing.dialogOpenedAt - timing.startedAt,
         dialogAcceptMs: timing.dialogAcceptResolvedAt - timing.dialogOpenedAt,
