@@ -40,7 +40,7 @@ test('#125: runtime availability and mounts agree with the actual application co
   for (const entry of REGISTRY.filter((candidate) => candidate.availabilityStatus === 'mounted')) {
     assert.ok(entry.runtimeMountPath, `${entry.id} is mounted but has no runtimeMountPath`);
     const mountPattern = new RegExp(
-      `app\\.use\\(\\s*['"]${entry.runtimeMountPath.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}['"]`
+      `app\\.use\\(\\s*['"]${entry.runtimeMountPath}['"]`
     );
     assert.match(APP_SOURCE, mountPattern, `${entry.id} mount ${entry.runtimeMountPath} is absent from src/app.js`);
 
