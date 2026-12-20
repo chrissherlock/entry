@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 async function reqJson(base, method, urlPath, { cookie = '', body = null } = {}) {
   const headers = { 'X-Requested-With': 'fetch' };
@@ -21,7 +22,11 @@ async function reqJson(base, method, urlPath, { cookie = '', body = null } = {})
 
 test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO/Tie-Out, and Assets Register -> Entry.Books', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-layer4-'));
-  const catalog = createCatalog(tmpDir, {
+  let catalog = null;
+  let app = null;
+  let server = null;
+  try {
+    catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
   });
   const sys = catalog.createSystem(
@@ -50,11 +55,9 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
     allSystemsAccess: true,
   });
 
-  const app = createApp(catalog, { erpDataDir: tmpDir });
-  const server = app.listen(0);
-  const base = `http://127.0.0.1:${server.address().port}`;
-
-  try {
+    app = createApp(catalog, { erpDataDir: tmpDir });
+    server = await startHttpServer(app);
+    const base = server.baseUrl;
     const loginRes = await fetch(`${base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -159,12 +162,30 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
     assert.equal(invRecon.data.moduleKey, 'entry.investments');
     assert.equal(invRecon.data.balances[0].subledgerBalanceCents, 60600);
   } finally {
-    server.close();
-    app.erpApps.projectsApp.closeAll();
-    app.erpApps.investmentsApp.closeAll();
-    app.erpApps.assetsApp.closeAll();
-    app.erpApps.closeIdentityDb();
-    if (typeof catalog.closeAll === 'function') await catalog.closeAll();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+              await server?.close();
+            } finally {
+              try {
+                        app?.erpApps?.projectsApp?.closeAll?.();
+                      } finally {
+                        try {
+                                  app?.erpApps?.investmentsApp?.closeAll?.();
+                                } finally {
+                                  try {
+                                            app?.erpApps?.assetsApp?.closeAll?.();
+                                          } finally {
+                                            try {
+                                                      app?.erpApps?.closeIdentityDb?.();
+                                                    } finally {
+                                                      try {
+                                                                await catalog?.closeAll();
+                                                              } finally {
+                                                                fs.rmSync(tmpDir, { recursive: true, force: true });
+                                                              }
+                                                    }
+                                          }
+                                }
+                      }
+            }
   }
 });
