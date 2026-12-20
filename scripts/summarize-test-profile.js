@@ -7,8 +7,14 @@ if (!inputPath || !outputDir) throw new Error('Usage: node scripts/summarize-tes
 const events = fs.readFileSync(inputPath, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
 const tests = events.filter((event) => event.kind === 'test');
 const summaries = events.filter((event) => event.kind === 'summary');
-const childIds = new Set(tests.filter((event) => event.parentId !== null).map((event) => event.parentId));
-const leafTests = tests.filter((event) => event.testType !== 'suite' && !childIds.has(event.testId));
+const testKey = (event) => relativeFile(event.file) + '#' + event.testId;
+const parentKeys = new Set(tests.filter((event) => event.parentId !== null).map((event) => relativeFile(event.file) + '#' + event.parentId));
+const leafTests = tests.filter((event) => {
+  const file = relativeFile(event.file);
+  const name = String(event.name || '');
+  const isSyntheticFileRoot = name === file || (event.entryFile && name === event.entryFile);
+  return event.testType !== 'suite' && !isSyntheticFileRoot && !parentKeys.has(testKey(event));
+});
 const relativeFile = (file) => file ? path.relative(process.cwd(), file).split(path.sep).join('/') : '<unknown>';
 
 const fileSummaries = summaries.filter((event) => event.file).map((event) => ({
