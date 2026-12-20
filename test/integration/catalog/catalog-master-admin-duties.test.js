@@ -8,8 +8,9 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Catalog createSystem configures a Master System Administrator with explicit Admin Duties', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-admin-'));
-  const catalog = createCatalog(tmpDir);
+  let catalog = null;
   try {
+    catalog = createCatalog(tmpDir);
     const sys = catalog.createSystem({
       name: 'Sherlock Holdings',
       currency: 'AUD',
@@ -90,7 +91,7 @@ test('Catalog createSystem configures a Master System Administrator with explici
       (err) => err instanceof LedgerError && err.status === 403
     );
   } finally {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
