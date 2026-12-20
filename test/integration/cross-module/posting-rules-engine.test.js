@@ -1,6 +1,6 @@
 /**
  * Configurable Posting Rules Engine (Event Intent -> Journal) Test Suite
- * (`test/posting-rules-engine.test.js`).
+ * (`test/integration/cross-module/posting-rules-engine.test.js`).
  *
  * Verifies:
  * 1. Forward-only books.db v2 -> v3 migration (`add_posting_rules_engine`) + backup
@@ -20,12 +20,12 @@ import path from 'node:path';
 import http from 'node:http';
 
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
-import { createApp } from '../src/app.js';
+import { createApp } from '../../../src/app.js';
 import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
-import { CONTROL_ACCOUNT_ERROR_CODES } from '../src/models/ledger/control-accounts.js';
+import { CONTROL_ACCOUNT_ERROR_CODES } from '../../../src/models/ledger/control-accounts.js';
 import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
-import { createTreasuryService } from '../apps/treasury/service.js';
-import { dispatchTreasuryOutbox } from '../apps/treasury/outbox-dispatcher.js';
+import { createTreasuryService } from '../../../apps/treasury/service.js';
+import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher.js';
 
 function startServer(app) {
   return new Promise((resolve) => {
