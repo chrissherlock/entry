@@ -10,12 +10,13 @@ import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-i
 import { createStandaloneLeasingApp } from '../apps/leasing/app.js';
 import { openLeasingDatabase } from '../apps/leasing/db.js';
 
-test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Config/Provisioning/Diagnostics, and Standalone erp.leasing -> erp.books API Outbox', async () => {
+test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Config/Provisioning/Diagnostics, and Standalone erp.leasing -> erp.books API Outbox', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-plan-'));
   const identitySecret = 'test-shared-identity-secret-2026';
 
   // 1. Verify nested withTransaction / SAVEPOINT safety on standalone leasing DB (zero ERR_SQLITE_ERROR)
   const txTestDb = openLeasingDatabase(':memory:');
+  t.after(() => txTestDb.close());
   const nestedResult = withTransaction(txTestDb, () => {
     txTestDb.prepare("INSERT INTO lease_contracts (title, role, lease_type) VALUES ('Outer', 'LESSEE', 'finance')").run();
     withTransaction(txTestDb, () => {
@@ -30,10 +31,10 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     return txTestDb.prepare('SELECT COUNT(*) AS c FROM lease_contracts').get().c;
   });
   assert.equal(nestedResult, 2);
-  txTestDb.close();
 
   // 2. Verify Shared Identity DB (Phase 2)
   const standaloneIdentityDb = openIdentityDatabase(path.join(tmpDir, 'shared-id-check.db'));
+  t.after(() => standaloneIdentityDb.close());
   const standaloneIdentity = createSharedIdentity(standaloneIdentityDb, { signingSecret: identitySecret });
   const shUser = standaloneIdentity.upsertUser({
     username: 'sso.alice',
@@ -54,7 +55,6 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
   assert.equal(verifiedClaims.userId, shUser.userId);
   assert.equal(verifiedClaims.activeEntityId, 'entity-au-01');
   assert.equal(verifiedClaims.activeLedgerId, 1);
-  standaloneIdentityDb.close();
 
   // 3. Spin up erp.books (Entry) server + a completely SEPARATE standalone erp.leasing Express server on its own port
   const catalog = createCatalog(tmpDir, {
