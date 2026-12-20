@@ -720,8 +720,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     for (const modType of ERP_MODULE_TYPES) {
       const allowed = Boolean(allAppsAccess) || allowedSet.has(modType);
       const prev = cur.modules[modType];
-      const presetForMod = rolePreset[modType] || { operationalRole: 'viewer', domainRole: '' };
-      const defaultRole = presetForMod.operationalRole || 'viewer';
+      const presetForMod = rolePreset[modType];
+      const defaultRole = presetForMod?.operationalRole || 'none';
       const nextOpRole = allowed
         ? role
           ? defaultRole
@@ -731,8 +731,16 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         : 'none';
       modUpdates[modType] = {
         operationalRole: nextOpRole,
-        domainRole: allowed ? (prev?.domainRole || presetForMod.domainRole || '') : '',
-        isModuleAdmin: allowed ? Boolean(prev?.isModuleAdmin) : false,
+        domainRole: allowed
+          ? role
+            ? presetForMod?.domainRole || ''
+            : prev?.domainRole || presetForMod?.domainRole || ''
+          : '',
+        isModuleAdmin:
+          allowed &&
+          Boolean(presetForMod) &&
+          ['operator', 'approver', 'owner'].includes(nextOpRole) &&
+          Boolean(prev?.isModuleAdmin),
       };
     }
     // Always enforce CRITICAL SoD rules (SOD-CRIT-01 self-escalation & SOD-CRIT-02) on legacy sync (#74).
