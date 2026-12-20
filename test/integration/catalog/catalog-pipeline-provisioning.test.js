@@ -7,8 +7,9 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from existing PROD or from scratch', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pipe-prov-'));
-  const catalog = createCatalog(tmpDir, { disableTraceStore: true });
+  let catalog = null;
   try {
+    catalog = createCatalog(tmpDir, { disableTraceStore: true });
     // 1. From Existing PROD
     const prod = catalog.createSystem({ name: 'Retail Co', currency: 'AUD', environment: 'prod' });
     const res1 = catalog.provisionPipeline({
@@ -38,7 +39,7 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     assert.equal(res2.pipeline.stages.prod.environment, 'prod');
     assert.equal(res2.createdSystems.length, 3);
   } finally {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
