@@ -9,7 +9,7 @@ import { createApp } from '../../../src/app.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SPEC_PATH = path.resolve(__dirname, '..', '..', '..', 'docs', 'openapi', 'v1.json');
 
-test('OpenAPI Contract: live /api/v1/openapi.json matches the checked-in spec and documented endpoints drive an authenticated accounting workflow', async () => {
+test('#19 OpenAPI Contract: v1.json is valid OpenAPI 3.1, served at /api/v1/openapi.json, and drives an end-to-end integration', async () => {
   const spec = JSON.parse(fs.readFileSync(SPEC_PATH, 'utf8'));
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
