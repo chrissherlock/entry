@@ -14,12 +14,11 @@ import {
   buildShellNavigationModel,
 } from '../../packages/shared-ui/dual-ui-profile.js';
 import { UI_PROFILES } from '../../src/models/shared/book-context-policy.js';
+import { CANONICAL_MODULE_REGISTRY } from '../../src/models/shared/module-registry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SHELL_PUBLIC_DIR = path.resolve(__dirname, 'public');
 const SHARED_UI_DIR = path.resolve(__dirname, '..', '..', 'packages', 'shared-ui');
-
-import { CANONICAL_MODULE_REGISTRY } from '../../src/models/shared/module-registry.js';
 
 export const DEFAULT_ERP_APPS = Object.freeze(
   Object.values(CANONICAL_MODULE_REGISTRY)
