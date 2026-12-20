@@ -290,7 +290,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
       await measureUiStage('receivables.workbench-navigation-and-ready', async () => {
         await page.goto('/receivables/');
-        await expect(page).toHaveTitle(/Entry\\.Receivables/);
+        await expect(page).toHaveTitle(/Entry\.Receivables/);
         await expect(page.locator('#adjustmentsWorkbench')).toBeVisible();
       });
       return session;
