@@ -192,10 +192,19 @@ test('Catalog Admin inventory UI and read-only bearer authorization are enforced
   const revokeButton = uiTokenRow.locator('[data-revoke-catalog-token]');
   const uiTokenId = await revokeButton.getAttribute('data-revoke-catalog-token');
   await measureUiStage('catalog.read-token-revoke', async () => {
-    page.once('dialog', (dialog) => dialog.accept());
-    await revokeButton.click();
-    await expect(uiTokenRow).toContainText('Revoked');
-    await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+    await measureUiStage('catalog.read-token-revoke.delete-roundtrip', async () => {
+      const deleteResponse = page.waitForResponse((response) =>
+        response.request().method() === 'DELETE' &&
+        response.url().includes(`/api/v1/catalog/read-tokens/${uiTokenId}`));
+      page.once('dialog', (dialog) => dialog.accept());
+      await revokeButton.click();
+      expect((await deleteResponse).status()).toBe(200);
+    });
+
+    await measureUiStage('catalog.read-token-revoke.inventory-refresh', async () => {
+      await expect(uiTokenRow).toContainText('Revoked');
+      await expect(uiTokenRow.locator('[data-revoke-catalog-token]')).toHaveCount(0);
+    });
   });
 
   const revokedTokenInventory = await request.get(new URL('/api/v1/catalog/database-inventory', baseURL).toString(), {
