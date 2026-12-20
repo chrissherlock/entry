@@ -33,6 +33,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-receivables-tenants-'));
   const catalog = createCatalog(dataDir, {
     initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
+    disableTraceStore: true,
   });
   const enabledModules = ['leases', 'loans', 'stock', 'payroll', 'receivables'];
   const tenantA = catalog.createSystem({ name: 'Receivables Tenant A' }, 'catalog.admin');
