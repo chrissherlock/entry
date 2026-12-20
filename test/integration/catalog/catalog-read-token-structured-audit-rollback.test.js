@@ -8,11 +8,12 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 
 test('Catalog read-token mutations roll back when structured audit append fails', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-audit-rollback-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  let catalog = null;
   t.after(async () => {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true });
   const admin = catalog.createCatalogAdmin({
     username: 'catalog-admin', displayName: 'Catalog Admin',
     password: 'A-strong-test-password-123',
