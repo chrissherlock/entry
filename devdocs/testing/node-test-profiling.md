@@ -264,3 +264,12 @@ Eight tests cover commit, rollback after a mid-batch DDL error, nested caller tr
 Three full-suite profile captures on the PR head passed 499/499 (273 V8 profiles each; harness durations 40.612 s, 40.925 s and 42.644 s). In all three captures, `ensureReceivablesSchema` and `ensureLoanAuditSchema` no longer appeared among the top self-CPU functions for the Receivables tests. Remaining work is now dominated by password hashing, catalog/database setup, migrations, transaction handling and trace-store activity.
 
 Post-merge [main CI run #50614508258](https://github.com/chrissherlock/entry/actions/runs/50614508258) passed **499/499 Node tests**, Playwright and Receipt OCR. Standard Node test-runner duration was **39.224 s**. This is a reminder that the runner's timing variance remains larger than some individual optimisation deltas; do not infer a regression from one slow run.
+
+
+## Optional durable trace store in non-tracing fixtures — 2026-12-20
+
+[PR #328](https://github.com/chrissherlock/entry/pull/328) merged as `7a01a0e348c23da50026349818cf3862142ebb2d`. Added opt-in `disableTraceStore: true` to `createCatalog` and used it in five integration fixtures that do not assert trace persistence. Default behaviour is unchanged; dedicated trace-store and request-tracing tests continue to use the durable store.
+
+The three main Receivables/Posting Rules tests no longer show durable trace-store creation or worker processing among their top self-CPU functions in the two latest captures. Remaining costs are password hashing, transaction handling, migrations and database creation.
+
+Three CI repeats on the PR head passed 500/500 with Playwright and Receipt OCR; Node durations were 50.283 s, 23.586 s and 36.445 s. Three profile harness durations were 37.890 s, 25.862 s and 29.215 s. The post-merge [main CI run #50615827794](https://github.com/chrissherlock/entry/actions/runs/50615827794) passed 500/500 and both browser/OCR jobs; Node duration was 32.300 s. These measurements show a possible improvement in trace-heavy tests, but runner variance still prevents a consistent sub-30-second claim.
