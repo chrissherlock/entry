@@ -107,7 +107,7 @@ test('npm help lists package scripts and reads runtime mode without modifying fi
   }));
   const before = fs.readFileSync(path.join(f.root, 'package.json'), 'utf8');
   let output = renderHelp(f.root);
-  assert.match(output, /Runtime mode: production \\(default; no mode file\\)/);
+  assert.match(output, /Runtime mode: production \(default; no mode file\)/);
   assert.match(output, /Destructive reset guard: disabled/);
   assert.match(output, /npm start/);
   assert.match(output, /npm run mode:dev/);
