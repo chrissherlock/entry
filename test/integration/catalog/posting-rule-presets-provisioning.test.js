@@ -5,11 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { createApp } from '../../../src/app.js';
+import { startHttpServer } from '../../helpers/http.js';
 
 describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () => {
   it('auto-seeds default Posting Rules on createSystem, on enabling a new module, and via POST /api/v1/posting-rules/seed-defaults', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-http-'));
-    const catalog = createCatalog(tmpDir, {
+    let catalog = null;
+    let app = null;
+    let server = null;
+    try {
+      catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
     });
 
@@ -36,10 +41,9 @@ describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () =>
     assert.equal(invRules, 4);
 
     // 2. HTTP POST /api/v1/posting-rules/seed-defaults under Admin Duty seeds all enabled modules non-destructively
-    const app = createApp(catalog, { erpDataDir: tmpDir });
-    const server = app.listen(0);
-    const base = `http://127.0.0.1:${server.address().port}`;
-    try {
+      app = createApp(catalog, { erpDataDir: tmpDir });
+      server = await startHttpServer(app);
+      const base = server.baseUrl;
       const loginRes = await fetch(`${base}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -63,9 +67,19 @@ describe('Posting Rule Presets — Auto-Seeding & HTTP Integration Tests', () =>
       assert.equal(seedBody.rulesCreated, 3);
       assert.deepEqual(seedBody.modulesProcessed, ['treasury']);
     } finally {
-      server.close();
-      catalog.closeAll?.();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      try {
+        await server?.close();
+      } finally {
+        try {
+          await app?.closeAll?.();
+        } finally {
+          try {
+            await catalog?.closeAll?.();
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+        }
+      }
     }
   });
 });
