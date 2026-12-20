@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openLeasingDatabase } from '../apps/leasing/db.js';
+import { openLeasingDatabase } from '../../../../apps/leasing/db.js';
 import {
   dispatchLeasingOutbox,
   replayRejectedOutboxEvent,
   createCorrectedOutboxEvent,
   getOutboxRecoverySummary,
-} from '../apps/leasing/outbox-dispatcher.js';
+} from '../../../../apps/leasing/outbox-dispatcher.js';
 
 function insertOutboxRow(db, overrides = {}) {
   const key = overrides.idempotencyKey || `lease_outbox_test_${overrides.eventType || 'default'}`;
