@@ -3,7 +3,6 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-bash "$SCRIPT_DIR/entry-ctl.sh" stop
 MODE="production"
 MODE_FILE="$REPO_DIR/.entry-runtime-mode"
 [[ -f "$MODE_FILE" ]] && MODE="$(tr -d '[:space:]' < "$MODE_FILE")"
@@ -12,5 +11,7 @@ case "$MODE" in
   production) export NODE_ENV=production ENTRY_ALLOW_DESTRUCTIVE_RESET=0 ;;
   *) echo "Invalid runtime mode: $MODE" >&2; exit 1 ;;
 esac
+# Do not stop a production/non-development service for a reset that will be refused.
+bash "$SCRIPT_DIR/entry-ctl.sh" stop
 cd "$REPO_DIR"
 node "$SCRIPT_DIR/reset-alpha-development.js" "$@"
