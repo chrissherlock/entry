@@ -5,6 +5,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_DATA_DIR, createCatalog } from '../src/models/catalog/catalog.js';
 
@@ -28,6 +30,7 @@ if ([...args].some((arg) => !['--include-prod', '--yes'].includes(arg))) {
 }
 
 const dataDir = path.resolve(process.env.DATA_DIR || DEFAULT_DATA_DIR);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const allowedDefault = path.resolve(DEFAULT_DATA_DIR);
 const explicitlyAllowed = process.env.ENTRY_DEV_RESET_DATA_DIR
   ? path.resolve(process.env.ENTRY_DEV_RESET_DATA_DIR)
@@ -35,8 +38,14 @@ const explicitlyAllowed = process.env.ENTRY_DEV_RESET_DATA_DIR
 if (dataDir !== allowedDefault && dataDir !== explicitlyAllowed) {
   refuse(`DATA_DIR (${dataDir}) is not the default data directory. To allow a custom local path, set ENTRY_DEV_RESET_DATA_DIR to that exact path.`);
 }
-if (dataDir === path.parse(dataDir).root || dataDir === path.resolve(process.cwd())) {
-  refuse('Refusing to reset a filesystem root or the current working directory.');
+if (
+  dataDir === path.parse(dataDir).root ||
+  dataDir === path.resolve(process.cwd()) ||
+  dataDir === repoRoot ||
+  dataDir === os.homedir() ||
+  repoRoot.startsWith(dataDir + path.sep)
+) {
+  refuse('Refusing to reset a filesystem root, home directory, repository root, current working directory, or a parent containing the repository.');
 }
 if (fs.existsSync(dataDir) && fs.lstatSync(dataDir).isSymbolicLink()) {
   refuse('DATA_DIR must not be a symbolic link.');
